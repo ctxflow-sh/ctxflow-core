@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /** App navigation sidebar. Collapses to an icon rail. */
 import type { Component } from "vue";
-import { House, Palette } from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import { House, LogOut, Palette } from "lucide-vue-next";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import {
@@ -33,6 +34,17 @@ const NAV: { label: string; items: NavItem[] }[] = [
 ];
 
 const route = useRoute();
+const session = useSession();
+
+async function signOut(): Promise<void> {
+  const { error } = await useAuthClient().signOut();
+  if (error) {
+    toast.error("Could not sign out. Please try again.");
+    return;
+  }
+  session.value = null;
+  await navigateTo("/login");
+}
 </script>
 
 <template>
@@ -81,11 +93,23 @@ const route = useRoute();
       </SidebarGroup>
     </SidebarContent>
     <SidebarFooter>
-      <span
-        class="px-2 font-mono text-[11px] text-muted-foreground group-data-[collapsible=icon]:hidden"
-      >
-        v0.0
-      </span>
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            tooltip="Sign out"
+            data-testid="sign-out"
+            @click="signOut"
+          >
+            <LogOut />
+            <span class="flex min-w-0 flex-col text-left leading-tight">
+              <span class="truncate text-xs" data-testid="user-email">{{
+                session?.user.email
+              }}</span>
+              <span class="text-[11px] text-muted-foreground">Sign out</span>
+            </span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
     </SidebarFooter>
     <SidebarRail />
   </Sidebar>
