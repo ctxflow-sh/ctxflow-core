@@ -113,25 +113,46 @@ afterAll(async () => {
   await admin.end();
 });
 
+/** Rows of the whole ledger (all tenants), so "nothing written" does not depend on test order. */
+async function totalEvents(): Promise<number> {
+  const [row] = await admin<
+    { n: number }[]
+  >`select count(*)::int as n from evidence_event`;
+  return row?.n ?? 0;
+}
+
+/** OTLP error body: `google.rpc.Status` as JSON. */
+async function status(
+  res: Response,
+): Promise<{ code: number; message: string }> {
+  return (await res.json()) as { code: number; message: string };
+}
+
 describe("POST /v1/traces", () => {
   it("answers 401 for an unknown or missing key and writes nothing", async () => {
+    const before = await totalEvents();
     const wrong = await post(
       "ctx_00000000_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       otlp("00f067aa0ba902b7"),
     );
     expect(wrong.status).toBe(401);
+    expect((await status(wrong)).code).toBe(16);
     const missing = await post(undefined, otlp("00f067aa0ba902b7"));
     expect(missing.status).toBe(401);
-    expect(await chain(tenant)).toHaveLength(0);
+    expect((await status(missing)).code).toBe(16);
+    expect(await totalEvents()).toBe(before);
   });
 
   it("answers 401 for a revoked key and writes nothing", async () => {
+    const before = await totalEvents();
     const res = await post(revoked.secret, otlp("00f067aa0ba902b7"));
     expect(res.status).toBe(401);
-    expect(await chain(revoked)).toHaveLength(0);
+    expect((await status(res)).code).toBe(16);
+    expect(await totalEvents()).toBe(before);
   });
 
   it("rejects a span with a content attribute and appends nothing", async () => {
+    const before = await totalEvents();
     const res = await post(
       tenant.secret,
       otlp("00f067aa0ba902b7", [
@@ -139,13 +160,18 @@ describe("POST /v1/traces", () => {
       ]),
     );
     expect(res.status).toBe(400);
-    expect(await chain(tenant)).toHaveLength(0);
+    const body = await status(res);
+    expect(body.code).toBe(3);
+    expect(body.message).toContain("input.value");
+    expect(body.message).not.toContain("customer secret");
+    expect(await totalEvents()).toBe(before);
   });
 
   it("appends a valid span as one event linked to the previous hash", async () => {
-    const first = await post(tenant.secret, otlp("00f067aa0ba902b7"));
+    const own = await seedTenant(admin, "valid");
+    const first = await post(own.secret, otlp("00f067aa0ba902b7"));
     expect(first.status).toBe(200);
-    const afterFirst = await chain(tenant);
+    const afterFirst = await chain(own);
     expect(afterFirst.map((e) => e.kind)).toEqual([
       "resource",
       "scope",
@@ -154,9 +180,9 @@ describe("POST /v1/traces", () => {
     expect(afterFirst[0]?.prev_hash).toBeNull();
 
     // Same resource and scope: they are stored once, so only the span is new.
-    const second = await post(tenant.secret, otlp("b7ad6b7169203331"));
+    const second = await post(own.secret, otlp("b7ad6b7169203331"));
     expect(second.status).toBe(200);
-    const afterSecond = await chain(tenant);
+    const afterSecond = await chain(own);
     expect(afterSecond).toHaveLength(afterFirst.length + 1);
     const previous = afterFirst.at(-1);
     const added = afterSecond.at(-1);
