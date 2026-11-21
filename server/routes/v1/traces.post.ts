@@ -4,13 +4,14 @@ import { gunzip } from "node:zlib";
 import { sql } from "drizzle-orm";
 import {
   Rejection,
+  TooLarge,
   decodeTraceRequest,
   encodeRpcStatusProto,
   encodeTraceResponseProto,
-  toLedgerSpans,
+  toLedgerBatch,
   type WireFormat,
 } from "../../ingest";
-import { appendSpans } from "../../ledger";
+import { LedgerLimitError, appendSpans } from "../../ledger";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -20,6 +21,10 @@ const MAX_BODY_BYTES = 5 * 1024 * 1024;
 /** google.rpc.Code values used in OTLP error bodies. */
 const RPC_INVALID_ARGUMENT = 3;
 const RPC_UNAUTHENTICATED = 16;
+const RPC_UNAVAILABLE = 14;
+
+/** Seconds a client should wait before it retries after a 503. */
+const RETRY_AFTER_SECONDS = 5;
 
 /**
  * OTLP/HTTP trace ingestion. Authenticated by project API key (`Authorization: Bearer`), which
@@ -29,6 +34,23 @@ const RPC_UNAUTHENTICATED = 16;
  */
 export default defineEventHandler(async (event) => {
   const format = wireFormat(event);
+  try {
+    return await ingest(event, format);
+  } catch (error) {
+    // Anything that is not a client mistake is retryable: OTLP exporters retry 503, not 500.
+    console.error(`ingest: unavailable (${describeError(error)})`);
+    setResponseHeader(event, "retry-after", RETRY_AFTER_SECONDS);
+    return fail(
+      event,
+      format ?? "json",
+      503,
+      RPC_UNAVAILABLE,
+      "temporarily unavailable, retry later",
+    );
+  }
+});
+
+async function ingest(event: H3Event, format: WireFormat | undefined) {
   const secret = /^Bearer +(\S+)$/i.exec(
     getRequestHeader(event, "authorization") ?? "",
   )?.[1];
@@ -43,13 +65,6 @@ export default defineEventHandler(async (event) => {
       "unauthenticated",
     );
   }
-  const chain = {
-    tenantId: key.tenantId,
-    projectId: key.projectId,
-    environmentId: key.environmentId,
-  };
-  await touchKey(key.tenantId, key.projectId, key.keyId);
-
   if (format === undefined) {
     return fail(
       event,
@@ -99,14 +114,34 @@ export default defineEventHandler(async (event) => {
         throw new Rejection("malformed gzip body");
       }
     }
-    const spans = toLedgerSpans(decodeTraceRequest(body, format));
-    if (spans.length > 0) await appendSpans(chain, spans);
+    const batch = toLedgerBatch(decodeTraceRequest(body, format));
+    if (batch.spans.length > 0) {
+      await appendSpans(
+        {
+          tenantId: key.tenantId,
+          projectId: key.projectId,
+          environmentId: key.environmentId,
+        },
+        batch,
+      );
+    }
   } catch (error) {
+    if (error instanceof TooLarge || error instanceof LedgerLimitError) {
+      return fail(event, format, 413, RPC_INVALID_ARGUMENT, error.message);
+    }
     if (error instanceof Rejection) {
       return fail(event, format, 400, RPC_INVALID_ARGUMENT, error.message);
     }
     throw error;
   }
+  // Best effort: a failure to record the use of the key must not fail an accepted request.
+  await touchKey(key.tenantId, key.projectId, key.keyId).catch(
+    (error: unknown) => {
+      console.error(
+        `ingest: last_used_at not updated (${describeError(error)})`,
+      );
+    },
+  );
 
   if (format === "protobuf") {
     setResponseHeader(event, "content-type", "application/x-protobuf");
@@ -114,7 +149,33 @@ export default defineEventHandler(async (event) => {
   }
   setResponseHeader(event, "content-type", "application/json");
   return { partialSuccess: {} };
-});
+}
+
+/**
+ * Name and Postgres code of the innermost error, never its message: Drizzle wraps a failed
+ * query in a message that holds the SQL and its parameters (which here would be span payloads).
+ */
+function describeError(error: unknown): string {
+  let current: unknown = error;
+  while (
+    typeof current === "object" &&
+    current !== null &&
+    "cause" in current &&
+    current.cause
+  ) {
+    current = current.cause;
+  }
+  if (typeof current !== "object" || current === null) return "unknown";
+  const name =
+    "name" in current && typeof current.name === "string"
+      ? current.name
+      : "Error";
+  const code =
+    "code" in current && typeof current.code === "string"
+      ? ` code=${current.code}`
+      : "";
+  return `${name}${code}`;
+}
 
 /** Wire format from `Content-Type`, or undefined when unsupported. */
 function wireFormat(event: H3Event): WireFormat | undefined {

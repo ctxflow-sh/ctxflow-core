@@ -7,9 +7,13 @@ import { z } from "zod";
  * Unknown fields are dropped. Parsing is the only place an untrusted body becomes typed data.
  */
 
-const int64 = z
-  .union([z.string().regex(/^-?\d+$/), z.number().int()])
-  .transform((value) => String(value));
+/** `fixed64` Unix time in nanoseconds: a decimal string in 0..2^64-1 (JSON may send a number). */
+const unixNano = z
+  .union([z.string().regex(/^\d+$/), z.number().int().min(0)])
+  .transform((value) => String(value))
+  .refine((value) => BigInt(value) <= BigInt(2) ** BigInt(64) - BigInt(1), {
+    message: "timestamp out of range",
+  });
 const uint32 = z.number().int().min(0).max(0xffffffff);
 const enumNumber = z.number().int();
 
@@ -56,7 +60,7 @@ const keyValue: z.ZodType<KeyValue> = z.lazy(() =>
 const attributes = z.array(keyValue).default([]);
 
 const event = z.object({
-  timeUnixNano: int64.default("0"),
+  timeUnixNano: unixNano.default("0"),
   name: z.string().default(""),
   attributes,
   droppedAttributesCount: uint32.default(0),
@@ -77,8 +81,8 @@ const span = z.object({
   flags: uint32.default(0),
   name: z.string().default(""),
   kind: enumNumber.default(0),
-  startTimeUnixNano: int64.default("0"),
-  endTimeUnixNano: int64.default("0"),
+  startTimeUnixNano: unixNano.default("0"),
+  endTimeUnixNano: unixNano.default("0"),
   attributes,
   droppedAttributesCount: uint32.default(0),
   events: z.array(event).default([]),

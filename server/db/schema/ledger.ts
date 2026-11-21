@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   foreignKey,
@@ -13,8 +14,10 @@ import { environment } from "./tenancy";
 
 /**
  * Append-only evidence ledger (M05 T9). One chain per (tenant, project, environment); `seq` is
- * gapless per chain and `hash` = sha256(prev_hash || canonical_json(payload)) (see
- * `server/ledger/canonical.ts`). RLS (separate SELECT and INSERT policies, no UPDATE or DELETE
+ * gapless per chain and `hash` = sha256(prev_hash || canonical_json(envelope)), the envelope
+ * binding tenant, project, environment, seq, kind, received_at and payload (see
+ * `server/ledger/canonical.ts`). `kind` is `span`, `resource` or `scope`: resource and scope
+ * events are stored once per distinct content and spans reference them by `content_hash`. RLS (separate SELECT and INSERT policies, no UPDATE or DELETE
  * policy), the `REVOKE UPDATE, DELETE, TRUNCATE` from the app role and the head table policies
  * live in migration 0006_ledger_rls.sql, NOT here. Access only through `server/ledger/`.
  *
@@ -36,8 +39,11 @@ export const evidenceEvent = pgTable(
       .defaultNow()
       .notNull(),
     eventTime: timestamp("event_time", { withTimezone: true }),
-    traceId: text("trace_id").notNull(),
-    spanId: text("span_id").notNull(),
+    /** Null for `resource` and `scope` events. */
+    traceId: text("trace_id"),
+    spanId: text("span_id"),
+    /** SHA-256 hex of the canonical payload; resource and scope events are unique per chain by it. */
+    contentHash: text("content_hash").notNull(),
     payload: jsonb("payload").notNull(),
     hash: text("hash").notNull(),
     prevHash: text("prev_hash"),
@@ -58,6 +64,15 @@ export const evidenceEvent = pgTable(
       table.environmentId,
       table.seq,
     ),
+    uniqueIndex("evidence_event_content_uq")
+      .on(
+        table.tenantId,
+        table.projectId,
+        table.environmentId,
+        table.kind,
+        table.contentHash,
+      )
+      .where(sql`${table.kind} <> 'span'`),
     index("evidence_event_trace_idx").on(
       table.tenantId,
       table.projectId,

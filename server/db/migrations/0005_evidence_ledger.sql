@@ -16,8 +16,9 @@ CREATE TABLE "evidence_event" (
 	"kind" text NOT NULL,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"event_time" timestamp with time zone,
-	"trace_id" text NOT NULL,
-	"span_id" text NOT NULL,
+	"trace_id" text,
+	"span_id" text,
+	"content_hash" text NOT NULL,
 	"payload" jsonb NOT NULL,
 	"hash" text NOT NULL,
 	"prev_hash" text
@@ -26,4 +27,5 @@ CREATE TABLE "evidence_event" (
 ALTER TABLE "evidence_chain_head" ADD CONSTRAINT "evidence_chain_head_tenant_project_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "evidence_event" ADD CONSTRAINT "evidence_event_tenant_project_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "evidence_event_chain_seq_uq" ON "evidence_event" USING btree ("tenant_id","project_id","environment_id","seq");--> statement-breakpoint
+CREATE UNIQUE INDEX "evidence_event_content_uq" ON "evidence_event" USING btree ("tenant_id","project_id","environment_id","kind","content_hash") WHERE "evidence_event"."kind" <> 'span';--> statement-breakpoint
 CREATE INDEX "evidence_event_trace_idx" ON "evidence_event" USING btree ("tenant_id","project_id","trace_id");

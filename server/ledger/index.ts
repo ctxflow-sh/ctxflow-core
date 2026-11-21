@@ -3,10 +3,18 @@
  * mass store can replace Postgres behind `appendSpans` and `verifyChain` later. Appends are
  * serialized per chain (tenant, project, environment) by a row lock on the chain head.
  */
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { z } from "zod";
 import { evidenceChainHead, evidenceEvent } from "../db/schema";
 import { withTenant, type TenantTx } from "../utils/tenant";
-import { chainHash, jsonValueSchema, type JsonValue } from "./canonical";
+import {
+  canonicalJson,
+  chainHash,
+  envelopeCanonical,
+  jsonValueSchema,
+  sha256Hex,
+  type JsonValue,
+} from "./canonical";
 
 export { canonicalJson, chainHash, type JsonValue } from "./canonical";
 
@@ -17,52 +25,164 @@ export interface LedgerContext {
   environmentId: string;
 }
 
-/** One span to append: indexed columns plus the canonical payload that is hashed. */
+/** One span; `resource` and `scope` index into the batch lists. `span` holds its ids and times. */
 export interface LedgerSpan {
-  traceId: string;
-  spanId: string;
-  /** Span start time, null when the producer sent none. */
-  eventTime: Date | null;
-  payload: JsonValue;
+  resource: number;
+  scope: number;
+  span: JsonValue;
+}
+
+/** What one request appends: distinct resources and scopes, and the spans that reference them. */
+export interface LedgerBatch {
+  resources: readonly JsonValue[];
+  scopes: readonly JsonValue[];
+  spans: readonly LedgerSpan[];
 }
 
 export type ChainVerification =
   | { ok: true; length: number; headHash: string | null }
   | { ok: false; seq: number; reason: string };
 
-/** Rows per INSERT statement (12 columns each, far below the 65534 parameter limit). */
+/** The batch is too big to append (canonical size above {@link MAX_BATCH_CANONICAL_BYTES}). */
+export class LedgerLimitError extends Error {}
+
+/** Cap on the canonical JSON of one append, so one request cannot hold the chain lock for long. */
+export const MAX_BATCH_CANONICAL_BYTES = 16 * 1024 * 1024;
+
+type EventKind = "span" | "resource" | "scope";
+
+/** Rows per INSERT statement (14 columns each, far below the 65534 parameter limit). */
 const INSERT_BATCH = 500;
 /** Rows per read page of `verifyChain`. */
 const READ_PAGE = 1000;
 
+/** A payload serialized and hashed, ready to get a seq. Built before any lock is taken. */
+interface PreparedEvent {
+  kind: EventKind;
+  payload: JsonValue;
+  canonical: string;
+  contentHash: string;
+  traceId: string | null;
+  spanId: string | null;
+  eventTime: Date | null;
+}
+
+const spanPayloadSchema = z.object({
+  resource_hash: z.string(),
+  scope_hash: z.string(),
+  span: z.object({
+    traceId: z.string(),
+    spanId: z.string(),
+    startTimeUnixNano: z.string().regex(/^\d+$/),
+  }),
+});
+
+/** Columns of an event that are derived from its payload (and so must match it). */
+function indexColumns(
+  kind: EventKind,
+  payload: JsonValue,
+): Pick<PreparedEvent, "traceId" | "spanId" | "eventTime"> | null {
+  if (kind !== "span") return { traceId: null, spanId: null, eventTime: null };
+  const parsed = spanPayloadSchema.safeParse(payload);
+  if (!parsed.success) return null;
+  const { traceId, spanId, startTimeUnixNano } = parsed.data.span;
+  const ms = Number(BigInt(startTimeUnixNano) / BigInt(1_000_000));
+  return { traceId, spanId, eventTime: ms > 0 ? new Date(ms) : null };
+}
+
+function prepareEvent(kind: EventKind, payload: JsonValue): PreparedEvent {
+  const canonical = canonicalJson(payload);
+  const columns = indexColumns(kind, payload);
+  if (columns === null) throw new Error("ledger: span payload has no ids");
+  return {
+    kind,
+    payload,
+    canonical,
+    contentHash: sha256Hex(canonical),
+    ...columns,
+  };
+}
+
+/** Serializes and hashes a batch: resource events, scope events, then span events. Pure. */
+function prepare(batch: LedgerBatch): {
+  resources: PreparedEvent[];
+  scopes: PreparedEvent[];
+  spans: PreparedEvent[];
+} {
+  const resources = batch.resources.map((r) => prepareEvent("resource", r));
+  const scopes = batch.scopes.map((s) => prepareEvent("scope", s));
+  const spans = batch.spans.map((s) => {
+    const resource = resources[s.resource];
+    const scope = scopes[s.scope];
+    if (resource === undefined || scope === undefined) {
+      throw new Error("ledger: span references a missing resource or scope");
+    }
+    return prepareEvent("span", {
+      resource_hash: resource.contentHash,
+      scope_hash: scope.contentHash,
+      span: s.span,
+    });
+  });
+  let bytes = 0;
+  for (const e of [...resources, ...scopes, ...spans]) {
+    bytes += Buffer.byteLength(e.canonical);
+    if (bytes > MAX_BATCH_CANONICAL_BYTES) {
+      throw new LedgerLimitError("batch is too large");
+    }
+  }
+  return { resources, scopes, spans };
+}
+
 /**
- * Appends spans to the chain, in order, in one transaction. Returns the number appended and the
- * new head seq. A failed call appends nothing.
+ * Appends a batch to the chain in one transaction: the resource and scope events that the chain
+ * does not hold yet (looked up by content hash), then the spans. Serialization and hashing of
+ * payloads happen before the chain lock; under the lock only seq, time and the chain hash are
+ * added. Returns the number of events appended and the new head seq. A failed call appends
+ * nothing.
  */
 export function appendSpans(
   ctx: LedgerContext,
-  spans: readonly LedgerSpan[],
+  batch: LedgerBatch,
 ): Promise<{ appended: number; headSeq: number }> {
+  const prepared = prepare(batch);
   return withTenant(
     ctx,
     async (tx) => {
       const head = await lockHead(tx, ctx);
+      const known = await knownContent(tx, ctx, [
+        ...prepared.resources,
+        ...prepared.scopes,
+      ]);
+      const events = [
+        ...prepared.resources.filter((e) => !known.has(e.contentHash)),
+        ...prepared.scopes.filter((e) => !known.has(e.contentHash)),
+        ...prepared.spans,
+      ];
+      const receivedAt = new Date();
       let seq = head.seq;
       let prevHash = head.hash;
       const rows: (typeof evidenceEvent.$inferInsert)[] = [];
-      for (const span of spans) {
+      for (const e of events) {
         seq += 1;
-        const hash = chainHash(prevHash, span.payload);
+        const hash = chainHash(
+          prevHash,
+          envelopeCanonical(
+            { ...ctx, seq, kind: e.kind, receivedAt: receivedAt.toISOString() },
+            e.canonical,
+          ),
+        );
         rows.push({
           tenantId: ctx.tenantId,
           projectId: ctx.projectId,
           environmentId: ctx.environmentId,
           seq,
-          kind: "span",
-          eventTime: span.eventTime,
-          traceId: span.traceId,
-          spanId: span.spanId,
-          payload: span.payload,
+          kind: e.kind,
+          receivedAt,
+          eventTime: e.eventTime,
+          traceId: e.traceId,
+          spanId: e.spanId,
+          contentHash: e.contentHash,
+          payload: e.payload,
           hash,
           prevHash,
         });
@@ -84,8 +204,11 @@ export function appendSpans(
 }
 
 /**
- * Recomputes the whole chain and compares it with what is stored: gapless `seq` from 1,
- * `prev_hash` links, each `hash`, and the chain head. Read-only.
+ * Recomputes the whole chain and compares it with what is stored, in one consistent snapshot
+ * (so concurrent appends never show as a mismatch): gapless `seq` from 1, `prev_hash` links,
+ * every `hash` over the envelope (so `kind` and `received_at` are bound), the columns derived
+ * from the payload (`trace_id`, `span_id`, `event_time`, `content_hash`), that every span
+ * references a resource and a scope stored earlier, and the chain head. Read-only.
  */
 export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
   return withTenant(
@@ -93,6 +216,7 @@ export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
     async (tx): Promise<ChainVerification> => {
       let expectedSeq = 1;
       let prevHash: string | null = null;
+      const seen = { resource: new Set<string>(), scope: new Set<string>() };
       for (;;) {
         const page = await tx
           .select()
@@ -104,18 +228,60 @@ export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
           .limit(READ_PAGE);
         if (page.length === 0) break;
         for (const row of page) {
+          const bad = (reason: string): ChainVerification => ({
+            ok: false,
+            seq: row.seq,
+            reason,
+          });
           if (row.seq !== expectedSeq) {
             return { ok: false, seq: expectedSeq, reason: "gap in seq" };
           }
-          if (row.prevHash !== prevHash) {
-            return { ok: false, seq: row.seq, reason: "prev_hash mismatch" };
+          if (row.prevHash !== prevHash) return bad("prev_hash mismatch");
+          if (
+            row.kind !== "span" &&
+            row.kind !== "resource" &&
+            row.kind !== "scope"
+          ) {
+            return bad("unknown kind");
           }
           const payload = jsonValueSchema.safeParse(row.payload);
-          if (!payload.success) {
-            return { ok: false, seq: row.seq, reason: "payload is not JSON" };
+          if (!payload.success) return bad("payload is not JSON");
+          const canonical = canonicalJson(payload.data);
+          const hash = chainHash(
+            prevHash,
+            envelopeCanonical(
+              {
+                ...ctx,
+                seq: row.seq,
+                kind: row.kind,
+                receivedAt: row.receivedAt.toISOString(),
+              },
+              canonical,
+            ),
+          );
+          if (hash !== row.hash) return bad("hash mismatch");
+          if (sha256Hex(canonical) !== row.contentHash) {
+            return bad("content_hash mismatch");
           }
-          if (chainHash(prevHash, payload.data) !== row.hash) {
-            return { ok: false, seq: row.seq, reason: "hash mismatch" };
+          const columns = indexColumns(row.kind, payload.data);
+          if (
+            columns === null ||
+            columns.traceId !== row.traceId ||
+            columns.spanId !== row.spanId ||
+            columns.eventTime?.getTime() !== row.eventTime?.getTime()
+          ) {
+            return bad("indexed columns do not match the payload");
+          }
+          if (row.kind === "span") {
+            const refs = spanPayloadSchema.parse(payload.data);
+            if (
+              !seen.resource.has(refs.resource_hash) ||
+              !seen.scope.has(refs.scope_hash)
+            ) {
+              return bad("span references a missing resource or scope");
+            }
+          } else {
+            seen[row.kind].add(row.contentHash);
           }
           prevHash = row.hash;
           expectedSeq += 1;
@@ -131,8 +297,31 @@ export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
       }
       return { ok: true, length, headHash: prevHash };
     },
-    { projectId: ctx.projectId },
+    { projectId: ctx.projectId, snapshot: true },
   );
+}
+
+/** Content hashes of the given resource and scope events that the chain already holds. */
+async function knownContent(
+  tx: TenantTx,
+  ctx: LedgerContext,
+  events: readonly PreparedEvent[],
+): Promise<Set<string>> {
+  if (events.length === 0) return new Set();
+  const rows = await tx
+    .select({ contentHash: evidenceEvent.contentHash })
+    .from(evidenceEvent)
+    .where(
+      and(
+        chainFilterEvent(ctx),
+        inArray(evidenceEvent.kind, ["resource", "scope"]),
+        inArray(
+          evidenceEvent.contentHash,
+          events.map((e) => e.contentHash),
+        ),
+      ),
+    );
+  return new Set(rows.map((r) => r.contentHash));
 }
 
 /** Creates the chain head when missing, then locks it until the transaction ends. */

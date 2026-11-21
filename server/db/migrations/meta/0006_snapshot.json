@@ -1,6 +1,6 @@
 {
-  "id": "7348ce74-d5fa-477f-bccf-5abf20ac117b",
-  "prevId": "c0e2fc9c-d1d6-4c07-9641-8a1a9ffedf65",
+  "id": "a16d6a16-3e8b-4e25-8688-ac13a52536f3",
+  "prevId": "d3e6075f-96bd-40f8-b408-c54f6bab07cd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1138,10 +1138,16 @@
           "name": "trace_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "span_id": {
           "name": "span_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_hash": {
+          "name": "content_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1197,6 +1203,46 @@
           "isUnique": true,
           "with": {},
           "method": "btree",
+          "concurrently": false
+        },
+        "evidence_event_content_uq": {
+          "name": "evidence_event_content_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "content_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"evidence_event\".\"kind\" <> 'span'",
           "concurrently": false
         },
         "evidence_event_trace_idx": {

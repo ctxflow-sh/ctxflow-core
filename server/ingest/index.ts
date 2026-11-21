@@ -4,13 +4,15 @@
  */
 import Ajv2020 from "ajv/dist/2020";
 import { ATTRIBUTES_SCHEMA } from "../semconv";
-import type { JsonValue, LedgerSpan } from "../ledger";
+import type { JsonValue, LedgerBatch } from "../ledger";
 import {
   Rejection,
+  TooLarge,
   assertNoContent,
-  assertNoNul,
+  assertStorable,
   attributesToJson,
-  splitCustody,
+  attributesToPayload,
+  type AttributeCounter,
 } from "./custody";
 import { decodeTraceRequestProto } from "./otlp-proto";
 import {
@@ -20,7 +22,10 @@ import {
   type TraceRequest,
 } from "./otlp-schema";
 
-export { Rejection } from "./custody";
+/** Most spans in one request. */
+export const MAX_SPANS = 20_000;
+
+export { Rejection, TooLarge } from "./custody";
 export {
   OTLP_PROTO_VERSION,
   encodeRpcStatusProto,
@@ -36,30 +41,27 @@ export function decodeTraceRequest(
   body: Uint8Array,
   format: WireFormat,
 ): TraceRequest {
-  let raw: unknown;
   try {
-    raw =
+    const raw: unknown =
       format === "protobuf"
         ? decodeTraceRequestProto(body)
         : JSON.parse(Buffer.from(body).toString("utf8"));
-  } catch {
-    throw new Rejection(`malformed ${format} request`);
-  }
-  const parsed = traceRequestSchema.safeParse(raw);
-  if (!parsed.success) {
+    const parsed = traceRequestSchema.safeParse(raw);
+    if (parsed.success) return parsed.data;
     const issue = parsed.error.issues[0];
     throw new Rejection(
       `invalid ExportTraceServiceRequest${issue ? ` at ${issue.path.join(".")}` : ""}`,
     );
+  } catch (error) {
+    if (error instanceof Rejection) throw error;
+    // Malformed input, or nesting so deep that a parser ran out of stack.
+    throw new Rejection(`malformed ${format} request`);
   }
-  return parsed.data;
 }
 
-function validateSpanAttributes(
-  index: number,
-  attrs: Record<string, JsonValue>,
-): void {
-  if (validateAttributes(splitCustody(attrs))) return;
+/** Checks an attribute list against the semantic conventions; `where` names it in the error. */
+function validateList(where: string, list: readonly KeyValue[]): void {
+  if (validateAttributes(attributesToJson(list))) return;
   const errors = validateAttributes.errors ?? [];
   const unknown = errors.find((e) => e.keyword === "propertyNames");
   const first = errors[0];
@@ -67,110 +69,140 @@ function validateSpanAttributes(
     unknown && typeof unknown.params.propertyName === "string"
       ? `attribute ${unknown.params.propertyName.slice(0, 120)} is not part of the semantic conventions`
       : `attribute ${(first?.instancePath ?? "").slice(0, 120)} ${first?.message ?? "is invalid"}`;
-  throw new Rejection(`span ${index}: ${detail}`);
+  throw new Rejection(`${where}: ${detail}`);
 }
 
-function eventTime(nanos: string): Date | null {
-  const ms = Number(BigInt(nanos) / 1_000_000n);
-  return ms > 0 ? new Date(ms) : null;
+function checkAttributes(
+  where: string,
+  list: readonly KeyValue[],
+  counter: AttributeCounter,
+): void {
+  assertNoContent(list, counter);
+  validateList(where, list);
 }
 
-function spanPayload(
-  resource: TraceRequest["resourceSpans"][number],
-  scope: TraceRequest["resourceSpans"][number]["scopeSpans"][number],
-  span: OtlpSpan,
-  attrs: Record<string, JsonValue>,
-): JsonValue {
-  const list = (items: readonly KeyValue[]) => attributesToJson(items);
+function validId(id: string, bytes: number): boolean {
+  return id.length === bytes * 2 && /^[0-9a-f]+$/.test(id) && !/^0+$/.test(id);
+}
+
+function spanBody(span: OtlpSpan, where: string): JsonValue {
+  const traceId = span.traceId.toLowerCase();
+  const spanId = span.spanId.toLowerCase();
+  const parentSpanId = span.parentSpanId.toLowerCase();
+  if (!validId(traceId, 16)) throw new Rejection(`${where}: invalid trace id`);
+  if (!validId(spanId, 8)) throw new Rejection(`${where}: invalid span id`);
+  if (parentSpanId !== "" && !validId(parentSpanId, 8)) {
+    throw new Rejection(`${where}: invalid parent span id`);
+  }
   return {
-    resource: {
-      attributes: list(resource.resource.attributes),
-      droppedAttributesCount: resource.resource.droppedAttributesCount,
-      schemaUrl: resource.schemaUrl,
-    },
-    scope: {
-      name: scope.scope.name,
-      version: scope.scope.version,
-      attributes: list(scope.scope.attributes),
-      droppedAttributesCount: scope.scope.droppedAttributesCount,
-      schemaUrl: scope.schemaUrl,
-    },
-    span: {
-      traceId: span.traceId.toLowerCase(),
-      spanId: span.spanId.toLowerCase(),
-      parentSpanId: span.parentSpanId.toLowerCase(),
-      traceState: span.traceState,
-      flags: span.flags,
-      name: span.name,
-      kind: span.kind,
-      startTimeUnixNano: span.startTimeUnixNano,
-      endTimeUnixNano: span.endTimeUnixNano,
-      attributes: attrs,
-      droppedAttributesCount: span.droppedAttributesCount,
-      events: span.events.map((e) => ({
-        timeUnixNano: e.timeUnixNano,
-        name: e.name,
-        attributes: list(e.attributes),
-        droppedAttributesCount: e.droppedAttributesCount,
-      })),
-      droppedEventsCount: span.droppedEventsCount,
-      links: span.links.map((l) => ({
-        traceId: l.traceId.toLowerCase(),
-        spanId: l.spanId.toLowerCase(),
+    traceId,
+    spanId,
+    parentSpanId,
+    traceState: span.traceState,
+    flags: span.flags,
+    name: span.name,
+    kind: span.kind,
+    startTimeUnixNano: span.startTimeUnixNano,
+    endTimeUnixNano: span.endTimeUnixNano,
+    attributes: attributesToPayload(span.attributes),
+    droppedAttributesCount: span.droppedAttributesCount,
+    events: span.events.map((e) => ({
+      timeUnixNano: e.timeUnixNano,
+      name: e.name,
+      attributes: attributesToPayload(e.attributes),
+      droppedAttributesCount: e.droppedAttributesCount,
+    })),
+    droppedEventsCount: span.droppedEventsCount,
+    links: span.links.map((l, i) => {
+      const linkTrace = l.traceId.toLowerCase();
+      const linkSpan = l.spanId.toLowerCase();
+      if (!validId(linkTrace, 16) || !validId(linkSpan, 8)) {
+        throw new Rejection(`${where}: invalid id in link ${i}`);
+      }
+      return {
+        traceId: linkTrace,
+        spanId: linkSpan,
         traceState: l.traceState,
-        attributes: list(l.attributes),
+        attributes: attributesToPayload(l.attributes),
         droppedAttributesCount: l.droppedAttributesCount,
         flags: l.flags,
-      })),
-      droppedLinksCount: span.droppedLinksCount,
-      status: { code: span.status.code, message: span.status.message },
-    },
+      };
+    }),
+    droppedLinksCount: span.droppedLinksCount,
+    status: { code: span.status.code, message: span.status.message },
   };
 }
 
+/** Index of `value` in `list`, appended when no equal value is there yet (equal = same JSON). */
+function intern(
+  list: JsonValue[],
+  index: Map<string, number>,
+  value: JsonValue,
+): number {
+  const key = JSON.stringify(value);
+  const found = index.get(key);
+  if (found !== undefined) return found;
+  list.push(value);
+  index.set(key, list.length - 1);
+  return list.length - 1;
+}
+
 /**
- * Checks the whole request and returns the spans to append, or throws {@link Rejection}: any
- * content key anywhere (span, events, links, resource, scope), a disallowed `filter` value, a
- * status message, attributes outside the semantic conventions, or a bad id rejects everything,
- * so nothing is written.
+ * Checks the whole request and returns what to append, or throws {@link Rejection} (400) or
+ * {@link TooLarge} (413). Any content key at any depth of any attribute (span, events, links,
+ * resource, scope), a disallowed `filter` value, a non-empty status message, attributes outside
+ * the semantic conventions, a bad id or timestamp, or an unstorable string rejects everything,
+ * so nothing is written. Resources and scopes are deduplicated per request.
  */
-export function toLedgerSpans(request: TraceRequest): LedgerSpan[] {
-  const out: LedgerSpan[] = [];
+export function toLedgerBatch(request: TraceRequest): LedgerBatch {
+  const resources: JsonValue[] = [];
+  const scopes: JsonValue[] = [];
+  const resourceIndex = new Map<string, number>();
+  const scopeIndex = new Map<string, number>();
+  const spans: LedgerBatch["spans"][number][] = [];
+  const counter: AttributeCounter = { count: 0 };
   for (const resource of request.resourceSpans) {
-    assertNoContent(resource.resource.attributes);
+    checkAttributes("resource", resource.resource.attributes, counter);
+    const resourcePayload: JsonValue = {
+      attributes: attributesToPayload(resource.resource.attributes),
+      droppedAttributesCount: resource.resource.droppedAttributesCount,
+      schemaUrl: resource.schemaUrl,
+    };
     for (const scope of resource.scopeSpans) {
-      assertNoContent(scope.scope.attributes);
+      checkAttributes("scope", scope.scope.attributes, counter);
+      const scopePayload: JsonValue = {
+        name: scope.scope.name,
+        version: scope.scope.version,
+        attributes: attributesToPayload(scope.scope.attributes),
+        droppedAttributesCount: scope.scope.droppedAttributesCount,
+        schemaUrl: scope.schemaUrl,
+      };
       for (const span of scope.spans) {
-        const index = out.length;
-        assertNoContent(span.attributes);
-        for (const e of span.events) assertNoContent(e.attributes);
-        for (const l of span.links) assertNoContent(l.attributes);
+        const where = `span ${spans.length}`;
+        if (spans.length >= MAX_SPANS) throw new TooLarge("too many spans");
+        checkAttributes(where, span.attributes, counter);
+        span.events.forEach((e, i) =>
+          checkAttributes(`${where} event ${i}`, e.attributes, counter),
+        );
+        span.links.forEach((l, i) =>
+          checkAttributes(`${where} link ${i}`, l.attributes, counter),
+        );
         if (span.status.message !== "") {
           throw new Rejection(
-            `span ${index}: status message is content and is not accepted`,
+            `${where}: status message is content and is not accepted`,
           );
         }
-        if (
-          !/^[0-9a-f]{32}$/i.test(span.traceId) ||
-          /^0+$/.test(span.traceId)
-        ) {
-          throw new Rejection(`span ${index}: invalid trace id`);
-        }
-        if (!/^[0-9a-f]{16}$/i.test(span.spanId) || /^0+$/.test(span.spanId)) {
-          throw new Rejection(`span ${index}: invalid span id`);
-        }
-        const attrs = attributesToJson(span.attributes);
-        validateSpanAttributes(index, attrs);
-        const payload = spanPayload(resource, scope, span, attrs);
-        assertNoNul(payload);
-        out.push({
-          traceId: span.traceId.toLowerCase(),
-          spanId: span.spanId.toLowerCase(),
-          eventTime: eventTime(span.startTimeUnixNano),
-          payload,
+        const body = spanBody(span, where);
+        assertStorable(body);
+        spans.push({
+          resource: intern(resources, resourceIndex, resourcePayload),
+          scope: intern(scopes, scopeIndex, scopePayload),
+          span: body,
         });
       }
     }
   }
-  return out;
+  resources.forEach(assertStorable);
+  scopes.forEach(assertStorable);
+  return { resources, scopes, spans };
 }
