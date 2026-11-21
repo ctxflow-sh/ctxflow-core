@@ -1,9 +1,45 @@
+import tailwindcss from "@tailwindcss/vite";
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: "2026-11-21",
   devtools: { enabled: true },
-  modules: ["@nuxt/eslint"],
+  modules: ["@nuxt/eslint", "@nuxt/fonts", "@nuxtjs/color-mode", "shadcn-nuxt"],
+  css: ["~/assets/css/main.css"],
+  vite: { plugins: [tailwindcss()] },
   typescript: { strict: true, typeCheck: false },
+  // Dark is the brand-primary theme; the class goes on <html>.
+  colorMode: {
+    preference: "dark",
+    fallback: "dark",
+    classSuffix: "",
+    storageKey: "ctxflow-color-mode",
+  },
+  fonts: {
+    families: [
+      {
+        name: "Space Grotesk",
+        provider: "google",
+        weights: [400, 500, 600, 700],
+      },
+      { name: "JetBrains Mono", provider: "google", weights: [400, 500, 600] },
+    ],
+  },
+  shadcn: { prefix: "", componentDir: "./app/components/ui" },
+  app: {
+    head: {
+      title: "ctxflow",
+      htmlAttrs: { lang: "en" },
+      link: [
+        { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+        { rel: "icon", href: "/favicon-32.png", sizes: "32x32" },
+        { rel: "icon", href: "/favicon-16.png", sizes: "16x16" },
+        { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+        { rel: "manifest", href: "/site.webmanifest" },
+      ],
+      meta: [{ name: "theme-color", content: "#0B0D11" }],
+    },
+  },
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.
     databaseUrl: "postgres://ctxflow:ctxflow@localhost:5432/ctxflow",

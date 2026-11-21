@@ -1,5 +1,14 @@
+<script setup lang="ts">
+import "vue-sonner/style.css";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+</script>
+
 <template>
-  <main>
-    <h1>ctxflow</h1>
-  </main>
+  <TooltipProvider>
+    <NuxtLayout>
+      <NuxtPage />
+    </NuxtLayout>
+    <Toaster />
+  </TooltipProvider>
 </template>

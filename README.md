@@ -25,10 +25,16 @@ pnpm dev
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
 
+## UI
+
+Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (served by `@nuxt/fonts`), dark by default (`@nuxtjs/color-mode`). Use tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-success`…), never literal colors. Keep the gradient (`.text-gradient-brand`) and glow (`.shadow-glow`) for the logo, hero headline and primary CTA.
+
+Add a component with `npx shadcn-vue@latest add <name>`, then align it with `/ui-kit`.
+
 ## Gates
 
 ```sh
-pnpm check   # eslint + prettier --check + nuxt typecheck (vue-tsc, strict)
+pnpm check   # eslint (0 warnings) + prettier --check + nuxt typecheck (vue-tsc, strict)
 pnpm format  # fix formatting
 ```
 
