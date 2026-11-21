@@ -1,8 +1,5 @@
-import {
-  createProjectSchema,
-  DEFAULT_ENVIRONMENTS,
-} from "../../../shared/tenancy";
-import { slugify } from "../../../shared/slug";
+import { createProjectSchema, DEFAULT_ENVIRONMENTS } from "#shared/tenancy";
+import { slugify } from "#shared/slug";
 import { environment, project } from "../../db/schema";
 
 /** Creates a project with the default environments in the active organization. */

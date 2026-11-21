@@ -1,4 +1,4 @@
-import { parseOrgRole, roles, type OrgRole } from "../../shared/access";
+import { parseOrgRole, roles, type OrgRole } from "#shared/access";
 import type { Permissions } from "../../server/utils/require-permission";
 
 /**

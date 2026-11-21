@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import type { ApiKeySummary } from "../../../../../../../../shared/tenancy";
+import type { ApiKeySummary } from "#shared/tenancy";
 import { apiKey } from "../../../../../../../db/schema";
 
 /** Revokes one API key of an environment. Revoked keys stop resolving at once. */

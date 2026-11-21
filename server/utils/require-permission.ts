@@ -5,7 +5,7 @@ import {
   roles,
   type OrgRole,
   type statement,
-} from "../../shared/access";
+} from "#shared/access";
 import { member, session as sessionTable } from "../db/schema";
 import { requireSession } from "./require-session";
 

@@ -4,7 +4,7 @@ import { magicLink, organization } from "better-auth/plugins";
 import { asc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
-import { ac, roles } from "../../shared/access";
+import { ac, roles } from "#shared/access";
 import { sendInvitation } from "./send-invitation";
 import { sendMagicLink } from "./send-magic-link";
 

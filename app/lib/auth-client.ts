@@ -3,7 +3,7 @@ import {
   magicLinkClient,
   organizationClient,
 } from "better-auth/client/plugins";
-import { ac, roles } from "../../shared/access";
+import { ac, roles } from "#shared/access";
 
 /**
  * Typed Better Auth client for the browser (same-origin, no baseURL). It must

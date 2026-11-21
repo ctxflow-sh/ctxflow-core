@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { createEnvironmentSchema } from "../../../../../shared/tenancy";
-import { slugify } from "../../../../../shared/slug";
+import { createEnvironmentSchema } from "#shared/tenancy";
+import { slugify } from "#shared/slug";
 import { environment, project } from "../../../../db/schema";
 
 /** Creates an environment in a project of the active organization. */

@@ -21,7 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
-import type { OrgRole } from "../../shared/access";
+import type { OrgRole } from "#shared/access";
 
 useHead({ title: "Members · ctxflow" });
 
