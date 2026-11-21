@@ -127,5 +127,19 @@ async function create(): Promise<void> {
         </TableBody>
       </Table>
     </div>
+
+    <div
+      v-for="env in environments"
+      :key="env.id"
+      class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
+    >
+      <h2 class="text-lg font-semibold tracking-[-0.01em]">{{ env.name }}</h2>
+      <ApiKeys
+        v-if="can({ apiKey: ['read'] })"
+        :project-id="id"
+        :environment-id="env.id"
+        :slug="env.slug"
+      />
+    </div>
   </section>
 </template>
