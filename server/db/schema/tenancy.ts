@@ -11,7 +11,11 @@ import { organization } from "./auth";
 /**
  * Tenancy tables: organization (tenant) → project (isolation boundary) →
  * environment. Every row carries `tenant_id` (the organization id) so RLS
- * policies (M05 T6) can filter on it directly, without joins.
+ * policies can filter on it directly, without joins.
+ *
+ * Row-level security (ENABLE/FORCE and the `tenant_isolation` policies) and the app role
+ * grants live in migration 0002_rls_app_role.sql, NOT in this Drizzle schema. Never use
+ * `drizzle-kit push`: it would not create them. Access only through `withTenant()`.
  */
 export const project = pgTable(
   "project",

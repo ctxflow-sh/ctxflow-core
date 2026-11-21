@@ -15,6 +15,13 @@
       "when": 1795292213494,
       "tag": "0001_next_lady_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795292397904,
+      "tag": "0002_rls_app_role",
+      "breakpoints": true
     }
   ]
 }

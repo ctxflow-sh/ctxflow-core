@@ -7,7 +7,7 @@ import { environment, project } from "../../db/schema";
 
 /** Creates a project with the default environments in the active organization. */
 export default defineEventHandler(async (event) => {
-  const { tenantId } = await requirePermission(event, {
+  const ctx = await requirePermission(event, {
     project: ["create"],
   });
   const { name } = await readValidatedBody(event, createProjectSchema.parse);
@@ -16,16 +16,16 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Invalid name" });
   }
   try {
-    return await useDb().transaction(async (tx) => {
+    return await withTenant(ctx, async (tx) => {
       const [created] = await tx
         .insert(project)
-        .values({ id: crypto.randomUUID(), tenantId, name, slug })
+        .values({ id: crypto.randomUUID(), tenantId: ctx.tenantId, name, slug })
         .returning();
       if (!created) throw new Error("project insert returned no row");
       await tx.insert(environment).values(
         DEFAULT_ENVIRONMENTS.map((env) => ({
           id: crypto.randomUUID(),
-          tenantId,
+          tenantId: ctx.tenantId,
           projectId: created.id,
           ...env,
         })),

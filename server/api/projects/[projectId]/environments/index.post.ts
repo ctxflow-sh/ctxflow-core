@@ -5,7 +5,7 @@ import { environment, project } from "../../../../db/schema";
 
 /** Creates an environment in a project of the active organization. */
 export default defineEventHandler(async (event) => {
-  const { tenantId } = await requirePermission(event, {
+  const ctx = await requirePermission(event, {
     environment: ["create"],
   });
   const projectId = getRouterParam(event, "projectId") ?? "";
@@ -17,21 +17,37 @@ export default defineEventHandler(async (event) => {
   if (slug === "") {
     throw createError({ statusCode: 400, statusMessage: "Invalid name" });
   }
-  const db = useDb();
-  const [parent] = await db
-    .select({ id: project.id })
-    .from(project)
-    .where(and(eq(project.tenantId, tenantId), eq(project.id, projectId)));
-  if (!parent) {
-    throw createError({ statusCode: 404, statusMessage: "Project not found" });
-  }
   try {
-    const [created] = await db
-      .insert(environment)
-      .values({ id: crypto.randomUUID(), tenantId, projectId, name, slug })
-      .returning();
-    if (!created) throw new Error("environment insert returned no row");
-    return created;
+    return await withTenant(
+      ctx,
+      async (tx) => {
+        const [parent] = await tx
+          .select({ id: project.id })
+          .from(project)
+          .where(
+            and(eq(project.tenantId, ctx.tenantId), eq(project.id, projectId)),
+          );
+        if (!parent) {
+          throw createError({
+            statusCode: 404,
+            statusMessage: "Project not found",
+          });
+        }
+        const [created] = await tx
+          .insert(environment)
+          .values({
+            id: crypto.randomUUID(),
+            tenantId: ctx.tenantId,
+            projectId,
+            name,
+            slug,
+          })
+          .returning();
+        if (!created) throw new Error("environment insert returned no row");
+        return created;
+      },
+      { projectId },
+    );
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw createError({
