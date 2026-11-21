@@ -1,0 +1,270 @@
+/**
+ * Types of the normalizer (M06 T2): the ledger payloads an adapter reads, the entity drafts it
+ * returns and the adapter contract. Adapters are pure: same input, same output, no I/O.
+ */
+import { z } from "zod";
+import type { JsonValue } from "../ledger";
+
+// --- Ledger payloads, read back from jsonb with zod (no casts) ---
+
+interface PayloadAnyValue {
+  stringValue?: string;
+  boolValue?: boolean;
+  /** Always a decimal string in the ledger. */
+  intValue?: string;
+  doubleValue?: number;
+  arrayValue?: { values: PayloadAnyValue[] };
+  kvlistValue?: { values: PayloadKeyValue[] };
+  bytesValue?: string;
+}
+interface PayloadKeyValue {
+  key: string;
+  value: PayloadAnyValue;
+}
+
+const anyValue: z.ZodType<PayloadAnyValue> = z.lazy(() =>
+  z.object({
+    stringValue: z.string().optional(),
+    boolValue: z.boolean().optional(),
+    intValue: z.string().optional(),
+    doubleValue: z.number().optional(),
+    arrayValue: z.object({ values: z.array(anyValue) }).optional(),
+    kvlistValue: z.object({ values: z.array(keyValue) }).optional(),
+    bytesValue: z.string().optional(),
+  }),
+);
+const keyValue: z.ZodType<PayloadKeyValue> = z.lazy(() =>
+  z.object({ key: z.string(), value: anyValue }),
+);
+const attributeList = z.array(keyValue);
+
+export const spanPayloadSchema = z.object({
+  traceId: z.string(),
+  spanId: z.string(),
+  parentSpanId: z.string(),
+  name: z.string(),
+  kind: z.number(),
+  startTimeUnixNano: z.string(),
+  endTimeUnixNano: z.string(),
+  attributes: attributeList,
+  events: z.array(
+    z.object({
+      timeUnixNano: z.string(),
+      name: z.string(),
+      attributes: attributeList,
+    }),
+  ),
+  status: z.object({ code: z.number() }),
+});
+export type SpanPayload = z.infer<typeof spanPayloadSchema>;
+
+/** Payload of a `span` event of the ledger. */
+export const spanEventSchema = z.object({
+  resource_hash: z.string(),
+  scope_hash: z.string(),
+  span: spanPayloadSchema,
+});
+
+export const resourcePayloadSchema = z.object({
+  attributes: attributeList,
+  schemaUrl: z.string(),
+});
+export type ResourcePayload = z.infer<typeof resourcePayloadSchema>;
+
+export const scopePayloadSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  attributes: attributeList,
+  schemaUrl: z.string(),
+});
+export type ScopePayload = z.infer<typeof scopePayloadSchema>;
+
+/** Typed reader of an attribute list (first occurrence of a key wins). */
+export class Attributes {
+  private readonly values = new Map<string, PayloadAnyValue>();
+
+  constructor(list: readonly PayloadKeyValue[]) {
+    for (const { key, value } of list) {
+      if (!this.values.has(key)) this.values.set(key, value);
+    }
+  }
+
+  has(key: string): boolean {
+    return this.values.has(key);
+  }
+
+  keys(): IterableIterator<string> {
+    return this.values.keys();
+  }
+
+  string(key: string): string | undefined {
+    return this.values.get(key)?.stringValue;
+  }
+
+  bool(key: string): boolean | undefined {
+    return this.values.get(key)?.boolValue;
+  }
+
+  /** Int or double as a number; an int outside the safe range is `undefined`. */
+  number(key: string): number | undefined {
+    const value = this.values.get(key);
+    if (value?.doubleValue !== undefined) return value.doubleValue;
+    if (value?.intValue === undefined) return undefined;
+    const n = Number(value.intValue);
+    return Number.isSafeInteger(n) ? n : undefined;
+  }
+
+  /** The `AnyValue` as plain JSON (`stringValue: "a"` becomes `"a"`). */
+  json(key: string): JsonValue | undefined {
+    const value = this.values.get(key);
+    return value === undefined ? undefined : anyValueToJson(value);
+  }
+}
+
+function anyValueToJson(value: PayloadAnyValue): JsonValue {
+  if (value.stringValue !== undefined) return value.stringValue;
+  if (value.boolValue !== undefined) return value.boolValue;
+  if (value.intValue !== undefined) return value.intValue;
+  if (value.doubleValue !== undefined) return value.doubleValue;
+  if (value.arrayValue !== undefined) {
+    return value.arrayValue.values.map(anyValueToJson);
+  }
+  if (value.kvlistValue !== undefined) {
+    return Object.fromEntries(
+      value.kvlistValue.values.map((kv) => [kv.key, anyValueToJson(kv.value)]),
+    );
+  }
+  if (value.bytesValue !== undefined) return value.bytesValue;
+  return null;
+}
+
+// --- Adapter contract ---
+
+/** What an adapter reads: one span event with its resource and scope (same chain). */
+export interface AdapterInput {
+  /** `evidence_event.seq` of the span event. */
+  seq: number;
+  span: SpanPayload;
+  resource: ResourcePayload;
+  scope: ScopePayload;
+  spanAttributes: Attributes;
+  resourceAttributes: Attributes;
+}
+
+export type Confidence = "verified" | "declared" | "observed" | "unresolved";
+export type SignalKind =
+  "S1" | "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8" | "S9" | "S10" | "S11";
+
+/** Where a draft comes from; becomes the provenance columns of the row. */
+export interface Provenance {
+  confidence: Confidence;
+  method: string;
+  adapter: string;
+  adapterVersion: string;
+  /** `evidence_event.seq` values. */
+  evidenceSeqs: readonly number[];
+}
+
+/**
+ * Drafts reference each other by natural key (conversation key, trace id, span id), never by
+ * database id: the runner resolves ids when it writes.
+ */
+export interface AgentDraft {
+  serviceName: string;
+  name?: string;
+  runtime?: string;
+  prov: Provenance;
+}
+export interface PrincipalDraft {
+  userRef: string;
+  kind?: "human" | "service";
+  prov: Provenance;
+}
+export interface ConversationDraft {
+  conversationKey: string;
+  serviceName?: string;
+  userRef?: string;
+  firstSeen: Date;
+  lastSeen: Date;
+  prov: Provenance;
+}
+export interface TurnDraft {
+  traceId: string;
+  /** Span id of the agent span; the stage `dedup` keeps the root one of the trace. */
+  rootSpanId: string;
+  parentSpanId: string;
+  conversationKey?: string;
+  serviceName?: string;
+  startedAt?: Date;
+  endedAt?: Date;
+  tokensIn?: number;
+  tokensOut?: number;
+  status?: "ok" | "error" | "unset";
+  prov: Provenance;
+}
+export interface ToolCallDraft {
+  traceId: string;
+  spanRef: string;
+  parentSpanId: string;
+  toolName: string;
+  side: "client" | "server";
+  status?: "ok" | "error" | "unset";
+  pairId?: string;
+  prov: Provenance;
+}
+export interface ContextItemDraft {
+  traceId: string;
+  /** Span id of the tool call that returned the item. */
+  toolSpanRef: string;
+  rank: number;
+  kind: "chunk" | "record" | "resource";
+  itemRef: string;
+  score?: number;
+  declaredC1?: JsonValue;
+  contentHash?: string;
+  prov: Provenance;
+}
+export interface SignalDraft {
+  signal: SignalKind;
+  seenAt: Date;
+  coverage?: number;
+  prov: Provenance;
+}
+
+/** Partial entities from one span, or from a whole trace after the merge. */
+export interface Entities {
+  agents: AgentDraft[];
+  principals: PrincipalDraft[];
+  conversations: ConversationDraft[];
+  turns: TurnDraft[];
+  toolCalls: ToolCallDraft[];
+  contextItems: ContextItemDraft[];
+  signals: SignalDraft[];
+}
+
+export function emptyEntities(): Entities {
+  return {
+    agents: [],
+    principals: [],
+    conversations: [],
+    turns: [],
+    toolCalls: [],
+    contextItems: [],
+    signals: [],
+  };
+}
+
+/** Convention families the registry can detect. */
+export type DialectId = "ctxflow" | "openinference" | "otel-genai";
+
+export interface Adapter {
+  /** Stored in `adapter`. */
+  readonly name: string;
+  /** Stored in `adapter_version`; bump it when the output of the adapter changes. */
+  readonly version: string;
+  readonly dialect: DialectId;
+  /** True when the adapter understands this version of the convention (null: not declared). */
+  supports(conventionVersion: string | null): boolean;
+  /** Pure: no I/O, no clock, no randomness. Returns nothing for spans it does not describe. */
+  normalize(input: AdapterInput): Entities;
+}

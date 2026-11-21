@@ -40,6 +40,11 @@ export default defineNuxtConfig({
       meta: [{ name: "theme-color", content: "#0B0D11" }],
     },
   },
+  nitro: {
+    experimental: { tasks: true },
+    // Sweep for chains the post-append hook missed (restart, failure).
+    scheduledTasks: { "* * * * *": ["normalize:sweep"] },
+  },
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.
     databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",

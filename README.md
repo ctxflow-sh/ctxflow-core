@@ -14,6 +14,8 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 | `server/routes/v1/`  | OTLP ingestion endpoint (`POST /v1/traces`)              |
 | `server/ingest/`     | OTLP decoding, custody guard and semconv validation      |
 | `server/ledger/`     | Append-only evidence ledger (the only reader/writer)     |
+| `server/normalize/`  | Normalizer: ledger spans to canonical entities           |
+| `server/tasks/`      | Nitro scheduled tasks (normalizer sweep)                 |
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
 
@@ -138,6 +140,17 @@ Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json
 Setup for the RLS and ingestion tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, seed as the owner role (the owner is subject to RLS too: run `select set_config('app.tenant_id', ...)` first, one transaction per tenant), create a key with `generateApiKey()` (store `hash` and `prefix` in `api_key`), start the app with `NUXT_DATABASE_URL` as `ctxflow_app` and call `POST /v1/traces`. Check isolation and the `permission denied` on `UPDATE`/`DELETE` by connecting as `ctxflow_app`.
 
 Run them with `pnpm test:integration` (Docker needed): it starts the compose postgres as project `ctxflow-it` on port 55987, migrates as the owner, builds the app once and starts `.output/server/index.mjs` for the ingestion test and removes the container and volume at the end. With `CTXFLOW_IT_ADMIN_URL`, `CTXFLOW_IT_OWNER_URL` and `CTXFLOW_IT_APP_URL` set (as in CI) it uses that already bootstrapped database instead.
+
+## Normalization
+
+`server/normalize/` turns the ledger into the canonical agent model (M06; P6: the entities are a function of the ledger, never the source of truth). Entities of a chain are rebuilt from its evidence, so running the normalizer again changes nothing.
+
+- Flow: `normalizeChain(chain)` locks the chain's `normalize_cursor` row (`FOR UPDATE`; the hook and the sweep never overlap), reads up to 500 ledger events after `last_seq` in `seq` order, takes the traces touched by the batch and rebuilds each one from **all** its spans up to the end of the batch (a trace that straddles two batches, or whose root span arrives last, gives the same result), resolves each span's resource and scope by hash inside the chain, runs the adapters, merges per trace (`dedup.ts`), upserts the entities, records `environment_signal` and moves the cursor. One transaction per batch, inside `withTenant` with the project. Resource and scope events are consumed too, so the cursor reaches the chain head.
+- Adapters (`types.ts`, `registry.ts`, `adapters/`): pure functions `normalize(input) -> Entities`, input = one span event plus its resource and scope. Drafts refer to each other by natural key (conversation key, trace id, span id), never by database id. The registry detects the dialect from the span attribute names (`openinference.span.kind` -> openinference, `gen_ai.*` -> otel-genai, `ctxflow.*` -> ctxflow; a span can match several) and the convention version from the scope or resource `schemaUrl`, and selects the adapters that support that version. Each draft carries its provenance (`confidence`, `method`, `adapter`, `adapter_version`, evidence seqs). A throwing adapter is logged (name, version, event seq, error name; never payload) and its span is skipped. Bump `adapter.version` when its output changes. `adapters/probe.ts` is a placeholder that proves the loop (agent from `ctxflow.agent.id`, root span to a turn, S1); T3-T5 replace it.
+- Natural keys: agent (environment, `service_name`), principal (environment, `user_ref`), conversation (environment, `conversation_key`), turn (environment, `trace_id`, `root_span_id`), tool_call (`turn_id`, `span_ref`), context_item (`tool_call_id`, `rank`), environment_signal (environment, `signal`). A row is rewritten only when a value changes (`IS DISTINCT FROM`). Per-trace rows (turn, tool call, context item) replace their evidence and stale ones are deleted on rebuild; aggregate rows (agent, principal, conversation, signal) keep the evidence of their first sighting, and conversation and signal times are min/max. `turn.seq` is the order of the turn in its conversation by start time.
+- `dedup.ts` is the `dedup` stage: today an identity merge by natural key plus "one turn per trace: the earliest root agent span". T6 fills it in (two dialects on one operation).
+- Triggers: `requestNormalize(chain)` is called by `POST /v1/traces` after a successful append and is not awaited (a failure is logged with error name and code only). The Nitro task `normalize:sweep` (`server/tasks/normalize/sweep.ts`, every minute, `nitro.scheduledTasks`) normalizes every chain whose head is ahead of its cursor. It walks organization, project and chain heads through `withTenant`, so it needs no role that bypasses RLS; fine for an MVP, revisit when there are thousands of tenants.
+- Reprocess a chain after fixing an adapter: set its `normalize_cursor.last_seq` to 0; the sweep rebuilds it.
 
 ## UI
 
