@@ -2,7 +2,7 @@
  * OTLP trace ingestion (M05 T8): decode (protobuf or JSON), custody guard, semconv validation,
  * canonical ledger spans. Pure functions; the HTTP route and the ledger call them.
  */
-import Ajv2020 from "ajv/dist/2020";
+import Ajv2020 from "ajv/dist/2020.js";
 import { ATTRIBUTES_SCHEMA } from "../semconv";
 import type { JsonValue, LedgerBatch } from "../ledger";
 import {
