@@ -84,28 +84,18 @@ beforeAll(async () => {
 
   const port = await freePort();
   baseUrl = `http://127.0.0.1:${port}`;
-  server = spawn(
-    "node",
-    [
-      "node_modules/nuxt/bin/nuxt.mjs",
-      "dev",
-      "--port",
-      String(port),
-      "--host",
-      "127.0.0.1",
-    ],
-    {
-      stdio: ["ignore", "ignore", "inherit"],
-      env: {
-        ...process.env,
-        PORT: String(port),
-        HOST: "127.0.0.1",
-        NUXT_DATABASE_URL: inject("appUrl"),
-        BETTER_AUTH_SECRET: "integration-test-secret-0123456789abcdef",
-        BETTER_AUTH_URL: baseUrl,
-      },
+  server = spawn("node", [".output/server/index.mjs"], {
+    stdio: ["ignore", "ignore", "inherit"],
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      NUXT_DATABASE_URL: inject("appUrl"),
+      BETTER_AUTH_SECRET: "integration-test-secret-0123456789abcdef",
+      BETTER_AUTH_URL: baseUrl,
     },
-  );
+  });
   for (let i = 0; i < 240; i++) {
     const ok = await fetch(`${baseUrl}/api/health`)
       .then(

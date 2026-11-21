@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import type { ApiKeySummary } from "../../../../../../../shared/tenancy";
+import type { ApiKeySummary } from "#shared/tenancy";
 import { apiKey } from "../../../../../../db/schema";
 
 /** API keys of an environment, newest first. Never includes the hash. */

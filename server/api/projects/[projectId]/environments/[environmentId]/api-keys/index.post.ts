@@ -1,8 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import {
-  createApiKeySchema,
-  type CreatedApiKey,
-} from "../../../../../../../shared/tenancy";
+import { createApiKeySchema, type CreatedApiKey } from "#shared/tenancy";
 import { apiKey, environment } from "../../../../../../db/schema";
 
 /** Creates an API key. The full secret is in this response only; just its hash is stored. */

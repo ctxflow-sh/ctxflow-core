@@ -22,7 +22,7 @@ const compose = (...args: string[]): void => {
 /**
  * Real Postgres. With `CTXFLOW_IT_ADMIN_URL` and `CTXFLOW_IT_APP_URL` set (CI), the roles already
  * exist (docker/initdb/01-roles.sh). Otherwise starts the compose postgres under its own project
- * name and port, and removes it with its volume at the end. Migrates as the owner either way.
+ * name and port, and removes it with its volume at the end. Migrates as the owner and builds the app once (`pnpm build`) either way.
  */
 export default function setup(project: TestProject): () => void {
   const external = process.env.CTXFLOW_IT_ADMIN_URL !== undefined;
@@ -39,6 +39,10 @@ export default function setup(project: TestProject): () => void {
   execFileSync("pnpm", ["db:migrate"], {
     stdio: "inherit",
     env: { ...process.env, DATABASE_MIGRATION_URL: ownerUrl },
+  });
+  execFileSync("pnpm", ["build"], {
+    stdio: "inherit",
+    env: { ...process.env, NODE_ENV: "production" },
   });
   project.provide("adminUrl", adminUrl);
   project.provide("appUrl", appUrl);
