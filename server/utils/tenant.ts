@@ -17,10 +17,17 @@ export type TenantTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export function withTenant<T>(
   ctx: Pick<TenantContext, "tenantId">,
   fn: (tx: TenantTx) => Promise<T>,
-  options: { projectId?: string } = {},
+  options: {
+    projectId?: string;
+    /** Run as a read-only REPEATABLE READ transaction: one consistent snapshot for many reads. */
+    snapshot?: boolean;
+  } = {},
 ): Promise<T> {
   if (ctx.tenantId === "") throw new Error("withTenant: empty tenantId");
   if (options.projectId === "") throw new Error("withTenant: empty projectId");
+  const config = options.snapshot
+    ? ({ isolationLevel: "repeatable read", accessMode: "read only" } as const)
+    : undefined;
   return useDb().transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('app.tenant_id', ${ctx.tenantId}, true)`,
@@ -31,5 +38,5 @@ export function withTenant<T>(
       );
     }
     return fn(tx);
-  });
+  }, config);
 }
