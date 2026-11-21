@@ -12,6 +12,7 @@
     "format:check": "prettier --check .",
     "typecheck": "nuxt typecheck",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck",
+    "semconv:sync": "node scripts/semconv-sync.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate"
   },

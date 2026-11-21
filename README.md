@@ -31,6 +31,16 @@ Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (served by `@nuxt/f
 
 Add a component with `npx shadcn-vue@latest add <name>`, then align it with `/ui-kit`.
 
+## Semantic conventions
+
+Attribute names and the content-key lists come from `ctxflow-edge` (private repo, needs `gh` logged in). Never edit `server/semconv/*` by hand; copy a new version with:
+
+```sh
+pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,content-keys.json,VERSION}
+```
+
+Import from `server/semconv` (`index.ts`), for example `SEMCONV_VERSION` and `isContentKey`. `VERSION` records the ref and commit SHA that were copied.
+
 ## Gates
 
 ```sh
