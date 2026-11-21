@@ -13,6 +13,7 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 | `server/db/schema/`  | Drizzle schema; migrations go to `server/db/migrations/` |
 | `server/routes/v1/`  | OTLP ingestion endpoint (`POST /v1/traces`)              |
 | `server/ingest/`     | OTLP decoding, custody guard and semconv validation      |
+| `server/ledger/`     | Append-only evidence ledger (the only reader/writer)     |
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
 
@@ -87,7 +88,7 @@ A third role, `ctxflow_key_resolver` (`NOLOGIN BYPASSRLS`), owns only the functi
 
 `project`, `environment` and `api_key` have `ENABLE` and `FORCE ROW LEVEL SECURITY` with one `tenant_isolation` policy (`USING` and `WITH CHECK`): `tenant_id = app.tenant_id`, plus `project_id = app.project_id` when that setting is present. Ids are `text`. A missing or empty setting gives no rows (fail closed). Better Auth tables are global and have no RLS.
 
-The rule: **all access to tenant tables goes through `withTenant(ctx, (tx) => ...)`** (`server/utils/tenant.ts`), with `ctx` from `requirePermission`. It opens a transaction and sets `app.tenant_id` (and `app.project_id` when you pass `{ projectId }`) with `set_config(..., true)`, so the settings end with the transaction. Do not use `useDb()` for tenant tables; it returns no rows. Append-only tables (the ledger) must `REVOKE UPDATE, DELETE, TRUNCATE` from `ctxflow_app` and use separate `FOR SELECT` and `FOR INSERT` policies, not the single `USING`/`WITH CHECK` policy of `0002_rls_app_role.sql`. `withTenant` throws on an empty `tenantId` or `projectId`. RLS is declared in migration SQL, not in the Drizzle schema, so never run `drizzle-kit push`. Every new tenant table needs `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY` and a policy in its migration (copy `0002_rls_app_role.sql`).
+The rule: **all access to tenant tables goes through `withTenant(ctx, (tx) => ...)`** (`server/utils/tenant.ts`), with `ctx` from `requirePermission`. It opens a transaction and sets `app.tenant_id` (and `app.project_id` when you pass `{ projectId }`) with `set_config(..., true)`, so the settings end with the transaction. Do not use `useDb()` for tenant tables; it returns no rows. The evidence ledger (see Evidence ledger) is the append-only case. Append-only tables must `REVOKE UPDATE, DELETE, TRUNCATE` from `ctxflow_app` and use separate `FOR SELECT` and `FOR INSERT` policies, not the single `USING`/`WITH CHECK` policy of `0002_rls_app_role.sql`. `withTenant` throws on an empty `tenantId` or `projectId`. RLS is declared in migration SQL, not in the Drizzle schema, so never run `drizzle-kit push`. Every new tenant table needs `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY` and a policy in its migration (copy `0002_rls_app_role.sql`).
 
 For RLS tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, then connect with `NUXT_DATABASE_URL` (app role) to check isolation and with `DATABASE_MIGRATION_URL` to seed data.
 
@@ -110,9 +111,22 @@ Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has i
 - Decoding: protobuf with `protobufjs` 8 and a trimmed copy of opentelemetry-proto **v1.5.0** embedded in `server/ingest/otlp-proto.ts` (same field numbers; upgrade by diffing against a new tag). Both formats become the same typed model, validated with zod (`otlp-schema.ts`); nothing is cast.
 - Validation (`toLedgerSpans`), all or nothing: any key with `contentKind === "drop"` anywhere (span, events, links, resource, scope, nested key-value lists), a `filter` key whose value is not a JSON object of allowed keys (`FILTER_ALLOWED_KEYS`) with scalar values, a non-empty status message, an invalid id, a string with U+0000, or span attributes that fail `ATTRIBUTES_SCHEMA` (Ajv 2020, compiled once; an unknown `ctxflow.*` key is refused). Custody keys `ctxflow.custody.hmac.<key>` (64 lowercase hex) and `ctxflow.custody.len.<key>` (integer >= 0) are checked in code and taken out before the schema runs, because semconv `0.0.0` does not list them. A rejection answers `400` with an OTLP `google.rpc.Status` body in the request format (`{"code":3,"message":...}`); the message names the key, never a value. Nothing is written.
 - Response: `200` with an `ExportTraceServiceResponse` (protobuf or JSON as requested), `partial_success` empty. A request is never partially accepted.
-- Accepted spans are handed to the ledger (`appendSpans`, next commit); until then a valid request is acknowledged and nothing is stored.
+- Accepted spans go to the ledger with `appendSpans`. A span sent twice is stored twice (the ledger records receipts; deduplication belongs to the normalizer).
 
 Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d @spans.json localhost:3000/v1/traces`.
+
+## Evidence ledger
+
+`server/ledger/` is the only module that reads or writes evidence (ADR-007: a mass store can replace Postgres behind `appendSpans` and `verifyChain`). Tables `evidence_event` and `evidence_chain_head` (migrations `0005_evidence_ledger`, `0006_ledger_rls`).
+
+- Chain: (tenant, project, environment). Each span is one event with `seq` (gapless from 1 per chain), `kind` (`span`), `received_at`, `event_time` (span start), `trace_id`, `span_id`, `payload` (jsonb: resource, scope and span with events, links and status), `hash` and `prev_hash` (null for `seq` 1). Unique index on (tenant, project, environment, `seq`); the row id is an identity column.
+- Hash: `hash = hex(sha256(utf8(prev_hash) || utf8(canonical_json(payload))))`, with `prev_hash` the 64 hex characters of the previous event, or the empty string for the first one. `canonical_json` (`server/ledger/canonical.ts`) is RFC 8785 for our values: object keys sorted by UTF-16 code units, no whitespace, `JSON.stringify` strings and numbers. int64 values stay strings in the payload, so a `jsonb` round trip gives the same text.
+- Serialization: `appendSpans(ctx, spans)` runs in one `withTenant` transaction: it creates the chain head row if missing, locks it with `SELECT ... FOR UPDATE`, assigns `seq` and hashes, inserts, and updates the head. Concurrent appends to one chain queue on that lock; other chains do not wait. A failure appends nothing.
+- Append-only: `ctxflow_app` has only `SELECT` and `INSERT` on `evidence_event` (`UPDATE`, `DELETE`, `TRUNCATE` are revoked explicitly). The table has `SELECT` and `INSERT` policies and none for `UPDATE` or `DELETE`, so with `FORCE` not even the owner role can change rows. The head table needs `UPDATE` for the app role (policies for select, insert and update; no delete). The foreign key to `environment` has no cascade: an environment with evidence cannot be deleted. Sealing and retention are later milestones.
+- RLS: the policies require both `app.tenant_id` and `app.project_id` (open a chain with `withTenant(ctx, fn, { projectId })`); with either missing, no row is visible.
+- Verify: `verifyChain(ctx)` recomputes the chain from the stored rows (gapless `seq`, `prev_hash` links, every `hash`, the head) and returns `{ ok: true, length, headHash }` or `{ ok: false, seq, reason }`.
+
+Setup for the RLS and ingestion tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, seed as the owner role (the owner is subject to RLS too: run `select set_config('app.tenant_id', ...)` first, one transaction per tenant), create a key with `generateApiKey()` (store `hash` and `prefix` in `api_key`), start the app with `NUXT_DATABASE_URL` as `ctxflow_app` and call `POST /v1/traces`. Check isolation and the `permission denied` on `UPDATE`/`DELETE` by connecting as `ctxflow_app`.
 
 ## UI
 

@@ -10,6 +10,7 @@ import {
   toLedgerSpans,
   type WireFormat,
 } from "../../ingest";
+import { appendSpans } from "../../ledger";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -42,6 +43,11 @@ export default defineEventHandler(async (event) => {
       "unauthenticated",
     );
   }
+  const chain = {
+    tenantId: key.tenantId,
+    projectId: key.projectId,
+    environmentId: key.environmentId,
+  };
   await touchKey(key.tenantId, key.projectId, key.keyId);
 
   if (format === undefined) {
@@ -93,7 +99,8 @@ export default defineEventHandler(async (event) => {
         throw new Rejection("malformed gzip body");
       }
     }
-    toLedgerSpans(decodeTraceRequest(body, format));
+    const spans = toLedgerSpans(decodeTraceRequest(body, format));
+    if (spans.length > 0) await appendSpans(chain, spans);
   } catch (error) {
     if (error instanceof Rejection) {
       return fail(event, format, 400, RPC_INVALID_ARGUMENT, error.message);
