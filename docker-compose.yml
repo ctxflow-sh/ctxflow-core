@@ -2,15 +2,18 @@ services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_USER: ctxflow
-      POSTGRES_PASSWORD: ctxflow
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: ctxflow
+      CTXFLOW_OWNER_PASSWORD: ${CTXFLOW_OWNER_PASSWORD:-ctxflow}
+      CTXFLOW_APP_PASSWORD: ${CTXFLOW_APP_PASSWORD:-ctxflow_app}
     ports:
       - "${CTXFLOW_PG_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ctxflow"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 2s
       retries: 15
 

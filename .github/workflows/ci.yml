@@ -19,3 +19,41 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
+      - run: pnpm build
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ctxflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-retries 15
+    env:
+      CTXFLOW_IT_ADMIN_URL: postgres://postgres:postgres@localhost:5432/ctxflow
+      CTXFLOW_IT_OWNER_URL: postgres://ctxflow:ctxflow@localhost:5432/ctxflow
+      CTXFLOW_IT_APP_URL: postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Create database roles
+        run: sh docker/initdb/01-roles.sh
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: ctxflow
+          PGHOST: localhost
+          PGPASSWORD: postgres
+      # Builds the app once (global setup), then starts .output/server/index.mjs.
+      - run: pnpm test:integration

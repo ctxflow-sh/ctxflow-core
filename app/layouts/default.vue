@@ -7,6 +7,12 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
+
+const session = useSession();
+const { load: loadRole } = useOrgRole();
+// Roles are read after hydration and again whenever the active org changes.
+onMounted(loadRole);
+watch(() => session.value?.session.activeOrganizationId, loadRole);
 </script>
 
 <template>

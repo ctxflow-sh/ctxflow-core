@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 
 export type LoginErrorCode =
-  "cancelled" | "failed" | "email_failed" | "rate_limited";
+  "cancelled" | "failed" | "email_failed" | "rate_limited" | "expired";
 
 const props = withDefaults(
   defineProps<{
@@ -45,6 +45,7 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
   failed: "Sign-in failed. Please try again.",
   email_failed:
     "We could not send the sign-in email. Please try again in a minute.",
+  expired: "This sign-in link is invalid or has expired. Request a new one.",
   rate_limited:
     "Too many sign-in requests. Please wait a minute and try again.",
 };
