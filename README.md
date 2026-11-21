@@ -60,7 +60,7 @@ Roles are org-level and defined once in `shared/access.ts` (used by the server a
 
 Any signed-in user can create an organization (at most 10 each). Server routes call `requirePermission(event, { project: ["create"] })` (`server/utils/require-permission.ts`): 401 without session, 409 without active organization, 403 when the user is not a member of it (the active organization is then cleared, so the UI goes to onboarding) or the role lacks the permission. It returns `{ userId, tenantId, role }`: the tenant is the session's active organization, never a value from the client, and the role is read from the membership row of that same tenant, so switching the active organization concurrently cannot mix them. A new session starts in the user's oldest organization.
 
-API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`. Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
+API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`; API keys under `/api/projects/:id/environments/:environmentId/api-keys` (see API keys). Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
 
 Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) logs the link outside production and fails in production, like the magic link. An invited user signs in first (the login keeps `?next`), then accepts.
 
@@ -68,7 +68,7 @@ Not yet: removing members, changing roles, renaming or deleting projects and env
 
 ### Database roles
 
-Two Postgres roles (ADR-004), same in dev and production:
+Three Postgres roles (ADR-004), same in dev and production (the third, `ctxflow_key_resolver`, is below):
 
 - Owner (`ctxflow`, `DATABASE_MIGRATION_URL`): owns the database and the tables and runs the migrations. `NOSUPERUSER NOBYPASSRLS`, so RLS applies to it too (`FORCE`). Never use it in the app.
 - App (`ctxflow_app`, `NUXT_DATABASE_URL`): `NOBYPASSRLS`, not the owner, `SELECT/INSERT/UPDATE/DELETE` on the `public` tables and `USAGE, SELECT` on sequences (also for tables created later, by default privileges), no DDL, no access to the `drizzle` schema. `TEMPORARY` on the database is revoked from `PUBLIC`.
@@ -79,15 +79,25 @@ CI (a GitHub Actions Postgres service has no initdb): as the service superuser, 
 
 Production: one app role per environment (or `REVOKE CONNECT ON DATABASE <db> FROM PUBLIC` and grant `CONNECT` only to the roles that need it), so a role of another deployment cannot connect.
 
-T7 (API key lookup before the tenant is known): the owner is not a superuser, so a `SECURITY DEFINER` function owned by it still obeys RLS. The function must be owned by a dedicated `NOLOGIN BYPASSRLS` role, or the key table gets a dedicated policy for that lookup.
+A third role, `ctxflow_key_resolver` (`NOLOGIN BYPASSRLS`), owns only the function `ctxflow_resolve_api_key` (see API keys). Only a superuser can create a `BYPASSRLS` role, so `01-roles.sh` creates it and grants it to the owner (`GRANT ctxflow_key_resolver TO ctxflow WITH INHERIT FALSE, SET TRUE`); migration `0004_api_key_rls` fails with a clear message when it is missing. On an existing volume or in CI create it by hand with the same two statements. It has `SELECT` on six columns of `api_key` and nothing else.
 
 ### Row-level security
 
-`project` and `environment` have `ENABLE` and `FORCE ROW LEVEL SECURITY` with one `tenant_isolation` policy (`USING` and `WITH CHECK`): `tenant_id = app.tenant_id`, plus `project_id = app.project_id` when that setting is present. Ids are `text`. A missing or empty setting gives no rows (fail closed). Better Auth tables are global and have no RLS.
+`project`, `environment` and `api_key` have `ENABLE` and `FORCE ROW LEVEL SECURITY` with one `tenant_isolation` policy (`USING` and `WITH CHECK`): `tenant_id = app.tenant_id`, plus `project_id = app.project_id` when that setting is present. Ids are `text`. A missing or empty setting gives no rows (fail closed). Better Auth tables are global and have no RLS.
 
 The rule: **all access to tenant tables goes through `withTenant(ctx, (tx) => ...)`** (`server/utils/tenant.ts`), with `ctx` from `requirePermission`. It opens a transaction and sets `app.tenant_id` (and `app.project_id` when you pass `{ projectId }`) with `set_config(..., true)`, so the settings end with the transaction. Do not use `useDb()` for tenant tables; it returns no rows. Append-only tables (the ledger) must `REVOKE UPDATE, DELETE, TRUNCATE` from `ctxflow_app` and use separate `FOR SELECT` and `FOR INSERT` policies, not the single `USING`/`WITH CHECK` policy of `0002_rls_app_role.sql`. `withTenant` throws on an empty `tenantId` or `projectId`. RLS is declared in migration SQL, not in the Drizzle schema, so never run `drizzle-kit push`. Every new tenant table needs `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY` and a policy in its migration (copy `0002_rls_app_role.sql`).
 
 For RLS tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, then connect with `NUXT_DATABASE_URL` (app role) to check isolation and with `DATABASE_MIGRATION_URL` to seed data.
+
+## API keys
+
+Project API keys authenticate ingestion (ADR-004). Several active keys per environment; `owner`, `admin` and `member` create and revoke, `viewer` reads. Table `api_key` (`tenant_id`, `project_id`, `environment_id` with a composite FK to `environment`), RLS like the other tenant tables.
+
+- Secret: `ctx_<8 hex>_<43 base64url chars>` (256 bits from `crypto.randomBytes`). Only its SHA-256 hex (`hash`, unique) is stored, plus the visible `prefix` (`ctx_` + 8 hex). The secret is returned once, by the create endpoint. A lost key is revoked and replaced.
+- API: `GET/POST /api/projects/:projectId/environments/:environmentId/api-keys`, `POST .../api-keys/:keyId/revoke`. Lists never include the hash. UI: per environment on `/projects/:id`.
+- Lookup before the tenant is known (ingestion): `resolveApiKey(secret)` in `server/utils/api-key.ts` hashes the secret and calls the SQL function `ctxflow_resolve_api_key(p_hash)` through the app connection. It returns `{ keyId, tenantId, projectId, environmentId }`, or `null` when the secret is malformed, unknown or revoked. The function is `SECURITY DEFINER`, `STABLE`, `search_path = ''` (every reference is schema-qualified), owned by `ctxflow_key_resolver`, `EXECUTE` only for `ctxflow_app`. It matches the unique hash index, so no constant-time comparison is needed. It is read-only: the ingestion route must set `last_used_at` inside `withTenant` (not wired yet, T8).
+
+Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has its own checks) pass `server/middleware/csrf.ts`: the `Origin` (or `Referer`) must equal `BETTER_AUTH_URL` (the request origin when unset), and a request with a body must be `application/json`. Else 403 or 415. Ingestion routes (T8) authenticate with keys, not cookies, and live outside `/api/`.
 
 ## UI
 

@@ -22,6 +22,20 @@
       "when": 1795292397904,
       "tag": "0002_rls_app_role",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795292941947,
+      "tag": "0003_api_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795292942571,
+      "tag": "0004_api_key_rls",
+      "breakpoints": true
     }
   ]
 }
