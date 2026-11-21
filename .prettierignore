@@ -3,3 +3,5 @@
 node_modules
 pnpm-lock.yaml
 server/db/migrations
+server/semconv/generated.ts
+server/semconv/*.json
