@@ -4,12 +4,13 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 
 ## Layout
 
-| Path                  | What it is                                               |
-| --------------------- | -------------------------------------------------------- |
-| `app/`                | Web (Vue)                                                |
-| `server/api/`         | HTTP API (Nitro handlers)                                |
-| `server/utils/db.ts`  | Shared Drizzle client (`useDb()`)                        |
-| `server/db/schema.ts` | Drizzle schema; migrations go to `server/db/migrations/` |
+| Path                 | What it is                                               |
+| -------------------- | -------------------------------------------------------- |
+| `app/`               | Web (Vue)                                                |
+| `server/api/`        | HTTP API (Nitro handlers)                                |
+| `server/utils/db.ts` | Shared Drizzle client (`useDb()`)                        |
+| `server/auth/`       | Better Auth config and magic-link sender                 |
+| `server/db/schema/`  | Drizzle schema; migrations go to `server/db/migrations/` |
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
 
@@ -21,9 +22,25 @@ Requires Node ≥ 24, pnpm 11 and Docker.
 pnpm install
 cp .env.example .env
 docker compose up -d --wait postgres   # CTXFLOW_PG_PORT to change the host port
+pnpm db:migrate                        # apply migrations
 pnpm dev
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
+
+## Auth
+
+[Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google OAuth and the organization plugin (the org UI comes later). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
+
+| Variable                                   | Purpose                                                                                                        |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `NUXT_DATABASE_URL`                        | Postgres connection (also used by `drizzle-kit`)                                                               |
+| `BETTER_AUTH_SECRET`                       | Signing secret, `openssl rand -base64 32`                                                                      |
+| `BETTER_AUTH_URL`                          | Public base URL of the app, e.g. `http://localhost:3000`                                                       |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google` |
+
+No mail provider yet: `sendMagicLink` (`server/auth/send-magic-link.ts`) logs the link to the server console. Replace its body to plug a provider in.
+
+After changing auth plugins, regenerate the schema with `npx @better-auth/cli generate`, then `pnpm db:generate && pnpm db:migrate`.
 
 ## UI
 
