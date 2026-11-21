@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { ApiKeySummary } from "../../../../../../../../shared/tenancy";
 import { apiKey } from "../../../../../../../db/schema";
 
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event): Promise<ApiKeySummary> => {
     (tx) =>
       tx
         .update(apiKey)
-        .set({ revokedAt: new Date() })
+        .set({ revokedAt: sql`now()` })
         .where(
           and(
             eq(apiKey.tenantId, ctx.tenantId),

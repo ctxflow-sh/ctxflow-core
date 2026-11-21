@@ -15,5 +15,5 @@ ALTER ROLE ctxflow_app LOGIN PASSWORD :'app_password';
 -- Owner of ctxflow_resolve_api_key (migration 0004): the only BYPASSRLS role, no login, SELECT on a few api_key columns.
 -- Only a superuser can create it; the owner is a member so the migration can hand the function over.
 CREATE ROLE ctxflow_key_resolver NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
-GRANT ctxflow_key_resolver TO ctxflow;
+GRANT ctxflow_key_resolver TO ctxflow WITH INHERIT FALSE, SET TRUE;
 SQL

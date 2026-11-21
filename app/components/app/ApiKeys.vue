@@ -195,11 +195,13 @@ async function revoke(): Promise<void> {
       </DialogContent>
     </Dialog>
 
-    <Dialog
-      :open="secret !== null"
-      @update:open="(open) => !open && (secret = null)"
-    >
-      <DialogContent>
+    <Dialog :open="secret !== null">
+      <DialogContent
+        :show-close-button="false"
+        @escape-key-down.prevent
+        @pointer-down-outside.prevent
+        @interact-outside.prevent
+      >
         <DialogHeader>
           <DialogTitle>Copy your API key</DialogTitle>
           <DialogDescription> Store it in a safe place now. </DialogDescription>

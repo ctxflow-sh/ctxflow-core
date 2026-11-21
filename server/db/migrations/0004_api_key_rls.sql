@@ -36,7 +36,7 @@ RETURNS TABLE (key_id text, tenant_id text, project_id text, environment_id text
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = ''
 AS $$
   SELECT k.id, k.tenant_id, k.project_id, k.environment_id
   FROM public.api_key k

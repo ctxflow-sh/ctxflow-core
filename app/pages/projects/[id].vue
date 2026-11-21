@@ -128,18 +128,19 @@ async function create(): Promise<void> {
       </Table>
     </div>
 
-    <div
-      v-for="env in environments"
-      :key="env.id"
-      class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
-    >
-      <h2 class="text-lg font-semibold tracking-[-0.01em]">{{ env.name }}</h2>
-      <ApiKeys
-        v-if="can({ apiKey: ['read'] })"
-        :project-id="id"
-        :environment-id="env.id"
-        :slug="env.slug"
-      />
-    </div>
+    <template v-if="can({ apiKey: ['read'] })">
+      <div
+        v-for="env in environments"
+        :key="env.id"
+        class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
+      >
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">{{ env.name }}</h2>
+        <AppApiKeys
+          :project-id="id"
+          :environment-id="env.id"
+          :slug="env.slug"
+        />
+      </div>
+    </template>
   </section>
 </template>
