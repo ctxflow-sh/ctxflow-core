@@ -9,6 +9,10 @@ import {
   Rejection,
   TooLarge,
   assertNoContent,
+  MAX_EVENTS,
+  MAX_LINKS,
+  MAX_SPANS,
+  assertRawCounts,
   assertStorable,
   attributesToJson,
   attributesToPayload,
@@ -22,10 +26,7 @@ import {
   type TraceRequest,
 } from "./otlp-schema";
 
-/** Most spans in one request. */
-export const MAX_SPANS = 20_000;
-
-export { Rejection, TooLarge } from "./custody";
+export { MAX_SPANS, Rejection, TooLarge } from "./custody";
 export {
   OTLP_PROTO_VERSION,
   encodeRpcStatusProto,
@@ -46,6 +47,7 @@ export function decodeTraceRequest(
       format === "protobuf"
         ? decodeTraceRequestProto(body)
         : JSON.parse(Buffer.from(body).toString("utf8"));
+    assertRawCounts(raw);
     const parsed = traceRequestSchema.safeParse(raw);
     if (parsed.success) return parsed.data;
     const issue = parsed.error.issues[0];
@@ -133,18 +135,23 @@ function spanBody(span: OtlpSpan, where: string): JsonValue {
   };
 }
 
-/** Index of `value` in `list`, appended when no equal value is there yet (equal = same JSON). */
-function intern(
-  list: JsonValue[],
-  index: Map<string, number>,
-  value: JsonValue,
-): number {
-  const key = JSON.stringify(value);
-  const found = index.get(key);
-  if (found !== undefined) return found;
-  list.push(value);
-  index.set(key, list.length - 1);
-  return list.length - 1;
+/** Counts spans, events and links before any body is built; over a cap is {@link TooLarge}. */
+function assertCounts(request: TraceRequest): void {
+  let spans = 0;
+  let events = 0;
+  let links = 0;
+  for (const resource of request.resourceSpans) {
+    for (const scope of resource.scopeSpans) {
+      spans += scope.spans.length;
+      for (const span of scope.spans) {
+        events += span.events.length;
+        links += span.links.length;
+      }
+      if (spans > MAX_SPANS) throw new TooLarge("too many spans");
+      if (events > MAX_EVENTS) throw new TooLarge("too many span events");
+      if (links > MAX_LINKS) throw new TooLarge("too many span links");
+    }
+  }
 }
 
 /**
@@ -152,13 +159,12 @@ function intern(
  * {@link TooLarge} (413). Any content key at any depth of any attribute (span, events, links,
  * resource, scope), a disallowed `filter` value, a non-empty status message, attributes outside
  * the semantic conventions, a bad id or timestamp, or an unstorable string rejects everything,
- * so nothing is written. Resources and scopes are deduplicated per request.
+ * so nothing is written. Counts (spans, events, links) are capped first. Equal resources and scopes are deduplicated by the ledger (by content hash).
  */
 export function toLedgerBatch(request: TraceRequest): LedgerBatch {
+  assertCounts(request);
   const resources: JsonValue[] = [];
   const scopes: JsonValue[] = [];
-  const resourceIndex = new Map<string, number>();
-  const scopeIndex = new Map<string, number>();
   const spans: LedgerBatch["spans"][number][] = [];
   const counter: AttributeCounter = { count: 0 };
   for (const resource of request.resourceSpans) {
@@ -168,6 +174,8 @@ export function toLedgerBatch(request: TraceRequest): LedgerBatch {
       droppedAttributesCount: resource.resource.droppedAttributesCount,
       schemaUrl: resource.schemaUrl,
     };
+    resources.push(resourcePayload);
+    const resourceRef = resources.length - 1;
     for (const scope of resource.scopeSpans) {
       checkAttributes("scope", scope.scope.attributes, counter);
       const scopePayload: JsonValue = {
@@ -177,6 +185,8 @@ export function toLedgerBatch(request: TraceRequest): LedgerBatch {
         droppedAttributesCount: scope.scope.droppedAttributesCount,
         schemaUrl: scope.schemaUrl,
       };
+      scopes.push(scopePayload);
+      const scopeRef = scopes.length - 1;
       for (const span of scope.spans) {
         const where = `span ${spans.length}`;
         if (spans.length >= MAX_SPANS) throw new TooLarge("too many spans");
@@ -195,8 +205,8 @@ export function toLedgerBatch(request: TraceRequest): LedgerBatch {
         const body = spanBody(span, where);
         assertStorable(body);
         spans.push({
-          resource: intern(resources, resourceIndex, resourcePayload),
-          scope: intern(scopes, scopeIndex, scopePayload),
+          resource: resourceRef,
+          scope: scopeRef,
           span: body,
         });
       }

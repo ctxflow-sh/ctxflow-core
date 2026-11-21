@@ -103,17 +103,41 @@ function prepareEvent(kind: EventKind, payload: JsonValue): PreparedEvent {
   };
 }
 
-/** Serializes and hashes a batch: resource events, scope events, then span events. Pure. */
+/** Prepares each payload and keeps one event per distinct `contentHash`; returns the old-to-new index map. */
+function dedupe(
+  kind: EventKind,
+  payloads: readonly JsonValue[],
+): { events: PreparedEvent[]; remap: number[] } {
+  const events: PreparedEvent[] = [];
+  const byHash = new Map<string, number>();
+  const remap = payloads.map((payload) => {
+    const event = prepareEvent(kind, payload);
+    const found = byHash.get(event.contentHash);
+    if (found !== undefined) return found;
+    events.push(event);
+    byHash.set(event.contentHash, events.length - 1);
+    return events.length - 1;
+  });
+  return { events, remap };
+}
+
+/**
+ * Serializes and hashes a batch: resource events, scope events, then span events. Equal
+ * resources and scopes (same content hash) become one event. Pure.
+ */
 function prepare(batch: LedgerBatch): {
   resources: PreparedEvent[];
   scopes: PreparedEvent[];
   spans: PreparedEvent[];
 } {
-  const resources = batch.resources.map((r) => prepareEvent("resource", r));
-  const scopes = batch.scopes.map((s) => prepareEvent("scope", s));
+  const { events: resources, remap: resourceMap } = dedupe(
+    "resource",
+    batch.resources,
+  );
+  const { events: scopes, remap: scopeMap } = dedupe("scope", batch.scopes);
   const spans = batch.spans.map((s) => {
-    const resource = resources[s.resource];
-    const scope = scopes[s.scope];
+    const resource = resources[resourceMap[s.resource] ?? -1];
+    const scope = scopes[scopeMap[s.scope] ?? -1];
     if (resource === undefined || scope === undefined) {
       throw new Error("ledger: span references a missing resource or scope");
     }

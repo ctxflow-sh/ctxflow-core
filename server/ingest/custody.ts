@@ -20,8 +20,48 @@ export class TooLarge extends Rejection {}
 
 /** Deepest nesting of `AnyValue` (array and key-value list levels) that is accepted. */
 export const MAX_VALUE_DEPTH = 32;
+/** Most spans in one request. */
+export const MAX_SPANS = 20_000;
+/** Most span events, and most span links, in one request. */
+export const MAX_EVENTS = 200_000;
+export const MAX_LINKS = 200_000;
 /** Most attribute entries (all levels, all lists) in one request. */
 export const MAX_ATTRIBUTES = 200_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function items(value: unknown): readonly unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * Counts spans, events and links of an untrusted decoded request (JSON-mapping field names)
+ * before any schema validation, so an amplified body fails fast with {@link TooLarge}.
+ */
+export function assertRawCounts(raw: unknown): void {
+  let spans = 0;
+  let events = 0;
+  let links = 0;
+  if (!isRecord(raw)) return;
+  for (const rs of items(raw.resourceSpans)) {
+    if (!isRecord(rs)) continue;
+    for (const ss of items(rs.scopeSpans)) {
+      if (!isRecord(ss)) continue;
+      const list = items(ss.spans);
+      spans += list.length;
+      if (spans > MAX_SPANS) throw new TooLarge("too many spans");
+      for (const span of list) {
+        if (!isRecord(span)) continue;
+        events += items(span.events).length;
+        links += items(span.links).length;
+      }
+      if (events > MAX_EVENTS) throw new TooLarge("too many span events");
+      if (links > MAX_LINKS) throw new TooLarge("too many span links");
+    }
+  }
+}
 
 const ALLOWED_PATTERNS = FILTER_ALLOWED_KEY_PATTERNS.map((p) => new RegExp(p));
 const BASE64 =
@@ -42,17 +82,28 @@ function filterKeyAllowed(key: string): boolean {
 }
 
 /**
- * Content kind of an attribute, tested on its full dotted path (`parent.child`, `parent.<i>` for
- * array items) and on its bare key, each also lowercased. `drop` wins over `filter`.
+ * Content kind of an attribute: every suffix of its key path (`a.b.c`, `b.c`, `c`; array items
+ * count as `<i>`) is tested, so a wrapper key cannot hide `input.value`. Keys are NFKC-normalized
+ * and lowercased first. `drop` wins over `filter`. O(depth^2) with depth <= MAX_VALUE_DEPTH.
  */
-function kindOf(path: string, key: string): ContentKind | null {
+function kindOf(keys: readonly string[]): ContentKind | null {
+  const norm = keys.map((k) => k.normalize("NFKC").toLowerCase());
   let kind: ContentKind | null = null;
-  for (const candidate of [path, key, path.toLowerCase(), key.toLowerCase()]) {
-    const k = contentKind(candidate);
+  for (let i = 0; i < norm.length; i++) {
+    const k = contentKind(norm.slice(i).join("."));
     if (k === "drop") return "drop";
     if (k === "filter") kind = "filter";
   }
   return kind;
+}
+
+/** Keys must be plain ASCII (no format characters, no look-alike letters from other scripts). */
+function assertPlainKey(key: string): void {
+  if (/\p{Cf}/u.test(key) || /\P{ASCII}/u.test(key)) {
+    throw new Rejection(
+      `attribute key ${show(JSON.stringify(key))} must be plain ASCII without format characters`,
+    );
+  }
 }
 
 /**
@@ -92,10 +143,27 @@ export interface AttributeCounter {
   count: number;
 }
 
+/** Rejects duplicate and non-ASCII keys of one key-value list. */
+function checkList(list: readonly KeyValue[], nested: boolean): void {
+  const seen = new Set<string>();
+  for (const { key } of list) {
+    assertPlainKey(key);
+    if (seen.has(key)) {
+      throw new Rejection(`attribute key ${show(key)} is repeated`);
+    }
+    seen.add(key);
+    if (nested && key.toLowerCase().startsWith("ctxflow.")) {
+      throw new Rejection(
+        `attribute key ${show(key)} is reserved and only valid at the top level`,
+      );
+    }
+  }
+}
+
 function visit(
   key: string,
   value: AnyValue | undefined,
-  parent: string | null,
+  parents: readonly string[],
   depth: number,
   counter: AttributeCounter,
 ): void {
@@ -103,35 +171,39 @@ function visit(
     throw new Rejection("attribute value is nested too deeply");
   counter.count += 1;
   if (counter.count > MAX_ATTRIBUTES) throw new TooLarge("too many attributes");
-  const path = parent === null ? key : `${parent}.${key}`;
-  const kind = kindOf(path, key);
+  const keys = [...parents, key];
+  const kind = kindOf(keys);
   if (kind === "drop") {
     throw new Rejection(
-      `attribute ${show(path)} carries content and is not accepted`,
+      `attribute ${show(keys.join("."))} carries content and is not accepted`,
     );
   }
   if (kind === "filter") {
-    checkFilterValue(path, value);
+    checkFilterValue(keys.join("."), value);
     return;
   }
+  if (value?.kvlistValue !== undefined)
+    checkList(value.kvlistValue.values ?? [], true);
   for (const child of value?.kvlistValue?.values ?? []) {
-    visit(child.key, child.value, path, depth + 1, counter);
+    visit(child.key, child.value, keys, depth + 1, counter);
   }
   (value?.arrayValue?.values ?? []).forEach((item, i) => {
-    visit(String(i), item, path, depth + 1, counter);
+    visit(String(i), item, keys, depth + 1, counter);
   });
 }
 
 /**
- * Rejects content at any depth of an attribute list: the dotted path of every nested key-value
- * list entry and array item (`parent.child`, `parent.<i>`) and its bare key are tested, so
- * `input` holding `{value: ...}` is `input.value`.
+ * Rejects content at any depth of an attribute list: every suffix of the key path of each nested
+ * key-value list entry and array item (`a.b.c`, `b.c`, `c`, `<i>` for items) is tested, so
+ * `wrapper.input.value` is caught as `input.value`. Also rejected: duplicate keys in a list,
+ * non-ASCII or format-character keys, and `ctxflow.*` keys below the top level.
  */
 export function assertNoContent(
   list: readonly KeyValue[],
   counter: AttributeCounter,
 ): void {
-  for (const { key, value } of list) visit(key, value, null, 1, counter);
+  checkList(list, false);
+  for (const { key, value } of list) visit(key, value, [], 1, counter);
 }
 
 function oneMember(value: AnyValue): void {

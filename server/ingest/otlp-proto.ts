@@ -1,4 +1,5 @@
 import protobuf from "protobufjs";
+import { assertRawCounts } from "./custody";
 
 /**
  * OTLP trace messages, a trimmed copy of opentelemetry-proto v1.5.0 (Apache-2.0):
@@ -108,6 +109,7 @@ const rpcStatusType = root.lookupType("otlp.RpcStatus");
  */
 export function decodeTraceRequestProto(body: Uint8Array): unknown {
   const message = requestType.decode(body);
+  assertRawCounts(message);
   return requestType.toObject(message, { longs: String, defaults: false });
 }
 
