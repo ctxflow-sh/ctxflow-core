@@ -21,6 +21,7 @@ export {
 export { AdapterRegistry, detectDialects } from "./registry";
 export { counterSnapshot } from "./metrics";
 export { resetNormalization } from "./reset";
+export { listBlockedChains, type BlockedChain } from "./blocked";
 export type { Adapter, AdapterInput, Entities } from "./types";
 
 /**
@@ -54,10 +55,13 @@ export function requestNormalize(chain: LedgerContext): void {
   running.set(id, false);
   void (async () => {
     try {
+      let more = false;
       do {
         running.set(id, false);
-        await limit.run(() => normalizeChain(chain));
-      } while (running.get(id) === true);
+        // One slot per call (a capped number of batches): a chain with a long backlog queues
+        // again behind the others instead of holding the slot.
+        more = (await limit.run(() => normalizeChain(chain))).more;
+      } while (more || running.get(id) === true);
     } catch {
       // Already logged and stored on the cursor by `normalizeChain`.
     } finally {
@@ -69,7 +73,7 @@ export function requestNormalize(chain: LedgerContext): void {
 /**
  * Normalizes the chains whose ledger head is ahead of their cursor and whose backoff is over.
  * The list comes from `ctxflow_pending_chains` (migration 0010): chain keys only, across
- * tenants, from a function owned by a BYPASSRLS role; the normalizing itself runs under
+ * tenants, least recently served first, from a function owned by a BYPASSRLS role; the normalizing itself runs under
  * `withTenant` as usual. A failing chain does not stop the others.
  */
 export async function sweepPending(): Promise<{
@@ -90,8 +94,10 @@ export async function sweepPending(): Promise<{
       environmentId: row.environment_id,
     };
     try {
-      await limit.run(() => normalizeChain(chain));
+      const result = await limit.run(() => normalizeChain(chain));
       chains += 1;
+      // Backlog left at the batch cap: continue in the background, behind the other chains.
+      if (result.more) requestNormalize(chain);
     } catch (error) {
       failed += 1;
       count("sweep_failures");

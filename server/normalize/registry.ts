@@ -38,6 +38,14 @@ export function detectDialects(input: AdapterInput): Detection[] {
 export class AdapterRegistry {
   constructor(private readonly adapters: readonly Adapter[]) {}
 
+  /** `name@version` of every adapter, sorted and comma-joined: what a skipped event records. */
+  versionTag(): string {
+    return this.adapters
+      .map((a) => `${a.name}@${a.version}`)
+      .sort()
+      .join(",");
+  }
+
   /** Adapters that apply to a span: for each detected dialect, those that support its version. */
   select(input: AdapterInput): Adapter[] {
     const detections = detectDialects(input);

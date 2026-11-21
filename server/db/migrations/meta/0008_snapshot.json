@@ -1,6 +1,6 @@
 {
-  "id": "32bd4538-eb5a-4408-96eb-770c0c218ba5",
-  "prevId": "2de20e2b-67fa-452c-8303-735653ea4530",
+  "id": "35b31774-a455-4aad-b26b-99eb1e898c19",
+  "prevId": "6af17e7e-6b5a-483b-ae4e-9d2dc4cebd0d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -93,12 +93,23 @@
           "primaryKey": false,
           "notNull": true
         },
-        "evidence_ids": {
-          "name": "evidence_ids",
-          "type": "bigint[]",
+        "first_seq": {
+          "name": "first_seq",
+          "type": "bigint",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::bigint[]"
+          "notNull": true
+        },
+        "last_seq": {
+          "name": "last_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_count": {
+          "name": "evidence_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -461,12 +472,23 @@
           "primaryKey": false,
           "notNull": true
         },
-        "evidence_ids": {
-          "name": "evidence_ids",
-          "type": "bigint[]",
+        "first_seq": {
+          "name": "first_seq",
+          "type": "bigint",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::bigint[]"
+          "notNull": true
+        },
+        "last_seq": {
+          "name": "last_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_count": {
+          "name": "evidence_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -674,12 +696,23 @@
           "primaryKey": false,
           "notNull": true
         },
-        "evidence_ids": {
-          "name": "evidence_ids",
-          "type": "bigint[]",
+        "first_seq": {
+          "name": "first_seq",
+          "type": "bigint",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::bigint[]"
+          "notNull": true
+        },
+        "last_seq": {
+          "name": "last_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_count": {
+          "name": "evidence_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -737,6 +770,86 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.evidence_link": {
+      "name": "evidence_link",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "environment_id": {
+          "name": "environment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_kind": {
+          "name": "entity_kind",
+          "type": "entity_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evidence_link_environment_fk": {
+          "name": "evidence_link_environment_fk",
+          "tableFrom": "evidence_link",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id"
+          ],
+          "tableTo": "environment",
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "evidence_link_pk": {
+          "name": "evidence_link_pk",
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "entity_kind",
+            "entity_id",
+            "seq"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -839,6 +952,90 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.normalize_skipped": {
+      "name": "normalize_skipped",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "environment_id": {
+          "name": "environment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "adapter_version": {
+          "name": "adapter_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skipped_at": {
+          "name": "skipped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "normalize_skipped_environment_fk": {
+          "name": "normalize_skipped_environment_fk",
+          "tableFrom": "normalize_skipped",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id"
+          ],
+          "tableTo": "environment",
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "normalize_skipped_pk": {
+          "name": "normalize_skipped_pk",
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "seq"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.principal": {
       "name": "principal",
       "schema": "",
@@ -923,12 +1120,23 @@
           "primaryKey": false,
           "notNull": true
         },
-        "evidence_ids": {
-          "name": "evidence_ids",
-          "type": "bigint[]",
+        "first_seq": {
+          "name": "first_seq",
+          "type": "bigint",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::bigint[]"
+          "notNull": true
+        },
+        "last_seq": {
+          "name": "last_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_count": {
+          "name": "evidence_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -2781,6 +2989,16 @@
         "declared",
         "observed",
         "unresolved"
+      ]
+    },
+    "public.entity_kind": {
+      "name": "entity_kind",
+      "schema": "public",
+      "values": [
+        "agent",
+        "principal",
+        "conversation",
+        "environment_signal"
       ]
     },
     "public.signal_kind": {

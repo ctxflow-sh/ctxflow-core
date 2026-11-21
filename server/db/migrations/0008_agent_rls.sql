@@ -114,6 +114,34 @@ CREATE POLICY "tenant_project_isolation" ON "normalize_cursor"
     AND project_id = nullif(current_setting('app.project_id', true), '')
   );
 --> statement-breakpoint
+ALTER TABLE "evidence_link" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "evidence_link" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY "tenant_project_isolation" ON "evidence_link"
+  USING (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')
+    AND project_id = nullif(current_setting('app.project_id', true), '')
+  )
+  WITH CHECK (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')
+    AND project_id = nullif(current_setting('app.project_id', true), '')
+  );
+--> statement-breakpoint
+ALTER TABLE "normalize_skipped" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "normalize_skipped" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY "tenant_project_isolation" ON "normalize_skipped"
+  USING (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')
+    AND project_id = nullif(current_setting('app.project_id', true), '')
+  )
+  WITH CHECK (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')
+    AND project_id = nullif(current_setting('app.project_id', true), '')
+  );
+--> statement-breakpoint
 -- Guard: fail the migration if a canonical table lacks enforced RLS, or the app role cannot write it.
 DO $$
 DECLARE
@@ -123,7 +151,7 @@ BEGIN
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind = 'r'
-    AND c.relname IN ('agent', 'principal', 'conversation', 'turn', 'tool_call', 'context_item', 'environment_signal', 'normalize_cursor')
+    AND c.relname IN ('agent', 'principal', 'conversation', 'turn', 'tool_call', 'context_item', 'environment_signal', 'normalize_cursor', 'evidence_link', 'normalize_skipped')
     AND NOT (c.relrowsecurity AND c.relforcerowsecurity);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'row-level security is not enabled and forced on: %', bad;
@@ -132,7 +160,7 @@ BEGIN
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind = 'r'
-    AND c.relname IN ('agent', 'principal', 'conversation', 'turn', 'tool_call', 'context_item', 'environment_signal', 'normalize_cursor')
+    AND c.relname IN ('agent', 'principal', 'conversation', 'turn', 'tool_call', 'context_item', 'environment_signal', 'normalize_cursor', 'evidence_link', 'normalize_skipped')
     AND NOT (has_table_privilege('ctxflow_app', c.oid, 'SELECT')
              AND has_table_privilege('ctxflow_app', c.oid, 'INSERT')
              AND has_table_privilege('ctxflow_app', c.oid, 'UPDATE')

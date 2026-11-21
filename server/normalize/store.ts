@@ -4,9 +4,10 @@
  * same chain twice touches no row. Per-trace rows (turn, tool call, context item) are rebuilt
  * from all the spans of the trace, so their evidence is replaced and stale rows are deleted.
  * Aggregate rows (agent, principal, conversation, signal) are built from the new spans only and
- * merged into the stored row in SQL (see `aggregate.ts`): evidence is the sorted union, times are
- * min/max, attributes take the latest non-null value. Every query also filters by tenant and
- * project (defence in depth on top of RLS).
+ * merged into the stored row in SQL (see `aggregate.ts`): evidence is summarized as first and last
+ * `seq` plus a count of the new spans (the list goes to `evidence_link`, insert only), times are
+ * min/max, attributes take the latest non-null value. The work of a batch is O(its new spans).
+ * Every query also filters by tenant and project (defence in depth on top of RLS).
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
@@ -15,6 +16,7 @@ import {
   contextItem,
   conversation,
   environmentSignal,
+  evidenceLink,
   principal,
   toolCall,
   turn,
@@ -26,6 +28,7 @@ import {
   aggregateConversations,
   aggregatePrincipals,
   aggregateSignals,
+  type SignalAggregate,
 } from "./aggregate";
 import { unionSeqs, type TraceEntities } from "./dedup";
 import type {
@@ -35,7 +38,7 @@ import type {
   Entities,
   PrincipalDraft,
   Provenance,
-  SignalDraft,
+  SignalKind,
   ToolCallDraft,
   TurnDraft,
 } from "./types";
@@ -66,24 +69,56 @@ async function inSlices(
   for (const slice of chunks(ids, IN_CHUNK)) await fn(slice);
 }
 
+const provenanceColumns = (p: Provenance) => ({
+  confidence: p.confidence,
+  method: p.method,
+  adapter: p.adapter,
+  adapterVersion: p.adapterVersion,
+});
+
+/** Provenance and evidence list of a per-trace row. */
 function provColumns(p: Provenance) {
   return {
-    confidence: p.confidence,
-    method: p.method,
-    adapter: p.adapter,
-    adapterVersion: p.adapterVersion,
+    ...provenanceColumns(p),
     evidenceIds: unionSeqs(p.evidenceSeqs, []),
+  };
+}
+
+/**
+ * Provenance and evidence summary of an aggregate row from the draft of a batch. The draft's
+ * seqs are the distinct new spans that mention the row, so the count never repeats a span.
+ */
+function aggColumns(p: Provenance) {
+  const seqs = unionSeqs(p.evidenceSeqs, []);
+  const first = seqs[0];
+  const last = seqs.at(-1);
+  if (first === undefined || last === undefined) {
+    throw new Error("aggregate draft without evidence");
+  }
+  return {
+    ...provenanceColumns(p),
+    firstSeq: first,
+    lastSeq: last,
+    evidenceCount: seqs.length,
+  };
+}
+
+/** `ON CONFLICT` merge of the evidence summary of an aggregate row (see `aggColumns`). */
+function mergeSummary(t: {
+  firstSeq: PgColumn;
+  lastSeq: PgColumn;
+  evidenceCount: PgColumn;
+}) {
+  return {
+    firstSeq: sql`least(${t.firstSeq}, ${excluded(t.firstSeq)})`,
+    lastSeq: sql`greatest(${t.lastSeq}, ${excluded(t.lastSeq)})`,
+    evidenceCount: sql`${t.evidenceCount} + ${excluded(t.evidenceCount)}`,
   };
 }
 
 /** `excluded.<column>`: the value proposed by the INSERT of an upsert. */
 function excluded(column: PgColumn): SQL {
   return sql.raw(`excluded."${column.name}"`);
-}
-
-/** Evidence of the stored row united with the proposed one, sorted, no repeats (P6). */
-function unionEvidence(column: PgColumn): SQL {
-  return sql`array(select distinct unnest(${column} || ${excluded(column)}) order by 1)`;
 }
 
 /** True when any of the columns would change; the guard of every `DO UPDATE`. */
@@ -151,7 +186,7 @@ async function upsertAgents(
           serviceName: d.serviceName,
           name: d.name ?? null,
           runtime: d.runtime ?? null,
-          ...provColumns(d.prov),
+          ...aggColumns(d.prov),
         })),
       )
       .onConflictDoUpdate({
@@ -164,11 +199,8 @@ async function upsertAgents(
         set: {
           name: sql`coalesce(${excluded(agent.name)}, ${agent.name})`,
           runtime: sql`coalesce(${excluded(agent.runtime)}, ${agent.runtime})`,
-          evidenceIds: unionEvidence(agent.evidenceIds),
+          ...mergeSummary(agent),
         },
-        setWhere: sql`${agent.name} is distinct from coalesce(${excluded(agent.name)}, ${agent.name})
-          or ${agent.runtime} is distinct from coalesce(${excluded(agent.runtime)}, ${agent.runtime})
-          or ${agent.evidenceIds} is distinct from ${unionEvidence(agent.evidenceIds)}`,
       });
   }
 }
@@ -186,7 +218,7 @@ async function upsertPrincipals(
           ...keyOf(chain),
           userRef: d.userRef,
           kind: d.kind ?? "human",
-          ...provColumns(d.prov),
+          ...aggColumns(d.prov),
         })),
       )
       .onConflictDoUpdate({
@@ -198,10 +230,8 @@ async function upsertPrincipals(
         ],
         set: {
           kind: excluded(principal.kind),
-          evidenceIds: unionEvidence(principal.evidenceIds),
+          ...mergeSummary(principal),
         },
-        setWhere: sql`${principal.kind} is distinct from ${excluded(principal.kind)}
-          or ${principal.evidenceIds} is distinct from ${unionEvidence(principal.evidenceIds)}`,
       });
   }
 }
@@ -262,7 +292,7 @@ async function upsertConversations(
               : (principals.get(d.userRef) ?? null),
           firstSeen: d.firstSeen,
           lastSeen: d.lastSeen,
-          ...provColumns(d.prov),
+          ...aggColumns(d.prov),
         })),
       )
       .onConflictDoUpdate({
@@ -277,13 +307,8 @@ async function upsertConversations(
           principalId: sql`coalesce(${excluded(conversation.principalId)}, ${conversation.principalId})`,
           firstSeen: sql`least(${conversation.firstSeen}, ${excluded(conversation.firstSeen)})`,
           lastSeen: sql`greatest(${conversation.lastSeen}, ${excluded(conversation.lastSeen)})`,
-          evidenceIds: unionEvidence(conversation.evidenceIds),
+          ...mergeSummary(conversation),
         },
-        setWhere: sql`${conversation.firstSeen} > ${excluded(conversation.firstSeen)}
-          or ${conversation.lastSeen} < ${excluded(conversation.lastSeen)}
-          or ${conversation.agentId} is distinct from coalesce(${excluded(conversation.agentId)}, ${conversation.agentId})
-          or ${conversation.principalId} is distinct from coalesce(${excluded(conversation.principalId)}, ${conversation.principalId})
-          or ${conversation.evidenceIds} is distinct from ${unionEvidence(conversation.evidenceIds)}`,
       });
   }
 }
@@ -471,9 +496,8 @@ async function upsertContextItems(
 async function upsertSignals(
   tx: TenantTx,
   chain: LedgerContext,
-  drafts: readonly SignalDraft[],
+  rows: readonly SignalAggregate[],
 ): Promise<void> {
-  const rows = aggregateSignals(drafts);
   for (const part of chunks(rows)) {
     await tx
       .insert(environmentSignal)
@@ -484,7 +508,7 @@ async function upsertSignals(
           firstSeen,
           lastSeen,
           coverage: draft.coverage ?? null,
-          ...provColumns(draft.prov),
+          ...aggColumns(draft.prov),
         })),
       )
       .onConflictDoUpdate({
@@ -498,14 +522,55 @@ async function upsertSignals(
           firstSeen: sql`least(${environmentSignal.firstSeen}, ${excluded(environmentSignal.firstSeen)})`,
           lastSeen: sql`greatest(${environmentSignal.lastSeen}, ${excluded(environmentSignal.lastSeen)})`,
           coverage: sql`coalesce(${excluded(environmentSignal.coverage)}, ${environmentSignal.coverage})`,
-          evidenceIds: unionEvidence(environmentSignal.evidenceIds),
+          ...mergeSummary(environmentSignal),
         },
-        setWhere: sql`${environmentSignal.firstSeen} > ${excluded(environmentSignal.firstSeen)}
-          or ${environmentSignal.lastSeen} < ${excluded(environmentSignal.lastSeen)}
-          or ${environmentSignal.coverage} is distinct from coalesce(${excluded(environmentSignal.coverage)}, ${environmentSignal.coverage})
-          or ${environmentSignal.evidenceIds} is distinct from ${unionEvidence(environmentSignal.evidenceIds)}`,
       });
   }
+}
+
+type EntityKind = (typeof evidenceLink.entityKind.enumValues)[number];
+
+/** Links per INSERT: six parameters each, far below the limit of one statement. */
+const LINK_CHUNK = 2000;
+
+/** Insert-only `evidence_link` rows of the aggregates of a batch: O(new spans). */
+async function insertLinks(
+  tx: TenantTx,
+  chain: LedgerContext,
+  kind: EntityKind,
+  rows: readonly { entityId: number; seqs: readonly number[] }[],
+): Promise<void> {
+  const links = rows.flatMap((r) =>
+    r.seqs.map((seq) => ({
+      ...keyOf(chain),
+      entityKind: kind,
+      entityId: r.entityId,
+      seq,
+    })),
+  );
+  for (const part of chunks(links, LINK_CHUNK)) {
+    await tx.insert(evidenceLink).values(part).onConflictDoNothing();
+  }
+}
+
+async function signalIds(
+  tx: TenantTx,
+  chain: LedgerContext,
+  signals: SignalKind[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (signals.length === 0) return out;
+  const rows = await tx
+    .select({ id: environmentSignal.id, signal: environmentSignal.signal })
+    .from(environmentSignal)
+    .where(
+      and(
+        inChain(environmentSignal, chain),
+        inArray(environmentSignal.signal, signals),
+      ),
+    );
+  for (const r of rows) out.set(r.signal, r.id);
+  return out;
 }
 
 /** Numbers the turns of the conversations by start time. Rewrites only the rows that move. */
@@ -550,8 +615,11 @@ export async function writeEntities(
   const principals = aggregatePrincipals(aggregate.principals);
   const conversations = aggregateConversations(aggregate.conversations);
 
-  // Conversations the touched turns belong to now; their numbering changes if the turn moves
-  // or disappears, and one left without turns is removed.
+  const signals = aggregateSignals(aggregate.signals);
+
+  // Conversations the touched turns belong to now; their numbering changes if a turn moves or
+  // disappears. Conversations are never deleted here: they exist because the ledger mentions
+  // them, whatever happens to their turns (only `resetNormalization` removes them).
   const priorTurns: { id: number; conversationId: number | null }[] = [];
   for (const part of chunks(traceIds, IN_CHUNK)) {
     priorTurns.push(
@@ -572,6 +640,7 @@ export async function writeEntities(
   const agentIdMap = await agentIds(tx, chain, [
     ...new Set(
       [
+        ...agents.map((a) => a.serviceName),
         ...conversations.map((c) => c.serviceName),
         ...trace.turns.map((t) => t.serviceName),
       ].filter((n): n is string => n !== undefined),
@@ -579,9 +648,10 @@ export async function writeEntities(
   ]);
   const principalIdMap = await principalIds(tx, chain, [
     ...new Set(
-      conversations
-        .map((c) => c.userRef)
-        .filter((r): r is string => r !== undefined),
+      [
+        ...principals.map((p) => p.userRef),
+        ...conversations.map((c) => c.userRef),
+      ].filter((r): r is string => r !== undefined),
     ),
   ]);
   await upsertConversations(
@@ -710,7 +780,7 @@ export async function writeEntities(
       tx.delete(turn).where(and(inChain(turn, chain), inArray(turn.id, slice))),
   );
 
-  // Numbering of every conversation a touched turn was or is in; then drop the ones left empty.
+  // Numbering of every conversation a touched turn was or is in.
   const affected = new Set(priorConversations);
   for (const t of trace.turns) {
     const id =
@@ -720,16 +790,49 @@ export async function writeEntities(
     if (id !== undefined) affected.add(id);
   }
   await renumberTurns(tx, chain, [...affected]);
-  await inSlices([...priorConversations], (slice) =>
-    tx.delete(conversation).where(
-      and(
-        inChain(conversation, chain),
-        inArray(conversation.id, slice),
-        sql`not exists (select 1 from turn where turn.conversation_id = ${conversation.id}
-          and turn.tenant_id = ${conversation.tenantId} and turn.project_id = ${conversation.projectId}
-          and turn.environment_id = ${conversation.environmentId})`,
-      ),
+  await upsertSignals(tx, chain, signals);
+
+  // "Why": one insert-only link per new span that mentions each aggregate row.
+  const links = <T>(
+    drafts: readonly (T & { prov: Provenance })[],
+    idOf: (d: T) => number | undefined,
+  ) =>
+    drafts.flatMap((d) => {
+      const entityId = idOf(d);
+      return entityId === undefined
+        ? []
+        : [{ entityId, seqs: d.prov.evidenceSeqs }];
+    });
+  await insertLinks(
+    tx,
+    chain,
+    "agent",
+    links(agents, (d) => agentIdMap.get(d.serviceName)),
+  );
+  await insertLinks(
+    tx,
+    chain,
+    "principal",
+    links(principals, (d) => principalIdMap.get(d.userRef)),
+  );
+  await insertLinks(
+    tx,
+    chain,
+    "conversation",
+    links(conversations, (d) => conversationIdMap.get(d.conversationKey)),
+  );
+  const signalIdMap = await signalIds(
+    tx,
+    chain,
+    signals.map((s) => s.draft.signal),
+  );
+  await insertLinks(
+    tx,
+    chain,
+    "environment_signal",
+    links(
+      signals.map((s) => s.draft),
+      (d) => signalIdMap.get(d.signal),
     ),
   );
-  await upsertSignals(tx, chain, aggregate.signals);
 }

@@ -1,4 +1,5 @@
 CREATE TYPE "public"."confidence" AS ENUM('verified', 'declared', 'observed', 'unresolved');--> statement-breakpoint
+CREATE TYPE "public"."entity_kind" AS ENUM('agent', 'principal', 'conversation', 'environment_signal');--> statement-breakpoint
 CREATE TYPE "public"."signal_kind" AS ENUM('S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11');--> statement-breakpoint
 CREATE TABLE "agent" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "agent_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
@@ -13,7 +14,9 @@ CREATE TABLE "agent" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+	"first_seq" bigint NOT NULL,
+	"last_seq" bigint NOT NULL,
+	"evidence_count" bigint NOT NULL,
 	CONSTRAINT "agent_chain_id_uq" UNIQUE("tenant_id","project_id","environment_id","id")
 );
 --> statement-breakpoint
@@ -52,7 +55,9 @@ CREATE TABLE "conversation" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+	"first_seq" bigint NOT NULL,
+	"last_seq" bigint NOT NULL,
+	"evidence_count" bigint NOT NULL,
 	CONSTRAINT "conversation_chain_id_uq" UNIQUE("tenant_id","project_id","environment_id","id")
 );
 --> statement-breakpoint
@@ -70,7 +75,19 @@ CREATE TABLE "environment_signal" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL
+	"first_seq" bigint NOT NULL,
+	"last_seq" bigint NOT NULL,
+	"evidence_count" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "evidence_link" (
+	"tenant_id" text NOT NULL,
+	"project_id" text NOT NULL,
+	"environment_id" text NOT NULL,
+	"entity_kind" "entity_kind" NOT NULL,
+	"entity_id" bigint NOT NULL,
+	"seq" bigint NOT NULL,
+	CONSTRAINT "evidence_link_pk" PRIMARY KEY("tenant_id","project_id","environment_id","entity_kind","entity_id","seq")
 );
 --> statement-breakpoint
 CREATE TABLE "normalize_cursor" (
@@ -86,6 +103,17 @@ CREATE TABLE "normalize_cursor" (
 	CONSTRAINT "normalize_cursor_tenant_id_project_id_environment_id_pk" PRIMARY KEY("tenant_id","project_id","environment_id")
 );
 --> statement-breakpoint
+CREATE TABLE "normalize_skipped" (
+	"tenant_id" text NOT NULL,
+	"project_id" text NOT NULL,
+	"environment_id" text NOT NULL,
+	"seq" bigint NOT NULL,
+	"error_code" text NOT NULL,
+	"adapter_version" text NOT NULL,
+	"skipped_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "normalize_skipped_pk" PRIMARY KEY("tenant_id","project_id","environment_id","seq")
+);
+--> statement-breakpoint
 CREATE TABLE "principal" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "principal_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"tenant_id" text NOT NULL,
@@ -98,7 +126,9 @@ CREATE TABLE "principal" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+	"first_seq" bigint NOT NULL,
+	"last_seq" bigint NOT NULL,
+	"evidence_count" bigint NOT NULL,
 	CONSTRAINT "principal_chain_id_uq" UNIQUE("tenant_id","project_id","environment_id","id")
 );
 --> statement-breakpoint
@@ -154,7 +184,9 @@ ALTER TABLE "conversation" ADD CONSTRAINT "conversation_environment_fk" FOREIGN 
 ALTER TABLE "conversation" ADD CONSTRAINT "conversation_agent_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","agent_id") REFERENCES "public"."agent"("tenant_id","project_id","environment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "conversation" ADD CONSTRAINT "conversation_principal_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","principal_id") REFERENCES "public"."principal"("tenant_id","project_id","environment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "environment_signal" ADD CONSTRAINT "environment_signal_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "evidence_link" ADD CONSTRAINT "evidence_link_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "normalize_cursor" ADD CONSTRAINT "normalize_cursor_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "normalize_skipped" ADD CONSTRAINT "normalize_skipped_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "principal" ADD CONSTRAINT "principal_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tool_call" ADD CONSTRAINT "tool_call_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tool_call" ADD CONSTRAINT "tool_call_turn_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","turn_id") REFERENCES "public"."turn"("tenant_id","project_id","environment_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

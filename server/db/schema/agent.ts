@@ -40,6 +40,14 @@ export const confidence = pgEnum("confidence", [
   "unresolved",
 ]);
 
+/** Aggregate entities that `evidence_link` can point at. */
+export const entityKind = pgEnum("entity_kind", [
+  "agent",
+  "principal",
+  "conversation",
+  "environment_signal",
+]);
+
 /** Capability signals of core-architecture §2.5. */
 export const signalKind = pgEnum("signal_kind", [
   "S1",
@@ -114,7 +122,7 @@ function chainIdUnique(name: string, t: ChainParent) {
   return unique(name).on(t.tenantId, t.projectId, t.environmentId, t.id);
 }
 
-/** Common columns of every derived row. */
+/** Provenance columns of every derived row (no evidence list: see `perTraceEvidence`). */
 const derived = {
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
@@ -124,15 +132,31 @@ const derived = {
   method: text("method").notNull(),
   adapter: text("adapter").notNull(),
   adapterVersion: text("adapter_version").notNull(),
-  /**
-   * `evidence_event.seq` values (same chain) that justify the row, sorted and without repeats.
-   * Aggregate rows hold the union of all their sightings (merged in SQL on upsert), so the value
-   * does not depend on how the ledger was split into batches.
-   */
+};
+
+/**
+ * Per-trace rows (turn, tool_call, context_item) are rebuilt from all the spans of their trace:
+ * `evidence_ids` holds the `evidence_event.seq` values (same chain) that justify the row, sorted
+ * and without repeats. The size is bounded by the spans of one trace.
+ */
+const perTraceEvidence = {
   evidenceIds: bigint("evidence_ids", { mode: "number" })
     .array()
     .notNull()
     .default(sql`'{}'::bigint[]`),
+};
+
+/**
+ * Evidence summary of the aggregate rows (agent, principal, conversation, environment_signal),
+ * which are seen by every span that mentions them and so cannot hold a list: the first and last
+ * `seq` and how many distinct spans mentioned the row. Each batch adds only the spans that are
+ * new in it, so the values do not depend on how the ledger was split into batches. The full list
+ * is in `evidence_link`.
+ */
+const aggregateEvidence = {
+  firstSeq: bigint("first_seq", { mode: "number" }).notNull(),
+  lastSeq: bigint("last_seq", { mode: "number" }).notNull(),
+  evidenceCount: bigint("evidence_count", { mode: "number" }).notNull(),
 };
 
 const id = () =>
@@ -149,6 +173,7 @@ export const agent = pgTable(
     /** codex, n8n, langgraph... */
     runtime: text("runtime"),
     ...derived,
+    ...aggregateEvidence,
   },
   (t) => [
     environmentFk("agent_environment_fk", t),
@@ -172,6 +197,7 @@ export const principal = pgTable(
     /** `human` or `service`. */
     kind: text("kind").notNull().default("human"),
     ...derived,
+    ...aggregateEvidence,
   },
   (t) => [
     environmentFk("principal_environment_fk", t),
@@ -198,6 +224,7 @@ export const conversation = pgTable(
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
     lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
     ...derived,
+    ...aggregateEvidence,
   },
   (t) => [
     environmentFk("conversation_environment_fk", t),
@@ -234,6 +261,7 @@ export const turn = pgTable(
     /** Watermark: no more spans of the trace are expected. */
     closed: boolean("closed").notNull().default(false),
     ...derived,
+    ...perTraceEvidence,
   },
   (t) => [
     environmentFk("turn_environment_fk", t),
@@ -267,6 +295,7 @@ export const toolCall = pgTable(
     /** Pairing of the client and server side of the same call. */
     pairId: text("pair_id"),
     ...derived,
+    ...perTraceEvidence,
   },
   (t) => [
     environmentFk("tool_call_environment_fk", t),
@@ -294,6 +323,7 @@ export const contextItem = pgTable(
     /** Hash of the content made at the edge (S6). */
     contentHash: text("content_hash"),
     ...derived,
+    ...perTraceEvidence,
   },
   (t) => [
     environmentFk("context_item_environment_fk", t),
@@ -316,6 +346,7 @@ export const environmentSignal = pgTable(
     /** Share (0..1) of the units that carry the signal, when it has a denominator. */
     coverage: doublePrecision("coverage"),
     ...derived,
+    ...aggregateEvidence,
   },
   (t) => [
     environmentFk("environment_signal_environment_fk", t),
@@ -351,5 +382,62 @@ export const normalizeCursor = pgTable(
   (t) => [
     primaryKey({ columns: [t.tenantId, t.projectId, t.environmentId] }),
     environmentFk("normalize_cursor_environment_fk", t),
+  ],
+);
+
+/**
+ * "Why does the core say this?" (core-architecture §4.2): one row per (aggregate entity, ledger
+ * `seq`) that justified it. The normalizer only inserts (`ON CONFLICT DO NOTHING`), O(new spans)
+ * per batch; rows go away with a reset. `entity_id` is polymorphic (`entity_kind` picks the
+ * table), so there is no foreign key to it.
+ */
+export const evidenceLink = pgTable(
+  "evidence_link",
+  {
+    ...chainKey,
+    entityKind: entityKind("entity_kind").notNull(),
+    entityId: bigint("entity_id", { mode: "number" }).notNull(),
+    seq: bigint("seq", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "evidence_link_pk",
+      columns: [
+        t.tenantId,
+        t.projectId,
+        t.environmentId,
+        t.entityKind,
+        t.entityId,
+        t.seq,
+      ],
+    }),
+    environmentFk("evidence_link_environment_fk", t),
+  ],
+);
+
+/**
+ * Ledger events the normalizer gave up on (dead letter): a span that kept failing after the
+ * retries, found by bisecting the failing batch. The cursor moved past it; `resetNormalization`
+ * clears the table so the next run retries them. Error code only, never payload.
+ */
+export const normalizeSkipped = pgTable(
+  "normalize_skipped",
+  {
+    ...chainKey,
+    seq: bigint("seq", { mode: "number" }).notNull(),
+    /** Name and Postgres code of the failure. */
+    errorCode: text("error_code").notNull(),
+    /** Adapters of the registry that ran, `name@version` joined by commas. */
+    adapterVersion: text("adapter_version").notNull(),
+    skippedAt: timestamp("skipped_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "normalize_skipped_pk",
+      columns: [t.tenantId, t.projectId, t.environmentId, t.seq],
+    }),
+    environmentFk("normalize_skipped_environment_fk", t),
   ],
 );
