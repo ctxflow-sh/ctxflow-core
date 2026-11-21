@@ -1,8 +1,11 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { magicLink, organization } from "better-auth/plugins";
+import { asc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
+import { ac, roles } from "../../shared/access";
+import { sendInvitation } from "./send-invitation";
 import { sendMagicLink } from "./send-magic-link";
 
 /** True when Google OAuth credentials are configured in the environment. */
@@ -37,10 +40,43 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       googleId && googleSecret
         ? { google: { clientId: googleId, clientSecret: googleSecret } }
         : {},
+    databaseHooks: {
+      session: {
+        create: {
+          // Start every session in the user's oldest organization, if any.
+          before: async (session) => {
+            const [first] = await db
+              .select({ organizationId: schema.member.organizationId })
+              .from(schema.member)
+              .where(eq(schema.member.userId, session.userId))
+              .orderBy(asc(schema.member.createdAt))
+              .limit(1);
+            return {
+              data: {
+                ...session,
+                activeOrganizationId: first?.organizationId ?? null,
+              },
+            };
+          },
+        },
+      },
+    },
     plugins: [
       magicLink({ sendMagicLink, storeToken: "hashed" }),
-      // Org creation is opened to users in M05 T5.
-      organization({ allowUserToCreateOrganization: false }),
+      organization({
+        ac,
+        roles,
+        allowUserToCreateOrganization: true,
+        organizationLimit: 10,
+        sendInvitationEmail: ({ id, email, role, organization }) =>
+          sendInvitation({
+            id,
+            email,
+            role,
+            organizationName: organization.name,
+            url: `${process.env.BETTER_AUTH_URL ?? ""}/accept-invitation/${id}`,
+          }),
+      }),
     ],
   });
 }

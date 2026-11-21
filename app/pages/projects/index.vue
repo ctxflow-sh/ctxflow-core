@@ -1,0 +1,112 @@
+<script setup lang="ts">
+/** Projects of the active organization, with create for roles that may. */
+import { toast } from "vue-sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { errorMessage } from "@/lib/errors";
+
+useHead({ title: "Projects · ctxflow" });
+
+const { can } = useOrgRole();
+const { data: projects, refresh } = await useFetch("/api/projects");
+
+const name = ref("");
+const pending = ref(false);
+
+async function create(): Promise<void> {
+  if (name.value.trim() === "" || pending.value) return;
+  pending.value = true;
+  try {
+    const created = await $fetch("/api/projects", {
+      method: "POST",
+      body: { name: name.value },
+    });
+    name.value = "";
+    await navigateTo(`/projects/${encodeURIComponent(created.id)}`);
+  } catch (error) {
+    toast.error(errorMessage(error, "Could not create the project."));
+    await refresh();
+  } finally {
+    pending.value = false;
+  }
+}
+</script>
+
+<template>
+  <section class="mx-auto flex max-w-3xl flex-col gap-6">
+    <div>
+      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Projects</h1>
+      <p class="text-sm text-muted-foreground">
+        A project is the isolation boundary: its data and keys never mix with
+        another project.
+      </p>
+    </div>
+
+    <form
+      v-if="can({ project: ['create'] })"
+      class="flex items-end gap-3"
+      @submit.prevent="create"
+    >
+      <div class="flex flex-1 flex-col gap-1.75">
+        <Label for="project-name">New project</Label>
+        <Input
+          id="project-name"
+          v-model="name"
+          placeholder="support-agent"
+          data-testid="project-name"
+          :disabled="pending"
+        />
+      </div>
+      <Button
+        type="submit"
+        data-testid="project-create"
+        :disabled="pending || name.trim() === ''"
+      >
+        Create project
+      </Button>
+    </form>
+
+    <div class="rounded-xl border border-border bg-card">
+      <Table data-testid="project-list">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Slug</TableHead>
+            <TableHead class="text-right">Created</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow v-if="!projects?.length" data-testid="project-empty">
+            <TableCell colspan="3" class="text-center text-muted-foreground">
+              No projects yet.
+            </TableCell>
+          </TableRow>
+          <TableRow
+            v-for="p in projects"
+            :key="p.id"
+            :data-testid="`project-row-${p.slug}`"
+          >
+            <TableCell>
+              <NuxtLink :to="`/projects/${p.id}`" class="hover:text-primary">{{
+                p.name
+              }}</NuxtLink>
+            </TableCell>
+            <TableCell class="font-mono text-[13px]">{{ p.slug }}</TableCell>
+            <TableCell class="text-right text-muted-foreground">{{
+              new Date(p.createdAt).toLocaleDateString()
+            }}</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </div>
+  </section>
+</template>

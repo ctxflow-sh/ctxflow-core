@@ -3,6 +3,7 @@ import {
   magicLinkClient,
   organizationClient,
 } from "better-auth/client/plugins";
+import { ac, roles } from "../../shared/access";
 
 /**
  * Typed Better Auth client for the browser (same-origin, no baseURL). It must
@@ -10,7 +11,7 @@ import {
  */
 export function createClient() {
   return createAuthClient({
-    plugins: [magicLinkClient(), organizationClient()],
+    plugins: [magicLinkClient(), organizationClient({ ac, roles })],
   });
 }
 

@@ -1,12 +1,15 @@
 <script setup lang="ts">
 /** Sign-in route: magic link and Google through Better Auth (ADR-004). */
 import LoginForm from "@/components/auth/LoginForm.vue";
+import { safeNext } from "@/lib/safe-next";
 
 definePageMeta({ layout: "auth" });
 useHead({ title: "Sign in · ctxflow" });
 
 const route = useRoute();
 const { data: providers } = await useFetch("/api/auth-providers");
+
+const next = computed(() => safeNext(route.query.next));
 
 const pending = ref(false);
 const sent = ref(false);
@@ -49,7 +52,7 @@ async function onMagicLink(email: string): Promise<void> {
     () =>
       authClient.signIn.magicLink({
         email,
-        callbackURL: "/",
+        callbackURL: next.value,
         errorCallbackURL: "/login",
       }),
     "email_failed",
@@ -62,7 +65,7 @@ async function onGoogle(): Promise<void> {
     () =>
       authClient.signIn.social({
         provider: "google",
-        callbackURL: "/",
+        callbackURL: next.value,
         errorCallbackURL: "/login",
       }),
     "failed",
