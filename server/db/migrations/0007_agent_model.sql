@@ -13,7 +13,8 @@ CREATE TABLE "agent" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL
+	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+	CONSTRAINT "agent_chain_id_uq" UNIQUE("tenant_id","project_id","environment_id","id")
 );
 --> statement-breakpoint
 CREATE TABLE "context_item" (
@@ -51,7 +52,8 @@ CREATE TABLE "conversation" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL
+	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+	CONSTRAINT "conversation_chain_id_uq" UNIQUE("tenant_id","project_id","environment_id","id")
 );
 --> statement-breakpoint
 CREATE TABLE "environment_signal" (
@@ -77,6 +79,10 @@ CREATE TABLE "normalize_cursor" (
 	"environment_id" text NOT NULL,
 	"last_seq" bigint DEFAULT 0 NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"last_error" text,
+	"failed_at" timestamp with time zone,
+	"retry_at" timestamp with time zone,
 	CONSTRAINT "normalize_cursor_tenant_id_project_id_environment_id_pk" PRIMARY KEY("tenant_id","project_id","environment_id")
 );
 --> statement-breakpoint
@@ -92,7 +98,8 @@ CREATE TABLE "principal" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL
+	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+	CONSTRAINT "principal_chain_id_uq" UNIQUE("tenant_id","project_id","environment_id","id")
 );
 --> statement-breakpoint
 CREATE TABLE "tool_call" (
@@ -111,7 +118,8 @@ CREATE TABLE "tool_call" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL
+	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+	CONSTRAINT "tool_call_chain_id_uq" UNIQUE("tenant_id","project_id","environment_id","id")
 );
 --> statement-breakpoint
 CREATE TABLE "turn" (
@@ -135,23 +143,24 @@ CREATE TABLE "turn" (
 	"method" text NOT NULL,
 	"adapter" text NOT NULL,
 	"adapter_version" text NOT NULL,
-	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL
+	"evidence_ids" bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+	CONSTRAINT "turn_chain_id_uq" UNIQUE("tenant_id","project_id","environment_id","id")
 );
 --> statement-breakpoint
 ALTER TABLE "agent" ADD CONSTRAINT "agent_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "context_item" ADD CONSTRAINT "context_item_tool_call_id_tool_call_id_fk" FOREIGN KEY ("tool_call_id") REFERENCES "public"."tool_call"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "context_item" ADD CONSTRAINT "context_item_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "conversation" ADD CONSTRAINT "conversation_agent_id_agent_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agent"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "conversation" ADD CONSTRAINT "conversation_principal_id_principal_id_fk" FOREIGN KEY ("principal_id") REFERENCES "public"."principal"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "context_item" ADD CONSTRAINT "context_item_tool_call_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","tool_call_id") REFERENCES "public"."tool_call"("tenant_id","project_id","environment_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "conversation" ADD CONSTRAINT "conversation_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "conversation" ADD CONSTRAINT "conversation_agent_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","agent_id") REFERENCES "public"."agent"("tenant_id","project_id","environment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "conversation" ADD CONSTRAINT "conversation_principal_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","principal_id") REFERENCES "public"."principal"("tenant_id","project_id","environment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "environment_signal" ADD CONSTRAINT "environment_signal_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "normalize_cursor" ADD CONSTRAINT "normalize_cursor_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "principal" ADD CONSTRAINT "principal_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "tool_call" ADD CONSTRAINT "tool_call_turn_id_turn_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."turn"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tool_call" ADD CONSTRAINT "tool_call_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "turn" ADD CONSTRAINT "turn_conversation_id_conversation_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversation"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "turn" ADD CONSTRAINT "turn_agent_id_agent_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agent"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "tool_call" ADD CONSTRAINT "tool_call_turn_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","turn_id") REFERENCES "public"."turn"("tenant_id","project_id","environment_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "turn" ADD CONSTRAINT "turn_environment_fk" FOREIGN KEY ("tenant_id","project_id","environment_id") REFERENCES "public"."environment"("tenant_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "turn" ADD CONSTRAINT "turn_conversation_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","conversation_id") REFERENCES "public"."conversation"("tenant_id","project_id","environment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "turn" ADD CONSTRAINT "turn_agent_fk" FOREIGN KEY ("tenant_id","project_id","environment_id","agent_id") REFERENCES "public"."agent"("tenant_id","project_id","environment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "agent_key_uq" ON "agent" USING btree ("tenant_id","project_id","environment_id","service_name");--> statement-breakpoint
 CREATE UNIQUE INDEX "context_item_key_uq" ON "context_item" USING btree ("tool_call_id","rank");--> statement-breakpoint
 CREATE UNIQUE INDEX "conversation_key_uq" ON "conversation" USING btree ("tenant_id","project_id","environment_id","conversation_key");--> statement-breakpoint

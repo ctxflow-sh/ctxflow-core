@@ -13,8 +13,10 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  unique,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import type { DeclaredC1 } from "../../semconv";
 import { environment } from "./tenancy";
 
 /**
@@ -79,6 +81,39 @@ function environmentFk(name: string, table: ChainKeyColumns) {
   });
 }
 
+/** Chain key columns plus the id of a table that is the target of composite foreign keys. */
+interface ChainParent extends ChainKeyColumns {
+  id: AnyPgColumn;
+}
+
+/**
+ * Composite FK `(tenant_id, project_id, environment_id, <id>)` to a parent row, so a child cannot
+ * point at a row of another chain. The parent needs the matching `*_chain_id_uq` constraint. No
+ * `SET NULL` action: it would null the chain key columns; the normalizer clears references itself.
+ */
+function parentFk(
+  name: string,
+  table: ChainKeyColumns,
+  column: AnyPgColumn,
+  parent: ChainParent,
+) {
+  return foreignKey({
+    columns: [table.tenantId, table.projectId, table.environmentId, column],
+    foreignColumns: [
+      parent.tenantId,
+      parent.projectId,
+      parent.environmentId,
+      parent.id,
+    ],
+    name,
+  });
+}
+
+/** Unique `(tenant_id, project_id, environment_id, id)`: the target of the composite FKs. */
+function chainIdUnique(name: string, t: ChainParent) {
+  return unique(name).on(t.tenantId, t.projectId, t.environmentId, t.id);
+}
+
 /** Common columns of every derived row. */
 const derived = {
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -89,7 +124,11 @@ const derived = {
   method: text("method").notNull(),
   adapter: text("adapter").notNull(),
   adapterVersion: text("adapter_version").notNull(),
-  /** `evidence_event.seq` values (same chain) that justify the row. */
+  /**
+   * `evidence_event.seq` values (same chain) that justify the row, sorted and without repeats.
+   * Aggregate rows hold the union of all their sightings (merged in SQL on upsert), so the value
+   * does not depend on how the ledger was split into batches.
+   */
   evidenceIds: bigint("evidence_ids", { mode: "number" })
     .array()
     .notNull()
@@ -113,6 +152,7 @@ export const agent = pgTable(
   },
   (t) => [
     environmentFk("agent_environment_fk", t),
+    chainIdUnique("agent_chain_id_uq", t),
     uniqueIndex("agent_key_uq").on(
       t.tenantId,
       t.projectId,
@@ -135,6 +175,7 @@ export const principal = pgTable(
   },
   (t) => [
     environmentFk("principal_environment_fk", t),
+    chainIdUnique("principal_chain_id_uq", t),
     uniqueIndex("principal_key_uq").on(
       t.tenantId,
       t.projectId,
@@ -152,19 +193,17 @@ export const conversation = pgTable(
     ...chainKey,
     /** The conversation id as emitted by the instrumentation. */
     conversationKey: text("conversation_key").notNull(),
-    agentId: bigint("agent_id", { mode: "number" }).references(() => agent.id, {
-      onDelete: "set null",
-    }),
-    principalId: bigint("principal_id", { mode: "number" }).references(
-      () => principal.id,
-      { onDelete: "set null" },
-    ),
+    agentId: bigint("agent_id", { mode: "number" }),
+    principalId: bigint("principal_id", { mode: "number" }),
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
     lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
     ...derived,
   },
   (t) => [
     environmentFk("conversation_environment_fk", t),
+    chainIdUnique("conversation_chain_id_uq", t),
+    parentFk("conversation_agent_fk", t, t.agentId, agent),
+    parentFk("conversation_principal_fk", t, t.principalId, principal),
     uniqueIndex("conversation_key_uq").on(
       t.tenantId,
       t.projectId,
@@ -180,13 +219,8 @@ export const turn = pgTable(
   {
     id: id(),
     ...chainKey,
-    conversationId: bigint("conversation_id", { mode: "number" }).references(
-      () => conversation.id,
-      { onDelete: "set null" },
-    ),
-    agentId: bigint("agent_id", { mode: "number" }).references(() => agent.id, {
-      onDelete: "set null",
-    }),
+    conversationId: bigint("conversation_id", { mode: "number" }),
+    agentId: bigint("agent_id", { mode: "number" }),
     /** Order inside the conversation (by start time); null without a conversation. */
     seq: integer("seq"),
     traceId: text("trace_id").notNull(),
@@ -203,6 +237,9 @@ export const turn = pgTable(
   },
   (t) => [
     environmentFk("turn_environment_fk", t),
+    chainIdUnique("turn_chain_id_uq", t),
+    parentFk("turn_conversation_fk", t, t.conversationId, conversation),
+    parentFk("turn_agent_fk", t, t.agentId, agent),
     uniqueIndex("turn_key_uq").on(
       t.tenantId,
       t.projectId,
@@ -220,9 +257,7 @@ export const toolCall = pgTable(
   {
     id: id(),
     ...chainKey,
-    turnId: bigint("turn_id", { mode: "number" })
-      .notNull()
-      .references(() => turn.id, { onDelete: "cascade" }),
+    turnId: bigint("turn_id", { mode: "number" }).notNull(),
     toolName: text("tool_name").notNull(),
     /** `client` or `server`. */
     side: text("side").notNull(),
@@ -235,6 +270,8 @@ export const toolCall = pgTable(
   },
   (t) => [
     environmentFk("tool_call_environment_fk", t),
+    chainIdUnique("tool_call_chain_id_uq", t),
+    parentFk("tool_call_turn_fk", t, t.turnId, turn).onDelete("cascade"),
     uniqueIndex("tool_call_key_uq").on(t.turnId, t.spanRef),
   ],
 );
@@ -245,9 +282,7 @@ export const contextItem = pgTable(
   {
     id: id(),
     ...chainKey,
-    toolCallId: bigint("tool_call_id", { mode: "number" })
-      .notNull()
-      .references(() => toolCall.id, { onDelete: "cascade" }),
+    toolCallId: bigint("tool_call_id", { mode: "number" }).notNull(),
     rank: integer("rank").notNull(),
     /** `chunk`, `record` or `resource`. */
     kind: text("kind").notNull(),
@@ -255,13 +290,16 @@ export const contextItem = pgTable(
     itemRef: text("item_ref").notNull(),
     score: doublePrecision("score"),
     /** What the span declared about the item (C1), as received. */
-    declaredC1: jsonb("declared_c1"),
+    declaredC1: jsonb("declared_c1").$type<DeclaredC1>(),
     /** Hash of the content made at the edge (S6). */
     contentHash: text("content_hash"),
     ...derived,
   },
   (t) => [
     environmentFk("context_item_environment_fk", t),
+    parentFk("context_item_tool_call_fk", t, t.toolCallId, toolCall).onDelete(
+      "cascade",
+    ),
     uniqueIndex("context_item_key_uq").on(t.toolCallId, t.rank),
   ],
 );
@@ -290,7 +328,10 @@ export const environmentSignal = pgTable(
   ],
 );
 
-/** Last ledger `seq` the normalizer has processed, per chain. */
+/**
+ * Last ledger `seq` the normalizer has processed, per chain, and the state of its retries. A run
+ * that fails leaves `last_seq` where it was (nothing is skipped) and sets the backoff columns.
+ */
 export const normalizeCursor = pgTable(
   "normalize_cursor",
   {
@@ -299,6 +340,13 @@ export const normalizeCursor = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
+    /** Consecutive failed runs since the last success; 0 when healthy. */
+    attempts: integer("attempts").notNull().default(0),
+    /** Name and Postgres code of the last failure; never a message or payload. */
+    lastError: text("last_error"),
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+    /** Earliest time the next run may start (exponential backoff); null when healthy. */
+    retryAt: timestamp("retry_at", { withTimezone: true }),
   },
   (t) => [
     primaryKey({ columns: [t.tenantId, t.projectId, t.environmentId] }),

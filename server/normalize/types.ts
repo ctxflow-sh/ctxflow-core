@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import type { JsonValue } from "../ledger";
+import type { DeclaredC1 } from "../semconv";
 
 // --- Ledger payloads, read back from jsonb with zod (no casts) ---
 
@@ -47,13 +48,16 @@ export const spanPayloadSchema = z.object({
   startTimeUnixNano: z.string(),
   endTimeUnixNano: z.string(),
   attributes: attributeList,
-  events: z.array(
-    z.object({
-      timeUnixNano: z.string(),
-      name: z.string(),
-      attributes: attributeList,
-    }),
-  ),
+  /** Not loaded by the runner (see `loadSpans`); adapters that need events extend that query. */
+  events: z
+    .array(
+      z.object({
+        timeUnixNano: z.string(),
+        name: z.string(),
+        attributes: attributeList,
+      }),
+    )
+    .default([]),
   status: z.object({ code: z.number() }),
 });
 export type SpanPayload = z.infer<typeof spanPayloadSchema>;
@@ -220,7 +224,7 @@ export interface ContextItemDraft {
   kind: "chunk" | "record" | "resource";
   itemRef: string;
   score?: number;
-  declaredC1?: JsonValue;
+  declaredC1?: DeclaredC1;
   contentHash?: string;
   prov: Provenance;
 }

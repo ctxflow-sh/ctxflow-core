@@ -1,9 +1,12 @@
 /**
  * Idempotent writes of the canonical entities (M06 T2). Every upsert has a natural unique key
  * and rewrites a row only when a value would change (`IS DISTINCT FROM`), so normalizing the
- * same chain twice touches no row. Aggregate rows (agent, principal, conversation, signal) keep
- * the evidence of their first sighting; per-trace rows (turn, tool call, context item) are
- * rebuilt from all the spans of the trace, so their evidence is replaced.
+ * same chain twice touches no row. Per-trace rows (turn, tool call, context item) are rebuilt
+ * from all the spans of the trace, so their evidence is replaced and stale rows are deleted.
+ * Aggregate rows (agent, principal, conversation, signal) are built from the new spans only and
+ * merged into the stored row in SQL (see `aggregate.ts`): evidence is the sorted union, times are
+ * min/max, attributes take the latest non-null value. Every query also filters by tenant and
+ * project (defence in depth on top of RLS).
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
@@ -18,6 +21,13 @@ import {
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
+import {
+  aggregateAgents,
+  aggregateConversations,
+  aggregatePrincipals,
+  aggregateSignals,
+} from "./aggregate";
+import { unionSeqs, type TraceEntities } from "./dedup";
 import type {
   AgentDraft,
   ContextItemDraft,
@@ -30,14 +40,30 @@ import type {
   TurnDraft,
 } from "./types";
 
+/** Drafts of the aggregate entities, from the new spans of a batch, in `seq` order. */
+export type AggregateEntities = Pick<
+  Entities,
+  "agents" | "principals" | "conversations" | "signals"
+>;
+
 /** Rows per INSERT statement. */
 const CHUNK = 500;
+/** Values per `IN` list: far below the 65534 parameters of one statement. */
+const IN_CHUNK = 5000;
 
-function chunks<T>(items: readonly T[]): T[][] {
+function chunks<T>(items: readonly T[], size = CHUNK): T[][] {
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += CHUNK)
-    out.push(items.slice(i, i + CHUNK));
+  for (let i = 0; i < items.length; i += size)
+    out.push(items.slice(i, i + size));
   return out;
+}
+
+/** Runs `fn` over slices of `ids`: an unbounded `IN` list breaks a long trace. */
+async function inSlices(
+  ids: readonly number[],
+  fn: (slice: number[]) => Promise<unknown>,
+): Promise<void> {
+  for (const slice of chunks(ids, IN_CHUNK)) await fn(slice);
 }
 
 function provColumns(p: Provenance) {
@@ -46,7 +72,7 @@ function provColumns(p: Provenance) {
     method: p.method,
     adapter: p.adapter,
     adapterVersion: p.adapterVersion,
-    evidenceIds: [...p.evidenceSeqs],
+    evidenceIds: unionSeqs(p.evidenceSeqs, []),
   };
 }
 
@@ -55,10 +81,27 @@ function excluded(column: PgColumn): SQL {
   return sql.raw(`excluded."${column.name}"`);
 }
 
+/** Evidence of the stored row united with the proposed one, sorted, no repeats (P6). */
+function unionEvidence(column: PgColumn): SQL {
+  return sql`array(select distinct unnest(${column} || ${excluded(column)}) order by 1)`;
+}
+
 /** True when any of the columns would change; the guard of every `DO UPDATE`. */
 function anyChange(...columns: PgColumn[]): SQL {
   const parts = columns.map((c) => sql`${c} is distinct from ${excluded(c)}`);
   return sql.join(parts, sql` or `);
+}
+
+/** Filter of one chain (tenant, project, environment) on a table with the chain key columns. */
+function inChain(
+  t: { tenantId: PgColumn; projectId: PgColumn; environmentId: PgColumn },
+  chain: LedgerContext,
+): SQL | undefined {
+  return and(
+    eq(t.tenantId, chain.tenantId),
+    eq(t.projectId, chain.projectId),
+    eq(t.environmentId, chain.environmentId),
+  );
 }
 
 /** Provenance columns that a per-trace row replaces on every rebuild. */
@@ -94,58 +137,6 @@ const keyOf = (chain: LedgerContext): Key => ({
   environmentId: chain.environmentId,
 });
 
-/** Aggregates drafts of one key: first provenance wins, time range is the union. */
-export function aggregateConversations(
-  drafts: readonly ConversationDraft[],
-): ConversationDraft[] {
-  const byKey = new Map<string, ConversationDraft>();
-  for (const d of drafts) {
-    const kept = byKey.get(d.conversationKey);
-    byKey.set(
-      d.conversationKey,
-      kept === undefined
-        ? d
-        : {
-            ...kept,
-            serviceName: kept.serviceName ?? d.serviceName,
-            userRef: kept.userRef ?? d.userRef,
-            firstSeen:
-              d.firstSeen < kept.firstSeen ? d.firstSeen : kept.firstSeen,
-            lastSeen: d.lastSeen > kept.lastSeen ? d.lastSeen : kept.lastSeen,
-          },
-    );
-  }
-  return [...byKey.values()];
-}
-
-export function aggregateSignals(drafts: readonly SignalDraft[]): {
-  draft: SignalDraft;
-  firstSeen: Date;
-  lastSeen: Date;
-}[] {
-  const bySignal = new Map<
-    string,
-    { draft: SignalDraft; firstSeen: Date; lastSeen: Date }
-  >();
-  for (const d of drafts) {
-    const kept = bySignal.get(d.signal);
-    bySignal.set(
-      d.signal,
-      kept === undefined
-        ? { draft: d, firstSeen: d.seenAt, lastSeen: d.seenAt }
-        : {
-            draft: {
-              ...kept.draft,
-              coverage: d.coverage ?? kept.draft.coverage,
-            },
-            firstSeen: d.seenAt < kept.firstSeen ? d.seenAt : kept.firstSeen,
-            lastSeen: d.seenAt > kept.lastSeen ? d.seenAt : kept.lastSeen,
-          },
-    );
-  }
-  return [...bySignal.values()];
-}
-
 async function upsertAgents(
   tx: TenantTx,
   chain: LedgerContext,
@@ -158,12 +149,27 @@ async function upsertAgents(
         part.map((d) => ({
           ...keyOf(chain),
           serviceName: d.serviceName,
-          name: d.name,
-          runtime: d.runtime,
+          name: d.name ?? null,
+          runtime: d.runtime ?? null,
           ...provColumns(d.prov),
         })),
       )
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [
+          agent.tenantId,
+          agent.projectId,
+          agent.environmentId,
+          agent.serviceName,
+        ],
+        set: {
+          name: sql`coalesce(${excluded(agent.name)}, ${agent.name})`,
+          runtime: sql`coalesce(${excluded(agent.runtime)}, ${agent.runtime})`,
+          evidenceIds: unionEvidence(agent.evidenceIds),
+        },
+        setWhere: sql`${agent.name} is distinct from coalesce(${excluded(agent.name)}, ${agent.name})
+          or ${agent.runtime} is distinct from coalesce(${excluded(agent.runtime)}, ${agent.runtime})
+          or ${agent.evidenceIds} is distinct from ${unionEvidence(agent.evidenceIds)}`,
+      });
   }
 }
 
@@ -183,7 +189,20 @@ async function upsertPrincipals(
           ...provColumns(d.prov),
         })),
       )
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [
+          principal.tenantId,
+          principal.projectId,
+          principal.environmentId,
+          principal.userRef,
+        ],
+        set: {
+          kind: excluded(principal.kind),
+          evidenceIds: unionEvidence(principal.evidenceIds),
+        },
+        setWhere: sql`${principal.kind} is distinct from ${excluded(principal.kind)}
+          or ${principal.evidenceIds} is distinct from ${unionEvidence(principal.evidenceIds)}`,
+      });
   }
 }
 
@@ -192,17 +211,15 @@ async function agentIds(
   chain: LedgerContext,
   names: readonly string[],
 ): Promise<Map<string, number>> {
-  if (names.length === 0) return new Map();
-  const rows = await tx
-    .select({ id: agent.id, name: agent.serviceName })
-    .from(agent)
-    .where(
-      and(
-        eq(agent.environmentId, chain.environmentId),
-        inArray(agent.serviceName, [...names]),
-      ),
-    );
-  return new Map(rows.map((r) => [r.name, r.id]));
+  const out = new Map<string, number>();
+  for (const part of chunks(names, IN_CHUNK)) {
+    const rows = await tx
+      .select({ id: agent.id, name: agent.serviceName })
+      .from(agent)
+      .where(and(inChain(agent, chain), inArray(agent.serviceName, part)));
+    for (const r of rows) out.set(r.name, r.id);
+  }
+  return out;
 }
 
 async function principalIds(
@@ -210,17 +227,15 @@ async function principalIds(
   chain: LedgerContext,
   refs: readonly string[],
 ): Promise<Map<string, number>> {
-  if (refs.length === 0) return new Map();
-  const rows = await tx
-    .select({ id: principal.id, ref: principal.userRef })
-    .from(principal)
-    .where(
-      and(
-        eq(principal.environmentId, chain.environmentId),
-        inArray(principal.userRef, [...refs]),
-      ),
-    );
-  return new Map(rows.map((r) => [r.ref, r.id]));
+  const out = new Map<string, number>();
+  for (const part of chunks(refs, IN_CHUNK)) {
+    const rows = await tx
+      .select({ id: principal.id, ref: principal.userRef })
+      .from(principal)
+      .where(and(inChain(principal, chain), inArray(principal.userRef, part)));
+    for (const r of rows) out.set(r.ref, r.id);
+  }
+  return out;
 }
 
 async function upsertConversations(
@@ -229,7 +244,7 @@ async function upsertConversations(
   drafts: readonly ConversationDraft[],
   agents: Map<string, number>,
   principals: Map<string, number>,
-): Promise<Map<string, number>> {
+): Promise<void> {
   for (const part of chunks(drafts)) {
     await tx
       .insert(conversation)
@@ -258,31 +273,40 @@ async function upsertConversations(
           conversation.conversationKey,
         ],
         set: {
-          agentId: sql`coalesce(${conversation.agentId}, ${excluded(conversation.agentId)})`,
-          principalId: sql`coalesce(${conversation.principalId}, ${excluded(conversation.principalId)})`,
+          agentId: sql`coalesce(${excluded(conversation.agentId)}, ${conversation.agentId})`,
+          principalId: sql`coalesce(${excluded(conversation.principalId)}, ${conversation.principalId})`,
           firstSeen: sql`least(${conversation.firstSeen}, ${excluded(conversation.firstSeen)})`,
           lastSeen: sql`greatest(${conversation.lastSeen}, ${excluded(conversation.lastSeen)})`,
+          evidenceIds: unionEvidence(conversation.evidenceIds),
         },
         setWhere: sql`${conversation.firstSeen} > ${excluded(conversation.firstSeen)}
           or ${conversation.lastSeen} < ${excluded(conversation.lastSeen)}
-          or (${conversation.agentId} is null and ${excluded(conversation.agentId)} is not null)
-          or (${conversation.principalId} is null and ${excluded(conversation.principalId)} is not null)`,
+          or ${conversation.agentId} is distinct from coalesce(${excluded(conversation.agentId)}, ${conversation.agentId})
+          or ${conversation.principalId} is distinct from coalesce(${excluded(conversation.principalId)}, ${conversation.principalId})
+          or ${conversation.evidenceIds} is distinct from ${unionEvidence(conversation.evidenceIds)}`,
       });
   }
-  if (drafts.length === 0) return new Map();
-  const rows = await tx
-    .select({ id: conversation.id, key: conversation.conversationKey })
-    .from(conversation)
-    .where(
-      and(
-        eq(conversation.environmentId, chain.environmentId),
-        inArray(
-          conversation.conversationKey,
-          drafts.map((d) => d.conversationKey),
+}
+
+async function conversationIds(
+  tx: TenantTx,
+  chain: LedgerContext,
+  keys: readonly string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const part of chunks(keys, IN_CHUNK)) {
+    const rows = await tx
+      .select({ id: conversation.id, key: conversation.conversationKey })
+      .from(conversation)
+      .where(
+        and(
+          inChain(conversation, chain),
+          inArray(conversation.conversationKey, part),
         ),
-      ),
-    );
-  return new Map(rows.map((r) => [r.key, r.id]));
+      );
+    for (const r of rows) out.set(r.key, r.id);
+  }
+  return out;
 }
 
 async function upsertTurns(
@@ -349,25 +373,6 @@ async function upsertTurns(
   }
 }
 
-/** Ids of the turns of these traces, by trace id (one turn per trace after `dedup`). */
-async function turnIdsByTrace(
-  tx: TenantTx,
-  chain: LedgerContext,
-  traceIds: readonly string[],
-): Promise<Map<string, number>> {
-  if (traceIds.length === 0) return new Map();
-  const rows = await tx
-    .select({ id: turn.id, trace: turn.traceId, root: turn.rootSpanId })
-    .from(turn)
-    .where(
-      and(
-        eq(turn.environmentId, chain.environmentId),
-        inArray(turn.traceId, [...traceIds]),
-      ),
-    );
-  return new Map(rows.map((r) => [`${r.trace}/${r.root}`, r.id]));
-}
-
 async function upsertToolCalls(
   tx: TenantTx,
   chain: LedgerContext,
@@ -418,16 +423,11 @@ async function upsertContextItems(
   tx: TenantTx,
   chain: LedgerContext,
   drafts: readonly ContextItemDraft[],
-  turnByTrace: Map<string, number>,
-  toolIds: Map<string, number>,
+  toolIdOf: (d: ContextItemDraft) => number | undefined,
 ): Promise<void> {
   const prov = replaceProv(contextItem);
   const rows = drafts.flatMap((d) => {
-    const turnId = turnByTrace.get(d.traceId);
-    const toolCallId =
-      turnId === undefined
-        ? undefined
-        : toolIds.get(`${turnId}/${d.toolSpanRef}`);
+    const toolCallId = toolIdOf(d);
     return toolCallId === undefined ? [] : [{ d, toolCallId }];
   });
   for (const part of chunks(rows)) {
@@ -498,10 +498,12 @@ async function upsertSignals(
           firstSeen: sql`least(${environmentSignal.firstSeen}, ${excluded(environmentSignal.firstSeen)})`,
           lastSeen: sql`greatest(${environmentSignal.lastSeen}, ${excluded(environmentSignal.lastSeen)})`,
           coverage: sql`coalesce(${excluded(environmentSignal.coverage)}, ${environmentSignal.coverage})`,
+          evidenceIds: unionEvidence(environmentSignal.evidenceIds),
         },
         setWhere: sql`${environmentSignal.firstSeen} > ${excluded(environmentSignal.firstSeen)}
           or ${environmentSignal.lastSeen} < ${excluded(environmentSignal.lastSeen)}
-          or ${environmentSignal.coverage} is distinct from coalesce(${excluded(environmentSignal.coverage)}, ${environmentSignal.coverage})`,
+          or ${environmentSignal.coverage} is distinct from coalesce(${excluded(environmentSignal.coverage)}, ${environmentSignal.coverage})
+          or ${environmentSignal.evidenceIds} is distinct from ${unionEvidence(environmentSignal.evidenceIds)}`,
       });
   }
 }
@@ -509,165 +511,225 @@ async function upsertSignals(
 /** Numbers the turns of the conversations by start time. Rewrites only the rows that move. */
 async function renumberTurns(
   tx: TenantTx,
-  conversationIds: readonly number[],
-): Promise<void> {
-  if (conversationIds.length === 0) return;
-  const ids = sql.join(
-    conversationIds.map((i) => sql`${i}`),
-    sql`, `,
-  );
-  await tx.execute(sql`
-    update turn t set seq = r.n
-    from (
-      select id, (row_number() over (
-        partition by conversation_id
-        order by started_at nulls last, trace_id, root_span_id))::int as n
-      from turn where conversation_id in (${ids})
-    ) r
-    where t.id = r.id and t.seq is distinct from r.n`);
-}
-
-/** Removes the turns, tool calls and items of these traces that the rebuild no longer yields. */
-async function deleteStale(
-  tx: TenantTx,
   chain: LedgerContext,
-  traceIds: readonly string[],
-  keep: { turns: number[]; toolCalls: number[]; items: number[] },
+  conversationIdList: readonly number[],
 ): Promise<void> {
-  if (traceIds.length === 0) return;
-  const inTraces = and(
-    eq(turn.environmentId, chain.environmentId),
-    inArray(turn.traceId, [...traceIds]),
-  );
-  const turnRows = await tx.select({ id: turn.id }).from(turn).where(inTraces);
-  const turnIds = turnRows.map((r) => r.id);
-  if (turnIds.length === 0) return;
-  const staleItems = await tx
-    .select({ id: contextItem.id })
-    .from(contextItem)
-    .innerJoin(toolCall, eq(contextItem.toolCallId, toolCall.id))
-    .where(inArray(toolCall.turnId, turnIds));
-  const dropItems = staleItems
-    .map((r) => r.id)
-    .filter((id) => !keep.items.includes(id));
-  if (dropItems.length > 0) {
-    await tx.delete(contextItem).where(inArray(contextItem.id, dropItems));
-  }
-  const tools = await tx
-    .select({ id: toolCall.id })
-    .from(toolCall)
-    .where(inArray(toolCall.turnId, turnIds));
-  const dropTools = tools
-    .map((r) => r.id)
-    .filter((id) => !keep.toolCalls.includes(id));
-  if (dropTools.length > 0) {
-    await tx.delete(toolCall).where(inArray(toolCall.id, dropTools));
-  }
-  const dropTurns = turnIds.filter((id) => !keep.turns.includes(id));
-  if (dropTurns.length > 0) {
-    await tx.delete(turn).where(inArray(turn.id, dropTurns));
+  for (const part of chunks(conversationIdList, IN_CHUNK)) {
+    const ids = sql.join(
+      part.map((i) => sql`${i}`),
+      sql`, `,
+    );
+    await tx.execute(sql`
+      update turn t set seq = r.n
+      from (
+        select id, (row_number() over (
+          partition by conversation_id
+          order by started_at nulls last, trace_id, root_span_id))::int as n
+        from turn
+        where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
+          and environment_id = ${chain.environmentId} and conversation_id in (${ids})
+      ) r
+      where t.id = r.id and t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
+        and t.seq is distinct from r.n`);
   }
 }
 
 /**
- * Writes the merged entities of the traces rebuilt in a batch. `traceIds` are all the traces
- * that were rebuilt, also those that now yield nothing (their stale rows are removed).
+ * Writes the entities of one batch. `traceIds` are all the traces rebuilt in it, also those that
+ * now yield nothing (their stale rows are removed); `trace` is their merged output and `aggregate`
+ * the drafts of the new spans only.
  */
 export async function writeEntities(
   tx: TenantTx,
   chain: LedgerContext,
   traceIds: readonly string[],
-  merged: Entities,
+  trace: TraceEntities,
+  aggregate: AggregateEntities,
 ): Promise<void> {
-  await upsertAgents(tx, chain, merged.agents);
-  await upsertPrincipals(tx, chain, merged.principals);
-  const conversations = aggregateConversations(merged.conversations);
-  const agentNames = [
+  const agents = aggregateAgents(aggregate.agents);
+  const principals = aggregatePrincipals(aggregate.principals);
+  const conversations = aggregateConversations(aggregate.conversations);
+
+  // Conversations the touched turns belong to now; their numbering changes if the turn moves
+  // or disappears, and one left without turns is removed.
+  const priorTurns: { id: number; conversationId: number | null }[] = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    priorTurns.push(
+      ...(await tx
+        .select({ id: turn.id, conversationId: turn.conversationId })
+        .from(turn)
+        .where(and(inChain(turn, chain), inArray(turn.traceId, part)))),
+    );
+  }
+  const priorConversations = new Set(
+    priorTurns.flatMap((t) =>
+      t.conversationId === null ? [] : [t.conversationId],
+    ),
+  );
+
+  await upsertAgents(tx, chain, agents);
+  await upsertPrincipals(tx, chain, principals);
+  const agentIdMap = await agentIds(tx, chain, [
     ...new Set(
       [
         ...conversations.map((c) => c.serviceName),
-        ...merged.turns.map((t) => t.serviceName),
+        ...trace.turns.map((t) => t.serviceName),
       ].filter((n): n is string => n !== undefined),
     ),
-  ];
-  const userRefs = [
+  ]);
+  const principalIdMap = await principalIds(tx, chain, [
     ...new Set(
       conversations
         .map((c) => c.userRef)
         .filter((r): r is string => r !== undefined),
     ),
-  ];
-  const agents = await agentIds(tx, chain, agentNames);
-  const principals = await principalIds(tx, chain, userRefs);
-  const conversationIds = await upsertConversations(
+  ]);
+  await upsertConversations(
     tx,
     chain,
     conversations,
-    agents,
-    principals,
+    agentIdMap,
+    principalIdMap,
   );
-  await upsertTurns(tx, chain, merged.turns, conversationIds, agents);
-  const turnIds = await turnIdsByTrace(tx, chain, traceIds);
+  const conversationIdMap = await conversationIds(tx, chain, [
+    ...new Set([
+      ...conversations.map((c) => c.conversationKey),
+      ...trace.turns.flatMap((t) =>
+        t.conversationKey === undefined ? [] : [t.conversationKey],
+      ),
+    ]),
+  ]);
+  await upsertTurns(tx, chain, trace.turns, conversationIdMap, agentIdMap);
+
+  // Ids of the turns of these traces (one per trace after `dedup`).
+  const turnRows: { id: number; trace: string; root: string }[] = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    turnRows.push(
+      ...(await tx
+        .select({ id: turn.id, trace: turn.traceId, root: turn.rootSpanId })
+        .from(turn)
+        .where(and(inChain(turn, chain), inArray(turn.traceId, part)))),
+    );
+  }
+  const turnIdByKey = new Map(
+    turnRows.map((r) => [`${r.trace}/${r.root}`, r.id]),
+  );
   const turnByTrace = new Map<string, number>();
-  for (const t of merged.turns) {
-    const id = turnIds.get(`${t.traceId}/${t.rootSpanId}`);
+  for (const t of trace.turns) {
+    const id = turnIdByKey.get(`${t.traceId}/${t.rootSpanId}`);
     if (id !== undefined) turnByTrace.set(t.traceId, id);
   }
-  await upsertToolCalls(tx, chain, merged.toolCalls, turnByTrace);
-  const turnIdList = [...turnByTrace.values()];
-  const toolRows =
-    turnIdList.length === 0
-      ? []
-      : await tx
-          .select({
-            id: toolCall.id,
-            turnId: toolCall.turnId,
-            ref: toolCall.spanRef,
-          })
-          .from(toolCall)
-          .where(inArray(toolCall.turnId, turnIdList));
-  const toolIds = new Map(toolRows.map((r) => [`${r.turnId}/${r.ref}`, r.id]));
-  await upsertContextItems(
-    tx,
-    chain,
-    merged.contextItems,
-    turnByTrace,
-    toolIds,
-  );
-  const keptTools = merged.toolCalls.flatMap((d) => {
-    const turnId = turnByTrace.get(d.traceId);
-    const id =
-      turnId === undefined ? undefined : toolIds.get(`${turnId}/${d.spanRef}`);
-    return id === undefined ? [] : [id];
+  const keptTurns = new Set(turnByTrace.values());
+  const keptTurnList = [...keptTurns];
+
+  await upsertToolCalls(tx, chain, trace.toolCalls, turnByTrace);
+  const toolRows: { id: number; turnId: number; ref: string }[] = [];
+  await inSlices(keptTurnList, async (slice) => {
+    toolRows.push(
+      ...(await tx
+        .select({
+          id: toolCall.id,
+          turnId: toolCall.turnId,
+          ref: toolCall.spanRef,
+        })
+        .from(toolCall)
+        .where(and(inChain(toolCall, chain), inArray(toolCall.turnId, slice)))),
+    );
   });
-  const itemRows =
-    keptTools.length === 0
-      ? []
-      : await tx
-          .select({
-            id: contextItem.id,
-            toolCallId: contextItem.toolCallId,
-            rank: contextItem.rank,
-          })
-          .from(contextItem)
-          .where(inArray(contextItem.toolCallId, keptTools));
+  const toolIdByKey = new Map(
+    toolRows.map((r) => [`${r.turnId}/${r.ref}`, r.id]),
+  );
+  const toolIdOfTool = (d: { traceId: string; spanRef: string }) => {
+    const turnId = turnByTrace.get(d.traceId);
+    return turnId === undefined
+      ? undefined
+      : toolIdByKey.get(`${turnId}/${d.spanRef}`);
+  };
+  const toolIdOfItem = (d: ContextItemDraft) =>
+    toolIdOfTool({ traceId: d.traceId, spanRef: d.toolSpanRef });
+  await upsertContextItems(tx, chain, trace.contextItems, toolIdOfItem);
+
+  // Stale rows: items and tool calls the rebuild no longer yields, then turns that are no
+  // longer the turn of their trace (their tool calls and items go with them: ON DELETE CASCADE).
+  const wantedTools = new Set(
+    trace.toolCalls.flatMap((d) => {
+      const id = toolIdOfTool(d);
+      return id === undefined ? [] : [id];
+    }),
+  );
   const wantedItems = new Set(
-    merged.contextItems.flatMap((d) => {
-      const turnId = turnByTrace.get(d.traceId);
-      const tool =
-        turnId === undefined
-          ? undefined
-          : toolIds.get(`${turnId}/${d.toolSpanRef}`);
+    trace.contextItems.flatMap((d) => {
+      const tool = toolIdOfItem(d);
       return tool === undefined ? [] : [`${tool}/${d.rank}`];
     }),
   );
-  await deleteStale(tx, chain, traceIds, {
-    turns: turnIdList,
-    toolCalls: keptTools,
-    items: itemRows
-      .filter((r) => wantedItems.has(`${r.toolCallId}/${r.rank}`))
-      .map((r) => r.id),
+  const itemRows: { id: number; toolCallId: number; rank: number }[] = [];
+  await inSlices(keptTurnList, async (slice) => {
+    itemRows.push(
+      ...(await tx
+        .select({
+          id: contextItem.id,
+          toolCallId: contextItem.toolCallId,
+          rank: contextItem.rank,
+        })
+        .from(contextItem)
+        .innerJoin(
+          toolCall,
+          and(
+            eq(contextItem.toolCallId, toolCall.id),
+            eq(toolCall.tenantId, chain.tenantId),
+            eq(toolCall.projectId, chain.projectId),
+          ),
+        )
+        .where(
+          and(inChain(contextItem, chain), inArray(toolCall.turnId, slice)),
+        )),
+    );
   });
-  await renumberTurns(tx, [...new Set(conversationIds.values())]);
-  await upsertSignals(tx, chain, merged.signals);
+  await inSlices(
+    itemRows
+      .filter((r) => !wantedItems.has(`${r.toolCallId}/${r.rank}`))
+      .map((r) => r.id),
+    (slice) =>
+      tx
+        .delete(contextItem)
+        .where(
+          and(inChain(contextItem, chain), inArray(contextItem.id, slice)),
+        ),
+  );
+  await inSlices(
+    toolRows.filter((r) => !wantedTools.has(r.id)).map((r) => r.id),
+    (slice) =>
+      tx
+        .delete(toolCall)
+        .where(and(inChain(toolCall, chain), inArray(toolCall.id, slice))),
+  );
+  await inSlices(
+    turnRows.filter((r) => !keptTurns.has(r.id)).map((r) => r.id),
+    (slice) =>
+      tx.delete(turn).where(and(inChain(turn, chain), inArray(turn.id, slice))),
+  );
+
+  // Numbering of every conversation a touched turn was or is in; then drop the ones left empty.
+  const affected = new Set(priorConversations);
+  for (const t of trace.turns) {
+    const id =
+      t.conversationKey === undefined
+        ? undefined
+        : conversationIdMap.get(t.conversationKey);
+    if (id !== undefined) affected.add(id);
+  }
+  await renumberTurns(tx, chain, [...affected]);
+  await inSlices([...priorConversations], (slice) =>
+    tx.delete(conversation).where(
+      and(
+        inChain(conversation, chain),
+        inArray(conversation.id, slice),
+        sql`not exists (select 1 from turn where turn.conversation_id = ${conversation.id}
+          and turn.tenant_id = ${conversation.tenantId} and turn.project_id = ${conversation.projectId}
+          and turn.environment_id = ${conversation.environmentId})`,
+      ),
+    ),
+  );
+  await upsertSignals(tx, chain, aggregate.signals);
 }

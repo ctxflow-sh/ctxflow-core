@@ -1,46 +1,98 @@
-import { emptyEntities, type Entities, type Provenance } from "./types";
+import {
+  emptyEntities,
+  type Entities,
+  type Provenance,
+  type TurnDraft,
+} from "./types";
 
-/** Keeps the first draft of each natural key and unites the evidence of the rest. */
+/** Sorted union of two evidence lists. */
+export function unionSeqs(
+  a: readonly number[],
+  b: readonly number[],
+): number[] {
+  return [...new Set([...a, ...b])].sort((x, y) => x - y);
+}
+
+/** Entities that depend on one trace and are rebuilt from all its spans. */
+export type TraceEntities = Pick<
+  Entities,
+  "turns" | "toolCalls" | "contextItems"
+>;
+
+/**
+ * Collapses drafts of the same natural key into one, in the order given. The first draft keeps
+ * its provenance, `combine` (default: keep the first) decides the other fields, and the evidence
+ * of every draft is united (sorted, no repeats). Never drop a draft without combining it: time
+ * ranges and attributes of the others must survive the collapse.
+ */
 export function mergeByKey<T extends { prov: Provenance }>(
   drafts: readonly T[],
   key: (draft: T) => string,
+  combine: (kept: T, next: T) => T = (kept) => kept,
 ): T[] {
   const byKey = new Map<string, T>();
   for (const draft of drafts) {
     const k = key(draft);
     const kept = byKey.get(k);
     if (kept === undefined) {
-      byKey.set(k, draft);
+      byKey.set(k, { ...draft, prov: sortedProv(draft.prov) });
       continue;
     }
-    const seqs = [
-      ...new Set([...kept.prov.evidenceSeqs, ...draft.prov.evidenceSeqs]),
-    ].sort((a, b) => a - b);
-    byKey.set(k, { ...kept, prov: { ...kept.prov, evidenceSeqs: seqs } });
+    const merged = combine(kept, draft);
+    byKey.set(k, {
+      ...merged,
+      prov: {
+        ...kept.prov,
+        evidenceSeqs: unionSeqs(
+          kept.prov.evidenceSeqs,
+          draft.prov.evidenceSeqs,
+        ),
+      },
+    });
   }
   return [...byKey.values()];
 }
 
+function sortedProv(prov: Provenance): Provenance {
+  return { ...prov, evidenceSeqs: unionSeqs(prov.evidenceSeqs, []) };
+}
+
+const minDate = (a?: Date, b?: Date): Date | undefined =>
+  a === undefined || (b !== undefined && b < a) ? b : a;
+const maxDate = (a?: Date, b?: Date): Date | undefined =>
+  a === undefined || (b !== undefined && b > a) ? b : a;
+
+/** Two drafts of one turn (same span, two dialects): the first wins, the time range is the union. */
+function combineTurns(kept: TurnDraft, next: TurnDraft): TurnDraft {
+  const out: TurnDraft = { ...kept };
+  const startedAt = minDate(kept.startedAt, next.startedAt);
+  const endedAt = maxDate(kept.endedAt, next.endedAt);
+  if (startedAt !== undefined) out.startedAt = startedAt;
+  if (endedAt !== undefined) out.endedAt = endedAt;
+  return out;
+}
+
 /**
  * Stage `dedup` (T6 fills it): unites the drafts that describe the same thing across the spans
- * of ONE trace. For now it is the identity merge by natural key (first draft wins, the evidence of
- * the others is added) plus the turn rule: a trace has one turn, its earliest root agent span (an
- * agent span whose parent is not an agent span of the trace). Tool calls and context items of a
- * trace without a turn are dropped; they are rebuilt when the turn's span arrives, because the
- * runner always rebuilds a trace from all its spans.
+ * of ONE trace. For now it is the identity merge by natural key (first draft wins, the evidence
+ * and time ranges of the others are added) plus the turn rule: a trace has one turn, its
+ * earliest root agent span (an agent span whose parent is not an agent span of the trace). Tool
+ * calls and context items of a trace without a turn are dropped; they are rebuilt when the
+ * turn's span arrives, because the runner always rebuilds a trace from all its spans. Aggregate
+ * entities (agent, principal, conversation, signal) are not part of this stage: see `aggregate.ts`.
  */
-export function dedup(drafts: readonly Entities[]): Entities {
+export function dedup(drafts: readonly Entities[]): TraceEntities {
   const all = emptyEntities();
   for (const d of drafts) {
-    all.agents.push(...d.agents);
-    all.principals.push(...d.principals);
-    all.conversations.push(...d.conversations);
     all.turns.push(...d.turns);
     all.toolCalls.push(...d.toolCalls);
     all.contextItems.push(...d.contextItems);
-    all.signals.push(...d.signals);
   }
-  const turns = mergeByKey(all.turns, (t) => `${t.traceId}/${t.rootSpanId}`);
+  const turns = mergeByKey(
+    all.turns,
+    (t) => `${t.traceId}/${t.rootSpanId}`,
+    combineTurns,
+  );
   const turnSpans = new Set(turns.map((t) => `${t.traceId}/${t.rootSpanId}`));
   const roots = turns
     .filter((t) => !turnSpans.has(`${t.traceId}/${t.parentSpanId}`))
@@ -54,9 +106,6 @@ export function dedup(drafts: readonly Entities[]): Entities {
     if (!turnByTrace.has(t.traceId)) turnByTrace.set(t.traceId, t);
   }
   return {
-    agents: mergeByKey(all.agents, (a) => a.serviceName),
-    principals: mergeByKey(all.principals, (p) => p.userRef),
-    conversations: mergeByKey(all.conversations, (c) => c.conversationKey),
     turns: [...turnByTrace.values()],
     toolCalls: mergeByKey(
       all.toolCalls.filter((t) => turnByTrace.has(t.traceId)),
@@ -66,6 +115,5 @@ export function dedup(drafts: readonly Entities[]): Entities {
       all.contextItems.filter((c) => turnByTrace.has(c.traceId)),
       (c) => `${c.traceId}/${c.toolSpanRef}/${c.rank}`,
     ),
-    signals: mergeByKey(all.signals, (s) => s.signal),
   };
 }

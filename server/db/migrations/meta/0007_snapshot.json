@@ -1,5 +1,5 @@
 {
-  "id": "f8deb857-0419-4458-9062-234d9c0e126a",
+  "id": "2de20e2b-67fa-452c-8303-735653ea4530",
   "prevId": "a16d6a16-3e8b-4e25-8688-ac13a52536f3",
   "version": "7",
   "dialect": "postgresql",
@@ -156,7 +156,18 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "agent_chain_id_uq": {
+          "name": "agent_chain_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -306,19 +317,6 @@
         }
       },
       "foreignKeys": {
-        "context_item_tool_call_id_tool_call_id_fk": {
-          "name": "context_item_tool_call_id_tool_call_id_fk",
-          "tableFrom": "context_item",
-          "tableTo": "tool_call",
-          "columnsFrom": [
-            "tool_call_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "context_item_environment_fk": {
           "name": "context_item_environment_fk",
           "tableFrom": "context_item",
@@ -334,6 +332,25 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "context_item_tool_call_fk": {
+          "name": "context_item_tool_call_fk",
+          "tableFrom": "context_item",
+          "tableTo": "tool_call",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "tool_call_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -488,32 +505,6 @@
         }
       },
       "foreignKeys": {
-        "conversation_agent_id_agent_id_fk": {
-          "name": "conversation_agent_id_agent_id_fk",
-          "tableFrom": "conversation",
-          "tableTo": "agent",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "conversation_principal_id_principal_id_fk": {
-          "name": "conversation_principal_id_principal_id_fk",
-          "tableFrom": "conversation",
-          "tableTo": "principal",
-          "columnsFrom": [
-            "principal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "conversation_environment_fk": {
           "name": "conversation_environment_fk",
           "tableFrom": "conversation",
@@ -530,10 +521,59 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "conversation_agent_fk": {
+          "name": "conversation_agent_fk",
+          "tableFrom": "conversation",
+          "tableTo": "agent",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "agent_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "conversation_principal_fk": {
+          "name": "conversation_principal_fk",
+          "tableFrom": "conversation",
+          "tableTo": "principal",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "principal_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "conversation_chain_id_uq": {
+          "name": "conversation_chain_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -737,6 +777,31 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retry_at": {
+          "name": "retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -921,7 +986,18 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "principal_chain_id_uq": {
+          "name": "principal_chain_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -1065,19 +1141,6 @@
         }
       },
       "foreignKeys": {
-        "tool_call_turn_id_turn_id_fk": {
-          "name": "tool_call_turn_id_turn_id_fk",
-          "tableFrom": "tool_call",
-          "tableTo": "turn",
-          "columnsFrom": [
-            "turn_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "tool_call_environment_fk": {
           "name": "tool_call_environment_fk",
           "tableFrom": "tool_call",
@@ -1094,10 +1157,40 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "tool_call_turn_fk": {
+          "name": "tool_call_turn_fk",
+          "tableFrom": "tool_call",
+          "tableTo": "turn",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "turn_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "tool_call_chain_id_uq": {
+          "name": "tool_call_chain_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -1311,32 +1404,6 @@
         }
       },
       "foreignKeys": {
-        "turn_conversation_id_conversation_id_fk": {
-          "name": "turn_conversation_id_conversation_id_fk",
-          "tableFrom": "turn",
-          "tableTo": "conversation",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "turn_agent_id_agent_id_fk": {
-          "name": "turn_agent_id_agent_id_fk",
-          "tableFrom": "turn",
-          "tableTo": "agent",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "turn_environment_fk": {
           "name": "turn_environment_fk",
           "tableFrom": "turn",
@@ -1353,10 +1420,59 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "turn_conversation_fk": {
+          "name": "turn_conversation_fk",
+          "tableFrom": "turn",
+          "tableTo": "conversation",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "turn_agent_fk": {
+          "name": "turn_agent_fk",
+          "tableFrom": "turn",
+          "tableTo": "agent",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "agent_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "turn_chain_id_uq": {
+          "name": "turn_chain_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

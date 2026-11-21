@@ -3,6 +3,7 @@
 # ctxflow: owner of the database and its tables, runs migrations; NOSUPERUSER NOBYPASSRLS.
 # ctxflow_app: used by the app; owns nothing; its grants come from the migrations.
 # ctxflow_key_resolver: NOLOGIN BYPASSRLS, owns the API key lookup function only.
+# ctxflow_chain_scanner: NOLOGIN BYPASSRLS, owns the pending-chains function of the normalizer only.
 set -eu
 psql -v ON_ERROR_STOP=1 \
   -v owner_password="${CTXFLOW_OWNER_PASSWORD:-ctxflow}" \
@@ -16,4 +17,7 @@ ALTER ROLE ctxflow_app LOGIN PASSWORD :'app_password';
 -- Only a superuser can create it; the owner is a member so the migration can hand the function over.
 CREATE ROLE ctxflow_key_resolver NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT ctxflow_key_resolver TO ctxflow WITH INHERIT FALSE, SET TRUE;
+-- Owner of ctxflow_pending_chains (migration 0010): chain keys whose ledger is ahead of the normalizer cursor.
+CREATE ROLE ctxflow_chain_scanner NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+GRANT ctxflow_chain_scanner TO ctxflow WITH INHERIT FALSE, SET TRUE;
 SQL

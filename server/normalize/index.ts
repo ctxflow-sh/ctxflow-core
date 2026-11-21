@@ -1,20 +1,15 @@
 /**
  * Normalizer (M06 T2): turns the evidence ledger into canonical entities. Runs after every
  * append (`requestNormalize`, not awaited by the OTLP response) and from a periodic sweep
- * (`server/tasks/normalize.ts`) that picks up whatever is pending. No bus: Postgres only
+ * (`server/tasks/normalize/sweep.ts`) that picks up whatever is pending. No bus: Postgres only
  * (ADR-007); the cursor row per chain is the queue.
  */
-import { and, eq, gt, isNull, or } from "drizzle-orm";
-import {
-  evidenceChainHead,
-  normalizeCursor,
-  organization,
-  project,
-} from "../db/schema";
+import { sql } from "drizzle-orm";
 import type { LedgerContext } from "../ledger";
 import { describeError } from "../utils/db-errors";
 import { useDb } from "../utils/db";
-import { withTenant } from "../utils/tenant";
+import { Semaphore } from "./limit";
+import { count, logEvent } from "./metrics";
 import { normalizeChain } from "./runner";
 
 export {
@@ -24,7 +19,19 @@ export {
   type NormalizeResult,
 } from "./runner";
 export { AdapterRegistry, detectDialects } from "./registry";
+export { counterSnapshot } from "./metrics";
+export { resetNormalization } from "./reset";
 export type { Adapter, AdapterInput, Entities } from "./types";
+
+/**
+ * Background normalizations of this process that run at once (hook and sweep together): each
+ * holds a pooled connection for its batch, and `/v1/traces` needs the rest of the pool.
+ */
+const BACKGROUND_CONCURRENCY = 2;
+/** Chains the sweep takes per run. */
+const SWEEP_LIMIT = 200;
+
+const limit = new Semaphore(BACKGROUND_CONCURRENCY);
 
 const chainId = (c: LedgerContext) =>
   `${c.tenantId}/${c.projectId}/${c.environmentId}`;
@@ -34,9 +41,9 @@ const running = new Map<string, boolean>();
 
 /**
  * Hook after a successful append: normalizes the chain in the background and returns at once.
- * Errors are logged without payload (name and Postgres code only); the sweep retries. The map
- * only avoids piling up runs of one chain in this process; correctness comes from the cursor
- * lock, so more than one process is safe.
+ * A failure is recorded on the cursor (error name and code only) with a backoff; the sweep
+ * retries when it expires. The map only avoids piling up runs of one chain in this process; the
+ * cursor lock (`SKIP LOCKED`) keeps more than one process safe.
  */
 export function requestNormalize(chain: LedgerContext): void {
   const id = chainId(chain);
@@ -49,10 +56,10 @@ export function requestNormalize(chain: LedgerContext): void {
     try {
       do {
         running.set(id, false);
-        await normalizeChain(chain);
+        await limit.run(() => normalizeChain(chain));
       } while (running.get(id) === true);
-    } catch (error) {
-      console.error(`normalize: chain run failed (${describeError(error)})`);
+    } catch {
+      // Already logged and stored on the cursor by `normalizeChain`.
     } finally {
       running.delete(id);
     }
@@ -60,60 +67,41 @@ export function requestNormalize(chain: LedgerContext): void {
 }
 
 /**
- * Normalizes every chain whose ledger head is ahead of its cursor. Walks organization, project
- * and chain heads through `withTenant` (RLS needs tenant and project), so it needs no role that
- * bypasses row-level security. Returns the number of chains it normalized.
+ * Normalizes the chains whose ledger head is ahead of their cursor and whose backoff is over.
+ * The list comes from `ctxflow_pending_chains` (migration 0010): chain keys only, across
+ * tenants, from a function owned by a BYPASSRLS role; the normalizing itself runs under
+ * `withTenant` as usual. A failing chain does not stop the others.
  */
-export async function sweepPending(): Promise<number> {
+export async function sweepPending(): Promise<{
+  chains: number;
+  failed: number;
+}> {
+  const pending = await useDb().execute<{
+    tenant_id: string;
+    project_id: string;
+    environment_id: string;
+  }>(sql`select * from ctxflow_pending_chains(${SWEEP_LIMIT})`);
   let chains = 0;
-  const tenants = await useDb()
-    .select({ id: organization.id })
-    .from(organization);
-  for (const tenant of tenants) {
+  let failed = 0;
+  for (const row of pending) {
+    const chain: LedgerContext = {
+      tenantId: row.tenant_id,
+      projectId: row.project_id,
+      environmentId: row.environment_id,
+    };
     try {
-      const projects = await withTenant({ tenantId: tenant.id }, (tx) =>
-        tx.select({ id: project.id }).from(project),
-      );
-      for (const p of projects) {
-        const pending = await withTenant(
-          { tenantId: tenant.id },
-          (tx) =>
-            tx
-              .select({ environmentId: evidenceChainHead.environmentId })
-              .from(evidenceChainHead)
-              .leftJoin(
-                normalizeCursor,
-                and(
-                  eq(normalizeCursor.tenantId, evidenceChainHead.tenantId),
-                  eq(normalizeCursor.projectId, evidenceChainHead.projectId),
-                  eq(
-                    normalizeCursor.environmentId,
-                    evidenceChainHead.environmentId,
-                  ),
-                ),
-              )
-              .where(
-                or(
-                  isNull(normalizeCursor.lastSeq),
-                  gt(evidenceChainHead.seq, normalizeCursor.lastSeq),
-                ),
-              ),
-          { projectId: p.id },
-        );
-        for (const row of pending) {
-          await normalizeChain({
-            tenantId: tenant.id,
-            projectId: p.id,
-            environmentId: row.environmentId,
-          });
-          chains += 1;
-        }
-      }
+      await limit.run(() => normalizeChain(chain));
+      chains += 1;
     } catch (error) {
-      console.error(
-        `normalize: sweep of a tenant failed (${describeError(error)})`,
-      );
+      failed += 1;
+      count("sweep_failures");
+      logEvent("normalize.sweep_chain_failed", {
+        tenantId: chain.tenantId,
+        projectId: chain.projectId,
+        environmentId: chain.environmentId,
+        error: describeError(error),
+      });
     }
   }
-  return chains;
+  return { chains, failed };
 }

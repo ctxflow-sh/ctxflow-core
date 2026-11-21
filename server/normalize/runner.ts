@@ -3,18 +3,23 @@
  * `seq` order, rebuilds the traces it touches with the adapters and writes the canonical
  * entities idempotently. Entities are a function of the ledger, so running it again over the
  * same chain changes nothing. One transaction per batch writes the entities and moves the cursor
- * together; the cursor row is locked `FOR UPDATE`, so two normalizers of one chain (the hook and
- * the sweep) never overlap.
+ * together. The cursor row is locked `FOR UPDATE SKIP LOCKED`: a second normalizer of the same
+ * chain (another replica, the hook and the sweep) returns at once instead of queueing.
+ *
+ * A batch that throws rolls back and leaves the cursor where it was, so no event is skipped; the
+ * failure goes to the cursor row (`attempts`, `last_error`, `failed_at`, `retry_at`) and the chain
+ * is retried with exponential backoff (10 s doubling up to 1 h).
  */
-import { and, asc, eq, gt, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { evidenceEvent, normalizeCursor } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { describeError } from "../utils/db-errors";
+import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import { probeAdapter } from "./adapters/probe";
-import { dedup, mergeByKey } from "./dedup";
+import { dedup } from "./dedup";
 import { AdapterRegistry } from "./registry";
-import { writeEntities } from "./store";
+import { writeEntities, type AggregateEntities } from "./store";
 import {
   Attributes,
   emptyEntities,
@@ -34,6 +39,8 @@ export interface NormalizeOptions {
   /** Ledger events read per transaction. */
   batchSize?: number;
   registry?: AdapterRegistry;
+  /** Run even if the chain is in backoff (manual retry after a fix). */
+  ignoreBackoff?: boolean;
 }
 
 export interface NormalizeResult {
@@ -44,6 +51,13 @@ export interface NormalizeResult {
 }
 
 const DEFAULT_BATCH = 500;
+/** Hashes per `IN` list. */
+const HASH_SLICE = 5000;
+/** First retry delay after a failure; doubles per consecutive failure. */
+const BACKOFF_BASE_SECONDS = 10;
+const BACKOFF_MAX_SECONDS = 3600;
+/** Adapter failures logged per batch; the rest is only counted. */
+const ADAPTER_LOG_CAP = 20;
 
 function chainWhere(chain: LedgerContext) {
   return and(
@@ -53,42 +67,75 @@ function chainWhere(chain: LedgerContext) {
   );
 }
 
-/** Reads the resource and scope payloads that the span events reference. */
+/** Reads the resource and scope payloads that the span events reference (distinct hashes only). */
 async function loadContent(
   tx: TenantTx,
   chain: LedgerContext,
-  hashes: readonly string[],
+  hashes: Iterable<string>,
 ): Promise<{
   resources: Map<string, ResourcePayload>;
   scopes: Map<string, ScopePayload>;
 }> {
   const resources = new Map<string, ResourcePayload>();
   const scopes = new Map<string, ScopePayload>();
-  if (hashes.length === 0) return { resources, scopes };
-  const rows = await tx
+  const distinct = [...new Set(hashes)];
+  for (let i = 0; i < distinct.length; i += HASH_SLICE) {
+    const rows = await tx
+      .select({
+        kind: evidenceEvent.kind,
+        hash: evidenceEvent.contentHash,
+        payload: evidenceEvent.payload,
+      })
+      .from(evidenceEvent)
+      .where(
+        and(
+          chainWhere(chain),
+          inArray(evidenceEvent.kind, ["resource", "scope"]),
+          inArray(evidenceEvent.contentHash, distinct.slice(i, i + HASH_SLICE)),
+        ),
+      );
+    for (const row of rows) {
+      if (row.kind === "resource") {
+        const parsed = resourcePayloadSchema.safeParse(row.payload);
+        if (parsed.success) resources.set(row.hash, parsed.data);
+      } else {
+        const parsed = scopePayloadSchema.safeParse(row.payload);
+        if (parsed.success) scopes.set(row.hash, parsed.data);
+      }
+    }
+  }
+  return { resources, scopes };
+}
+
+/**
+ * Span events of the traces up to `maxSeq`, in `seq` order, with only what adapters read: the
+ * resource and scope hashes and the span without its `events` array (the bulk of a span).
+ */
+async function loadSpans(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+  maxSeq: number,
+): Promise<{ seq: number; payload: unknown }[]> {
+  if (traceIds.length === 0) return [];
+  return tx
     .select({
-      kind: evidenceEvent.kind,
-      hash: evidenceEvent.contentHash,
-      payload: evidenceEvent.payload,
+      seq: evidenceEvent.seq,
+      payload: sql<unknown>`jsonb_build_object(
+        'resource_hash', ${evidenceEvent.payload} -> 'resource_hash',
+        'scope_hash', ${evidenceEvent.payload} -> 'scope_hash',
+        'span', (${evidenceEvent.payload} -> 'span') - 'events')`,
     })
     .from(evidenceEvent)
     .where(
       and(
         chainWhere(chain),
-        inArray(evidenceEvent.kind, ["resource", "scope"]),
-        inArray(evidenceEvent.contentHash, [...hashes]),
+        eq(evidenceEvent.kind, "span"),
+        inArray(evidenceEvent.traceId, [...traceIds]),
+        lte(evidenceEvent.seq, maxSeq),
       ),
-    );
-  for (const row of rows) {
-    if (row.kind === "resource") {
-      const parsed = resourcePayloadSchema.safeParse(row.payload);
-      if (parsed.success) resources.set(row.hash, parsed.data);
-    } else {
-      const parsed = scopePayloadSchema.safeParse(row.payload);
-      if (parsed.success) scopes.set(row.hash, parsed.data);
-    }
-  }
-  return { resources, scopes };
+    )
+    .orderBy(asc(evidenceEvent.seq));
 }
 
 /** One batch in one transaction. Returns null when there is nothing after the cursor. */
@@ -108,7 +155,10 @@ async function normalizeBatch(
         })
         .onConflictDoNothing();
       const [cursor] = await tx
-        .select({ lastSeq: normalizeCursor.lastSeq })
+        .select({
+          lastSeq: normalizeCursor.lastSeq,
+          backedOff: sql<boolean>`coalesce(${normalizeCursor.retryAt} > now(), false)`,
+        })
         .from(normalizeCursor)
         .where(
           and(
@@ -117,8 +167,10 @@ async function normalizeBatch(
             eq(normalizeCursor.environmentId, chain.environmentId),
           ),
         )
-        .for("update");
-      if (cursor === undefined) throw new Error("normalize: cursor missing");
+        .for("update", { skipLocked: true });
+      // No row: another normalizer holds the lock (it will read everything up to the head).
+      if (cursor === undefined) return null;
+      if (cursor.backedOff && !options.ignoreBackoff) return null;
 
       const batch = await tx
         .select({
@@ -142,28 +194,14 @@ async function normalizeBatch(
           ),
         ),
       ];
-      const spanRows =
-        traceIds.length === 0
-          ? []
-          : await tx
-              .select({
-                seq: evidenceEvent.seq,
-                payload: evidenceEvent.payload,
-              })
-              .from(evidenceEvent)
-              .where(
-                and(
-                  chainWhere(chain),
-                  eq(evidenceEvent.kind, "span"),
-                  inArray(evidenceEvent.traceId, traceIds),
-                  lte(evidenceEvent.seq, last.seq),
-                ),
-              )
-              .orderBy(asc(evidenceEvent.seq));
+      const spanRows = await loadSpans(tx, chain, traceIds, last.seq);
       const events = spanRows.flatMap((row) => {
         const parsed = spanEventSchema.safeParse(row.payload);
         if (parsed.success) return [{ seq: row.seq, ...parsed.data }];
-        console.error(`normalize: span event ${row.seq} is not readable`);
+        if (row.seq > cursor.lastSeq) {
+          logEvent("normalize.span_unreadable", { seq: row.seq });
+          count("span_unreadable");
+        }
         return [];
       });
       const content = await loadContent(
@@ -173,11 +211,23 @@ async function normalizeBatch(
       );
 
       const perTrace = new Map<string, Entities[]>();
+      // Aggregates come from the spans that are new in this batch only (see `aggregate.ts`).
+      const aggregate: AggregateEntities = {
+        agents: [],
+        principals: [],
+        conversations: [],
+        signals: [],
+      };
+      let adapterFailures = 0;
       for (const event of events) {
+        const isNew = event.seq > cursor.lastSeq;
         const resource = content.resources.get(event.resource_hash);
         const scope = content.scopes.get(event.scope_hash);
         if (resource === undefined || scope === undefined) {
-          console.error(`normalize: span event ${event.seq} lacks its context`);
+          if (isNew) {
+            logEvent("normalize.span_without_context", { seq: event.seq });
+            count("span_without_context");
+          }
           continue;
         }
         const input: AdapterInput = {
@@ -191,36 +241,59 @@ async function normalizeBatch(
         const drafts = perTrace.get(event.span.traceId) ?? [];
         for (const adapter of options.registry.select(input)) {
           try {
-            drafts.push(adapter.normalize(input));
+            const out = adapter.normalize(input);
+            drafts.push(out);
+            if (isNew) {
+              aggregate.agents.push(...out.agents);
+              aggregate.principals.push(...out.principals);
+              aggregate.conversations.push(...out.conversations);
+              aggregate.signals.push(...out.signals);
+            }
           } catch (error) {
             // A failing adapter must not stop the chain; the span is skipped until the
-            // adapter is fixed and the cursor reset (derived data is recomputable).
-            console.error(
-              `normalize: adapter ${adapter.name}@${adapter.version} failed on event ${event.seq} (${describeError(error)})`,
-            );
+            // adapter is fixed and the chain reset (derived data is recomputable). It is
+            // reported once, when the span is new.
+            if (!isNew) continue;
+            adapterFailures += 1;
+            count(`adapter_failures.${adapter.name}@${adapter.version}`);
+            if (adapterFailures <= ADAPTER_LOG_CAP) {
+              logEvent("normalize.adapter_failed", {
+                adapter: adapter.name,
+                version: adapter.version,
+                seq: event.seq,
+                error: describeError(error),
+              });
+            }
           }
         }
         perTrace.set(event.span.traceId, drafts);
       }
-
-      const merged = emptyEntities();
-      for (const drafts of perTrace.values()) {
-        const trace = dedup(drafts);
-        merged.agents.push(...trace.agents);
-        merged.principals.push(...trace.principals);
-        merged.conversations.push(...trace.conversations);
-        merged.turns.push(...trace.turns);
-        merged.toolCalls.push(...trace.toolCalls);
-        merged.contextItems.push(...trace.contextItems);
-        merged.signals.push(...trace.signals);
+      if (adapterFailures > ADAPTER_LOG_CAP) {
+        logEvent("normalize.adapter_failed_more", {
+          failures: adapterFailures,
+          logged: ADAPTER_LOG_CAP,
+        });
       }
-      merged.agents = mergeByKey(merged.agents, (a) => a.serviceName);
-      merged.principals = mergeByKey(merged.principals, (p) => p.userRef);
-      await writeEntities(tx, chain, traceIds, merged);
+
+      const trace = emptyEntities();
+      for (const drafts of perTrace.values()) {
+        const merged = dedup(drafts);
+        trace.turns.push(...merged.turns);
+        trace.toolCalls.push(...merged.toolCalls);
+        trace.contextItems.push(...merged.contextItems);
+      }
+      await writeEntities(tx, chain, traceIds, trace, aggregate);
 
       await tx
         .update(normalizeCursor)
-        .set({ lastSeq: last.seq, updatedAt: new Date() })
+        .set({
+          lastSeq: last.seq,
+          updatedAt: new Date(),
+          attempts: 0,
+          lastError: null,
+          failedAt: null,
+          retryAt: null,
+        })
         .where(
           and(
             eq(normalizeCursor.tenantId, chain.tenantId),
@@ -235,8 +308,69 @@ async function normalizeBatch(
 }
 
 /**
+ * Stores a failed run on the cursor row (a separate transaction: the batch one rolled back):
+ * error name and code only, one more attempt, and the time of the next try. The cursor does not
+ * move, so the same events are read again after the backoff.
+ */
+async function recordFailure(
+  chain: LedgerContext,
+  error: unknown,
+): Promise<void> {
+  const name = describeError(error).slice(0, 200);
+  try {
+    const [row] = await withTenant(
+      chain,
+      (tx) =>
+        tx
+          .insert(normalizeCursor)
+          .values({
+            tenantId: chain.tenantId,
+            projectId: chain.projectId,
+            environmentId: chain.environmentId,
+            attempts: 1,
+            lastError: name,
+            failedAt: sql`now()`,
+            retryAt: sql`now() + make_interval(secs => ${sql.raw(String(BACKOFF_BASE_SECONDS))})`,
+          })
+          .onConflictDoUpdate({
+            target: [
+              normalizeCursor.tenantId,
+              normalizeCursor.projectId,
+              normalizeCursor.environmentId,
+            ],
+            set: {
+              attempts: sql`${normalizeCursor.attempts} + 1`,
+              lastError: name,
+              failedAt: sql`now()`,
+              retryAt: sql`now() + make_interval(secs => least(${sql.raw(String(BACKOFF_BASE_SECONDS))} * power(2, ${normalizeCursor.attempts}), ${sql.raw(String(BACKOFF_MAX_SECONDS))}))`,
+            },
+          })
+          .returning({ attempts: normalizeCursor.attempts }),
+      { projectId: chain.projectId },
+    );
+    count("chain_failures");
+    logEvent("normalize.chain_failed", {
+      tenantId: chain.tenantId,
+      projectId: chain.projectId,
+      environmentId: chain.environmentId,
+      error: name,
+      attempts: row?.attempts ?? null,
+    });
+  } catch (inner) {
+    logEvent("normalize.record_failure_failed", {
+      tenantId: chain.tenantId,
+      projectId: chain.projectId,
+      environmentId: chain.environmentId,
+      error: describeError(inner),
+    });
+  }
+}
+
+/**
  * Normalizes every ledger event of the chain after its cursor, batch by batch. Safe to call
- * concurrently and repeatedly: a second call over the same chain changes no row.
+ * concurrently and repeatedly: a second call over the same chain changes no row, and one that
+ * finds the chain locked or in backoff returns without doing anything. A failing batch is
+ * recorded on the cursor (see `recordFailure`) and the error is rethrown.
  */
 export async function normalizeChain(
   chain: LedgerContext,
@@ -245,14 +379,20 @@ export async function normalizeChain(
   const resolved: Required<NormalizeOptions> = {
     batchSize: options.batchSize ?? DEFAULT_BATCH,
     registry: options.registry ?? defaultRegistry,
+    ignoreBackoff: options.ignoreBackoff ?? false,
   };
   let events = 0;
   let cursor = 0;
-  for (;;) {
-    const result = await normalizeBatch(chain, resolved);
-    if (result === null) break;
-    events += result.events;
-    cursor = result.cursor;
+  try {
+    for (;;) {
+      const result = await normalizeBatch(chain, resolved);
+      if (result === null) break;
+      events += result.events;
+      cursor = result.cursor;
+    }
+  } catch (error) {
+    await recordFailure(chain, error);
+    throw error;
   }
   if (cursor === 0) cursor = await currentCursor(chain);
   return { events, cursor };
