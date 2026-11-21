@@ -68,18 +68,24 @@ Not yet: removing members, changing roles, renaming or deleting projects and env
 
 ### Database roles
 
-Two Postgres roles (ADR-004):
+Two Postgres roles (ADR-004), same in dev and production:
 
-- Owner (`ctxflow` in docker compose, `DATABASE_MIGRATION_URL`): owns the tables and runs the migrations. Never use it in the app. In the compose image it is a superuser, so it bypasses RLS.
-- App (`ctxflow_app`, `NUXT_DATABASE_URL`): `LOGIN NOBYPASSRLS`, not the owner, `SELECT/INSERT/UPDATE/DELETE` on the `public` tables (also on tables created later, by default privileges), no DDL, no access to the `drizzle` schema.
+- Owner (`ctxflow`, `DATABASE_MIGRATION_URL`): owns the database and the tables and runs the migrations. `NOSUPERUSER NOBYPASSRLS`, so RLS applies to it too (`FORCE`). Never use it in the app.
+- App (`ctxflow_app`, `NUXT_DATABASE_URL`): `NOBYPASSRLS`, not the owner, `SELECT/INSERT/UPDATE/DELETE` on the `public` tables and `USAGE, SELECT` on sequences (also for tables created later, by default privileges), no DDL, no access to the `drizzle` schema. `TEMPORARY` on the database is revoked from `PUBLIC`.
 
-`docker/initdb/01-app-role.sh` creates `ctxflow_app` on the first start of an empty volume, with the password `CTXFLOW_APP_PASSWORD` (default `ctxflow_app`). With an existing volume run it by hand or `ALTER ROLE`. Migration `0002_rls_app_role` creates the role without password when it is missing (it cannot log in until a password is set) and grants it the DML rights. No password is stored in a migration. In production create the role with a strong password before `pnpm db:migrate`.
+Docker compose starts with the superuser `postgres` only to bootstrap: `docker/initdb/01-roles.sh` (first start of an empty volume) creates both roles with `CTXFLOW_OWNER_PASSWORD` and `CTXFLOW_APP_PASSWORD`. With an existing volume run it by hand. Migration `0002_rls_app_role` creates `ctxflow_app` as `NOLOGIN` when it is missing; no password is stored in a migration. Ops (or initdb) enable it with `ALTER ROLE ctxflow_app LOGIN PASSWORD '...'`, before the app starts.
+
+CI (a GitHub Actions Postgres service has no initdb): as the service superuser, create the owner and the app role like `01-roles.sh` does (`CREATE ROLE ctxflow ... NOSUPERUSER NOBYPASSRLS`, `ALTER DATABASE <db> OWNER TO ctxflow`, `CREATE ROLE ctxflow_app NOLOGIN`, `ALTER ROLE ctxflow_app LOGIN PASSWORD ...`), run `pnpm db:migrate` with `DATABASE_MIGRATION_URL`, and give the tests `NUXT_DATABASE_URL`. Simplest: run `sh docker/initdb/01-roles.sh` with `POSTGRES_USER`, `POSTGRES_DB` and `PGPASSWORD`/`PGHOST` set.
+
+Production: one app role per environment (or `REVOKE CONNECT ON DATABASE <db> FROM PUBLIC` and grant `CONNECT` only to the roles that need it), so a role of another deployment cannot connect.
+
+T7 (API key lookup before the tenant is known): the owner is not a superuser, so a `SECURITY DEFINER` function owned by it still obeys RLS. The function must be owned by a dedicated `NOLOGIN BYPASSRLS` role, or the key table gets a dedicated policy for that lookup.
 
 ### Row-level security
 
 `project` and `environment` have `ENABLE` and `FORCE ROW LEVEL SECURITY` with one `tenant_isolation` policy (`USING` and `WITH CHECK`): `tenant_id = app.tenant_id`, plus `project_id = app.project_id` when that setting is present. Ids are `text`. A missing or empty setting gives no rows (fail closed). Better Auth tables are global and have no RLS.
 
-The rule: **all access to tenant tables goes through `withTenant(ctx, (tx) => ...)`** (`server/utils/tenant.ts`), with `ctx` from `requirePermission`. It opens a transaction and sets `app.tenant_id` (and `app.project_id` when you pass `{ projectId }`) with `set_config(..., true)`, so the settings end with the transaction. Do not use `useDb()` for tenant tables; it returns no rows. Every new tenant table needs `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY` and a policy in its migration (copy `0002_rls_app_role.sql`).
+The rule: **all access to tenant tables goes through `withTenant(ctx, (tx) => ...)`** (`server/utils/tenant.ts`), with `ctx` from `requirePermission`. It opens a transaction and sets `app.tenant_id` (and `app.project_id` when you pass `{ projectId }`) with `set_config(..., true)`, so the settings end with the transaction. Do not use `useDb()` for tenant tables; it returns no rows. Append-only tables (the ledger) must `REVOKE UPDATE, DELETE, TRUNCATE` from `ctxflow_app` and use separate `FOR SELECT` and `FOR INSERT` policies, not the single `USING`/`WITH CHECK` policy of `0002_rls_app_role.sql`. `withTenant` throws on an empty `tenantId` or `projectId`. RLS is declared in migration SQL, not in the Drizzle schema, so never run `drizzle-kit push`. Every new tenant table needs `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY` and a policy in its migration (copy `0002_rls_app_role.sql`).
 
 For RLS tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, then connect with `NUXT_DATABASE_URL` (app role) to check isolation and with `DATABASE_MIGRATION_URL` to seed data.
 

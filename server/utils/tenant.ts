@@ -19,6 +19,8 @@ export function withTenant<T>(
   fn: (tx: TenantTx) => Promise<T>,
   options: { projectId?: string } = {},
 ): Promise<T> {
+  if (ctx.tenantId === "") throw new Error("withTenant: empty tenantId");
+  if (options.projectId === "") throw new Error("withTenant: empty projectId");
   return useDb().transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('app.tenant_id', ${ctx.tenantId}, true)`,

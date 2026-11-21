@@ -2,19 +2,31 @@
 -- This migration runs as the owner role (DATABASE_MIGRATION_URL). The app connects as
 -- ctxflow_app (NUXT_DATABASE_URL): not the owner, NOBYPASSRLS, DML only.
 
--- The role normally exists already (docker/initdb/01-app-role.sh, or created by ops with a
--- password). No password is ever stored in a migration; without one the role cannot log in.
+-- The role normally exists already (docker/initdb/01-roles.sh, or created by ops). It is
+-- created here as NOLOGIN when missing: no password is ever stored in a migration, and ops
+-- enables it with ALTER ROLE ctxflow_app LOGIN PASSWORD '...'.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ctxflow_app') THEN
-    CREATE ROLE ctxflow_app LOGIN NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+    CREATE ROLE ctxflow_app NOLOGIN NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
   END IF;
+END
+$$;
+--> statement-breakpoint
+-- No role may create temporary tables by default (PUBLIC has TEMPORARY on every database).
+DO $$
+BEGIN
+  EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
 END
 $$;
 --> statement-breakpoint
 GRANT USAGE ON SCHEMA public TO ctxflow_app;
 --> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ctxflow_app;
+--> statement-breakpoint
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ctxflow_app;
+--> statement-breakpoint
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ctxflow_app;
 --> statement-breakpoint
 -- Tables created by later migrations get the same DML grants. RLS is still opt-in per tenant table.
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ctxflow_app;
