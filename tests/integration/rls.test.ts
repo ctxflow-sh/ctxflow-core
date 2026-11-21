@@ -1,0 +1,183 @@
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { seedTenant, type Tenant } from "./seed.ts";
+
+let admin: postgres.Sql;
+let app: postgres.Sql;
+let a: Tenant;
+let b: Tenant;
+
+/** Settings the app puts on a transaction: `withTenant(ctx)` with or without a project. */
+interface Context {
+  name: string;
+  tenant: (a: Tenant, b: Tenant) => string;
+  project?: (a: Tenant, b: Tenant) => string;
+  /** What org A may see in this context. */
+  sees: { own: boolean };
+}
+
+const contexts: Context[] = [
+  {
+    name: "tenant A and project A",
+    tenant: (a) => a.tenantId,
+    project: (a) => a.projectId,
+    sees: { own: true },
+  },
+  {
+    name: "tenant A only (no project)",
+    tenant: (a) => a.tenantId,
+    sees: { own: true },
+  },
+  {
+    name: "tenant A and project B",
+    tenant: (a) => a.tenantId,
+    project: (_a, b) => b.projectId,
+    sees: { own: false },
+  },
+];
+
+/** Runs `fn` as `ctxflow_app` in a transaction with the same settings as `withTenant`. */
+async function inContext<T>(
+  ctx: Context,
+  fn: (tx: postgres.TransactionSql) => Promise<T>,
+): Promise<T> {
+  const result = await app.begin(async (tx) => {
+    await tx`select set_config('app.tenant_id', ${ctx.tenant(a, b)}, true)`;
+    if (ctx.project !== undefined) {
+      await tx`select set_config('app.project_id', ${ctx.project(a, b)}, true)`;
+    }
+    return fn(tx);
+  });
+  return result as T;
+}
+
+function ledgerRow(t: Tenant, seq: number) {
+  return {
+    tenant_id: t.tenantId,
+    project_id: t.projectId,
+    environment_id: t.environmentId,
+    seq,
+    kind: "span",
+    content_hash: `c${seq}`,
+    payload: "{}",
+    hash: `h${seq}`,
+  };
+}
+
+beforeAll(async () => {
+  admin = postgres(inject("adminUrl"));
+  app = postgres(inject("appUrl"));
+  a = await seedTenant(admin, "a");
+  b = await seedTenant(admin, "b");
+  for (const t of [a, b]) {
+    await admin`insert into evidence_event ${admin(ledgerRow(t, 1))}`;
+  }
+});
+
+afterAll(async () => {
+  await app.end();
+  await admin.end();
+});
+
+describe.each(contexts)("RLS with the context of org A: $name", (ctx) => {
+  it("does not read rows of org B", async () => {
+    const { projects, keys } = await inContext(ctx, async (tx) => ({
+      projects: await tx`select id from project`,
+      keys: await tx`select id from api_key`,
+    }));
+    expect(projects.map((r) => r.id)).toEqual(
+      ctx.sees.own ? [a.projectId] : [],
+    );
+    expect(keys.map((r) => r.id)).toEqual(ctx.sees.own ? [a.keyId] : []);
+
+    const direct = await inContext(ctx, async (tx) => ({
+      project: await tx`select id from project where id = ${b.projectId}`,
+      key: await tx`select id from api_key where id = ${b.keyId}`,
+      event:
+        await tx`select id from evidence_event where tenant_id = ${b.tenantId}`,
+    }));
+    expect(direct.project).toHaveLength(0);
+    expect(direct.key).toHaveLength(0);
+    expect(direct.event).toHaveLength(0);
+  });
+
+  it("reads only the ledger of its own tenant and project", async () => {
+    const events = await inContext(
+      ctx,
+      (tx) => tx`select tenant_id from evidence_event`,
+    );
+    // The ledger policy needs tenant AND project: a tenant-only context sees nothing.
+    expect(events.map((r) => r.tenant_id)).toEqual(
+      ctx.sees.own && ctx.project !== undefined ? [a.tenantId] : [],
+    );
+  });
+
+  it("cannot update or delete rows of org B", async () => {
+    const counts = await inContext(ctx, async (tx) => ({
+      updateProject:
+        await tx`update project set name = 'hacked' where id = ${b.projectId}`,
+      updateKey:
+        await tx`update api_key set revoked_at = now() where id = ${b.keyId}`,
+      deleteKey: await tx`delete from api_key where id = ${b.keyId}`,
+      deleteProject: await tx`delete from project where id = ${b.projectId}`,
+    }));
+    expect(counts.updateProject.count).toBe(0);
+    expect(counts.updateKey.count).toBe(0);
+    expect(counts.deleteKey.count).toBe(0);
+    expect(counts.deleteProject.count).toBe(0);
+
+    const [project] =
+      await admin`select name from project where id = ${b.projectId}`;
+    const [key] =
+      await admin`select revoked_at from api_key where id = ${b.keyId}`;
+    expect(project?.name).toBe("b");
+    expect(key?.revoked_at).toBeNull();
+  });
+
+  it("cannot insert rows for org B (RLS violation, 42501)", async () => {
+    await expect(
+      inContext(
+        ctx,
+        (tx) =>
+          tx`insert into project (id, tenant_id, name, slug) values ('x-prj', ${b.tenantId}, 'x', 'x')`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      inContext(
+        ctx,
+        (tx) =>
+          tx`insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash)
+            values ('x-key', ${b.tenantId}, ${b.projectId}, ${b.environmentId}, 'x', 'ctx_x', 'x')`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      inContext(
+        ctx,
+        (tx) => tx`insert into evidence_event ${tx(ledgerRow(b, 2))}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("ledger is append-only for the app role", () => {
+  const own = contexts[0] as Context;
+
+  it("gets permission denied (42501) on UPDATE and DELETE of its own rows", async () => {
+    await expect(
+      inContext(
+        own,
+        (tx) =>
+          tx`update evidence_event set hash = 'forged' where tenant_id = ${a.tenantId}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      inContext(
+        own,
+        (tx) => tx`delete from evidence_event where tenant_id = ${a.tenantId}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    const [row] =
+      await admin`select hash from evidence_event where tenant_id = ${a.tenantId}`;
+    expect(row?.hash).toBe("h1");
+  });
+});

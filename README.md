@@ -135,6 +135,8 @@ Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json
 
 Setup for the RLS and ingestion tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, seed as the owner role (the owner is subject to RLS too: run `select set_config('app.tenant_id', ...)` first, one transaction per tenant), create a key with `generateApiKey()` (store `hash` and `prefix` in `api_key`), start the app with `NUXT_DATABASE_URL` as `ctxflow_app` and call `POST /v1/traces`. Check isolation and the `permission denied` on `UPDATE`/`DELETE` by connecting as `ctxflow_app`.
 
+Run them with `pnpm test:integration` (Docker needed): it starts the compose postgres as project `ctxflow-it` on port 55987, migrates as the owner, builds the app once and starts `.output/server/index.mjs` for the ingestion test and removes the container and volume at the end. With `CTXFLOW_IT_ADMIN_URL`, `CTXFLOW_IT_OWNER_URL` and `CTXFLOW_IT_APP_URL` set (as in CI) it uses that already bootstrapped database instead.
+
 ## UI
 
 Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (served by `@nuxt/fonts`), dark by default (`@nuxtjs/color-mode`). Use tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-success`…), never literal colors. Keep the gradient (`.text-gradient-brand`) and glow (`.shadow-glow`) for the logo, hero headline and primary CTA.
