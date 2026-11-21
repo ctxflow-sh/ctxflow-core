@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+
+# typescript-eslint does not support TypeScript 7 yet.
+overrides:
+  typescript: ^6.0.3

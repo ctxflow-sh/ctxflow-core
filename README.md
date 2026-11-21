@@ -1,0 +1,37 @@
+# ctxflow-core
+
+The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control plane and web, in one Nuxt + Vue service (TypeScript) with Drizzle and Postgres.
+
+## Layout
+
+| Path                  | What it is                                               |
+| --------------------- | -------------------------------------------------------- |
+| `app/`                | Web (Vue)                                                |
+| `server/api/`         | HTTP API (Nitro handlers)                                |
+| `server/utils/db.ts`  | Shared Drizzle client (`useDb()`)                        |
+| `server/db/schema.ts` | Drizzle schema; migrations go to `server/db/migrations/` |
+
+Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
+
+## Run locally
+
+Requires Node ≥ 24, pnpm 11 and Docker.
+
+```sh
+pnpm install
+cp .env.example .env
+docker compose up -d --wait postgres   # CTXFLOW_PG_PORT to change the host port
+pnpm dev
+curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
+```
+
+## Gates
+
+```sh
+pnpm check   # eslint + prettier --check + nuxt typecheck (vue-tsc, strict)
+pnpm format  # fix formatting
+```
+
+CI runs the same gates on every push to `main` and on every pull request.
+
+TypeScript is pinned to 6.x (`pnpm-workspace.yaml` override) because typescript-eslint does not support TypeScript 7 yet.
