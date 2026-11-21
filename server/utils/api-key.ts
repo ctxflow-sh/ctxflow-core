@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import type { ApiKeySummary } from "../../shared/tenancy";
+import type { ApiKeySummary } from "#shared/tenancy";
 
 /** Secret format: `ctx_<8 hex>_<43 base64url chars>` (256 bits of randomness). */
 const SECRET_RE = /^ctx_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/;

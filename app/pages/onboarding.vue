@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/errors";
-import { slugify } from "../../shared/slug";
+import { slugify } from "#shared/slug";
 
 definePageMeta({ layout: "auth" });
 useHead({ title: "Create organization · ctxflow" });
