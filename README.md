@@ -39,7 +39,7 @@ Attribute names and the content-key lists come from `ctxflow-edge` (private repo
 pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,content-keys.json,VERSION}
 ```
 
-Import from `server/semconv` (`index.ts`), for example `SEMCONV_VERSION` and `isContentKey`. `VERSION` records the ref and commit SHA that were copied.
+Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ATTRIBUTES_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied.
 
 ## Gates
 
