@@ -11,6 +11,8 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 | `server/utils/db.ts` | Shared Drizzle client (`useDb()`)                        |
 | `server/auth/`       | Better Auth config and magic-link sender                 |
 | `server/db/schema/`  | Drizzle schema; migrations go to `server/db/migrations/` |
+| `server/routes/v1/`  | OTLP ingestion endpoint (`POST /v1/traces`)              |
+| `server/ingest/`     | OTLP decoding, custody guard and semconv validation      |
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
 
@@ -95,9 +97,22 @@ Project API keys authenticate ingestion (ADR-004). Several active keys per envir
 
 - Secret: `ctx_<8 hex>_<43 base64url chars>` (256 bits from `crypto.randomBytes`). Only its SHA-256 hex (`hash`, unique) is stored, plus the visible `prefix` (`ctx_` + 8 hex). The secret is returned once, by the create endpoint. A lost key is revoked and replaced.
 - API: `GET/POST /api/projects/:projectId/environments/:environmentId/api-keys`, `POST .../api-keys/:keyId/revoke`. Lists never include the hash. UI: per environment on `/projects/:id`.
-- Lookup before the tenant is known (ingestion): `resolveApiKey(secret)` in `server/utils/api-key.ts` hashes the secret and calls the SQL function `ctxflow_resolve_api_key(p_hash)` through the app connection. It returns `{ keyId, tenantId, projectId, environmentId }`, or `null` when the secret is malformed, unknown or revoked. The function is `SECURITY DEFINER`, `STABLE`, `search_path = ''` (every reference is schema-qualified), owned by `ctxflow_key_resolver`, `EXECUTE` only for `ctxflow_app`. It matches the unique hash index, so no constant-time comparison is needed. It is read-only: the ingestion route must set `last_used_at` inside `withTenant` (not wired yet, T8).
+- Lookup before the tenant is known (ingestion): `resolveApiKey(secret)` in `server/utils/api-key.ts` hashes the secret and calls the SQL function `ctxflow_resolve_api_key(p_hash)` through the app connection. It returns `{ keyId, tenantId, projectId, environmentId }`, or `null` when the secret is malformed, unknown or revoked. The function is `SECURITY DEFINER`, `STABLE`, `search_path = ''` (every reference is schema-qualified), owned by `ctxflow_key_resolver`, `EXECUTE` only for `ctxflow_app`. It matches the unique hash index, so no constant-time comparison is needed. It is read-only: the ingestion route sets `last_used_at` inside `withTenant`, at most once per minute per key.
 
-Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has its own checks) pass `server/middleware/csrf.ts`: the `Origin` (or `Referer`) must equal `BETTER_AUTH_URL` (the request origin when unset), and a request with a body must be `application/json`. Else 403 or 415. Ingestion routes (T8) authenticate with keys, not cookies, and live outside `/api/`.
+Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has its own checks) pass `server/middleware/csrf.ts`: the `Origin` (or `Referer`) must equal `BETTER_AUTH_URL` (the request origin when unset), and a request with a body must be `application/json`. Else 403 or 415. Ingestion (`/v1/traces`) authenticates with keys, not cookies, and lives outside `/api/`, so this middleware does not apply to it.
+
+## Ingestion
+
+`POST /v1/traces` (`server/routes/v1/traces.post.ts`, logic in `server/ingest/`) is the OTLP/HTTP trace endpoint. Producers: the ctxflow collector (protobuf, gzip) and the Python SDK.
+
+- Auth: `Authorization: Bearer <project key>` -> `resolveApiKey` -> tenant, project, environment. Missing, malformed, unknown or revoked key: `401` with no detail. `last_used_at` is updated inside `withTenant`, at most once per minute.
+- Body: `application/x-protobuf` or `application/json` (OTLP JSON mapping: hex ids, int64 as strings), optionally `Content-Encoding: gzip`. At most 5 MB, also after decompression (`413`). Other content types or encodings: `415`. Malformed body: `400`.
+- Decoding: protobuf with `protobufjs` 8 and a trimmed copy of opentelemetry-proto **v1.5.0** embedded in `server/ingest/otlp-proto.ts` (same field numbers; upgrade by diffing against a new tag). Both formats become the same typed model, validated with zod (`otlp-schema.ts`); nothing is cast.
+- Validation (`toLedgerSpans`), all or nothing: any key with `contentKind === "drop"` anywhere (span, events, links, resource, scope, nested key-value lists), a `filter` key whose value is not a JSON object of allowed keys (`FILTER_ALLOWED_KEYS`) with scalar values, a non-empty status message, an invalid id, a string with U+0000, or span attributes that fail `ATTRIBUTES_SCHEMA` (Ajv 2020, compiled once; an unknown `ctxflow.*` key is refused). Custody keys `ctxflow.custody.hmac.<key>` (64 lowercase hex) and `ctxflow.custody.len.<key>` (integer >= 0) are checked in code and taken out before the schema runs, because semconv `0.0.0` does not list them. A rejection answers `400` with an OTLP `google.rpc.Status` body in the request format (`{"code":3,"message":...}`); the message names the key, never a value. Nothing is written.
+- Response: `200` with an `ExportTraceServiceResponse` (protobuf or JSON as requested), `partial_success` empty. A request is never partially accepted.
+- Accepted spans are handed to the ledger (`appendSpans`, next commit); until then a valid request is acknowledged and nothing is stored.
+
+Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d @spans.json localhost:3000/v1/traces`.
 
 ## UI
 
