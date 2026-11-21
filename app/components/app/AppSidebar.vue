@@ -2,7 +2,8 @@
 /** App navigation sidebar. Collapses to an icon rail. */
 import type { Component } from "vue";
 import { toast } from "vue-sonner";
-import { House, LogOut, Palette } from "lucide-vue-next";
+import { FolderKanban, House, LogOut, Palette, Users } from "lucide-vue-next";
+import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import {
@@ -27,6 +28,13 @@ interface NavItem {
 
 const NAV: { label: string; items: NavItem[] }[] = [
   { label: "Observe", items: [{ to: "/", label: "Overview", icon: House }] },
+  {
+    label: "Organization",
+    items: [
+      { to: "/projects", label: "Projects", icon: FolderKanban },
+      { to: "/members", label: "Members", icon: Users },
+    ],
+  },
   {
     label: "System",
     items: [{ to: "/ui-kit", label: "UI kit", icon: Palette }],
@@ -68,6 +76,11 @@ async function signOut(): Promise<void> {
       </NuxtLink>
     </SidebarHeader>
     <SidebarContent>
+      <SidebarGroup>
+        <SidebarMenu>
+          <SidebarMenuItem><OrgSwitcher /></SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarGroup>
       <SidebarGroup v-for="group in NAV" :key="group.label">
         <SidebarGroupLabel
           class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
@@ -79,7 +92,10 @@ async function signOut(): Promise<void> {
             <SidebarMenuItem v-for="item in group.items" :key="item.to">
               <SidebarMenuButton
                 as-child
-                :is-active="route.path === item.to"
+                :is-active="
+                  route.path === item.to ||
+                  (item.to !== '/' && route.path.startsWith(item.to + '/'))
+                "
                 :tooltip="item.label"
               >
                 <NuxtLink :to="item.to" :data-testid="`nav-${item.to}`">

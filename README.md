@@ -29,7 +29,7 @@ curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 
 ## Auth
 
-[Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google OAuth and the organization plugin (the org UI comes later). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
+[Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google OAuth and the organization plugin (see Tenancy). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
 
 | Variable                                   | Purpose                                                                                                        |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
@@ -43,6 +43,27 @@ No mail provider yet: `sendMagicLink` (`server/auth/send-magic-link.ts`) logs th
 Better Auth rate limiting is in memory per process; with more than one replica it needs database storage.
 
 After changing auth plugins, regenerate the schema with `npx @better-auth/cli generate`, then `pnpm db:generate && pnpm db:migrate`.
+
+## Tenancy
+
+Organization (tenant) → project (isolation boundary) → environment (ADR-004). Organizations, members and invitations come from the Better Auth organization plugin; `project` and `environment` are own tables (`server/db/schema/tenancy.ts`). Every row carries `tenant_id` (the organization id); `environment` has a composite FK `(tenant_id, project_id)` so it cannot point at another tenant's project. A new project gets the environments `dev`, `staging` and `prod`. Row-level security on `tenant_id` comes in M05 T6.
+
+Roles are org-level and defined once in `shared/access.ts` (used by the server and the client):
+
+| Role     | Organization   | Members, invitations | Projects, environments       |
+| -------- | -------------- | -------------------- | ---------------------------- |
+| `owner`  | update, delete | manage               | create, read, update, delete |
+| `admin`  | update         | manage               | create, read, update, delete |
+| `member` | -              | -                    | read                         |
+| `viewer` | -              | -                    | read                         |
+
+`member` and `viewer` are equal today; they stay separate so `member` can gain write access later. Any signed-in user can create an organization. Server routes call `requirePermission(event, { project: ["create"] })` (`server/utils/require-permission.ts`): 401 without session, 409 without active organization, 403 when the role lacks the permission. The tenant is always the session's active organization, never a value from the client. A new session starts in the user's oldest organization.
+
+API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`. Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
+
+Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) logs the link outside production and fails in production, like the magic link. An invited user signs in first (the login keeps `?next`), then accepts.
+
+Not yet: removing members, changing roles, renaming or deleting projects and environments.
 
 ## UI
 
