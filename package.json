@@ -10,8 +10,9 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "nuxt typecheck",
+    "typecheck": "nuxt typecheck && tsc -p tsconfig.scripts.json",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck",
+    "semconv:sync": "node scripts/semconv-sync.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate"
   },
