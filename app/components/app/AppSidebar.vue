@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** App navigation sidebar. Collapses to an icon rail. */
 import type { Component } from "vue";
+import { toast } from "vue-sonner";
 import { House, LogOut, Palette } from "lucide-vue-next";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
@@ -33,15 +34,15 @@ const NAV: { label: string; items: NavItem[] }[] = [
 ];
 
 const route = useRoute();
-const authClient = useAuthClient();
-const headers = useRequestHeaders(["cookie"]);
-const { data: session } = await useAsyncData("session", async () => {
-  const { data } = await authClient.getSession({ fetchOptions: { headers } });
-  return data;
-});
+const session = useSession();
 
 async function signOut(): Promise<void> {
-  await authClient.signOut();
+  const { error } = await useAuthClient().signOut();
+  if (error) {
+    toast.error("Could not sign out. Please try again.");
+    return;
+  }
+  session.value = null;
   await navigateTo("/login");
 }
 </script>

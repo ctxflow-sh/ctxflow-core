@@ -4,12 +4,15 @@ import {
   organizationClient,
 } from "better-auth/client/plugins";
 
-/** Typed Better Auth client. `baseURL` is the app origin (needed during SSR). */
-export function createClient(baseURL: string) {
+/**
+ * Typed Better Auth client for the browser (same-origin, no baseURL). It must
+ * not be used during SSR: server code reads the session in-process instead.
+ */
+export function createClient() {
   return createAuthClient({
-    baseURL,
     plugins: [magicLinkClient(), organizationClient()],
   });
 }
 
 export type AuthClient = ReturnType<typeof createClient>;
+export type AuthSession = AuthClient["$Infer"]["Session"];

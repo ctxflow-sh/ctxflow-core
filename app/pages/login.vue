@@ -6,18 +6,23 @@ definePageMeta({ layout: "auth" });
 useHead({ title: "Sign in · ctxflow" });
 
 const route = useRoute();
-const authClient = useAuthClient();
 const { data: providers } = await useFetch("/api/auth-providers");
 
 const pending = ref(false);
 const sent = ref(false);
 const failure = ref<string | undefined>(undefined);
-// Errors from the OAuth / magic-link callbacks come back as ?error=<code>.
-const error = computed(
-  () =>
-    failure.value ??
-    (typeof route.query.error === "string" ? route.query.error : undefined),
-);
+// Callback errors come back as ?error=<CODE>; token errors map to "expired".
+const TOKEN_ERRORS = new Set([
+  "INVALID_TOKEN",
+  "EXPIRED_TOKEN",
+  "ATTEMPTS_EXCEEDED",
+]);
+const error = computed(() => {
+  if (failure.value !== undefined) return failure.value;
+  const code = route.query.error;
+  if (typeof code !== "string") return undefined;
+  return TOKEN_ERRORS.has(code) ? "expired" : code;
+});
 
 /** Runs an auth request, mapping a failed result to an error code. */
 async function run(
@@ -39,13 +44,20 @@ async function run(
 }
 
 async function onMagicLink(email: string): Promise<void> {
+  const authClient = useAuthClient();
   sent.value = await run(
-    () => authClient.signIn.magicLink({ email, callbackURL: "/" }),
+    () =>
+      authClient.signIn.magicLink({
+        email,
+        callbackURL: "/",
+        errorCallbackURL: "/login",
+      }),
     "email_failed",
   );
 }
 
 async function onGoogle(): Promise<void> {
+  const authClient = useAuthClient();
   await run(
     () =>
       authClient.signIn.social({

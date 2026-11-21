@@ -34,11 +34,13 @@ curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 | Variable                                   | Purpose                                                                                                        |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `NUXT_DATABASE_URL`                        | Postgres connection (also used by `drizzle-kit`)                                                               |
-| `BETTER_AUTH_SECRET`                       | Signing secret, `openssl rand -base64 32`                                                                      |
+| `BETTER_AUTH_SECRET`                       | Required, 32+ characters, `openssl rand -base64 32` (checked at startup)                                       |
 | `BETTER_AUTH_URL`                          | Public base URL of the app, e.g. `http://localhost:3000`                                                       |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google` |
 
-No mail provider yet: `sendMagicLink` (`server/auth/send-magic-link.ts`) logs the link to the server console. Replace its body to plug a provider in.
+No mail provider yet: `sendMagicLink` (`server/auth/send-magic-link.ts`) logs the link to the server console outside production and fails in production. Replace its body to plug a provider in. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
+
+Better Auth rate limiting is in memory per process; with more than one replica it needs database storage.
 
 After changing auth plugins, regenerate the schema with `npx @better-auth/cli generate`, then `pnpm db:generate && pnpm db:migrate`.
 

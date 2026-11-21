@@ -12,6 +12,18 @@ export function isGoogleEnabled(): boolean {
   );
 }
 
+const MIN_SECRET_LENGTH = 32;
+
+/** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder. */
+export function assertAuthEnv(): void {
+  const secret = process.env.BETTER_AUTH_SECRET ?? "";
+  if (secret.length < MIN_SECRET_LENGTH || secret === "change-me") {
+    throw new Error(
+      `BETTER_AUTH_SECRET must be set to at least ${MIN_SECRET_LENGTH} characters (openssl rand -base64 32)`,
+    );
+  }
+}
+
 /**
  * Builds the Better Auth instance on top of a Drizzle client.
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
@@ -25,7 +37,11 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       googleId && googleSecret
         ? { google: { clientId: googleId, clientSecret: googleSecret } }
         : {},
-    plugins: [magicLink({ sendMagicLink }), organization()],
+    plugins: [
+      magicLink({ sendMagicLink, storeToken: "hashed" }),
+      // Org creation is opened to users in M05 T5.
+      organization({ allowUserToCreateOrganization: false }),
+    ],
   });
 }
 

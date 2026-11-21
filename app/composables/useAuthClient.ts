@@ -1,6 +1,6 @@
 import { createClient, type AuthClient } from "@/lib/auth-client";
 
-/** Auth client bound to the current request origin. */
+/** Browser auth client. Call only from event handlers, never during SSR. */
 export function useAuthClient(): AuthClient {
-  return createClient(useRequestURL().origin);
+  return createClient();
 }
