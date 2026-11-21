@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { environment } from "../../../../db/schema";
+import { environment, project } from "../../../../db/schema";
 
 /** Environments of a project of the active organization. */
 export default defineEventHandler(async (event) => {
@@ -7,7 +7,15 @@ export default defineEventHandler(async (event) => {
     environment: ["read"],
   });
   const projectId = getRouterParam(event, "projectId") ?? "";
-  return useDb()
+  const db = useDb();
+  const [parent] = await db
+    .select({ id: project.id })
+    .from(project)
+    .where(and(eq(project.tenantId, tenantId), eq(project.id, projectId)));
+  if (!parent) {
+    throw createError({ statusCode: 404, statusMessage: "Project not found" });
+  }
+  return db
     .select()
     .from(environment)
     .where(

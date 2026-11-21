@@ -6,16 +6,22 @@ export const statement = {
   ...defaultStatements,
   project: ["create", "read", "update", "delete"],
   environment: ["create", "read", "update", "delete"],
+  apiKey: ["create", "read", "revoke"],
 } as const;
 
 export const ac = createAccessControl(statement);
 
-const read = {
+/** Roles in descending privilege order. */
+export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
+export type OrgRole = (typeof ORG_ROLES)[number];
+
+const viewerStatements = {
   organization: [],
   member: [],
   invitation: [],
   project: ["read"],
   environment: ["read"],
+  apiKey: ["read"],
 } as const;
 
 /** Full control, including deleting the organization. */
@@ -25,6 +31,7 @@ export const owner = ac.newRole({
   invitation: ["create", "cancel"],
   project: ["create", "read", "update", "delete"],
   environment: ["create", "read", "update", "delete"],
+  apiKey: ["create", "read", "revoke"],
 });
 
 /** Manages members, invitations, projects and environments; cannot delete the org. */
@@ -34,15 +41,22 @@ export const admin = ac.newRole({
   invitation: ["create", "cancel"],
   project: ["create", "read", "update", "delete"],
   environment: ["create", "read", "update", "delete"],
+  apiKey: ["create", "read", "revoke"],
 });
 
-/** Read-only access to projects and environments. */
-export const member = ac.newRole({ ...read });
+/** Reads everything; creates environments and manages API keys. */
+export const member = ac.newRole({
+  ...viewerStatements,
+  environment: ["create", "read"],
+  apiKey: ["create", "read", "revoke"],
+});
 
-/** Same read-only access as `member`; kept separate so it can diverge later. */
-export const viewer = ac.newRole({ ...read });
+/** Read-only access. */
+export const viewer = ac.newRole({ ...viewerStatements });
 
 export const roles = { owner, admin, member, viewer };
 
-export type OrgRole = keyof typeof roles;
-export const ORG_ROLES = Object.keys(roles) as OrgRole[];
+/** Narrows a stored role string to a known role, or null. */
+export function parseOrgRole(value: string | null | undefined): OrgRole | null {
+  return ORG_ROLES.find((r) => r === value) ?? null;
+}

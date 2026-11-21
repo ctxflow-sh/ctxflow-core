@@ -50,14 +50,14 @@ Organization (tenant) → project (isolation boundary) → environment (ADR-004)
 
 Roles are org-level and defined once in `shared/access.ts` (used by the server and the client):
 
-| Role     | Organization   | Members, invitations | Projects, environments       |
-| -------- | -------------- | -------------------- | ---------------------------- |
-| `owner`  | update, delete | manage               | create, read, update, delete |
-| `admin`  | update         | manage               | create, read, update, delete |
-| `member` | -              | -                    | read                         |
-| `viewer` | -              | -                    | read                         |
+| Role     | Organization   | Members, invitations | Projects                     | Environments                 | API keys (T7)        |
+| -------- | -------------- | -------------------- | ---------------------------- | ---------------------------- | -------------------- |
+| `owner`  | update, delete | manage               | create, read, update, delete | create, read, update, delete | create, read, revoke |
+| `admin`  | update         | manage               | create, read, update, delete | create, read, update, delete | create, read, revoke |
+| `member` | -              | -                    | read                         | create, read                 | create, read, revoke |
+| `viewer` | -              | -                    | read                         | read                         | read                 |
 
-`member` and `viewer` are equal today; they stay separate so `member` can gain write access later. Any signed-in user can create an organization. Server routes call `requirePermission(event, { project: ["create"] })` (`server/utils/require-permission.ts`): 401 without session, 409 without active organization, 403 when the role lacks the permission. The tenant is always the session's active organization, never a value from the client. A new session starts in the user's oldest organization.
+Any signed-in user can create an organization (at most 10 each). Server routes call `requirePermission(event, { project: ["create"] })` (`server/utils/require-permission.ts`): 401 without session, 409 without active organization, 403 when the user is not a member of it (the active organization is then cleared, so the UI goes to onboarding) or the role lacks the permission. It returns `{ userId, tenantId, role }`: the tenant is the session's active organization, never a value from the client, and the role is read from the membership row of that same tenant, so switching the active organization concurrently cannot mix them. A new session starts in the user's oldest organization.
 
 API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`. Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
 

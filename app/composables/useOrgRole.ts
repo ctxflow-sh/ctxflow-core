@@ -1,4 +1,4 @@
-import { ORG_ROLES, roles, type OrgRole } from "../../shared/access";
+import { parseOrgRole, roles, type OrgRole } from "../../shared/access";
 import type { Permissions } from "../../server/utils/require-permission";
 
 /**
@@ -10,7 +10,7 @@ export function useOrgRole() {
 
   async function load(): Promise<void> {
     const { data } = await useAuthClient().organization.getActiveMemberRole();
-    role.value = ORG_ROLES.find((r) => r === data?.role) ?? null;
+    role.value = parseOrgRole(data?.role);
   }
 
   function can(permissions: Permissions): boolean {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** One project and its environments. */
 import { toast } from "vue-sonner";
+import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,9 +18,17 @@ import { errorMessage } from "@/lib/errors";
 
 const route = useRoute();
 const id = String(route.params.id);
+if (!z.uuid().safeParse(id).success) {
+  throw createError({
+    statusCode: 404,
+    statusMessage: "Project not found",
+    fatal: true,
+  });
+}
+const eid = encodeURIComponent(id);
 const { can } = useOrgRole();
 
-const { data: project, error } = await useFetch(`/api/projects/${id}`);
+const { data: project, error } = await useFetch(`/api/projects/${eid}`);
 if (error.value) {
   throw createError({
     statusCode: error.value.statusCode,
@@ -28,7 +37,7 @@ if (error.value) {
   });
 }
 const { data: environments, refresh } = await useFetch(
-  `/api/projects/${id}/environments`,
+  `/api/projects/${eid}/environments`,
 );
 useHead({ title: () => `${project.value?.name ?? "Project"} · ctxflow` });
 
@@ -39,7 +48,7 @@ async function create(): Promise<void> {
   if (name.value.trim() === "" || pending.value) return;
   pending.value = true;
   try {
-    await $fetch(`/api/projects/${id}/environments`, {
+    await $fetch(`/api/projects/${eid}/environments`, {
       method: "POST",
       body: { name: name.value },
     });

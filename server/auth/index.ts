@@ -67,6 +67,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         ac,
         roles,
         allowUserToCreateOrganization: true,
+        organizationLimit: 10,
         sendInvitationEmail: ({ id, email, role, organization }) =>
           sendInvitation({
             id,

@@ -1,6 +1,5 @@
 import {
   foreignKey,
-  index,
   pgTable,
   text,
   timestamp,
@@ -56,6 +55,11 @@ export const environment = pgTable(
       name: "environment_tenant_project_fk",
     }).onDelete("cascade"),
     uniqueIndex("environment_project_slug_uq").on(table.projectId, table.slug),
-    index("environment_tenant_idx").on(table.tenantId),
+    // Also the (tenant_id, project_id) lookup index; target of future FKs (API keys).
+    unique("environment_tenant_project_id_uq").on(
+      table.tenantId,
+      table.projectId,
+      table.id,
+    ),
   ],
 );

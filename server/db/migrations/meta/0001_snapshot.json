@@ -1,5 +1,5 @@
 {
-  "id": "cfcffd1c-6810-4c01-a5f3-80d45ba93228",
+  "id": "5b07f811-8bd7-49da-919b-685c5ac8aef9",
   "prevId": "2a637c3b-3d27-4608-ab8d-5e95e45d2294",
   "version": "7",
   "dialect": "postgresql",
@@ -708,21 +708,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "environment_tenant_idx": {
-          "name": "environment_tenant_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -756,7 +741,17 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "environment_tenant_project_id_uq": {
+          "name": "environment_tenant_project_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
