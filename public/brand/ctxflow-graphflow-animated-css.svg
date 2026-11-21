@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="ctxflow">
+  <!--
+    ctxflow — Graph Flow, animated with PURE CSS (transform/opacity only).
+    GPU-composited, no JS, no SMIL. Honours prefers-reduced-motion natively.
+    Self-contained: works inline or as <img src>. The motion: info pulses
+    inward along the X to the hub, and dots circulate the outer frame.
+  -->
+  <defs>
+    <linearGradient id="ctxflow-flux" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#74ECF4" />
+      <stop offset=".55" stop-color="#27D3E0" />
+      <stop offset="1" stop-color="#15A6C6" />
+    </linearGradient>
+    <filter id="ctxflow-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="#27D3E0" flood-opacity="0.5" />
+    </filter>
+    <style>
+      /* frame edges: staggered opacity pulse */
+      .ctx-edge { animation: ctx-edge 3s ease-in-out infinite; }
+      .ctx-edge-2 { animation-delay: 0.75s; }
+      .ctx-edge-3 { animation-delay: 1.5s; }
+      .ctx-edge-4 { animation-delay: 2.25s; }
+      @keyframes ctx-edge { 0%,100% { stroke-opacity: 0.34; } 50% { stroke-opacity: 0.7; } }
+
+      /* hub: gentle scale pulse about its own centre */
+      .ctx-hub { transform-box: fill-box; transform-origin: center; animation: ctx-hub 2s ease-in-out infinite; }
+      @keyframes ctx-hub { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.18); opacity: 0.8; } }
+
+      /* flowing dots: corner -> hub (straight-line translate, user units) */
+      .ctx-dot { opacity: 0; }
+      .ctx-dot-tl { animation: ctx-dot-tl 1.8s ease-in-out infinite; }
+      .ctx-dot-tr { animation: ctx-dot-tr 1.8s ease-in-out infinite 0.45s; }
+      .ctx-dot-br { animation: ctx-dot-br 1.8s ease-in-out infinite 0.9s; }
+      .ctx-dot-bl { animation: ctx-dot-bl 1.8s ease-in-out infinite 1.35s; }
+      @keyframes ctx-dot-tl { 0%{transform:translate(0,0);opacity:0} 12%{opacity:1} 85%{opacity:1} 100%{transform:translate(32px,32px);opacity:0} }
+      @keyframes ctx-dot-tr { 0%{transform:translate(0,0);opacity:0} 12%{opacity:1} 85%{opacity:1} 100%{transform:translate(-32px,32px);opacity:0} }
+      @keyframes ctx-dot-br { 0%{transform:translate(0,0);opacity:0} 12%{opacity:1} 85%{opacity:1} 100%{transform:translate(-32px,-32px);opacity:0} }
+      @keyframes ctx-dot-bl { 0%{transform:translate(0,0);opacity:0} 12%{opacity:1} 85%{opacity:1} 100%{transform:translate(32px,-32px);opacity:0} }
+
+      /* dots circulating the outer frame perimeter (square path via translate) */
+      .ctx-orbit { opacity: 0; }
+      .ctx-orbit-cw { animation: ctx-orbit-cw 5s linear infinite; }
+      .ctx-orbit-cw2 { animation: ctx-orbit-cw 5s linear infinite 2.5s; }
+      .ctx-orbit-ccw { animation: ctx-orbit-ccw 5s linear infinite 1.2s; }
+      .ctx-orbit-ccw2 { animation: ctx-orbit-ccw 5s linear infinite 3.7s; }
+      @keyframes ctx-orbit-cw {
+        0%{transform:translate(0,0);opacity:1} 25%{transform:translate(64px,0)} 50%{transform:translate(64px,64px)} 75%{transform:translate(0,64px)} 100%{transform:translate(0,0)}
+      }
+      @keyframes ctx-orbit-ccw {
+        0%{transform:translate(0,0);opacity:1} 25%{transform:translate(0,64px)} 50%{transform:translate(64px,64px)} 75%{transform:translate(64px,0)} 100%{transform:translate(0,0)}
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .ctx-edge, .ctx-hub, .ctx-dot, .ctx-orbit { animation: none !important; }
+      }
+    </style>
+  </defs>
+
+  <!-- semi-transparent frame -->
+  <g stroke="#27D3E0" stroke-width="2.5" fill="none" stroke-linecap="round">
+    <line class="ctx-edge ctx-edge-1" x1="28" y1="28" x2="92" y2="28" stroke-opacity="0.34" />
+    <line class="ctx-edge ctx-edge-2" x1="92" y1="28" x2="92" y2="92" stroke-opacity="0.34" />
+    <line class="ctx-edge ctx-edge-3" x1="92" y1="92" x2="28" y2="92" stroke-opacity="0.34" />
+    <line class="ctx-edge ctx-edge-4" x1="28" y1="92" x2="28" y2="28" stroke-opacity="0.34" />
+  </g>
+
+  <!-- X arms -->
+  <g stroke="url(#ctxflow-flux)" stroke-width="9" stroke-linecap="round" fill="none" filter="url(#ctxflow-glow)">
+    <line x1="28" y1="28" x2="92" y2="92" />
+    <line x1="92" y1="28" x2="28" y2="92" />
+  </g>
+
+  <!-- corner nodes + inner midpoint nodes -->
+  <g fill="#27D3E0">
+    <circle cx="28" cy="28" r="7" />
+    <circle cx="92" cy="28" r="7" />
+    <circle cx="28" cy="92" r="7" />
+    <circle cx="92" cy="92" r="7" />
+    <circle cx="44" cy="44" r="4" />
+    <circle cx="76" cy="44" r="4" />
+    <circle cx="44" cy="76" r="4" />
+    <circle cx="76" cy="76" r="4" />
+  </g>
+
+  <!-- hub -->
+  <circle class="ctx-hub" cx="60" cy="60" r="11" fill="#62E9F2" />
+
+  <!-- flowing dots: corner -> hub -->
+  <circle class="ctx-dot ctx-dot-tl" cx="28" cy="28" r="3" fill="#62E9F2" filter="url(#ctxflow-glow)" />
+  <circle class="ctx-dot ctx-dot-tr" cx="92" cy="28" r="3" fill="#62E9F2" filter="url(#ctxflow-glow)" />
+  <circle class="ctx-dot ctx-dot-br" cx="92" cy="92" r="3" fill="#62E9F2" filter="url(#ctxflow-glow)" />
+  <circle class="ctx-dot ctx-dot-bl" cx="28" cy="92" r="3" fill="#62E9F2" filter="url(#ctxflow-glow)" />
+
+  <!-- dots circulating the outer frame (2 clockwise, 2 counter-clockwise) -->
+  <circle class="ctx-orbit ctx-orbit-cw" cx="28" cy="28" r="2.4" fill="#62E9F2" />
+  <circle class="ctx-orbit ctx-orbit-cw2" cx="28" cy="28" r="2.4" fill="#62E9F2" />
+  <circle class="ctx-orbit ctx-orbit-ccw" cx="28" cy="28" r="2.4" fill="#62E9F2" />
+  <circle class="ctx-orbit ctx-orbit-ccw2" cx="28" cy="28" r="2.4" fill="#62E9F2" />
+</svg>
