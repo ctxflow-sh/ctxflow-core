@@ -22,7 +22,7 @@ Requires Node ≥ 24, pnpm 11 and Docker.
 pnpm install
 cp .env.example .env
 docker compose up -d --wait postgres   # CTXFLOW_PG_PORT to change the host port
-pnpm db:migrate                        # apply migrations
+pnpm db:migrate                        # apply migrations (as the owner role)
 pnpm dev
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
@@ -33,7 +33,8 @@ curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 
 | Variable                                   | Purpose                                                                                                        |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `NUXT_DATABASE_URL`                        | Postgres connection (also used by `drizzle-kit`)                                                               |
+| `NUXT_DATABASE_URL`                        | Postgres connection of the app, as the `ctxflow_app` role (see Database roles)                                 |
+| `DATABASE_MIGRATION_URL`                   | Postgres connection of the owner role, used only by `drizzle-kit` (`pnpm db:generate`, `pnpm db:migrate`)      |
 | `BETTER_AUTH_SECRET`                       | Required, 32+ characters, `openssl rand -base64 32` (checked at startup)                                       |
 | `BETTER_AUTH_URL`                          | Public base URL of the app, e.g. `http://localhost:3000`                                                       |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google` |
@@ -46,7 +47,7 @@ After changing auth plugins, regenerate the schema with `npx @better-auth/cli ge
 
 ## Tenancy
 
-Organization (tenant) → project (isolation boundary) → environment (ADR-004). Organizations, members and invitations come from the Better Auth organization plugin; `project` and `environment` are own tables (`server/db/schema/tenancy.ts`). Every row carries `tenant_id` (the organization id); `environment` has a composite FK `(tenant_id, project_id)` so it cannot point at another tenant's project. A new project gets the environments `dev`, `staging` and `prod`. Row-level security on `tenant_id` comes in M05 T6.
+Organization (tenant) → project (isolation boundary) → environment (ADR-004). Organizations, members and invitations come from the Better Auth organization plugin; `project` and `environment` are own tables (`server/db/schema/tenancy.ts`). Every row carries `tenant_id` (the organization id); `environment` has a composite FK `(tenant_id, project_id)` so it cannot point at another tenant's project. A new project gets the environments `dev`, `staging` and `prod`. Row-level security on `tenant_id` is described in Row-level security.
 
 Roles are org-level and defined once in `shared/access.ts` (used by the server and the client):
 
@@ -64,6 +65,23 @@ API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/
 Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) logs the link outside production and fails in production, like the magic link. An invited user signs in first (the login keeps `?next`), then accepts.
 
 Not yet: removing members, changing roles, renaming or deleting projects and environments.
+
+### Database roles
+
+Two Postgres roles (ADR-004):
+
+- Owner (`ctxflow` in docker compose, `DATABASE_MIGRATION_URL`): owns the tables and runs the migrations. Never use it in the app. In the compose image it is a superuser, so it bypasses RLS.
+- App (`ctxflow_app`, `NUXT_DATABASE_URL`): `LOGIN NOBYPASSRLS`, not the owner, `SELECT/INSERT/UPDATE/DELETE` on the `public` tables (also on tables created later, by default privileges), no DDL, no access to the `drizzle` schema.
+
+`docker/initdb/01-app-role.sh` creates `ctxflow_app` on the first start of an empty volume, with the password `CTXFLOW_APP_PASSWORD` (default `ctxflow_app`). With an existing volume run it by hand or `ALTER ROLE`. Migration `0002_rls_app_role` creates the role without password when it is missing (it cannot log in until a password is set) and grants it the DML rights. No password is stored in a migration. In production create the role with a strong password before `pnpm db:migrate`.
+
+### Row-level security
+
+`project` and `environment` have `ENABLE` and `FORCE ROW LEVEL SECURITY` with one `tenant_isolation` policy (`USING` and `WITH CHECK`): `tenant_id = app.tenant_id`, plus `project_id = app.project_id` when that setting is present. Ids are `text`. A missing or empty setting gives no rows (fail closed). Better Auth tables are global and have no RLS.
+
+The rule: **all access to tenant tables goes through `withTenant(ctx, (tx) => ...)`** (`server/utils/tenant.ts`), with `ctx` from `requirePermission`. It opens a transaction and sets `app.tenant_id` (and `app.project_id` when you pass `{ projectId }`) with `set_config(..., true)`, so the settings end with the transaction. Do not use `useDb()` for tenant tables; it returns no rows. Every new tenant table needs `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY` and a policy in its migration (copy `0002_rls_app_role.sql`).
+
+For RLS tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, then connect with `NUXT_DATABASE_URL` (app role) to check isolation and with `DATABASE_MIGRATION_URL` to seed data.
 
 ## UI
 

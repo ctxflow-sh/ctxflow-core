@@ -42,6 +42,6 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.
-    databaseUrl: "postgres://ctxflow:ctxflow@localhost:5432/ctxflow",
+    databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",
   },
 });
