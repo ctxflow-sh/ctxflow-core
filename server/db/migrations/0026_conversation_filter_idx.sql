@@ -1,0 +1,2 @@
+CREATE INDEX "conversation_principal_idx" ON "conversation" USING btree ("tenant_id","project_id","environment_id","principal_id","first_seen" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "conversation_agent_idx" ON "conversation" USING btree ("tenant_id","project_id","environment_id","agent_id","first_seen" DESC NULLS LAST,"id" DESC NULLS LAST);

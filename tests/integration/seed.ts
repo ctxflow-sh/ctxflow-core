@@ -64,3 +64,22 @@ export async function seedSession(
     .digest("base64");
   return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
 }
+
+/** Adds a second environment, with its own active API key, to the project of `tenant`. */
+export async function seedEnvironment(
+  admin: postgres.Sql,
+  tenant: Tenant,
+  label: string,
+): Promise<Tenant> {
+  const id = `${label}-${randomUUID()}`;
+  const key = newApiKey();
+  const env: Tenant = {
+    ...tenant,
+    environmentId: `env-${id}`,
+    keyId: `key-${id}`,
+    secret: key.secret,
+  };
+  await admin`insert into environment (id, tenant_id, project_id, name, slug) values (${env.environmentId}, ${tenant.tenantId}, ${tenant.projectId}, ${label}, ${label})`;
+  await admin`insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash) values (${env.keyId}, ${tenant.tenantId}, ${tenant.projectId}, ${env.environmentId}, 'it', ${key.prefix}, ${key.hash})`;
+  return env;
+}

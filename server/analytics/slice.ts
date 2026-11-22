@@ -1,7 +1,7 @@
 import { and, eq, gte, lt, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { MetricsQuery } from "#shared/metrics";
-import { agent } from "../db/schema";
+import { agent, principal } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 
@@ -56,4 +56,24 @@ export async function requireAgent(
   if (found === undefined) {
     throw createError({ statusCode: 404, statusMessage: "Agent not found" });
   }
+}
+
+/** Id of the user `userRef` (the user id as received) in the environment `chain`; null when unknown. */
+export async function findPrincipal(
+  tx: TenantTx,
+  chain: LedgerContext,
+  userRef: string,
+): Promise<number | null> {
+  const [found] = await tx
+    .select({ id: principal.id })
+    .from(principal)
+    .where(
+      and(
+        eq(principal.tenantId, chain.tenantId),
+        eq(principal.projectId, chain.projectId),
+        eq(principal.environmentId, chain.environmentId),
+        eq(principal.userRef, userRef),
+      ),
+    );
+  return found?.id ?? null;
 }

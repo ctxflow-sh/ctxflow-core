@@ -235,6 +235,23 @@ export const conversation = pgTable(
       t.firstSeen.desc(),
       t.id.desc(),
     ),
+    // Serve the list filters (user, agent): same order, one more equality before the time.
+    index("conversation_principal_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.principalId,
+      t.firstSeen.desc(),
+      t.id.desc(),
+    ),
+    index("conversation_agent_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.agentId,
+      t.firstSeen.desc(),
+      t.id.desc(),
+    ),
   ],
 );
 
