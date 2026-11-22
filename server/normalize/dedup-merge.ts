@@ -25,7 +25,7 @@ const CONFIDENCE_RANK: Record<Confidence, number> = {
 };
 
 /** Names an adapter falls back to when the span does not say; any other name is better. */
-const GENERIC_TOOL_NAMES: ReadonlySet<string> = new Set([
+export const GENERIC_TOOL_NAMES: ReadonlySet<string> = new Set([
   "retrieval",
   "rerank",
   "unknown",

@@ -19,7 +19,6 @@
  * fails, the cause is not the events, so nothing is skipped and the error is rethrown.
  * `resetNormalization` clears the table, which retries them.
  */
-import { nanoToDate } from "./values";
 import type { z } from "zod";
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
@@ -35,6 +34,7 @@ import { prepareDrafts } from "./keys";
 import type { SpanInfo } from "./trace-index";
 import { AdapterRegistry } from "./registry";
 import { writeEntities, type AggregateEntities } from "./store";
+import { nanoToDate } from "./values";
 import {
   Attributes,
   emptyEntities,
@@ -314,6 +314,8 @@ async function processEvents(
       parentSpanId: span.parentSpanId,
       startedAt: nanoToDate(span.startTimeUnixNano),
       endedAt: nanoToDate(span.endTimeUnixNano),
+      startNs: BigInt(span.startTimeUnixNano),
+      endNs: BigInt(span.endTimeUnixNano),
     });
     spansByTrace.set(span.traceId, list);
   }

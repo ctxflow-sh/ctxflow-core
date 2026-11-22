@@ -78,17 +78,15 @@ function count(input: AdapterInput, ...keys: string[]): number | undefined {
   return undefined;
 }
 
-const EXECUTE_TOOL_PREFIX = `${OPERATION_EXECUTE_TOOL} `;
-
 /** Name of the tool of an `execute_tool` span: the attribute, else the span name suffix. */
 function toolName(input: AdapterInput): string {
   const named = str(input, "gen_ai.tool.name");
   if (named !== undefined) return named;
   const { name } = input.span;
-  const suffix = name.startsWith(EXECUTE_TOOL_PREFIX)
-    ? nonEmpty(name.slice(EXECUTE_TOOL_PREFIX.length).trim())
-    : undefined;
-  return suffix ?? "unknown";
+  if (!/^execute_tool\s/.test(name)) return "unknown";
+  return (
+    nonEmpty(name.slice(OPERATION_EXECUTE_TOOL.length).trim()) ?? "unknown"
+  );
 }
 
 /** Id that pairs the tool call with its twin: the model's call id, else the MCP JSON-RPC id. */
