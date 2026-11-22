@@ -137,6 +137,16 @@ Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json
 
 Minimal read API over the canonical model (M06; not the M08 UI), permission `environment:read`, contract in `shared/agent-read.ts` (zod params, typed responses), keyset pagination (`limit`, `cursor`) by (time, id): `GET /api/environments/:id/conversations`, `GET .../conversations/:cid/turns`, `GET .../turns/:tid`. Another tenant's environment answers 404. A tool call lists at most 200 context items (`contextItemsTruncated`); turn detail is read in one snapshot. Examples: `docs/onboarding.md`.
 
+### Consulted catalog
+
+What the agents retrieved and used, per project (M07 T8). View `consulted_item` (migration `0020_consulted_item`, `security_invoker = on`, so the RLS of `context_item`, `tool_call`, `turn` and `usage_assessment` applies to the caller) has one row per context item: C1 `source_id` and `source_version` from `declared_c1`, retrieval time (the turn start, else the item creation), and how many usage assessments the item has (`assessed`) and how many say `used`. The endpoints group it at query time (the filters change the grouping, so nothing is stored). Contract in `shared/catalog.ts`; permission `project:read`; `withTenant` in one read-only snapshot; another tenant's project answers 404.
+
+- `GET /api/projects/:projectId/catalog/documents?environment&from&to&cursor&limit`: one row per C1 `source_id` with `chunks` (distinct `item_ref`), `retrieved` (context items), `turns` (distinct turns), `used`, `assessed` (`used / assessed` is the usage rate), `lastRetrievedAt` and the `versions` seen. Items without a `source_id` form one row with `sourceId: null`; the page also returns `coverage: { retrieved, withoutSource }` for the whole filter (a coverage signal, not just the page).
+- `GET /api/projects/:projectId/catalog/documents/:sourceId/chunks?...`: the same counters per `item_ref` (and `kind`) of one document. `:sourceId` is URL-encoded (`kb%2Frefunds`); `~unknown` selects the items with no source (a real source id `~unknown` cannot be addressed).
+- `environment` must belong to the project (404 otherwise). `from` (inclusive) and `to` (exclusive) are ISO times on the retrieval time. Sort: `retrieved` descending, then id; the cursor is opaque (`encodeCountCursor`). Only ids, C1 versions and counts: never content.
+- Usage rows count only when they resolved to a context item (`context_item_id`); a usage span that arrives before its turn adds to `used` and `assessed` when the normalizer resolves it. Several scoring methods on one item add up (one assessment per method).
+- Cost: the view is a join over the project's items (no new index: `context_item_chain_id_uq` leads with the chain key). EXPLAIN on 50k items, 5k turns, 300 documents: documents page 330 ms (linear in the items of the filter); one document's chunks 10 ms.
+
 ### Evidence ledger
 
 `server/ledger/` is the only module that reads or writes evidence (ADR-007: a mass store can replace Postgres behind `appendSpans` and `verifyChain`). Tables `evidence_event` and `evidence_chain_head` (migrations `0005_evidence_ledger`, `0006_ledger_rls`).

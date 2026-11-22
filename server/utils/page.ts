@@ -34,6 +34,33 @@ export function decodeCursor(
   return { time: date, id };
 }
 
+/** Encodes the keyset position (count, key) of the last row of a page sorted by count descending. */
+export function encodeCountCursor(count: number, key: string): string {
+  return Buffer.from(JSON.stringify([count, key])).toString("base64url");
+}
+
+/** Decodes `encodeCountCursor`; throws 400 on anything else. */
+export function decodeCountCursor(cursor: string): {
+  count: number;
+  key: string;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(cursor, "base64url").toString());
+  } catch {
+    parsed = null;
+  }
+  const pair: unknown[] = Array.isArray(parsed) ? parsed : [];
+  const [count, key] = pair;
+  if (typeof count !== "number" || !Number.isSafeInteger(count)) {
+    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+  }
+  if (typeof key !== "string") {
+    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+  }
+  return { count, key };
+}
+
 /** The project of an environment of the caller's tenant; throws 404 for any other environment. */
 export async function requireEnvironmentProject(
   ctx: TenantContext,

@@ -141,6 +141,13 @@
       "when": 1795350992248,
       "tag": "0019_stale_chains",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795350993248,
+      "tag": "0020_consulted_item",
+      "breakpoints": true
     }
   ]
 }

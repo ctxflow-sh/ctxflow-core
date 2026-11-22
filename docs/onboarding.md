@@ -75,7 +75,23 @@ curl -H "Cookie: <cookie name>=<cookie value>" \
   "<core>/api/environments/<environmentId>/capabilities"
 ```
 
-An environment or conversation of another organization answers `404`.
+What the agent retrieves and uses, per project: the documents (grouped by the `source_id` of your C1 metadata) with how many times they were retrieved, in how many turns, how many times the answer used them and the versions seen. Add `environment`, `from` and `to` to narrow it:
+
+```sh
+curl -H "Cookie: <cookie name>=<cookie value>" \
+  "<core>/api/projects/<projectId>/catalog/documents?environment=<environmentId>&limit=20"
+# {"items":[{"sourceId":"kb/refunds","chunks":2,"retrieved":6,"turns":3,"used":3,"assessed":6,
+#            "lastRetrievedAt":"...","versions":["v2"]}],"nextCursor":null,
+#  "coverage":{"retrieved":9,"withoutSource":0}}
+
+# chunks of one document (URL-encode the source id; "~unknown" = items with no source_id)
+curl -H "Cookie: <cookie name>=<cookie value>" \
+  "<core>/api/projects/<projectId>/catalog/documents/kb%2Frefunds/chunks"
+```
+
+`used` and `assessed` need the edge worker (`usage`); without it they are 0. `coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts.
+
+An environment, project or conversation of another organization answers `404`.
 
 ## Operator notes
 
