@@ -25,12 +25,7 @@ const route = useRoute();
 const router = useRouter();
 const listQuery = useConversationsListQuery();
 
-/** First string value of a query parameter. */
-function param(name: string): string {
-  const v = route.query[name];
-  const first = Array.isArray(v) ? v[0] : v;
-  return typeof first === "string" ? first : "";
-}
+const param = useQueryParam();
 /** Filters of the URL query. Without S2 the user filter is dropped. */
 function fromQuery(): Filters {
   const agent = Number(param("agent"));

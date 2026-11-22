@@ -19,12 +19,7 @@ const eid = encodeURIComponent(env.environmentId);
 const route = useRoute();
 const router = useRouter();
 
-/** Filters of the calls list live in the URL: one user (`user`), or the calls with no user (`unattributed`). */
-function param(name: string): string {
-  const v = route.query[name];
-  const first = Array.isArray(v) ? v[0] : v;
-  return typeof first === "string" ? first : "";
-}
+const param = useQueryParam();
 /** The user filter needs S2: without it the field is disabled and the URL drops it. */
 const userEnabled = computed(() => env.has(["S2"]));
 const user = computed(() =>
