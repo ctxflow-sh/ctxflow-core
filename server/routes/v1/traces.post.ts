@@ -12,6 +12,7 @@ import {
   type WireFormat,
 } from "../../ingest";
 import { LedgerLimitError, appendSpans } from "../../ledger";
+import { requestNormalize } from "../../normalize";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -116,14 +117,14 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
     }
     const batch = toLedgerBatch(decodeTraceRequest(body, format));
     if (batch.spans.length > 0) {
-      await appendSpans(
-        {
-          tenantId: key.tenantId,
-          projectId: key.projectId,
-          environmentId: key.environmentId,
-        },
-        batch,
-      );
+      const chain = {
+        tenantId: key.tenantId,
+        projectId: key.projectId,
+        environmentId: key.environmentId,
+      };
+      await appendSpans(chain, batch);
+      // Not awaited: normalization never delays or fails the OTLP response.
+      requestNormalize(chain);
     }
   } catch (error) {
     if (error instanceof TooLarge || error instanceof LedgerLimitError) {
@@ -149,32 +150,6 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   }
   setResponseHeader(event, "content-type", "application/json");
   return { partialSuccess: {} };
-}
-
-/**
- * Name and Postgres code of the innermost error, never its message: Drizzle wraps a failed
- * query in a message that holds the SQL and its parameters (which here would be span payloads).
- */
-function describeError(error: unknown): string {
-  let current: unknown = error;
-  while (
-    typeof current === "object" &&
-    current !== null &&
-    "cause" in current &&
-    current.cause
-  ) {
-    current = current.cause;
-  }
-  if (typeof current !== "object" || current === null) return "unknown";
-  const name =
-    "name" in current && typeof current.name === "string"
-      ? current.name
-      : "Error";
-  const code =
-    "code" in current && typeof current.code === "string"
-      ? ` code=${current.code}`
-      : "";
-  return `${name}${code}`;
 }
 
 /** Wire format from `Content-Type`, or undefined when unsupported. */

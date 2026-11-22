@@ -15,7 +15,10 @@
     "semconv:sync": "node scripts/semconv-sync.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "quality": "node scripts/quality.ts",
+    "quality:update": "node scripts/quality.ts --update",
+    "quality:ci": "node scripts/quality.ts --ci"
   },
   "dependencies": {
     "@lucide/vue": "^1.77.0",
@@ -47,6 +50,10 @@
     "@types/node": "^26.6.6",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.15.0",
+    "eslint-plugin-jsdoc": "^65.5.1",
+    "eslint-plugin-sonarjs": "^4.2.2",
+    "jscpd": "^5.4.3",
+    "knip": "^6.47.0",
     "prettier": "^3.10.1",
     "shadcn-nuxt": "^2.9.0",
     "typescript": "^6.0.3",

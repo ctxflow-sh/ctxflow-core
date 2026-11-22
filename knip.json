@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "app/**/*.{ts,vue}",
+    "server/api/**/*.ts",
+    "server/routes/**/*.ts",
+    "server/middleware/**/*.ts",
+    "server/plugins/**/*.ts",
+    "server/tasks/**/*.ts",
+    "scripts/*.ts",
+    "tests/**/*.ts"
+  ],
+  "project": [
+    "app/**/*.{ts,vue}",
+    "server/**/*.ts",
+    "shared/**/*.ts",
+    "scripts/**/*.ts"
+  ],
+  "eslint": { "config": ["eslint.config.mjs", "eslint.quality.config.mjs"] },
+  "ignoreDependencies": ["jscpd", "vue-tsc"],
+  "ignore": [
+    "server/semconv/generated.ts",
+    "server/db/migrations/**",
+    "app/components/ui/**"
+  ]
+}

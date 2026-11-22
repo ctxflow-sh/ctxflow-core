@@ -50,6 +50,62 @@
       "when": 1795294761073,
       "tag": "0006_ledger_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795302446915,
+      "tag": "0007_agent_model",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795302450090,
+      "tag": "0008_agent_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795302450583,
+      "tag": "0009_evidence_trace_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795302451084,
+      "tag": "0010_chain_scanner",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795302451568,
+      "tag": "0011_resolver_acl",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795336156032,
+      "tag": "0012_dedup_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795343383377,
+      "tag": "0013_signal_contribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795345193420,
+      "tag": "0014_turn_principal_idx",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,664 @@
+/**
+ * Stage `dedup` (M06 T6): unites the drafts that describe the same thing across the spans of ONE
+ * trace, and decides the turn of the trace. It is a pure function of the drafts and the span
+ * tree, so rebuilding a trace from all its spans always gives the same rows (P6). Aggregate
+ * entities (agent, principal, conversation, signal) are not part of this stage: see `aggregate.ts`.
+ *
+ * Rules:
+ * 1. Same operation, many drafts. Drafts of one span (several adapters read it) are one operation.
+ *    Then clusters join (`cluster.ts`): a retrieval nested in a tool call or in another retrieval
+ *    (LlamaIndex `retrieve` + `_retrieve`, a retrieval inside `execute_tool`; same side) is one
+ *    tool call, as is an LLM span nested in an LLM span, when it is the only child and no other
+ *    draft describes a span in between; and the same tool or LLM call written by two dialects:
+ *    tools of the same name and kind (a generic name such as `retrieval` matches a real name only
+ *    when one span encloses the other), LLM calls of compatible models (equal, or plus a version suffix). Without an enclosing
+ *    span the two must overlap in time by at least 0.8 of their union when their content agrees
+ *    (same usage, same documents) and 0.95 when nothing tells them apart, so parallel calls stay
+ *    apart. Per field the dialect with the most information wins (`dedup-merge.ts`); the evidence
+ *    of all is kept.
+ * 2. One turn per trace. AGENT / `invoke_*` / `agent.turn` spans beat CHAIN: the turn is the
+ *    outermost AGENT (a CHAIN that contains an AGENT does not win), else the outermost CHAIN,
+ *    earliest first. Another turn candidate of a different dialect with a similar time range
+ *    (overlap of at least half of the union; also a CHAIN, agent precedence only picks the turn
+ *    span) is the same turn seen twice: its fields complete the
+ *    turn, except a candidate below the turn (a sub-agent), which lends no usage, name, model or
+ *    status. A trace with no agent span, tool call, retrieval or LLM call (building an index) has
+ *    no turn, and so no tool calls or items. With such activity but no turn span, the turn is
+ *    synthesized on the earliest span of the trace without a parent (ties by span id).
+ * 3. Turn tokens: the turn span's own usage; when it has none, the sum of the LLM calls under the
+ *    turn (a field the turn span has is never added to); an LLM call that has LLM calls below it
+ *    (router, fallback, retry; no tool or turn span in between) is not counted, only the calls below. For a synthesized turn, all the LLM
+ *    calls of the trace. The model: the turn span's, else the first LLM call's. The evidence of
+ *    the calls the values come from is added to the turn.
+ * 4. Tool call kind `tool` | `retrieval` | `rerank`. Items belong to the tool call of the span
+ *    they were read from; when spans were merged, the best source span gives the documents.
+ * 5. Client and server tool calls of one call share a `pair_id`: the same explicit id, else the
+ *    same tool name (a retrieval and a plain tool call match, a rerank only a rerank) with
+ *    enclosing spans or overlapping time, best match first.
+ * 6. A turn without a conversation key takes the one the trace's spans carry (earliest first).
+ *    The turn also takes the user the trace names (`user.id`, smallest `userRef`), for S2.
+ */
+import {
+  clusterBySpan,
+  enclosingPairs,
+  iou,
+  mergeCrossDialect,
+  mergeNested,
+  overlappingPairs,
+  type Agreement,
+  type Cluster,
+} from "./cluster";
+import {
+  GENERIC_TOOL_NAMES,
+  mergeItemSources,
+  mergeLlmCalls,
+  mergeToolCalls,
+  mergeTurns,
+} from "./dedup-merge";
+import { unionSeqs } from "./evidence";
+import {
+  intervalOf,
+  overlap,
+  type Interval,
+  SpanIndex,
+  type SpanInfo,
+} from "./trace-index";
+import type {
+  ContextItemDraft,
+  ConversationDraft,
+  PrincipalDraft,
+  Entities,
+  LlmCallDraft,
+  ToolCallDraft,
+  TurnDraft,
+} from "./types";
+
+/** Entities that depend on one trace and are rebuilt from all its spans. */
+export type TraceEntities = Pick<
+  Entities,
+  "turns" | "toolCalls" | "contextItems"
+>;
+
+const NOTHING: TraceEntities = { turns: [], toolCalls: [], contextItems: [] };
+
+/** Share of the union that two turn spans must overlap to be one turn seen twice. */
+const SAME_TURN_OVERLAP = 0.5;
+
+/** Memoizes a function of one cluster, so a merge is computed once per cluster. */
+function memoize<K extends object, V>(fn: (key: K) => V): (key: K) => V {
+  const known = new Map<K, V>();
+  return (key) => {
+    const hit = known.get(key);
+    if (hit !== undefined) return hit;
+    const value = fn(key);
+    known.set(key, value);
+    return value;
+  };
+}
+
+interface ToolFacts {
+  call: ToolCallDraft;
+  /** Sorted document refs of the cluster, joined; empty when no document was read. */
+  docs: string;
+}
+
+/** Same side, tool or retrieval (a tool that wraps a retriever is one call either way; rerank only matches rerank); the name must match, or be generic when one span encloses the other. */
+function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
+  const [x, y] = [a.call, b.call];
+  if (x.side !== y.side || (x.kind === "rerank") !== (y.kind === "rerank"))
+    return undefined;
+  if (x.toolName !== y.toolName) {
+    const generic =
+      GENERIC_TOOL_NAMES.has(x.toolName) || GENERIC_TOOL_NAMES.has(y.toolName);
+    if (!related || !generic) return undefined;
+  }
+  if (!related && a.docs !== "" && b.docs !== "") {
+    return a.docs === b.docs ? "evidence" : "weak";
+  }
+  return "neutral";
+}
+
+/**
+ * A draft whose side is only a default (`sideInferred`: a retrieval span that names no side) takes
+ * the side of the nearest ancestor span that is a tool call; with none it keeps the default. The
+ * side of an ancestor is the one `mergeToolCalls` gives (the same precedence for every draft
+ * order), so two dialects on the ancestor do not make the result depend on arrival order.
+ */
+function resolveSides(
+  drafts: readonly ToolCallDraft[],
+  index: SpanIndex,
+): ToolCallDraft[] {
+  const bySpan = new Map<string, ToolCallDraft[]>();
+  for (const d of drafts) {
+    if (d.sideInferred === true) continue;
+    const list = bySpan.get(d.spanRef) ?? [];
+    list.push(d);
+    bySpan.set(d.spanRef, list);
+  }
+  const sideOfSpan = new Map<string, "client" | "server">();
+  for (const [spanRef, list] of bySpan) {
+    sideOfSpan.set(spanRef, mergeToolCalls(list, index).side);
+  }
+  return drafts.map((d) => {
+    if (d.sideInferred !== true) return d;
+    const parent = index.findAncestor(d.spanRef, (a) => sideOfSpan.has(a));
+    const side = parent === undefined ? undefined : sideOfSpan.get(parent);
+    return side === undefined ? d : { ...d, side };
+  });
+}
+
+/** Tool calls, one per operation, and the final span of every span that was merged into one. */
+function mergeTools(
+  rawDrafts: readonly ToolCallDraft[],
+  items: readonly ContextItemDraft[],
+  index: SpanIndex,
+  described: ReadonlySet<string>,
+): { calls: ToolCallDraft[]; spanMap: Map<string, string> } {
+  const drafts = resolveSides(rawDrafts, index);
+  const merged = memoize((c: Cluster<ToolCallDraft>) =>
+    mergeToolCalls(c.drafts, index),
+  );
+  const refsBySpan = new Map<string, string[]>();
+  for (const item of items) {
+    const list = refsBySpan.get(item.toolSpanRef) ?? [];
+    list.push(item.itemRef);
+    refsBySpan.set(item.toolSpanRef, list);
+  }
+  const nested = mergeNested(
+    clusterBySpan(drafts, (d) => d.spanRef),
+    index,
+    {
+      isChild: (c) => merged(c).kind === "retrieval",
+      isParent: (c) => merged(c).kind !== "rerank",
+      fits: (child, parent) => merged(child).side === merged(parent).side,
+    },
+    described,
+  );
+  const clusters = mergeCrossDialect(nested, index, {
+    facts: (c): ToolFacts => ({
+      call: merged(c),
+      docs: [...new Set(c.spans.flatMap((s) => refsBySpan.get(s) ?? []))]
+        .sort()
+        .join("\n"),
+    }),
+    overlapKey: ({ call }) =>
+      call.kind === "rerank"
+        ? `rerank|${call.side}`
+        : `call|${call.toolName}|${call.side}`,
+    relatedKey: ({ call }) =>
+      `${call.kind === "rerank" ? "rerank" : "call"}|${call.side}`,
+    agree: agreeTools,
+    spanOf: (d) => d.spanRef,
+    draftInterval: (d) => intervalOf(d.startedAt, d.endedAt),
+  });
+  const calls = clusters.map((c) => mergeToolCalls(c.drafts, index));
+  const spanMap = new Map<string, string>();
+  clusters.forEach((c, i) => {
+    for (const s of c.spans) spanMap.set(s, calls[i]?.spanRef ?? s);
+  });
+  return { calls, spanMap };
+}
+
+/** What a model name may add to be the same model: a date, a four digit revision, `@tag` or `-latest`. */
+const VERSION_SUFFIX = /^(?:-\d{4}(?:-\d{2}-\d{2})?|-\d{8}|@\S+|-latest)$/;
+
+/**
+ * Model names that can be one model: equal (any case), or one is the other plus a version suffix
+ * (`gpt-4o` and `gpt-4o-2024-08-06`; not `gpt-4` and `gpt-4o`).
+ */
+function sameModel(a: string, b: string): boolean {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return (
+    short === long ||
+    (long.startsWith(short) && VERSION_SUFFIX.test(long.slice(short.length)))
+  );
+}
+
+/** Share of the larger count that two token counts of one call may differ by (cache tokens). */
+const TOKEN_SLACK = 0.05;
+
+/** Two LLM calls can be one call: compatible models; unless enclosed, close usage when both give it. */
+function agreeLlm(
+  x: LlmCallDraft,
+  y: LlmCallDraft,
+  related: boolean,
+): Agreement {
+  if (x.model !== undefined && y.model !== undefined) {
+    if (!sameModel(x.model, y.model)) return undefined;
+  }
+  if (related) return "neutral";
+  const pairs = [
+    { a: x.tokensIn, b: y.tokensIn },
+    { a: x.tokensOut, b: y.tokensOut },
+  ].flatMap(({ a, b }) => (a === undefined || b === undefined ? [] : [[a, b]]));
+  const close = (a: number, b: number) =>
+    Math.abs(a - b) <= TOKEN_SLACK * Math.max(a, b);
+  if (pairs.every(([a, b]) => a === b)) {
+    return pairs.length > 0 ? "evidence" : "neutral";
+  }
+  const outputEqual = x.tokensOut !== undefined && x.tokensOut === y.tokensOut;
+  return pairs.every(([a, b]) => close(a ?? 0, b ?? 0)) || outputEqual
+    ? "neutral"
+    : undefined;
+}
+
+/** LLM calls, one per operation. */
+function mergeLlm(
+  drafts: readonly LlmCallDraft[],
+  index: SpanIndex,
+  described: ReadonlySet<string>,
+): Cluster<LlmCallDraft>[] {
+  const nested = mergeNested(
+    clusterBySpan(drafts, (d) => d.spanId),
+    index,
+    { isChild: () => true, isParent: () => true, fits: () => true },
+    described,
+  );
+  return mergeCrossDialect(nested, index, {
+    facts: (c) => mergeLlmCalls(c.drafts, index),
+    overlapKey: () => "llm",
+    relatedKey: () => "llm",
+    agree: agreeLlm,
+    spanOf: (d) => d.spanId,
+    draftInterval: (d) => intervalOf(d.startedAt, d.endedAt),
+  });
+}
+
+const turnInterval = (t: TurnDraft) => intervalOf(t.startedAt, t.endedAt);
+
+/** A turn that is a sub-agent of the main turn lends only what is not its own: no usage, name, model or status. */
+function asSubAgent(peer: TurnDraft): TurnDraft {
+  const out: TurnDraft = { ...peer };
+  delete out.tokensIn;
+  delete out.tokensOut;
+  delete out.serviceName;
+  delete out.model;
+  delete out.status;
+  return out;
+}
+
+/** The turn candidate of the trace, with the fields of the same turn from other dialects. */
+function chooseTurn(
+  candidates: readonly TurnDraft[],
+  index: SpanIndex,
+): TurnDraft | undefined {
+  const merged = clusterBySpan(candidates, (t) => t.rootSpanId).flatMap((c) => {
+    const first = c.drafts[0];
+    return first === undefined ? [] : [mergeTurns(c.drafts, index, first)];
+  });
+  const agents = merged.filter((t) => t.kind === "agent");
+  const pool = agents.length > 0 ? agents : merged;
+  const inPool = new Set(pool.map((t) => t.rootSpanId));
+  const startOf = (t: TurnDraft): number =>
+    index.interval(t.rootSpanId)?.start ?? turnInterval(t)?.start ?? 0;
+  const [root] = pool
+    .filter(
+      (t) =>
+        index.findAncestor(t.rootSpanId, (a) => inPool.has(a)) === undefined,
+    )
+    .sort(
+      (a, b) =>
+        startOf(a) - startOf(b) || a.rootSpanId.localeCompare(b.rootSpanId),
+    );
+  if (root === undefined) return undefined;
+  const peers = merged
+    .filter((o) => o !== root)
+    .map((o) => ({ o, near: overlap(turnInterval(root), turnInterval(o)) }))
+    .filter((p) => p.near >= SAME_TURN_OVERLAP)
+    .sort(
+      (a, b) => b.near - a.near || a.o.rootSpanId.localeCompare(b.o.rootSpanId),
+    );
+  const used = new Set([root.prov.adapter]);
+  let turn = root;
+  for (const { o } of peers) {
+    if (used.has(o.prov.adapter)) continue;
+    used.add(o.prov.adapter);
+    const sub = index.isAncestor(root.rootSpanId, o.rootSpanId);
+    turn = mergeTurns([turn, sub ? asSubAgent(o) : o], index, turn);
+  }
+  return turn;
+}
+
+/**
+ * Turn on the root span of a trace that has activity but no turn span: the earliest span without a
+ * parent in the trace (ties by span id).
+ */
+function synthesizeTurn(
+  traceId: string,
+  index: SpanIndex,
+  activity: readonly { prov: { evidenceSeqs: readonly number[] } }[],
+): TurnDraft | undefined {
+  const root = index.root();
+  if (root === undefined) return undefined;
+  const seqs = new Set(activity.flatMap((a) => a.prov.evidenceSeqs));
+  return {
+    traceId,
+    rootSpanId: root.spanId,
+    parentSpanId: root.parentSpanId,
+    kind: "chain",
+    startedAt: root.startedAt,
+    endedAt: root.endedAt,
+    prov: {
+      confidence: "observed",
+      method: "trace-root",
+      adapter: "dedup",
+      adapterVersion: "1",
+      evidenceSeqs: [...seqs].sort((x, y) => x - y),
+    },
+  };
+}
+
+/**
+ * The LLM calls that have no LLM call below them without a tool or turn span in between: a
+ * router, fallback or retry span that wraps the calls it made is not a call of its own, so its
+ * usage is never added on top of theirs. An LLM call that runs inside a tool of another call
+ * (a sub-agent tool) is counted next to it.
+ */
+function leafCalls(
+  clusters: readonly Cluster<LlmCallDraft>[],
+  index: SpanIndex,
+  described: ReadonlySet<string>,
+): LlmCallDraft[] {
+  const owner = new Map<string, number>();
+  clusters.forEach((c, i) => c.spans.forEach((s) => owner.set(s, i)));
+  const wrapping = new Set<number>();
+  clusters.forEach((c, i) => {
+    for (const span of c.spans) {
+      index.findAncestor(span, (anc) => {
+        const o = owner.get(anc);
+        // A tool or turn span in between: the inner call belongs to its work, not to a wrapper.
+        if (o === undefined) return described.has(anc);
+        if (o === i) return false;
+        // An ancestor already marked was walked up from before: the rest is marked too.
+        if (wrapping.has(o)) return true;
+        wrapping.add(o);
+        return false;
+      });
+    }
+  });
+  return clusters.flatMap((c, i) =>
+    wrapping.has(i) ? [] : [mergeLlmCalls(c.drafts, index)],
+  );
+}
+
+/**
+ * Tokens and model of the turn from the LLM calls, when the turn span has none: the calls under
+ * the turn span, or all the calls of the trace for a synthesized turn (`whole`). The evidence of
+ * the calls it took the values from is added to the turn.
+ */
+function withLlmUsage(
+  turn: TurnDraft,
+  llm: readonly LlmCallDraft[],
+  index: SpanIndex,
+  whole: boolean,
+): TurnDraft {
+  const under = llm
+    .filter(
+      (l) =>
+        whole ||
+        l.spanId === turn.rootSpanId ||
+        index.isAncestor(turn.rootSpanId, l.spanId),
+    )
+    .sort(
+      (a, b) =>
+        (index.interval(a.spanId)?.start ?? 0) -
+          (index.interval(b.spanId)?.start ?? 0) ||
+        a.spanId.localeCompare(b.spanId),
+    );
+  const used = new Set<LlmCallDraft>();
+  const sum = (
+    own: number | undefined,
+    get: (l: LlmCallDraft) => number | undefined,
+  ): number | undefined => {
+    if (own !== undefined) return own;
+    const from = under.filter((l) => get(l) !== undefined);
+    from.forEach((l) => used.add(l));
+    return from.length === 0
+      ? undefined
+      : from.reduce((acc, l) => acc + (get(l) ?? 0), 0);
+  };
+  const tokensIn = sum(turn.tokensIn, (l) => l.tokensIn);
+  const tokensOut = sum(turn.tokensOut, (l) => l.tokensOut);
+  const first =
+    turn.model === undefined
+      ? under.find((l) => l.model !== undefined)
+      : undefined;
+  if (first !== undefined) used.add(first);
+  const out: TurnDraft = { ...turn };
+  if (tokensIn !== undefined) out.tokensIn = tokensIn;
+  if (tokensOut !== undefined) out.tokensOut = tokensOut;
+  if (first?.model !== undefined) out.model = first.model;
+  out.prov = {
+    ...turn.prov,
+    evidenceSeqs: unionSeqs(
+      turn.prov.evidenceSeqs,
+      [...used].flatMap((l) => l.prov.evidenceSeqs),
+    ),
+  };
+  return out;
+}
+
+/** The conversation key of the earliest conversation draft of the trace. */
+function traceConversation(
+  conversations: readonly ConversationDraft[],
+): string | undefined {
+  return [...conversations].sort(
+    (a, b) =>
+      a.firstSeen.getTime() - b.firstSeen.getTime() ||
+      a.conversationKey.localeCompare(b.conversationKey),
+  )[0]?.conversationKey;
+}
+
+/** The user of the trace: the smallest `userRef` of its principal drafts (stable across rebuilds). */
+function traceUser(principals: readonly PrincipalDraft[]): string | undefined {
+  return principals.map((p) => p.userRef).sort()[0];
+}
+
+interface PairCandidate {
+  client: ToolCallDraft;
+  server: ToolCallDraft;
+  score: number;
+}
+
+const callInterval = (
+  c: ToolCallDraft,
+  index: SpanIndex,
+): Interval | undefined =>
+  index.interval(c.spanRef) ?? intervalOf(c.startedAt, c.endedAt);
+
+/** Candidate of a client and a server call; undefined for two sides of one kind or two pair ids that clash. */
+function pairOf(
+  x: ToolCallDraft,
+  y: ToolCallDraft,
+  enclosed: boolean,
+  index: SpanIndex,
+): PairCandidate | undefined {
+  if (x.side === y.side) return undefined;
+  const [client, server] = x.side === "client" ? [x, y] : [y, x];
+  if (
+    client.pairId !== undefined &&
+    server.pairId !== undefined &&
+    client.pairId !== server.pairId
+  )
+    return undefined;
+  const [ci, si] = [callInterval(client, index), callInterval(server, index)];
+  const near =
+    ci === undefined || si === undefined
+      ? 0
+      : Math.max(iou(ci, si), Number.EPSILON);
+  return { client, server, score: enclosed ? 2 + near : near };
+}
+
+/** Candidates among the calls of one name: enclosing spans, or intervals that touch. */
+function groupCandidates(
+  group: readonly ToolCallDraft[],
+  index: SpanIndex,
+): PairCandidate[] {
+  const nodes = group.map((c) => ({
+    spans: [c.spanRef],
+    interval: callInterval(c, index),
+  }));
+  const pairs = [
+    ...enclosingPairs(nodes, index).map(([p, q]) => [p, q, true] as const),
+    ...overlappingPairs(nodes, (i) =>
+      group[i]?.side === "client" ? 0 : 1,
+    ).map(([p, q]) => [p, q, false] as const),
+  ];
+  const seen = new Set<string>();
+  return pairs.flatMap(([p, q, enclosed]) => {
+    const key = `${Math.min(p, q)}|${Math.max(p, q)}`;
+    const [x, y] = [group[p], group[q]];
+    if (seen.has(key) || x === undefined || y === undefined) return [];
+    seen.add(key);
+    return pairOf(x, y, enclosed, index) ?? [];
+  });
+}
+
+/** Client/server candidates of the calls whose explicit pair id does not already settle them. */
+function pairCandidates(
+  calls: readonly ToolCallDraft[],
+  index: SpanIndex,
+): PairCandidate[] {
+  const sides = new Map<string, { client: boolean; server: boolean }>();
+  for (const c of calls) {
+    if (c.pairId === undefined) continue;
+    const has = sides.get(c.pairId) ?? { client: false, server: false };
+    has[c.side] = true;
+    sides.set(c.pairId, has);
+  }
+  const groups = new Map<string, ToolCallDraft[]>();
+  for (const c of calls) {
+    const has = c.pairId === undefined ? undefined : sides.get(c.pairId);
+    if (has?.client === true && has.server === true) continue;
+    const key = `${c.kind === "rerank" ? "rerank" : "call"}|${c.toolName}`;
+    const list = groups.get(key);
+    if (list === undefined) groups.set(key, [c]);
+    else list.push(c);
+  }
+  return [...groups.values()]
+    .flatMap((g) => groupCandidates(g, index))
+    .sort(
+      (x, y) =>
+        y.score - x.score ||
+        x.client.spanRef.localeCompare(y.client.spanRef) ||
+        x.server.spanRef.localeCompare(y.server.spanRef),
+    );
+}
+
+/** Gives one `pair_id` to the client and server side of the same call. */
+function pairToolCalls(
+  calls: readonly ToolCallDraft[],
+  index: SpanIndex,
+): ToolCallDraft[] {
+  const ids = new Map<string, string>();
+  for (const { client, server } of pairCandidates(calls, index)) {
+    if (ids.has(client.spanRef) || ids.has(server.spanRef)) continue;
+    const id = client.pairId ?? server.pairId ?? `span:${client.spanRef}`;
+    ids.set(client.spanRef, id);
+    ids.set(server.spanRef, id);
+  }
+  return calls.map((c) => {
+    const id = ids.get(c.spanRef);
+    return id === undefined ? c : { ...c, pairId: id };
+  });
+}
+
+/** Items on the final span of their tool call; the best source of each tool call gives the list. */
+function remapItems(
+  items: readonly ContextItemDraft[],
+  spanMap: ReadonlyMap<string, string>,
+  index: SpanIndex,
+): ContextItemDraft[] {
+  const byTool = new Map<string, ContextItemDraft[]>();
+  for (const item of items) {
+    const tool = spanMap.get(item.toolSpanRef);
+    if (tool === undefined) continue;
+    const list = byTool.get(tool);
+    if (list === undefined) byTool.set(tool, [item]);
+    else list.push(item);
+  }
+  return [...byTool].flatMap(([tool, list]) =>
+    mergeItemSources(list, index).map((d) => ({ ...d, toolSpanRef: tool })),
+  );
+}
+
+/**
+ * A client and a server call that are paired are one real call, so its items live once: on the
+ * server call when it has them, else on the client call. A client item is dropped when the paired
+ * server call has an item with the same `(item_ref, rank)`.
+ */
+function dedupPairItems(
+  calls: readonly ToolCallDraft[],
+  items: readonly ContextItemDraft[],
+): ContextItemDraft[] {
+  const serverKeys = new Map<string, Set<string>>();
+  const pairOfSpan = new Map<string, string>();
+  for (const c of calls) {
+    if (c.pairId !== undefined) pairOfSpan.set(c.spanRef, c.pairId);
+  }
+  const key = (i: ContextItemDraft) => `${i.itemRef}\u0000${i.rank}`;
+  for (const c of calls) {
+    if (c.side !== "server" || c.pairId === undefined) continue;
+    const keys = serverKeys.get(c.pairId) ?? new Set<string>();
+    for (const i of items) if (i.toolSpanRef === c.spanRef) keys.add(key(i));
+    serverKeys.set(c.pairId, keys);
+  }
+  const sideOfSpan = new Map(calls.map((c) => [c.spanRef, c.side]));
+  return items.filter((i) => {
+    if (sideOfSpan.get(i.toolSpanRef) !== "client") return true;
+    const pair = pairOfSpan.get(i.toolSpanRef);
+    return pair === undefined || !serverKeys.get(pair)?.has(key(i));
+  });
+}
+
+/**
+ * Unites the drafts of one trace (see the file header). `spans` are all the spans of the trace,
+ * also those no adapter described.
+ */
+export function dedup(
+  drafts: readonly Entities[],
+  spans: readonly SpanInfo[],
+): TraceEntities {
+  const index = new SpanIndex(spans);
+  const turns = drafts.flatMap((d) => d.turns);
+  const active = [
+    ...drafts.flatMap((d) => d.toolCalls),
+    ...drafts.flatMap((d) => d.llmCalls),
+  ];
+  const traceId = turns[0]?.traceId ?? active[0]?.traceId;
+  if (traceId === undefined) return NOTHING;
+  if (!turns.some((t) => t.kind === "agent") && active.length === 0) {
+    return NOTHING;
+  }
+  const toolDrafts = drafts.flatMap((d) => d.toolCalls);
+  const llmDrafts = drafts.flatMap((d) => d.llmCalls);
+  const items = drafts.flatMap((d) => d.contextItems);
+  const described = new Set<string>([
+    ...turns.map((t) => t.rootSpanId),
+    ...toolDrafts.map((t) => t.spanRef),
+    ...llmDrafts.map((l) => l.spanId),
+  ]);
+  const { calls, spanMap } = mergeTools(toolDrafts, items, index, described);
+  const candidate = chooseTurn(turns, index);
+  const chosen = candidate ?? synthesizeTurn(traceId, index, active);
+  if (chosen === undefined) return NOTHING;
+  const turn = withLlmUsage(
+    chosen,
+    leafCalls(mergeLlm(llmDrafts, index, described), index, described),
+    index,
+    candidate === undefined,
+  );
+  const conversationKey =
+    turn.conversationKey ??
+    traceConversation(drafts.flatMap((d) => d.conversations));
+  if (conversationKey !== undefined) turn.conversationKey = conversationKey;
+  const userRef = traceUser(drafts.flatMap((d) => d.principals));
+  if (userRef !== undefined) turn.userRef = userRef;
+  const paired = pairToolCalls(calls, index);
+  return {
+    turns: [turn],
+    toolCalls: paired,
+    contextItems: dedupPairItems(paired, remapItems(items, spanMap, index)),
+  };
+}
