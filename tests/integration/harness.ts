@@ -28,10 +28,13 @@ export interface RunningServer {
 export async function startServer(): Promise<RunningServer> {
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  // Vitest sets `TEST`, which Nitro reads as "test mode" and so never starts its scheduled tasks
+  // (the normalize sweep); the server under test must run as in production.
+  const { TEST: _test, VITEST: _vitest, ...inherited } = process.env;
   const child = spawn("node", [".output/server/index.mjs"], {
     stdio: ["ignore", "ignore", "inherit"],
     env: {
-      ...process.env,
+      ...inherited,
       NODE_ENV: "production",
       PORT: String(port),
       HOST: "127.0.0.1",

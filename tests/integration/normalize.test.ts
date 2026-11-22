@@ -150,11 +150,7 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       expect(got.items).toBe(want.retrieved_chunks);
     });
 
-    // Known normalizer bug (see the report of M06 T8): a `retrieval` span inside an `mcp.tool`
-    // span is classified client side, so it is not merged into the server tool call and adds a
-    // client row. Expected-failure marker: it turns red when the bug is fixed.
-    const sidesTest = name === "ctxobs_sql" ? it : it.fails;
-    sidesTest(`${name}: tool calls by side match the spike`, async () => {
+    it(`${name}: tool calls by side match the spike`, async () => {
       const got = await counts(tenantOf());
       expect({
         tool_calls: got.tool_calls,
@@ -226,6 +222,14 @@ function instrumentation(scope: string, spans: SpanSpec[]) {
 }
 
 const IDENTITY = { "session.id": "dedup-session", "user.id": "dedup-user" };
+
+/** Two documents as `retrieval.documents.*` keys. */
+const documents = {
+  "retrieval.documents.0.document.id": "chunk-a",
+  "retrieval.documents.0.document.score": 0.9,
+  "retrieval.documents.1.document.id": "chunk-b",
+  "retrieval.documents.1.document.score": 0.7,
+};
 
 /** The same turn, two search calls and one mail action, as `ctxflow-otel` emits it. */
 const ctxflowSpans: SpanSpec[] = [
@@ -436,25 +440,43 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
       { tool_name: "search_docs", rank: 1, item_ref: "chunk-b" },
     ]);
 
-    // Rebuild from the ledger gives the same rows as the incremental run. After the reset the
-    // cursor is 0; a span of a trace with no activity (it makes no entity) triggers the run.
+    // Rebuild from the ledger gives the same rows as the incremental run: after the reset the
+    // cursor is 0 and the scheduled `normalize:sweep` (every minute) rebuilds the environment.
     const incremental = await snapshot(tenant);
     await resetDerived(tenant);
-    const idle = instrumentation("idle", [
-      {
-        id: "1d00000000000001",
-        name: "idle",
-        kind: 1,
-        from: 0,
-        to: 1,
-        attrs: {},
-      },
-    ]);
-    idle.resourceSpans[0]?.scopeSpans[0]?.spans.forEach((span) => {
-      span.traceId = "1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d";
-    });
-    expect((await postTraces(server, tenant.secret, idle)).status).toBe(200);
-    await waitNormalized(admin, tenant);
+    await waitNormalized(admin, tenant, 150_000);
     expect(await snapshot(tenant)).toEqual(incremental);
+  }, 180_000);
+
+  it("merges a tool that wraps a retriever (OpenInference) with the ctxflow call whose documents are on the server span", async () => {
+    // ctxflow: documents on the server `mcp.tool` span; OpenInference: TOOL containing a RETRIEVER.
+    const serverDocs = ctxflowSpans
+      .filter((s) => s.id !== "c000000000000006")
+      .map((s) =>
+        s.id === "c000000000000003"
+          ? { ...s, attrs: { ...s.attrs, ...documents } }
+          : s,
+      );
+    const tenant = await seedTenant(admin, "dedup-kind");
+    for (const body of [
+      instrumentation("ctxflow-otel", serverDocs),
+      instrumentation(
+        "openinference.instrumentation.langchain",
+        openInferenceSpans,
+      ),
+    ]) {
+      expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
+    }
+    await waitNormalized(admin, tenant);
+    const calls = await admin<
+      { tool_name: string; side: string; kind: string }[]
+    >`select tool_name, side, kind from tool_call
+      where environment_id = ${tenant.environmentId} order by tool_name, side`;
+    expect(calls).toEqual([
+      { tool_name: "search_docs", side: "client", kind: "retrieval" },
+      { tool_name: "search_docs", side: "server", kind: "tool" },
+      { tool_name: "send_email", side: "client", kind: "tool" },
+      { tool_name: "send_email", side: "server", kind: "tool" },
+    ]);
   });
 });
