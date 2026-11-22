@@ -40,7 +40,7 @@
   "usage": {
     "note": "M7 T9. metrics = {numerator, denominator} or {unavailable: reason substring}; omissions = count per kind or {unavailable: reason substring}. byConversation (conversation key -> kind -> count) is the normalizer's per-conversation split of the summed spike figures: the spike reports give per-conversation tables only for a different run (other session ids), so it is pinned here once the sums match the spike.",
     "ctxobs": {
-      "source": "M8 9/61 from the spike database of the fixture run (the report's M8 row, 5/26 default run, is an earlier run); omissions from reports/informe-spike.md: context_ignored 52, no_retrieval 6, tool_failed 1 (stale_context 12 and unattributed 2 are out of M07 scope)",
+      "source": "M8 9/61: informe-spike.md section 2 table, row 'M8 chunks usados / puntuados (unicos)': default 5/26 + deterministic 4/35 = 9/61 (the core has no id mode, so it shows the sum). Omissions from the same report: context_ignored 52, no_retrieval 6, tool_failed 1 (stale_context 12 and unattributed 2 are out of M07 scope)",
       "metrics": {
         "M3": {
           "numerator": 21,
