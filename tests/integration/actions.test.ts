@@ -7,7 +7,12 @@ import {
   waitNormalized,
   type RunningServer,
 } from "./harness.ts";
-import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import {
+  seedEnvironment,
+  seedSession,
+  seedTenant,
+  type Tenant,
+} from "./seed.ts";
 import type { ActionCallPage, ActionUsersPage } from "../../shared/actions";
 
 let admin: postgres.Sql;
@@ -197,6 +202,8 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   let b: Tenant;
   let cookieA: string;
   let cookieB: string;
+  let staging: Tenant;
+  let anonymous: Tenant;
   const base = (t: Tenant) => `/api/environments/${t.environmentId}/actions`;
 
   beforeAll(async () => {
@@ -218,6 +225,17 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       remoteTurn(5, 0, { "user.id": "mallory", "session.id": "m" }, [
         { tool: "x", status: "OK" },
       ]),
+    ]);
+    // Same tenant and project, other environments: one with another user, one with no identity.
+    staging = await seedEnvironment(admin, a, "staging");
+    anonymous = await seedEnvironment(admin, a, "anon");
+    await ingest(staging, [
+      remoteTurn(6, 0, { "user.id": "carol", "session.id": "conv-carol" }, [
+        { tool: "search_docs", status: "OK" },
+      ]),
+    ]);
+    await ingest(anonymous, [
+      remoteTurn(7, 0, {}, [{ tool: "search_docs", status: "OK" }]),
     ]);
     cookieA = await seedSession(admin, a);
     cookieB = await seedSession(admin, b);
@@ -368,5 +386,82 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     expect(
       (await get(cookieA, `${base(a)}/calls?agent=${agentOfB?.id}`)).status,
     ).toBe(404);
+  });
+
+  it("keeps environments of one tenant apart", async () => {
+    const users = await getJson<ActionUsersPage>(
+      server,
+      cookieA,
+      `${base(a)}/users`,
+    );
+    expect(users.items.map((u) => u.userRef)).not.toContain("carol");
+    const other = await getJson<ActionUsersPage>(
+      server,
+      cookieA,
+      `${base(staging)}/users`,
+    );
+    expect(other.items.map((u) => [u.userRef, u.calls])).toEqual([
+      ["carol", 1],
+    ]);
+    expect(other.unattributed?.calls).toBe(0);
+  });
+
+  it("says unavailable, not 0, when identity is missing (S2), and still lists calls", async () => {
+    const users = await getJson<ActionUsersPage>(
+      server,
+      cookieA,
+      `${base(anonymous)}/users`,
+    );
+    expect(users.items).toEqual([]);
+    expect(users.unattributed).toBeNull();
+    expect(users.unavailable).toContain("S2");
+    expect(users.unavailable).toContain("session.id");
+    for (const q of ["user=x", "unattributed=true"]) {
+      const calls = await getJson<ActionCallPage>(
+        server,
+        cookieA,
+        `${base(anonymous)}/calls?${q}`,
+      );
+      expect(calls.unavailable).toContain("S2");
+    }
+    // Without a user filter the calls only need S3.
+    const all = await getJson<ActionCallPage>(
+      server,
+      cookieA,
+      `${base(anonymous)}/calls`,
+    );
+    expect(all.unavailable).toBeNull();
+    expect(all.items.map((c) => [c.toolName, c.userRef])).toEqual([
+      ["search_docs", null],
+    ]);
+  });
+
+  it("filters conversations by date in both modes", async () => {
+    type Conversations = { items: { key: string }[] };
+    const url = (q: string) =>
+      `/api/environments/${a.environmentId}/conversations?${q}`;
+    const keys = async (q: string) =>
+      (await getJson<Conversations>(server, cookieA, url(q))).items.map(
+        (c) => c.key,
+      );
+    const at = (ms: bigint) => new Date(Number(T0 + ms)).toISOString();
+    // Turns last 9 s: a range that starts 5 s in only overlaps the first conversation.
+    const range = `from=${at(5_000n)}&to=${at(HOUR)}`;
+    expect(await keys(range)).toEqual([]);
+    expect(await keys(`${range}&dateMode=started`)).toEqual([]);
+    expect(await keys(`${range}&dateMode=active`)).toEqual(["conv-alice"]);
+    // Started in hours 1 and 2.
+    expect(await keys(`from=${at(HOUR)}&to=${at(3n * HOUR)}`)).toEqual([
+      "conv-nobody",
+      "conv-bob",
+    ]);
+    // A filter keeps the keyset: pages of one add up to the whole filtered list.
+    const first = await getJson<Conversations & { nextCursor: string | null }>(
+      server,
+      cookieA,
+      url("user=alice&limit=1"),
+    );
+    expect(first.items).toHaveLength(1);
+    expect(first.nextCursor).not.toBeNull();
   });
 });

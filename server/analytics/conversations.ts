@@ -26,8 +26,17 @@ export async function listConversations(
     eq(conversation.projectId, chain.projectId),
     eq(conversation.environmentId, chain.environmentId),
   ];
-  if (query.from !== undefined)
-    filters.push(gte(conversation.firstSeen, new Date(query.from)));
+  if (query.from !== undefined) {
+    const from = new Date(query.from);
+    filters.push(
+      gte(
+        query.dateMode === "active"
+          ? conversation.lastSeen
+          : conversation.firstSeen,
+        from,
+      ),
+    );
+  }
   if (query.to !== undefined)
     filters.push(lt(conversation.firstSeen, new Date(query.to)));
   if (query.agent !== undefined)

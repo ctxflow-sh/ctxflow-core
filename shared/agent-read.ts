@@ -16,11 +16,16 @@ export const pageQuerySchema = z.object({
 
 /**
  * Query of `GET /api/environments/:environmentId/conversations`. Filters: `agent` (id), `user` (the
- * user id as received, `principalRef`) and `from` (inclusive) / `to` (exclusive) on the first time
- * the conversation was seen. Same names and format as the metrics and omissions queries.
+ * user id as received, `principalRef`) and `from` (inclusive) / `to` (exclusive). With `dateMode`
+ * `started` (default) they bound the first time the conversation was seen; with `active` the
+ * conversation matches when `last_seen >= from` and `first_seen < to` (any activity in the range). Same names and format as the metrics and omissions queries.
  */
 export const conversationsQuerySchema = metricsQuerySchema.and(
-  pageQuerySchema.extend({ user: z.string().min(1).max(256).optional() }),
+  pageQuerySchema.extend({
+    user: z.string().min(1).max(256).optional(),
+    /** `started` (default): first_seen in [from, to). `active`: the conversation overlaps it. */
+    dateMode: z.enum(["started", "active"]).default("started"),
+  }),
 );
 export type ConversationsQuery = z.infer<typeof conversationsQuerySchema>;
 

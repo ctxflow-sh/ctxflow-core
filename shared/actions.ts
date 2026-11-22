@@ -36,9 +36,15 @@ export type ActionCallsQuery = z.infer<typeof actionCallsQuerySchema>;
 export interface ActionTotals {
   /** Logical calls (a client/server pair counts once). */
   calls: number;
-  /** Calls with status `error` on either side. */
+  /**
+   * Calls with status `error` on either side. Only kind `tool` is counted: failed retrieval or
+   * rerank calls are `tool_failed` omissions, not failures here.
+   */
   failures: number;
-  /** Calls that cross a process boundary (span kind CLIENT, MCP or RPC). */
+  /**
+   * Calls that cross a process boundary: span kind CLIENT, MCP or RPC, or reported by the server
+   * side (a server span is by definition not in-process, even without its client twin).
+   */
   remoteCalls: number;
   /** `calls - remoteCalls`: in-process calls. */
   localCalls: number;
@@ -51,6 +57,12 @@ interface UserActions extends ActionTotals {
   userRef: string;
 }
 
+/**
+ * Both endpoints say `unavailable` (reason with the integration that unlocks it, never a 0) when
+ * tool calls (S3) are missing; the per-user views (`/users`, `/calls?user=` and
+ * `/calls?unattributed=true`) also need identity (S2), like metric M4.
+ */
+
 /** Response of `GET .../actions/users`: users by calls, most first. */
 export interface ActionUsersPage extends Page<UserActions> {
   /** Calls whose turn names no user; always present, on every page. Null when unavailable. */
@@ -59,6 +71,8 @@ export interface ActionUsersPage extends Page<UserActions> {
   unavailable: string | null;
 }
 
+export type ActionSide = "client" | "server";
+
 /** One logical tool call. */
 export interface ActionCall {
   /** Smallest tool call id of the pair: stable, and the keyset tie-break. */
@@ -66,9 +80,10 @@ export interface ActionCall {
   toolName: string;
   /** `error` if either side failed, else `ok` if either succeeded, else the status as derived. */
   status: string | null;
+  /** Same rule as `ActionTotals.remoteCalls`. */
   remote: boolean;
   /** Sides that reported it, `client` and/or `server`. */
-  sides: string[];
+  sides: ActionSide[];
   /** The user id as received; null when the turn names none (unattributed). */
   userRef: string | null;
   agentId: number | null;

@@ -4,9 +4,20 @@
  * `tool_failed` omission). Reads the derived tables only; calls whose turn names no user are the
  * "unattributed" bucket. Pure function of the database: the caller opens the tenant transaction.
  */
-import { and, count, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  isNull,
+  lte,
+  max,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type {
   ActionCall,
+  ActionSide,
   ActionCallPage,
   ActionCallsQuery,
   ActionTotals,
@@ -15,13 +26,22 @@ import type {
 } from "#shared/actions";
 import { principal, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { decodeJsonCursor } from "../utils/page";
+import {
+  decodeCountCursor,
+  decodeJsonCursor,
+  encodeCountCursor,
+} from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals, unavailableReason } from "./metrics";
 import { findPrincipal } from "./slice";
 
-/** Tool calls need S3; without it every figure would be a false 0. */
-const NEEDS_TOOL_CALLS = { requires: ["S3"] } as const;
+/** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
+const NEEDS_CALLS = { requires: ["S3"] } as const;
+const NEEDS_CALLS_BY_USER = { requires: ["S2", "S3"] } as const;
+
+/** S2 can be unlocked by a conversation id alone, so the note says it. */
+const S2_NOTE =
+  " (S2 can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)";
 
 /** Event time of a turn, the expression of the index `turn_occurred_idx`. */
 const occurredAt = sql`coalesce(${turn.startedAt}, ${turn.endedAt}, ${turn.createdAt})`;
@@ -34,12 +54,17 @@ const CURSOR_TIME =
 async function unavailableActions(
   tx: TenantTx,
   chain: LedgerContext,
+  byUser: boolean,
 ): Promise<string | null> {
-  return unavailableReason(
-    NEEDS_TOOL_CALLS,
-    await presentSignals(tx, chain),
+  const present = await presentSignals(tx, chain);
+  const reason = unavailableReason(
+    byUser ? NEEDS_CALLS_BY_USER : NEEDS_CALLS,
+    present,
     false,
   );
+  return reason !== null && byUser && !present.has("S2")
+    ? `${reason}${S2_NOTE}`
+    : reason;
 }
 
 /**
@@ -50,9 +75,9 @@ function logicalCalls(
   tx: TenantTx,
   chain: LedgerContext,
   query: Pick<ActionUsersQuery, "from" | "to" | "agent">,
-  extra: { where?: SQL[]; having?: SQL },
+  extra: { where?: SQL[]; having?: SQL; maxCallId?: number },
 ) {
-  const callKey = sql`coalesce(${toolCall.pairId}, ${toolCall.id}::text)`;
+  const callKey = sql`case when ${toolCall.pairId} is null then 'call:' || ${toolCall.id}::text else 'pair:' || ${toolCall.pairId} end`;
   const filters: SQL[] = [
     eq(toolCall.tenantId, chain.tenantId),
     eq(toolCall.projectId, chain.projectId),
@@ -69,6 +94,9 @@ function logicalCalls(
           sql`${occurredAt} < ${new Date(query.to).toISOString()}::timestamptz`,
         ]),
     ...(query.agent === undefined ? [] : [eq(turn.agentId, query.agent)]),
+    ...(extra.maxCallId === undefined
+      ? []
+      : [lte(toolCall.id, extra.maxCallId)]),
     ...(extra.where ?? []),
   ];
   return tx
@@ -84,10 +112,14 @@ function logicalCalls(
         sql<string>`(array_agg(${toolCall.toolName} order by (${toolCall.side} = 'server') desc, ${toolCall.id}))[1]`.as(
           "tool_name",
         ),
-      sides: sql<string>`string_agg(distinct ${toolCall.side}, ',')`.as(
-        "sides",
-      ),
-      remote: sql<boolean>`bool_or(${toolCall.remote})`.as("remote"),
+      sides:
+        sql<string>`string_agg(distinct ${toolCall.side}, ',' order by ${toolCall.side})`.as(
+          "sides",
+        ),
+      remote:
+        sql<boolean>`(bool_or(${toolCall.remote}) or bool_or(${toolCall.side} = 'server'))`.as(
+          "remote",
+        ),
       failed: sql<boolean>`bool_or(${toolCall.status} = 'error')`.as("failed"),
       status: sql<
         string | null
@@ -154,34 +186,47 @@ function toTotals(row: TotalsRow | undefined): ActionTotals {
   };
 }
 
-/** Keyset position of a user page: (calls, user id), most calls first. */
-function usersAfter(cursor: string, calls: SQL, principalId: SQL): SQL {
-  const [n, id] = decodeJsonCursor(cursor);
-  if (
-    typeof n !== "number" ||
-    !Number.isSafeInteger(n) ||
-    typeof id !== "number" ||
-    !Number.isSafeInteger(id)
-  ) {
+/** Decoded cursor of a user page: (calls, user id) of the last row and the call-id bound of the first page. */
+function decodeUsersCursor(cursor: string) {
+  const { count: n, key, asOf } = decodeCountCursor(cursor);
+  const id = Number(key);
+  if (!Number.isSafeInteger(id)) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
   }
-  return sql`(${calls} < ${n} or (${calls} = ${n} and ${principalId} > ${id}))`;
+  return { n, id, asOf };
 }
 
 /**
  * Users of the environment `chain` with their calls and failures in the slice, most calls first
- * (keyset on calls, then user id), plus the unattributed bucket.
+ * (keyset on calls, then user id), plus the unattributed bucket. The cursor carries the highest
+ * call id of the first page: later pages ignore calls that arrived after it, so the order holds.
  */
 export async function listActionUsers(
   tx: TenantTx,
   chain: LedgerContext,
   query: ActionUsersQuery,
 ): Promise<ActionUsersPage> {
-  const unavailable = await unavailableActions(tx, chain);
+  const unavailable = await unavailableActions(tx, chain, true);
   if (unavailable !== null) {
     return { items: [], nextCursor: null, unattributed: null, unavailable };
   }
-  const sq = logicalCalls(tx, chain, query, {}).as("calls");
+  const after =
+    query.cursor === undefined ? null : decodeUsersCursor(query.cursor);
+  let maxCallId = after?.asOf;
+  if (maxCallId === undefined) {
+    const [head] = await tx
+      .select({ id: max(toolCall.id) })
+      .from(toolCall)
+      .where(
+        and(
+          eq(toolCall.tenantId, chain.tenantId),
+          eq(toolCall.projectId, chain.projectId),
+          eq(toolCall.environmentId, chain.environmentId),
+        ),
+      );
+    maxCallId = head?.id ?? 0;
+  }
+  const sq = logicalCalls(tx, chain, query, { maxCallId }).as("calls");
   const cols = totalsColumns(sq);
   const rows = await tx
     .select({
@@ -193,9 +238,9 @@ export async function listActionUsers(
     .innerJoin(principal, eq(principal.id, sq.principalId))
     .groupBy(principal.id, principal.userRef)
     .having(
-      query.cursor === undefined
+      after === null
         ? undefined
-        : usersAfter(query.cursor, sql`count(*)`, sql`${principal.id}`),
+        : sql`(count(*) < ${after.n} or (count(*) = ${after.n} and ${principal.id} > ${after.id}))`,
     )
     .orderBy(desc(count()), principal.id)
     .limit(query.limit + 1);
@@ -209,13 +254,16 @@ export async function listActionUsers(
     items: page.map((r) => ({ userRef: r.userRef, ...toTotals(r) })),
     nextCursor:
       rows.length > query.limit && last
-        ? Buffer.from(JSON.stringify([last.calls, last.principalId])).toString(
-            "base64url",
-          )
+        ? encodeCountCursor(last.calls, String(last.principalId), maxCallId)
         : null,
     unattributed: toTotals(unattributed),
     unavailable: null,
   };
+}
+
+/** Narrows a side as stored (`client` or `server`). */
+function isSide(side: string): side is ActionSide {
+  return side === "client" || side === "server";
 }
 
 /** Filter for the calls after the cursor `[time text, id]`; throws 400 on any other cursor. */
@@ -242,7 +290,11 @@ export async function listActionCalls(
   chain: LedgerContext,
   query: ActionCallsQuery,
 ): Promise<ActionCallPage> {
-  const unavailable = await unavailableActions(tx, chain);
+  const unavailable = await unavailableActions(
+    tx,
+    chain,
+    query.user !== undefined || query.unattributed === true,
+  );
   if (unavailable !== null) {
     return { items: [], nextCursor: null, unavailable };
   }
@@ -288,7 +340,7 @@ export async function listActionCalls(
       toolName: r.toolName,
       status: r.status,
       remote: r.remote,
-      sides: r.sides.split(","),
+      sides: r.sides.split(",").filter(isSide),
       userRef: r.userRef,
       agentId: r.agentId,
       conversationId: r.conversationId,
