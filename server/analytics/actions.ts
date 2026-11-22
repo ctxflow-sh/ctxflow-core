@@ -30,6 +30,7 @@ import {
   decodeCountCursor,
   decodeJsonCursor,
   encodeCountCursor,
+  validCursorTime,
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals, unavailableReason } from "./metrics";
@@ -45,10 +46,6 @@ const S2_NOTE =
 
 /** Event time of a turn, the expression of the index `turn_occurred_idx`. */
 const occurredAt = sql`coalesce(${turn.startedAt}, ${turn.endedAt}, ${turn.createdAt})`;
-
-/** The time of a cursor as Postgres prints a timestamptz (`2026-11-18 18:24:05.729+00`). */
-const CURSOR_TIME =
-  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-](0\d|1[0-5])(:[0-5]\d)?$/;
 
 /** Reason the actions are unavailable in the environment, null when they can be computed. */
 async function unavailableActions(
@@ -271,7 +268,7 @@ function callsAfter(cursor: string): SQL {
   const [time, id] = decodeJsonCursor(cursor);
   if (
     typeof time !== "string" ||
-    !CURSOR_TIME.test(time) ||
+    !validCursorTime(time) ||
     typeof id !== "number" ||
     !Number.isSafeInteger(id)
   ) {

@@ -388,6 +388,15 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     ).toBe(404);
   });
 
+  it("rejects a cursor with an impossible date as 400", async () => {
+    const cursor = Buffer.from(
+      JSON.stringify(["2026-99-99 99:99:99+00", 1]),
+    ).toString("base64url");
+    expect(
+      (await get(cookieA, `${base(a)}/calls?cursor=${cursor}`)).status,
+    ).toBe(400);
+  });
+
   it("keeps environments of one tenant apart", async () => {
     const users = await getJson<ActionUsersPage>(
       server,
