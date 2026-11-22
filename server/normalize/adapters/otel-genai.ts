@@ -6,6 +6,15 @@ import {
   type Provenance,
   type SignalDraft,
 } from "../types";
+import { firstNonEmpty, nonEmpty, tokenCount } from "../values";
+import {
+  GEN_AI_AGENT_ID,
+  GEN_AI_CONVERSATION_ID,
+  GEN_AI_OPERATION,
+  OPERATION_EXECUTE_TOOL,
+  SESSION_ID,
+  USER_ID,
+} from "../../semconv/generated";
 
 /**
  * OTel GenAI adapter (M06 T5). Reads the `gen_ai.*` attributes of the OpenTelemetry GenAI
@@ -41,7 +50,6 @@ import {
 const ADAPTER = "otel-genai";
 const VERSION = "2";
 
-const OP = "gen_ai.operation.name";
 /** Custody hash of the retrieved documents, made at the edge (S6). */
 const CUSTODY_DOCUMENTS = "ctxflow.custody.hmac.gen_ai.retrieval.documents";
 
@@ -50,15 +58,14 @@ const nanoToDate = (nano: string): Date =>
 
 /** Non-empty string attribute (empty counts as absent). */
 function str(input: AdapterInput, key: string): string | undefined {
-  const v = input.spanAttributes.string(key);
-  return v === undefined || v === "" ? undefined : v;
+  return nonEmpty(input.spanAttributes.string(key));
 }
 
 /** First of the keys that holds a safe non-negative integer. */
 function count(input: AdapterInput, ...keys: string[]): number | undefined {
   for (const key of keys) {
-    const n = input.spanAttributes.number(key);
-    if (n !== undefined && Number.isSafeInteger(n) && n >= 0) return n;
+    const n = tokenCount(input.spanAttributes.number(key));
+    if (n !== undefined) return n;
   }
   return undefined;
 }
@@ -99,7 +106,7 @@ export const otelGenAiAdapter: Adapter = {
   normalize(input) {
     const { seq, span, spanAttributes: attrs, resourceAttributes } = input;
     const out: Entities = emptyEntities();
-    const op = str(input, OP);
+    const op = str(input, GEN_AI_OPERATION);
     const prov: Provenance = {
       confidence: "declared",
       method: "attribute",
@@ -113,18 +120,20 @@ export const otelGenAiAdapter: Adapter = {
       out.signals.push({ signal: kind, seenAt: startedAt, prov });
     };
 
-    const conversationKey =
-      str(input, "gen_ai.conversation.id") ?? str(input, "session.id");
-    const userRef = str(input, "user.id") ?? str(input, "enduser.id");
-    const service = resourceAttributes.string("service.name");
-    const agentKey =
-      str(input, "gen_ai.agent.id") ??
-      str(input, "gen_ai.agent.name") ??
-      (service === undefined ||
-      service === "" ||
-      service.startsWith("unknown_service")
-        ? undefined
-        : service);
+    const conversationKey = firstNonEmpty(
+      attrs.string(GEN_AI_CONVERSATION_ID),
+      attrs.string(SESSION_ID),
+    );
+    const userRef = firstNonEmpty(
+      attrs.string(USER_ID),
+      attrs.string("enduser.id"),
+    );
+    const service = nonEmpty(resourceAttributes.string("service.name"));
+    const agentKey = firstNonEmpty(
+      attrs.string(GEN_AI_AGENT_ID),
+      attrs.string("gen_ai.agent.name"),
+      service?.startsWith("unknown_service") === true ? undefined : service,
+    );
     const isTurn = op !== undefined && op.startsWith("invoke_");
 
     if (isTurn && agentKey !== undefined) {
@@ -174,7 +183,7 @@ export const otelGenAiAdapter: Adapter = {
         prov,
       });
       signal("S1");
-    } else if (op === "execute_tool" || op === "retrieval") {
+    } else if (op === OPERATION_EXECUTE_TOOL || op === "retrieval") {
       const pair = pairId(input);
       out.toolCalls.push({
         traceId: span.traceId,
