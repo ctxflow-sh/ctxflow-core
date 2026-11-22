@@ -176,6 +176,13 @@
       "when": 1795357357435,
       "tag": "0024_metric_views",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795357358435,
+      "tag": "0025_omission_view",
+      "breakpoints": true
     }
   ]
 }
