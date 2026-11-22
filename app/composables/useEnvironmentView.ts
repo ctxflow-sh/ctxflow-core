@@ -1,5 +1,6 @@
 import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
 import { errorStatus, isNotFound } from "@/lib/errors";
+import { isoBound } from "@/lib/range";
 import { environmentPath } from "@/lib/nav";
 import { hasSignals, missingSignals } from "@/lib/signals";
 
@@ -89,10 +90,24 @@ export async function useEnvironmentView() {
   }
 
   /** Optional `?from=&to=` of the page, ISO 8601, passed to the API as the slice. */
-  const range = computed(() => ({
-    from: typeof route.query.from === "string" ? route.query.from : undefined,
-    to: typeof route.query.to === "string" ? route.query.to : undefined,
-  }));
+  const range = computed(() => {
+    const from = isoBound(
+      typeof route.query.from === "string" ? route.query.from : undefined,
+    );
+    const to = isoBound(
+      typeof route.query.to === "string" ? route.query.to : undefined,
+    );
+    // An invalid bound, or a range that is empty, is ignored: the API would answer 400.
+    return from !== undefined &&
+      to !== undefined &&
+      Date.parse(from) >= Date.parse(to)
+      ? { from: undefined, to: undefined }
+      : { from, to };
+  });
+  /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
+  const rangeKey = computed(
+    () => `${range.value.from ?? ""}|${range.value.to ?? ""}`,
+  );
 
   return {
     projectId,
@@ -102,6 +117,7 @@ export async function useEnvironmentView() {
     caps: capabilities,
     state,
     range,
+    rangeKey,
     /** True when every signal in `needs` is present. */
     has: (needs: readonly SignalId[]) => hasSignals(capabilities.value, needs),
     /** Signals of `needs` the environment lacks, with the integration that unlocks each. */

@@ -34,10 +34,15 @@ if (isNotFound(error.value)) {
     fatal: true,
   });
 }
-const first = turns.value?.items[0];
-if (first !== undefined) {
-  await navigateTo(view.pathOf(`turns/${first.id}`), { replace: true });
+const first = computed(() => turns.value?.items[0]);
+/** Opens the first turn; also after a retry that succeeds. */
+async function openFirst(): Promise<void> {
+  if (first.value !== undefined) {
+    await navigateTo(view.pathOf(`turns/${first.value.id}`), { replace: true });
+  }
 }
+await openFirst();
+watch(first, () => void openFirst());
 useHead({ title: "Conversation · ctxflow" });
 </script>
 

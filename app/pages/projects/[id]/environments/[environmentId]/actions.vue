@@ -83,7 +83,7 @@ watch(usersPage, (p) => {
 
 env.refreshWhenReady(refreshUsers, refreshCalls);
 /** A new range starts both lists from their newest page. */
-watch(env.range, () => {
+watch(env.rangeKey, () => {
   users.reset();
   calls.reset();
   const query = { ...route.query };

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Conversations of an environment: filters (user, agent, dates), keyset pagination and per-row facts. */
 import type { ConversationSummary } from "#shared/agent-read";
+import { isDay } from "@/lib/range";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationsTable from "@/components/views/ConversationsTable.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -86,16 +87,20 @@ if (userDisabled.value && param("user") !== "") {
 /** `from` / `to` of the API: the inputs are inclusive days, `to` is exclusive there. */
 const range = computed(() => {
   const { from, to } = filters.value;
-  const start = from === "" ? undefined : `${from}T00:00:00Z`;
-  const end =
-    to === ""
-      ? undefined
-      : new Date(Date.parse(`${to}T00:00:00Z`) + DAY_MS).toISOString();
-  const invalid =
-    start !== undefined &&
-    end !== undefined &&
-    Date.parse(start) >= Date.parse(end);
-  return invalid ? { invalid } : { from: start, to: end, invalid };
+  // A date that is not a real day, or a start after the end, is not applied.
+  const bad =
+    (from !== "" && !isDay(from)) ||
+    (to !== "" && !isDay(to)) ||
+    (from !== "" && to !== "" && from > to);
+  if (bad) return { invalid: true as const };
+  return {
+    from: from === "" ? undefined : `${from}T00:00:00Z`,
+    to:
+      to === ""
+        ? undefined
+        : new Date(Date.parse(`${to}T00:00:00Z`) + DAY_MS).toISOString(),
+    invalid: false as const,
+  };
 });
 
 /** Cursor of the page shown; a filter change drops it (back to the newest page). */
@@ -182,7 +187,8 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         class="mb-3 text-sm text-destructive"
         data-testid="conversations-range-invalid"
       >
-        The start date is after the end date: the dates are not applied.
+        The dates are not valid (or the start is after the end): they are not
+        applied.
       </p>
       <ViewError v-if="error" what="the conversations" @retry="refresh()" />
       <ConversationsTable

@@ -97,7 +97,7 @@ function older(): void {
   if (next) changePage(() => pager.older(next));
 }
 /** A new range starts from the newest page with nothing expanded. */
-watch(env.range, () => {
+watch(env.rangeKey, () => {
   expand(null);
   pager.reset();
 });
