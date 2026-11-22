@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Conversations list. Each row carries the facts that tell where to look first. */
 import type { RouteLocationRaw } from "vue-router";
-import type { ConversationRow } from "@/components/views/types";
+import type { ConversationSummary } from "#shared/agent-read";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -14,9 +14,9 @@ import {
 import { formatDateTime } from "@/lib/format";
 
 defineProps<{
-  rows: ConversationRow[];
+  rows: ConversationSummary[];
   /** Where a row leads (the turn timeline of the conversation). */
-  rowTo: (row: ConversationRow) => RouteLocationRaw;
+  rowTo: (row: ConversationSummary) => RouteLocationRaw;
 }>();
 </script>
 

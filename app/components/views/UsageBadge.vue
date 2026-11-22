@@ -4,7 +4,7 @@
  * never "ignored" (the precision of lexical-overlap-v1 against human judgment is unknown).
  */
 import { Check, Minus } from "@lucide/vue";
-import type { ItemUsage } from "@/components/views/types";
+import type { ItemUsage } from "#shared/agent-read";
 import { Badge } from "@/components/ui/badge";
 import { formatScore } from "@/lib/format";
 

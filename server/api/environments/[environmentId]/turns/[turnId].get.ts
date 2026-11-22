@@ -9,11 +9,13 @@ import {
 import {
   agent,
   contextItem,
+  conversation,
   principal,
   toolCall,
   turn,
 } from "../../../../db/schema";
 import { turnOmissions } from "../../../../analytics/omissions";
+import { turnUsage } from "../../../../analytics/usage";
 
 /** One turn with its tool calls and the context items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
@@ -33,8 +35,10 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           serviceName: agent.serviceName,
           agentName: agent.name,
           principalRef: principal.userRef,
+          conversationKey: conversation.conversationKey,
         })
         .from(turn)
+        .leftJoin(conversation, eq(conversation.id, turn.conversationId))
         .leftJoin(agent, eq(agent.id, turn.agentId))
         .leftJoin(principal, eq(principal.id, turn.principalId))
         .where(
@@ -73,19 +77,17 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           asc(contextItem.rank),
           asc(contextItem.id),
         );
-      const omissions = await turnOmissions(
-        tx,
-        { tenantId: ctx.tenantId, projectId, environmentId },
-        turnId,
-      );
-      return { row, calls, items, omissions };
+      const chain = { tenantId: ctx.tenantId, projectId, environmentId };
+      const { omissions, unavailable } = await turnOmissions(tx, chain, turnId);
+      const usage = await turnUsage(tx, chain, turnId);
+      return { row, calls, items, omissions, unavailable, usage };
     },
     { projectId, snapshot: true },
   );
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const { row, calls, items, omissions } = found;
+  const { row, calls, items, omissions, unavailable, usage } = found;
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -116,6 +118,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   }));
   return {
     ...toTurnSummary(row.turn),
+    conversationKey: row.conversationKey,
     agent:
       row.agentId === null || row.serviceName === null
         ? null
@@ -128,5 +131,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     closed: row.turn.closed,
     toolCalls,
     omissions,
+    unavailableOmissions: unavailable,
+    usage,
   };
 });

@@ -206,19 +206,64 @@ export async function omissionSummary(
   };
 }
 
-/** Omissions of one turn (available kinds only), in the order of the list. */
+/** Omissions of one turn (available kinds only, in the order of the list) and the kinds left out with their reason. */
 export async function turnOmissions(
   tx: TenantTx,
   chain: LedgerContext,
   turnId: number,
-): Promise<Omission[]> {
+): Promise<{ omissions: Omission[]; unavailable: UnavailableOmissionKind[] }> {
   const reasons = await kindReasons(tx, chain);
   const available = availableKinds(reasons);
-  if (available.length === 0) return [];
+  const unavailable = OMISSION_KINDS.flatMap((kind) => {
+    const reason = reasons.get(kind) ?? null;
+    return reason === null ? [] : [{ kind, reason }];
+  });
+  if (available.length === 0) return { omissions: [], unavailable };
   const rows = await selectRows(tx, [
     ...sliceFilters(omission, chain, {}),
     eq(omission.turnId, turnId),
     inArray(omission.kind, available),
   ]);
-  return rows.map(toOmission);
+  return { omissions: rows.map(toOmission), unavailable };
+}
+
+/** Omissions per conversation among `conversationIds`, in total and of kind `tool_failed`; null for a part the environment cannot compute. */
+export async function conversationOmissionCounts(
+  tx: TenantTx,
+  chain: LedgerContext,
+  conversationIds: number[],
+): Promise<{
+  total: Map<number, number> | null;
+  failed: Map<number, number> | null;
+}> {
+  const reasons = await kindReasons(tx, chain);
+  const available = availableKinds(reasons);
+  const total = available.length === 0 ? null : new Map<number, number>();
+  const failed = available.includes("tool_failed")
+    ? new Map<number, number>()
+    : null;
+  if (available.length === 0 || conversationIds.length === 0) {
+    return { total, failed };
+  }
+  const rows = await tx
+    .select({
+      conversationId: omission.conversationId,
+      kind: omission.kind,
+      n: count(),
+    })
+    .from(omission)
+    .where(
+      and(
+        ...sliceFilters(omission, chain, {}),
+        inArray(omission.conversationId, conversationIds),
+        inArray(omission.kind, available),
+      ),
+    )
+    .groupBy(omission.conversationId, omission.kind);
+  for (const r of rows) {
+    if (r.conversationId === null) continue;
+    total?.set(r.conversationId, (total.get(r.conversationId) ?? 0) + r.n);
+    if (r.kind === "tool_failed") failed?.set(r.conversationId, r.n);
+  }
+  return { total, failed };
 }

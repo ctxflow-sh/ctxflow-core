@@ -5,15 +5,15 @@ import {
   OMISSION_CATALOG,
   OMISSION_KINDS,
   type Omission,
-  type OmissionKindSummary,
+  type OmissionKind,
 } from "#shared/omissions";
 import { Badge } from "@/components/ui/badge";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 
 defineProps<{
   omissions: Omission[];
-  /** Kinds the environment cannot compute (from the omission summary). */
-  unavailable: OmissionKindSummary[];
+  /** Kinds the environment cannot compute, with the reason. */
+  unavailable: { kind: OmissionKind; reason: string | null }[];
 }>();
 </script>
 
@@ -63,7 +63,7 @@ defineProps<{
       v-for="u in unavailable"
       :key="u.kind"
       compact
-      :what="u.label"
+      :what="OMISSION_CATALOG[u.kind].label"
       :reason="u.reason"
       testid="omission-unavailable"
     />

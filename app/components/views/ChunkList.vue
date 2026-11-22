@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /** Chunks of one retrieval: rank, score, provenance (source id and version) and usage. */
 import { CircleHelp } from "@lucide/vue";
-import type { ContextItemView } from "#shared/agent-read";
+import type { ContextItemView, ItemUsage } from "#shared/agent-read";
 import UsageBadge from "@/components/views/UsageBadge.vue";
-import type { ItemUsage } from "@/components/views/types";
 import { Badge } from "@/components/ui/badge";
 import { formatScore } from "@/lib/format";
 
@@ -35,12 +34,13 @@ function usageOf(ref: string): ItemUsage | null {
         <p class="truncate font-mono text-[13px]" data-testid="chunk-ref">
           {{ c.ref }}
         </p>
-        <p
+        <div
           class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
         >
-          <template v-if="c.declaredC1 !== null">
+          <template v-if="c.declaredC1?.source_id">
             <span data-testid="chunk-source">{{ c.declaredC1.source_id }}</span>
             <Badge
+              v-if="c.declaredC1.source_version"
               variant="outline"
               class="px-1.5 py-0 font-mono text-[10px]"
               data-testid="chunk-version"
@@ -61,7 +61,7 @@ function usageOf(ref: string): ItemUsage | null {
           >
             · no content hash
           </span>
-        </p>
+        </div>
       </div>
       <div
         class="col-start-2 flex items-center gap-2 sm:col-start-auto"

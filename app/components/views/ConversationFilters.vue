@@ -24,15 +24,27 @@ const ALL = "all";
 
 /** Clears every filter. */
 function reset(): void {
-  filters.value = { principalRef: "", agentId: null, from: "", to: "" };
+  filters.value = {
+    principalRef: "",
+    agentId: null,
+    from: "",
+    to: "",
+    dateMode: "started",
+  };
 }
 const active = computed(
   () =>
     filters.value.principalRef !== "" ||
     filters.value.agentId !== null ||
     filters.value.from !== "" ||
-    filters.value.to !== "",
+    filters.value.to !== "" ||
+    filters.value.dateMode !== "started",
 );
+
+const DATE_MODES = [
+  { value: "started", label: "Started in range" },
+  { value: "active", label: "Active in range" },
+] as const;
 </script>
 
 <template>
@@ -91,6 +103,24 @@ const active = computed(
         class="h-9 w-40"
         data-testid="filter-to"
       />
+    </div>
+    <div class="flex w-44 flex-col gap-1.5">
+      <Label class="text-xs text-muted-foreground">Dates</Label>
+      <Select
+        :model-value="filters.dateMode"
+        @update:model-value="
+          (v) => (filters.dateMode = v === 'active' ? 'active' : 'started')
+        "
+      >
+        <SelectTrigger class="h-9 w-full" data-testid="filter-date-mode">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem v-for="m in DATE_MODES" :key="m.value" :value="m.value">
+            {{ m.label }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
     </div>
     <Button
       v-if="active"

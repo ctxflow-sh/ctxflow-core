@@ -5,18 +5,20 @@
  * shows what is known about it (tokens, usage), not its text.
  */
 import { Bot, CircleAlert, Database, Play, Wrench } from "@lucide/vue";
-import type { ToolCallView, TurnDetail } from "#shared/agent-read";
+import type {
+  ContextItemView,
+  ToolCallView,
+  TurnDetail,
+} from "#shared/agent-read";
 import ChunkList from "@/components/views/ChunkList.vue";
 import UnavailableBanner, {
   type MissingSignal,
 } from "@/components/views/UnavailableBanner.vue";
-import type { TurnUsage } from "@/components/views/types";
 import { Badge } from "@/components/ui/badge";
 
 const props = defineProps<{
+  /** The turn; `turn.usage` is null when S7 is absent. */
   turn: TurnDetail;
-  /** Usage assessment; null when S7 is absent. */
-  usage: TurnUsage | null;
   /** Signals missing for each part, empty when the part is available. */
   missing: {
     tools: MissingSignal[];
@@ -29,6 +31,10 @@ interface Step {
   /** The call, or its client side when it has a server twin. */
   call: ToolCallView;
   twin: ToolCallView | null;
+  /** Items of the call: they come on either side of a pair (the side that has them). */
+  items: ContextItemView[];
+  truncated: boolean;
+  /** The call is a retrieval (even one that returned nothing) or returned items. */
   retrieval: boolean;
 }
 
@@ -44,9 +50,27 @@ const steps = computed<Step[]>(() => {
       prior.twin = call;
       continue;
     }
-    out.push({ call, twin: null, retrieval: call.contextItems.length > 0 });
+    out.push({
+      call,
+      twin: null,
+      items: [],
+      truncated: false,
+      retrieval: false,
+    });
   }
-  return out;
+  return out.map((s) => {
+    const withItems =
+      s.call.contextItems.length > 0 || s.twin === null ? s.call : s.twin;
+    return {
+      ...s,
+      items: withItems.contextItems,
+      truncated: withItems.contextItemsTruncated,
+      retrieval:
+        withItems.contextItems.length > 0 ||
+        s.call.kind === "retrieval" ||
+        s.twin?.kind === "retrieval",
+    };
+  });
 });
 
 /** A pair is remote: a client call with a server twin. */
@@ -59,12 +83,13 @@ function failed(s: Step): boolean {
   return s.call.status === "error" || s.twin?.status === "error";
 }
 
+const usage = computed(() => props.turn.usage);
 const usedCount = computed(
-  () => props.usage?.items.filter((i) => i.used).length ?? 0,
+  () => usage.value?.items.filter((i) => i.used).length ?? 0,
 );
-const scored = computed(() => props.usage?.items.length ?? 0);
+const scored = computed(() => usage.value?.items.length ?? 0);
 const retrievedCount = computed(() =>
-  steps.value.reduce((n, s) => n + s.call.contextItems.length, 0),
+  steps.value.reduce((n, s) => n + s.items.length, 0),
 );
 </script>
 
@@ -133,7 +158,7 @@ const retrievedCount = computed(() =>
             >{{ failed(s) ? "error" : "ok" }}</Badge
           >
           <span v-if="s.retrieval" class="text-xs text-muted-foreground">
-            {{ s.call.contextItems.length }} chunks
+            {{ s.items.length }} chunks
           </span>
         </div>
         <p
@@ -145,11 +170,15 @@ const retrievedCount = computed(() =>
           counts as an omission of this turn.
         </p>
         <div v-if="s.retrieval" class="mt-2">
-          <ChunkList
-            :items="s.call.contextItems"
-            :usage="usage?.items ?? null"
-          />
+          <ChunkList :items="s.items" :usage="usage?.items ?? null" />
         </div>
+        <p
+          v-if="s.truncated"
+          class="mt-2 text-xs text-muted-foreground"
+          data-testid="chunks-truncated"
+        >
+          Only the first {{ s.items.length }} chunks are shown.
+        </p>
         <p
           v-if="s.retrieval && usage === null"
           class="mt-2 text-xs text-muted-foreground"
@@ -217,7 +246,8 @@ const retrievedCount = computed(() =>
             >Answer</span
           >
           <span class="text-sm text-muted-foreground tabular-nums"
-            >{{ turn.tokensOut ?? "n/a" }} tokens · {{ turn.model }}</span
+            >{{ turn.tokensOut ?? "n/a" }} tokens ·
+            {{ turn.model ?? "model unknown" }}</span
           >
         </div>
         <div
@@ -225,7 +255,14 @@ const retrievedCount = computed(() =>
           class="mt-1 rounded-lg border border-border bg-card p-3"
           data-testid="answer-usage"
         >
-          <p class="text-sm" data-testid="answer-usage-summary">
+          <p
+            v-if="scored === 0"
+            class="text-sm"
+            data-testid="answer-usage-summary"
+          >
+            No retrieved chunk of this turn was scored.
+          </p>
+          <p v-else class="text-sm" data-testid="answer-usage-summary">
             Overlap detected for
             <strong class="tabular-nums">{{ usedCount }}</strong> of
             <strong class="tabular-nums">{{ scored }}</strong> scored chunks
@@ -244,9 +281,12 @@ const retrievedCount = computed(() =>
             />
           </div>
           <p class="mt-2 text-xs text-muted-foreground">
-            Method <code class="font-mono">{{ usage.method }}</code> (3-grams,
-            threshold 0.2). "No overlap detected" is not proof that the agent
-            ignored a chunk: the precision against human judgment is unknown.
+            Method
+            <code class="font-mono">{{ usage.method }}</code> (3-grams<template
+              v-if="usage.threshold !== null"
+              >, threshold {{ usage.threshold }}</template
+            >). "No overlap detected" is not proof that the agent ignored a
+            chunk: the precision against human judgment is unknown.
             <span
               v-if="!usage.complete"
               class="text-warning"

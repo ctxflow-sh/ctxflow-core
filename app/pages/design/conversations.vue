@@ -19,6 +19,7 @@ const filters = ref<Filters>({
   agentId: null,
   from: "",
   to: "",
+  dateMode: "started",
 });
 const pageIndex = ref(0);
 watch(filters, () => (pageIndex.value = 0), { deep: true });

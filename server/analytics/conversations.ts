@@ -3,17 +3,59 @@
  * first time the conversation was seen. The keyset is the order, so a cursor stays valid with the
  * same filters. A pure function of the database: the caller opens the tenant transaction.
  */
-import { and, desc, eq, gte, lt, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type {
   ConversationsQuery,
   ConversationSummary,
   Page,
 } from "#shared/agent-read";
-import { agent, conversation, principal, turn } from "../db/schema";
+import { agent, conversation, principal, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { decodeCursor, encodeCursor } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
+import { presentSignals } from "./metrics";
+import { conversationOmissionCounts } from "./omissions";
 import { findPrincipal } from "./slice";
+
+/** Tool calls per conversation among `conversationIds`; a client + server pair counts once. */
+async function toolCallCounts(
+  tx: TenantTx,
+  chain: LedgerContext,
+  conversationIds: number[],
+): Promise<Map<number, number>> {
+  if (conversationIds.length === 0) return new Map();
+  const rows = await tx
+    .select({
+      conversationId: turn.conversationId,
+      n: sql<number>`count(distinct (${toolCall.turnId}, coalesce(${toolCall.pairId}, 'call:' || ${toolCall.id}::text)))::int`,
+    })
+    .from(turn)
+    .innerJoin(toolCall, eq(toolCall.turnId, turn.id))
+    .where(
+      and(
+        eq(turn.tenantId, chain.tenantId),
+        eq(turn.projectId, chain.projectId),
+        eq(turn.environmentId, chain.environmentId),
+        inArray(turn.conversationId, conversationIds),
+      ),
+    )
+    .groupBy(turn.conversationId);
+  return new Map(
+    rows.flatMap((r) =>
+      r.conversationId === null ? [] : [[r.conversationId, r.n]],
+    ),
+  );
+}
 
 /** Conversations of the environment `chain` that match `query`. An unknown user gives an empty page. */
 export async function listConversations(
@@ -79,6 +121,11 @@ export async function listConversations(
     .limit(query.limit + 1);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
+  // Facts of the page only: bounded by `limit` conversations, by turn and tool call indexes.
+  const ids = page.map((r) => r.id);
+  const hasTools = (await presentSignals(tx, chain)).has("S3");
+  const tools = hasTools ? await toolCallCounts(tx, chain, ids) : null;
+  const omissions = await conversationOmissionCounts(tx, chain, ids);
   return {
     items: page.map((r) => ({
       id: r.id,
@@ -91,6 +138,11 @@ export async function listConversations(
       firstSeen: r.firstSeen.toISOString(),
       lastSeen: r.lastSeen.toISOString(),
       turnCount: r.turnCount,
+      toolCalls: tools === null ? null : (tools.get(r.id) ?? 0),
+      failedToolCalls:
+        omissions.failed === null ? null : (omissions.failed.get(r.id) ?? 0),
+      omissions:
+        omissions.total === null ? null : (omissions.total.get(r.id) ?? 0),
     })),
     nextCursor:
       rows.length > query.limit && last
