@@ -1,0 +1,40 @@
+{
+  "source": "spike views v_turns / v_tool_calls / v_retrieved_chunks, exported 2026-11-22 (read-only)",
+  "ctxobs": {
+    "spans": 559,
+    "turns": 26,
+    "tool_calls": 52,
+    "conversations": 12,
+    "retrieved_chunks": 74,
+    "tool_calls_client": 26,
+    "tool_calls_server": 26
+  },
+  "ctxobs_n8n": {
+    "spans": 348,
+    "turns": 0,
+    "tool_calls": 24,
+    "conversations": 0,
+    "retrieved_chunks": 26,
+    "note": "n8n dialect is out of M06 scope",
+    "tool_calls_client": 12,
+    "tool_calls_server": 12
+  },
+  "ctxobs_sql": {
+    "spans": 38,
+    "turns": 9,
+    "tool_calls": 20,
+    "conversations": 4,
+    "retrieved_chunks": 0,
+    "tool_calls_client": 10,
+    "tool_calls_server": 10
+  },
+  "ctxobs_unst": {
+    "spans": 127,
+    "turns": 26,
+    "tool_calls": 52,
+    "conversations": 12,
+    "retrieved_chunks": 64,
+    "tool_calls_client": 26,
+    "tool_calls_server": 26
+  }
+}
