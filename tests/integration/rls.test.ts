@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { ingestFixture, startServer, type RunningServer } from "./harness.ts";
 import { seedTenant, type Tenant } from "./seed.ts";
 
 let admin: postgres.Sql;
@@ -180,4 +181,78 @@ describe("ledger is append-only for the app role", () => {
       await admin`select hash from evidence_event where tenant_id = ${a.tenantId}`;
     expect(row?.hash).toBe("h1");
   });
+});
+
+/** Analytic views over the derived tables: `security_invoker`, so the RLS of the tables applies. */
+const analyticViews = [
+  "metric_m3",
+  "metric_m4",
+  "metric_m5",
+  "metric_m8",
+  "metric_turn",
+  "omission",
+  "consulted_item",
+] as const;
+
+describe("RLS of the analytic views (real ingest of the spike fixture in both tenants)", () => {
+  let server: RunningServer;
+  let va: Tenant;
+  let vb: Tenant;
+
+  /** Distinct tenant ids and row count the app role reads from `view` in the given context. */
+  async function readView(
+    view: string,
+    tenant: Tenant,
+    project: Tenant,
+  ): Promise<{ tenants: string[]; rows: number }> {
+    return app.begin(async (tx) => {
+      await tx`select set_config('app.tenant_id', ${tenant.tenantId}, true)`;
+      await tx`select set_config('app.project_id', ${project.projectId}, true)`;
+      const [row] = await tx<{ tenants: string[]; rows: number }[]>`
+        select coalesce(array_agg(distinct tenant_id), '{}') as tenants, count(*)::int as rows
+        from ${tx(view)}`;
+      if (row === undefined) throw new Error(`no result for ${view}`);
+      return row;
+    }) as Promise<{ tenants: string[]; rows: number }>;
+  }
+
+  /** Rows of `view` that belong to the tenant, read as the superuser (no RLS). */
+  async function rowsOf(view: string, tenant: Tenant): Promise<number> {
+    const [row] = await admin<{ rows: number }[]>`
+      select count(*)::int as rows from ${admin(view)} where tenant_id = ${tenant.tenantId}`;
+    return row?.rows ?? 0;
+  }
+
+  beforeAll(async () => {
+    server = await startServer();
+    va = await ingestFixture(admin, server, "ctxobs");
+    vb = await ingestFixture(admin, server, "ctxobs");
+  }, 300_000);
+
+  afterAll(() => {
+    server?.process.kill("SIGTERM");
+  });
+
+  it.each(analyticViews)(
+    "%s has rows in both tenants and the app role reads only its own",
+    async (view) => {
+      const ownA = await rowsOf(view, va);
+      const ownB = await rowsOf(view, vb);
+      // Not vacuous: each tenant has rows, so a leak would show up.
+      expect(ownA).toBeGreaterThan(0);
+      expect(ownB).toBeGreaterThan(0);
+
+      const asA = await readView(view, va, va);
+      expect(asA.tenants).toEqual([va.tenantId]);
+      expect(asA.rows).toBe(ownA);
+
+      const asB = await readView(view, vb, vb);
+      expect(asB.tenants).toEqual([vb.tenantId]);
+      expect(asB.rows).toBe(ownB);
+
+      // Tenant A with the project of tenant B: nothing of either tenant.
+      const crossed = await readView(view, va, vb);
+      expect(crossed).toEqual({ tenants: [], rows: 0 });
+    },
+  );
 });
