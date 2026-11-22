@@ -6,7 +6,7 @@ import withNuxt from "./.nuxt/eslint.config.mjs";
 export default withNuxt({
   // Registered (rules off) so `eslint-disable-next-line sonarjs/... -- reason` is valid here;
   // eslint.quality.config.mjs turns the rules on. Suppressed findings are not counted by `pnpm quality`.
-  // Off: the sonarjs directives look unused here because their rules are off.
+  // Off here because the sonarjs directives look unused while their rules are off; the quality config reports stale ones.
   linterOptions: { reportUnusedDisableDirectives: "off" },
   plugins: { jsdoc, sonarjs },
   rules: {
