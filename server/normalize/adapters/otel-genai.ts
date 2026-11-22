@@ -5,13 +5,15 @@ import {
   type Entities,
   type Provenance,
   type SignalDraft,
+  type ToolKind,
 } from "../types";
-import { firstNonEmpty, nonEmpty, tokenCount } from "../values";
+import { nanoToDate, firstNonEmpty, nonEmpty, tokenCount } from "../values";
 import {
   GEN_AI_AGENT_ID,
   GEN_AI_CONVERSATION_ID,
   GEN_AI_OPERATION,
   OPERATION_EXECUTE_TOOL,
+  RETRIEVAL_SPAN,
   SESSION_ID,
   USER_ID,
 } from "../../semconv/generated";
@@ -27,7 +29,8 @@ import {
  * | Input                                              | Output                                   | Signal |
  * | -------------------------------------------------- | ---------------------------------------- | ------ |
  * | `gen_ai.operation.name` = `invoke_*` (agent, workflow, runner...) | turn candidate (+ agent)  | S1     |
- * | `execute_tool`, `retrieval`                        | tool call                                | S3     |
+ * | `execute_tool`, `retrieval`                        | tool call (kind tool / retrieval)        | S3     |
+ * | `chat`, `text_completion`, `generate_content`      | LLM call (model, usage)                  |        |
  * | `gen_ai.conversation.id`, else `session.id`        | conversation (+ principal)               | S2     |
  * | `user.id`, else `enduser.id`                       | principal                                | S2     |
  * | custody hash of `gen_ai.retrieval.documents`       | none                                     | S6     |
@@ -37,24 +40,29 @@ import {
  * - Agent key: `gen_ai.agent.id` (stable), else `gen_ai.agent.name`, else `service.name` (never
  *   `unknown_service:*`).
  * - The conversation carries no agent: a span cannot tell whether it is the outermost agent
- *   (multi-agent traces would let the last sub-agent win). T6 derives it from the chosen root turn.
+ *   (multi-agent traces would let the last sub-agent win). The store derives it from the turn.
  * - Tool call `side`: span kind SERVER (2) is `server`, else `client`. `pairId` is
  *   `gen_ai.tool.call.id`, else for MCP `jsonrpc.request.id` (prefixed by `mcp.session.id`).
  * - Tokens: `gen_ai.usage.input_tokens` / `output_tokens` (deprecated `prompt_tokens` /
- *   `completion_tokens` as fallback), only safe non-negative integers. Only the `invoke_*` span's own
- *   usage is mapped; summing `chat` children belongs to T6.
+ *   `completion_tokens` as fallback), only safe non-negative integers. An `invoke_*` span maps its
+ *   own usage; a `chat` span is an LLM call that `dedup` sums into the turn when the turn span has
+ *   none. Model: `gen_ai.response.model`, else `gen_ai.request.model`.
  *
  * Confidence is `declared` (the emitter said it, nobody observed it), method `attribute`.
  */
 
 const ADAPTER = "otel-genai";
-const VERSION = "2";
+const VERSION = "3";
 
 /** Custody hash of the retrieved documents, made at the edge (S6). */
 const CUSTODY_DOCUMENTS = "ctxflow.custody.hmac.gen_ai.retrieval.documents";
 
-const nanoToDate = (nano: string): Date =>
-  new Date(Number(BigInt(nano) / 1_000_000n));
+/** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
+const LLM_OPERATIONS: ReadonlySet<string> = new Set([
+  "chat",
+  "text_completion",
+  "generate_content",
+]);
 
 /** Non-empty string attribute (empty counts as absent). */
 function str(input: AdapterInput, key: string): string | undefined {
@@ -74,7 +82,11 @@ function count(input: AdapterInput, ...keys: string[]): number | undefined {
 function toolName(input: AdapterInput): string {
   const named = str(input, "gen_ai.tool.name");
   if (named !== undefined) return named;
-  return /^execute_tool\s+(.+)$/.exec(input.span.name)?.[1] ?? "unknown";
+  const { name } = input.span;
+  if (!/^execute_tool\s/.test(name)) return "unknown";
+  return (
+    nonEmpty(name.slice(OPERATION_EXECUTE_TOOL.length).trim()) ?? "unknown"
+  );
 }
 
 /** Id that pairs the tool call with its twin: the model's call id, else the MCP JSON-RPC id. */
@@ -96,6 +108,147 @@ function spanStatus(input: AdapterInput): "ok" | "error" | "unset" {
   return input.span.status.code === 1 ? "ok" : "unset";
 }
 
+/** Input and output tokens of a span (current names, then the deprecated ones). */
+function tokensOf(input: AdapterInput): {
+  tokensIn?: number;
+  tokensOut?: number;
+} {
+  const tokensIn = count(
+    input,
+    "gen_ai.usage.input_tokens",
+    "gen_ai.usage.prompt_tokens",
+  );
+  const tokensOut = count(
+    input,
+    "gen_ai.usage.output_tokens",
+    "gen_ai.usage.completion_tokens",
+  );
+  return {
+    ...(tokensIn === undefined ? {} : { tokensIn }),
+    ...(tokensOut === undefined ? {} : { tokensOut }),
+  };
+}
+
+/** Model the span reports: the one that answered, else the one asked for. */
+function modelOf(input: AdapterInput): { model?: string } {
+  const model =
+    str(input, "gen_ai.response.model") ?? str(input, "gen_ai.request.model");
+  return model === undefined ? {} : { model };
+}
+
+/** Agent key: `gen_ai.agent.id`, else `gen_ai.agent.name`, else `service.name` (never `unknown_service:*`). */
+function agentKeyOf(input: AdapterInput): string | undefined {
+  const service = nonEmpty(input.resourceAttributes.string("service.name"));
+  return firstNonEmpty(
+    input.spanAttributes.string(GEN_AI_AGENT_ID),
+    input.spanAttributes.string("gen_ai.agent.name"),
+    service?.startsWith("unknown_service") === true ? undefined : service,
+  );
+}
+
+/** Per-span state shared by the steps of `normalize`. */
+interface Ctx {
+  input: AdapterInput;
+  out: Entities;
+  prov: Provenance;
+  startedAt: Date;
+  endedAt: Date;
+  signal: (kind: SignalDraft["signal"]) => void;
+}
+
+/** Agent (turn spans only), principal and conversation of the span; S2. */
+function addIdentity(ctx: Ctx, isTurn: boolean): string | undefined {
+  const { input, out, prov } = ctx;
+  const attrs = input.spanAttributes;
+  const conversationKey = firstNonEmpty(
+    attrs.string(GEN_AI_CONVERSATION_ID),
+    attrs.string(SESSION_ID),
+  );
+  const userRef = firstNonEmpty(
+    attrs.string(USER_ID),
+    attrs.string("enduser.id"),
+  );
+  const agentKey = agentKeyOf(input);
+  if (isTurn && agentKey !== undefined) {
+    const name = str(input, "gen_ai.agent.name");
+    out.agents.push({
+      serviceName: agentKey,
+      ...(name === undefined ? {} : { name }),
+      prov,
+    });
+  }
+  if (userRef !== undefined) {
+    out.principals.push({ userRef, kind: "human", prov });
+  }
+  if (conversationKey !== undefined) {
+    out.conversations.push({
+      conversationKey,
+      ...(userRef === undefined ? {} : { userRef }),
+      firstSeen: ctx.startedAt,
+      lastSeen: ctx.endedAt,
+      prov,
+    });
+  }
+  if (conversationKey !== undefined || userRef !== undefined) ctx.signal("S2");
+  return conversationKey;
+}
+
+function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
+  const { input } = ctx;
+  const agentKey = agentKeyOf(input);
+  ctx.out.turns.push({
+    traceId: input.span.traceId,
+    rootSpanId: input.span.spanId,
+    parentSpanId: input.span.parentSpanId,
+    kind: "agent",
+    ...(agentKey === undefined ? {} : { serviceName: agentKey }),
+    ...(conversationKey === undefined ? {} : { conversationKey }),
+    startedAt: ctx.startedAt,
+    endedAt: ctx.endedAt,
+    ...tokensOf(input),
+    ...modelOf(input),
+    status: spanStatus(input),
+    prov: ctx.prov,
+  });
+  ctx.signal("S1");
+}
+
+function addTool(ctx: Ctx, kind: ToolKind): void {
+  const { input } = ctx;
+  const pair = pairId(input);
+  ctx.out.toolCalls.push({
+    traceId: input.span.traceId,
+    spanRef: input.span.spanId,
+    parentSpanId: input.span.parentSpanId,
+    toolName: kind === "retrieval" ? RETRIEVAL_SPAN : toolName(input),
+    kind,
+    side: input.span.kind === 2 ? "server" : "client",
+    startedAt: ctx.startedAt,
+    endedAt: ctx.endedAt,
+    status: spanStatus(input),
+    ...(pair === undefined ? {} : { pairId: pair }),
+    prov: ctx.prov,
+  });
+  ctx.signal("S3");
+  if (kind === "retrieval" && input.spanAttributes.has(CUSTODY_DOCUMENTS)) {
+    ctx.signal("S6");
+  }
+}
+
+function addLlm(ctx: Ctx): void {
+  const { input } = ctx;
+  ctx.out.llmCalls.push({
+    traceId: input.span.traceId,
+    spanId: input.span.spanId,
+    parentSpanId: input.span.parentSpanId,
+    startedAt: ctx.startedAt,
+    endedAt: ctx.endedAt,
+    ...tokensOf(input),
+    ...modelOf(input),
+    prov: ctx.prov,
+  });
+}
+
 export const otelGenAiAdapter: Adapter = {
   name: ADAPTER,
   version: VERSION,
@@ -104,7 +257,7 @@ export const otelGenAiAdapter: Adapter = {
   // semantic-conventions-genai 0.1.0), so every version (or none) is accepted.
   supports: () => true,
   normalize(input) {
-    const { seq, span, spanAttributes: attrs, resourceAttributes } = input;
+    const { seq, span } = input;
     const out: Entities = emptyEntities();
     const op = str(input, GEN_AI_OPERATION);
     const prov: Provenance = {
@@ -115,89 +268,22 @@ export const otelGenAiAdapter: Adapter = {
       evidenceSeqs: [seq],
     };
     const startedAt = nanoToDate(span.startTimeUnixNano);
-    const endedAt = nanoToDate(span.endTimeUnixNano);
-    const signal = (kind: SignalDraft["signal"]): void => {
-      out.signals.push({ signal: kind, seenAt: startedAt, prov });
+    const ctx: Ctx = {
+      input,
+      out,
+      prov,
+      startedAt,
+      endedAt: nanoToDate(span.endTimeUnixNano),
+      signal: (kind) => {
+        out.signals.push({ signal: kind, seenAt: startedAt, prov });
+      },
     };
-
-    const conversationKey = firstNonEmpty(
-      attrs.string(GEN_AI_CONVERSATION_ID),
-      attrs.string(SESSION_ID),
-    );
-    const userRef = firstNonEmpty(
-      attrs.string(USER_ID),
-      attrs.string("enduser.id"),
-    );
-    const service = nonEmpty(resourceAttributes.string("service.name"));
-    const agentKey = firstNonEmpty(
-      attrs.string(GEN_AI_AGENT_ID),
-      attrs.string("gen_ai.agent.name"),
-      service?.startsWith("unknown_service") === true ? undefined : service,
-    );
-    const isTurn = op !== undefined && op.startsWith("invoke_");
-
-    if (isTurn && agentKey !== undefined) {
-      const name = str(input, "gen_ai.agent.name");
-      out.agents.push({
-        serviceName: agentKey,
-        ...(name === undefined ? {} : { name }),
-        prov,
-      });
-    }
-    if (userRef !== undefined) {
-      out.principals.push({ userRef, kind: "human", prov });
-    }
-    if (conversationKey !== undefined) {
-      out.conversations.push({
-        conversationKey,
-        ...(userRef === undefined ? {} : { userRef }),
-        firstSeen: startedAt,
-        lastSeen: endedAt,
-        prov,
-      });
-    }
-    if (conversationKey !== undefined || userRef !== undefined) signal("S2");
-
-    if (isTurn) {
-      const tokensIn = count(
-        input,
-        "gen_ai.usage.input_tokens",
-        "gen_ai.usage.prompt_tokens",
-      );
-      const tokensOut = count(
-        input,
-        "gen_ai.usage.output_tokens",
-        "gen_ai.usage.completion_tokens",
-      );
-      out.turns.push({
-        traceId: span.traceId,
-        rootSpanId: span.spanId,
-        parentSpanId: span.parentSpanId,
-        ...(agentKey === undefined ? {} : { serviceName: agentKey }),
-        ...(conversationKey === undefined ? {} : { conversationKey }),
-        startedAt,
-        endedAt,
-        ...(tokensIn === undefined ? {} : { tokensIn }),
-        ...(tokensOut === undefined ? {} : { tokensOut }),
-        status: spanStatus(input),
-        prov,
-      });
-      signal("S1");
-    } else if (op === OPERATION_EXECUTE_TOOL || op === "retrieval") {
-      const pair = pairId(input);
-      out.toolCalls.push({
-        traceId: span.traceId,
-        spanRef: span.spanId,
-        parentSpanId: span.parentSpanId,
-        toolName: op === "retrieval" ? "retrieval" : toolName(input),
-        side: span.kind === 2 ? "server" : "client",
-        status: spanStatus(input),
-        ...(pair === undefined ? {} : { pairId: pair }),
-        prov,
-      });
-      signal("S3");
-      if (op === "retrieval" && attrs.has(CUSTODY_DOCUMENTS)) signal("S6");
-    }
+    const isTurn = op?.startsWith("invoke_") === true;
+    const conversationKey = addIdentity(ctx, isTurn);
+    if (isTurn) addTurn(ctx, conversationKey);
+    else if (op === OPERATION_EXECUTE_TOOL) addTool(ctx, "tool");
+    else if (op === "retrieval") addTool(ctx, "retrieval");
+    else if (op !== undefined && LLM_OPERATIONS.has(op)) addLlm(ctx);
     return out;
   },
 };

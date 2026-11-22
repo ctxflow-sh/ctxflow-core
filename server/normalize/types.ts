@@ -189,34 +189,56 @@ export interface PrincipalDraft {
 }
 export interface ConversationDraft {
   conversationKey: string;
-  serviceName?: string;
+  /** The conversation's agent is not a draft field: it is derived from the chosen turn (see `store.ts`). */
   userRef?: string;
   firstSeen: Date;
   lastSeen: Date;
   prov: Provenance;
 }
+export type SpanStatus = "ok" | "error" | "unset";
+/** `agent`: AGENT, `invoke_*`, `agent.turn`. `chain`: a CHAIN, a weaker candidate (see `dedup.ts`). */
+type TurnKind = "agent" | "chain";
 export interface TurnDraft {
   traceId: string;
-  /** Span id of the agent span; the stage `dedup` keeps the root one of the trace. */
+  /** Span id of the turn span; the stage `dedup` chooses one per trace. */
   rootSpanId: string;
   parentSpanId: string;
+  kind: TurnKind;
   conversationKey?: string;
   serviceName?: string;
   startedAt?: Date;
   endedAt?: Date;
   tokensIn?: number;
   tokensOut?: number;
-  status?: "ok" | "error" | "unset";
+  model?: string;
+  status?: SpanStatus;
   prov: Provenance;
 }
+/** `tool`: a tool or function call; `retrieval`: a search that returns documents; `rerank`: a reranker. */
+export type ToolKind = "tool" | "retrieval" | "rerank";
 export interface ToolCallDraft {
   traceId: string;
   spanRef: string;
   parentSpanId: string;
   toolName: string;
+  kind: ToolKind;
   side: "client" | "server";
-  status?: "ok" | "error" | "unset";
+  startedAt?: Date;
+  endedAt?: Date;
+  status?: SpanStatus;
   pairId?: string;
+  prov: Provenance;
+}
+/** An LLM call span (OpenInference `LLM`, OTel GenAI `chat`): its usage feeds the turn. Not stored. */
+export interface LlmCallDraft {
+  traceId: string;
+  spanId: string;
+  parentSpanId: string;
+  model?: string;
+  startedAt?: Date;
+  endedAt?: Date;
+  tokensIn?: number;
+  tokensOut?: number;
   prov: Provenance;
 }
 export interface ContextItemDraft {
@@ -246,9 +268,11 @@ export interface Entities {
   turns: TurnDraft[];
   toolCalls: ToolCallDraft[];
   contextItems: ContextItemDraft[];
+  llmCalls: LlmCallDraft[];
   signals: SignalDraft[];
 }
 
+/** An empty set of drafts. */
 export function emptyEntities(): Entities {
   return {
     agents: [],
@@ -257,6 +281,7 @@ export function emptyEntities(): Entities {
     turns: [],
     toolCalls: [],
     contextItems: [],
+    llmCalls: [],
     signals: [],
   };
 }

@@ -256,6 +256,8 @@ export const turn = pgTable(
     endedAt: timestamp("ended_at", { withTimezone: true }),
     tokensIn: bigint("tokens_in", { mode: "number" }),
     tokensOut: bigint("tokens_out", { mode: "number" }),
+    /** Model of the turn span, else of its first LLM call. */
+    model: text("model"),
     /** `ok`, `error` or `unset`. */
     status: text("status"),
     /** Watermark: no more spans of the trace are expected. */
@@ -289,6 +291,8 @@ export const toolCall = pgTable(
     toolName: text("tool_name").notNull(),
     /** `client` or `server`. */
     side: text("side").notNull(),
+    /** `tool`, `retrieval` or `rerank`. */
+    kind: text("kind"),
     /** Span id of the call. */
     spanRef: text("span_ref").notNull(),
     status: text("status"),

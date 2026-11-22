@@ -10,8 +10,9 @@
  * - evidence: union of every sighting, sorted;
  * - times: min of the first and max of the last time seen;
  * - attributes: the latest value that is not null wins (also `principal.kind`; a stub has none).
+ *   The conversation's agent is not folded here: it is derived from its turns (`store.ts`).
  */
-import { mergeByKey } from "./dedup";
+import { mergeByKey } from "./evidence";
 import type {
   AgentDraft,
   ConversationDraft,
@@ -19,6 +20,7 @@ import type {
   SignalDraft,
 } from "./types";
 
+/** One agent draft per `service_name`: the latest non-null name and runtime. */
 export function aggregateAgents(drafts: readonly AgentDraft[]): AgentDraft[] {
   return mergeByKey(
     drafts,
@@ -35,6 +37,7 @@ export function aggregateAgents(drafts: readonly AgentDraft[]): AgentDraft[] {
   );
 }
 
+/** One principal draft per `user_ref`: the latest `kind` that is set. */
 export function aggregatePrincipals(
   drafts: readonly PrincipalDraft[],
 ): PrincipalDraft[] {
@@ -42,13 +45,17 @@ export function aggregatePrincipals(
     drafts,
     (d) => d.userRef,
     (kept, next) => {
-      const { kind: _old, ...rest } = kept;
       const kind = next.kind ?? kept.kind;
-      return kind === undefined ? rest : { ...rest, kind };
+      return {
+        userRef: kept.userRef,
+        prov: kept.prov,
+        ...(kind === undefined ? {} : { kind }),
+      };
     },
   );
 }
 
+/** One conversation draft per key: earliest first seen, latest last seen, latest principal. */
 export function aggregateConversations(
   drafts: readonly ConversationDraft[],
 ): ConversationDraft[] {
@@ -56,11 +63,9 @@ export function aggregateConversations(
     drafts,
     (d) => d.conversationKey,
     (kept, next) => {
-      const serviceName = next.serviceName ?? kept.serviceName;
       const userRef = next.userRef ?? kept.userRef;
       return {
         ...kept,
-        ...(serviceName === undefined ? {} : { serviceName }),
         ...(userRef === undefined ? {} : { userRef }),
         firstSeen:
           next.firstSeen < kept.firstSeen ? next.firstSeen : kept.firstSeen,
@@ -77,6 +82,7 @@ export interface SignalAggregate {
   lastSeen: Date;
 }
 
+/** One signal draft per signal, with the first and last time it was seen. */
 export function aggregateSignals(
   drafts: readonly SignalDraft[],
 ): SignalAggregate[] {
@@ -98,8 +104,12 @@ export function aggregateSignals(
     (d) => d.signal,
     (kept, next) => {
       const coverage = next.coverage ?? kept.coverage;
-      const { coverage: _old, ...rest } = kept;
-      return coverage === undefined ? rest : { ...rest, coverage };
+      return {
+        signal: kept.signal,
+        seenAt: kept.seenAt,
+        prov: kept.prov,
+        ...(coverage === undefined ? {} : { coverage }),
+      };
     },
   ).map((draft) => {
     const r = range.get(draft.signal);
