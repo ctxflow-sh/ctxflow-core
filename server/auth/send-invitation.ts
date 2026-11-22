@@ -1,3 +1,6 @@
+import { APIError } from "better-auth/api";
+import { sendMail } from "../mail";
+
 /** Payload handed to the invitation sender by the organization plugin. */
 export interface InvitationMessage {
   id: string;
@@ -8,16 +11,21 @@ export interface InvitationMessage {
   url: string;
 }
 
-/**
- * Delivers an invitation link. Same policy as `sendMagicLink`: logged outside
- * production, refused in production until a mail provider is configured.
- */
-export function sendInvitation(message: InvitationMessage): Promise<void> {
-  if (process.env.NODE_ENV === "production") {
-    return Promise.reject(new Error("no mail provider configured"));
+/** Sends an invitation link; a delivery failure is logged and answered with a generic error. */
+export async function sendInvitation(
+  message: InvitationMessage,
+): Promise<void> {
+  try {
+    const org = `"${message.organizationName.replace(/\s+/g, " ").trim()}"`;
+    await sendMail({
+      to: message.email,
+      subject: `Invitation to join ${org} on ctxflow`,
+      text: `You were invited to join ${org} on ctxflow as ${message.role}.\n\nAccept the invitation: ${message.url}\n\nThe invitation expires in 48 hours.`,
+    });
+  } catch (error) {
+    console.error("[auth] could not send the invitation:", error);
+    throw new APIError("INTERNAL_SERVER_ERROR", {
+      message: "We could not send the invitation email. Try again later.",
+    });
   }
-  console.info(
-    `[auth] invitation to ${message.email} for ${message.organizationName} as ${message.role}: ${message.url}`,
-  );
-  return Promise.resolve();
 }

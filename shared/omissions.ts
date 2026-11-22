@@ -1,0 +1,107 @@
+import { z } from "zod";
+import type { SignalId } from "./capabilities";
+import { pageQuerySchema, type Page } from "./agent-read";
+import { metricsQuerySchema } from "./metrics";
+
+/** Omission kinds this version computes (core-architecture §4, one taxonomy). */
+export const OMISSION_KINDS = [
+  "context_ignored",
+  "no_retrieval",
+  "tool_failed",
+] as const;
+export type OmissionKind = (typeof OMISSION_KINDS)[number];
+
+/** What an omission kind is and what the environment must have for it to be computed. */
+interface OmissionSpec {
+  label: string;
+  definition: string;
+  /** Signals (S1-S11) that must be present; else the kind is `unavailable`. */
+  requires: readonly SignalId[];
+  /** The environment must have recorded retrieval calls (else every turn would lack one). */
+  needsRetrieval?: true;
+}
+
+/** Catalog of the kinds. Wording: "no overlap detected", never "ignored" (precision unknown). */
+export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
+  context_ignored: {
+    label: "Retrieved context with no overlap detected",
+    definition:
+      "A retrieved item scored by lexical-overlap-v1 (3-grams, threshold 0.2) whose text does not overlap the answer, in a turn whose usage assessment is complete. It is 'no overlap detected', not proof that the agent ignored the item: the precision against human judgment is unknown.",
+    requires: ["S4", "S7"],
+  },
+  no_retrieval: {
+    label: "Turn without retrieval",
+    definition:
+      "An agent turn with no retrieval call, and no remote client call without a server twin (that call could have been the retrieval).",
+    requires: ["S1", "S3"],
+    needsRetrieval: true,
+  },
+  tool_failed: {
+    label: "Tool call failed",
+    definition:
+      "A tool call (any kind, client or server side) with status error. The client and the server call of one pair count once.",
+    requires: ["S3"],
+  },
+};
+
+/** Query of the omission endpoints: `from` inclusive, `to` exclusive, on the event time of the turn. */
+export const omissionsQuerySchema = metricsQuerySchema.and(
+  pageQuerySchema.extend({ kind: z.enum(OMISSION_KINDS).optional() }),
+);
+export type OmissionsQuery = z.infer<typeof omissionsQuerySchema>;
+
+/** The ids that prove an omission: derived rows and the ledger events behind them. */
+interface OmissionEvidence {
+  toolCallIds: number[];
+  contextItemIds: number[];
+  usageAssessmentIds: number[];
+  /** `evidence_event.seq` of those rows and of the turn, sorted, without repeats. */
+  evidenceIds: number[];
+}
+
+export interface Omission {
+  turnId: number;
+  conversationId: number | null;
+  agentId: number | null;
+  /** ISO 8601, event time of the turn. */
+  occurredAt: string;
+  kind: OmissionKind;
+  /** What the omission is about: the item ref, the call pair, or empty for the whole turn. */
+  subject: string;
+  /** Short machine code, e.g. `no_overlap`. */
+  reasonCode: string;
+  /** The same reason for people. */
+  reason: string;
+  evidence: OmissionEvidence;
+}
+
+/** A kind the environment cannot compute: why, never a count of 0. */
+export interface UnavailableOmissionKind {
+  kind: OmissionKind;
+  reason: string;
+}
+
+/** Response of `GET /api/environments/:environmentId/omissions`: newest first. */
+export interface OmissionPage extends Page<Omission> {
+  /** Kinds left out because their signals are missing in the environment. */
+  unavailable: UnavailableOmissionKind[];
+}
+
+export interface OmissionKindSummary {
+  kind: OmissionKind;
+  label: string;
+  definition: string;
+  status: "available" | "unavailable";
+  /** Omissions of this kind in the slice; null when unavailable. */
+  count: number | null;
+  /** Why the kind is unavailable; null otherwise. */
+  reason: string | null;
+}
+
+/** Response of `GET /api/environments/:environmentId/omissions/summary`: always every kind. */
+export interface OmissionSummary {
+  environmentId: string;
+  range: { from: string | null; to: string | null };
+  agentId: number | null;
+  kinds: OmissionKindSummary[];
+}

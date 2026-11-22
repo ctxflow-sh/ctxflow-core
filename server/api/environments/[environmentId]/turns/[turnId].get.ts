@@ -1,0 +1,132 @@
+import { and, asc, eq, lte, sql } from "drizzle-orm";
+import {
+  MAX_ITEMS_PER_CALL,
+  turnParamsSchema,
+  type ContextItemView,
+  type ToolCallView,
+  type TurnDetail,
+} from "#shared/agent-read";
+import {
+  agent,
+  contextItem,
+  principal,
+  toolCall,
+  turn,
+} from "../../../../db/schema";
+import { turnOmissions } from "../../../../analytics/omissions";
+
+/** One turn with its tool calls and the context items they returned. */
+export default defineEventHandler(async (event): Promise<TurnDetail> => {
+  const ctx = await requirePermission(event, { environment: ["read"] });
+  const { environmentId, turnId } = await getValidatedRouterParams(
+    event,
+    turnParamsSchema.parse,
+  );
+  const projectId = await requireEnvironmentProject(ctx, environmentId);
+  const found = await withTenant(
+    ctx,
+    async (tx) => {
+      const [row] = await tx
+        .select({
+          turn,
+          agentId: agent.id,
+          serviceName: agent.serviceName,
+          agentName: agent.name,
+          principalRef: principal.userRef,
+        })
+        .from(turn)
+        .leftJoin(agent, eq(agent.id, turn.agentId))
+        .leftJoin(principal, eq(principal.id, turn.principalId))
+        .where(
+          and(
+            eq(turn.tenantId, ctx.tenantId),
+            eq(turn.projectId, projectId),
+            eq(turn.environmentId, environmentId),
+            eq(turn.id, turnId),
+          ),
+        );
+      if (!row) return null;
+      const calls = await tx
+        .select()
+        .from(toolCall)
+        .where(eq(toolCall.turnId, turnId))
+        .orderBy(asc(toolCall.id));
+      // The first MAX + 1 items of each call by rank: the extra row only signals truncation.
+      const ranked = tx
+        .select({
+          id: contextItem.id,
+          pos: sql<number>`row_number() over (partition by ${contextItem.toolCallId} order by ${contextItem.rank}, ${contextItem.id})`.as(
+            "pos",
+          ),
+        })
+        .from(contextItem)
+        .innerJoin(toolCall, eq(toolCall.id, contextItem.toolCallId))
+        .where(eq(toolCall.turnId, turnId))
+        .as("ranked");
+      const items = await tx
+        .select({ item: contextItem })
+        .from(contextItem)
+        .innerJoin(ranked, eq(ranked.id, contextItem.id))
+        .where(lte(ranked.pos, MAX_ITEMS_PER_CALL + 1))
+        .orderBy(
+          asc(contextItem.toolCallId),
+          asc(contextItem.rank),
+          asc(contextItem.id),
+        );
+      const omissions = await turnOmissions(
+        tx,
+        { tenantId: ctx.tenantId, projectId, environmentId },
+        turnId,
+      );
+      return { row, calls, items, omissions };
+    },
+    { projectId, snapshot: true },
+  );
+  if (found === null) {
+    throw createError({ statusCode: 404, statusMessage: "Turn not found" });
+  }
+  const { row, calls, items, omissions } = found;
+  const byCall = new Map<number, ContextItemView[]>();
+  const truncated = new Set<number>();
+  for (const { item } of items) {
+    const list = byCall.get(item.toolCallId) ?? [];
+    if (list.length >= MAX_ITEMS_PER_CALL) {
+      truncated.add(item.toolCallId);
+      continue;
+    }
+    list.push({
+      rank: item.rank,
+      kind: item.kind,
+      ref: item.itemRef,
+      score: item.score,
+      declaredC1: item.declaredC1 ?? null,
+      hasContentHash: item.contentHash !== null,
+    });
+    byCall.set(item.toolCallId, list);
+  }
+  const toolCalls: ToolCallView[] = calls.map((c) => ({
+    id: c.id,
+    toolName: c.toolName,
+    side: c.side,
+    kind: c.kind,
+    status: c.status,
+    pairId: c.pairId,
+    contextItems: byCall.get(c.id) ?? [],
+    contextItemsTruncated: truncated.has(c.id),
+  }));
+  return {
+    ...toTurnSummary(row.turn),
+    agent:
+      row.agentId === null || row.serviceName === null
+        ? null
+        : {
+            id: row.agentId,
+            serviceName: row.serviceName,
+            name: row.agentName,
+          },
+    principalRef: row.principalRef,
+    closed: row.turn.closed,
+    toolCalls,
+    omissions,
+  };
+});

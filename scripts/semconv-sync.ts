@@ -68,7 +68,7 @@ function parseJson(label: string, text: string): Record<string, unknown> {
 
 const ref = process.argv[2];
 if (!ref) fail("missing <ref>. Usage: pnpm semconv:sync <tag|branch|sha>");
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- rejects control characters on purpose
 if (/[\u0000-\u001f\u007f]/.test(ref)) fail("ref contains control characters");
 
 const commit = parseJson(

@@ -5,7 +5,7 @@ import {
   capabilitiesParamsSchema,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
-import { environment, environmentSignal } from "../../../db/schema";
+import { environmentSignal } from "../../../db/schema";
 
 /**
  * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, and
@@ -18,23 +18,7 @@ export default defineEventHandler(
       event,
       capabilitiesParamsSchema.parse,
     );
-    const [env] = await withTenant(ctx, (tx) =>
-      tx
-        .select({ projectId: environment.projectId })
-        .from(environment)
-        .where(
-          and(
-            eq(environment.tenantId, ctx.tenantId),
-            eq(environment.id, environmentId),
-          ),
-        ),
-    );
-    if (!env) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: "Environment not found",
-      });
-    }
+    const projectId = await requireEnvironmentProject(ctx, environmentId);
     const rows = await withTenant(
       ctx,
       (tx) =>
@@ -50,11 +34,11 @@ export default defineEventHandler(
           .where(
             and(
               eq(environmentSignal.tenantId, ctx.tenantId),
-              eq(environmentSignal.projectId, env.projectId),
+              eq(environmentSignal.projectId, projectId),
               eq(environmentSignal.environmentId, environmentId),
             ),
           ),
-      { projectId: env.projectId },
+      { projectId: projectId },
     );
     const seen = new Map(rows.map((r) => [r.signal, r]));
     return {

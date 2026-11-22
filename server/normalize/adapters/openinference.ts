@@ -8,6 +8,7 @@ import {
   nonEmpty,
   stringifyScalars,
   tokenCount,
+  isRemoteCall,
 } from "../values";
 import {
   emptyEntities,
@@ -22,7 +23,7 @@ import {
 } from "../types";
 
 const NAME = "openinference";
-const VERSION = "3";
+const VERSION = "4";
 
 /** Document index segment; `docIndex` validates and bounds it. */
 const INDEX = String.raw`(\d+)`;
@@ -289,6 +290,7 @@ function toolCallOf(
     toolName,
     kind,
     side: "client",
+    remote: isRemoteCall(span.kind, ctx.input.spanAttributes.keys()),
     startedAt: ctx.startedAt,
     endedAt: ctx.endedAt,
     status: statusOfCode(span.status.code),

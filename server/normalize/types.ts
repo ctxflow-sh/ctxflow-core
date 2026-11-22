@@ -48,6 +48,10 @@ export const spanPayloadSchema = z.object({
   startTimeUnixNano: z.string(),
   endTimeUnixNano: z.string(),
   attributes: attributeList,
+  /** Links as the ingest validated them (lowercase hex ids). */
+  links: z
+    .array(z.object({ traceId: z.string(), spanId: z.string() }))
+    .default([]),
   /** Not loaded by the runner (see `loadSpans`); adapters that need events extend that query. */
   events: z
     .array(
@@ -231,6 +235,8 @@ export interface ToolCallDraft {
   endedAt?: Date;
   status?: SpanStatus;
   pairId?: string;
+  /** The call crosses a process boundary: a client call that needs a server span as its twin. */
+  remote: boolean;
   prov: Provenance;
 }
 /** An LLM call span (OpenInference `LLM`, OTel GenAI `chat`): its usage feeds the turn. Not stored. */
@@ -257,6 +263,26 @@ export interface ContextItemDraft {
   contentHash?: string;
   prov: Provenance;
 }
+/**
+ * What a `ctxflow.usage` span says about one context item (M07 T5). `traceId` and `spanRef` are
+ * the usage span's own; `turnTraceId` is the trace of the turn the usage refers to (the span's own
+ * trace unless the span names another), `turnSpanRef` the turn span it declares, if any.
+ * Natural key: `turnTraceId`, `itemRef`, `scoringMethod` (see `usage.ts`).
+ */
+export interface UsageDraft {
+  traceId: string;
+  spanRef: string;
+  startedAt: Date;
+  turnTraceId: string;
+  turnSpanRef?: string;
+  itemRef: string;
+  scoringMethod: string;
+  score?: number;
+  threshold?: number;
+  used: boolean;
+  complete?: boolean;
+  prov: Provenance;
+}
 /** A signal read from one span (only S7: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;
@@ -273,6 +299,7 @@ export interface Entities {
   toolCalls: ToolCallDraft[];
   contextItems: ContextItemDraft[];
   llmCalls: LlmCallDraft[];
+  usage: UsageDraft[];
   signals: SignalDraft[];
 }
 
@@ -286,6 +313,7 @@ export function emptyEntities(): Entities {
     toolCalls: [],
     contextItems: [],
     llmCalls: [],
+    usage: [],
     signals: [],
   };
 }

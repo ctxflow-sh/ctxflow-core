@@ -10,7 +10,7 @@ import { describeError } from "../utils/db-errors";
 import { useDb } from "../utils/db";
 import { Semaphore } from "./limit";
 import { count, logEvent } from "./metrics";
-import { normalizeChain } from "./runner";
+import { defaultRegistry, normalizeChain } from "./runner";
 
 export {
   defaultRegistry,
@@ -92,7 +92,8 @@ export function requestNormalize(chain: LedgerContext): void {
 }
 
 /**
- * Normalizes the chains whose ledger head is ahead of their cursor and whose backoff is over.
+ * Normalizes the chains whose ledger head is ahead of their cursor and whose backoff is over,
+ * and the idle ones whose adapter versions are not the running code's (`ctxflow_stale_chains`).
  * The list comes from `ctxflow_pending_chains` (migration 0010): chain keys only, across
  * tenants, least recently served first, from a function owned by a BYPASSRLS role; the normalizing itself runs under
  * `withTenant` as usual. A failing chain does not stop the others.
@@ -101,14 +102,28 @@ export async function sweepPending(): Promise<{
   chains: number;
   failed: number;
 }> {
-  const pending = await useDb().execute<{
+  type Row = {
     tenant_id: string;
     project_id: string;
     environment_id: string;
-  }>(sql`select * from ctxflow_pending_chains(${SWEEP_LIMIT})`);
+  };
+  const db = useDb();
+  const pending = await db.execute<Row>(
+    sql`select * from ctxflow_pending_chains(${SWEEP_LIMIT})`,
+  );
+  // Idle chains written by other adapter versions: the runner resets and replays them.
+  const stale = await db.execute<Row>(
+    sql`select * from ctxflow_stale_chains(${defaultRegistry.versionTag()}, ${SWEEP_LIMIT})`,
+  );
+  const rows = new Map<string, Row>(
+    [...pending, ...stale].map((r) => [
+      `${r.tenant_id}/${r.project_id}/${r.environment_id}`,
+      r,
+    ]),
+  );
   let chains = 0;
   let failed = 0;
-  for (const row of pending) {
+  for (const row of rows.values()) {
     const chain: LedgerContext = {
       tenantId: row.tenant_id,
       projectId: row.project_id,

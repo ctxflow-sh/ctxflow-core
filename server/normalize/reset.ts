@@ -4,6 +4,8 @@
  * (`normalize_skipped`) are cleared too, so they are retried. Use it after bumping an
  * adapter version or fixing an adapter (derived rows keep the version that wrote them), or to
  * clear a chain stuck on a deterministic failure once the cause is fixed. The ledger is not touched.
+ * The runner does the same by itself when the adapter versions a chain was normalized with differ
+ * from the running code (`runner.ts`).
  */
 import { and, eq } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
@@ -19,27 +21,62 @@ import {
   principal,
   toolCall,
   turn,
+  usageAssessment,
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { withTenant } from "../utils/tenant";
+import { withTenant, type TenantTx } from "../utils/tenant";
+
+/** Filter of one chain on a table with the chain key columns. */
+function at(
+  t: { tenantId: PgColumn; projectId: PgColumn; environmentId: PgColumn },
+  chain: LedgerContext,
+) {
+  return and(
+    eq(t.tenantId, chain.tenantId),
+    eq(t.projectId, chain.projectId),
+    eq(t.environmentId, chain.environmentId),
+  );
+}
+
+/**
+ * Deletes every canonical row of the chain and zeroes its cursor, in the open transaction. The
+ * caller holds the lock of the cursor row. Children are deleted first (the composite FKs forbid
+ * deleting a referenced parent).
+ */
+export async function clearDerived(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<void> {
+  await tx.delete(usageAssessment).where(at(usageAssessment, chain));
+  await tx.delete(contextItem).where(at(contextItem, chain));
+  await tx.delete(toolCall).where(at(toolCall, chain));
+  await tx.delete(turn).where(at(turn, chain));
+  await tx.delete(conversation).where(at(conversation, chain));
+  await tx.delete(signalContribution).where(at(signalContribution, chain));
+  await tx.delete(environmentSignal).where(at(environmentSignal, chain));
+  await tx.delete(principal).where(at(principal, chain));
+  await tx.delete(agent).where(at(agent, chain));
+  await tx.delete(evidenceLink).where(at(evidenceLink, chain));
+  await tx.delete(normalizeSkipped).where(at(normalizeSkipped, chain));
+  await tx
+    .update(normalizeCursor)
+    .set({
+      lastSeq: 0,
+      updatedAt: new Date(),
+      attempts: 0,
+      lastError: null,
+      failedAt: null,
+      retryAt: null,
+    })
+    .where(at(normalizeCursor, chain));
+}
 
 /**
  * One transaction. It starts by locking the cursor row (blocking, creating it if missing), the
  * same lock the runner holds for a whole batch: a reset waits for the batch in flight and a
- * runner never sees half-deleted rows. Children are deleted first (the composite FKs forbid
- * deleting a referenced parent).
+ * runner never sees half-deleted rows.
  */
 export function resetNormalization(chain: LedgerContext): Promise<void> {
-  const at = (t: {
-    tenantId: PgColumn;
-    projectId: PgColumn;
-    environmentId: PgColumn;
-  }) =>
-    and(
-      eq(t.tenantId, chain.tenantId),
-      eq(t.projectId, chain.projectId),
-      eq(t.environmentId, chain.environmentId),
-    );
   return withTenant(
     chain,
     async (tx) => {
@@ -54,29 +91,9 @@ export function resetNormalization(chain: LedgerContext): Promise<void> {
       await tx
         .select({ lastSeq: normalizeCursor.lastSeq })
         .from(normalizeCursor)
-        .where(at(normalizeCursor))
+        .where(at(normalizeCursor, chain))
         .for("update");
-      await tx.delete(contextItem).where(at(contextItem));
-      await tx.delete(toolCall).where(at(toolCall));
-      await tx.delete(turn).where(at(turn));
-      await tx.delete(conversation).where(at(conversation));
-      await tx.delete(signalContribution).where(at(signalContribution));
-      await tx.delete(environmentSignal).where(at(environmentSignal));
-      await tx.delete(principal).where(at(principal));
-      await tx.delete(agent).where(at(agent));
-      await tx.delete(evidenceLink).where(at(evidenceLink));
-      await tx.delete(normalizeSkipped).where(at(normalizeSkipped));
-      await tx
-        .update(normalizeCursor)
-        .set({
-          lastSeq: 0,
-          updatedAt: new Date(),
-          attempts: 0,
-          lastError: null,
-          failedAt: null,
-          retryAt: null,
-        })
-        .where(at(normalizeCursor));
+      await clearDerived(tx, chain);
     },
     { projectId: chain.projectId },
   );

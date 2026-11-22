@@ -6,7 +6,13 @@ import {
   type Provenance,
   type ToolKind,
 } from "../types";
-import { nanoToDate, firstNonEmpty, nonEmpty, tokenCount } from "../values";
+import {
+  nanoToDate,
+  firstNonEmpty,
+  isRemoteCall,
+  nonEmpty,
+  tokenCount,
+} from "../values";
 import {
   GEN_AI_AGENT_ID,
   GEN_AI_CONVERSATION_ID,
@@ -50,7 +56,7 @@ import {
  */
 
 const ADAPTER = "otel-genai";
-const VERSION = "4";
+const VERSION = "5";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 const LLM_OPERATIONS: ReadonlySet<string> = new Set([
@@ -215,6 +221,7 @@ function addTool(ctx: Ctx, kind: ToolKind): void {
     toolName: kind === "retrieval" ? RETRIEVAL_SPAN : toolName(input),
     kind,
     side: input.span.kind === 2 ? "server" : "client",
+    remote: isRemoteCall(input.span.kind, input.spanAttributes.keys()),
     startedAt: ctx.startedAt,
     endedAt: ctx.endedAt,
     status: spanStatus(input),

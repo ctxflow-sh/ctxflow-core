@@ -4,7 +4,15 @@ import {
   AGENT_TURN_SPAN,
   CUSTODY_HMAC_PREFIX,
   RETRIEVAL_SPAN,
+  USAGE_CHUNK_IDS,
+  USAGE_COMPLETE,
+  USAGE_METHOD,
+  USAGE_RECORD_IDS,
+  USAGE_SCORES,
   USAGE_SPAN_NAME,
+  USAGE_THRESHOLD,
+  USAGE_USED_CHUNK_IDS,
+  USAGE_USED_RECORD_IDS,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
 import {
@@ -25,6 +33,7 @@ import {
   nonEmpty,
   stringifyScalars,
   tokenCount,
+  isRemoteCall,
 } from "../values";
 
 /**
@@ -36,11 +45,12 @@ import {
  * Span -> entity: `agent.turn` turn; `agent.tool_call` client tool call; `mcp.tool {name}` and
  * `tool.{name}` tool calls; a span with `retrieval.documents.{i}.*` that is not a tool call is a
  * `retrieval` tool call (`dedup` joins it to the tool call that encloses it); those keys give
- * the context items of the span's own tool call; `ctxflow.usage` S7.
+ * the context items of the span's own tool call; `ctxflow.usage` S7 and one usage draft per
+ * scored id (M07 T5, `usage.ts` explains the join to the turn).
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "6";
+const VERSION = "9";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -100,6 +110,30 @@ function documentKeys(a: AdapterInput["spanAttributes"]): DocumentKeys {
     }
   }
   return { indexes: [...indexes].sort((x, y) => x - y), hashes };
+}
+
+/** A list attribute as non-empty strings (empty and non-string members dropped). */
+function stringList(a: AdapterInput["spanAttributes"], key: string): string[] {
+  const value = a.json(key);
+  if (!Array.isArray(value)) return [];
+  return value.filter((v): v is string => typeof v === "string" && v !== "");
+}
+
+/** The members of a list attribute as they came (empty when it is not a list): positions matter. */
+function rawList(a: AdapterInput["spanAttributes"], key: string): unknown[] {
+  const value = a.json(key);
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * A score or threshold of an attribute member: a double, or an int (the ledger keeps ints as
+ * strings), finite and inside [0, 1]; anything else is absent.
+ */
+function unitNumber(value: unknown): number | undefined {
+  const n = typeof value === "string" && value !== "" ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1
+    ? n
+    : undefined;
 }
 
 /** What a span is, from its name and keys. */
@@ -238,6 +272,10 @@ function toolCallOf(
     parentSpanId: span.parentSpanId,
     startedAt: ctx.startedAt,
     endedAt: ctx.endedAt,
+    remote:
+      ctx.shape.isClientName ||
+      ctx.shape.isMcpTool ||
+      isRemoteCall(span.kind, ctx.input.spanAttributes.keys()),
     ...fields,
   };
 }
@@ -290,6 +328,61 @@ function addItems(ctx: Ctx, docs: DocumentKeys): void {
     });
   }
   ctx.out.contextItems.push(...items);
+}
+
+/**
+ * One usage draft per scored id of a `ctxflow.usage` span (`chunk_ids` and `record_ids`, with
+ * their `scores` in the same order). `used` is membership in the used list; a span that sends no
+ * used list falls back to `score >= threshold`. A span without a method says nothing usable.
+ * The first occurrence of an id wins.
+ */
+function addUsage(ctx: Ctx): void {
+  const { span, spanAttributes: a } = ctx.input;
+  const method = nonEmpty(a.string(USAGE_METHOD));
+  if (method === undefined) return;
+  // Scores pair with ids by their raw position (chunk ids, then record ids): an invalid id is
+  // skipped without shifting the ones after it.
+  const ids = [...rawList(a, USAGE_CHUNK_IDS), ...rawList(a, USAGE_RECORD_IDS)];
+  const scores = rawList(a, USAGE_SCORES).map(unitNumber);
+  const hasUsedList =
+    a.has(USAGE_USED_CHUNK_IDS) || a.has(USAGE_USED_RECORD_IDS);
+  const usedIds = new Set([
+    ...stringList(a, USAGE_USED_CHUNK_IDS),
+    ...stringList(a, USAGE_USED_RECORD_IDS),
+  ]);
+  const threshold = unitNumber(a.json(USAGE_THRESHOLD));
+  const complete = a.bool(USAGE_COMPLETE);
+  // The turn a usage span scores: the turn of its own trace when the span has a parent there;
+  // a root usage span (the worker's own trace) names it by its first span link.
+  const link = span.links[0];
+  const useLink = span.parentSpanId === "" || link?.traceId === span.traceId;
+  const turnTraceId =
+    span.parentSpanId === "" ? (link?.traceId ?? span.traceId) : span.traceId;
+  const turnSpanRef = useLink ? link?.spanId : undefined;
+  const seen = new Set<string>();
+  ids.forEach((itemRef, i) => {
+    if (typeof itemRef !== "string" || itemRef === "" || seen.has(itemRef))
+      return;
+    seen.add(itemRef);
+    const score = scores[i];
+    const used = hasUsedList
+      ? usedIds.has(itemRef)
+      : score !== undefined && threshold !== undefined && score >= threshold;
+    ctx.out.usage.push({
+      traceId: span.traceId,
+      spanRef: span.spanId,
+      startedAt: ctx.startedAt,
+      turnTraceId,
+      ...(turnSpanRef === undefined ? {} : { turnSpanRef }),
+      itemRef,
+      scoringMethod: method,
+      ...(score === undefined ? {} : { score }),
+      ...(threshold === undefined ? {} : { threshold }),
+      used,
+      ...(complete === undefined ? {} : { complete }),
+      prov: ctx.prov,
+    });
+  });
 }
 
 export const ctxflowAdapter: Adapter = {
@@ -357,6 +450,7 @@ export const ctxflowAdapter: Adapter = {
     // S7 is the only signal read from a span: usage spans are not entities (S1-S6 are derived
     // from the canonical rows, see `signals.ts`).
     if (shape.isUsage) {
+      addUsage(ctx);
       ctx.out.signals.push({
         signal: "S7",
         seenAt: ctx.startedAt,

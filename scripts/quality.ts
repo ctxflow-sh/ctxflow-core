@@ -41,6 +41,7 @@ const GOALS: ReadonlyArray<[string, string]> = [
   ["docs/excess", "0"],
   ["eslint/sonarjs/cognitive-complexity", "0"],
   ["eslint/sonarjs/", "0 (or justified suppression)"],
+  ["eslint/unused-directive", "0"],
   ["knip/", "0"],
   ["audit/", "0"],
 ];
@@ -82,7 +83,7 @@ function bump(metrics: Record<string, number>, key: string, n = 1): void {
 }
 
 interface EslintFile {
-  messages: Array<{ ruleId: string | null }>;
+  messages: Array<{ ruleId: string | null; message: string }>;
 }
 
 function runEslint(metrics: Record<string, number>): void {
@@ -96,8 +97,16 @@ function runEslint(metrics: Record<string, number>): void {
     "json",
   ]);
   for (const f of JSON.parse(stdout) as EslintFile[]) {
-    for (const m of f.messages)
-      bump(metrics, `eslint/${m.ruleId ?? "parse-error"}`);
+    for (const m of f.messages) {
+      const unused =
+        m.ruleId === null && m.message.startsWith("Unused eslint-disable");
+      bump(
+        metrics,
+        unused
+          ? "eslint/unused-directive"
+          : `eslint/${m.ruleId ?? "parse-error"}`,
+      );
+    }
   }
 }
 

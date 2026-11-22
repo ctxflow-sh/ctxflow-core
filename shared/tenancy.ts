@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+/** Organization name: trimmed, 1-80 characters, no control, format or line-separator characters. */
+export const organizationNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u, "Invalid characters in the name");
+
 /** Body of `POST /api/projects`. */
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),

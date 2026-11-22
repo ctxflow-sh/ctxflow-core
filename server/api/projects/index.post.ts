@@ -19,11 +19,15 @@ export default defineEventHandler(async (event) => {
         .values({ id: crypto.randomUUID(), tenantId: ctx.tenantId, name, slug })
         .returning();
       if (!created) throw new Error("project insert returned no row");
+      // One statement gives every row the same `now()`: a distinct creation time per environment
+      // keeps the listing (ordered by creation) in the order of `DEFAULT_ENVIRONMENTS`.
+      const base = Date.now();
       await tx.insert(environment).values(
-        DEFAULT_ENVIRONMENTS.map((env) => ({
+        DEFAULT_ENVIRONMENTS.map((env, index) => ({
           id: crypto.randomUUID(),
           tenantId: ctx.tenantId,
           projectId: created.id,
+          createdAt: new Date(base + index),
           ...env,
         })),
       );

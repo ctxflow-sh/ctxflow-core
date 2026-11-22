@@ -106,6 +106,83 @@
       "when": 1795345193420,
       "tag": "0014_turn_principal_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795350988248,
+      "tag": "0015_conversation_first_seen_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795350989248,
+      "tag": "0016_usage_assessment",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795350990248,
+      "tag": "0017_usage_assessment_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795350991248,
+      "tag": "0018_usage_checks_adapter_tag",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795350992248,
+      "tag": "0019_stale_chains",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795350993248,
+      "tag": "0020_consulted_item",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795350994248,
+      "tag": "0021_consulted_item_per_turn",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795350995248,
+      "tag": "0022_consulted_item_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795357356435,
+      "tag": "0023_tool_call_remote",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795357357435,
+      "tag": "0024_metric_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795357358435,
+      "tag": "0025_omission_view",
+      "breakpoints": true
     }
   ]
 }

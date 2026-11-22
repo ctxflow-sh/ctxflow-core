@@ -1,0 +1,3 @@
+ALTER TABLE "normalize_cursor" ADD COLUMN "adapter_tag" text;--> statement-breakpoint
+ALTER TABLE "usage_assessment" ADD CONSTRAINT "usage_assessment_score_ck" CHECK ("usage_assessment"."score" is null or ("usage_assessment"."score" >= 0 and "usage_assessment"."score" <= 1));--> statement-breakpoint
+ALTER TABLE "usage_assessment" ADD CONSTRAINT "usage_assessment_threshold_ck" CHECK ("usage_assessment"."threshold" is null or ("usage_assessment"."threshold" >= 0 and "usage_assessment"."threshold" <= 1));
