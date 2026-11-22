@@ -133,11 +133,11 @@ Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has i
 
 Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d @spans.json localhost:3000/v1/traces`.
 
-#### Read API
+### Read API
 
 Minimal read API over the canonical model (M06; not the M08 UI), permission `environment:read`, contract in `shared/agent-read.ts` (zod params, typed responses), keyset pagination (`limit`, `cursor`) by (time, id): `GET /api/environments/:id/conversations`, `GET .../conversations/:cid/turns`, `GET .../turns/:tid`. Another tenant's environment answers 404. Examples: `docs/onboarding.md`.
 
-## Evidence ledger
+### Evidence ledger
 
 `server/ledger/` is the only module that reads or writes evidence (ADR-007: a mass store can replace Postgres behind `appendSpans` and `verifyChain`). Tables `evidence_event` and `evidence_chain_head` (migrations `0005_evidence_ledger`, `0006_ledger_rls`).
 
