@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { metricsQuerySchema } from "./metrics";
 import type { Omission } from "./omissions";
 
 /** Context items returned per tool call; more set `contextItemsTruncated`. */
@@ -12,6 +13,16 @@ export const pageQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(50),
   cursor: z.string().min(1).max(200).optional(),
 });
+
+/**
+ * Query of `GET /api/environments/:environmentId/conversations`. Filters: `agent` (id), `user` (the
+ * user id as received, `principalRef`) and `from` (inclusive) / `to` (exclusive) on the first time
+ * the conversation was seen. Same names and format as the metrics and omissions queries.
+ */
+export const conversationsQuerySchema = metricsQuerySchema.and(
+  pageQuerySchema.extend({ user: z.string().min(1).max(256).optional() }),
+);
+export type ConversationsQuery = z.infer<typeof conversationsQuerySchema>;
 
 const id = z.coerce.number().int().positive();
 
