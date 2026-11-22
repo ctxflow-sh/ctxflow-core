@@ -13,6 +13,7 @@ import {
   toolCall,
   turn,
 } from "../../../../db/schema";
+import { turnOmissions } from "../../../../analytics/omissions";
 
 /** One turn with its tool calls and the context items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
@@ -72,14 +73,19 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           asc(contextItem.rank),
           asc(contextItem.id),
         );
-      return { row, calls, items };
+      const omissions = await turnOmissions(
+        tx,
+        { tenantId: ctx.tenantId, projectId, environmentId },
+        turnId,
+      );
+      return { row, calls, items, omissions };
     },
     { projectId, snapshot: true },
   );
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const { row, calls, items } = found;
+  const { row, calls, items, omissions } = found;
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -121,5 +127,6 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     principalRef: row.principalRef,
     closed: row.turn.closed,
     toolCalls,
+    omissions,
   };
 });

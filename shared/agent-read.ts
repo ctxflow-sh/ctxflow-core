@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Omission } from "./omissions";
 
 /** Context items returned per tool call; more set `contextItemsTruncated`. */
 export const MAX_ITEMS_PER_CALL = 200;
@@ -96,4 +97,6 @@ export interface TurnDetail extends TurnSummary {
   principalRef: string | null;
   closed: boolean;
   toolCalls: ToolCallView[];
+  /** Omissions of the turn, only of the kinds the environment can compute (see `Omission`). */
+  omissions: Omission[];
 }

@@ -4,7 +4,7 @@
  * (S1-S11, `environment_signal`) are missing is `unavailable`, never 0. Pure function of the
  * database: no state, the caller opens the tenant transaction (`withTenant`, with the project).
  */
-import { and, eq, gte, lt, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   METRIC_CATALOG,
   METRIC_IDS,
@@ -16,6 +16,7 @@ import {
 } from "#shared/metrics";
 import type { SignalId } from "#shared/capabilities";
 import { environmentSignal } from "../db/schema";
+import { sliceFilters } from "./slice";
 import { metricTurn } from "./views";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
@@ -33,16 +34,7 @@ async function sums(
 ): Promise<Map<string, Sum>> {
   const result = new Map<string, Sum>();
   const view = metricTurn;
-  const filters: SQL[] = [
-    eq(view.tenantId, chain.tenantId),
-    eq(view.projectId, chain.projectId),
-    eq(view.environmentId, chain.environmentId),
-  ];
-  if (query.from !== undefined)
-    filters.push(gte(view.occurredAt, new Date(query.from)));
-  if (query.to !== undefined)
-    filters.push(lt(view.occurredAt, new Date(query.to)));
-  if (query.agent !== undefined) filters.push(eq(view.agentId, query.agent));
+  const filters = sliceFilters(view, chain, query);
   // One plain aggregate with FILTER (no GROUP BY): no sort of the per-turn rows.
   const picks = [...METRIC_IDS, "M8_UNLINKED"] as const;
   const columns = Object.fromEntries(
@@ -80,20 +72,7 @@ export async function environmentMetrics(
   chain: LedgerContext,
   query: MetricsQuery,
 ): Promise<EnvironmentMetrics> {
-  const present = new Set<SignalId>(
-    (
-      await tx
-        .select({ signal: environmentSignal.signal })
-        .from(environmentSignal)
-        .where(
-          and(
-            eq(environmentSignal.tenantId, chain.tenantId),
-            eq(environmentSignal.projectId, chain.projectId),
-            eq(environmentSignal.environmentId, chain.environmentId),
-          ),
-        )
-    ).map((r) => r.signal),
-  );
+  const present = await presentSignals(tx, chain);
   const hasRetrieval = await anyRetrievalCall(tx, chain);
   const totals = await sums(tx, chain, query);
   const metrics = METRIC_IDS.map((id): MetricResult => {
@@ -104,11 +83,7 @@ export async function environmentMetrics(
       unit: spec.unit,
       definition: spec.definition,
     };
-    const missing = spec.requires.filter((s) => !present.has(s));
-    const reason = unavailableReason(
-      missing,
-      spec.needsRetrieval === true && !hasRetrieval,
-    );
+    const reason = unavailableReason(spec, present, hasRetrieval);
     if (reason !== null) {
       return {
         ...base,
@@ -149,8 +124,26 @@ export async function environmentMetrics(
   };
 }
 
+/** The signals (S1-S11) present in the environment. */
+export async function presentSignals(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<Set<SignalId>> {
+  const rows = await tx
+    .select({ signal: environmentSignal.signal })
+    .from(environmentSignal)
+    .where(
+      and(
+        eq(environmentSignal.tenantId, chain.tenantId),
+        eq(environmentSignal.projectId, chain.projectId),
+        eq(environmentSignal.environmentId, chain.environmentId),
+      ),
+    );
+  return new Set(rows.map((r) => r.signal));
+}
+
 /** True when the environment has at least one retrieval call (any time, any agent). */
-async function anyRetrievalCall(
+export async function anyRetrievalCall(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<boolean> {
@@ -169,11 +162,18 @@ async function anyRetrievalCall(
   return rows.length > 0;
 }
 
-/** Why a metric is unavailable: missing signals first, else no retrieval call; null when it is available. */
-function unavailableReason(
-  missing: readonly SignalId[],
-  noRetrieval: boolean,
+/**
+ * Why a metric or omission kind is unavailable: missing signals first, else no retrieval call
+ * when it needs one; null when it is available.
+ */
+export function unavailableReason(
+  spec: { requires: readonly SignalId[]; needsRetrieval?: true },
+  present: ReadonlySet<SignalId>,
+  hasRetrieval: boolean,
 ): string | null {
+  const missing = spec.requires.filter((s) => !present.has(s));
   if (missing.length > 0) return missingSignalsReason(missing);
-  return noRetrieval ? NO_RETRIEVAL_REASON : null;
+  return spec.needsRetrieval === true && !hasRetrieval
+    ? NO_RETRIEVAL_REASON
+    : null;
 }

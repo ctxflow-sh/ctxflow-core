@@ -1,0 +1,59 @@
+import { and, eq, gte, lt, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
+import type { MetricsQuery } from "#shared/metrics";
+import { agent } from "../db/schema";
+import type { LedgerContext } from "../ledger";
+import type { TenantTx } from "../utils/tenant";
+
+/** The columns every analytics view has for slicing: chain key, time of the turn and agent. */
+interface SliceColumns {
+  tenantId: PgColumn;
+  projectId: PgColumn;
+  environmentId: PgColumn;
+  occurredAt: PgColumn;
+  agentId: PgColumn;
+}
+
+/**
+ * Filters of an environment slice: the chain key, `from` inclusive and `to` exclusive on the event
+ * time of the turn, and the agent. They are filters on `turn` once the view is expanded.
+ */
+export function sliceFilters(
+  view: SliceColumns,
+  chain: LedgerContext,
+  query: Pick<MetricsQuery, "from" | "to" | "agent">,
+): SQL[] {
+  const filters: SQL[] = [
+    eq(view.tenantId, chain.tenantId),
+    eq(view.projectId, chain.projectId),
+    eq(view.environmentId, chain.environmentId),
+  ];
+  if (query.from !== undefined)
+    filters.push(gte(view.occurredAt, new Date(query.from)));
+  if (query.to !== undefined)
+    filters.push(lt(view.occurredAt, new Date(query.to)));
+  if (query.agent !== undefined) filters.push(eq(view.agentId, query.agent));
+  return filters;
+}
+
+/** Throws 404 unless the agent belongs to the environment `chain` (an `agent` filter must exist). */
+export async function requireAgent(
+  tx: TenantTx,
+  chain: LedgerContext,
+  agentId: number,
+): Promise<void> {
+  const [found] = await tx
+    .select({ id: agent.id })
+    .from(agent)
+    .where(
+      and(
+        eq(agent.tenantId, chain.tenantId),
+        eq(agent.projectId, chain.projectId),
+        eq(agent.environmentId, chain.environmentId),
+        eq(agent.id, agentId),
+      ),
+    );
+  if (found === undefined) {
+    throw createError({ statusCode: 404, statusMessage: "Agent not found" });
+  }
+}

@@ -43,20 +43,24 @@ export function encodeCountCursor(
   return Buffer.from(JSON.stringify([count, key, asOf])).toString("base64url");
 }
 
-/** Decodes `encodeCountCursor`; throws 400 on anything else. */
-export function decodeCountCursor(cursor: string): {
-  count: number;
-  key: string;
-  asOf: number;
-} {
+/** Parts of a cursor that is a base64url JSON array (`encodeCountCursor` and the like); empty on anything else. */
+export function decodeJsonCursor(cursor: string): unknown[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(cursor, "base64url").toString());
   } catch {
     parsed = null;
   }
-  const parts: unknown[] = Array.isArray(parsed) ? parsed : [];
-  const [count, key, asOf] = parts;
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+/** Decodes `encodeCountCursor`; throws 400 on anything else. */
+export function decodeCountCursor(cursor: string): {
+  count: number;
+  key: string;
+  asOf: number;
+} {
+  const [count, key, asOf] = decodeJsonCursor(cursor);
   if (
     typeof count !== "number" ||
     !Number.isSafeInteger(count) ||
