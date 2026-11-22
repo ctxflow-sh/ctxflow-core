@@ -76,10 +76,10 @@ export async function sendMail(message: MailMessage): Promise<void> {
     return;
   }
   // eslint-disable-next-line sonarjs/no-clear-text-protocols -- smtps:// or STARTTLS (requireTLS) by default; plain SMTP only with CTXFLOW_SMTP_ALLOW_PLAINTEXT=1
-  const transport = nodemailer.createTransport(
-    env.CTXFLOW_SMTP_URL ?? "",
-    smtpOptions(env),
-  );
+  const transport = nodemailer.createTransport({
+    url: env.CTXFLOW_SMTP_URL,
+    ...smtpOptions(env),
+  });
   try {
     await transport.sendMail({ from: env.CTXFLOW_MAIL_FROM, ...message });
   } finally {
