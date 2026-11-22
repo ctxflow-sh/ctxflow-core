@@ -280,6 +280,13 @@ export const turn = pgTable(
     ),
     index("turn_conversation_idx").on(t.conversationId, t.seq),
     index("turn_principal_idx").on(t.principalId),
+    // Serves the metric views: slices of an environment by event time (`occurred_at`).
+    index("turn_occurred_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      sql`coalesce(${t.startedAt}, ${t.endedAt}, ${t.createdAt})`,
+    ),
   ],
 );
 
@@ -300,6 +307,8 @@ export const toolCall = pgTable(
     status: text("status"),
     /** Pairing of the client and server side of the same call. */
     pairId: text("pair_id"),
+    /** The call crosses a process boundary (span kind CLIENT, MCP or RPC): it needs a server twin. */
+    remote: boolean("remote").notNull().default(false),
     ...derived,
     ...perTraceEvidence,
   },

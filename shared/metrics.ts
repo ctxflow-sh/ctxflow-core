@@ -19,6 +19,8 @@ interface MetricSpec {
   definition: string;
   /** Signals (S1-S11) that must be present in the environment; else the metric is `unavailable`. */
   requires: readonly SignalId[];
+  /** The environment must have recorded retrieval calls (a real 0 of N when none has ids). */
+  needsRetrieval?: true;
 }
 
 /** Catalog of the metrics. Wording: "no overlap detected", never "ignored" (precision unknown). */
@@ -27,29 +29,30 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
     label: "Retrieval calls with identified items",
     unit: "retrieval calls",
     definition:
-      "Retrieval calls that returned at least one item with an id, over all retrieval calls.",
-    requires: ["S4"],
+      "Retrieval calls that returned at least one item with an id, over all retrieval calls. A client and a server call of one retrieval count once and their items may be on either.",
+    requires: [],
+    needsRetrieval: true,
   },
   M4: {
     label: "Tool calls attributed to a user and a conversation",
     unit: "tool calls",
     definition:
-      "Server tool calls whose turn names a conversation and a user, over all server tool calls.",
+      "Server tool calls (kind tool) whose turn names a conversation and a user, over all server tool calls.",
     requires: ["S2", "S3"],
   },
   M5: {
     label: "Turns reconstructed",
     unit: "turns",
     definition:
-      "Agent turns whose client tool calls all have a server counterpart and whose context items are all resolved, over all agent turns.",
+      "Agent turns whose remote client tool calls (span kind CLIENT, MCP or RPC) all have a server twin and whose context items are all resolved, over all agent turns. In-process tools need no twin.",
     requires: ["S1", "S3"],
   },
   M8: {
     label: "Retrieved context with overlap detected in the answer",
     unit: "scored items",
     definition:
-      "Scored context items whose text overlaps the answer (lexical-overlap-v1, 3-grams, threshold 0.2), over all scored items, in turns whose usage assessment is complete. The rest is 'no overlap detected', not 'ignored': the precision against human judgment is unknown.",
-    requires: ["S7"],
+      "Scored context items whose text overlaps the answer (lexical-overlap-v1, 3-grams, threshold 0.2), over all scored items that are linked to a retrieved context item, in turns whose usage assessment is complete. The rest is 'no overlap detected', not 'ignored': the precision against human judgment is unknown. Scored items with no context item are counted apart (`unlinkedAssessments`).",
+    requires: ["S4", "S7"],
   },
   M8_SCORED: {
     label: "Retrieved items scored for usage",
@@ -107,7 +110,16 @@ export interface EnvironmentMetrics {
   range: { from: string | null; to: string | null };
   agentId: number | null;
   metrics: MetricResult[];
+  /**
+   * Scored usage assessments with no retrieved context item behind them, over all scored
+   * assessments (any turn): kept out of M8. Null when M8 is unavailable.
+   */
+  unlinkedAssessments: { numerator: number; denominator: number } | null;
 }
+
+/** Reason of a metric that needs retrieval calls the environment has not recorded. */
+export const NO_RETRIEVAL_REASON =
+  "Needs retrieval calls: none recorded in this environment";
 
 /** Reason text of a metric that needs signals the environment lacks. */
 export function missingSignalsReason(missing: readonly SignalId[]): string {

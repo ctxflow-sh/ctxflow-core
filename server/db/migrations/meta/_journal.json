@@ -145,8 +145,15 @@
     {
       "idx": 20,
       "version": "7",
-      "when": 1795350993248,
-      "tag": "0020_metric_views",
+      "when": 1795356317182,
+      "tag": "0020_tool_call_remote",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795356318182,
+      "tag": "0021_metric_views",
       "breakpoints": true
     }
   ]

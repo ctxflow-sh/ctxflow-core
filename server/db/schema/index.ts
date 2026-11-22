@@ -3,4 +3,3 @@ export * from "./auth";
 export * from "./tenancy";
 export * from "./ledger";
 export * from "./agent";
-export * from "./metrics";

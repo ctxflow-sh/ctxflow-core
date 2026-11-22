@@ -33,6 +33,7 @@ import {
   nonEmpty,
   stringifyScalars,
   tokenCount,
+  isRemoteCall,
 } from "../values";
 
 /**
@@ -49,7 +50,7 @@ import {
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "8";
+const VERSION = "9";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -271,6 +272,10 @@ function toolCallOf(
     parentSpanId: span.parentSpanId,
     startedAt: ctx.startedAt,
     endedAt: ctx.endedAt,
+    remote:
+      ctx.shape.isClientName ||
+      ctx.shape.isMcpTool ||
+      isRemoteCall(span.kind, ctx.input.spanAttributes.keys()),
     ...fields,
   };
 }

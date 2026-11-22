@@ -235,6 +235,8 @@ export interface ToolCallDraft {
   endedAt?: Date;
   status?: SpanStatus;
   pairId?: string;
+  /** The call crosses a process boundary: a client call that needs a server span as its twin. */
+  remote: boolean;
   prov: Provenance;
 }
 /** An LLM call span (OpenInference `LLM`, OTel GenAI `chat`): its usage feeds the turn. Not stored. */

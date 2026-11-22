@@ -123,6 +123,7 @@ export function mergeToolCalls(
     toolName: (named[0] ?? top).toolName,
     kind: KIND_ORDER.find((k) => drafts.some((d) => d.kind === k)) ?? "tool",
     side: top.side,
+    remote: drafts.some((d) => d.remote),
     ...range(
       drafts,
       (d) => d.startedAt,

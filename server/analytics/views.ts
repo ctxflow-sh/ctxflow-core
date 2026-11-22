@@ -1,9 +1,11 @@
 import { bigint, pgView, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
- * Read-only view `metric_turn` of the usage analytics (it unions `metric_m3`, `metric_m4`, `metric_m5`, `metric_m8`) (M07 T6, migration 0020_metric_views.sql): one row per
- * turn and metric with the numerator and the denominator it adds. They read only derived tables
- * and run with the caller's RLS (`security_invoker`). `.existing()`: the migration creates them.
+ * Read-only view `metric_turn` (migration 0021_metric_views): the union of `metric_m3`,
+ * `metric_m4`, `metric_m5` and `metric_m8`, one row per turn and metric with the numerator and
+ * denominator it adds. It reads only derived tables and runs with the caller's RLS
+ * (`security_invoker`). `.existing()`: the migration creates it. This file lives outside
+ * `server/db/schema/` on purpose: drizzle-kit loads that directory and rejects a view it sees twice.
  */
 const columns = {
   tenantId: text("tenant_id").notNull(),
