@@ -31,6 +31,7 @@ import { openInferenceAdapter } from "./adapters/openinference";
 import { otelGenAiAdapter } from "./adapters/otel-genai";
 import { dedup } from "./dedup";
 import { prepareDrafts } from "./keys";
+import { clearDerived } from "./reset";
 import type { SpanInfo } from "./trace-index";
 import { AdapterRegistry } from "./registry";
 import { writeEntities, type AggregateEntities } from "./store";
@@ -45,6 +46,7 @@ import {
   type Entities,
   type ResourcePayload,
   type ScopePayload,
+  type UsageDraft,
 } from "./types";
 
 /** Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5). */
@@ -320,14 +322,16 @@ async function processEvents(
     spansByTrace.set(span.traceId, list);
   }
   const trace = emptyEntities();
+  const usage: UsageDraft[] = [];
   for (const [traceId, drafts] of drafted.perTrace) {
+    usage.push(...drafts.flatMap((d) => d.usage));
     const merged = dedup(drafts, spansByTrace.get(traceId) ?? []);
     trace.turns.push(...merged.turns);
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
   }
   const { aggregate } = drafted;
-  await writeEntities(tx, chain, traceIds, trace, aggregate);
+  await writeEntities(tx, chain, traceIds, trace, aggregate, usage);
 }
 
 /**
@@ -391,11 +395,77 @@ async function isolate(
   }
 }
 
+/** Locks the chain's cursor row (`FOR UPDATE SKIP LOCKED`); undefined when another run holds it. */
+async function lockCursor(tx: TenantTx, chain: LedgerContext) {
+  const [row] = await tx
+    .select({
+      lastSeq: normalizeCursor.lastSeq,
+      adapterTag: normalizeCursor.adapterTag,
+      attempts: normalizeCursor.attempts,
+      backedOff: sql<boolean>`coalesce(${normalizeCursor.retryAt} > now(), false)`,
+    })
+    .from(normalizeCursor)
+    .where(
+      and(
+        eq(normalizeCursor.tenantId, chain.tenantId),
+        eq(normalizeCursor.projectId, chain.projectId),
+        eq(normalizeCursor.environmentId, chain.environmentId),
+      ),
+    )
+    .for("update", { skipLocked: true });
+  return row;
+}
+
+/**
+ * Adapter versions changed since the chain was normalized (`normalize_cursor.adapter_tag`): its
+ * rows are stale, so clear them, zero the cursor and store the new tag, in a transaction of its
+ * own that commits before the first replay batch. A replay batch that then fails rolls back only
+ * itself: the failure counts on the cursor (`attempts`, kept across the reset, backoff, dead
+ * letter) like any other, and the reset is not repeated, so a poisoned event cannot block the chain after an upgrade.
+ */
+async function resetIfStale(
+  chain: LedgerContext,
+  options: Required<NormalizeOptions>,
+): Promise<void> {
+  const tag = options.registry.versionTag();
+  await withTenant(
+    chain,
+    async (tx) => {
+      const stored = await lockCursor(tx, chain);
+      if (stored === undefined) return;
+      if (stored.backedOff && !options.ignoreBackoff) return;
+      if (stored.adapterTag === tag || stored.lastSeq === 0) return;
+      await clearDerived(tx, chain);
+      await tx
+        .update(normalizeCursor)
+        .set({ adapterTag: tag, attempts: stored.attempts })
+        .where(
+          and(
+            eq(normalizeCursor.tenantId, chain.tenantId),
+            eq(normalizeCursor.projectId, chain.projectId),
+            eq(normalizeCursor.environmentId, chain.environmentId),
+          ),
+        );
+      count("adapter_replays");
+      logEvent("normalize.adapter_replay", {
+        tenantId: chain.tenantId,
+        projectId: chain.projectId,
+        environmentId: chain.environmentId,
+        from: stored.adapterTag,
+        to: tag,
+      });
+    },
+    { projectId: chain.projectId },
+  );
+}
+
 /** One batch in one transaction. Returns null when there is nothing after the cursor. */
 async function normalizeBatch(
   chain: LedgerContext,
   options: Required<NormalizeOptions>,
 ): Promise<NormalizeResult | null> {
+  await resetIfStale(chain, options);
+  const tag = options.registry.versionTag();
   return withTenant(
     chain,
     async (tx) => {
@@ -407,26 +477,12 @@ async function normalizeBatch(
           environmentId: chain.environmentId,
         })
         .onConflictDoNothing();
-      const [cursor] = await tx
-        .select({
-          lastSeq: normalizeCursor.lastSeq,
-          attempts: normalizeCursor.attempts,
-          backedOff: sql<boolean>`coalesce(${normalizeCursor.retryAt} > now(), false)`,
-        })
-        .from(normalizeCursor)
-        .where(
-          and(
-            eq(normalizeCursor.tenantId, chain.tenantId),
-            eq(normalizeCursor.projectId, chain.projectId),
-            eq(normalizeCursor.environmentId, chain.environmentId),
-          ),
-        )
-        .for("update", { skipLocked: true });
+      const stored = await lockCursor(tx, chain);
       // No row: another normalizer holds the lock. It may have read the head already, so the caller
       // that has new events asks for a rerun (`requestNormalize`); across processes the sweep does.
-      if (cursor === undefined) return null;
-      if (cursor.backedOff && !options.ignoreBackoff) return null;
-
+      if (stored === undefined) return null;
+      if (stored.backedOff && !options.ignoreBackoff) return null;
+      const cursor = stored;
       const limit =
         cursor.attempts >= DEAD_LETTER_AFTER
           ? Math.min(options.batchSize, DEAD_LETTER_BATCH)
@@ -469,6 +525,7 @@ async function normalizeBatch(
         .update(normalizeCursor)
         .set({
           lastSeq: last.seq,
+          adapterTag: tag,
           updatedAt: new Date(),
           attempts: nextAttempts,
           lastError: null,
