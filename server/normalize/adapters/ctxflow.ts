@@ -40,7 +40,7 @@ import {
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "5";
+const VERSION = "6";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -343,7 +343,12 @@ export const ctxflowAdapter: Adapter = {
       });
       // An INTERNAL span with no action keys says nothing about its side: `dedup` takes the side
       // of the tool call that encloses it.
-      if (span.kind !== SPAN_KIND_SERVER && span.kind !== SPAN_KIND_CLIENT) {
+      if (
+        span.kind !== SPAN_KIND_SERVER &&
+        span.kind !== SPAN_KIND_CLIENT &&
+        !shape.hasAction &&
+        !shape.isClientName
+      ) {
         call.sideInferred = true;
       }
       ctx.out.toolCalls.push(call);

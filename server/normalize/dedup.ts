@@ -120,15 +120,24 @@ function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
 
 /**
  * A draft whose side is only a default (`sideInferred`: a retrieval span that names no side) takes
- * the side of the nearest ancestor span that is a tool call; with none it keeps the default.
+ * the side of the nearest ancestor span that is a tool call; with none it keeps the default. The
+ * side of an ancestor is the one `mergeToolCalls` gives (the same precedence for every draft
+ * order), so two dialects on the ancestor do not make the result depend on arrival order.
  */
 function resolveSides(
   drafts: readonly ToolCallDraft[],
   index: SpanIndex,
 ): ToolCallDraft[] {
-  const sideOfSpan = new Map<string, "client" | "server">();
+  const bySpan = new Map<string, ToolCallDraft[]>();
   for (const d of drafts) {
-    if (d.sideInferred !== true) sideOfSpan.set(d.spanRef, d.side);
+    if (d.sideInferred === true) continue;
+    const list = bySpan.get(d.spanRef) ?? [];
+    list.push(d);
+    bySpan.set(d.spanRef, list);
+  }
+  const sideOfSpan = new Map<string, "client" | "server">();
+  for (const [spanRef, list] of bySpan) {
+    sideOfSpan.set(spanRef, mergeToolCalls(list, index).side);
   }
   return drafts.map((d) => {
     if (d.sideInferred !== true) return d;
@@ -575,6 +584,35 @@ function remapItems(
 }
 
 /**
+ * A client and a server call that are paired are one real call, so its items live once: on the
+ * server call when it has them, else on the client call. A client item is dropped when the paired
+ * server call has an item with the same `(item_ref, rank)`.
+ */
+function dedupPairItems(
+  calls: readonly ToolCallDraft[],
+  items: readonly ContextItemDraft[],
+): ContextItemDraft[] {
+  const serverKeys = new Map<string, Set<string>>();
+  const pairOfSpan = new Map<string, string>();
+  for (const c of calls) {
+    if (c.pairId !== undefined) pairOfSpan.set(c.spanRef, c.pairId);
+  }
+  const key = (i: ContextItemDraft) => `${i.itemRef}\u0000${i.rank}`;
+  for (const c of calls) {
+    if (c.side !== "server" || c.pairId === undefined) continue;
+    const keys = serverKeys.get(c.pairId) ?? new Set<string>();
+    for (const i of items) if (i.toolSpanRef === c.spanRef) keys.add(key(i));
+    serverKeys.set(c.pairId, keys);
+  }
+  const sideOfSpan = new Map(calls.map((c) => [c.spanRef, c.side]));
+  return items.filter((i) => {
+    if (sideOfSpan.get(i.toolSpanRef) !== "client") return true;
+    const pair = pairOfSpan.get(i.toolSpanRef);
+    return pair === undefined || !serverKeys.get(pair)?.has(key(i));
+  });
+}
+
+/**
  * Unites the drafts of one trace (see the file header). `spans` are all the spans of the trace,
  * also those no adapter described.
  */
@@ -617,9 +655,10 @@ export function dedup(
   if (conversationKey !== undefined) turn.conversationKey = conversationKey;
   const userRef = traceUser(drafts.flatMap((d) => d.principals));
   if (userRef !== undefined) turn.userRef = userRef;
+  const paired = pairToolCalls(calls, index);
   return {
     turns: [turn],
-    toolCalls: pairToolCalls(calls, index),
-    contextItems: remapItems(items, spanMap, index),
+    toolCalls: paired,
+    contextItems: dedupPairItems(paired, remapItems(items, spanMap, index)),
   };
 }
