@@ -480,6 +480,7 @@ async function upsertToolCalls(
           kind: d.kind,
           status: d.status ?? null,
           pairId: d.pairId ?? null,
+          remote: d.remote,
           ...provColumns(d.prov),
         })),
       )
@@ -491,6 +492,7 @@ async function upsertToolCalls(
           kind: excluded(toolCall.kind),
           status: excluded(toolCall.status),
           pairId: excluded(toolCall.pairId),
+          remote: excluded(toolCall.remote),
           ...prov.set,
         },
         setWhere: anyChange(
@@ -499,6 +501,7 @@ async function upsertToolCalls(
           toolCall.kind,
           toolCall.status,
           toolCall.pairId,
+          toolCall.remote,
           ...prov.columns,
         ),
       });

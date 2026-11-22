@@ -68,3 +68,27 @@ export function statusOfCode(code: number): "ok" | "error" | "unset" {
   if (code === 1) return "ok";
   return code === 2 ? "error" : "unset";
 }
+
+/** OTel span kind CLIENT. */
+const SPAN_KIND_CLIENT = 3;
+
+/**
+ * A call that crosses a process boundary, so its other side is expected as a span of another
+ * service: span kind CLIENT, or an MCP / RPC call (`mcp.*`, `jsonrpc.*`, `rpc.system`). An
+ * INTERNAL in-process tool or retriever is not remote.
+ */
+export function isRemoteCall(
+  spanKind: number,
+  attributeKeys: Iterable<string>,
+): boolean {
+  if (spanKind === SPAN_KIND_CLIENT) return true;
+  for (const key of attributeKeys) {
+    if (
+      key === "rpc.system" ||
+      key.startsWith("mcp.") ||
+      key.startsWith("jsonrpc.")
+    )
+      return true;
+  }
+  return false;
+}

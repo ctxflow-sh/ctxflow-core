@@ -162,6 +162,20 @@
       "when": 1795350995248,
       "tag": "0022_consulted_item_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795357356435,
+      "tag": "0023_tool_call_remote",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795357357435,
+      "tag": "0024_metric_views",
+      "breakpoints": true
     }
   ]
 }
