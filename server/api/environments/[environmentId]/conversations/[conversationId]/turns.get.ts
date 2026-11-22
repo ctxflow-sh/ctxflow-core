@@ -22,7 +22,7 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
     pageQuerySchema.parse,
   );
   const projectId = await requireEnvironmentProject(ctx, environmentId);
-  const after = cursor === undefined ? null : decodeCursor(cursor);
+  const after = cursor === undefined ? null : decodeCursor(cursor, false);
   const scope = and(
     eq(turn.tenantId, ctx.tenantId),
     eq(turn.projectId, projectId),

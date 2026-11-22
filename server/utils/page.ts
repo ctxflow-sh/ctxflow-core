@@ -10,18 +10,23 @@ export function encodeCursor(time: Date | null, id: number): string {
   );
 }
 
-/** Decodes `encodeCursor`; throws 400 on anything else. */
-export function decodeCursor(cursor: string): {
-  time: Date | null;
-  id: number;
-} {
+/**
+ * Decodes `encodeCursor`; throws 400 on anything else. `timeRequired` is true when the sorted
+ * column is NOT NULL, so a cursor without a time is invalid.
+ */
+export function decodeCursor(
+  cursor: string,
+  timeRequired: boolean,
+): { time: Date | null; id: number } {
   const [time = "", rawId = ""] = Buffer.from(cursor, "base64url")
     .toString()
     .split("|");
-  const id = Number(rawId);
+  const id = rawId === "" ? Number.NaN : Number(rawId);
   const date = time === "" ? null : new Date(time);
   if (
     !Number.isSafeInteger(id) ||
+    id <= 0 ||
+    (date === null && timeRequired) ||
     (date !== null && Number.isNaN(date.getTime()))
   ) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });

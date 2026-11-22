@@ -16,10 +16,11 @@ export async function sendInvitation(
   message: InvitationMessage,
 ): Promise<void> {
   try {
+    const org = `"${message.organizationName.replace(/\s+/g, " ").trim()}"`;
     await sendMail({
       to: message.email,
-      subject: `Invitation to join ${message.organizationName} on ctxflow`,
-      text: `You were invited to join ${message.organizationName} on ctxflow as ${message.role}.\n\nAccept the invitation: ${message.url}\n\nThe invitation expires in 48 hours.`,
+      subject: `Invitation to join ${org} on ctxflow`,
+      text: `You were invited to join ${org} on ctxflow as ${message.role}.\n\nAccept the invitation: ${message.url}\n\nThe invitation expires in 48 hours.`,
     });
   } catch (error) {
     console.error("[auth] could not send the invitation:", error);

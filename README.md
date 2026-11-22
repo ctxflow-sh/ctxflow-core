@@ -52,7 +52,7 @@ curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 
 Mail: `sendMail` (`server/mail/index.ts`, nodemailer) sends magic links and invitations by SMTP (`CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM`). `CTXFLOW_MAIL_TRANSPORT=log` writes them to the server log instead (startup warning). Production refuses to start with neither; outside production the log is the default. A failed send is logged and the client gets a generic error. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
 
-Better Auth rate limiting is in memory per process; with more than one replica it needs database storage.
+Better Auth rate limiting is in memory per process; with more than one replica it needs database storage. The client address for rate limiting is the socket address; behind a reverse proxy set `CTXFLOW_TRUSTED_IP_HEADER` to a header your proxy sets and replaces (e.g. `x-real-ip`), else all clients share the proxy's bucket. The server copies it into an internal header (`server/auth/client-ip.ts`) and discards any client-sent value. `/organization/invite-member` is limited to 10 per minute. Organization names are validated server-side (1-80 characters, no control characters). A built server (`import.meta.dev` false) requires `BETTER_AUTH_URL` as an absolute URL (https unless localhost) and a mail transport, and fails at boot otherwise; only `nuxt dev` falls back to logging links.
 
 After changing auth plugins, regenerate the schema with `npx @better-auth/cli generate`, then `pnpm db:generate && pnpm db:migrate`.
 
@@ -73,7 +73,7 @@ Any signed-in user can create an organization (at most 10 each). Server routes c
 
 API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`; API keys under `/api/projects/:id/environments/:environmentId/api-keys` (see API keys). Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
 
-Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) logs the link outside production and fails in production, like the magic link. An invited user signs in first (the login keeps `?next`), then accepts.
+Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) sends the link with `sendMail`; the link is built from `BETTER_AUTH_URL`. An invited user signs in first (the login keeps `?next`), then accepts.
 
 Not yet: removing members, changing roles, renaming or deleting projects and environments.
 
@@ -135,7 +135,7 @@ Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json
 
 ### Read API
 
-Minimal read API over the canonical model (M06; not the M08 UI), permission `environment:read`, contract in `shared/agent-read.ts` (zod params, typed responses), keyset pagination (`limit`, `cursor`) by (time, id): `GET /api/environments/:id/conversations`, `GET .../conversations/:cid/turns`, `GET .../turns/:tid`. Another tenant's environment answers 404. Examples: `docs/onboarding.md`.
+Minimal read API over the canonical model (M06; not the M08 UI), permission `environment:read`, contract in `shared/agent-read.ts` (zod params, typed responses), keyset pagination (`limit`, `cursor`) by (time, id): `GET /api/environments/:id/conversations`, `GET .../conversations/:cid/turns`, `GET .../turns/:tid`. Another tenant's environment answers 404. A tool call lists at most 200 context items (`contextItemsTruncated`); turn detail is read in one snapshot. Examples: `docs/onboarding.md`.
 
 ### Evidence ledger
 
@@ -279,7 +279,7 @@ pnpm quality:ci      # what CI runs: pnpm quality + fail if the baseline is high
 
 Ratchet: `quality-baseline.json` holds the current counts. Numbers may only go down. When one drops, run `pnpm quality:update` and commit the new baseline in the same PR; CI rejects a stale (too high) baseline.
 
-Suppressions: a finding that is legitimate on one line can be silenced with `// eslint-disable-next-line sonarjs/<rule> -- <reason>`. The sonarjs and jsdoc plugins are registered (rules off) in `eslint.config.mjs`, so the comment is valid in `pnpm lint`; `pnpm quality` reads eslint's output, where suppressed findings do not appear, so they are not counted. A reason after `--` is mandatory.
+Suppressions: a finding that is legitimate on one line can be silenced with `// eslint-disable-next-line sonarjs/<rule> -- <reason>`. The sonarjs and jsdoc plugins are registered (rules off) in `eslint.config.mjs`, so the comment is valid in `pnpm lint`; `pnpm quality` reads eslint's output, where suppressed findings do not appear, so they are not counted. A reason after `--` is mandatory (`@eslint-community/eslint-comments/require-description`), and a stale or unneeded directive fails `pnpm quality` (`eslint/unused-directive`).
 
 Rule for agents (boy scout): never raise a number. Fix the findings in the files you touch, and lower the baseline in the same PR. When a metric reaches its goal, the goal becomes a hard failure.
 

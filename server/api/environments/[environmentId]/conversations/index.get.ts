@@ -1,4 +1,4 @@
-import { and, count, desc, eq, or, lt, sql } from "drizzle-orm";
+import { and, desc, eq, or, lt, sql } from "drizzle-orm";
 import {
   environmentParamsSchema,
   pageQuerySchema,
@@ -20,7 +20,7 @@ export default defineEventHandler(
       pageQuerySchema.parse,
     );
     const projectId = await requireEnvironmentProject(ctx, environmentId);
-    const after = cursor === undefined ? null : decodeCursor(cursor);
+    const after = cursor === undefined ? null : decodeCursor(cursor, true);
     const rows = await withTenant(
       ctx,
       (tx) =>
@@ -34,12 +34,11 @@ export default defineEventHandler(
             serviceName: agent.serviceName,
             agentName: agent.name,
             principalRef: principal.userRef,
-            turnCount: count(turn.id),
+            turnCount: sql<number>`(select count(*) from ${turn} where ${turn.conversationId} = ${conversation.id})::int`,
           })
           .from(conversation)
           .leftJoin(agent, eq(agent.id, conversation.agentId))
           .leftJoin(principal, eq(principal.id, conversation.principalId))
-          .leftJoin(turn, eq(turn.conversationId, conversation.id))
           .where(
             and(
               eq(conversation.tenantId, ctx.tenantId),
@@ -56,7 +55,6 @@ export default defineEventHandler(
                 : sql`true`,
             ),
           )
-          .groupBy(conversation.id, agent.id, principal.id)
           .orderBy(desc(conversation.firstSeen), desc(conversation.id))
           .limit(limit + 1),
       { projectId },

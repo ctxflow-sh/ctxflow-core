@@ -1,6 +1,8 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, lte } from "drizzle-orm";
 import {
+  MAX_ITEMS_PER_CALL,
   turnParamsSchema,
+  type ContextItemView,
   type ToolCallView,
   type TurnDetail,
 } from "#shared/agent-read";
@@ -52,16 +54,39 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         .select({ item: contextItem, toolCallId: contextItem.toolCallId })
         .from(contextItem)
         .innerJoin(toolCall, eq(toolCall.id, contextItem.toolCallId))
-        .where(eq(toolCall.turnId, turnId))
+        .where(
+          and(
+            eq(toolCall.turnId, turnId),
+            lte(contextItem.rank, MAX_ITEMS_PER_CALL),
+          ),
+        )
         .orderBy(asc(contextItem.toolCallId), asc(contextItem.rank));
       return { row, calls, items };
     },
-    { projectId },
+    { projectId, snapshot: true },
   );
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
   const { row, calls, items } = found;
+  const byCall = new Map<number, ContextItemView[]>();
+  const truncated = new Set<number>();
+  for (const { item } of items) {
+    if (item.rank >= MAX_ITEMS_PER_CALL) {
+      truncated.add(item.toolCallId);
+      continue;
+    }
+    const list = byCall.get(item.toolCallId) ?? [];
+    list.push({
+      rank: item.rank,
+      kind: item.kind,
+      ref: item.itemRef,
+      score: item.score,
+      declaredC1: item.declaredC1 ?? null,
+      hasContentHash: item.contentHash !== null,
+    });
+    byCall.set(item.toolCallId, list);
+  }
   const toolCalls: ToolCallView[] = calls.map((c) => ({
     id: c.id,
     toolName: c.toolName,
@@ -69,16 +94,8 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     kind: c.kind,
     status: c.status,
     pairId: c.pairId,
-    contextItems: items
-      .filter((i) => i.toolCallId === c.id)
-      .map(({ item }) => ({
-        rank: item.rank,
-        kind: item.kind,
-        ref: item.itemRef,
-        score: item.score,
-        declaredC1: item.declaredC1 ?? null,
-        hasContentHash: item.contentHash !== null,
-      })),
+    contextItems: byCall.get(c.id) ?? [],
+    contextItemsTruncated: truncated.has(c.id),
   }));
   return {
     ...toTurnSummary(row.turn),

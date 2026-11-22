@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** Context items returned per tool call; more set `contextItemsTruncated`. */
+export const MAX_ITEMS_PER_CALL = 200;
+
 /** Largest page the read API returns. */
 const MAX_PAGE_SIZE = 100;
 
@@ -65,7 +68,7 @@ export interface TurnSummary {
   status: string | null;
 }
 
-interface ContextItemView {
+export interface ContextItemView {
   rank: number;
   kind: string;
   ref: string;
@@ -84,6 +87,8 @@ export interface ToolCallView {
   /** Links the client and server side of the same call. */
   pairId: string | null;
   contextItems: ContextItemView[];
+  /** True when the call returned more than `MAX_ITEMS_PER_CALL` items (the first are shown). */
+  contextItemsTruncated: boolean;
 }
 
 export interface TurnDetail extends TurnSummary {

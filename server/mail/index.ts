@@ -28,14 +28,33 @@ function resolveMode(env: NodeJS.ProcessEnv): MailMode {
     if (!/^smtps?:\/\//.test(env.CTXFLOW_SMTP_URL)) {
       throw new Error("CTXFLOW_SMTP_URL must start with smtps:// or smtp://");
     }
+    assertSafeSmtpUrl(env);
     return "smtp";
   }
-  if (env.NODE_ENV === "production") {
+  if (import.meta.dev) return "dev-log";
+  throw new Error(
+    "no mail configured: set CTXFLOW_SMTP_URL and CTXFLOW_MAIL_FROM, or CTXFLOW_MAIL_TRANSPORT=log for a local trial (links are written to the server log)",
+  );
+}
+
+/** Query parameters of the SMTP URL that switch TLS off, unless plaintext is explicitly allowed. */
+function assertSafeSmtpUrl(env: NodeJS.ProcessEnv): void {
+  if (allowPlaintext(env)) return;
+  const params = new URL(env.CTXFLOW_SMTP_URL ?? "").searchParams;
+  const off = (name: string): boolean =>
+    ["0", "false"].includes(params.get(name)?.toLowerCase() ?? "");
+  const on = (name: string): boolean =>
+    ["1", "true"].includes(params.get(name)?.toLowerCase() ?? "");
+  const weak =
+    on("ignoreTLS") ||
+    off("requireTLS") ||
+    off("secure") ||
+    [...params.keys()].some((k) => /reject/i.test(k) && off(k));
+  if (weak) {
     throw new Error(
-      "no mail configured: set CTXFLOW_SMTP_URL and CTXFLOW_MAIL_FROM, or CTXFLOW_MAIL_TRANSPORT=log for a local trial (links are written to the server log)",
+      "CTXFLOW_SMTP_URL turns TLS off (ignoreTLS, requireTLS=false, secure=false or rejectUnauthorized=false); set CTXFLOW_SMTP_ALLOW_PLAINTEXT=1 to allow it",
     );
   }
-  return "dev-log";
 }
 
 /** True when plain (unencrypted) SMTP is explicitly allowed, for local relays such as Mailpit. */
