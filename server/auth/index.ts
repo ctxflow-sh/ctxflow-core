@@ -1,10 +1,13 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
 import { magicLink, organization } from "better-auth/plugins";
 import { asc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
 import { ac, roles } from "#shared/access";
+import { organizationNameSchema } from "#shared/tenancy";
+import { CLIENT_IP_HEADER } from "./client-ip";
 import { sendInvitation } from "./send-invitation";
 import { sendMagicLink } from "./send-magic-link";
 
@@ -27,6 +30,41 @@ export function assertAuthEnv(): void {
   }
 }
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * In a built server, BETTER_AUTH_URL must be an absolute URL (https unless localhost): without
+ * it Better Auth builds emailed links from the request Host header, which a caller controls.
+ */
+export function assertBaseUrl(env: NodeJS.ProcessEnv = process.env): void {
+  if (import.meta.dev) return;
+  let url: URL;
+  try {
+    url = new URL(env.BETTER_AUTH_URL ?? "");
+  } catch {
+    throw new Error(
+      "BETTER_AUTH_URL must be set to the public absolute URL of the app, e.g. https://ctxflow.example.com",
+    );
+  }
+  const local = LOCAL_HOSTS.has(url.hostname);
+  if (!(url.protocol === "https:" || (url.protocol === "http:" && local))) {
+    throw new Error("BETTER_AUTH_URL must use https (http only for localhost)");
+  }
+}
+
+/** Validates an organization name from a create or update request; throws 400 when invalid. */
+function checkOrganizationName(name: string | undefined): string | undefined {
+  if (name === undefined) return undefined;
+  const parsed = organizationNameSchema.safeParse(name);
+  if (!parsed.success) {
+    throw new APIError("BAD_REQUEST", {
+      message:
+        "The organization name must be 1-80 characters, without control characters.",
+    });
+  }
+  return parsed.data;
+}
+
 /**
  * Builds the Better Auth instance on top of a Drizzle client.
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
@@ -35,6 +73,14 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   const googleId = process.env.GOOGLE_CLIENT_ID;
   const googleSecret = process.env.GOOGLE_CLIENT_SECRET;
   return betterAuth({
+    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
+    rateLimit: {
+      // Better Auth enables it only when NODE_ENV=production; a built server always limits.
+      enabled: !import.meta.dev,
+      customRules: {
+        "/organization/invite-member": { window: 60, max: 10 },
+      },
+    },
     database: drizzleAdapter(db, { provider: "pg", schema }),
     socialProviders:
       googleId && googleSecret
@@ -68,13 +114,29 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         roles,
         allowUserToCreateOrganization: true,
         organizationLimit: 10,
+        organizationHooks: {
+          beforeCreateOrganization: ({ organization }) => {
+            const name = checkOrganizationName(organization.name);
+            return Promise.resolve(
+              name === undefined
+                ? undefined
+                : { data: { ...organization, name } },
+            );
+          },
+          beforeUpdateOrganization: ({ organization }) => {
+            const name = checkOrganizationName(organization.name);
+            return Promise.resolve(
+              name === undefined ? undefined : { data: { name } },
+            );
+          },
+        },
         sendInvitationEmail: ({ id, email, role, organization }) =>
           sendInvitation({
             id,
             email,
             role,
             organizationName: organization.name,
-            url: `${process.env.BETTER_AUTH_URL ?? ""}/accept-invitation/${id}`,
+            url: `${(process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "")}/accept-invitation/${id}`,
           }),
       }),
     ],

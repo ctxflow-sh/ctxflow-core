@@ -1,8 +1,14 @@
 # ctxflow-core
 
+ctxflow core: ingests OpenTelemetry traces from your AI agents and shows what they did.
+
+**Using ctxflow? Start with [Getting started](docs/onboarding.md)**: sign in, create a project, get an API key, send traces, operator settings (including email).
+
+## Development
+
 The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control plane and web, in one Nuxt + Vue service (TypeScript) with Drizzle and Postgres.
 
-## Layout
+### Layout
 
 | Path                 | What it is                                               |
 | -------------------- | -------------------------------------------------------- |
@@ -19,7 +25,7 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
 
-## Run locally
+### Run locally
 
 Requires Node ≥ 24, pnpm 11 and Docker.
 
@@ -32,7 +38,7 @@ pnpm dev
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
 
-## Auth
+### Auth
 
 [Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google OAuth and the organization plugin (see Tenancy). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
 
@@ -44,13 +50,13 @@ curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 | `BETTER_AUTH_URL`                          | Public base URL of the app, e.g. `http://localhost:3000`                                                       |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google` |
 
-No mail provider yet: `sendMagicLink` (`server/auth/send-magic-link.ts`) logs the link to the server console outside production and fails in production. Replace its body to plug a provider in. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
+Mail: `sendMail` (`server/mail/index.ts`, nodemailer) sends magic links and invitations by SMTP (`CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM`). `CTXFLOW_MAIL_TRANSPORT=log` writes them to the server log instead (startup warning). Production refuses to start with neither; outside production the log is the default. A failed send is logged and the client gets a generic error. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
 
-Better Auth rate limiting is in memory per process; with more than one replica it needs database storage.
+Better Auth rate limiting is in memory per process; with more than one replica it needs database storage. The client address for rate limiting is the socket address; behind a reverse proxy set `CTXFLOW_TRUSTED_IP_HEADER` to a header your proxy sets and replaces (e.g. `x-real-ip`), else all clients share the proxy's bucket. The server copies it into an internal header (`server/auth/client-ip.ts`) and discards any client-sent value. `/organization/invite-member` is limited to 10 per minute. Organization names are validated server-side (1-80 characters, no control characters). A built server (`import.meta.dev` false) requires `BETTER_AUTH_URL` as an absolute URL (https unless localhost) and a mail transport, and fails at boot otherwise; only `nuxt dev` falls back to logging links.
 
 After changing auth plugins, regenerate the schema with `npx @better-auth/cli generate`, then `pnpm db:generate && pnpm db:migrate`.
 
-## Tenancy
+### Tenancy
 
 Organization (tenant) → project (isolation boundary) → environment (ADR-004). Organizations, members and invitations come from the Better Auth organization plugin; `project` and `environment` are own tables (`server/db/schema/tenancy.ts`). Every row carries `tenant_id` (the organization id); `environment` has a composite FK `(tenant_id, project_id)` so it cannot point at another tenant's project. A new project gets the environments `dev`, `staging` and `prod`. Row-level security on `tenant_id` is described in Row-level security.
 
@@ -67,11 +73,11 @@ Any signed-in user can create an organization (at most 10 each). Server routes c
 
 API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`; API keys under `/api/projects/:id/environments/:environmentId/api-keys` (see API keys). Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
 
-Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) logs the link outside production and fails in production, like the magic link. An invited user signs in first (the login keeps `?next`), then accepts.
+Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) sends the link with `sendMail`; the link is built from `BETTER_AUTH_URL`. An invited user signs in first (the login keeps `?next`), then accepts.
 
 Not yet: removing members, changing roles, renaming or deleting projects and environments.
 
-### Database roles
+#### Database roles
 
 Four Postgres roles (ADR-004), same in dev and production (the last two, `ctxflow_key_resolver` and `ctxflow_chain_scanner`, are below):
 
@@ -88,7 +94,7 @@ A third role, `ctxflow_key_resolver` (`NOLOGIN BYPASSRLS`), owns only the functi
 
 The fourth, `ctxflow_chain_scanner` (`NOLOGIN BYPASSRLS`), owns only `ctxflow_pending_chains(limit)` and `ctxflow_blocked_chains(limit)` (migration `0010_chain_scanner`, used by the normalizer sweep and by operators). The first returns the keys (`tenant_id`, `project_id`, `environment_id`) of the chains whose ledger head is ahead of their normalizer cursor and whose retry time has come, the least recently served first, never content. The second returns the chains with failures or skipped events (see Normalization). The role has `SELECT` on a few columns of `evidence_chain_head`, `normalize_cursor` and `normalize_skipped`. `01-roles.sh` creates it and grants it to the owner like the key resolver; migration 0010 fails with a clear message when it is missing. **Function ACLs:** a `SECURITY DEFINER` function is executable by `PUBLIC` unless revoked, and `ALTER FUNCTION ... OWNER` makes later `REVOKE`/`GRANT` run as a role that no longer owns it (PostgreSQL only warns, `no privileges could be revoked`). So a migration revokes `PUBLIC` and grants `EXECUTE` to `ctxflow_app` **before** it changes the owner, and ends with a guard that fails when `has_function_privilege('public', fn, 'EXECUTE')` is true for any `SECURITY DEFINER` function of `public`. `0004_api_key_rls` (already applied in some databases) did it in the wrong order; `0011_resolver_acl` fixes the ACL of `ctxflow_resolve_api_key` by switching to its owner (`SET LOCAL ROLE ctxflow_key_resolver`, allowed by the `SET TRUE` membership) and runs the guard. Running 0004 on a fresh database still prints the two warnings; they are harmless because 0011 follows. On an existing volume or in CI (`sh docker/initdb/01-roles.sh` already covers it) create it by hand: `CREATE ROLE ctxflow_chain_scanner NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE; GRANT ctxflow_chain_scanner TO ctxflow WITH INHERIT FALSE, SET TRUE;`.
 
-### Row-level security
+#### Row-level security
 
 `project`, `environment` and `api_key` have `ENABLE` and `FORCE ROW LEVEL SECURITY` with one `tenant_isolation` policy (`USING` and `WITH CHECK`): `tenant_id = app.tenant_id`, plus `project_id = app.project_id` when that setting is present. Ids are `text`. A missing or empty setting gives no rows (fail closed). Better Auth tables are global and have no RLS.
 
@@ -98,7 +104,7 @@ The rule: **all access to tenant tables goes through `withTenant(ctx, (tx) => ..
 
 For RLS tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, then connect with `NUXT_DATABASE_URL` (app role) to check isolation and with `DATABASE_MIGRATION_URL` to seed data.
 
-## API keys
+### API keys
 
 Project API keys authenticate ingestion (ADR-004). Several active keys per environment; `owner`, `admin` and `member` create and revoke, `viewer` reads. Table `api_key` (`tenant_id`, `project_id`, `environment_id` with a composite FK to `environment`), RLS like the other tenant tables.
 
@@ -108,7 +114,7 @@ Project API keys authenticate ingestion (ADR-004). Several active keys per envir
 
 Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has its own checks) pass `server/middleware/csrf.ts`: the `Origin` (or `Referer`) must equal `BETTER_AUTH_URL` (the request origin when unset), and a request with a body must be `application/json`. Else 403 or 415. Ingestion (`/v1/traces`) authenticates with keys, not cookies, and lives outside `/api/`, so this middleware does not apply to it.
 
-## Ingestion
+### Ingestion
 
 `POST /v1/traces` (`server/routes/v1/traces.post.ts`, logic in `server/ingest/`) is the OTLP/HTTP trace endpoint. Producers: the ctxflow collector (protobuf, gzip) and the Python SDK.
 
@@ -127,7 +133,11 @@ Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has i
 
 Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d @spans.json localhost:3000/v1/traces`.
 
-## Evidence ledger
+### Read API
+
+Minimal read API over the canonical model (M06; not the M08 UI), permission `environment:read`, contract in `shared/agent-read.ts` (zod params, typed responses), keyset pagination (`limit`, `cursor`) by (time, id): `GET /api/environments/:id/conversations`, `GET .../conversations/:cid/turns`, `GET .../turns/:tid`. Another tenant's environment answers 404. A tool call lists at most 200 context items (`contextItemsTruncated`); turn detail is read in one snapshot. Examples: `docs/onboarding.md`.
+
+### Evidence ledger
 
 `server/ledger/` is the only module that reads or writes evidence (ADR-007: a mass store can replace Postgres behind `appendSpans` and `verifyChain`). Tables `evidence_event` and `evidence_chain_head` (migrations `0005_evidence_ledger`, `0006_ledger_rls`).
 
@@ -143,7 +153,7 @@ Setup for the RLS and ingestion tests: `docker compose up -d --wait postgres`, `
 
 Run them with `pnpm test:integration` (Docker needed): it starts the compose postgres as project `ctxflow-it` on port 55987, migrates as the owner, builds the app once and starts `.output/server/index.mjs` for the ingestion test and removes the container and volume at the end. With `CTXFLOW_IT_ADMIN_URL`, `CTXFLOW_IT_OWNER_URL` and `CTXFLOW_IT_APP_URL` set (as in CI) it uses that already bootstrapped database instead.
 
-## Normalization
+### Normalization
 
 **Dev databases:** migrations 0007-0010 of this branch were regenerated. A dev database migrated with an earlier version of the branch needs `docker compose down -v` and a new `up` (volumes are recreated and migrations run again).
 
@@ -229,13 +239,13 @@ Run them with `pnpm test:integration` (Docker needed): it starts the compose pos
 
 - Known cost (backlog): a trace is rebuilt from all its spans whenever a batch touches it, so a trace split over k requests is read O(N^2/k) times in total (33k spans in 3 requests: about 30 s). Index `evidence_event_chain_trace_seq_idx` (0009) serves that read.
 
-## UI
+### UI
 
 Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (served by `@nuxt/fonts`), dark by default (`@nuxtjs/color-mode`). Use tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-success`…), never literal colors. Keep the gradient (`.text-gradient-brand`) and glow (`.shadow-glow`) for the logo, hero headline and primary CTA.
 
 Add a component with `npx shadcn-vue@latest add <name>`, then align it with `/ui-kit`.
 
-## Semantic conventions
+### Semantic conventions
 
 Attribute names and the content-key lists come from `ctxflow-edge` (private repo, needs `gh` logged in). Never edit `server/semconv/*` by hand; copy a new version with:
 
@@ -245,7 +255,7 @@ pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attri
 
 Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ATTRIBUTES_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied.
 
-## Code quality
+### Code quality
 
 Beyond the gates, `pnpm quality` measures what types, lint and format do not see, over `app/`, `server/`, `shared/` and `scripts/`:
 
@@ -269,9 +279,11 @@ pnpm quality:ci      # what CI runs: pnpm quality + fail if the baseline is high
 
 Ratchet: `quality-baseline.json` holds the current counts. Numbers may only go down. When one drops, run `pnpm quality:update` and commit the new baseline in the same PR; CI rejects a stale (too high) baseline.
 
+Suppressions: a finding that is legitimate on one line can be silenced with `// eslint-disable-next-line sonarjs/<rule> -- <reason>`. The sonarjs and jsdoc plugins are registered (rules off) in `eslint.config.mjs`, so the comment is valid in `pnpm lint`; `pnpm quality` reads eslint's output, where suppressed findings do not appear, so they are not counted. A reason after `--` is mandatory (`@eslint-community/eslint-comments/require-description`), and a stale or unneeded directive fails `pnpm quality` (`eslint/unused-directive`).
+
 Rule for agents (boy scout): never raise a number. Fix the findings in the files you touch, and lower the baseline in the same PR. When a metric reaches its goal, the goal becomes a hard failure.
 
-## Gates
+### Gates
 
 ```sh
 pnpm check   # eslint (0 warnings) + prettier --check + nuxt typecheck (vue-tsc, strict)

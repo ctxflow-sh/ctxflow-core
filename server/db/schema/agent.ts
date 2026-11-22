@@ -227,6 +227,14 @@ export const conversation = pgTable(
       t.environmentId,
       t.conversationKey,
     ),
+    // Serves the read API list: newest first within an environment.
+    index("conversation_first_seen_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.firstSeen.desc(),
+      t.id.desc(),
+    ),
   ],
 );
 
