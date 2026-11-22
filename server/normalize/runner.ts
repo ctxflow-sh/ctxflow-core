@@ -25,6 +25,7 @@ import type { LedgerContext } from "../ledger";
 import { describeError, isDataError } from "../utils/db-errors";
 import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
+import { openInferenceAdapter } from "./adapters/openinference";
 import { probeAdapter } from "./adapters/probe";
 import { dedup } from "./dedup";
 import { prepareDrafts } from "./keys";
@@ -43,7 +44,10 @@ import {
 } from "./types";
 
 /** Adapters of the running core. T3-T5 add the real ones. */
-export const defaultRegistry = new AdapterRegistry([probeAdapter]);
+export const defaultRegistry = new AdapterRegistry([
+  probeAdapter,
+  openInferenceAdapter,
+]);
 
 export interface NormalizeOptions {
   /** Ledger events read per transaction. */
