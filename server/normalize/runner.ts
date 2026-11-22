@@ -26,6 +26,7 @@ import { describeError, isDataError } from "../utils/db-errors";
 import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import { ctxflowAdapter } from "./adapters/ctxflow";
+import { otelGenAiAdapter } from "./adapters/otel-genai";
 import { dedup } from "./dedup";
 import { prepareDrafts } from "./keys";
 import { AdapterRegistry } from "./registry";
@@ -42,8 +43,11 @@ import {
   type ScopePayload,
 } from "./types";
 
-/** Adapters of the running core. T3 added `ctxflow`; T4-T5 add the others. */
-export const defaultRegistry = new AdapterRegistry([ctxflowAdapter]);
+/** Adapters of the running core. T3 added `ctxflow`, T5 `otel-genai`; T4 adds the last. */
+export const defaultRegistry = new AdapterRegistry([
+  ctxflowAdapter,
+  otelGenAiAdapter,
+]);
 
 export interface NormalizeOptions {
   /** Ledger events read per transaction. */
