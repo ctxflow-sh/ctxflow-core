@@ -27,7 +27,7 @@ export async function loadSession(): Promise<AuthSession | null> {
     );
     if (event) {
       for (const cookie of response.headers.getSetCookie()) {
-        appendResponseHeader(event, "set-cookie", cookie);
+        event.node.res.appendHeader("set-cookie", cookie);
       }
     }
     state.value = response._data ?? null;
