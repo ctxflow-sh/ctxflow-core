@@ -9,12 +9,20 @@
  * `tests/fixtures/spike/expected.json`. The spike prefix `ctxobs.` becomes `ctxflow.` in keys and
  * span names, and `ctxflow.turn` is cast to an integer (the spike sometimes wrote a string). Any
  * attribute that the content registry (`server/semconv/content-keys.json`) names is dropped, so
- * the fixtures never hold content. The raw export is not committed.
+ * the fixtures never hold content, except `document.metadata`, which is reduced to its C1 keys
+ * (source identity and version; same rule as `pickC1`). Nanosecond timestamps are kept exact. The raw export is not committed.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
+import {
+  CHUNKER_VERSION,
+  EMBED_MODEL,
+  SOURCE_HASH,
+  SOURCE_ID,
+  SOURCE_VERSION,
+} from "../server/semconv/generated.ts";
 
 /** Databases of the spike in scope for M06 (the n8n one is a separate dialect, out of scope). */
 const DATABASES = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
@@ -33,8 +41,8 @@ interface ExportRow {
   parent_span_id: string | null;
   name: string;
   kind: string;
-  start_ns: number | string;
-  end_ns: number | string;
+  start_ns: string;
+  end_ns: string;
   status: string;
   attributes: Record<string, Value>;
   resource: Record<string, Scalar>;
@@ -60,6 +68,28 @@ const KINDS: Record<string, number> = {
   CONSUMER: 5,
 };
 const STATUS: Record<string, number> = { UNSET: 0, OK: 1, ERROR: 2 };
+/** C1 keys of a document's metadata (the only part of it that is not content). */
+const C1_KEYS: readonly string[] = [
+  SOURCE_ID,
+  SOURCE_VERSION,
+  SOURCE_HASH,
+  CHUNKER_VERSION,
+  EMBED_MODEL,
+];
+const METADATA_KEY = /^retrieval\.documents\.\d+\.document\.metadata$/;
+
+/** Metadata JSON string reduced to its C1 keys (prefix translated); undefined when none is left. */
+function c1Metadata(raw: Value): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const parsed = JSON.parse(translate(raw)) as Record<string, unknown>;
+  const kept = Object.fromEntries(
+    Object.entries(parsed).filter(
+      ([k, v]) => C1_KEYS.includes(k) && typeof v === "string",
+    ),
+  );
+  return Object.keys(kept).length === 0 ? undefined : JSON.stringify(kept);
+}
+
 /** Numbers that are doubles even when the value is whole (1.0). */
 const DOUBLE_KEY = /(?:\.score|\.scores|\.threshold)$/;
 
@@ -102,6 +132,12 @@ function toAttributes(
   const out: KeyValue[] = [];
   for (const [rawKey, rawValue] of Object.entries(attributes)) {
     const key = translate(rawKey);
+    if (METADATA_KEY.test(key)) {
+      const metadata = c1Metadata(rawValue);
+      if (metadata !== undefined)
+        out.push({ key, value: anyValue(key, metadata) });
+      continue;
+    }
     if (content.some((re) => re.test(key))) {
       dropped.add(key);
       continue;
@@ -170,7 +206,13 @@ for (const name of DATABASES) {
   const rows = text
     .split("\n")
     .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as ExportRow);
+    // Quote the nanosecond timestamps before parsing: a JSON number above 2^53 loses digits.
+    .map(
+      (line) =>
+        JSON.parse(
+          line.replace(/"(start_ns|end_ns)":\s*(\d+)/g, '"$1":"$2"'),
+        ) as ExportRow,
+    );
   const dropped = new Set<string>();
   const requests = toRequests(rows, content, dropped);
   writeFileSync(

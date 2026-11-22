@@ -91,6 +91,7 @@ async function counts(t: Tenant) {
       client: number;
       server: number;
       items: number;
+      items_with_c1: number;
     }[]
   >`
     select
@@ -100,7 +101,8 @@ async function counts(t: Tenant) {
       (select count(*) from tool_call where environment_id = ${t.environmentId})::int as tool_calls,
       (select count(*) from tool_call where environment_id = ${t.environmentId} and side = 'client')::int as client,
       (select count(*) from tool_call where environment_id = ${t.environmentId} and side = 'server')::int as server,
-      (select count(*) from context_item where environment_id = ${t.environmentId})::int as items`;
+      (select count(*) from context_item where environment_id = ${t.environmentId})::int as items,
+      (select count(*) from context_item where environment_id = ${t.environmentId} and declared_c1 is not null)::int as items_with_c1`;
   if (row === undefined) throw new Error("no counts");
   return row;
 }
@@ -148,6 +150,7 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         tracesWithoutTurnSpan(fixtureSpans(name)),
       );
       expect(got.items).toBe(want.retrieved_chunks);
+      expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
     });
 
     it(`${name}: tool calls by side match the spike`, async () => {
@@ -231,7 +234,10 @@ const documents = {
   "retrieval.documents.1.document.score": 0.7,
 };
 
-/** The same turn, two search calls and one mail action, as `ctxflow-otel` emits it. */
+/**
+ * The same turn, two search calls and one mail action, as `ctxflow-otel` emits it. The retrieval
+ * span is under the server `mcp.tool` span (the shape of the spike).
+ */
 const ctxflowSpans: SpanSpec[] = [
   {
     id: "c000000000000001",
@@ -269,7 +275,7 @@ const ctxflowSpans: SpanSpec[] = [
   },
   {
     id: "c000000000000006",
-    parent: "c000000000000002",
+    parent: "c000000000000003",
     name: "retrieval",
     kind: 1,
     from: 1_300,
@@ -371,10 +377,27 @@ async function snapshot(t: Tenant) {
   return JSON.parse(JSON.stringify({ turns, toolCalls, items })) as unknown;
 }
 
-/** Deletes the derived rows of the environment and zeroes its cursor (what `resetNormalization` does). */
+/** Context items of the environment with the side of their tool call. */
+async function itemsOf(t: Tenant) {
+  return admin<
+    { tool_name: string; side: string; rank: number; item_ref: string }[]
+  >`
+    select c.tool_name, c.side, i.rank, i.item_ref from context_item i
+    join tool_call c on c.id = i.tool_call_id
+    where i.environment_id = ${t.environmentId} order by c.side, i.rank`;
+}
+
+/**
+ * Same steps as `resetNormalization` (`server/normalize/reset.ts`; the tests cannot import server
+ * code): lock the cursor row (creating it if missing), delete the derived rows children first,
+ * and zero the cursor with its error state.
+ */
 async function resetDerived(t: Tenant): Promise<void> {
   const env = t.environmentId;
   await admin.begin(async (tx) => {
+    await tx`insert into normalize_cursor (tenant_id, project_id, environment_id)
+      values (${t.tenantId}, ${t.projectId}, ${env}) on conflict do nothing`;
+    await tx`select last_seq from normalize_cursor where environment_id = ${env} for update`;
     await tx`delete from context_item where environment_id = ${env}`;
     await tx`delete from tool_call where environment_id = ${env}`;
     await tx`delete from turn where environment_id = ${env}`;
@@ -385,7 +408,8 @@ async function resetDerived(t: Tenant): Promise<void> {
     await tx`delete from agent where environment_id = ${env}`;
     await tx`delete from evidence_link where environment_id = ${env}`;
     await tx`delete from normalize_skipped where environment_id = ${env}`;
-    await tx`update normalize_cursor set last_seq = 0 where environment_id = ${env}`;
+    await tx`update normalize_cursor set last_seq = 0, updated_at = now(), attempts = 0,
+      last_error = null, failed_at = null, retry_at = null where environment_id = ${env}`;
   });
 }
 
@@ -428,16 +452,20 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
       { tool_name: "send_email", sides: 2 },
     ]);
 
-    // Each chunk once, on the one retrieval call.
-    const items = await admin<
-      { tool_name: string; rank: number; item_ref: string }[]
-    >`
-      select c.tool_name, i.rank, i.item_ref from context_item i
-      join tool_call c on c.id = i.tool_call_id
-      where i.environment_id = ${tenant.environmentId} order by i.rank`;
-    expect(items).toEqual([
-      { tool_name: "search_docs", rank: 0, item_ref: "chunk-a" },
-      { tool_name: "search_docs", rank: 1, item_ref: "chunk-b" },
+    // A client/server pair is one real call, so each chunk lives once, on the server side.
+    expect(await itemsOf(tenant)).toEqual([
+      {
+        tool_name: "search_docs",
+        side: "server",
+        rank: 0,
+        item_ref: "chunk-a",
+      },
+      {
+        tool_name: "search_docs",
+        side: "server",
+        rank: 1,
+        item_ref: "chunk-b",
+      },
     ]);
 
     // Rebuild from the ledger gives the same rows as the incremental run: after the reset the
@@ -472,11 +500,90 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
       { tool_name: string; side: string; kind: string }[]
     >`select tool_name, side, kind from tool_call
       where environment_id = ${tenant.environmentId} order by tool_name, side`;
+    // The client call is `retrieval` (the OpenInference RETRIEVER inside its TOOL). The server
+    // call stays `tool`: its documents are keys on the `mcp.tool` span itself, and only a
+    // retrieval span or RETRIEVER makes a call `retrieval`.
     expect(calls).toEqual([
       { tool_name: "search_docs", side: "client", kind: "retrieval" },
       { tool_name: "search_docs", side: "server", kind: "tool" },
       { tool_name: "send_email", side: "client", kind: "tool" },
       { tool_name: "send_email", side: "server", kind: "tool" },
     ]);
+    // The pair is one call: its items live once, on the server side.
+    expect(await itemsOf(tenant)).toEqual([
+      {
+        tool_name: "search_docs",
+        side: "server",
+        rank: 0,
+        item_ref: "chunk-a",
+      },
+      {
+        tool_name: "search_docs",
+        side: "server",
+        rank: 1,
+        item_ref: "chunk-b",
+      },
+    ]);
+  });
+
+  it("takes the side of an ancestor written by two dialects the same way in any arrival order", async () => {
+    // One span (c..03) is `mcp.tool` for ctxflow (server) and a TOOL for OpenInference (client);
+    // the retrieval under it names no side and must follow the one winning side, not the order.
+    const ctxflow = ctxflowSpans.filter((s) =>
+      ["c000000000000001", "c000000000000003", "c000000000000006"].includes(
+        s.id,
+      ),
+    );
+    const sameSpanTool: SpanSpec[] = [
+      {
+        id: "c000000000000003",
+        parent: "c000000000000001",
+        name: "search_docs",
+        kind: 1,
+        from: 1_200,
+        to: 3_800,
+        attrs: {
+          "openinference.span.kind": "TOOL",
+          "tool.name": "search_docs",
+        },
+      },
+    ];
+    const bodies = [
+      instrumentation("ctxflow-otel", ctxflow),
+      instrumentation("openinference.instrumentation.langchain", sameSpanTool),
+    ];
+    const results: unknown[] = [];
+    for (const order of [bodies, [...bodies].reverse()]) {
+      const tenant = await seedTenant(admin, "dedup-order");
+      for (const body of order) {
+        expect((await postTraces(server, tenant.secret, body)).status).toBe(
+          200,
+        );
+      }
+      await waitNormalized(admin, tenant);
+      const calls = await admin<
+        { tool_name: string; side: string; kind: string }[]
+      >`select tool_name, side, kind from tool_call
+        where environment_id = ${tenant.environmentId} order by tool_name, side`;
+      results.push({ calls, items: await itemsOf(tenant) });
+    }
+    expect(results[1]).toEqual(results[0]);
+    expect(results[0]).toEqual({
+      calls: [{ tool_name: "search_docs", side: "server", kind: "retrieval" }],
+      items: [
+        {
+          tool_name: "search_docs",
+          side: "server",
+          rank: 0,
+          item_ref: "chunk-a",
+        },
+        {
+          tool_name: "search_docs",
+          side: "server",
+          rank: 1,
+          item_ref: "chunk-b",
+        },
+      ],
+    });
   });
 });
