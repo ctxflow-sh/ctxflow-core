@@ -1,5 +1,5 @@
 {
-  "id": "7c794ba4-24c9-4758-a513-800fe7f53e50",
+  "id": "7a82a7e2-5ff1-452d-bcac-2412c4d890a1",
   "prevId": "6112756f-34a9-4c5e-a726-46ece8848ac2",
   "version": "7",
   "dialect": "postgresql",
@@ -366,18 +366,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "context_item_chain_id_uq": {
-          "name": "context_item_chain_id_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "project_id",
-            "environment_id",
-            "id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -532,6 +521,45 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_first_seen_idx": {
+          "name": "conversation_first_seen_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_seen",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2041,336 +2069,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.usage_assessment": {
-      "name": "usage_assessment",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "usage_assessment_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "environment_id": {
-          "name": "environment_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "turn_id": {
-          "name": "turn_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "context_item_id": {
-          "name": "context_item_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "turn_trace_id": {
-          "name": "turn_trace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "turn_span_ref": {
-          "name": "turn_span_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "item_ref": {
-          "name": "item_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "scoring_method": {
-          "name": "scoring_method",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "score": {
-          "name": "score",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "threshold": {
-          "name": "threshold",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "used": {
-          "name": "used",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "complete": {
-          "name": "complete",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_trace_id": {
-          "name": "source_trace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_span_ref": {
-          "name": "source_span_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_started_at": {
-          "name": "source_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "confidence": {
-          "name": "confidence",
-          "type": "confidence",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "method": {
-          "name": "method",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "adapter": {
-          "name": "adapter",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "adapter_version": {
-          "name": "adapter_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "evidence_ids": {
-          "name": "evidence_ids",
-          "type": "bigint[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::bigint[]"
-        }
-      },
-      "indexes": {
-        "usage_assessment_key_uq": {
-          "name": "usage_assessment_key_uq",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "turn_trace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "item_ref",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "scoring_method",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "usage_assessment_turn_idx": {
-          "name": "usage_assessment_turn_idx",
-          "columns": [
-            {
-              "expression": "turn_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "usage_assessment_item_idx": {
-          "name": "usage_assessment_item_idx",
-          "columns": [
-            {
-              "expression": "context_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "usage_assessment_source_idx": {
-          "name": "usage_assessment_source_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_trace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "usage_assessment_environment_fk": {
-          "name": "usage_assessment_environment_fk",
-          "tableFrom": "usage_assessment",
-          "tableTo": "environment",
-          "columnsFrom": [
-            "tenant_id",
-            "project_id",
-            "environment_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "project_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "usage_assessment_turn_fk": {
-          "name": "usage_assessment_turn_fk",
-          "tableFrom": "usage_assessment",
-          "tableTo": "turn",
-          "columnsFrom": [
-            "tenant_id",
-            "project_id",
-            "environment_id",
-            "turn_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "project_id",
-            "environment_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "usage_assessment_context_item_fk": {
-          "name": "usage_assessment_context_item_fk",
-          "tableFrom": "usage_assessment",
-          "tableTo": "context_item",
-          "columnsFrom": [
-            "tenant_id",
-            "project_id",
-            "environment_id",
-            "context_item_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "project_id",
-            "environment_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

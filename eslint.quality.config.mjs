@@ -16,6 +16,8 @@ export default base.append({
     "server/db/migrations/meta/**",
     "app/components/ui/**",
   ],
+  // Rules are on here, so a stale or unneeded eslint-disable is an error (counted as eslint/unused-directive).
+  linterOptions: { reportUnusedDisableDirectives: "error" },
   plugins: { jsdoc, sonarjs },
   rules: {
     ...sonarjs.configs.recommended.rules,

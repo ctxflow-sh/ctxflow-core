@@ -1,8 +1,14 @@
 # ctxflow-core
 
+ctxflow core: ingests OpenTelemetry traces from your AI agents and shows what they did.
+
+**Using ctxflow? Start with [Getting started](docs/onboarding.md)**: sign in, create a project, get an API key, send traces, operator settings (including email).
+
+## Development
+
 The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control plane and web, in one Nuxt + Vue service (TypeScript) with Drizzle and Postgres.
 
-## Layout
+### Layout
 
 | Path                 | What it is                                               |
 | -------------------- | -------------------------------------------------------- |
@@ -19,7 +25,7 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
 
-## Run locally
+### Run locally
 
 Requires Node ≥ 24, pnpm 11 and Docker.
 
@@ -32,7 +38,7 @@ pnpm dev
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
 
-## Auth
+### Auth
 
 [Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google OAuth and the organization plugin (see Tenancy). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
 
@@ -44,13 +50,13 @@ curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 | `BETTER_AUTH_URL`                          | Public base URL of the app, e.g. `http://localhost:3000`                                                       |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google` |
 
-No mail provider yet: `sendMagicLink` (`server/auth/send-magic-link.ts`) logs the link to the server console outside production and fails in production. Replace its body to plug a provider in. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
+Mail: `sendMail` (`server/mail/index.ts`, nodemailer) sends magic links and invitations by SMTP (`CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM`). `CTXFLOW_MAIL_TRANSPORT=log` writes them to the server log instead (startup warning). Production refuses to start with neither; outside production the log is the default. A failed send is logged and the client gets a generic error. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
 
-Better Auth rate limiting is in memory per process; with more than one replica it needs database storage.
+Better Auth rate limiting is in memory per process; with more than one replica it needs database storage. The client address for rate limiting is the socket address; behind a reverse proxy set `CTXFLOW_TRUSTED_IP_HEADER` to a header your proxy sets and replaces (e.g. `x-real-ip`), else all clients share the proxy's bucket. The server copies it into an internal header (`server/auth/client-ip.ts`) and discards any client-sent value. `/organization/invite-member` is limited to 10 per minute. Organization names are validated server-side (1-80 characters, no control characters). A built server (`import.meta.dev` false) requires `BETTER_AUTH_URL` as an absolute URL (https unless localhost) and a mail transport, and fails at boot otherwise; only `nuxt dev` falls back to logging links.
 
 After changing auth plugins, regenerate the schema with `npx @better-auth/cli generate`, then `pnpm db:generate && pnpm db:migrate`.
 
-## Tenancy
+### Tenancy
 
 Organization (tenant) → project (isolation boundary) → environment (ADR-004). Organizations, members and invitations come from the Better Auth organization plugin; `project` and `environment` are own tables (`server/db/schema/tenancy.ts`). Every row carries `tenant_id` (the organization id); `environment` has a composite FK `(tenant_id, project_id)` so it cannot point at another tenant's project. A new project gets the environments `dev`, `staging` and `prod`. Row-level security on `tenant_id` is described in Row-level security.
 
@@ -67,11 +73,11 @@ Any signed-in user can create an organization (at most 10 each). Server routes c
 
 API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`; API keys under `/api/projects/:id/environments/:environmentId/api-keys` (see API keys). Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
 
-Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) logs the link outside production and fails in production, like the magic link. An invited user signs in first (the login keeps `?next`), then accepts.
+Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) sends the link with `sendMail`; the link is built from `BETTER_AUTH_URL`. An invited user signs in first (the login keeps `?next`), then accepts.
 
 Not yet: removing members, changing roles, renaming or deleting projects and environments.
 
-### Database roles
+#### Database roles
 
 Four Postgres roles (ADR-004), same in dev and production (the last two, `ctxflow_key_resolver` and `ctxflow_chain_scanner`, are below):
 
@@ -88,17 +94,17 @@ A third role, `ctxflow_key_resolver` (`NOLOGIN BYPASSRLS`), owns only the functi
 
 The fourth, `ctxflow_chain_scanner` (`NOLOGIN BYPASSRLS`), owns only `ctxflow_pending_chains(limit)` and `ctxflow_blocked_chains(limit)` (migration `0010_chain_scanner`, used by the normalizer sweep and by operators). The first returns the keys (`tenant_id`, `project_id`, `environment_id`) of the chains whose ledger head is ahead of their normalizer cursor and whose retry time has come, the least recently served first, never content. The second returns the chains with failures or skipped events (see Normalization). The role has `SELECT` on a few columns of `evidence_chain_head`, `normalize_cursor` and `normalize_skipped`. `01-roles.sh` creates it and grants it to the owner like the key resolver; migration 0010 fails with a clear message when it is missing. **Function ACLs:** a `SECURITY DEFINER` function is executable by `PUBLIC` unless revoked, and `ALTER FUNCTION ... OWNER` makes later `REVOKE`/`GRANT` run as a role that no longer owns it (PostgreSQL only warns, `no privileges could be revoked`). So a migration revokes `PUBLIC` and grants `EXECUTE` to `ctxflow_app` **before** it changes the owner, and ends with a guard that fails when `has_function_privilege('public', fn, 'EXECUTE')` is true for any `SECURITY DEFINER` function of `public`. `0004_api_key_rls` (already applied in some databases) did it in the wrong order; `0011_resolver_acl` fixes the ACL of `ctxflow_resolve_api_key` by switching to its owner (`SET LOCAL ROLE ctxflow_key_resolver`, allowed by the `SET TRUE` membership) and runs the guard. Running 0004 on a fresh database still prints the two warnings; they are harmless because 0011 follows. On an existing volume or in CI (`sh docker/initdb/01-roles.sh` already covers it) create it by hand: `CREATE ROLE ctxflow_chain_scanner NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE; GRANT ctxflow_chain_scanner TO ctxflow WITH INHERIT FALSE, SET TRUE;`.
 
-### Row-level security
+#### Row-level security
 
 `project`, `environment` and `api_key` have `ENABLE` and `FORCE ROW LEVEL SECURITY` with one `tenant_isolation` policy (`USING` and `WITH CHECK`): `tenant_id = app.tenant_id`, plus `project_id = app.project_id` when that setting is present. Ids are `text`. A missing or empty setting gives no rows (fail closed). Better Auth tables are global and have no RLS.
 
-The canonical agent tables (`agent`, `principal`, `conversation`, `turn`, `tool_call`, `context_item`, `usage_assessment`, `environment_signal`, `signal_contribution`, `evidence_link`, `normalize_cursor`, `normalize_skipped`; `server/db/schema/agent.ts`, migrations `0007_agent_model`, `0008_agent_rls`; `0009_evidence_trace_index`, `0010_chain_scanner` and `0011_resolver_acl` support the normalizer; `0012_dedup_columns` adds the nullable `turn.model` and `tool_call.kind`; `0013_signal_contribution` replaces `environment_signal.coverage` by `coverage_num` and `coverage_den` (with a CHECK that allows null or `0 <= num <= den`, `den > 0`), makes its times nullable, adds `turn.principal_id` and the table `signal_contribution`, and performs a **full normalization reset for every environment** (the adapter versions changed in T6 and T7): the migration runs as the table owner, which is subject to the `FORCE`d policies and has no `app.tenant_id`, so inside its transaction it lifts `FORCE` on the derived tables (`NO FORCE ROW LEVEL SECURITY`: the owner then bypasses RLS), deletes every derived row (canonical entities, signals, `evidence_link`, `normalize_skipped`), sets every `normalize_cursor` to 0 and clears its errors, sets `FORCE` again, and ends with the guard that proves `ENABLE` and `FORCE` on every table; the sweep then rebuilds everything from the ledger; `0014_turn_principal_idx` indexes `turn.principal_id`; `0015_usage_assessment` and `0016_usage_assessment_rls` add `usage_assessment` and a composite unique `(tenant_id, project_id, environment_id, id)` on `context_item`) have `ENABLE` and `FORCE` with one `tenant_project_isolation` policy that requires both `app.tenant_id` and `app.project_id` (open them with `withTenant(ctx, fn, { projectId })`), like the ledger. They are derived data (see Normalization), so the app role may `UPDATE` and `DELETE` them. Every entity row has `confidence`, `method`, `adapter`, `adapter_version` and its evidence, as `evidence_event.seq` values of the same chain: per-trace rows (`turn`, `tool_call`, `context_item`) hold the list in `evidence_ids`; aggregate rows (`agent`, `principal`, `conversation`, `environment_signal`) hold `first_seq`, `last_seq` and `evidence_count`; for the entities (agent, principal, conversation, the S7 signal) the full list is in `evidence_link` (`entity_kind`, `entity_id`, `seq`; insert only for the normalizer; "why does the core say this?"), while the S1-S6 signals have no links: they point to their `signal_contribution` rows, one per trace. Like the ledger, the canonical tables have a `NO ACTION` foreign key to `environment`: **deleting an environment that has canonical rows fails**, and so does one with evidence, until the rows are reset and the ledger allows it. Child rows point at their parents with composite foreign keys `(tenant_id, project_id, environment_id, <id>)` (tool_call to turn, context_item to tool_call, turn to conversation and agent, conversation to agent and principal), so a row cannot reference another chain's row; there is no `SET NULL` action, the normalizer clears references itself. The RLS migration ends with a guard that fails when one of these tables lacks enforced RLS.
+The canonical agent tables (`agent`, `principal`, `conversation`, `turn`, `tool_call`, `context_item`, `usage_assessment`, `environment_signal`, `signal_contribution`, `evidence_link`, `normalize_cursor`, `normalize_skipped`; `server/db/schema/agent.ts`, migrations `0007_agent_model`, `0008_agent_rls`; `0009_evidence_trace_index`, `0010_chain_scanner` and `0011_resolver_acl` support the normalizer; `0012_dedup_columns` adds the nullable `turn.model` and `tool_call.kind`; `0013_signal_contribution` replaces `environment_signal.coverage` by `coverage_num` and `coverage_den` (with a CHECK that allows null or `0 <= num <= den`, `den > 0`), makes its times nullable, adds `turn.principal_id` and the table `signal_contribution`, and performs a **full normalization reset for every environment** (the adapter versions changed in T6 and T7): the migration runs as the table owner, which is subject to the `FORCE`d policies and has no `app.tenant_id`, so inside its transaction it lifts `FORCE` on the derived tables (`NO FORCE ROW LEVEL SECURITY`: the owner then bypasses RLS), deletes every derived row (canonical entities, signals, `evidence_link`, `normalize_skipped`), sets every `normalize_cursor` to 0 and clears its errors, sets `FORCE` again, and ends with the guard that proves `ENABLE` and `FORCE` on every table; the sweep then rebuilds everything from the ledger; `0014_turn_principal_idx` indexes `turn.principal_id`; `0016_usage_assessment` and `0017_usage_assessment_rls` add `usage_assessment` and a composite unique `(tenant_id, project_id, environment_id, id)` on `context_item`) have `ENABLE` and `FORCE` with one `tenant_project_isolation` policy that requires both `app.tenant_id` and `app.project_id` (open them with `withTenant(ctx, fn, { projectId })`), like the ledger. They are derived data (see Normalization), so the app role may `UPDATE` and `DELETE` them. Every entity row has `confidence`, `method`, `adapter`, `adapter_version` and its evidence, as `evidence_event.seq` values of the same chain: per-trace rows (`turn`, `tool_call`, `context_item`) hold the list in `evidence_ids`; aggregate rows (`agent`, `principal`, `conversation`, `environment_signal`) hold `first_seq`, `last_seq` and `evidence_count`; for the entities (agent, principal, conversation, the S7 signal) the full list is in `evidence_link` (`entity_kind`, `entity_id`, `seq`; insert only for the normalizer; "why does the core say this?"), while the S1-S6 signals have no links: they point to their `signal_contribution` rows, one per trace. Like the ledger, the canonical tables have a `NO ACTION` foreign key to `environment`: **deleting an environment that has canonical rows fails**, and so does one with evidence, until the rows are reset and the ledger allows it. Child rows point at their parents with composite foreign keys `(tenant_id, project_id, environment_id, <id>)` (tool_call to turn, context_item to tool_call, turn to conversation and agent, conversation to agent and principal), so a row cannot reference another chain's row; there is no `SET NULL` action, the normalizer clears references itself. The RLS migration ends with a guard that fails when one of these tables lacks enforced RLS.
 
 The rule: **all access to tenant tables goes through `withTenant(ctx, (tx) => ...)`** (`server/utils/tenant.ts`), with `ctx` from `requirePermission`. It opens a transaction and sets `app.tenant_id` (and `app.project_id` when you pass `{ projectId }`) with `set_config(..., true)`, so the settings end with the transaction. Do not use `useDb()` for tenant tables; it returns no rows. The evidence ledger (see Evidence ledger) is the append-only case. Append-only tables must `REVOKE UPDATE, DELETE, TRUNCATE` from `ctxflow_app` and use separate `FOR SELECT` and `FOR INSERT` policies, not the single `USING`/`WITH CHECK` policy of `0002_rls_app_role.sql`. `withTenant` throws on an empty `tenantId` or `projectId`. RLS is declared in migration SQL, not in the Drizzle schema, so never run `drizzle-kit push`. Every new tenant table needs `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURITY` and a policy in its migration (copy `0002_rls_app_role.sql`).
 
 For RLS tests: `docker compose up -d --wait postgres`, `pnpm db:migrate`, then connect with `NUXT_DATABASE_URL` (app role) to check isolation and with `DATABASE_MIGRATION_URL` to seed data.
 
-## API keys
+### API keys
 
 Project API keys authenticate ingestion (ADR-004). Several active keys per environment; `owner`, `admin` and `member` create and revoke, `viewer` reads. Table `api_key` (`tenant_id`, `project_id`, `environment_id` with a composite FK to `environment`), RLS like the other tenant tables.
 
@@ -108,7 +114,7 @@ Project API keys authenticate ingestion (ADR-004). Several active keys per envir
 
 Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has its own checks) pass `server/middleware/csrf.ts`: the `Origin` (or `Referer`) must equal `BETTER_AUTH_URL` (the request origin when unset), and a request with a body must be `application/json`. Else 403 or 415. Ingestion (`/v1/traces`) authenticates with keys, not cookies, and lives outside `/api/`, so this middleware does not apply to it.
 
-## Ingestion
+### Ingestion
 
 `POST /v1/traces` (`server/routes/v1/traces.post.ts`, logic in `server/ingest/`) is the OTLP/HTTP trace endpoint. Producers: the ctxflow collector (protobuf, gzip) and the Python SDK.
 
@@ -127,7 +133,11 @@ Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has i
 
 Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d @spans.json localhost:3000/v1/traces`.
 
-## Evidence ledger
+### Read API
+
+Minimal read API over the canonical model (M06; not the M08 UI), permission `environment:read`, contract in `shared/agent-read.ts` (zod params, typed responses), keyset pagination (`limit`, `cursor`) by (time, id): `GET /api/environments/:id/conversations`, `GET .../conversations/:cid/turns`, `GET .../turns/:tid`. Another tenant's environment answers 404. A tool call lists at most 200 context items (`contextItemsTruncated`); turn detail is read in one snapshot. Examples: `docs/onboarding.md`.
+
+### Evidence ledger
 
 `server/ledger/` is the only module that reads or writes evidence (ADR-007: a mass store can replace Postgres behind `appendSpans` and `verifyChain`). Tables `evidence_event` and `evidence_chain_head` (migrations `0005_evidence_ledger`, `0006_ledger_rls`).
 
@@ -143,7 +153,7 @@ Setup for the RLS and ingestion tests: `docker compose up -d --wait postgres`, `
 
 Run them with `pnpm test:integration` (Docker needed): it starts the compose postgres as project `ctxflow-it` on port 55987, migrates as the owner, builds the app once and starts `.output/server/index.mjs` for the ingestion test and removes the container and volume at the end. With `CTXFLOW_IT_ADMIN_URL`, `CTXFLOW_IT_OWNER_URL` and `CTXFLOW_IT_APP_URL` set (as in CI) it uses that already bootstrapped database instead.
 
-## Normalization
+### Normalization
 
 **Dev databases:** migrations 0007-0010 of this branch were regenerated. A dev database migrated with an earlier version of the branch needs `docker compose down -v` and a new `up` (volumes are recreated and migrations run again).
 
@@ -206,7 +216,7 @@ Run them with `pnpm test:integration` (Docker needed): it starts the compose pos
 - Failures: a batch that throws rolls back and the cursor does not move, so no event is skipped. The failure is stored on `normalize_cursor` (`attempts`, `last_error` = error name and Postgres code only, `failed_at`, `retry_at`), logged as `normalize.chain_failed` and the chain is retried with exponential backoff (10 s, 20 s, ... up to 1 h); neither the hook nor the sweep touch it before `retry_at`. A success clears these columns.
 - Dead letter (poisoned events): after 5 failed attempts with the cursor not moving, the failing batch is bisected inside one transaction (savepoints) down to single events. An event that still fails is recorded in `normalize_skipped` (`seq`, `error_code` = error name and Postgres code, `adapter_version` = the adapters of the registry as `name@version`, `skipped_at`), logged as `normalize.event_skipped` (chain key, seq, error; never payload) and counted in `events_skipped`; the cursor moves past it, the rest of the batch is normalized, and the skipped span stays out of every later rebuild of its trace. Only data errors are dead-lettered (an allowlist: SQLSTATE class 22 data exception, 23 integrity, 54 program limit); anything else (a JS error or no code, 42xxx privilege or syntax, 57014 statement timeout, 08xxx, 40xxx, 53xxx, 55xxx...) is rethrown and the chain keeps its backoff, so a systemic fault never skips innocent spans. Circuit breaker: if every event of a bisected batch fails, nothing is skipped and the error is rethrown. In dead-letter mode the batch is cut to 50 events to keep the savepoints of one transaction few. `resetNormalization` clears the table, so a reset retries the skipped events.
 - Blocked chains: `listBlockedChains()` (`server/normalize/blocked.ts`; Nitro task `normalize:blocked`) calls `ctxflow_blocked_chains(limit)` (migration 0010, owned by `ctxflow_chain_scanner`): chain key, `attempts`, `last_error` (name and code), `failed_at`, `retry_at`, `lag` (ledger head minus cursor) and `skipped` (rows in `normalize_skipped`) for every chain with `attempts > 0` or skipped events, across tenants, no content.
-- Adapter versions and replay (M07): `normalize_cursor.adapter_tag` holds the `name@version` list of the adapters that wrote the chain's derived rows. When a batch starts and the tag differs from the running code (and the chain has normalized events), the runner clears the chain's derived rows and zeroes the cursor in that same transaction (the `normalize:reset` path, `clearDerived`) and replays the ledger from the start, logging `normalize.adapter_replay` (`from`, `to`) and counting `adapter_replays`; the batch then records the new tag. The sweep also lists idle chains with a different tag (`ctxflow_stale_chains(tag, limit)`, migration 0018, same ACL pattern as `ctxflow_pending_chains`), so a version bump needs no manual reset and no reset inside a migration. Bump `adapter.version` whenever an adapter's output changes (or `keys.ts` changes what it bounds): deploying the new code rebuilds every chain once. Existing chains with no tag are replayed once at the first deploy.
+- Adapter versions and replay (M07): `normalize_cursor.adapter_tag` holds the `name@version` list of the adapters that wrote the chain's derived rows. When a batch starts and the tag differs from the running code (and the chain has normalized events), the runner clears the chain's derived rows and zeroes the cursor in that same transaction (the `normalize:reset` path, `clearDerived`) and replays the ledger from the start, logging `normalize.adapter_replay` (`from`, `to`) and counting `adapter_replays`; the batch then records the new tag. The sweep also lists idle chains with a different tag (`ctxflow_stale_chains(tag, limit)`, migration 0019, same ACL pattern as `ctxflow_pending_chains`), so a version bump needs no manual reset and no reset inside a migration. Bump `adapter.version` whenever an adapter's output changes (or `keys.ts` changes what it bounds): deploying the new code rebuilds every chain once. Existing chains with no tag are replayed once at the first deploy.
 - Reset (recompute after an adapter fix or version bump, or to clear a stuck chain once the cause is fixed): `resetNormalization(chain)` (`server/normalize/reset.ts`; Nitro task `normalize:reset` with payload `{"tenantId","projectId","environmentId"}`) starts by locking the chain's cursor row (a blocking `SELECT ... FOR UPDATE`, creating the row if missing: the same lock a running batch holds, so the reset waits for it and cannot deadlock with it), then deletes every canonical row of the environment (also `usage_assessment`, `signal_contribution`, `evidence_link` and `normalize_skipped`) and zeroes the cursor in one transaction; the sweep rebuilds it from the ledger. The same by hand, as the owner (RLS applies, so set both settings; do not use a superuser, it would reset every tenant):
 
   ```sql
@@ -232,13 +242,13 @@ Run them with `pnpm test:integration` (Docker needed): it starts the compose pos
 
 - Known cost (backlog): a trace is rebuilt from all its spans whenever a batch touches it, so a trace split over k requests is read O(N^2/k) times in total (33k spans in 3 requests: about 30 s). Index `evidence_event_chain_trace_seq_idx` (0009) serves that read.
 
-## UI
+### UI
 
 Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (served by `@nuxt/fonts`), dark by default (`@nuxtjs/color-mode`). Use tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-success`…), never literal colors. Keep the gradient (`.text-gradient-brand`) and glow (`.shadow-glow`) for the logo, hero headline and primary CTA.
 
 Add a component with `npx shadcn-vue@latest add <name>`, then align it with `/ui-kit`.
 
-## Semantic conventions
+### Semantic conventions
 
 Attribute names and the content-key lists come from `ctxflow-edge` (private repo, needs `gh` logged in). Never edit `server/semconv/*` by hand; copy a new version with:
 
@@ -248,7 +258,7 @@ pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attri
 
 Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ATTRIBUTES_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied.
 
-## Code quality
+### Code quality
 
 Beyond the gates, `pnpm quality` measures what types, lint and format do not see, over `app/`, `server/`, `shared/` and `scripts/`:
 
@@ -272,9 +282,11 @@ pnpm quality:ci      # what CI runs: pnpm quality + fail if the baseline is high
 
 Ratchet: `quality-baseline.json` holds the current counts. Numbers may only go down. When one drops, run `pnpm quality:update` and commit the new baseline in the same PR; CI rejects a stale (too high) baseline.
 
+Suppressions: a finding that is legitimate on one line can be silenced with `// eslint-disable-next-line sonarjs/<rule> -- <reason>`. The sonarjs and jsdoc plugins are registered (rules off) in `eslint.config.mjs`, so the comment is valid in `pnpm lint`; `pnpm quality` reads eslint's output, where suppressed findings do not appear, so they are not counted. A reason after `--` is mandatory (`@eslint-community/eslint-comments/require-description`), and a stale or unneeded directive fails `pnpm quality` (`eslint/unused-directive`).
+
 Rule for agents (boy scout): never raise a number. Fix the findings in the files you touch, and lower the baseline in the same PR. When a metric reaches its goal, the goal becomes a hard failure.
 
-## Gates
+### Gates
 
 ```sh
 pnpm check   # eslint (0 warnings) + prettier --check + nuxt typecheck (vue-tsc, strict)

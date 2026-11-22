@@ -1,6 +1,6 @@
 {
-  "id": "d91122a8-5020-4703-a5c1-1619a36dbd13",
-  "prevId": "7c794ba4-24c9-4758-a513-800fe7f53e50",
+  "id": "699ea113-c60a-425d-a517-0c0413b39b0f",
+  "prevId": "7a82a7e2-5ff1-452d-bcac-2412c4d890a1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -532,6 +532,45 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_first_seen_idx": {
+          "name": "conversation_first_seen_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_seen",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

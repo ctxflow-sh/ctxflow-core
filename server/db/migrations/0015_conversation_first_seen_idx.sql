@@ -1,0 +1,1 @@
+CREATE INDEX "conversation_first_seen_idx" ON "conversation" USING btree ("tenant_id","project_id","environment_id","first_seen" DESC NULLS LAST,"id" DESC NULLS LAST);
