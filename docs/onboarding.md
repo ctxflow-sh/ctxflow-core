@@ -41,17 +41,41 @@ Message content (prompts, tool inputs and outputs) is never accepted: a request 
 
 ## 6. See the results
 
-Today the results are available through the API. The web UI shows projects, environments, keys and members. There are no conversation or turn endpoints yet.
+Today the results are available through the API (the web UI shows projects, environments, keys and members). The API uses your browser session cookie: sign in, then copy the `better-auth.session_token` cookie. Ids are in the URL of the project page, or in `GET <core>/api/projects/<projectId>/environments`. Data appears a few seconds after ingestion: the normalizer works in the background.
 
-The capabilities endpoint tells which signals (turns, identity, tools, context...) ctxflow has seen for an environment, when, with what coverage, and what unlocks the missing ones:
+List the conversations of an environment, newest first (the user id is shown as received):
 
 ```sh
-curl -H "Cookie: <session cookie>" \
-  <core>/api/environments/<environmentId>/capabilities
+curl -H "Cookie: better-auth.session_token=<token>" \
+  "<core>/api/environments/<environmentId>/conversations?limit=20"
+# {"items":[{"id":12,"key":"...","agent":{"serviceName":"my-agent",...},"principalRef":"luis",
+#            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
 
-The API uses the browser session cookie. The environment id is in the URL of the project page, or in `GET <core>/api/projects/<projectId>/environments`.
-Data appears after a few seconds: the normalizer processes new traces in the background.
+List pages use `limit` (1-100) and `cursor`: pass the previous `nextCursor` to get the next page; it is `null` on the last page.
+
+Turns of a conversation, in time order:
+
+```sh
+curl -H "Cookie: better-auth.session_token=<token>" \
+  "<core>/api/environments/<environmentId>/conversations/<conversationId>/turns"
+```
+
+One turn with its tokens, model, status, tool calls (`side` client or server, `kind`, `pairId` linking both sides of a call) and the context items they returned (`ref`, `score`, `declaredC1`, `hasContentHash`):
+
+```sh
+curl -H "Cookie: better-auth.session_token=<token>" \
+  "<core>/api/environments/<environmentId>/turns/<turnId>"
+```
+
+Which signals ctxflow has seen (turns, identity, tools, context...), when, with what coverage, and what unlocks the missing ones:
+
+```sh
+curl -H "Cookie: better-auth.session_token=<token>" \
+  "<core>/api/environments/<environmentId>/capabilities"
+```
+
+An environment or conversation of another organization answers `404`.
 
 ## Operator notes
 
