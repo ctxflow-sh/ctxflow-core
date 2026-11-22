@@ -210,6 +210,10 @@ function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
   const { span, spanAttributes: a } = ctx.input;
   const tokensIn = tokenCount(a.number("gen_ai.usage.input_tokens"));
   const tokensOut = tokenCount(a.number("gen_ai.usage.output_tokens"));
+  const model = firstNonEmpty(
+    a.string("gen_ai.response.model"),
+    a.string("gen_ai.request.model"),
+  );
   ctx.out.turns.push({
     traceId: span.traceId,
     rootSpanId: span.spanId,
@@ -221,6 +225,7 @@ function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
     endedAt: ctx.endedAt,
     ...(tokensIn === undefined ? {} : { tokensIn }),
     ...(tokensOut === undefined ? {} : { tokensOut }),
+    ...(model === undefined ? {} : { model }),
     status: statusOfCode(span.status.code),
     prov: ctx.nameProv,
   });

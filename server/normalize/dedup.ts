@@ -11,7 +11,7 @@
  *    tool call, as is an LLM span nested in an LLM span, when it is the only child and no other
  *    draft describes a span in between; and the same tool or LLM call written by two dialects:
  *    tools of the same name and kind (a generic name such as `retrieval` matches a real name only
- *    when one span encloses the other), LLM calls of compatible models. Without an enclosing
+ *    when one span encloses the other), LLM calls of compatible models (equal, or plus a version suffix). Without an enclosing
  *    span the two must overlap in time by at least 0.8 of their union when their content agrees
  *    (same usage, same documents) and 0.95 when nothing tells them apart, so parallel calls stay
  *    apart. Per field the dialect with the most information wins (`dedup-merge.ts`); the evidence
@@ -19,7 +19,8 @@
  * 2. One turn per trace. AGENT / `invoke_*` / `agent.turn` spans beat CHAIN: the turn is the
  *    outermost AGENT (a CHAIN that contains an AGENT does not win), else the outermost CHAIN,
  *    earliest first. Another turn candidate of a different dialect with a similar time range
- *    (overlap of at least half of the union) is the same turn seen twice: its fields complete the
+ *    (overlap of at least half of the union; also a CHAIN, agent precedence only picks the turn
+ *    span) is the same turn seen twice: its fields complete the
  *    turn, except a candidate below the turn (a sub-agent), which lends no usage, name, model or
  *    status. A trace with no agent span, tool call, retrieval or LLM call (building an index) has
  *    no turn, and so no tool calls or items. With such activity but no turn span, the turn is
@@ -168,10 +169,20 @@ function mergeTools(
   return { calls, spanMap };
 }
 
-/** Model names that can be one model: equal, or one is the other with a version suffix. */
+/** What a model name may add to be the same model: a date, a four digit revision, `@tag` or `-latest`. */
+const VERSION_SUFFIX = /^(?:-\d{4}(?:-\d{2}-\d{2})?|-\d{8}|@\S+|-latest)$/;
+
+/**
+ * Model names that can be one model: equal (any case), or one is the other plus a version suffix
+ * (`gpt-4o` and `gpt-4o-2024-08-06`; not `gpt-4` and `gpt-4o`).
+ */
 function sameModel(a: string, b: string): boolean {
   const [x, y] = [a.toLowerCase(), b.toLowerCase()];
-  return x === y || x.startsWith(y) || y.startsWith(x);
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return (
+    short === long ||
+    (long.startsWith(short) && VERSION_SUFFIX.test(long.slice(short.length)))
+  );
 }
 
 /** Share of the larger count that two token counts of one call may differ by (cache tokens). */
@@ -261,7 +272,7 @@ function chooseTurn(
         startOf(a) - startOf(b) || a.rootSpanId.localeCompare(b.rootSpanId),
     );
   if (root === undefined) return undefined;
-  const peers = pool
+  const peers = merged
     .filter((o) => o !== root)
     .map((o) => ({ o, near: overlap(turnInterval(root), turnInterval(o)) }))
     .filter((p) => p.near >= SAME_TURN_OVERLAP)
