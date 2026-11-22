@@ -11,7 +11,7 @@
     "jscpd/duplicatedLinesPct": 0.42,
     "knip/dependencies": 2,
     "knip/unlisted": 3,
-    "knip/exports": 44,
+    "knip/exports": 43,
     "knip/types": 13,
     "docs/excess": 4,
     "audit/highOrCritical": 0

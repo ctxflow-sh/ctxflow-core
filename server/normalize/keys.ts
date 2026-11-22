@@ -16,7 +16,7 @@ import {
 
 /**
  * Longest natural key stored as is. A longer value (`agent.service_name`, `principal.user_ref`,
- * `conversation_key`, the references to them, and the item ref and scoring method of a usage row), or any value that starts with `sha256:`, is
+ * `conversation_key`, the references to them, the `item_ref` of a context item or usage row, and the scoring method of a usage row), or any value that starts with `sha256:`, is
  * stored as `sha256:<hex of its UTF-8>`:
  * deterministic, so the same value always maps to the same row, and it keeps the unique indexes
  * far below the btree row limit, so one hostile value cannot poison a chain.
@@ -52,6 +52,10 @@ function boundKeys(out: Entities): Entities {
         ...(userRef === undefined ? {} : { userRef: boundKey(userRef) }),
       };
     }),
+    contextItems: out.contextItems.map((d) => ({
+      ...d,
+      itemRef: boundKey(d.itemRef),
+    })),
     usage: out.usage.map((d) => ({
       ...d,
       itemRef: boundKey(d.itemRef),

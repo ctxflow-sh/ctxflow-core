@@ -31,6 +31,7 @@ import { openInferenceAdapter } from "./adapters/openinference";
 import { otelGenAiAdapter } from "./adapters/otel-genai";
 import { dedup } from "./dedup";
 import { prepareDrafts } from "./keys";
+import { clearDerived } from "./reset";
 import type { SpanInfo } from "./trace-index";
 import { AdapterRegistry } from "./registry";
 import { writeEntities, type AggregateEntities } from "./store";
@@ -394,6 +395,32 @@ async function isolate(
   }
 }
 
+/**
+ * Adapter versions changed since the chain was normalized (`normalize_cursor.adapter_tag`): its
+ * rows are stale, so clear them and zero the cursor in the open transaction (the same as
+ * `resetNormalization`); the ledger is then replayed from the start. Returns the cursor to use.
+ */
+async function replayIfStale<
+  T extends { lastSeq: number; adapterTag: string | null },
+>(
+  tx: TenantTx,
+  chain: LedgerContext,
+  tag: string,
+  stored: T,
+): Promise<T & { attempts?: number }> {
+  if (stored.adapterTag === tag || stored.lastSeq === 0) return stored;
+  await clearDerived(tx, chain);
+  count("adapter_replays");
+  logEvent("normalize.adapter_replay", {
+    tenantId: chain.tenantId,
+    projectId: chain.projectId,
+    environmentId: chain.environmentId,
+    from: stored.adapterTag,
+    to: tag,
+  });
+  return { ...stored, lastSeq: 0, attempts: 0, backedOff: false };
+}
+
 /** One batch in one transaction. Returns null when there is nothing after the cursor. */
 async function normalizeBatch(
   chain: LedgerContext,
@@ -410,9 +437,10 @@ async function normalizeBatch(
           environmentId: chain.environmentId,
         })
         .onConflictDoNothing();
-      const [cursor] = await tx
+      const [stored] = await tx
         .select({
           lastSeq: normalizeCursor.lastSeq,
+          adapterTag: normalizeCursor.adapterTag,
           attempts: normalizeCursor.attempts,
           backedOff: sql<boolean>`coalesce(${normalizeCursor.retryAt} > now(), false)`,
         })
@@ -427,9 +455,10 @@ async function normalizeBatch(
         .for("update", { skipLocked: true });
       // No row: another normalizer holds the lock. It may have read the head already, so the caller
       // that has new events asks for a rerun (`requestNormalize`); across processes the sweep does.
-      if (cursor === undefined) return null;
-      if (cursor.backedOff && !options.ignoreBackoff) return null;
-
+      if (stored === undefined) return null;
+      if (stored.backedOff && !options.ignoreBackoff) return null;
+      const tag = options.registry.versionTag();
+      const cursor = await replayIfStale(tx, chain, tag, stored);
       const limit =
         cursor.attempts >= DEAD_LETTER_AFTER
           ? Math.min(options.batchSize, DEAD_LETTER_BATCH)
@@ -472,6 +501,7 @@ async function normalizeBatch(
         .update(normalizeCursor)
         .set({
           lastSeq: last.seq,
+          adapterTag: tag,
           updatedAt: new Date(),
           attempts: nextAttempts,
           lastError: null,

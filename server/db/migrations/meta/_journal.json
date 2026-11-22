@@ -120,6 +120,20 @@
       "when": 1795349046429,
       "tag": "0016_usage_assessment_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795350367407,
+      "tag": "0017_usage_checks_adapter_tag",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795350368407,
+      "tag": "0018_stale_chains",
+      "breakpoints": true
     }
   ]
 }

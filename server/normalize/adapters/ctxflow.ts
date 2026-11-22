@@ -49,7 +49,7 @@ import {
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "7";
+const VERSION = "8";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -118,10 +118,21 @@ function stringList(a: AdapterInput["spanAttributes"], key: string): string[] {
   return value.filter((v): v is string => typeof v === "string" && v !== "");
 }
 
-/** Number of an attribute list member: a double, or an int (the ledger keeps ints as strings). */
-function numberOf(value: unknown): number | undefined {
+/** The members of a list attribute as they came (empty when it is not a list): positions matter. */
+function rawList(a: AdapterInput["spanAttributes"], key: string): unknown[] {
+  const value = a.json(key);
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * A score or threshold of an attribute member: a double, or an int (the ledger keeps ints as
+ * strings), finite and inside [0, 1]; anything else is absent.
+ */
+function unitNumber(value: unknown): number | undefined {
   const n = typeof value === "string" && value !== "" ? Number(value) : value;
-  return typeof n === "number" && Number.isFinite(n) ? n : undefined;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1
+    ? n
+    : undefined;
 }
 
 /** What a span is, from its name and keys. */
@@ -324,28 +335,29 @@ function addUsage(ctx: Ctx): void {
   const { span, spanAttributes: a } = ctx.input;
   const method = nonEmpty(a.string(USAGE_METHOD));
   if (method === undefined) return;
-  const ids = [
-    ...stringList(a, USAGE_CHUNK_IDS),
-    ...stringList(a, USAGE_RECORD_IDS),
-  ];
-  const scoreList = a.json(USAGE_SCORES);
-  const scores = Array.isArray(scoreList) ? scoreList.map(numberOf) : [];
+  // Scores pair with ids by their raw position (chunk ids, then record ids): an invalid id is
+  // skipped without shifting the ones after it.
+  const ids = [...rawList(a, USAGE_CHUNK_IDS), ...rawList(a, USAGE_RECORD_IDS)];
+  const scores = rawList(a, USAGE_SCORES).map(unitNumber);
   const hasUsedList =
     a.has(USAGE_USED_CHUNK_IDS) || a.has(USAGE_USED_RECORD_IDS);
   const usedIds = new Set([
     ...stringList(a, USAGE_USED_CHUNK_IDS),
     ...stringList(a, USAGE_USED_RECORD_IDS),
   ]);
-  const threshold = numberOf(a.json(USAGE_THRESHOLD));
+  const threshold = unitNumber(a.json(USAGE_THRESHOLD));
   const complete = a.bool(USAGE_COMPLETE);
-  // The turn a usage span scores is named by its first span link (the registry declares no
-  // attribute for it); without a link it is the turn of the span's own trace.
+  // The turn a usage span scores: the turn of its own trace when the span has a parent there;
+  // a root usage span (the worker's own trace) names it by its first span link.
   const link = span.links[0];
-  const turnTraceId = link?.traceId ?? span.traceId;
-  const turnSpanRef = link?.spanId;
+  const useLink = span.parentSpanId === "" || link?.traceId === span.traceId;
+  const turnTraceId =
+    span.parentSpanId === "" ? (link?.traceId ?? span.traceId) : span.traceId;
+  const turnSpanRef = useLink ? link?.spanId : undefined;
   const seen = new Set<string>();
   ids.forEach((itemRef, i) => {
-    if (seen.has(itemRef)) return;
+    if (typeof itemRef !== "string" || itemRef === "" || seen.has(itemRef))
+      return;
     seen.add(itemRef);
     const score = scores[i];
     const used = hasUsedList

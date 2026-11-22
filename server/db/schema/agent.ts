@@ -372,6 +372,14 @@ export const usageAssessment = pgTable(
   },
   (t) => [
     environmentFk("usage_assessment_environment_fk", t),
+    check(
+      "usage_assessment_score_ck",
+      sql`${t.score} is null or (${t.score} >= 0 and ${t.score} <= 1)`,
+    ),
+    check(
+      "usage_assessment_threshold_ck",
+      sql`${t.threshold} is null or (${t.threshold} >= 0 and ${t.threshold} <= 1)`,
+    ),
     parentFk("usage_assessment_turn_fk", t, t.turnId, turn),
     parentFk(
       "usage_assessment_context_item_fk",
@@ -511,6 +519,11 @@ export const normalizeCursor = pgTable(
     failedAt: timestamp("failed_at", { withTimezone: true }),
     /** Earliest time the next run may start (exponential backoff); null when healthy. */
     retryAt: timestamp("retry_at", { withTimezone: true }),
+    /**
+     * `AdapterRegistry.versionTag()` of the code that wrote the derived rows; when it differs
+     * from the running code the runner resets the chain and replays the ledger. Null: not known.
+     */
+    adapterTag: text("adapter_tag"),
   },
   (t) => [
     primaryKey({ columns: [t.tenantId, t.projectId, t.environmentId] }),

@@ -2,13 +2,14 @@
  * Stage `usage` (M07 T5): turns the usage drafts of the spans of a batch into the rows of
  * `usage_assessment`. Pure, like `dedup`, so a rebuild gives the same rows as an incremental run.
  *
- * Join to the turn. A `ctxflow.usage` span names the turn it scores by TRACE: the trace of the
- * span itself (the evaluator emitted it inside the turn's trace), or, when the span has span
- * links, the trace of its FIRST link (the edge worker emits the span in a trace of its own and
- * links it to the `agent.turn` span; the semconv registry declares no attribute for this and the
- * custody guard rejects unknown `ctxflow.usage.*` keys). A trace has one turn (`dedup`), so the
- * trace id identifies it; the span id of the link is kept as declared (`turn_span_ref`) and is not
- * required to match, because `dedup` may choose or synthesize another root span for the turn.
+ * Join to the turn. A `ctxflow.usage` span names the turn it scores by TRACE. When the span has a
+ * parent in its trace (the edge worker emits it as a child of the turn's root and also links it to
+ * the root), the turn is the one of the span's own trace. When it is a root span (a trace of its
+ * own), the turn is the one of the trace of its FIRST SPAN LINK. The semconv registry declares
+ * no attribute for this and the custody guard rejects unknown `ctxflow.usage.*` keys. A trace has
+ * one turn (`dedup`), so the trace id identifies it; the span id of the link is kept as declared
+ * (`turn_span_ref`) and is not required to match, because `dedup` may choose or synthesize
+ * another root span for the turn.
  * The row stores that trace id and resolves `turn_id` and `context_item_id` when the canonical
  * rows exist (`store.ts`), in either order of arrival: `turn_id` is null while the turn is
  * unknown, `context_item_id` while no item of the turn has the same `item_ref`.

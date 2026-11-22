@@ -32,6 +32,7 @@ import {
   type SignalAggregate,
 } from "./aggregate";
 import { unionSeqs } from "./evidence";
+import { count, logEvent } from "./metrics";
 import { deriveSignals } from "./signals";
 import { dedupUsage, usageKey } from "./usage";
 import type { TraceEntities } from "./dedup";
@@ -151,7 +152,8 @@ function excluded(column: PgColumn): SQL {
 /** True when any of the columns would change; the guard of every `DO UPDATE`. */
 function anyChange(...columns: PgColumn[]): SQL {
   const parts = columns.map((c) => sql`${c} is distinct from ${excluded(c)}`);
-  return sql.join(parts, sql` or `);
+  const any = sql.join(parts, sql` or `);
+  return sql`(${any})`;
 }
 
 /** Filter of one chain (tenant, project, environment) on a table with the chain key columns. */
@@ -747,8 +749,11 @@ async function resolveUsage(
             and i.tenant_id = ${chain.tenantId} and i.project_id = ${chain.projectId}
           order by c.span_ref, i.rank limit 1) as item_id
         from usage_assessment u
-        left join turn t on t.tenant_id = u.tenant_id and t.project_id = u.project_id
-          and t.environment_id = u.environment_id and t.trace_id = u.turn_trace_id
+        left join lateral (
+          select x.id from turn x
+          where x.tenant_id = u.tenant_id and x.project_id = u.project_id
+            and x.environment_id = u.environment_id and x.trace_id = u.turn_trace_id
+          order by x.root_span_id limit 1) t on true
         where u.tenant_id = ${chain.tenantId} and u.project_id = ${chain.projectId}
           and u.environment_id = ${chain.environmentId} and u.turn_trace_id in (${list}))
       update usage_assessment u set turn_id = r.turn_id, context_item_id = r.item_id
@@ -756,6 +761,25 @@ async function resolveUsage(
       where u.id = r.id and u.tenant_id = ${chain.tenantId} and u.project_id = ${chain.projectId}
         and (u.turn_id is distinct from r.turn_id
           or u.context_item_id is distinct from r.item_id)`);
+    const [open] = await tx.execute<{ no_turn: string; no_item: string }>(sql`
+      select count(*) filter (where turn_id is null)::text as no_turn,
+        count(*) filter (where turn_id is not null and context_item_id is null)::text as no_item
+      from usage_assessment
+      where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
+        and environment_id = ${chain.environmentId} and turn_trace_id in (${list})`);
+    const noTurn = Number(open?.no_turn ?? 0);
+    const noItem = Number(open?.no_item ?? 0);
+    if (noTurn + noItem > 0) {
+      count("usage_unresolved_turn", noTurn);
+      count("usage_unresolved_item", noItem);
+      logEvent("normalize.usage_unresolved", {
+        tenantId: chain.tenantId,
+        projectId: chain.projectId,
+        environmentId: chain.environmentId,
+        withoutTurn: noTurn,
+        withoutItem: noItem,
+      });
+    }
   }
 }
 
