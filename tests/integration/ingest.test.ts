@@ -1,28 +1,12 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { postTraces, startServer, type RunningServer } from "./harness.ts";
 import { seedTenant, type Tenant } from "./seed.ts";
 
 let admin: postgres.Sql;
-let server: ChildProcess;
-let baseUrl = "";
+let server: RunningServer;
 let tenant: Tenant;
 let revoked: Tenant;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 /** OTLP/JSON request with one span; `extra` adds attributes to it. */
 function otlp(
@@ -58,14 +42,7 @@ function otlp(
 }
 
 function post(secret: string | undefined, body: unknown): Promise<Response> {
-  return fetch(`${baseUrl}/v1/traces`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(secret === undefined ? {} : { authorization: `Bearer ${secret}` }),
-    },
-    body: JSON.stringify(body),
-  });
+  return postTraces(server, secret, body);
 }
 
 async function chain(t: Tenant) {
@@ -82,34 +59,11 @@ beforeAll(async () => {
   revoked = await seedTenant(admin, "rev");
   await admin`update api_key set revoked_at = now() where id = ${revoked.keyId}`;
 
-  const port = await freePort();
-  baseUrl = `http://127.0.0.1:${port}`;
-  server = spawn("node", [".output/server/index.mjs"], {
-    stdio: ["ignore", "ignore", "inherit"],
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      PORT: String(port),
-      HOST: "127.0.0.1",
-      NUXT_DATABASE_URL: inject("appUrl"),
-      BETTER_AUTH_SECRET: "integration-test-secret-0123456789abcdef",
-      BETTER_AUTH_URL: baseUrl,
-    },
-  });
-  for (let i = 0; i < 240; i++) {
-    const ok = await fetch(`${baseUrl}/api/health`)
-      .then(
-        async (r) => ((await r.json()) as { status?: string }).status === "ok",
-      )
-      .catch(() => false);
-    if (ok) return;
-    await sleep(500);
-  }
-  throw new Error("the Nuxt server did not become healthy");
+  server = await startServer();
 });
 
 afterAll(async () => {
-  server?.kill("SIGTERM");
+  server?.process.kill("SIGTERM");
   await admin.end();
 });
 

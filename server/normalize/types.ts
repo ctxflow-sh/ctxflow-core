@@ -225,6 +225,8 @@ export interface ToolCallDraft {
   toolName: string;
   kind: ToolKind;
   side: "client" | "server";
+  /** The side is a default (the span says nothing): `dedup` takes it from the enclosing tool call. */
+  sideInferred?: boolean;
   startedAt?: Date;
   endedAt?: Date;
   status?: SpanStatus;

@@ -102,7 +102,7 @@ interface ToolFacts {
   docs: string;
 }
 
-/** Same side, same kind of tool; the name must match, or be generic when one span encloses the other. */
+/** Same side, tool or retrieval (a tool that wraps a retriever is one call either way; rerank only matches rerank); the name must match, or be generic when one span encloses the other. */
 function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
   const [x, y] = [a.call, b.call];
   if (x.side !== y.side || (x.kind === "rerank") !== (y.kind === "rerank"))
@@ -111,8 +111,6 @@ function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
     const generic =
       GENERIC_TOOL_NAMES.has(x.toolName) || GENERIC_TOOL_NAMES.has(y.toolName);
     if (!related || !generic) return undefined;
-  } else if (!related && x.kind !== y.kind) {
-    return undefined;
   }
   if (!related && a.docs !== "" && b.docs !== "") {
     return a.docs === b.docs ? "evidence" : "weak";
@@ -120,13 +118,43 @@ function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
   return "neutral";
 }
 
+/**
+ * A draft whose side is only a default (`sideInferred`: a retrieval span that names no side) takes
+ * the side of the nearest ancestor span that is a tool call; with none it keeps the default. The
+ * side of an ancestor is the one `mergeToolCalls` gives (the same precedence for every draft
+ * order), so two dialects on the ancestor do not make the result depend on arrival order.
+ */
+function resolveSides(
+  drafts: readonly ToolCallDraft[],
+  index: SpanIndex,
+): ToolCallDraft[] {
+  const bySpan = new Map<string, ToolCallDraft[]>();
+  for (const d of drafts) {
+    if (d.sideInferred === true) continue;
+    const list = bySpan.get(d.spanRef) ?? [];
+    list.push(d);
+    bySpan.set(d.spanRef, list);
+  }
+  const sideOfSpan = new Map<string, "client" | "server">();
+  for (const [spanRef, list] of bySpan) {
+    sideOfSpan.set(spanRef, mergeToolCalls(list, index).side);
+  }
+  return drafts.map((d) => {
+    if (d.sideInferred !== true) return d;
+    const parent = index.findAncestor(d.spanRef, (a) => sideOfSpan.has(a));
+    const side = parent === undefined ? undefined : sideOfSpan.get(parent);
+    return side === undefined ? d : { ...d, side };
+  });
+}
+
 /** Tool calls, one per operation, and the final span of every span that was merged into one. */
 function mergeTools(
-  drafts: readonly ToolCallDraft[],
+  rawDrafts: readonly ToolCallDraft[],
   items: readonly ContextItemDraft[],
   index: SpanIndex,
   described: ReadonlySet<string>,
 ): { calls: ToolCallDraft[]; spanMap: Map<string, string> } {
+  const drafts = resolveSides(rawDrafts, index);
   const merged = memoize((c: Cluster<ToolCallDraft>) =>
     mergeToolCalls(c.drafts, index),
   );
@@ -156,7 +184,7 @@ function mergeTools(
     overlapKey: ({ call }) =>
       call.kind === "rerank"
         ? `rerank|${call.side}`
-        : `${call.kind}|${call.toolName}|${call.side}`,
+        : `call|${call.toolName}|${call.side}`,
     relatedKey: ({ call }) =>
       `${call.kind === "rerank" ? "rerank" : "call"}|${call.side}`,
     agree: agreeTools,
@@ -556,6 +584,35 @@ function remapItems(
 }
 
 /**
+ * A client and a server call that are paired are one real call, so its items live once: on the
+ * server call when it has them, else on the client call. A client item is dropped when the paired
+ * server call has an item with the same `(item_ref, rank)`.
+ */
+function dedupPairItems(
+  calls: readonly ToolCallDraft[],
+  items: readonly ContextItemDraft[],
+): ContextItemDraft[] {
+  const serverKeys = new Map<string, Set<string>>();
+  const pairOfSpan = new Map<string, string>();
+  for (const c of calls) {
+    if (c.pairId !== undefined) pairOfSpan.set(c.spanRef, c.pairId);
+  }
+  const key = (i: ContextItemDraft) => `${i.itemRef}\u0000${i.rank}`;
+  for (const c of calls) {
+    if (c.side !== "server" || c.pairId === undefined) continue;
+    const keys = serverKeys.get(c.pairId) ?? new Set<string>();
+    for (const i of items) if (i.toolSpanRef === c.spanRef) keys.add(key(i));
+    serverKeys.set(c.pairId, keys);
+  }
+  const sideOfSpan = new Map(calls.map((c) => [c.spanRef, c.side]));
+  return items.filter((i) => {
+    if (sideOfSpan.get(i.toolSpanRef) !== "client") return true;
+    const pair = pairOfSpan.get(i.toolSpanRef);
+    return pair === undefined || !serverKeys.get(pair)?.has(key(i));
+  });
+}
+
+/**
  * Unites the drafts of one trace (see the file header). `spans` are all the spans of the trace,
  * also those no adapter described.
  */
@@ -598,9 +655,10 @@ export function dedup(
   if (conversationKey !== undefined) turn.conversationKey = conversationKey;
   const userRef = traceUser(drafts.flatMap((d) => d.principals));
   if (userRef !== undefined) turn.userRef = userRef;
+  const paired = pairToolCalls(calls, index);
   return {
     turns: [turn],
-    toolCalls: pairToolCalls(calls, index),
-    contextItems: remapItems(items, spanMap, index),
+    toolCalls: paired,
+    contextItems: dedupPairItems(paired, remapItems(items, spanMap, index)),
   };
 }
