@@ -16,6 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:e2e": "playwright test",
     "quality": "node scripts/quality.ts",
     "quality:update": "node scripts/quality.ts --update",
     "quality:ci": "node scripts/quality.ts --ci"
@@ -49,6 +50,7 @@
     "@nuxt/eslint": "^1.17.0",
     "@nuxt/fonts": "^1.2.0",
     "@nuxtjs/color-mode": "^4.1.0",
+    "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.6",
     "@types/nodemailer": "^8.0.2",
     "drizzle-kit": "^0.31.11",

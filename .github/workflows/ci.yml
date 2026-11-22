@@ -71,3 +71,49 @@ jobs:
           PGPASSWORD: postgres
       # Builds the app once (global setup), then starts .output/server/index.mjs.
       - run: pnpm test:integration
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ctxflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-retries 15
+    env:
+      CTXFLOW_E2E_ADMIN_URL: postgres://postgres:postgres@localhost:5432/ctxflow
+      CTXFLOW_E2E_OWNER_URL: postgres://ctxflow:ctxflow@localhost:5432/ctxflow
+      CTXFLOW_E2E_APP_URL: postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Create database roles
+        run: sh docker/initdb/01-roles.sh
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: ctxflow
+          PGHOST: localhost
+          PGPASSWORD: postgres
+      - uses: actions/cache@v4
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --with-deps chromium
+        if: steps.browsers.outputs.cache-hit != 'true'
+      - run: pnpm exec playwright install-deps chromium
+        if: steps.browsers.outputs.cache-hit == 'true'
+      # Builds the app once (global setup), then starts .output/server/index.mjs.
+      - run: pnpm test:e2e
