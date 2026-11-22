@@ -26,6 +26,7 @@ import { describeError, isDataError } from "../utils/db-errors";
 import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import { ctxflowAdapter } from "./adapters/ctxflow";
+import { openInferenceAdapter } from "./adapters/openinference";
 import { otelGenAiAdapter } from "./adapters/otel-genai";
 import { dedup } from "./dedup";
 import { prepareDrafts } from "./keys";
@@ -43,9 +44,10 @@ import {
   type ScopePayload,
 } from "./types";
 
-/** Adapters of the running core. T3 added `ctxflow`, T5 `otel-genai`; T4 adds the last. */
+/** Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5). */
 export const defaultRegistry = new AdapterRegistry([
   ctxflowAdapter,
+  openInferenceAdapter,
   otelGenAiAdapter,
 ]);
 
