@@ -78,6 +78,14 @@ export const evidenceEvent = pgTable(
       table.projectId,
       table.traceId,
     ),
+    /** Normalizer: all spans of a trace in a chain, in `seq` order. */
+    index("evidence_event_chain_trace_seq_idx").on(
+      table.tenantId,
+      table.projectId,
+      table.environmentId,
+      table.traceId,
+      table.seq,
+    ),
   ],
 );
 
