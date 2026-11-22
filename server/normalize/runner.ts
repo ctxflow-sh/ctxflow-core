@@ -395,30 +395,68 @@ async function isolate(
   }
 }
 
+/** Locks the chain's cursor row (`FOR UPDATE SKIP LOCKED`); undefined when another run holds it. */
+async function lockCursor(tx: TenantTx, chain: LedgerContext) {
+  const [row] = await tx
+    .select({
+      lastSeq: normalizeCursor.lastSeq,
+      adapterTag: normalizeCursor.adapterTag,
+      attempts: normalizeCursor.attempts,
+      backedOff: sql<boolean>`coalesce(${normalizeCursor.retryAt} > now(), false)`,
+    })
+    .from(normalizeCursor)
+    .where(
+      and(
+        eq(normalizeCursor.tenantId, chain.tenantId),
+        eq(normalizeCursor.projectId, chain.projectId),
+        eq(normalizeCursor.environmentId, chain.environmentId),
+      ),
+    )
+    .for("update", { skipLocked: true });
+  return row;
+}
+
 /**
  * Adapter versions changed since the chain was normalized (`normalize_cursor.adapter_tag`): its
- * rows are stale, so clear them and zero the cursor in the open transaction (the same as
- * `resetNormalization`); the ledger is then replayed from the start. Returns the cursor to use.
+ * rows are stale, so clear them, zero the cursor and store the new tag, in a transaction of its
+ * own that commits before the first replay batch. A replay batch that then fails rolls back only
+ * itself: the failure counts on the cursor (`attempts`, kept across the reset, backoff, dead
+ * letter) like any other, and the reset is not repeated, so a poisoned event cannot block the chain after an upgrade.
  */
-async function replayIfStale<
-  T extends { lastSeq: number; adapterTag: string | null },
->(
-  tx: TenantTx,
+async function resetIfStale(
   chain: LedgerContext,
-  tag: string,
-  stored: T,
-): Promise<T & { attempts?: number }> {
-  if (stored.adapterTag === tag || stored.lastSeq === 0) return stored;
-  await clearDerived(tx, chain);
-  count("adapter_replays");
-  logEvent("normalize.adapter_replay", {
-    tenantId: chain.tenantId,
-    projectId: chain.projectId,
-    environmentId: chain.environmentId,
-    from: stored.adapterTag,
-    to: tag,
-  });
-  return { ...stored, lastSeq: 0, attempts: 0, backedOff: false };
+  options: Required<NormalizeOptions>,
+): Promise<void> {
+  const tag = options.registry.versionTag();
+  await withTenant(
+    chain,
+    async (tx) => {
+      const stored = await lockCursor(tx, chain);
+      if (stored === undefined) return;
+      if (stored.backedOff && !options.ignoreBackoff) return;
+      if (stored.adapterTag === tag || stored.lastSeq === 0) return;
+      await clearDerived(tx, chain);
+      await tx
+        .update(normalizeCursor)
+        .set({ adapterTag: tag, attempts: stored.attempts })
+        .where(
+          and(
+            eq(normalizeCursor.tenantId, chain.tenantId),
+            eq(normalizeCursor.projectId, chain.projectId),
+            eq(normalizeCursor.environmentId, chain.environmentId),
+          ),
+        );
+      count("adapter_replays");
+      logEvent("normalize.adapter_replay", {
+        tenantId: chain.tenantId,
+        projectId: chain.projectId,
+        environmentId: chain.environmentId,
+        from: stored.adapterTag,
+        to: tag,
+      });
+    },
+    { projectId: chain.projectId },
+  );
 }
 
 /** One batch in one transaction. Returns null when there is nothing after the cursor. */
@@ -426,6 +464,8 @@ async function normalizeBatch(
   chain: LedgerContext,
   options: Required<NormalizeOptions>,
 ): Promise<NormalizeResult | null> {
+  await resetIfStale(chain, options);
+  const tag = options.registry.versionTag();
   return withTenant(
     chain,
     async (tx) => {
@@ -437,28 +477,12 @@ async function normalizeBatch(
           environmentId: chain.environmentId,
         })
         .onConflictDoNothing();
-      const [stored] = await tx
-        .select({
-          lastSeq: normalizeCursor.lastSeq,
-          adapterTag: normalizeCursor.adapterTag,
-          attempts: normalizeCursor.attempts,
-          backedOff: sql<boolean>`coalesce(${normalizeCursor.retryAt} > now(), false)`,
-        })
-        .from(normalizeCursor)
-        .where(
-          and(
-            eq(normalizeCursor.tenantId, chain.tenantId),
-            eq(normalizeCursor.projectId, chain.projectId),
-            eq(normalizeCursor.environmentId, chain.environmentId),
-          ),
-        )
-        .for("update", { skipLocked: true });
+      const stored = await lockCursor(tx, chain);
       // No row: another normalizer holds the lock. It may have read the head already, so the caller
       // that has new events asks for a rerun (`requestNormalize`); across processes the sweep does.
       if (stored === undefined) return null;
       if (stored.backedOff && !options.ignoreBackoff) return null;
-      const tag = options.registry.versionTag();
-      const cursor = await replayIfStale(tx, chain, tag, stored);
+      const cursor = stored;
       const limit =
         cursor.attempts >= DEAD_LETTER_AFTER
           ? Math.min(options.batchSize, DEAD_LETTER_BATCH)
