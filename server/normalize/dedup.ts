@@ -102,7 +102,7 @@ interface ToolFacts {
   docs: string;
 }
 
-/** Same side, same kind of tool; the name must match, or be generic when one span encloses the other. */
+/** Same side, tool or retrieval (a tool that wraps a retriever is one call either way; rerank only matches rerank); the name must match, or be generic when one span encloses the other. */
 function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
   const [x, y] = [a.call, b.call];
   if (x.side !== y.side || (x.kind === "rerank") !== (y.kind === "rerank"))
@@ -111,8 +111,6 @@ function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
     const generic =
       GENERIC_TOOL_NAMES.has(x.toolName) || GENERIC_TOOL_NAMES.has(y.toolName);
     if (!related || !generic) return undefined;
-  } else if (!related && x.kind !== y.kind) {
-    return undefined;
   }
   if (!related && a.docs !== "" && b.docs !== "") {
     return a.docs === b.docs ? "evidence" : "weak";
@@ -120,13 +118,34 @@ function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
   return "neutral";
 }
 
+/**
+ * A draft whose side is only a default (`sideInferred`: a retrieval span that names no side) takes
+ * the side of the nearest ancestor span that is a tool call; with none it keeps the default.
+ */
+function resolveSides(
+  drafts: readonly ToolCallDraft[],
+  index: SpanIndex,
+): ToolCallDraft[] {
+  const sideOfSpan = new Map<string, "client" | "server">();
+  for (const d of drafts) {
+    if (d.sideInferred !== true) sideOfSpan.set(d.spanRef, d.side);
+  }
+  return drafts.map((d) => {
+    if (d.sideInferred !== true) return d;
+    const parent = index.findAncestor(d.spanRef, (a) => sideOfSpan.has(a));
+    const side = parent === undefined ? undefined : sideOfSpan.get(parent);
+    return side === undefined ? d : { ...d, side };
+  });
+}
+
 /** Tool calls, one per operation, and the final span of every span that was merged into one. */
 function mergeTools(
-  drafts: readonly ToolCallDraft[],
+  rawDrafts: readonly ToolCallDraft[],
   items: readonly ContextItemDraft[],
   index: SpanIndex,
   described: ReadonlySet<string>,
 ): { calls: ToolCallDraft[]; spanMap: Map<string, string> } {
+  const drafts = resolveSides(rawDrafts, index);
   const merged = memoize((c: Cluster<ToolCallDraft>) =>
     mergeToolCalls(c.drafts, index),
   );
@@ -156,7 +175,7 @@ function mergeTools(
     overlapKey: ({ call }) =>
       call.kind === "rerank"
         ? `rerank|${call.side}`
-        : `${call.kind}|${call.toolName}|${call.side}`,
+        : `call|${call.toolName}|${call.side}`,
     relatedKey: ({ call }) =>
       `${call.kind === "rerank" ? "rerank" : "call"}|${call.side}`,
     agree: agreeTools,

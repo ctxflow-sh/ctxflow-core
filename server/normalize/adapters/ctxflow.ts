@@ -40,7 +40,7 @@ import {
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "4";
+const VERSION = "5";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -334,15 +334,19 @@ export const ctxflowAdapter: Adapter = {
     // A span with documents that is not a tool call is a retrieval; `dedup` joins it to the
     // tool call that encloses it, if any.
     if (shape.tool === undefined && docs.indexes.length > 0) {
-      ctx.out.toolCalls.push(
-        toolCallOf(ctx, {
-          toolName: RETRIEVAL_SPAN,
-          kind: "retrieval",
-          side: sideOf(shape, span.kind),
-          status: statusOfCode(span.status.code),
-          prov,
-        }),
-      );
+      const call = toolCallOf(ctx, {
+        toolName: RETRIEVAL_SPAN,
+        kind: "retrieval",
+        side: sideOf(shape, span.kind),
+        status: statusOfCode(span.status.code),
+        prov,
+      });
+      // An INTERNAL span with no action keys says nothing about its side: `dedup` takes the side
+      // of the tool call that encloses it.
+      if (span.kind !== SPAN_KIND_SERVER && span.kind !== SPAN_KIND_CLIENT) {
+        call.sideInferred = true;
+      }
+      ctx.out.toolCalls.push(call);
     }
     addItems(ctx, docs);
     // S7 is the only signal read from a span: usage spans are not entities (S1-S6 are derived
