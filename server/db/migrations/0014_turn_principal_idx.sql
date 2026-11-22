@@ -1,0 +1,1 @@
+CREATE INDEX "turn_principal_idx" ON "turn" USING btree ("principal_id");

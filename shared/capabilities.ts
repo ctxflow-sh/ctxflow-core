@@ -78,7 +78,7 @@ interface SignalCapability {
   signal: SignalId;
   name: string;
   present: boolean;
-  /** ISO 8601, event time; null while the signal is absent. */
+  /** ISO 8601, event time; null while the signal is absent, or present but its rows carry no time. */
   firstSeen: string | null;
   lastSeen: string | null;
   /** Null when the signal has no denominator or is absent (the reader must not show 0 %). */

@@ -207,8 +207,10 @@ async function replaceContributions(
 
 /**
  * Brings `environment_signal` of the given signals in line with their contributions. A stored
- * row moves by the delta. A signal with no stored row (absent so far) is summed once from its
- * contributions: its coverage counts accumulated while nothing supported it.
+ * row moves by the delta. A signal with no stored row (absent so far, which includes every time
+ * it reappears after being absent) is summed from its contributions: its coverage counts
+ * accumulated while nothing supported it. That sum is O(contributions of the signal) (~330 ms
+ * at 200k turns), so it is paid on each reappearance, not once.
  */
 async function applyDeltas(
   tx: TenantTx,
@@ -216,11 +218,14 @@ async function applyDeltas(
   deltas: ReadonlyMap<Signal, Counts>,
 ): Promise<void> {
   if (deltas.size === 0) return;
+  // Stable order (the statement locks the signal rows in VALUES order): no deadlock between runs.
   const values = sql.join(
-    [...deltas].map(
-      ([signal, d]) =>
-        sql`(${signal}::text, ${d.num}::bigint, ${d.den}::bigint, ${d.evidence}::bigint)`,
-    ),
+    [...deltas]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(
+        ([signal, d]) =>
+          sql`(${signal}::text, ${d.num}::bigint, ${d.den}::bigint, ${d.evidence}::bigint)`,
+      ),
     sql`, `,
   );
   const mine = sql`${chainWhere("s", chain)} and s.signal = d.signal`;
@@ -238,8 +243,8 @@ async function applyDeltas(
           order by s.first_seq limit 1) is not null as present,
         ${edge("first_seen", false, sql`s.first_seen is not null`)} as first_seen,
         ${edge("last_seen", true, sql`s.last_seen is not null`)} as last_seen,
-        ${edge("first_seq", false, sql`s.n_support > 0`)} as first_seq,
-        ${edge("last_seq", true, sql`s.n_support > 0`)} as last_seq,
+        ${edge("first_seq", false, sql`s.n_support > 0 and s.first_seq is not null`)} as first_seq,
+        ${edge("last_seq", true, sql`s.n_support > 0 and s.last_seq is not null`)} as last_seq,
         case when es.id is null then ${sumOf("cov_num")}
           else coalesce(es.coverage_num, 0) + d.d_num end as num,
         case when es.id is null then ${sumOf("cov_den")}
@@ -289,7 +294,10 @@ async function applyDeltas(
 
 /**
  * Updates S1-S6 after the canonical rows of `traceIds` were written (also the traces that now
- * yield nothing: their contributions go away).
+ * yield nothing: their contributions go away). Exactness depends on one writer per environment
+ * at a time: the normalizer holds the chain's `normalize_cursor` row lock. As a guard for any
+ * other caller the function takes a transaction advisory lock on the environment (re-entrant
+ * for the same session, released at commit), so two runs cannot interleave their deltas.
  */
 export async function deriveSignals(
   tx: TenantTx,
@@ -299,6 +307,13 @@ export async function deriveSignals(
   // The statements cost a few index probes; their estimated cost is inflated by the sums that run
   // only for a signal with no row, which would trigger JIT compilation (~400 ms) on every batch.
   await tx.execute(sql`set local jit = off`);
+  const lockKey = [
+    "signals",
+    chain.tenantId,
+    chain.projectId,
+    chain.environmentId,
+  ].join("/");
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
   const total = new Map<Signal, Counts>();
   for (let i = 0; i < traceIds.length; i += TRACE_CHUNK) {
     const part = await replaceContributions(

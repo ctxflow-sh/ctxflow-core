@@ -271,6 +271,7 @@ export const turn = pgTable(
       t.rootSpanId,
     ),
     index("turn_conversation_idx").on(t.conversationId, t.seq),
+    index("turn_principal_idx").on(t.principalId),
   ],
 );
 

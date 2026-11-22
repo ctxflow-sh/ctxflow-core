@@ -31,14 +31,71 @@ ALTER TABLE "environment_signal" DROP COLUMN "coverage";--> statement-breakpoint
 ALTER TABLE "environment_signal" ADD CONSTRAINT "environment_signal_coverage_ck" CHECK (("environment_signal"."coverage_num" is null and "environment_signal"."coverage_den" is null) or ("environment_signal"."coverage_num" is not null and "environment_signal"."coverage_den" is not null and "environment_signal"."coverage_num" >= 0 and "environment_signal"."coverage_num" <= "environment_signal"."coverage_den" and "environment_signal"."coverage_den" > 0));
 
 --> statement-breakpoint
--- S1-S6 are now the sum of `signal_contribution` rows and write no evidence_link. Rows written by the
--- previous derivation have no contributions and their links are stale: drop both (S7 keeps its
--- own). Reset the chains to rebuild them (README, Normalization).
-DELETE FROM "evidence_link" l USING "environment_signal" es
-  WHERE l.entity_kind = 'environment_signal' AND l.entity_id = es.id
-    AND es.signal IN ('S1', 'S2', 'S3', 'S4', 'S5', 'S6');
+-- Full normalization reset, for every environment. The adapter versions changed (T6, T7), S1-S6 are
+-- now the sum of `signal_contribution` rows and write no evidence_link, so everything derived is
+-- rebuilt by the sweep from the ledger. The migration runs as the table owner, which is subject to
+-- the FORCEd policies and has no `app.tenant_id` here: a plain DELETE would match no row. So FORCE
+-- is lifted on the derived tables (the owner then bypasses RLS) and set again before the guard,
+-- all in the migration transaction (ALTER TABLE takes ACCESS EXCLUSIVE: no session sees it open).
+ALTER TABLE "context_item" NO FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
-DELETE FROM "environment_signal" WHERE signal IN ('S1', 'S2', 'S3', 'S4', 'S5', 'S6');
+ALTER TABLE "tool_call" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "turn" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "conversation" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "principal" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "agent" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "environment_signal" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "evidence_link" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "normalize_skipped" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "normalize_cursor" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+DELETE FROM "context_item";
+--> statement-breakpoint
+DELETE FROM "tool_call";
+--> statement-breakpoint
+DELETE FROM "turn";
+--> statement-breakpoint
+DELETE FROM "conversation";
+--> statement-breakpoint
+DELETE FROM "environment_signal";
+--> statement-breakpoint
+DELETE FROM "principal";
+--> statement-breakpoint
+DELETE FROM "agent";
+--> statement-breakpoint
+DELETE FROM "evidence_link";
+--> statement-breakpoint
+DELETE FROM "normalize_skipped";
+--> statement-breakpoint
+UPDATE "normalize_cursor" SET last_seq = 0, attempts = 0, last_error = NULL, failed_at = NULL, retry_at = NULL;
+--> statement-breakpoint
+ALTER TABLE "normalize_cursor" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "normalize_skipped" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "evidence_link" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "environment_signal" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "agent" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "principal" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "conversation" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "turn" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "tool_call" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "context_item" FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE "signal_contribution" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
@@ -62,7 +119,8 @@ BEGIN
   SELECT string_agg(c.relname, ', ') INTO bad
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname = 'signal_contribution'
+  WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN ('agent', 'principal', 'conversation', 'turn', 'tool_call', 'context_item',
+      'environment_signal', 'signal_contribution', 'evidence_link', 'normalize_cursor', 'normalize_skipped')
     AND NOT (c.relrowsecurity AND c.relforcerowsecurity);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'row-level security is not enabled and forced on: %', bad;
