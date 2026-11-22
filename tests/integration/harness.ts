@@ -45,6 +45,7 @@ export async function startServer(): Promise<RunningServer> {
       NUXT_DATABASE_URL: inject("appUrl"),
       BETTER_AUTH_SECRET: "integration-test-secret-0123456789abcdef",
       BETTER_AUTH_URL: baseUrl,
+      CTXFLOW_MAIL_TRANSPORT: "log",
     },
   });
   for (let i = 0; i < 240; i++) {

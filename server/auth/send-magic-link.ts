@@ -1,19 +1,27 @@
+import { APIError } from "better-auth/api";
+import { sendMail } from "../mail";
+
 /** Payload handed to the magic-link sender by the auth plugin. */
 export interface MagicLinkMessage {
   email: string;
   url: string;
 }
 
-/**
- * Delivers a sign-in link. No mail provider yet: outside production the link
- * is logged to the server console; in production sending fails, because a
- * logged link would be a valid login for anyone with log access.
- * Replace the body with a provider call when one is chosen.
- */
-export function sendMagicLink({ email, url }: MagicLinkMessage): Promise<void> {
-  if (process.env.NODE_ENV === "production") {
-    return Promise.reject(new Error("no mail provider configured"));
+/** Sends the sign-in link; a delivery failure is logged and answered with a generic error. */
+export async function sendMagicLink({
+  email,
+  url,
+}: MagicLinkMessage): Promise<void> {
+  try {
+    await sendMail({
+      to: email,
+      subject: "Your ctxflow sign-in link",
+      text: `Sign in to ctxflow: ${url}\n\nThe link expires in 5 minutes and works once. If you did not ask for it, ignore this email.`,
+    });
+  } catch (error) {
+    console.error("[auth] could not send the magic link:", error);
+    throw new APIError("INTERNAL_SERVER_ERROR", {
+      message: "We could not send the sign-in email. Try again later.",
+    });
   }
-  console.info(`[auth] magic link for ${email}: ${url}`);
-  return Promise.resolve();
 }
