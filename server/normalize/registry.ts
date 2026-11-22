@@ -18,14 +18,25 @@ function conventionVersion(input: AdapterInput): string | null {
   return null;
 }
 
+/** Span names of the edge registry (`spans.yaml`) that mark a ctxflow span even without a `ctxflow.*` attribute. */
+function isCtxflowSpanName(name: string): boolean {
+  return (
+    name === "agent.turn" ||
+    name === "agent.tool_call" ||
+    name === "ctxflow.usage" ||
+    name.startsWith("mcp.tool ")
+  );
+}
+
 /**
- * Dialects present in a span, by its attribute names. A span can match more than one (two
+ * Dialects present in a span, by its attribute names and its span name (ctxflow). A span can match more than one (two
  * instrumentations writing on the same span); every match is reported and the `dedup` stage
  * unites what they say.
  */
 export function detectDialects(input: AdapterInput): Detection[] {
   const version = conventionVersion(input);
   const found = new Set<DialectId>();
+  if (isCtxflowSpanName(input.span.name)) found.add("ctxflow");
   for (const key of input.spanAttributes.keys()) {
     if (key === "openinference.span.kind") found.add("openinference");
     else if (key.startsWith("gen_ai.")) found.add("otel-genai");
