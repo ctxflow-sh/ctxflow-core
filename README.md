@@ -222,6 +222,32 @@ pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attri
 
 Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ATTRIBUTES_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied.
 
+## Code quality
+
+Beyond the gates, `pnpm quality` measures what types, lint and format do not see, over `app/`, `server/`, `shared/` and `scripts/`:
+
+| Metric                                                 | Tool                                           | Goal                                              |
+| ------------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------- |
+| Duplicated lines (%) and clones                        | jscpd (`.jscpd.json`)                          | < 3 %                                             |
+| Public functions/classes without JSDoc                 | eslint-plugin-jsdoc `require-jsdoc`            | 0                                                 |
+| Excess docs (JSDoc > 15 lines or longer than the body) | `scripts/quality.ts` (TypeScript compiler API) | 0                                                 |
+| Probable bugs                                          | eslint-plugin-sonarjs (recommended)            | 0, or suppressed with a justification on the line |
+| Cognitive complexity > 15                              | sonarjs `cognitive-complexity`                 | 0                                                 |
+| Dead code (files, exports, types, dependencies)        | knip (`knip.json`)                             | 0                                                 |
+| High/critical vulnerabilities                          | `pnpm audit --audit-level high`                | 0                                                 |
+
+The eslint quality rules live in `eslint.quality.config.mjs` (extends the main config); they do not affect `pnpm lint`. Excluded from measurement: generated files (`server/semconv/generated.ts`, `server/db/migrations`, `.nuxt`, `.output`) and `app/components/ui` (vendored shadcn-vue output).
+
+```sh
+pnpm quality         # fail if any count rose or a new high/critical advisory appeared; prints deltas and goals
+pnpm quality:update  # rewrite quality-baseline.json (refuses if anything rose)
+pnpm quality:ci      # what CI runs: pnpm quality + fail if the baseline is higher than actual
+```
+
+Ratchet: `quality-baseline.json` holds the current counts. Numbers may only go down. When one drops, run `pnpm quality:update` and commit the new baseline in the same PR; CI rejects a stale (too high) baseline.
+
+Rule for agents (boy scout): never raise a number. Fix the findings in the files you touch, and lower the baseline in the same PR. When a metric reaches its goal, the goal becomes a hard failure.
+
 ## Gates
 
 ```sh

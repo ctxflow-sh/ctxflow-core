@@ -1,0 +1,17 @@
+{
+  "path": ["app", "server", "shared", "scripts"],
+  "pattern": "**/*.{ts,vue}",
+  "ignore": [
+    "**/node_modules/**",
+    "**/.nuxt/**",
+    "**/.output/**",
+    "server/semconv/generated.ts",
+    "server/db/migrations/**",
+    "app/components/ui/**"
+  ],
+  "minLines": 5,
+  "minTokens": 50,
+  "reporters": ["json"],
+  "output": ".quality",
+  "silent": true
+}
