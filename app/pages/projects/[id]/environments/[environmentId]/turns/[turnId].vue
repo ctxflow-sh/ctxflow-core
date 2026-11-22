@@ -19,7 +19,7 @@ const TABS_MAX_PAGES = 5;
 const view = await useEnvironmentView();
 const route = useRoute();
 const requestFetch = useRequestFetch();
-const listQuery = useConversationsListQuery();
+const listQuery = useConversationsListQuery(view.environmentId);
 const parsed = z.coerce
   .number()
   .int()

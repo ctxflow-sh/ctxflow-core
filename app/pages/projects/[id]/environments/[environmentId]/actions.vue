@@ -81,8 +81,25 @@ const {
 
 /** The summary only comes with the first page of users: later pages keep the one seen. */
 const summary = ref(usersPage.value?.summary ?? null);
+const requestFetch = useRequestFetch();
+/** A page opened on a later page of users (a reload, a link) has no summary: read it from the first page. */
+async function ensureSummary(): Promise<void> {
+  const page = usersPage.value;
+  if (summary.value !== null || !page || page.unavailable !== null) return;
+  if (page.summary) {
+    summary.value = page.summary;
+    return;
+  }
+  const first = await requestFetch<ActionUsersPage>(
+    `/api/environments/${eid}/actions/users`,
+    { query: { ...env.range.value, limit: 1 } },
+  );
+  summary.value = first.summary;
+}
+await ensureSummary();
 watch(usersPage, (p) => {
   if (p?.summary) summary.value = p.summary;
+  else void ensureSummary();
 });
 
 env.refreshWhenReady(refreshUsers, refreshCalls);

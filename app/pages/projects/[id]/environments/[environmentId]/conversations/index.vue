@@ -24,7 +24,7 @@ const { data: agents } = await useFetch(`/api/environments/${eid}/agents`, {
 
 const route = useRoute();
 const router = useRouter();
-const listQuery = useConversationsListQuery();
+const listQuery = useConversationsListQuery(view.environmentId);
 
 const param = useQueryParam();
 /** Filters of the URL query. Without S2 the user filter is dropped. */

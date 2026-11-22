@@ -9,6 +9,7 @@ export type ActiveEnvironment = z.infer<typeof activeSchema>;
 
 /** Last environment viewed, kept in a cookie (read on the server too, so the sidebar renders in SSR). */
 export function useActiveEnvironment() {
+  const remembered = useState<unknown>(CONVERSATIONS_QUERY_STATE, () => null);
   const cookie = useCookie<unknown>("ctxflow-env", {
     sameSite: "lax",
     maxAge: 60 * 60 * 24 * 30,
@@ -24,6 +25,7 @@ export function useActiveEnvironment() {
   /** Forgets it (sign-out, organization switch). */
   function clear(): void {
     cookie.value = null;
+    remembered.value = null;
   }
   return { active, set, clear };
 }
