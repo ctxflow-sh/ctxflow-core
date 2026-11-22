@@ -65,9 +65,11 @@ export interface CatalogChunk extends CatalogCounts {
 }
 
 /**
- * Page of the catalog, sorted by `retrieved` descending, then by a hash of the id. The cursor is
- * opaque and carries a snapshot bound: later pages ignore retrievals that arrived after the first
- * page was read (`used` and `assessed` stay current).
+ * Page of the catalog, sorted by `retrieved` descending, then by a hash of the id. Every page is
+ * computed on live data: counts can shift between pages while data is being ingested. The cursor
+ * carries `asOf`, the highest context item id seen by the first page, which limits most of that
+ * (later pages ignore items with a higher id), but it is best effort, not a snapshot: ids are not
+ * allocated in commit order, so an item with a lower id can still appear late.
  */
 export interface CatalogPage<T> {
   items: T[];

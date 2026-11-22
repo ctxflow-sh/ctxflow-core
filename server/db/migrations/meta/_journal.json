@@ -155,6 +155,13 @@
       "when": 1795350994248,
       "tag": "0021_consulted_item_per_turn",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795350995248,
+      "tag": "0022_consulted_item_versions",
+      "breakpoints": true
     }
   ]
 }

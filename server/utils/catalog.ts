@@ -33,12 +33,12 @@ export const chunkRowSchema = z.object({
   ...rowCounts,
 });
 
-/** Aggregates shared by both catalog queries, over `consulted_item` (one row per turn and item). */
+/** Aggregates shared by both catalog queries, over `consulted_item` (first_in_turn marks the row that counts). */
 export const countsSelect = sql`
-  count(*)::int as retrieved,
+  (count(*) filter (where first_in_turn))::int as retrieved,
   count(distinct turn_id)::int as turns,
-  sum(used)::int as used,
-  sum(assessed)::int as assessed,
+  (sum(used) filter (where first_in_turn))::int as used,
+  (sum(assessed) filter (where first_in_turn))::int as assessed,
   max(retrieved_at) as last_retrieved_at,
   max(max(context_item_id)) over ()::text as as_of`;
 

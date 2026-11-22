@@ -34,7 +34,7 @@ export function decodeCursor(
   return { time: date, id };
 }
 
-/** Cursor of a count-sorted page: count, short tie-break key (a hash) and snapshot bound. */
+/** Cursor of a count-sorted page: count, short tie-break key (a hash) and a best-effort bound (not a snapshot). */
 export function encodeCountCursor(
   count: number,
   key: string,

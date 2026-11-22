@@ -47,8 +47,8 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
           ),
         ),
         tx.execute(sql`
-          select count(*)::int as retrieved,
-            (count(*) filter (where source_id is null))::int as without_source
+          select (count(*) filter (where first_in_turn))::int as retrieved,
+            (count(*) filter (where first_in_turn and source_id is null))::int as without_source
           from consulted_item where ${where}`),
       ]),
     { projectId, snapshot: true },
