@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { catalogQuerySchema } from "#shared/catalog";
+import { projectParamsSchema, type catalogQuerySchema } from "#shared/catalog";
 import { decodeCountCursor, encodeCountCursor } from "./page";
 import type { TenantContext } from "./require-permission";
 import { requirePermission } from "./require-permission";
@@ -14,6 +14,9 @@ const rowCounts = {
   assessed: z.number().int(),
   last_retrieved_at: z.coerce.date(),
   versions: z.array(z.string()),
+  versions_count: z.number().int(),
+  key_hash: z.string(),
+  as_of: z.coerce.number().int(),
 };
 
 /** Row of the documents query (`source_key` is `''` for the unknown source). */
@@ -30,41 +33,69 @@ export const chunkRowSchema = z.object({
   ...rowCounts,
 });
 
-/** Aggregates shared by both catalog queries, over `consulted_item`. */
+/** Aggregates shared by both catalog queries, over `consulted_item` (one row per turn and item). */
 export const countsSelect = sql`
   count(*)::int as retrieved,
   count(distinct turn_id)::int as turns,
   sum(used)::int as used,
   sum(assessed)::int as assessed,
   max(retrieved_at) as last_retrieved_at,
-  coalesce(array_agg(distinct source_version order by source_version)
-    filter (where source_version is not null), '{}') as versions`;
+  max(max(context_item_id)) over ()::text as as_of`;
 
-/** Keyset condition for rows sorted by `retrieved` descending, then `key` ascending. */
-export function afterCursor(
+/**
+ * Wraps the grouped rows `groups` (columns `key_hash` and the counters) into the page query:
+ * keyset filter, sort, limit, and the versions of each row of the page (latest 20 by retrieval
+ * time and their number). `sameKey` tells which `consulted_item` rows (alias `ci`) belong to the
+ * group `g`.
+ */
+export function pageSql(
+  groups: SQL,
   after: { count: number; key: string } | null,
-  keyColumn: SQL,
+  limit: number,
+  where: SQL,
+  sameKey: SQL,
 ): SQL {
-  return after === null
-    ? sql`true`
-    : sql`(retrieved < ${after.count}
-        or (retrieved = ${after.count} and ${keyColumn} > ${after.key}))`;
+  return sql`
+    with g as (${groups}),
+    p as (
+      select * from g
+      where ${
+        after === null
+          ? sql`true`
+          : sql`(retrieved < ${after.count}
+              or (retrieved = ${after.count} and key_hash > ${after.key}))`
+      }
+      order by retrieved desc, key_hash
+      limit ${limit + 1}
+    )
+    select p.*, v.versions, v.versions_count from p
+    cross join lateral (
+      select coalesce((array_agg(sv order by last_at desc, sv))[1:20], '{}') as versions,
+        count(*)::int as versions_count
+      from (
+        select source_version as sv, max(retrieved_at) as last_at
+        from consulted_item ci
+        where ${where} and ${sameKey} and source_version is not null
+        group by 1
+      ) s
+    ) v
+    order by p.retrieved desc, p.key_hash`;
 }
 
 /**
- * Common start of the catalog endpoints: permission, params (router params are URL-decoded),
+ * Common start of the catalog endpoints: permission, project param,
  * filters, cursor and the WHERE of `consulted_item`. Throws 404 unless the project (and the
  * environment, when given) belongs to the caller's tenant.
  */
 export async function catalogRequest<
-  P extends z.ZodType<{ projectId: string }>,
->(event: Parameters<typeof requirePermission>[0], paramsSchema: P) {
+  Q extends z.ZodType<z.infer<typeof catalogQuerySchema>>,
+>(event: Parameters<typeof requirePermission>[0], querySchema: Q) {
   const ctx = await requirePermission(event, { project: ["read"] });
-  const params = await getValidatedRouterParams(event, paramsSchema.parse, {
-    decode: true,
-  });
-  const query = await getValidatedQuery(event, catalogQuerySchema.parse);
-  const { projectId } = params;
+  const { projectId } = await getValidatedRouterParams(
+    event,
+    projectParamsSchema.parse,
+  );
+  const query: z.infer<Q> = await getValidatedQuery(event, querySchema.parse);
   const found = await withTenant(
     ctx,
     async (tx) => {
@@ -82,12 +113,14 @@ export async function catalogRequest<
   if (!found) {
     throw createError({ statusCode: 404, statusMessage: "Project not found" });
   }
+  const after =
+    query.cursor === undefined ? null : decodeCountCursor(query.cursor);
   return {
     ctx,
-    params,
+    projectId,
     query,
-    after: query.cursor === undefined ? null : decodeCountCursor(query.cursor),
-    where: catalogWhere(ctx, projectId, query),
+    after,
+    where: catalogWhere(ctx, projectId, query, after?.asOf ?? null),
   };
 }
 
@@ -96,6 +129,7 @@ function catalogWhere(
   ctx: TenantContext,
   projectId: string,
   query: z.infer<typeof catalogQuerySchema>,
+  asOf: number | null,
 ): SQL {
   const parts: SQL[] = [
     sql`tenant_id = ${ctx.tenantId}`,
@@ -110,14 +144,30 @@ function catalogWhere(
   if (query.to !== undefined) {
     parts.push(sql`retrieved_at < ${query.to.toISOString()}::timestamptz`);
   }
+  if (asOf !== null) parts.push(sql`context_item_id <= ${asOf}`);
   return sql.join(parts, sql` and `);
 }
 
+/** Wire counters (`CatalogCounts`) of a row of the catalog queries. */
+export function toCounts(r: z.infer<z.ZodObject<typeof rowCounts>>) {
+  return {
+    retrieved: r.retrieved,
+    turns: r.turns,
+    used: r.used,
+    assessed: r.assessed,
+    lastRetrievedAt: r.last_retrieved_at.toISOString(),
+    versions: r.versions,
+    versionsCount: r.versions_count,
+  };
+}
+
 /** Cuts the extra row fetched to know whether there is a next page, and builds the cursor. */
-export function catalogPage<T extends { retrieved: number }>(
+export function catalogPage<
+  T extends { retrieved: number; key_hash: string; as_of: number },
+>(
   rows: T[],
   limit: number,
-  key: (row: T) => string,
+  after: { asOf: number } | null,
 ): { page: T[]; nextCursor: string | null } {
   const page = rows.slice(0, limit);
   const last = page.at(-1);
@@ -125,7 +175,11 @@ export function catalogPage<T extends { retrieved: number }>(
     page,
     nextCursor:
       rows.length > limit && last
-        ? encodeCountCursor(last.retrieved, key(last))
+        ? encodeCountCursor(
+            last.retrieved,
+            last.key_hash,
+            after?.asOf ?? last.as_of,
+          )
         : null,
   };
 }

@@ -1,38 +1,54 @@
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
 
-/** Path segment that stands for the items that declared no C1 `source_id`. */
-export const UNKNOWN_SOURCE = "~unknown";
-
 /** Project of the catalog endpoints. */
 export const projectParamsSchema = z.object({ projectId: z.string().min(1) });
-
-/** Chunks of one document; `sourceId` is the URL-decoded C1 `source_id`, or `UNKNOWN_SOURCE`. */
-export const documentParamsSchema = projectParamsSchema.extend({
-  sourceId: z.string().min(1),
-});
 
 /** Filters of the catalog endpoints: an environment of the project and a retrieval time window. */
 export const catalogQuerySchema = pageQuerySchema.extend({
   environment: z.string().min(1).optional(),
+  /** Inclusive. Retrieval time is the start of the turn (the creation time of the item if the turn has no start). */
   from: z.coerce.date().optional(),
+  /** Exclusive. */
   to: z.coerce.date().optional(),
 });
 
-/** Counters shared by the documents and the chunks of the catalog. */
+/**
+ * Query of `GET .../catalog/chunks`: the document is either a C1 `source_id` (`source`) or the
+ * items that declared none (`unknownSource=true`); exactly one of the two.
+ */
+export const chunksQuerySchema = catalogQuerySchema
+  .extend({
+    source: z.string().min(1).max(4096).optional(),
+    unknownSource: z
+      .enum(["true", "false"])
+      .transform((v) => v === "true")
+      .optional(),
+  })
+  .refine((q) => (q.source !== undefined) !== (q.unknownSource === true), {
+    message: "Pass either source or unknownSource=true",
+  });
+
+/**
+ * Counters shared by the documents and the chunks of the catalog. A chunk counts once per turn,
+ * however many tool calls (search, rerank, a repeated search) returned it in that turn, so
+ * `used <= assessed <= retrieved <= turns x chunks` always holds.
+ */
 interface CatalogCounts {
-  /** Context items returned to the agent (one per retrieval of the item). */
+  /** Distinct (turn, `item_ref`) pairs: how many times the agent was handed the item(s). */
   retrieved: number;
   /** Distinct turns that retrieved it. */
   turns: number;
-  /** Usage assessments with `used = true`. */
+  /** Retrievals whose turn has a `lexical-overlap-v1` assessment that marks the item as used (overlap detected). */
   used: number;
-  /** Usage assessments of the retrieved items (`used / assessed` is the usage rate). */
+  /** Retrievals whose turn has a `lexical-overlap-v1` assessment (`used / assessed` is the usage rate). */
   assessed: number;
-  /** ISO 8601 time. */
+  /** ISO 8601 time of the latest retrieval. */
   lastRetrievedAt: string;
-  /** C1 `source_version` values seen, sorted. */
+  /** At most the 20 latest C1 `source_version` values seen, newest first. */
   versions: string[];
+  /** How many distinct versions were seen in all. */
+  versionsCount: number;
 }
 
 /** A document, as identified by the C1 `source_id`; `sourceId` is null for the unknown source. */
@@ -48,7 +64,11 @@ export interface CatalogChunk extends CatalogCounts {
   kind: string;
 }
 
-/** Page of the catalog, sorted by `retrieved` descending, then by id. */
+/**
+ * Page of the catalog, sorted by `retrieved` descending, then by a hash of the id. The cursor is
+ * opaque and carries a snapshot bound: later pages ignore retrievals that arrived after the first
+ * page was read (`used` and `assessed` stay current).
+ */
 export interface CatalogPage<T> {
   items: T[];
   nextCursor: string | null;

@@ -148,6 +148,13 @@
       "when": 1795350993248,
       "tag": "0020_consulted_item",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795350994248,
+      "tag": "0021_consulted_item_per_turn",
+      "breakpoints": true
     }
   ]
 }

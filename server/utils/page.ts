@@ -34,15 +34,20 @@ export function decodeCursor(
   return { time: date, id };
 }
 
-/** Encodes the keyset position (count, key) of the last row of a page sorted by count descending. */
-export function encodeCountCursor(count: number, key: string): string {
-  return Buffer.from(JSON.stringify([count, key])).toString("base64url");
+/** Cursor of a count-sorted page: count, short tie-break key (a hash) and snapshot bound. */
+export function encodeCountCursor(
+  count: number,
+  key: string,
+  asOf: number,
+): string {
+  return Buffer.from(JSON.stringify([count, key, asOf])).toString("base64url");
 }
 
 /** Decodes `encodeCountCursor`; throws 400 on anything else. */
 export function decodeCountCursor(cursor: string): {
   count: number;
   key: string;
+  asOf: number;
 } {
   let parsed: unknown;
   try {
@@ -50,15 +55,18 @@ export function decodeCountCursor(cursor: string): {
   } catch {
     parsed = null;
   }
-  const pair: unknown[] = Array.isArray(parsed) ? parsed : [];
-  const [count, key] = pair;
-  if (typeof count !== "number" || !Number.isSafeInteger(count)) {
+  const parts: unknown[] = Array.isArray(parsed) ? parsed : [];
+  const [count, key, asOf] = parts;
+  if (
+    typeof count !== "number" ||
+    !Number.isSafeInteger(count) ||
+    typeof key !== "string" ||
+    typeof asOf !== "number" ||
+    !Number.isSafeInteger(asOf)
+  ) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
   }
-  if (typeof key !== "string") {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
-  }
-  return { count, key };
+  return { count, key, asOf };
 }
 
 /** The project of an environment of the caller's tenant; throws 404 for any other environment. */
