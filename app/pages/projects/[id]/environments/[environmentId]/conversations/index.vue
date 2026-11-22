@@ -38,16 +38,23 @@ function fromQuery(): Filters {
     dateMode: param("dateMode") === "active" ? "active" : "started",
   };
 }
-/** The URL query of a filter set (empty values left out), with an optional cursor. */
-function toQuery(f: Filters, cursor?: string): Record<string, string> {
+/** The URL query of a filter set (empty values left out); no cursor: a filter change starts at the newest page. */
+function toQuery(f: Filters): Record<string, string> {
   const q: Record<string, string> = {};
   if (f.principalRef !== "") q.user = f.principalRef;
   if (f.agentId !== null) q.agent = String(f.agentId);
   if (f.from !== "") q.from = f.from;
   if (f.to !== "") q.to = f.to;
   if (f.dateMode !== "started") q.dateMode = f.dateMode;
-  if (cursor !== undefined) q.cursor = cursor;
   return q;
+}
+/** The string params of the URL query: what the way back from a turn restores. */
+function stringParams(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(route.query).flatMap(([k, v]) =>
+      typeof v === "string" ? [[k, v]] : [],
+    ),
+  );
 }
 /** Filters and cursor live in the URL query, so Back from a turn restores the list. */
 const filters = ref<Filters>(fromQuery());
@@ -59,10 +66,7 @@ const sameFilters = (a: Filters, b: Filters): boolean =>
 watch(
   () => route.query,
   () => {
-    listQuery.value = {
-      ...toQuery(fromQuery()),
-      ...(cursor.value ? { cursor: cursor.value } : {}),
-    };
+    listQuery.value = stringParams();
     const next = fromQuery();
     if (!sameFilters(next, filters.value)) filters.value = next;
   },
@@ -72,7 +76,6 @@ watch(
   filters,
   (f) => {
     if (sameFilters(f, fromQuery())) return;
-    walked.value = 0;
     void router.replace({ query: toQuery(f) });
   },
   { deep: true },
@@ -80,7 +83,9 @@ watch(
 // Without S2 a `?user=` of the URL is dropped from it too.
 if (userDisabled.value && param("user") !== "") {
   void router.replace({
-    query: toQuery(filters.value, param("cursor") || undefined),
+    query: Object.fromEntries(
+      Object.entries(route.query).filter(([k]) => k !== "user"),
+    ),
   });
 }
 
@@ -104,10 +109,9 @@ const range = computed(() => {
 });
 
 /** Cursor of the page shown; a filter change drops it (back to the newest page). */
-const cursor = computed(() => param("cursor") || undefined);
-/** Pages walked with Older in this visit: Newer goes back through the history. */
-const walked = ref(0);
-listQuery.value = toQuery(filters.value, cursor.value);
+const pager = useUrlCursor("cursor");
+const cursor = pager.cursor;
+listQuery.value = stringParams();
 const query = computed(() => ({
   limit: PAGE_SIZE,
   cursor: cursor.value,
@@ -130,17 +134,10 @@ const rows = computed<ConversationSummary[]>(() => page.value?.items ?? []);
 const nextCursor = computed(() => page.value?.nextCursor ?? null);
 
 function older(): void {
-  if (nextCursor.value === null) return;
-  walked.value++;
-  void router.push({ query: toQuery(filters.value, nextCursor.value) });
+  if (nextCursor.value !== null) void pager.older(nextCursor.value);
 }
 function newerPage(): void {
-  if (walked.value > 0) {
-    walked.value--;
-    router.back();
-  } else {
-    void router.push({ query: toQuery(filters.value) });
-  }
+  void pager.newer();
 }
 async function recheck(): Promise<void> {
   await view.recheck();
@@ -219,7 +216,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       <PaginationBar
         noun="conversations"
         :shown="rows.length"
-        :has-newer="cursor !== undefined"
+        :has-newer="pager.hasNewer.value"
         :has-older="nextCursor !== null"
         @newer="newerPage"
         @older="older"

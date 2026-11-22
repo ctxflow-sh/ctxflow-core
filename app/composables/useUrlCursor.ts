@@ -1,47 +1,51 @@
 /**
  * Keyset cursor of one list held in the URL query (`name`), so Back / Forward and reloads keep the
- * page. Older pushes a history entry, so Newer is the browser's Back when it was walked here; after
- * a reload or a deep link it goes to the newest page.
+ * page. The cursors that led to the current page are kept in the URL too (`<name>_trail`,
+ * comma-separated, oldest first, an empty item is the newest page), so Newer restores this list's
+ * previous cursor and leaves every other param (and every other list on the page) as it is. It
+ * never uses the browser's Back, which two lists on one page would share.
  */
 export function useUrlCursor(name: string) {
   const route = useRoute();
   const router = useRouter();
-  const cursor = computed(() => {
-    const v = route.query[name];
-    const first = Array.isArray(v) ? v[0] : v;
-    return typeof first === "string" && first !== "" ? first : undefined;
-  });
-  /** Pages walked with Older since this page was opened. */
-  const walked = ref(0);
+  const trailName = `${name}_trail`;
+  const param = useQueryParam();
+  const cursor = computed(() => param(name) || undefined);
 
-  /** The current query with this cursor set to `next` (removed when undefined). */
-  function queryWith(next?: string) {
+  /** The current query with this list's cursor and trail replaced (`undefined` cursor: newest page). */
+  function queryWith(next: string | undefined, trail: string[]) {
     const rest = Object.fromEntries(
-      Object.entries(route.query).filter(([key]) => key !== name),
+      Object.entries(route.query).filter(
+        ([key]) => key !== name && key !== trailName,
+      ),
     );
-    return next === undefined ? rest : { ...rest, [name]: next };
+    return {
+      ...rest,
+      ...(next === undefined ? {} : { [name]: next }),
+      ...(trail.length === 0 ? {} : { [trailName]: trail.join(",") }),
+    };
   }
+  const trail = (): string[] => {
+    const raw = param(trailName);
+    return raw === "" ? [] : raw.split(",");
+  };
+
   async function older(next: string): Promise<void> {
-    walked.value++;
-    await router.push({ query: queryWith(next) });
+    await router.push({
+      query: queryWith(next, [...trail(), cursor.value ?? ""]),
+    });
   }
   async function newer(): Promise<void> {
-    if (walked.value > 0) {
-      walked.value--;
-      router.back();
-    } else {
-      await router.push({ query: queryWith() });
-    }
+    const before = trail();
+    const previous = before.pop();
+    await router.push({ query: queryWith(previous || undefined, before) });
   }
   return {
     cursor,
     hasNewer: computed(() => cursor.value !== undefined),
     older,
     newer,
-    queryWith,
-    /** Forgets the walk (the filters changed: the list starts again). */
-    reset: () => {
-      walked.value = 0;
-    },
+    /** Names of the query params of this list (to drop them when the list starts again). */
+    params: [name, trailName] as const,
   };
 }

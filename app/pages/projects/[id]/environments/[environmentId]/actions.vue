@@ -34,15 +34,19 @@ watch(user, (v) => (userInput.value = v ?? ""));
 const calls = useUrlCursor("cursor");
 const users = useUrlCursor("ucursor");
 
+/** The current query without the params `names`. */
+function withoutParams(names: readonly string[]) {
+  return Object.fromEntries(
+    Object.entries(route.query).filter(([key]) => !names.includes(key)),
+  );
+}
+
 /** Sets the filters of the calls list in the URL; the calls list starts again from its newest page. */
 function setFilter(next: { user?: string; unattributed?: boolean }): void {
-  const query = { ...route.query };
-  delete query.user;
-  delete query.unattributed;
-  delete query.cursor;
+  const query: Record<string, string | null | (string | null)[]> =
+    withoutParams(["user", "unattributed", ...calls.params]);
   if (next.user) query.user = next.user;
   if (next.unattributed) query.unattributed = "1";
-  calls.reset();
   void router.replace({ query });
 }
 // Without S2 a `?user=` or `?unattributed=` of the URL is dropped from it too.
@@ -84,12 +88,9 @@ watch(usersPage, (p) => {
 env.refreshWhenReady(refreshUsers, refreshCalls);
 /** A new range starts both lists from their newest page. */
 watch(env.rangeKey, () => {
-  users.reset();
-  calls.reset();
-  const query = { ...route.query };
-  delete query.cursor;
-  delete query.ucursor;
-  void router.replace({ query });
+  void router.replace({
+    query: withoutParams([...calls.params, ...users.params]),
+  });
 });
 async function retry(): Promise<void> {
   await Promise.all([refreshUsers(), refreshCalls()]);

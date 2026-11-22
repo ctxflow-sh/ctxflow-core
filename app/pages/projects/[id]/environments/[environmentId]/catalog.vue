@@ -141,7 +141,7 @@ function changePage(move: () => void): void {
         </p>
         <template v-else>
           <CatalogTable
-            :key="pager.cursor.value ?? 'first'"
+            :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
             :page="page"
             :chunks="chunks"
             :loading-more="loadingChunks"
