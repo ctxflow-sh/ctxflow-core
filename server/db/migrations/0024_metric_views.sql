@@ -4,10 +4,10 @@
 -- agent (`agent_id`). Rows with a zero denominator are not emitted: a turn that has nothing to
 -- count adds nothing. `occurred_at` is the start of the turn, else its end, else its row creation
 -- time, so every turn falls in some time slice and slices add up (same expression as the index
--- `turn_occurred_idx` of 0020). `security_invoker = on`: the policies of the derived tables apply
+-- `turn_occurred_idx` of 0023). `security_invoker = on`: the policies of the derived tables apply
 -- to the caller (tenant AND project must both be set, see withTenant). Read only for the app role.
 -- Every view is built as `FROM turn t CROSS JOIN LATERAL (aggregate of the turn)`, with indexed
--- lookups by turn: a filter on the chain key, `occurred_at` (index `turn_occurred_idx` of 0020)
+-- lookups by turn: a filter on the chain key, `occurred_at` (index `turn_occurred_idx` of 0023)
 -- or `agent_id` is a filter on `turn`, so the cost follows the slice and never the project.
 --
 -- A call that is one side of a pair: the same `pair_id` in the same turn on the other side. A

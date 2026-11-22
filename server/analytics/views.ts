@@ -1,7 +1,7 @@
 import { bigint, pgView, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
- * Read-only view `metric_turn` (migration 0021_metric_views): the union of `metric_m3`,
+ * Read-only view `metric_turn` (migration 0024_metric_views): the union of `metric_m3`,
  * `metric_m4`, `metric_m5` and `metric_m8`, one row per turn and metric with the numerator and
  * denominator it adds. It reads only derived tables and runs with the caller's RLS
  * (`security_invoker`). `.existing()`: the migration creates it. This file lives outside

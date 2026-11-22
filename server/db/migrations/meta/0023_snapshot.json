@@ -1,5 +1,5 @@
 {
-  "id": "c3e16094-ea76-4214-aaf0-43a7a30f8c31",
+  "id": "77ef211b-09d1-4863-aba1-87956e845496",
   "prevId": "699ea113-c60a-425d-a517-0c0413b39b0f",
   "version": "7",
   "dialect": "postgresql",
@@ -264,6 +264,16 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source_md5": {
+          "name": "source_md5",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "as": "md5(coalesce(nullif(declared_c1 ->> 'ctxflow.source_id', ''), ''))",
+            "type": "stored"
+          }
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -305,6 +315,33 @@
         }
       },
       "indexes": {
+        "context_item_source_md5_idx": {
+          "name": "context_item_source_md5_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_md5",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "context_item_key_uq": {
           "name": "context_item_key_uq",
           "columns": [
