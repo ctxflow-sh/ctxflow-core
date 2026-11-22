@@ -26,7 +26,7 @@
  *    synthesized on the earliest span of the trace without a parent (ties by span id).
  * 3. Turn tokens: the turn span's own usage; when it has none, the sum of the LLM calls under the
  *    turn (a field the turn span has is never added to); an LLM call that has LLM calls below it
- *    (router, fallback) is not counted, only the calls below. For a synthesized turn, all the LLM
+ *    (router, fallback, retry; no tool or turn span in between) is not counted, only the calls below. For a synthesized turn, all the LLM
  *    calls of the trace. The model: the turn span's, else the first LLM call's. The evidence of
  *    the calls the values come from is added to the turn.
  * 4. Tool call kind `tool` | `retrieval` | `rerank`. Items belong to the tool call of the span
@@ -297,12 +297,15 @@ function synthesizeTurn(
 }
 
 /**
- * The LLM calls that have no LLM call below them: a router or fallback span that wraps the
- * calls it made is not a call of its own, so its usage is never added on top of theirs.
+ * The LLM calls that have no LLM call below them without a tool or turn span in between: a
+ * router, fallback or retry span that wraps the calls it made is not a call of its own, so its
+ * usage is never added on top of theirs. An LLM call that runs inside a tool of another call
+ * (a sub-agent tool) is counted next to it.
  */
 function leafCalls(
   clusters: readonly Cluster<LlmCallDraft>[],
   index: SpanIndex,
+  described: ReadonlySet<string>,
 ): LlmCallDraft[] {
   const owner = new Map<string, number>();
   clusters.forEach((c, i) => c.spans.forEach((s) => owner.set(s, i)));
@@ -311,7 +314,9 @@ function leafCalls(
     for (const span of c.spans) {
       index.findAncestor(span, (anc) => {
         const o = owner.get(anc);
-        if (o === undefined || o === i) return false;
+        // A tool or turn span in between: the inner call belongs to its work, not to a wrapper.
+        if (o === undefined) return described.has(anc);
+        if (o === i) return false;
         // An ancestor already marked was walked up from before: the rest is marked too.
         if (wrapping.has(o)) return true;
         wrapping.add(o);
@@ -553,7 +558,7 @@ export function dedup(
   if (chosen === undefined) return NOTHING;
   const turn = withLlmUsage(
     chosen,
-    leafCalls(mergeLlm(llmDrafts, index, described), index),
+    leafCalls(mergeLlm(llmDrafts, index, described), index, described),
     index,
     candidate === undefined,
   );
