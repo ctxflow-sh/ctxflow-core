@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import type postgres from "postgres";
 import { inject } from "vitest";
-import type { Tenant } from "./seed.ts";
+import { AUTH_SECRET, type Tenant } from "./seed.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,7 +43,7 @@ export async function startServer(): Promise<RunningServer> {
       PORT: String(port),
       HOST: "127.0.0.1",
       NUXT_DATABASE_URL: inject("appUrl"),
-      BETTER_AUTH_SECRET: "integration-test-secret-0123456789abcdef",
+      BETTER_AUTH_SECRET: AUTH_SECRET,
       BETTER_AUTH_URL: baseUrl,
       CTXFLOW_MAIL_TRANSPORT: "log",
     },
@@ -102,4 +102,17 @@ export async function waitNormalized(
     }
     await sleep(250);
   }
+}
+
+/** GETs a JSON API route as the signed-in user whose session `cookie` is given (see `seedSession`). */
+export async function getJson<T>(
+  server: RunningServer,
+  cookie: string,
+  path: string,
+): Promise<T> {
+  const res = await fetch(`${server.baseUrl}${path}`, {
+    headers: { cookie },
+  });
+  if (!res.ok) throw new Error(`GET ${path} -> ${res.status}`);
+  return (await res.json()) as T;
 }
