@@ -113,7 +113,7 @@ CROSS JOIN LATERAL (
   VALUES ('M8'::text, u.used_n, u.linked_n, u.is_complete AND u.linked_n > 0),
          ('M8_SCORED', u.linked_n, r.n, u.is_complete AND r.n > 0),
          ('M8_COMPLETE', CASE WHEN u.is_complete THEN 1::bigint ELSE 0::bigint END, 1::bigint, true),
-         ('M8_UNLINKED', u.unlinked_n, u.scored_n, u.unlinked_n > 0)
+         ('M8_UNLINKED', u.unlinked_n, u.scored_n, u.scored_n > 0)
 ) m(metric, numerator, denominator, emit)
 WHERE u.n_rows > 0 AND m.emit;
 --> statement-breakpoint
