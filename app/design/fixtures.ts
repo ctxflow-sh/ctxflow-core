@@ -189,6 +189,9 @@ export function conversationsFor(state: DesignState): ConversationSummary[] {
     toolCalls: s3 ? c.toolCalls : null,
     failedToolCalls: s3 ? c.failedToolCalls : null,
     omissions: state === "full" ? c.omissions : null,
+    omissionKindsUnavailable: omissionSummaryFor(state).kinds.flatMap((k) =>
+      k.reason === null ? [] : [{ kind: k.kind, reason: k.reason }],
+    ),
   }));
 }
 
@@ -217,6 +220,7 @@ function conv(
     toolCalls: tools,
     failedToolCalls: failed,
     omissions,
+    omissionKindsUnavailable: [],
   };
 }
 
@@ -391,6 +395,7 @@ function item(
 export const TURN_USAGE: TurnUsage = {
   method: "lexical-overlap-v1",
   threshold: 0.2,
+  assessments: 5,
   complete: true,
   items: [
     { ref: "kb/refunds-policy#c3", used: true, overlap: 0.61 },
@@ -430,6 +435,7 @@ function action(
     sides: remote ? ["client", "server"] : ["client"],
     agentId: SUPPORT.id,
     conversationId: conv,
+    conversationKey: `conv_${(conv * 7919).toString(16).padStart(6, "0")}`,
     turnId: turn,
     occurredAt: at,
   };

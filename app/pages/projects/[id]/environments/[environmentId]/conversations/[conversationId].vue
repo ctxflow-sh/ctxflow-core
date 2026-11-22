@@ -1,6 +1,8 @@
 <script setup lang="ts">
 /** A conversation opens on the timeline of its first turn. */
 import { z } from "zod";
+import ViewError from "@/components/views/ViewError.vue";
+import { isAbort, isNotFound } from "@/lib/errors";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const view = await useEnvironmentView();
@@ -17,13 +19,17 @@ if (!parsed.success) {
     fatal: true,
   });
 }
-const { data: turns, error } = await useFetch(
+const {
+  data: turns,
+  error,
+  refresh,
+} = await useFetch(
   `/api/environments/${encodeURIComponent(view.environmentId)}/conversations/${parsed.data}/turns`,
   { query: { limit: 1 } },
 );
-if (error.value) {
+if (isNotFound(error.value)) {
   throw createError({
-    statusCode: error.value.statusCode,
+    statusCode: 404,
     statusMessage: "Conversation not found",
     fatal: true,
   });
@@ -41,7 +47,13 @@ useHead({ title: "Conversation · ctxflow" });
       :eyebrow="`Observe · ${view.environment.slug}`"
       title="Conversation"
     />
+    <ViewError
+      v-if="error && !isAbort(error)"
+      what="the conversation"
+      @retry="refresh()"
+    />
     <p
+      v-else
       class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
       data-testid="conversation-no-turns"
     >

@@ -16,14 +16,47 @@ const env = await useEnvironmentView();
 useHead({ title: () => `Actions · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
+const route = useRoute();
+const router = useRouter();
 
-/** Filters of the calls list: one user, or the calls with no user. */
-const userInput = ref("");
-const user = ref<string | null>(null);
-const unattributed = ref(false);
+/** Filters of the calls list live in the URL: one user (`user`), or the calls with no user (`unattributed`). */
+function param(name: string): string {
+  const v = route.query[name];
+  const first = Array.isArray(v) ? v[0] : v;
+  return typeof first === "string" ? first : "";
+}
+/** The user filter needs S2: without it the field is disabled and the URL drops it. */
+const userEnabled = computed(() => env.has(["S2"]));
+const user = computed(() =>
+  userEnabled.value && param("user") !== "" ? param("user") : null,
+);
+const unattributed = computed(
+  () => userEnabled.value && param("unattributed") === "1",
+);
+const userInput = ref(user.value ?? "");
+watch(user, (v) => (userInput.value = v ?? ""));
 
-const calls = useKeysetPager();
-const users = useKeysetPager();
+const calls = useUrlCursor("cursor");
+const users = useUrlCursor("ucursor");
+
+/** Sets the filters of the calls list in the URL; the calls list starts again from its newest page. */
+function setFilter(next: { user?: string; unattributed?: boolean }): void {
+  const query = { ...route.query };
+  delete query.user;
+  delete query.unattributed;
+  delete query.cursor;
+  if (next.user) query.user = next.user;
+  if (next.unattributed) query.unattributed = "1";
+  calls.reset();
+  void router.replace({ query });
+}
+// Without S2 a `?user=` or `?unattributed=` of the URL is dropped from it too.
+if (
+  !userEnabled.value &&
+  (param("user") !== "" || param("unattributed") !== "")
+) {
+  setFilter({});
+}
 
 const {
   data: usersPage,
@@ -47,38 +80,40 @@ const {
   })),
 });
 
+/** The summary only comes with the first page of users: later pages keep the one seen. */
+const summary = ref(usersPage.value?.summary ?? null);
+watch(usersPage, (p) => {
+  if (p?.summary) summary.value = p.summary;
+});
+
 env.refreshWhenReady(refreshUsers, refreshCalls);
 /** A new range starts both lists from their newest page. */
 watch(env.range, () => {
   users.reset();
   calls.reset();
+  const query = { ...route.query };
+  delete query.cursor;
+  delete query.ucursor;
+  void router.replace({ query });
 });
 async function retry(): Promise<void> {
   await Promise.all([refreshUsers(), refreshCalls()]);
 }
 
-const unavailable = computed(
-  () => usersPage.value?.unavailable ?? callsPage.value?.unavailable ?? null,
-);
 const filtered = computed(() => user.value !== null || unattributed.value);
 
 function selectUser(ref_: string | null): void {
-  user.value = ref_;
-  userInput.value = ref_ ?? "";
-  unattributed.value = false;
-  calls.reset();
+  setFilter({ user: ref_ ?? undefined });
 }
 function toggleUnattributed(): void {
-  unattributed.value = !unattributed.value;
-  user.value = null;
-  userInput.value = "";
-  calls.reset();
+  setFilter({ unattributed: !unattributed.value });
 }
 function applyInput(): void {
-  selectUser(userInput.value.trim() === "" ? null : userInput.value.trim());
+  const next = userInput.value.trim();
+  if (next !== (user.value ?? "")) selectUser(next === "" ? null : next);
 }
 function clearFilter(): void {
-  selectUser(null);
+  setFilter({});
 }
 
 const turnTo = (row: { turnId: number }) => env.pathOf(`turns/${row.turnId}`);
@@ -107,36 +142,42 @@ const conversationTo = (row: { conversationId: number | null }) =>
         @retry="retry"
       />
       <UnavailableBanner
-        v-else-if="unavailable !== null"
+        v-else-if="callsPage?.unavailable"
         what="Actions per user"
         :missing="env.missing(['S2', 'S3'])"
-        :reason="unavailable"
+        :reason="callsPage.unavailable"
         testid="unavailable-actions"
       />
       <template v-else-if="usersPage && callsPage">
-        <ActionsSummary
-          v-if="usersPage.summary"
-          :summary="usersPage.summary"
+        <UnavailableBanner
+          v-if="usersPage.unavailable"
           class="mb-6"
+          what="Totals and the per-user list"
+          :missing="env.missing(['S2', 'S3'])"
+          :reason="usersPage.unavailable"
+          testid="unavailable-actions-users"
         />
+        <template v-else>
+          <ActionsSummary v-if="summary" :summary="summary" class="mb-6" />
 
-        <h2 class="mb-2 text-sm font-medium">End users</h2>
-        <ActionUsersList
-          :page="usersPage"
-          :selected-user="user"
-          :unattributed-selected="unattributed"
-          @select-user="selectUser"
-          @select-unattributed="toggleUnattributed"
-        />
-        <PaginationBar
-          :shown="usersPage.items.length"
-          noun="users"
-          order="most calls first"
-          :has-newer="users.hasNewer.value"
-          :has-older="usersPage.nextCursor !== null"
-          @newer="users.newer"
-          @older="usersPage.nextCursor && users.older(usersPage.nextCursor)"
-        />
+          <h2 class="mb-2 text-sm font-medium">End users</h2>
+          <ActionUsersList
+            :page="usersPage"
+            :selected-user="user"
+            :unattributed-selected="unattributed"
+            @select-user="selectUser"
+            @select-unattributed="toggleUnattributed"
+          />
+          <PaginationBar
+            :shown="usersPage.items.length"
+            noun="users"
+            order="most calls first"
+            :has-newer="users.hasNewer.value"
+            :has-older="usersPage.nextCursor !== null"
+            @newer="users.newer"
+            @older="usersPage.nextCursor && users.older(usersPage.nextCursor)"
+          />
+        </template>
 
         <div class="mt-8 mb-2 flex flex-wrap items-center gap-3">
           <h2 class="text-sm font-medium">Calls</h2>
@@ -145,6 +186,7 @@ const conversationTo = (row: { conversationId: number | null }) =>
               v-model="userInput"
               placeholder="Filter by end user"
               class="h-9 font-mono text-[13px]"
+              :disabled="!userEnabled"
               data-testid="actions-filter-user"
               @blur="applyInput"
             />
@@ -152,6 +194,7 @@ const conversationTo = (row: { conversationId: number | null }) =>
           <Button
             :variant="unattributed ? 'default' : 'outline'"
             size="sm"
+            :disabled="!userEnabled"
             data-testid="actions-filter-unattributed"
             @click="toggleUnattributed"
           >

@@ -11,6 +11,8 @@ import { formatScore } from "@/lib/format";
 defineProps<{
   /** Verdict of the item; null when the usage evaluator did not score it. */
   usage: ItemUsage | null;
+  /** The assessment of the turn is incomplete: the verdict is muted and says so. */
+  provisional?: boolean;
 }>();
 </script>
 
@@ -25,17 +27,20 @@ defineProps<{
   <Badge
     v-else-if="usage.used"
     variant="soft"
+    :class="provisional ? 'opacity-60' : ''"
     data-testid="usage-used"
-    :title="`lexical-overlap-v1 overlap ${formatScore(usage.overlap)}`"
+    :data-provisional="provisional ? 'true' : undefined"
+    :title="`lexical-overlap-v1 overlap ${formatScore(usage.overlap)}${provisional ? ' (provisional: the assessment is incomplete)' : ''}`"
   >
     <Check /> used · {{ formatScore(usage.overlap) }}
   </Badge>
   <Badge
     v-else
     variant="outline"
-    class="text-muted-foreground"
+    :class="['text-muted-foreground', provisional ? 'opacity-60' : '']"
     data-testid="usage-no-overlap"
-    :title="`lexical-overlap-v1 overlap ${formatScore(usage.overlap)}`"
+    :data-provisional="provisional ? 'true' : undefined"
+    :title="`lexical-overlap-v1 overlap ${formatScore(usage.overlap)}${provisional ? ' (provisional: the assessment is incomplete)' : ''}`"
   >
     <Minus /> no overlap detected · {{ formatScore(usage.overlap) }}
   </Badge>

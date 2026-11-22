@@ -55,6 +55,7 @@ export async function turnUsage(
   return {
     method: USAGE_METHOD,
     threshold: rows.find((r) => r.threshold !== null)?.threshold ?? null,
+    assessments: rows.length,
     complete: rows.length > 0 && rows.every((r) => r.complete === true),
     items: [...items.values()],
   };

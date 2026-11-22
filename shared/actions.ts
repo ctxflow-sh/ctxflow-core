@@ -82,9 +82,12 @@ export interface ActionsSummary {
 
 /** Response of `GET .../actions/users`: users by calls, most first. */
 export interface ActionUsersPage extends Page<UserActions> {
-  /** Whole-slice summary, on every page. Null when unavailable. */
+  /**
+   * Whole-slice summary (it does not depend on the page). Only the first page (no `cursor`) has
+   * it: pages after it, and an unavailable environment, have `null`.
+   */
   summary: ActionsSummary | null;
-  /** Calls whose turn names no user; always present, on every page. Null when unavailable. */
+  /** Calls whose turn names no user; present on every page. Null when unavailable. */
   unattributed: ActionTotals | null;
   /** Why the actions cannot be computed (tool calls not received); then no figure is a 0. */
   unavailable: string | null;
@@ -108,6 +111,8 @@ export interface ActionCall {
   agentId: number | null;
   conversationId: number | null;
   turnId: number;
+  /** The conversation id as emitted by the instrumentation; null with no conversation. */
+  conversationKey: string | null;
   /** ISO 8601, event time of the turn. */
   occurredAt: string;
 }

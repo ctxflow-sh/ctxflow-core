@@ -1,4 +1,5 @@
 import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
+import { errorStatus, isNotFound } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import { hasSignals, missingSignals } from "@/lib/signals";
 
@@ -21,8 +22,8 @@ export async function useEnvironmentView() {
 
   // All the fetches start before the first await: Nuxt loses its context after one in a composable.
   const [
-    { data: environments },
-    { data: caps, refresh: refreshCaps },
+    { data: environments, error: environmentsError },
+    { data: caps, error: capsError, refresh: refreshCaps },
     { data: keys, refresh: refreshKeys },
   ] = await Promise.all([
     useFetch(`/api/projects/${pid}/environments`),
@@ -32,6 +33,22 @@ export async function useEnvironmentView() {
       default: () => [],
     }),
   ]);
+  // A missing project or environment is a 404; any other failure is an error the user can retry.
+  for (const failure of [environmentsError.value, capsError.value]) {
+    if (failure === undefined || failure === null) continue;
+    if (isNotFound(failure)) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: "Environment not found",
+        fatal: true,
+      });
+    }
+    throw createError({
+      statusCode: errorStatus(failure) ?? 502,
+      statusMessage: "Could not load the environment",
+      fatal: true,
+    });
+  }
   const environment = environments.value?.find((e) => e.id === environmentId);
   if (environment === undefined) {
     throw createError({

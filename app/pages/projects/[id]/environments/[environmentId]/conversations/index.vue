@@ -23,6 +23,7 @@ const { data: agents } = await useFetch(`/api/environments/${eid}/agents`, {
 
 const route = useRoute();
 const router = useRouter();
+const listQuery = useConversationsListQuery();
 
 /** First string value of a query parameter. */
 function param(name: string): string {
@@ -30,26 +31,62 @@ function param(name: string): string {
   const first = Array.isArray(v) ? v[0] : v;
   return typeof first === "string" ? first : "";
 }
+/** Filters of the URL query. Without S2 the user filter is dropped. */
+function fromQuery(): Filters {
+  const agent = Number(param("agent"));
+  return {
+    principalRef: view.has(["S2"]) ? param("user") : "",
+    agentId: param("agent") !== "" && Number.isInteger(agent) ? agent : null,
+    from: param("from"),
+    to: param("to"),
+    dateMode: param("dateMode") === "active" ? "active" : "started",
+  };
+}
+/** The URL query of a filter set (empty values left out), with an optional cursor. */
+function toQuery(f: Filters, cursor?: string): Record<string, string> {
+  const q: Record<string, string> = {};
+  if (f.principalRef !== "") q.user = f.principalRef;
+  if (f.agentId !== null) q.agent = String(f.agentId);
+  if (f.from !== "") q.from = f.from;
+  if (f.to !== "") q.to = f.to;
+  if (f.dateMode !== "started") q.dateMode = f.dateMode;
+  if (cursor !== undefined) q.cursor = cursor;
+  return q;
+}
 /** Filters and cursor live in the URL query, so Back from a turn restores the list. */
-const filters = ref<Filters>({
-  principalRef: param("user"),
-  agentId:
-    Number.isInteger(Number(param("agent"))) && param("agent") !== ""
-      ? Number(param("agent"))
-      : null,
-  from: param("from"),
-  to: param("to"),
-  dateMode: param("dateMode") === "active" ? "active" : "started",
-});
+const filters = ref<Filters>(fromQuery());
 /** The user filter needs S2: without it the field is disabled, cleared and never sent. */
 const userDisabled = computed(() => !view.has(["S2"]));
+const sameFilters = (a: Filters, b: Filters): boolean =>
+  JSON.stringify(toQuery(a)) === JSON.stringify(toQuery(b));
+/** The URL is the source of truth: Back, Forward and links change the filters. */
 watch(
-  userDisabled,
-  (off) => {
-    if (off) filters.value.principalRef = "";
+  () => route.query,
+  () => {
+    listQuery.value = {
+      ...toQuery(fromQuery()),
+      ...(cursor.value ? { cursor: cursor.value } : {}),
+    };
+    const next = fromQuery();
+    if (!sameFilters(next, filters.value)) filters.value = next;
   },
-  { immediate: true },
 );
+/** A filter change goes to the URL and drops the cursor (back to the newest page). */
+watch(
+  filters,
+  (f) => {
+    if (sameFilters(f, fromQuery())) return;
+    walked.value = 0;
+    void router.replace({ query: toQuery(f) });
+  },
+  { deep: true },
+);
+// Without S2 a `?user=` of the URL is dropped from it too.
+if (userDisabled.value && param("user") !== "") {
+  void router.replace({
+    query: toQuery(filters.value, param("cursor") || undefined),
+  });
+}
 
 /** `from` / `to` of the API: the inputs are inclusive days, `to` is exclusive there. */
 const range = computed(() => {
@@ -66,30 +103,11 @@ const range = computed(() => {
   return invalid ? { invalid } : { from: start, to: end, invalid };
 });
 
-/** The URL query of a filter set (empty values left out), with an optional cursor. */
-function toQuery(f: Filters, cursor?: string): Record<string, string> {
-  const q: Record<string, string> = {};
-  if (f.principalRef !== "") q.user = f.principalRef;
-  if (f.agentId !== null) q.agent = String(f.agentId);
-  if (f.from !== "") q.from = f.from;
-  if (f.to !== "") q.to = f.to;
-  if (f.dateMode !== "started") q.dateMode = f.dateMode;
-  if (cursor !== undefined) q.cursor = cursor;
-  return q;
-}
 /** Cursor of the page shown; a filter change drops it (back to the newest page). */
 const cursor = computed(() => param("cursor") || undefined);
 /** Pages walked with Older in this visit: Newer goes back through the history. */
 const walked = ref(0);
-watch(
-  filters,
-  (f) => {
-    walked.value = 0;
-    void router.replace({ query: toQuery(f) });
-  },
-  { deep: true },
-);
-
+listQuery.value = toQuery(filters.value, cursor.value);
 const query = computed(() => ({
   limit: PAGE_SIZE,
   cursor: cursor.value,

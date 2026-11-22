@@ -78,11 +78,9 @@ defineProps<{
               :to="conversationTo(a) ?? ''"
               class="text-primary hover:underline"
               data-testid="action-conversation-link"
-              >#{{ a.conversationId }}</NuxtLink
+              >{{ a.conversationKey }}</NuxtLink
             >
-            <template v-else>{{
-              a.conversationId === null ? "none" : `#${a.conversationId}`
-            }}</template>
+            <template v-else>{{ a.conversationKey ?? "none" }}</template>
           </TableCell>
           <TableCell class="text-right">
             <NuxtLink

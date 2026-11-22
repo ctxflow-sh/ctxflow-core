@@ -10,6 +10,8 @@ const props = defineProps<{
   items: ContextItemView[];
   /** Usage verdicts by item ref; null when S7 is absent (usage column hidden). */
   usage: ItemUsage[] | null;
+  /** The turn's assessment is incomplete: verdicts are shown muted. */
+  provisional?: boolean;
 }>();
 
 /** Verdict of an item, null when not scored. */
@@ -72,8 +74,9 @@ function usageOf(ref: string): ItemUsage | null {
           aria-hidden="true"
         >
           <div
+            v-if="c.score !== null"
             class="h-full rounded-full bg-primary"
-            :style="{ width: `${Math.round((c.score ?? 0) * 100)}%` }"
+            :style="{ width: `${Math.round(c.score * 100)}%` }"
           />
         </div>
         <span class="w-9 text-right font-mono text-xs tabular-nums">{{
@@ -84,7 +87,7 @@ function usageOf(ref: string): ItemUsage | null {
         v-if="usage !== null"
         class="col-start-2 sm:col-start-auto sm:justify-self-end"
       >
-        <UsageBadge :usage="usageOf(c.ref)" />
+        <UsageBadge :usage="usageOf(c.ref)" :provisional="provisional" />
       </div>
     </li>
   </ol>

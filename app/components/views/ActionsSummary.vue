@@ -17,13 +17,13 @@ const peak = computed(() =>
     <StatTile
       label="Tool calls"
       :value="summary.totals.calls"
-      hint="by end users, in range"
+      hint="all calls in range, attributed or not"
     />
     <StatTile
       label="Failed"
       :value="summary.totals.failures"
       :tone="summary.totals.failures > 0 ? 'danger' : 'default'"
-      :hint="`${summary.totals.calls - summary.totals.failures} ok`"
+      :hint="`${summary.totals.calls - summary.totals.failures} not failed`"
     />
     <StatTile
       label="End users"

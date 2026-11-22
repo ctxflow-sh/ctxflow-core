@@ -22,6 +22,17 @@ const filters = defineModel<ConversationFilters>({ required: true });
 
 const ALL = "all";
 
+/** What the user field holds while typing; it applies on Enter or blur, not per keystroke. */
+const userDraft = ref(filters.value.principalRef);
+watch(
+  () => filters.value.principalRef,
+  (v) => (userDraft.value = v),
+);
+function applyUser(): void {
+  const next = userDraft.value.trim();
+  if (next !== filters.value.principalRef) filters.value.principalRef = next;
+}
+
 /** Clears every filter. */
 function reset(): void {
   filters.value = {
@@ -57,23 +68,29 @@ const DATE_MODES = [
       <Label for="f-user" class="text-xs text-muted-foreground">End user</Label>
       <Input
         id="f-user"
-        v-model="filters.principalRef"
+        v-model="userDraft"
         placeholder="usr_4821"
         class="h-9 font-mono text-[13px]"
         :disabled="disabled?.user"
         :title="disabled?.user ? 'Needs S2 Identity' : undefined"
         data-testid="filter-user"
+        @blur="applyUser"
+        @keydown.enter.prevent="applyUser"
       />
     </div>
     <div class="flex w-52 flex-col gap-1.5">
-      <Label class="text-xs text-muted-foreground">Agent</Label>
+      <Label for="f-agent" class="text-xs text-muted-foreground">Agent</Label>
       <Select
         :model-value="filters.agentId === null ? ALL : String(filters.agentId)"
         @update:model-value="
           (v) => (filters.agentId = v === ALL ? null : Number(v))
         "
       >
-        <SelectTrigger class="h-9 w-full" data-testid="filter-agent">
+        <SelectTrigger
+          id="f-agent"
+          class="h-9 w-full"
+          data-testid="filter-agent"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -105,14 +122,20 @@ const DATE_MODES = [
       />
     </div>
     <div class="flex w-44 flex-col gap-1.5">
-      <Label class="text-xs text-muted-foreground">Dates</Label>
+      <Label for="f-date-mode" class="text-xs text-muted-foreground"
+        >Dates</Label
+      >
       <Select
         :model-value="filters.dateMode"
         @update:model-value="
           (v) => (filters.dateMode = v === 'active' ? 'active' : 'started')
         "
       >
-        <SelectTrigger class="h-9 w-full" data-testid="filter-date-mode">
+        <SelectTrigger
+          id="f-date-mode"
+          class="h-9 w-full"
+          data-testid="filter-date-mode"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

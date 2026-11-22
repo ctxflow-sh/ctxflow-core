@@ -26,6 +26,7 @@ import {
   type OmissionSummary,
   type UnavailableOmissionKind,
 } from "#shared/omissions";
+import type { SignalId } from "#shared/capabilities";
 import type { MetricsQuery } from "#shared/metrics";
 import { anyRetrievalCall, presentSignals, unavailableReason } from "./metrics";
 import { sliceFilters } from "./slice";
@@ -38,8 +39,9 @@ import type { TenantTx } from "../utils/tenant";
 async function kindReasons(
   tx: TenantTx,
   chain: LedgerContext,
+  known?: ReadonlySet<SignalId>,
 ): Promise<Map<OmissionKind, string | null>> {
-  const present = await presentSignals(tx, chain);
+  const present = known ?? (await presentSignals(tx, chain));
   const hasRetrieval = await anyRetrievalCall(tx, chain);
   return new Map(
     OMISSION_KINDS.map((kind) => [
@@ -159,6 +161,16 @@ export async function listOmissions(
   };
 }
 
+/** The kinds left out, each with its reason. */
+function unavailableKinds(
+  reasons: ReadonlyMap<OmissionKind, string | null>,
+): UnavailableOmissionKind[] {
+  return OMISSION_KINDS.flatMap((kind) => {
+    const reason = reasons.get(kind) ?? null;
+    return reason === null ? [] : [{ kind, reason }];
+  });
+}
+
 /** The kinds with no reason against them. */
 function availableKinds(
   reasons: ReadonlyMap<OmissionKind, string | null>,
@@ -214,10 +226,7 @@ export async function turnOmissions(
 ): Promise<{ omissions: Omission[]; unavailable: UnavailableOmissionKind[] }> {
   const reasons = await kindReasons(tx, chain);
   const available = availableKinds(reasons);
-  const unavailable = OMISSION_KINDS.flatMap((kind) => {
-    const reason = reasons.get(kind) ?? null;
-    return reason === null ? [] : [{ kind, reason }];
-  });
+  const unavailable = unavailableKinds(reasons);
   if (available.length === 0) return { omissions: [], unavailable };
   const rows = await selectRows(tx, [
     ...sliceFilters(omission, chain, {}),
@@ -227,30 +236,29 @@ export async function turnOmissions(
   return { omissions: rows.map(toOmission), unavailable };
 }
 
-/** Omissions per conversation among `conversationIds`, in total and of kind `tool_failed`; null for a part the environment cannot compute. */
+/**
+ * Omissions per conversation among `conversationIds`, summed over the kinds the environment can
+ * compute, and the kinds it cannot (with their reason). `total` is null when no kind is available;
+ * with some kinds unavailable it is a partial count, which the caller must say. `present` are the
+ * signals already read by the caller.
+ */
 export async function conversationOmissionCounts(
   tx: TenantTx,
   chain: LedgerContext,
   conversationIds: number[],
+  present: ReadonlySet<SignalId>,
 ): Promise<{
   total: Map<number, number> | null;
-  failed: Map<number, number> | null;
+  unavailable: UnavailableOmissionKind[];
 }> {
-  const reasons = await kindReasons(tx, chain);
+  const reasons = await kindReasons(tx, chain, present);
   const available = availableKinds(reasons);
-  const total = available.length === 0 ? null : new Map<number, number>();
-  const failed = available.includes("tool_failed")
-    ? new Map<number, number>()
-    : null;
-  if (available.length === 0 || conversationIds.length === 0) {
-    return { total, failed };
-  }
+  const unavailable = unavailableKinds(reasons);
+  if (available.length === 0) return { total: null, unavailable };
+  const total = new Map<number, number>();
+  if (conversationIds.length === 0) return { total, unavailable };
   const rows = await tx
-    .select({
-      conversationId: omission.conversationId,
-      kind: omission.kind,
-      n: count(),
-    })
+    .select({ conversationId: omission.conversationId, n: count() })
     .from(omission)
     .where(
       and(
@@ -259,11 +267,9 @@ export async function conversationOmissionCounts(
         inArray(omission.kind, available),
       ),
     )
-    .groupBy(omission.conversationId, omission.kind);
+    .groupBy(omission.conversationId);
   for (const r of rows) {
-    if (r.conversationId === null) continue;
-    total?.set(r.conversationId, (total.get(r.conversationId) ?? 0) + r.n);
-    if (r.kind === "tool_failed") failed?.set(r.conversationId, r.n);
+    if (r.conversationId !== null) total.set(r.conversationId, r.n);
   }
-  return { total, failed };
+  return { total, unavailable };
 }

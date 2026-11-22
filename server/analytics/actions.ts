@@ -4,17 +4,8 @@
  * `tool_failed` omission). Reads the derived tables only; calls whose turn names no user are the
  * "unattributed" bucket. Pure function of the database: the caller opens the tenant transaction.
  */
-import {
-  and,
-  count,
-  desc,
-  eq,
-  isNull,
-  lte,
-  max,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { z } from "zod";
+import { and, desc, eq, isNull, lte, max, sql, type SQL } from "drizzle-orm";
 import type {
   ActionCall,
   ActionSide,
@@ -24,7 +15,7 @@ import type {
   ActionUsersPage,
   ActionUsersQuery,
 } from "#shared/actions";
-import { principal, toolCall, turn } from "../db/schema";
+import { conversation, principal, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import {
   decodeCountCursor,
@@ -34,7 +25,7 @@ import {
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals, unavailableReason } from "./metrics";
-import { findPrincipal } from "./slice";
+import { findPrincipal, logicalCallKey } from "./slice";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
 const NEEDS_CALLS = { requires: ["S3"] } as const;
@@ -77,7 +68,7 @@ function logicalCalls(
   query: Pick<ActionUsersQuery, "from" | "to" | "agent">,
   extra: { where?: SQL[]; having?: SQL; maxCallId?: number },
 ) {
-  const callKey = sql`case when ${toolCall.pairId} is null then 'call:' || ${toolCall.id}::text else 'pair:' || ${toolCall.pairId} end`;
+  const callKey = logicalCallKey;
   const filters: SQL[] = [
     eq(toolCall.tenantId, chain.tenantId),
     eq(toolCall.projectId, chain.projectId),
@@ -149,22 +140,6 @@ function logicalCalls(
     .having(extra.having);
 }
 
-type Logical = ReturnType<typeof logicalCalls>;
-
-/** Totals of one group of logical calls, as the outer query selects them. */
-function totalsColumns(sq: ReturnType<Logical["as"]>) {
-  return {
-    calls: count(),
-    failures: sql<number>`count(*) filter (where ${sq.failed})`.mapWith(Number),
-    remoteCalls: sql<number>`count(*) filter (where ${sq.remote})`.mapWith(
-      Number,
-    ),
-    lastCallAt: sql<
-      string | null
-    >`max(${sq.occurredAtText}::timestamptz)::text`,
-  };
-}
-
 interface TotalsRow {
   calls: number;
   failures: number;
@@ -196,10 +171,41 @@ function decodeUsersCursor(cursor: string) {
   return { n, id, asOf };
 }
 
+const totalsJson = z.object({
+  calls: z.number(),
+  failures: z.number(),
+  remoteCalls: z.number(),
+  lastCallAt: z.string().nullable(),
+});
+const usersJson = z.object({
+  rows: z.array(
+    totalsJson.extend({ principalId: z.number(), userRef: z.string() }),
+  ),
+  unattributed: totalsJson,
+  all: totalsJson.extend({ users: z.number() }).nullable(),
+  byTool: z
+    .array(
+      z.object({
+        toolName: z.string(),
+        calls: z.number(),
+        failures: z.number(),
+      }),
+    )
+    .nullable(),
+});
+
+/** SQL of the totals of a group of rows of the CTE `calls` (`alias` is the table alias). */
+const totalsSql = (alias: string) => {
+  const a = sql.raw(alias);
+  return sql`count(*)::int as "calls", (count(*) filter (where ${a}.failed))::int as "failures", (count(*) filter (where ${a}.remote))::int as "remoteCalls", (max(${a}.occurred_at_text::timestamptz))::text as "lastCallAt"`;
+};
+
 /**
  * Users of the environment `chain` with their calls and failures in the slice, most calls first
  * (keyset on calls, then user id), plus the unattributed bucket. The cursor carries the highest
  * call id of the first page: later pages ignore calls that arrived after it, so the order holds.
+ * The logical calls are computed once (one CTE, one statement); the whole-slice `summary` is only
+ * computed on the first page (no cursor): later pages have `summary: null`.
  */
 export async function listActionUsers(
   tx: TenantTx,
@@ -232,54 +238,50 @@ export async function listActionUsers(
       );
     maxCallId = head?.id ?? 0;
   }
-  const sq = logicalCalls(tx, chain, query, { maxCallId }).as("calls");
-  const cols = totalsColumns(sq);
-  const rows = await tx
+  const calls = tx
+    .$with("calls")
+    .as(logicalCalls(tx, chain, query, { maxCallId }));
+  const cte = sql.raw('"calls"');
+  const havingAfter =
+    after === null
+      ? sql``
+      : sql`having (count(*) < ${after.n} or (count(*) = ${after.n} and p.id > ${after.id}))`;
+  const first = after === null;
+  const rowsSql = sql`(select coalesce(json_agg(r), '[]'::json) from (select p.id as "principalId", p.user_ref as "userRef", ${totalsSql("c")} from ${cte} c join ${principal} p on p.id = c.principal_id group by p.id, p.user_ref ${havingAfter} order by count(*) desc, p.id limit ${query.limit + 1}) r)`;
+  const unattributedSql = sql`(select row_to_json(t) from (select ${totalsSql("c")} from ${cte} c where c.principal_id is null) t)`;
+  const allSql = first
+    ? sql`(select row_to_json(t) from (select ${totalsSql("c")}, count(distinct c.principal_id)::int as "users" from ${cte} c) t)`
+    : sql`null::json`;
+  const byToolSql = first
+    ? sql`(select coalesce(json_agg(t), '[]'::json) from (select c.tool_name as "toolName", count(*)::int as "calls", (count(*) filter (where c.failed))::int as "failures" from ${cte} c group by c.tool_name order by count(*) desc, c.tool_name limit ${TOP_TOOLS}) t)`
+    : sql`null::json`;
+  const [row] = await tx
+    .with(calls)
     .select({
-      principalId: principal.id,
-      userRef: principal.userRef,
-      ...cols,
+      rows: sql<unknown>`${rowsSql}`,
+      unattributed: sql<unknown>`${unattributedSql}`,
+      all: sql<unknown>`${allSql}`,
+      byTool: sql<unknown>`${byToolSql}`,
     })
-    .from(sq)
-    .innerJoin(principal, eq(principal.id, sq.principalId))
-    .groupBy(principal.id, principal.userRef)
-    .having(
-      after === null
-        ? undefined
-        : sql`(count(*) < ${after.n} or (count(*) = ${after.n} and ${principal.id} > ${after.id}))`,
-    )
-    .orderBy(desc(count()), principal.id)
-    .limit(query.limit + 1);
-  const [unattributed] = await tx
-    .select(cols)
-    .from(sq)
-    .where(isNull(sq.principalId));
-  const [all] = await tx
-    .select({
-      ...cols,
-      users: sql<number>`count(distinct ${sq.principalId})`.mapWith(Number),
-    })
-    .from(sq);
-  const byTool = await tx
-    .select({
-      toolName: sq.toolName,
-      calls: count(),
-      failures: cols.failures,
-    })
-    .from(sq)
-    .groupBy(sq.toolName)
-    .orderBy(desc(count()), sq.toolName)
-    .limit(TOP_TOOLS);
-  const page = rows.slice(0, query.limit);
+    .from(sql`(select 1) as "one"`);
+  const data = usersJson.parse(row);
+  const page = data.rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    summary: { totals: toTotals(all), users: all?.users ?? 0, byTool },
+    summary:
+      data.all === null || data.byTool === null
+        ? null
+        : {
+            totals: toTotals(data.all),
+            users: data.all.users,
+            byTool: data.byTool,
+          },
     items: page.map((r) => ({ userRef: r.userRef, ...toTotals(r) })),
     nextCursor:
-      rows.length > query.limit && last
+      data.rows.length > query.limit && last
         ? encodeCountCursor(last.calls, String(last.principalId), maxCallId)
         : null,
-    unattributed: toTotals(unattributed),
+    unattributed: toTotals(data.unattributed),
     unavailable: null,
   };
 }
@@ -348,12 +350,14 @@ export async function listActionCalls(
       userRef: principal.userRef,
       agentId: sq.agentId,
       conversationId: sq.conversationId,
+      conversationKey: conversation.conversationKey,
       turnId: sq.turnId,
       occurredAt: sq.occurredAt,
       occurredAtText: sq.occurredAtText,
     })
     .from(sq)
     .leftJoin(principal, eq(principal.id, sq.principalId))
+    .leftJoin(conversation, eq(conversation.id, sq.conversationId))
     .orderBy(desc(sq.occurredAt), desc(sq.id));
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
@@ -367,6 +371,7 @@ export async function listActionCalls(
       userRef: r.userRef,
       agentId: r.agentId,
       conversationId: r.conversationId,
+      conversationKey: r.conversationKey,
       turnId: r.turnId,
       occurredAt: new Date(r.occurredAtText).toISOString(),
     })),

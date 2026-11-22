@@ -25,19 +25,29 @@ import { decodeCursor, encodeCursor } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals } from "./metrics";
 import { conversationOmissionCounts } from "./omissions";
-import { findPrincipal } from "./slice";
+import { findPrincipal, logicalCallKey } from "./slice";
 
-/** Tool calls per conversation among `conversationIds`; a client + server pair counts once. */
+/** Tool calls of a conversation: calls of kind `tool` (as Actions counts them) and those that failed. */
+interface ToolCounts {
+  calls: number;
+  failed: number;
+}
+
+/**
+ * Tool calls per conversation among `conversationIds`. The unit is the logical call of kind `tool`
+ * (a client + server pair counts once, retrieval and rerank are not tool calls), the same as the
+ * actions view; `failed` are those with status error on either side.
+ */
 async function toolCallCounts(
   tx: TenantTx,
   chain: LedgerContext,
   conversationIds: number[],
-): Promise<Map<number, number>> {
+): Promise<Map<number, ToolCounts>> {
   if (conversationIds.length === 0) return new Map();
-  const rows = await tx
+  const logical = tx
     .select({
       conversationId: turn.conversationId,
-      n: sql<number>`count(distinct (${toolCall.turnId}, coalesce(${toolCall.pairId}, 'call:' || ${toolCall.id}::text)))::int`,
+      failed: sql<boolean>`bool_or(${toolCall.status} = 'error')`.as("failed"),
     })
     .from(turn)
     .innerJoin(toolCall, eq(toolCall.turnId, turn.id))
@@ -47,12 +57,24 @@ async function toolCallCounts(
         eq(turn.projectId, chain.projectId),
         eq(turn.environmentId, chain.environmentId),
         inArray(turn.conversationId, conversationIds),
+        sql`coalesce(${toolCall.kind}, 'tool') = 'tool'`,
       ),
     )
-    .groupBy(turn.conversationId);
+    .groupBy(turn.conversationId, turn.id, logicalCallKey)
+    .as("logical");
+  const rows = await tx
+    .select({
+      conversationId: logical.conversationId,
+      calls: sql<number>`count(*)::int`,
+      failed: sql<number>`(count(*) filter (where ${logical.failed}))::int`,
+    })
+    .from(logical)
+    .groupBy(logical.conversationId);
   return new Map(
     rows.flatMap((r) =>
-      r.conversationId === null ? [] : [[r.conversationId, r.n]],
+      r.conversationId === null
+        ? []
+        : [[r.conversationId, { calls: r.calls, failed: r.failed }]],
     ),
   );
 }
@@ -123,9 +145,9 @@ export async function listConversations(
   const last = page.at(-1);
   // Facts of the page only: bounded by `limit` conversations, by turn and tool call indexes.
   const ids = page.map((r) => r.id);
-  const hasTools = (await presentSignals(tx, chain)).has("S3");
-  const tools = hasTools ? await toolCallCounts(tx, chain, ids) : null;
-  const omissions = await conversationOmissionCounts(tx, chain, ids);
+  const present = await presentSignals(tx, chain);
+  const tools = present.has("S3") ? await toolCallCounts(tx, chain, ids) : null;
+  const omissions = await conversationOmissionCounts(tx, chain, ids, present);
   return {
     items: page.map((r) => ({
       id: r.id,
@@ -138,11 +160,11 @@ export async function listConversations(
       firstSeen: r.firstSeen.toISOString(),
       lastSeen: r.lastSeen.toISOString(),
       turnCount: r.turnCount,
-      toolCalls: tools === null ? null : (tools.get(r.id) ?? 0),
-      failedToolCalls:
-        omissions.failed === null ? null : (omissions.failed.get(r.id) ?? 0),
+      toolCalls: tools === null ? null : (tools.get(r.id)?.calls ?? 0),
+      failedToolCalls: tools === null ? null : (tools.get(r.id)?.failed ?? 0),
       omissions:
         omissions.total === null ? null : (omissions.total.get(r.id) ?? 0),
+      omissionKindsUnavailable: omissions.unavailable,
     })),
     nextCursor:
       rows.length > query.limit && last

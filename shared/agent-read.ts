@@ -70,12 +70,22 @@ export interface ConversationSummary {
   firstSeen: string;
   lastSeen: string;
   turnCount: number;
-  /** Tool calls of the conversation (a client + server pair counts once); null without S3. */
+  /**
+   * Tool calls of the conversation, counted as the actions view counts them: logical calls of
+   * kind `tool` (a client + server pair counts once; retrieval and rerank calls are not tool
+   * calls). Null without S3.
+   */
   toolCalls: number | null;
-  /** Tool calls with status error, counted like the `tool_failed` omission; null without S3. */
+  /** Of `toolCalls`, those with status error on either side (the actions `failures`); null without S3. */
   failedToolCalls: number | null;
-  /** Omissions of every kind the environment can compute (as in the omission view); null when no kind is available. */
+  /**
+   * Omissions of the kinds the environment can compute (see `omissionKindsUnavailable`). A count
+   * with unavailable kinds is PARTIAL: the reader must say so, never present it as a total. Null
+   * only when no kind is available.
+   */
   omissions: number | null;
+  /** Omission kinds not counted in `omissions`, each with its reason (the same as `TurnDetail.unavailableOmissions`). */
+  omissionKindsUnavailable: UnavailableOmissionKind[];
 }
 
 export interface TurnSummary {
@@ -133,7 +143,12 @@ export interface TurnUsage {
   method: typeof USAGE_METHOD;
   /** Overlap threshold the evaluator applied; null when it did not say. */
   threshold: number | null;
-  /** True when every assessment of the turn reports all the retrievals (the M8 rule). */
+  /** Assessments of the turn (scored or not, linked or not). 0: the turn was not assessed. */
+  assessments: number;
+  /**
+   * True when the turn has assessments and every one reports all the retrievals (the M8 rule).
+   * When false with `assessments > 0` the verdicts are provisional: M8 and the omissions leave the turn out.
+   */
   complete: boolean;
   /** Items scored and linked to a retrieved item, one per ref. */
   items: ItemUsage[];

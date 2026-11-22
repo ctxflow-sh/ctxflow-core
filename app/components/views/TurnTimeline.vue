@@ -84,6 +84,13 @@ function failed(s: Step): boolean {
 }
 
 const usage = computed(() => props.turn.usage);
+/** The turn has assessments but not all report every retrieval: verdicts may change. */
+const provisional = computed(
+  () =>
+    usage.value !== null &&
+    usage.value.assessments > 0 &&
+    !usage.value.complete,
+);
 const usedCount = computed(
   () => usage.value?.items.filter((i) => i.used).length ?? 0,
 );
@@ -113,7 +120,7 @@ const retrievedCount = computed(() =>
       <div class="flex min-h-8 items-center gap-2 text-sm">
         <span
           class="font-mono text-[11px] tracking-widest text-muted-foreground uppercase"
-          >Turn {{ turn.seq }} starts</span
+          >Turn {{ turn.seq ?? turn.id }} starts</span
         >
         <span class="text-muted-foreground"
           >· the user message (content is never stored)</span
@@ -170,7 +177,11 @@ const retrievedCount = computed(() =>
           counts as an omission of this turn.
         </p>
         <div v-if="s.retrieval" class="mt-2">
-          <ChunkList :items="s.items" :usage="usage?.items ?? null" />
+          <ChunkList
+            :items="s.items"
+            :usage="usage?.items ?? null"
+            :provisional="provisional"
+          />
         </div>
         <p
           v-if="s.truncated"
@@ -260,7 +271,11 @@ const retrievedCount = computed(() =>
             class="text-sm"
             data-testid="answer-usage-summary"
           >
-            No retrieved chunk of this turn was scored.
+            {{
+              usage.assessments === 0
+                ? "This turn was not assessed."
+                : "No retrieved chunk of this turn was scored."
+            }}
           </p>
           <p v-else class="text-sm" data-testid="answer-usage-summary">
             Overlap detected for
@@ -288,11 +303,12 @@ const retrievedCount = computed(() =>
             >). "No overlap detected" is not proof that the agent ignored a
             chunk: the precision against human judgment is unknown.
             <span
-              v-if="!usage.complete"
+              v-if="provisional"
               class="text-warning"
               data-testid="usage-incomplete"
             >
-              The assessment is incomplete for this turn.
+              The assessment is incomplete for this turn: the verdicts are
+              provisional, and M8 and the omissions leave this turn out.
             </span>
           </p>
         </div>
