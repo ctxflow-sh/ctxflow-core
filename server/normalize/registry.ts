@@ -19,7 +19,6 @@ export const MCP_TOOL_SPAN_PREFIX = MCP_TOOL_SPAN_FMT.replace("{name}", "");
 /** Dialect that owns a schema URL, by host: its version only means something for that dialect. */
 function schemaUrlDialect(url: URL): DialectId | null {
   const host = url.hostname.toLowerCase();
-  if (host === "ctxflow.dev" || host.endsWith(".ctxflow.dev")) return "ctxflow";
   if (host === "opentelemetry.io" && url.pathname.startsWith("/schemas/")) {
     return "otel-genai";
   }
@@ -28,8 +27,8 @@ function schemaUrlDialect(url: URL): DialectId | null {
 
 /**
  * Version of the convention of `dialect` from a schema URL (`.../schemas/1.37.0`) of the scope or
- * the resource, only from a URL whose host belongs to that dialect; null otherwise (a ctxflow
- * span under an OTel schema URL has no ctxflow version).
+ * the resource, only from a URL whose host belongs to that dialect; null otherwise (ctxflow declares no
+ * schema URL yet, so its version is always unknown).
  */
 function conventionVersion(
   input: AdapterInput,
