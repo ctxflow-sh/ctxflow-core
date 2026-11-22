@@ -19,6 +19,8 @@
  * fails, the cause is not the events, so nothing is skipped and the error is rethrown.
  * `resetNormalization` clears the table, which retries them.
  */
+import { nanoToDate } from "./values";
+import type { z } from "zod";
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
 import type { LedgerContext } from "../ledger";
@@ -30,6 +32,7 @@ import { openInferenceAdapter } from "./adapters/openinference";
 import { otelGenAiAdapter } from "./adapters/otel-genai";
 import { dedup } from "./dedup";
 import { prepareDrafts } from "./keys";
+import type { SpanInfo } from "./trace-index";
 import { AdapterRegistry } from "./registry";
 import { writeEntities, type AggregateEntities } from "./store";
 import {
@@ -177,6 +180,79 @@ interface BatchEvent {
   traceId: string | null;
 }
 
+/** What the adapters produced for the spans of a batch. */
+interface Drafted {
+  perTrace: Map<string, Entities[]>;
+  aggregate: AggregateEntities;
+  adapterFailures: number;
+}
+
+type SpanEventRow = z.infer<typeof spanEventSchema> & { seq: number };
+
+/** Runs the adapters selected for one span and adds their drafts (new spans also feed the aggregates). */
+function draftEvent(
+  event: SpanEventRow,
+  content: {
+    resources: Map<string, ResourcePayload>;
+    scopes: Map<string, ScopePayload>;
+  },
+  options: Required<NormalizeOptions>,
+  after: number,
+  drafted: Drafted,
+): void {
+  const isNew = event.seq > after;
+  const resource = content.resources.get(event.resource_hash);
+  const scope = content.scopes.get(event.scope_hash);
+  if (resource === undefined || scope === undefined) {
+    if (isNew) {
+      logEvent("normalize.span_without_context", { seq: event.seq });
+      count("span_without_context");
+    }
+    return;
+  }
+  const input: AdapterInput = {
+    seq: event.seq,
+    span: event.span,
+    resource,
+    scope,
+    spanAttributes: new Attributes(event.span.attributes),
+    resourceAttributes: new Attributes(resource.attributes),
+  };
+  const drafts = drafted.perTrace.get(event.span.traceId) ?? [];
+  drafted.perTrace.set(event.span.traceId, drafts);
+  for (const adapter of options.registry.select(input)) {
+    try {
+      const out = prepareDrafts(
+        adapter.normalize(input),
+        event.seq,
+        event.span,
+      );
+      drafts.push(out);
+      if (isNew) {
+        drafted.aggregate.agents.push(...out.agents);
+        drafted.aggregate.principals.push(...out.principals);
+        drafted.aggregate.conversations.push(...out.conversations);
+        drafted.aggregate.signals.push(...out.signals);
+      }
+    } catch (error) {
+      // A failing adapter must not stop the chain; the span is skipped until the adapter is
+      // fixed and the chain reset (derived data is recomputable). It is reported once, when the
+      // span is new.
+      if (!isNew) continue;
+      drafted.adapterFailures += 1;
+      count(`adapter_failures.${adapter.name}@${adapter.version}`);
+      if (drafted.adapterFailures <= ADAPTER_LOG_CAP) {
+        logEvent("normalize.adapter_failed", {
+          adapter: adapter.name,
+          version: adapter.version,
+          seq: event.seq,
+          error: describeError(error),
+        });
+      }
+    }
+  }
+}
+
 /**
  * Normalizes the events of `batch` (consecutive after `after`) in the open transaction: rebuilds
  * the traces they touch, writes the entities. Does not move the cursor.
@@ -215,82 +291,40 @@ async function processEvents(
     events.flatMap((e) => [e.resource_hash, e.scope_hash]),
   );
 
-  const perTrace = new Map<string, Entities[]>();
-  // Aggregates come from the spans that are new in this batch only (see `aggregate.ts`).
-  const aggregate: AggregateEntities = {
-    agents: [],
-    principals: [],
-    conversations: [],
-    signals: [],
+  const drafted: Drafted = {
+    perTrace: new Map(),
+    // Aggregates come from the spans that are new in this batch only (see `aggregate.ts`).
+    aggregate: { agents: [], principals: [], conversations: [], signals: [] },
+    adapterFailures: 0,
   };
-  let adapterFailures = 0;
-  for (const event of events) {
-    const isNew = event.seq > after;
-    const resource = content.resources.get(event.resource_hash);
-    const scope = content.scopes.get(event.scope_hash);
-    if (resource === undefined || scope === undefined) {
-      if (isNew) {
-        logEvent("normalize.span_without_context", { seq: event.seq });
-        count("span_without_context");
-      }
-      continue;
-    }
-    const input: AdapterInput = {
-      seq: event.seq,
-      span: event.span,
-      resource,
-      scope,
-      spanAttributes: new Attributes(event.span.attributes),
-      resourceAttributes: new Attributes(resource.attributes),
-    };
-    const drafts = perTrace.get(event.span.traceId) ?? [];
-    for (const adapter of options.registry.select(input)) {
-      try {
-        const out = prepareDrafts(
-          adapter.normalize(input),
-          event.seq,
-          event.span,
-        );
-        drafts.push(out);
-        if (isNew) {
-          aggregate.agents.push(...out.agents);
-          aggregate.principals.push(...out.principals);
-          aggregate.conversations.push(...out.conversations);
-          aggregate.signals.push(...out.signals);
-        }
-      } catch (error) {
-        // A failing adapter must not stop the chain; the span is skipped until the
-        // adapter is fixed and the chain reset (derived data is recomputable). It is
-        // reported once, when the span is new.
-        if (!isNew) continue;
-        adapterFailures += 1;
-        count(`adapter_failures.${adapter.name}@${adapter.version}`);
-        if (adapterFailures <= ADAPTER_LOG_CAP) {
-          logEvent("normalize.adapter_failed", {
-            adapter: adapter.name,
-            version: adapter.version,
-            seq: event.seq,
-            error: describeError(error),
-          });
-        }
-      }
-    }
-    perTrace.set(event.span.traceId, drafts);
-  }
-  if (adapterFailures > ADAPTER_LOG_CAP) {
+  for (const event of events)
+    draftEvent(event, content, options, after, drafted);
+  if (drafted.adapterFailures > ADAPTER_LOG_CAP) {
     logEvent("normalize.adapter_failed_more", {
-      failures: adapterFailures,
+      failures: drafted.adapterFailures,
       logged: ADAPTER_LOG_CAP,
     });
   }
 
+  const spansByTrace = new Map<string, SpanInfo[]>();
+  for (const { span } of events) {
+    const list = spansByTrace.get(span.traceId) ?? [];
+    list.push({
+      spanId: span.spanId,
+      parentSpanId: span.parentSpanId,
+      startedAt: nanoToDate(span.startTimeUnixNano),
+      endedAt: nanoToDate(span.endTimeUnixNano),
+    });
+    spansByTrace.set(span.traceId, list);
+  }
   const trace = emptyEntities();
-  for (const drafts of perTrace.values()) {
-    const merged = dedup(drafts);
+  for (const [traceId, drafts] of drafted.perTrace) {
+    const merged = dedup(drafts, spansByTrace.get(traceId) ?? []);
     trace.turns.push(...merged.turns);
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
   }
+  const { aggregate } = drafted;
   await writeEntities(tx, chain, traceIds, trace, aggregate);
 }
 

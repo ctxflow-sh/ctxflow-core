@@ -58,3 +58,13 @@ export function stringifyScalars(
   }
   return out;
 }
+
+/** `Date` of an OTLP nanosecond timestamp (a decimal string). */
+export const nanoToDate = (nano: string): Date =>
+  new Date(Number(BigInt(nano) / 1_000_000n));
+
+/** `ok`, `error` or `unset` from an OTLP status code (1 OK, 2 ERROR). */
+export function statusOfCode(code: number): "ok" | "error" | "unset" {
+  if (code === 1) return "ok";
+  return code === 2 ? "error" : "unset";
+}

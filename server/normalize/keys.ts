@@ -2,6 +2,7 @@
  * Draft hygiene the runner applies to every adapter output (adapters stay pure and simple):
  * bounded natural keys, and parent stubs so a row never depends on which batch saw its parent.
  */
+import { nanoToDate } from "./values";
 import { createHash } from "node:crypto";
 import {
   STUB_METHOD,
@@ -44,13 +45,10 @@ function boundKeys(out: Entities): Entities {
       userRef: boundKey(d.userRef),
     })),
     conversations: out.conversations.map((d) => {
-      const { serviceName, userRef, ...rest } = d;
+      const { userRef, ...rest } = d;
       return {
         ...rest,
         conversationKey: boundKey(d.conversationKey),
-        ...(serviceName === undefined
-          ? {}
-          : { serviceName: boundKey(serviceName) }),
         ...(userRef === undefined ? {} : { userRef: boundKey(userRef) }),
       };
     }),
@@ -68,9 +66,6 @@ function boundKeys(out: Entities): Entities {
     }),
   };
 }
-
-const nanoToDate = (nano: string): Date =>
-  new Date(Number(BigInt(nano) / 1_000_000n));
 
 /** A stub cites only the span that referenced it, so the evidence count is batch independent. */
 function stubProv(by: Provenance, seq: number): Provenance {
@@ -104,7 +99,6 @@ function withParentStubs(
     known.add(t.conversationKey);
     conversations.push({
       conversationKey: t.conversationKey,
-      ...(t.serviceName === undefined ? {} : { serviceName: t.serviceName }),
       firstSeen: t.startedAt ?? nanoToDate(span.startTimeUnixNano),
       lastSeen: t.endedAt ?? nanoToDate(span.endTimeUnixNano),
       prov: stubProv(t.prov, seq),
@@ -114,11 +108,10 @@ function withParentStubs(
   const principals: PrincipalDraft[] = [...out.principals];
   const agentKeys = new Set(agents.map((a) => a.serviceName));
   const principalKeys = new Set(principals.map((p) => p.userRef));
-  const refs = [...conversations, ...out.turns];
-  for (const r of refs) {
-    if (r.serviceName !== undefined && !agentKeys.has(r.serviceName)) {
-      agentKeys.add(r.serviceName);
-      agents.push({ serviceName: r.serviceName, prov: stubProv(r.prov, seq) });
+  for (const t of out.turns) {
+    if (t.serviceName !== undefined && !agentKeys.has(t.serviceName)) {
+      agentKeys.add(t.serviceName);
+      agents.push({ serviceName: t.serviceName, prov: stubProv(t.prov, seq) });
     }
   }
   for (const c of conversations) {

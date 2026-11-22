@@ -30,7 +30,8 @@ import {
   aggregateSignals,
   type SignalAggregate,
 } from "./aggregate";
-import { unionSeqs, type TraceEntities } from "./dedup";
+import { unionSeqs } from "./evidence";
+import type { TraceEntities } from "./dedup";
 import {
   STUB_METHOD,
   type AgentDraft,
@@ -318,7 +319,6 @@ async function upsertConversations(
   tx: TenantTx,
   chain: LedgerContext,
   drafts: readonly ConversationDraft[],
-  agents: Map<string, number>,
   principals: Map<string, number>,
 ): Promise<void> {
   for (const part of chunks(drafts)) {
@@ -328,10 +328,6 @@ async function upsertConversations(
         part.map((d) => ({
           ...keyOf(chain),
           conversationKey: d.conversationKey,
-          agentId:
-            d.serviceName === undefined
-              ? null
-              : (agents.get(d.serviceName) ?? null),
           principalId:
             d.userRef === undefined
               ? null
@@ -349,7 +345,6 @@ async function upsertConversations(
           conversation.conversationKey,
         ],
         set: {
-          agentId: sql`coalesce(${excluded(conversation.agentId)}, ${conversation.agentId})`,
           principalId: sql`coalesce(${excluded(conversation.principalId)}, ${conversation.principalId})`,
           firstSeen: sql`least(${conversation.firstSeen}, ${excluded(conversation.firstSeen)})`,
           lastSeen: sql`greatest(${conversation.lastSeen}, ${excluded(conversation.lastSeen)})`,
@@ -409,6 +404,7 @@ async function upsertTurns(
           endedAt: d.endedAt ?? null,
           tokensIn: d.tokensIn ?? null,
           tokensOut: d.tokensOut ?? null,
+          model: d.model ?? null,
           status: d.status ?? null,
           ...provColumns(d.prov),
         })),
@@ -428,6 +424,7 @@ async function upsertTurns(
           endedAt: excluded(turn.endedAt),
           tokensIn: excluded(turn.tokensIn),
           tokensOut: excluded(turn.tokensOut),
+          model: excluded(turn.model),
           status: excluded(turn.status),
           ...prov.set,
         },
@@ -438,6 +435,7 @@ async function upsertTurns(
           turn.endedAt,
           turn.tokensIn,
           turn.tokensOut,
+          turn.model,
           turn.status,
           ...prov.columns,
         ),
@@ -466,6 +464,7 @@ async function upsertToolCalls(
           spanRef: d.spanRef,
           toolName: d.toolName,
           side: d.side,
+          kind: d.kind,
           status: d.status ?? null,
           pairId: d.pairId ?? null,
           ...provColumns(d.prov),
@@ -476,6 +475,7 @@ async function upsertToolCalls(
         set: {
           toolName: excluded(toolCall.toolName),
           side: excluded(toolCall.side),
+          kind: excluded(toolCall.kind),
           status: excluded(toolCall.status),
           pairId: excluded(toolCall.pairId),
           ...prov.set,
@@ -483,6 +483,7 @@ async function upsertToolCalls(
         setWhere: anyChange(
           toolCall.toolName,
           toolCall.side,
+          toolCall.kind,
           toolCall.status,
           toolCall.pairId,
           ...prov.columns,
@@ -620,17 +621,28 @@ async function signalIds(
   return out;
 }
 
+/** Runs `fn` over slices of `ids`, each as a comma-joined SQL list for an `IN (...)`. */
+async function inSqlSlices(
+  ids: readonly number[],
+  fn: (list: SQL) => Promise<unknown>,
+): Promise<void> {
+  await inSlices(ids, (slice) =>
+    fn(
+      sql.join(
+        slice.map((i) => sql`${i}`),
+        sql`, `,
+      ),
+    ),
+  );
+}
+
 /** Numbers the turns of the conversations by start time. Rewrites only the rows that move. */
 async function renumberTurns(
   tx: TenantTx,
   chain: LedgerContext,
   conversationIdList: readonly number[],
 ): Promise<void> {
-  for (const part of chunks(conversationIdList, IN_CHUNK)) {
-    const ids = sql.join(
-      part.map((i) => sql`${i}`),
-      sql`, `,
-    );
+  await inSqlSlices(conversationIdList, async (ids) => {
     await tx.execute(sql`
       update turn t set seq = r.n
       from (
@@ -643,7 +655,37 @@ async function renumberTurns(
       ) r
       where t.id = r.id and t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
         and t.seq is distinct from r.n`);
-  }
+  });
+}
+
+/**
+ * The agent of a conversation is the agent of its latest turn that has one (the chosen turn of
+ * its latest trace), so it never depends on which spans a batch happened to carry. Null when no
+ * turn has an agent. Rewrites only the rows that change.
+ */
+async function deriveConversationAgents(
+  tx: TenantTx,
+  chain: LedgerContext,
+  conversationIdList: readonly number[],
+): Promise<void> {
+  await inSqlSlices(conversationIdList, async (ids) => {
+    await tx.execute(sql`
+      update conversation c set agent_id = d.agent_id
+      from (
+        select cv.id, (
+          select t.agent_id from turn t
+          where t.tenant_id = cv.tenant_id and t.project_id = cv.project_id
+            and t.environment_id = cv.environment_id and t.conversation_id = cv.id
+            and t.agent_id is not null
+          order by t.started_at desc nulls last, t.trace_id desc, t.root_span_id desc
+          limit 1) as agent_id
+        from conversation cv
+        where cv.tenant_id = ${chain.tenantId} and cv.project_id = ${chain.projectId}
+          and cv.environment_id = ${chain.environmentId} and cv.id in (${ids})
+      ) d
+      where c.id = d.id and c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId}
+        and c.agent_id is distinct from d.agent_id`);
+  });
 }
 
 /**
@@ -688,7 +730,6 @@ export async function writeEntities(
     ...new Set(
       [
         ...agents.map((a) => a.serviceName),
-        ...conversations.map((c) => c.serviceName),
         ...trace.turns.map((t) => t.serviceName),
       ].filter((n): n is string => n !== undefined),
     ),
@@ -701,13 +742,7 @@ export async function writeEntities(
       ].filter((r): r is string => r !== undefined),
     ),
   ]);
-  await upsertConversations(
-    tx,
-    chain,
-    conversations,
-    agentIdMap,
-    principalIdMap,
-  );
+  await upsertConversations(tx, chain, conversations, principalIdMap);
   const conversationIdMap = await conversationIds(tx, chain, [
     ...new Set([
       ...conversations.map((c) => c.conversationKey),
@@ -837,6 +872,7 @@ export async function writeEntities(
     if (id !== undefined) affected.add(id);
   }
   await renumberTurns(tx, chain, [...affected]);
+  await deriveConversationAgents(tx, chain, [...affected]);
   await upsertSignals(tx, chain, signals);
 
   // "Why": one insert-only link per new span that mentions each aggregate row.
