@@ -99,19 +99,7 @@ export function aggregateSignals(
           },
     );
   }
-  return mergeByKey(
-    drafts,
-    (d) => d.signal,
-    (kept, next) => {
-      const coverage = next.coverage ?? kept.coverage;
-      return {
-        signal: kept.signal,
-        seenAt: kept.seenAt,
-        prov: kept.prov,
-        ...(coverage === undefined ? {} : { coverage }),
-      };
-    },
-  ).map((draft) => {
+  return mergeByKey(drafts, (d) => d.signal).map((draft) => {
     const r = range.get(draft.signal);
     return {
       draft,

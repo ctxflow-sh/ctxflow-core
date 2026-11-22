@@ -253,10 +253,10 @@ export interface ContextItemDraft {
   contentHash?: string;
   prov: Provenance;
 }
+/** A signal read from one span (only S7: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;
   seenAt: Date;
-  coverage?: number;
   prov: Provenance;
 }
 

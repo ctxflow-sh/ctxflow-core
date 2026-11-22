@@ -31,6 +31,7 @@ import {
   type SignalAggregate,
 } from "./aggregate";
 import { unionSeqs } from "./evidence";
+import { deriveSignals } from "./signals";
 import type { TraceEntities } from "./dedup";
 import {
   STUB_METHOD,
@@ -555,7 +556,6 @@ async function upsertSignals(
           signal: draft.signal,
           firstSeen,
           lastSeen,
-          coverage: draft.coverage ?? null,
           ...aggColumns(draft.prov),
         })),
       )
@@ -569,7 +569,6 @@ async function upsertSignals(
         set: {
           firstSeen: sql`least(${environmentSignal.firstSeen}, ${excluded(environmentSignal.firstSeen)})`,
           lastSeen: sql`greatest(${environmentSignal.lastSeen}, ${excluded(environmentSignal.lastSeen)})`,
-          coverage: sql`coalesce(${excluded(environmentSignal.coverage)}, ${environmentSignal.coverage})`,
           ...mergeSummary(environmentSignal),
         },
       });
@@ -874,6 +873,7 @@ export async function writeEntities(
   await renumberTurns(tx, chain, [...affected]);
   await deriveConversationAgents(tx, chain, [...affected]);
   await upsertSignals(tx, chain, signals);
+  if (traceIds.length > 0) await deriveSignals(tx, chain);
 
   // "Why": one insert-only link per new span that mentions each aggregate row.
   const links = <T>(

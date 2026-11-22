@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   doublePrecision,
   foreignKey,
   index,
@@ -347,13 +348,21 @@ export const environmentSignal = pgTable(
     signal: signalKind("signal").notNull(),
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
     lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
-    /** Share (0..1) of the units that carry the signal, when it has a denominator. */
-    coverage: doublePrecision("coverage"),
+    /**
+     * Coverage as units that carry the signal over units that could (e.g. 3 of 5 turns); both
+     * null when the signal has no denominator. Never a percentage: the reader can say "3 of 5".
+     */
+    coverageNum: bigint("coverage_num", { mode: "number" }),
+    coverageDen: bigint("coverage_den", { mode: "number" }),
     ...derived,
     ...aggregateEvidence,
   },
   (t) => [
     environmentFk("environment_signal_environment_fk", t),
+    check(
+      "environment_signal_coverage_ck",
+      sql`(${t.coverageNum} is null and ${t.coverageDen} is null) or (${t.coverageNum} >= 0 and ${t.coverageNum} <= ${t.coverageDen})`,
+    ),
     uniqueIndex("environment_signal_key_uq").on(
       t.tenantId,
       t.projectId,

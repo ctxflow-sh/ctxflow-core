@@ -14,7 +14,6 @@ import {
   type ContextItemDraft,
   type Entities,
   type Provenance,
-  type SignalKind,
   type ToolCallDraft,
 } from "../types";
 import {
@@ -41,7 +40,7 @@ import {
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "3";
+const VERSION = "4";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -164,7 +163,6 @@ function sideOf(shape: Shape, spanKind: number): "client" | "server" {
 interface Ctx {
   input: AdapterInput;
   out: Entities;
-  signals: Set<SignalKind>;
   prov: Provenance;
   nameProv: Provenance;
   startedAt: Date;
@@ -200,9 +198,6 @@ function addIdentity(ctx: Ctx): string | undefined {
       prov,
     });
   }
-  if (conversationKey !== undefined || userId !== undefined) {
-    ctx.signals.add("S2");
-  }
   return conversationKey;
 }
 
@@ -229,7 +224,6 @@ function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
     status: statusOfCode(span.status.code),
     prov: ctx.nameProv,
   });
-  ctx.signals.add("S1");
 }
 
 /** A tool call (or, with `kind` retrieval, a retrieval) written by this span. */
@@ -269,23 +263,18 @@ function addTool(ctx: Ctx, tool: string): void {
       prov: ctx.shape.toolDeclared ? ctx.prov : ctx.nameProv,
     }),
   );
-  ctx.signals.add("S3");
 }
 
 /** Context items of the documents of the span, on the span's own tool call. */
 function addItems(ctx: Ctx, docs: DocumentKeys): void {
   const { span, spanAttributes: a } = ctx.input;
   const items: ContextItemDraft[] = [];
-  let withMetadata = false;
   for (const i of docs.indexes) {
     const base = `retrieval.documents.${i}.document`;
     const itemRef = nonEmpty(a.string(`${base}.id`));
     if (itemRef === undefined) continue;
     const score = a.number(`${base}.score`);
     const metadata = metadataObject(a.json(`${base}.metadata`));
-    if (metadata !== undefined && Object.keys(metadata).length > 0) {
-      withMetadata = true;
-    }
     const c1 = pickC1(metadata);
     const contentHash = docs.hashes.get(i);
     items.push({
@@ -301,9 +290,6 @@ function addItems(ctx: Ctx, docs: DocumentKeys): void {
     });
   }
   ctx.out.contextItems.push(...items);
-  if (items.some((i) => i.score !== undefined)) ctx.signals.add("S4");
-  if (withMetadata) ctx.signals.add("S5");
-  if (items.some((i) => i.contentHash !== undefined)) ctx.signals.add("S6");
 }
 
 export const ctxflowAdapter: Adapter = {
@@ -327,7 +313,6 @@ export const ctxflowAdapter: Adapter = {
     const ctx: Ctx = {
       input,
       out: emptyEntities(),
-      signals: new Set<SignalKind>(),
       prov,
       nameProv: { ...prov, method: "span-name" },
       startedAt: nanoToDate(span.startTimeUnixNano),
@@ -360,14 +345,14 @@ export const ctxflowAdapter: Adapter = {
       );
     }
     addItems(ctx, docs);
-    if (shape.isUsage) ctx.signals.add("S7");
-    const observed: Provenance = {
-      ...prov,
-      confidence: "observed",
-      method: "span",
-    };
-    for (const signal of ctx.signals) {
-      ctx.out.signals.push({ signal, seenAt: ctx.startedAt, prov: observed });
+    // S7 is the only signal read from a span: usage spans are not entities (S1-S6 are derived
+    // from the canonical rows, see `signals.ts`).
+    if (shape.isUsage) {
+      ctx.out.signals.push({
+        signal: "S7",
+        seenAt: ctx.startedAt,
+        prov: { ...prov, confidence: "observed", method: "span" },
+      });
     }
     return ctx.out;
   },

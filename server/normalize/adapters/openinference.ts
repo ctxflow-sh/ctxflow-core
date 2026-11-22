@@ -17,13 +17,12 @@ import {
   type ContextItemDraft,
   type Entities,
   type Provenance,
-  type SignalKind,
   type ToolCallDraft,
   type ToolKind,
 } from "../types";
 
 const NAME = "openinference";
-const VERSION = "2";
+const VERSION = "3";
 
 /** Document index segment; `docIndex` validates and bounds it. */
 const INDEX = String.raw`(\d+)`;
@@ -66,17 +65,10 @@ function metadataOf(raw: unknown): unknown {
   }
 }
 
-const isNonEmptyObject = (v: unknown): boolean =>
-  typeof v === "object" &&
-  v !== null &&
-  !Array.isArray(v) &&
-  Object.keys(v).length > 0;
-
 interface RetrievedDoc {
   id?: string;
   score?: number;
   declaredC1?: DeclaredC1;
-  hasMetadata: boolean;
   contentHash?: string;
 }
 
@@ -95,7 +87,6 @@ function readField(
     if (score !== undefined) d.score = score;
   } else {
     const metadata = metadataOf(attrs.json(key));
-    d.hasMetadata = isNonEmptyObject(metadata);
     const c1 = pickC1(stringifyScalars(metadata));
     if (c1 !== undefined) d.declaredC1 = c1;
   }
@@ -112,7 +103,7 @@ function readDocuments(
   const doc = (i: number): RetrievedDoc => {
     let d = docs.get(i);
     if (d === undefined) {
-      d = { hasMetadata: false };
+      d = {};
       docs.set(i, d);
     }
     return d;
@@ -149,8 +140,7 @@ function readDocuments(
  * - LLM -> an LLM call (`llm.model_name`, `llm.token_count.*`): `dedup` sums them into the turn
  *   when the turn span has no usage. `llm.token_count.*` on a turn span is its own usage.
  * - Identity: `gen_ai.conversation.id` or else `session.id` -> conversation, `user.id` -> principal, `service.name` -> agent.
- * - Signals per section 2.5: S1 turn, S2 identity, S3 tool, S4 documents with id and score, S5 item metadata,
- *   S6 content hash.
+ * - Emits no signals: S1-S6 are derived from the canonical rows (`signals.ts`).
  */
 export const openInferenceAdapter: Adapter = {
   name: NAME,
@@ -182,7 +172,6 @@ interface Ctx {
   serviceName: string | undefined;
   sessionId: string | undefined;
   prov: (confidence: Confidence, method: string) => Provenance;
-  signal: (s: SignalKind, p: Provenance) => void;
 }
 
 function contextOf(input: AdapterInput, out: Entities): Ctx {
@@ -204,9 +193,6 @@ function contextOf(input: AdapterInput, out: Entities): Ctx {
       adapterVersion: VERSION,
       evidenceSeqs: [seq],
     }),
-    signal: (s, p) => {
-      out.signals.push({ signal: s, seenAt: startedAt, prov: p });
-    },
   };
 }
 
@@ -234,9 +220,6 @@ function addIdentity(ctx: Ctx): void {
       lastSeen: ctx.endedAt,
       prov: declared,
     });
-  }
-  if (sessionId !== undefined || userId !== undefined) {
-    ctx.signal("S2", declared);
   }
 }
 
@@ -277,7 +260,6 @@ function addTurn(ctx: Ctx, kind: "AGENT" | "CHAIN"): void {
     status: statusOfCode(span.status.code),
     prov: p,
   });
-  ctx.signal("S1", p);
 }
 
 function addLlm(ctx: Ctx): void {
@@ -320,7 +302,6 @@ function addTool(ctx: Ctx): void {
   ctx.out.toolCalls.push(
     toolCallOf(ctx, attrs.string("tool.name") ?? span.name, "tool", p),
   );
-  ctx.signal("S3", p);
 }
 
 /** RETRIEVER and RERANKER: a tool call with the documents it returns as context items. */
@@ -336,10 +317,6 @@ function addDocumentTool(ctx: Ctx, kind: "retrieval" | "rerank"): void {
     d.id === undefined ? [] : [itemOf(ctx, rank, { ...d, id: d.id }, p)],
   );
   ctx.out.contextItems.push(...items);
-  const shown = docs.filter(([, d]) => d.id !== undefined).map(([, d]) => d);
-  if (shown.some((d) => d.score !== undefined)) ctx.signal("S4", p);
-  if (shown.some((d) => d.hasMetadata)) ctx.signal("S5", p);
-  if (shown.some((d) => d.contentHash !== undefined)) ctx.signal("S6", p);
 }
 
 function itemOf(

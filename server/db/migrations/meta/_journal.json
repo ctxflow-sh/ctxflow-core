@@ -92,6 +92,13 @@
       "when": 1795336156032,
       "tag": "0012_dedup_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795339126223,
+      "tag": "0013_signal_coverage",
+      "breakpoints": true
     }
   ]
 }
