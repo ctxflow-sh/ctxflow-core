@@ -1,0 +1,71 @@
+<script setup lang="ts">
+/** Omissions of a turn with the evidence that proves each one; unavailable kinds say why. */
+import { FileSearch } from "@lucide/vue";
+import {
+  OMISSION_CATALOG,
+  OMISSION_KINDS,
+  type Omission,
+  type OmissionKindSummary,
+} from "#shared/omissions";
+import { Badge } from "@/components/ui/badge";
+import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+
+defineProps<{
+  omissions: Omission[];
+  /** Kinds the environment cannot compute (from the omission summary). */
+  unavailable: OmissionKindSummary[];
+}>();
+</script>
+
+<template>
+  <section class="flex flex-col gap-3" data-testid="omission-list">
+    <div
+      v-for="o in omissions"
+      :key="`${o.kind}-${o.subject}`"
+      class="rounded-lg border border-border bg-card p-3"
+      data-testid="omission-item"
+      :data-kind="o.kind"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <Badge :variant="o.kind === 'tool_failed' ? 'destructive' : 'soft'">{{
+          OMISSION_CATALOG[o.kind].label
+        }}</Badge>
+        <code class="font-mono text-xs">{{ o.subject }}</code>
+      </div>
+      <p class="mt-2 text-[13px] text-muted-foreground">{{ o.reason }}</p>
+      <p
+        class="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground"
+        data-testid="omission-evidence"
+      >
+        <FileSearch class="size-3.5" aria-hidden="true" />
+        <span v-for="id in o.evidence.toolCallIds" :key="`t${id}`"
+          >tool_call #{{ id }}</span
+        >
+        <span v-for="id in o.evidence.contextItemIds" :key="`c${id}`"
+          >context_item #{{ id }}</span
+        >
+        <span v-for="id in o.evidence.usageAssessmentIds" :key="`u${id}`"
+          >assessment #{{ id }}</span
+        >
+        <span>events {{ o.evidence.evidenceIds.join(", ") }}</span>
+      </p>
+    </div>
+    <p
+      v-if="
+        omissions.length === 0 && unavailable.length < OMISSION_KINDS.length
+      "
+      class="text-sm text-muted-foreground"
+      data-testid="omission-none"
+    >
+      No omissions in this turn.
+    </p>
+    <UnavailableBanner
+      v-for="u in unavailable"
+      :key="u.kind"
+      compact
+      :what="u.label"
+      :reason="u.reason"
+      testid="omission-unavailable"
+    />
+  </section>
+</template>

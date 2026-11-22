@@ -1,0 +1,73 @@
+<script setup lang="ts">
+/** Index of the design mockups of the data views (M08 T2). */
+import { ArrowUpRight } from "@lucide/vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import StateSwitcher from "@/components/design/StateSwitcher.vue";
+
+useHead({ title: "Design mockups · ctxflow" });
+const { state, to } = useDesignState();
+
+const PAGES = [
+  {
+    path: "/design/conversations",
+    title: "Conversations",
+    note: "List with filters (end user, agent, dates), keyset pagination and per-row facts: turns, tools, failures, omissions.",
+  },
+  {
+    path: "/design/turn",
+    title: "Turn timeline",
+    note: "Ordered steps: retrieval with chunks (score, source, version, usage), tool calls (status, remote or local), the answer, and the omissions with their evidence.",
+  },
+  {
+    path: "/design/actions",
+    title: "Actions per user",
+    note: "Tool calls by end user with status, conversation and turn, and aggregate counts on top.",
+  },
+  {
+    path: "/design/catalog",
+    title: "Consulted catalog",
+    note: "Documents and chunks with retrieved, assessed and used counts, plus the unknown-source bucket.",
+  },
+  {
+    path: "/design/usage",
+    title: "Usage overview",
+    note: "M3, M4, M5 and M8 as numerator, denominator and ratio; omissions by kind.",
+  },
+  {
+    path: "/design/states",
+    title: "Partial states",
+    note: "Every not-available banner, the empty-project instructions and the waiting-for-first-data state, side by side.",
+  },
+] as const;
+</script>
+
+<template>
+  <div class="mx-auto max-w-4xl">
+    <ViewHeader
+      eyebrow="M08 · design"
+      title="Design mockups"
+      description="Static mockups of the data views with sample data of a RAG support agent. Each page has a state switch: full, unavailable, empty, waiting."
+    />
+    <StateSwitcher :state="state" />
+    <ul class="grid gap-4 sm:grid-cols-2" data-testid="design-index">
+      <li v-for="p in PAGES" :key="p.path">
+        <NuxtLink
+          :to="to(p.path)"
+          class="group flex h-full flex-col gap-2 rounded-lg border border-border bg-card p-5 transition-colors hover:border-primary/50 hover:bg-accent/40"
+          :data-testid="`design-link-${p.path.split('/').pop()}`"
+        >
+          <span class="flex items-center justify-between">
+            <span class="font-medium">{{ p.title }}</span>
+            <ArrowUpRight
+              class="size-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+            />
+          </span>
+          <span class="text-sm text-muted-foreground">{{ p.note }}</span>
+          <code class="mt-auto pt-2 font-mono text-xs text-muted-foreground">{{
+            p.path
+          }}</code>
+        </NuxtLink>
+      </li>
+    </ul>
+  </div>
+</template>

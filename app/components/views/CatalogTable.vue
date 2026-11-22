@@ -1,0 +1,246 @@
+<script setup lang="ts">
+/**
+ * Consulted catalog: documents (C1 `source_id`) with retrieved / used / assessed counts. A row
+ * expands to its chunks. Retrievals with no declared source form their own bucket.
+ */
+import { ChevronRight, CircleHelp } from "@lucide/vue";
+import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
+import UnavailableBanner, {
+  type MissingSignal,
+} from "@/components/views/UnavailableBanner.vue";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { formatDateTime } from "@/lib/format";
+
+type Doc = DocumentsPage["items"][number];
+
+const props = defineProps<{
+  page: DocumentsPage;
+  /** Chunks of the document that is loaded on expand (the mock has one). */
+  chunks: { sourceId: string; items: CatalogChunk[] } | null;
+  /** Signals missing for the usage columns; empty when S7 is present. */
+  missingUsage: MissingSignal[];
+}>();
+
+const open = ref<string | null>(props.chunks?.sourceId ?? null);
+const usageOn = computed(() => props.missingUsage.length === 0);
+const withoutSourcePct = computed(() =>
+  Math.round(
+    (props.page.coverage.withoutSource / props.page.coverage.retrieved) * 100,
+  ),
+);
+
+/** Row key of a document; the unknown bucket has no source id. */
+function keyOf(d: Doc): string {
+  return d.sourceId ?? "__unknown__";
+}
+
+/** Toggles the chunks of a document. */
+function toggle(d: Doc): void {
+  open.value = open.value === keyOf(d) ? null : keyOf(d);
+}
+
+/** `used / assessed` as a percentage; null when nothing was assessed (never 0 %). */
+function usedPct(c: { used: number; assessed: number }): string | null {
+  return c.assessed === 0
+    ? null
+    : `${Math.round((c.used / c.assessed) * 100)} %`;
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-4">
+    <p
+      v-if="page.coverage.withoutSource > 0"
+      class="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm"
+      data-testid="catalog-coverage"
+    >
+      <CircleHelp class="size-4 shrink-0 text-warning" aria-hidden="true" />
+      <span>
+        <strong class="tabular-nums">{{ page.coverage.withoutSource }}</strong>
+        of
+        <strong class="tabular-nums">{{ page.coverage.retrieved }}</strong>
+        retrievals declared no source ({{ withoutSourcePct }} %). They are
+        grouped as unknown source because the retriever did not send
+        <code class="font-mono text-xs">source_id</code>.
+      </span>
+    </p>
+    <UnavailableBanner
+      v-if="!usageOn"
+      what="Used and assessed counts"
+      :missing="missingUsage"
+      testid="unavailable-catalog-usage"
+    />
+
+    <div class="rounded-lg border border-border bg-card">
+      <Table data-testid="catalog-table">
+        <TableHeader>
+          <TableRow>
+            <TableHead class="w-8" />
+            <TableHead>Document</TableHead>
+            <TableHead class="text-right">Chunks</TableHead>
+            <TableHead class="text-right">Retrieved</TableHead>
+            <TableHead v-if="usageOn" class="text-right">Assessed</TableHead>
+            <TableHead v-if="usageOn" class="text-right">Used</TableHead>
+            <TableHead>Versions</TableHead>
+            <TableHead>Last retrieved</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <template v-for="d in page.items" :key="keyOf(d)">
+            <TableRow
+              class="cursor-pointer"
+              :class="d.sourceId === null ? 'bg-warning/5' : ''"
+              data-testid="catalog-doc-row"
+              :data-source-id="d.sourceId ?? 'unknown'"
+              @click="toggle(d)"
+            >
+              <TableCell>
+                <button
+                  type="button"
+                  class="grid size-6 place-items-center rounded hover:bg-accent"
+                  :aria-expanded="open === keyOf(d)"
+                  :aria-label="`Toggle chunks of ${d.sourceId ?? 'unknown source'}`"
+                  data-testid="catalog-toggle"
+                  @click.stop="toggle(d)"
+                >
+                  <ChevronRight
+                    :class="[
+                      'size-4 transition-transform',
+                      open === keyOf(d) ? 'rotate-90' : '',
+                    ]"
+                  />
+                </button>
+              </TableCell>
+              <TableCell>
+                <span v-if="d.sourceId" class="font-mono text-[13px]">{{
+                  d.sourceId
+                }}</span>
+                <span
+                  v-else
+                  class="flex items-center gap-2 text-sm"
+                  data-testid="catalog-unknown-bucket"
+                >
+                  Unknown source
+                  <Badge
+                    variant="outline"
+                    class="border-warning/50 text-warning"
+                    >no source_id</Badge
+                  >
+                </span>
+              </TableCell>
+              <TableCell class="text-right tabular-nums">{{
+                d.chunks
+              }}</TableCell>
+              <TableCell
+                class="text-right tabular-nums"
+                data-testid="cell-retrieved"
+              >
+                {{ d.retrieved }}
+                <span class="text-xs text-muted-foreground"
+                  >in {{ d.turns }} turns</span
+                >
+              </TableCell>
+              <TableCell
+                v-if="usageOn"
+                class="text-right tabular-nums"
+                data-testid="cell-assessed"
+              >
+                <template v-if="d.assessed > 0">{{ d.assessed }}</template>
+                <span v-else class="text-xs text-muted-foreground"
+                  >not assessed</span
+                >
+              </TableCell>
+              <TableCell
+                v-if="usageOn"
+                class="text-right"
+                data-testid="cell-used"
+              >
+                <template v-if="d.assessed > 0">
+                  <span class="tabular-nums">{{ d.used }}</span>
+                  <span
+                    class="ml-1 text-xs text-muted-foreground tabular-nums"
+                    >{{ usedPct(d) }}</span
+                  >
+                </template>
+                <span v-else class="text-xs text-muted-foreground">n/a</span>
+              </TableCell>
+              <TableCell>
+                <span v-if="d.versions[0]" class="font-mono text-xs">{{
+                  d.versions[0]
+                }}</span>
+                <span
+                  v-if="d.versionsCount > 1"
+                  class="ml-1 text-xs text-muted-foreground"
+                  >+{{ d.versionsCount - 1 }} earlier</span
+                >
+                <span
+                  v-if="d.versionsCount === 0"
+                  class="text-xs text-muted-foreground"
+                  >none declared</span
+                >
+              </TableCell>
+              <TableCell class="text-muted-foreground">{{
+                formatDateTime(d.lastRetrievedAt)
+              }}</TableCell>
+            </TableRow>
+            <TableRow
+              v-if="open === keyOf(d)"
+              class="bg-muted/30 hover:bg-muted/30"
+              data-testid="catalog-chunks"
+            >
+              <TableCell />
+              <TableCell :colspan="usageOn ? 7 : 5" class="py-3">
+                <template v-if="chunks && chunks.sourceId === d.sourceId">
+                  <ul
+                    class="flex flex-col divide-y divide-border rounded-md border border-border bg-card"
+                  >
+                    <li
+                      v-for="c in chunks.items"
+                      :key="c.itemRef"
+                      class="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-6 px-3 py-2 text-sm"
+                      data-testid="catalog-chunk-row"
+                    >
+                      <code class="truncate font-mono text-[13px]">{{
+                        c.itemRef
+                      }}</code>
+                      <span class="tabular-nums"
+                        >{{ c.retrieved }} retrieved</span
+                      >
+                      <span
+                        v-if="usageOn"
+                        class="tabular-nums text-muted-foreground"
+                      >
+                        {{ c.used }} used of {{ c.assessed }} assessed ·
+                        {{ usedPct(c) ?? "not assessed" }}
+                      </span>
+                      <span class="font-mono text-xs text-muted-foreground">{{
+                        c.versions[0]
+                      }}</span>
+                    </li>
+                  </ul>
+                </template>
+                <p v-else class="text-sm text-muted-foreground">
+                  Chunks load when the row opens (the mock holds them for
+                  kb/refunds-policy only).
+                </p>
+              </TableCell>
+            </TableRow>
+          </template>
+        </TableBody>
+      </Table>
+    </div>
+    <p v-if="usageOn" class="text-xs text-muted-foreground">
+      Used = overlap detected by
+      <code class="font-mono">lexical-overlap-v1</code>. A chunk counts once per
+      turn. Rates show only where at least one retrieval was assessed.
+    </p>
+  </div>
+</template>
