@@ -1,4 +1,4 @@
-import { and, asc, eq, lte } from "drizzle-orm";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
 import {
   MAX_ITEMS_PER_CALL,
   turnParamsSchema,
@@ -50,17 +50,28 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         .from(toolCall)
         .where(eq(toolCall.turnId, turnId))
         .orderBy(asc(toolCall.id));
-      const items = await tx
-        .select({ item: contextItem, toolCallId: contextItem.toolCallId })
+      // The first MAX + 1 items of each call by rank: the extra row only signals truncation.
+      const ranked = tx
+        .select({
+          id: contextItem.id,
+          pos: sql<number>`row_number() over (partition by ${contextItem.toolCallId} order by ${contextItem.rank}, ${contextItem.id})`.as(
+            "pos",
+          ),
+        })
         .from(contextItem)
         .innerJoin(toolCall, eq(toolCall.id, contextItem.toolCallId))
-        .where(
-          and(
-            eq(toolCall.turnId, turnId),
-            lte(contextItem.rank, MAX_ITEMS_PER_CALL),
-          ),
-        )
-        .orderBy(asc(contextItem.toolCallId), asc(contextItem.rank));
+        .where(eq(toolCall.turnId, turnId))
+        .as("ranked");
+      const items = await tx
+        .select({ item: contextItem })
+        .from(contextItem)
+        .innerJoin(ranked, eq(ranked.id, contextItem.id))
+        .where(lte(ranked.pos, MAX_ITEMS_PER_CALL + 1))
+        .orderBy(
+          asc(contextItem.toolCallId),
+          asc(contextItem.rank),
+          asc(contextItem.id),
+        );
       return { row, calls, items };
     },
     { projectId, snapshot: true },
@@ -72,11 +83,11 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
-    if (item.rank >= MAX_ITEMS_PER_CALL) {
+    const list = byCall.get(item.toolCallId) ?? [];
+    if (list.length >= MAX_ITEMS_PER_CALL) {
       truncated.add(item.toolCallId);
       continue;
     }
-    const list = byCall.get(item.toolCallId) ?? [];
     list.push({
       rank: item.rank,
       kind: item.kind,
