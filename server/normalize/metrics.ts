@@ -5,7 +5,7 @@
  */
 const counters = new Map<string, number>();
 
-/** Adds to a counter, e.g. `adapter_failures.probe@0`. */
+/** Adds to a counter, e.g. `adapter_failures.ctxflow@1`. */
 export function count(name: string, by = 1): void {
   counters.set(name, (counters.get(name) ?? 0) + by);
 }

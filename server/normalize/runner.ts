@@ -25,7 +25,7 @@ import type { LedgerContext } from "../ledger";
 import { describeError, isDataError } from "../utils/db-errors";
 import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
-import { probeAdapter } from "./adapters/probe";
+import { ctxflowAdapter } from "./adapters/ctxflow";
 import { dedup } from "./dedup";
 import { prepareDrafts } from "./keys";
 import { AdapterRegistry } from "./registry";
@@ -42,8 +42,8 @@ import {
   type ScopePayload,
 } from "./types";
 
-/** Adapters of the running core. T3-T5 add the real ones. */
-export const defaultRegistry = new AdapterRegistry([probeAdapter]);
+/** Adapters of the running core. T3 added `ctxflow`; T4-T5 add the others. */
+export const defaultRegistry = new AdapterRegistry([ctxflowAdapter]);
 
 export interface NormalizeOptions {
   /** Ledger events read per transaction. */

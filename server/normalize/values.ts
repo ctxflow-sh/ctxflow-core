@@ -1,0 +1,60 @@
+/**
+ * Value helpers shared by the adapters: untrusted attribute values are checked here, so every
+ * dialect applies the same bounds.
+ */
+
+/** Documents read per span; a document index at or above this is ignored. */
+export const MAX_DOC_INDEX = 10_000;
+
+const DOC_INDEX = /^(0|[1-9]\d{0,8})$/;
+
+/** Hex SHA-256 / HMAC-SHA-256 digest as the edge writes it. */
+export const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** Document index from a key segment: canonical decimal below `MAX_DOC_INDEX`, else undefined. */
+export function docIndex(text: string): number | undefined {
+  if (!DOC_INDEX.test(text)) return undefined;
+  const n = Number(text);
+  return n < MAX_DOC_INDEX ? n : undefined;
+}
+
+/** A count (tokens): a safe integer of 0 or more, else undefined. */
+export function tokenCount(n: number | undefined): number | undefined {
+  return n !== undefined && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+}
+
+/** The string, or undefined when it is absent or empty. */
+export function nonEmpty(text: string | undefined): string | undefined {
+  return text === undefined || text === "" ? undefined : text;
+}
+
+/** First non-empty value of the list. */
+export function firstNonEmpty(
+  ...texts: (string | undefined)[]
+): string | undefined {
+  for (const t of texts) {
+    const v = nonEmpty(t);
+    if (v !== undefined) return v;
+  }
+  return undefined;
+}
+
+/**
+ * The scalar members of a JSON object as strings (string, number, boolean); undefined when the
+ * value is not an object. Feeds `pickC1`, so the JSON-string and key-value-list forms of
+ * metadata give the same result.
+ */
+export function stringifyScalars(
+  value: unknown,
+): Record<string, string> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (typeof v === "string") out[k] = v;
+    else if (typeof v === "number" || typeof v === "boolean")
+      out[k] = String(v);
+  }
+  return out;
+}

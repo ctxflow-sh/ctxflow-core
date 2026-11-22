@@ -1,3 +1,10 @@
+import {
+  AGENT_TOOL_CALL_SPAN,
+  AGENT_TURN_SPAN,
+  MCP_TOOL_SPAN_FMT,
+  RETRIEVAL_SPAN,
+  USAGE_SPAN_NAME,
+} from "../semconv/generated";
 import type { Adapter, AdapterInput, DialectId } from "./types";
 
 /** A dialect found in a span and the version of its convention, when the producer declares one. */
@@ -6,32 +13,74 @@ export interface Detection {
   conventionVersion: string | null;
 }
 
+/** Prefix of the MCP server tool span name (`mcp.tool {name}`). */
+export const MCP_TOOL_SPAN_PREFIX = MCP_TOOL_SPAN_FMT.replace("{name}", "");
+
+/** Dialect that owns a schema URL, by host: its version only means something for that dialect. */
+function schemaUrlDialect(url: URL): DialectId | null {
+  const host = url.hostname.toLowerCase();
+  if (host === "opentelemetry.io" && url.pathname.startsWith("/schemas/")) {
+    return "otel-genai";
+  }
+  return null;
+}
+
 /**
- * Version of the convention from an OTel schema URL (`.../schemas/1.37.0`) of the scope or the
- * resource; null when neither declares one.
+ * Version of the convention of `dialect` from a schema URL (`.../schemas/1.37.0`) of the scope or
+ * the resource, only from a URL whose host belongs to that dialect; null otherwise (ctxflow declares no
+ * schema URL yet, so its version is always unknown).
  */
-function conventionVersion(input: AdapterInput): string | null {
-  for (const url of [input.scope.schemaUrl, input.resource.schemaUrl]) {
-    const found = /\/(\d+\.\d+\.\d+)\/?$/.exec(url);
+function conventionVersion(
+  input: AdapterInput,
+  dialect: DialectId,
+): string | null {
+  for (const text of [input.scope.schemaUrl, input.resource.schemaUrl]) {
+    let url: URL;
+    try {
+      url = new URL(text);
+    } catch {
+      continue;
+    }
+    if (schemaUrlDialect(url) !== dialect) continue;
+    const found = /\/(\d+\.\d+\.\d+)\/?$/.exec(url.pathname);
     if (found?.[1] !== undefined) return found[1];
   }
   return null;
 }
 
 /**
- * Dialects present in a span, by its attribute names. A span can match more than one (two
- * instrumentations writing on the same span); every match is reported and the `dedup` stage
- * unites what they say.
+ * Span names of the edge registry (`spans.yaml`) that mark a ctxflow span even without a
+ * `ctxflow.*` attribute. The manual `retrieval` span counts only with document keys.
+ */
+function isCtxflowSpan(name: string, hasDocuments: boolean): boolean {
+  return (
+    name === AGENT_TURN_SPAN ||
+    name === AGENT_TOOL_CALL_SPAN ||
+    name === USAGE_SPAN_NAME ||
+    name.startsWith(MCP_TOOL_SPAN_PREFIX) ||
+    (name === RETRIEVAL_SPAN && hasDocuments)
+  );
+}
+
+/**
+ * Dialects present in a span, by its attribute names and its span name (ctxflow). A span can
+ * match more than one (two instrumentations writing on the same span); every match is reported
+ * and the `dedup` stage unites what they say.
  */
 export function detectDialects(input: AdapterInput): Detection[] {
-  const version = conventionVersion(input);
   const found = new Set<DialectId>();
+  let hasDocuments = false;
   for (const key of input.spanAttributes.keys()) {
     if (key === "openinference.span.kind") found.add("openinference");
     else if (key.startsWith("gen_ai.")) found.add("otel-genai");
     else if (key.startsWith("ctxflow.")) found.add("ctxflow");
+    else if (key.startsWith("retrieval.documents.")) hasDocuments = true;
   }
-  return [...found].map((dialect) => ({ dialect, conventionVersion: version }));
+  if (isCtxflowSpan(input.span.name, hasDocuments)) found.add("ctxflow");
+  return [...found].map((dialect) => ({
+    dialect,
+    conventionVersion: conventionVersion(input, dialect),
+  }));
 }
 
 /** Adapters by dialect and convention version. Immutable once built. */
