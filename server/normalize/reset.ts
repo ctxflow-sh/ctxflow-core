@@ -19,6 +19,7 @@ import {
   principal,
   toolCall,
   turn,
+  usageAssessment,
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { withTenant } from "../utils/tenant";
@@ -56,6 +57,7 @@ export function resetNormalization(chain: LedgerContext): Promise<void> {
         .from(normalizeCursor)
         .where(at(normalizeCursor))
         .for("update");
+      await tx.delete(usageAssessment).where(at(usageAssessment));
       await tx.delete(contextItem).where(at(contextItem));
       await tx.delete(toolCall).where(at(toolCall));
       await tx.delete(turn).where(at(turn));

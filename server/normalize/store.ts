@@ -20,6 +20,7 @@ import {
   principal,
   toolCall,
   turn,
+  usageAssessment,
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
@@ -32,6 +33,7 @@ import {
 } from "./aggregate";
 import { unionSeqs } from "./evidence";
 import { deriveSignals } from "./signals";
+import { dedupUsage, usageKey } from "./usage";
 import type { TraceEntities } from "./dedup";
 import {
   STUB_METHOD,
@@ -44,6 +46,7 @@ import {
   type SignalKind,
   type ToolCallDraft,
   type TurnDraft,
+  type UsageDraft,
 } from "./types";
 
 /** Drafts of the aggregate entities, from the new spans of a batch, in `seq` order. */
@@ -549,6 +552,213 @@ async function upsertContextItems(
   }
 }
 
+/** Newer-or-equal source of a usage row: the `source_*` tuple orders like `compareSources`. */
+const sourceNotOlder = sql`(excluded.source_started_at, excluded.source_trace_id, excluded.source_span_ref)
+  >= (${usageAssessment.sourceStartedAt}, ${usageAssessment.sourceTraceId}, ${usageAssessment.sourceSpanRef})`;
+
+/**
+ * Upserts the usage rows (already one per natural key). `turn_id` and `context_item_id` are not
+ * written here: `resolveUsage` sets them. A stored row is replaced only by a span that is not
+ * older than its source, and only when a value would change.
+ */
+async function upsertUsage(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly UsageDraft[],
+): Promise<void> {
+  const prov = replaceProv(usageAssessment);
+  const u = usageAssessment;
+  for (const part of chunks(drafts)) {
+    await tx
+      .insert(u)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          turnTraceId: d.turnTraceId,
+          turnSpanRef: d.turnSpanRef ?? null,
+          itemRef: d.itemRef,
+          scoringMethod: d.scoringMethod,
+          score: d.score ?? null,
+          threshold: d.threshold ?? null,
+          used: d.used,
+          complete: d.complete ?? null,
+          sourceTraceId: d.traceId,
+          sourceSpanRef: d.spanRef,
+          sourceStartedAt: d.startedAt,
+          ...provColumns(d.prov),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          u.tenantId,
+          u.projectId,
+          u.environmentId,
+          u.turnTraceId,
+          u.itemRef,
+          u.scoringMethod,
+        ],
+        set: {
+          turnSpanRef: excluded(u.turnSpanRef),
+          score: excluded(u.score),
+          threshold: excluded(u.threshold),
+          used: excluded(u.used),
+          complete: excluded(u.complete),
+          sourceTraceId: excluded(u.sourceTraceId),
+          sourceSpanRef: excluded(u.sourceSpanRef),
+          sourceStartedAt: excluded(u.sourceStartedAt),
+          ...prov.set,
+        },
+        setWhere: and(
+          sourceNotOlder,
+          anyChange(
+            u.turnSpanRef,
+            u.score,
+            u.threshold,
+            u.used,
+            u.complete,
+            u.sourceTraceId,
+            u.sourceSpanRef,
+            u.sourceStartedAt,
+            ...prov.columns,
+          ),
+        ),
+      });
+  }
+}
+
+/**
+ * Deletes the usage rows read from the given source traces that those traces no longer yield
+ * (`raw` are all their drafts, before the choice among spans of one key).
+ */
+async function deleteStaleUsage(
+  tx: TenantTx,
+  chain: LedgerContext,
+  sourceTraces: readonly string[],
+  raw: readonly UsageDraft[],
+): Promise<void> {
+  const wanted = new Set(raw.map(usageKey));
+  const stale: number[] = [];
+  for (const part of chunks(sourceTraces, IN_CHUNK)) {
+    const rows = await tx
+      .select({
+        id: usageAssessment.id,
+        turnTraceId: usageAssessment.turnTraceId,
+        itemRef: usageAssessment.itemRef,
+        scoringMethod: usageAssessment.scoringMethod,
+      })
+      .from(usageAssessment)
+      .where(
+        and(
+          inChain(usageAssessment, chain),
+          inArray(usageAssessment.sourceTraceId, part),
+        ),
+      );
+    for (const r of rows) {
+      if (!wanted.has(usageKey(r))) stale.push(r.id);
+    }
+  }
+  await inSlices(stale, (slice) =>
+    tx
+      .delete(usageAssessment)
+      .where(
+        and(
+          inChain(usageAssessment, chain),
+          inArray(usageAssessment.id, slice),
+        ),
+      ),
+  );
+}
+
+/** Rows the normalizer is about to delete; usage rows that point at them are cleared first. */
+interface Doomed {
+  turns: readonly number[];
+  tools: readonly number[];
+  items: readonly number[];
+}
+
+/**
+ * Nulls the references of usage rows to turns, tool calls and items that are about to be deleted
+ * (the composite foreign keys have no `SET NULL` action); `resolveUsage` points them again.
+ */
+async function clearUsageRefs(
+  tx: TenantTx,
+  chain: LedgerContext,
+  doomed: Doomed,
+): Promise<void> {
+  const u = usageAssessment;
+  await inSlices(doomed.turns, (slice) =>
+    tx
+      .update(u)
+      .set({ turnId: null, contextItemId: null })
+      .where(and(inChain(u, chain), inArray(u.turnId, slice))),
+  );
+  await inSlices(doomed.tools, (slice) =>
+    tx
+      .update(u)
+      .set({ contextItemId: null })
+      .where(
+        and(
+          inChain(u, chain),
+          inArray(
+            u.contextItemId,
+            tx
+              .select({ id: contextItem.id })
+              .from(contextItem)
+              .where(
+                and(
+                  inChain(contextItem, chain),
+                  inArray(contextItem.toolCallId, slice),
+                ),
+              ),
+          ),
+        ),
+      ),
+  );
+  await inSlices(doomed.items, (slice) =>
+    tx
+      .update(u)
+      .set({ contextItemId: null })
+      .where(and(inChain(u, chain), inArray(u.contextItemId, slice))),
+  );
+}
+
+/**
+ * Points the usage rows of the given turn traces at their turn and context item: the turn of the
+ * trace, and the item of that turn whose `item_ref` equals the row's (the first by tool call span
+ * id, then rank, so the choice does not depend on database ids). Both are null when unknown.
+ * Rewrites only the rows that change.
+ */
+async function resolveUsage(
+  tx: TenantTx,
+  chain: LedgerContext,
+  turnTraces: readonly string[],
+): Promise<void> {
+  for (const part of chunks(turnTraces, IN_CHUNK)) {
+    const list = sql.join(
+      part.map((t) => sql`${t}`),
+      sql`, `,
+    );
+    await tx.execute(sql`
+      with r as (
+        select u.id, t.id as turn_id, (
+          select i.id from context_item i join tool_call c on c.id = i.tool_call_id
+          where c.turn_id = t.id and i.item_ref = u.item_ref
+            and c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId}
+            and i.tenant_id = ${chain.tenantId} and i.project_id = ${chain.projectId}
+          order by c.span_ref, i.rank limit 1) as item_id
+        from usage_assessment u
+        left join turn t on t.tenant_id = u.tenant_id and t.project_id = u.project_id
+          and t.environment_id = u.environment_id and t.trace_id = u.turn_trace_id
+        where u.tenant_id = ${chain.tenantId} and u.project_id = ${chain.projectId}
+          and u.environment_id = ${chain.environmentId} and u.turn_trace_id in (${list}))
+      update usage_assessment u set turn_id = r.turn_id, context_item_id = r.item_id
+      from r
+      where u.id = r.id and u.tenant_id = ${chain.tenantId} and u.project_id = ${chain.projectId}
+        and (u.turn_id is distinct from r.turn_id
+          or u.context_item_id is distinct from r.item_id)`);
+  }
+}
+
 async function upsertSignals(
   tx: TenantTx,
   chain: LedgerContext,
@@ -696,7 +906,8 @@ async function deriveConversationAgents(
 
 /**
  * Writes the entities of one batch. `traceIds` are all the traces rebuilt in it, also those that
- * now yield nothing (their stale rows are removed); `trace` is their merged output and `aggregate`
+ * now yield nothing (their stale rows are removed); `trace` is their merged output, `usage` the
+ * usage drafts of their spans (a usage span may refer to the turn of another trace) and `aggregate`
  * the drafts of the new spans only.
  */
 export async function writeEntities(
@@ -705,6 +916,7 @@ export async function writeEntities(
   traceIds: readonly string[],
   trace: TraceEntities,
   aggregate: AggregateEntities,
+  usage: readonly UsageDraft[],
 ): Promise<void> {
   const agents = aggregateAgents(aggregate.agents);
   const principals = aggregatePrincipals(aggregate.principals);
@@ -852,29 +1064,42 @@ export async function writeEntities(
         )),
     );
   });
-  await inSlices(
-    itemRows
-      .filter((r) => !wantedItems.has(`${r.toolCallId}/${r.rank}`))
-      .map((r) => r.id),
-    (slice) =>
-      tx
-        .delete(contextItem)
-        .where(
-          and(inChain(contextItem, chain), inArray(contextItem.id, slice)),
-        ),
+  const staleItems = itemRows
+    .filter((r) => !wantedItems.has(`${r.toolCallId}/${r.rank}`))
+    .map((r) => r.id);
+  const staleTools = toolRows
+    .filter((r) => !wantedTools.has(r.id))
+    .map((r) => r.id);
+  const staleTurns = turnRows
+    .filter((r) => !keptTurns.has(r.id))
+    .map((r) => r.id);
+  await clearUsageRefs(tx, chain, {
+    turns: staleTurns,
+    tools: staleTools,
+    items: staleItems,
+  });
+  await inSlices(staleItems, (slice) =>
+    tx
+      .delete(contextItem)
+      .where(and(inChain(contextItem, chain), inArray(contextItem.id, slice))),
   );
-  await inSlices(
-    toolRows.filter((r) => !wantedTools.has(r.id)).map((r) => r.id),
-    (slice) =>
-      tx
-        .delete(toolCall)
-        .where(and(inChain(toolCall, chain), inArray(toolCall.id, slice))),
+  await inSlices(staleTools, (slice) =>
+    tx
+      .delete(toolCall)
+      .where(and(inChain(toolCall, chain), inArray(toolCall.id, slice))),
   );
-  await inSlices(
-    turnRows.filter((r) => !keptTurns.has(r.id)).map((r) => r.id),
-    (slice) =>
-      tx.delete(turn).where(and(inChain(turn, chain), inArray(turn.id, slice))),
+  await inSlices(staleTurns, (slice) =>
+    tx.delete(turn).where(and(inChain(turn, chain), inArray(turn.id, slice))),
   );
+
+  // Usage rows: written for the spans of the touched traces, then pointed at the turns and items
+  // of every trace that was rebuilt or that a written row refers to.
+  const usageRows = dedupUsage(usage);
+  await upsertUsage(tx, chain, usageRows);
+  await deleteStaleUsage(tx, chain, traceIds, usage);
+  await resolveUsage(tx, chain, [
+    ...new Set([...traceIds, ...usageRows.map((d) => d.turnTraceId)]),
+  ]);
 
   // Numbering of every conversation a touched turn was or is in.
   const affected = new Set(priorConversations);

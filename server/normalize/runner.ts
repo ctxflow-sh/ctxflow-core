@@ -45,6 +45,7 @@ import {
   type Entities,
   type ResourcePayload,
   type ScopePayload,
+  type UsageDraft,
 } from "./types";
 
 /** Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5). */
@@ -320,14 +321,16 @@ async function processEvents(
     spansByTrace.set(span.traceId, list);
   }
   const trace = emptyEntities();
+  const usage: UsageDraft[] = [];
   for (const [traceId, drafts] of drafted.perTrace) {
+    usage.push(...drafts.flatMap((d) => d.usage));
     const merged = dedup(drafts, spansByTrace.get(traceId) ?? []);
     trace.turns.push(...merged.turns);
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
   }
   const { aggregate } = drafted;
-  await writeEntities(tx, chain, traceIds, trace, aggregate);
+  await writeEntities(tx, chain, traceIds, trace, aggregate, usage);
 }
 
 /**

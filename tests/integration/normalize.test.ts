@@ -398,6 +398,7 @@ async function resetDerived(t: Tenant): Promise<void> {
     await tx`insert into normalize_cursor (tenant_id, project_id, environment_id)
       values (${t.tenantId}, ${t.projectId}, ${env}) on conflict do nothing`;
     await tx`select last_seq from normalize_cursor where environment_id = ${env} for update`;
+    await tx`delete from usage_assessment where environment_id = ${env}`;
     await tx`delete from context_item where environment_id = ${env}`;
     await tx`delete from tool_call where environment_id = ${env}`;
     await tx`delete from turn where environment_id = ${env}`;
