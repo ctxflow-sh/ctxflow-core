@@ -34,6 +34,41 @@ export function decodeCursor(
   return { time: date, id };
 }
 
+/** Cursor of a count-sorted page: count, short tie-break key (a hash) and a best-effort bound (not a snapshot). */
+export function encodeCountCursor(
+  count: number,
+  key: string,
+  asOf: number,
+): string {
+  return Buffer.from(JSON.stringify([count, key, asOf])).toString("base64url");
+}
+
+/** Decodes `encodeCountCursor`; throws 400 on anything else. */
+export function decodeCountCursor(cursor: string): {
+  count: number;
+  key: string;
+  asOf: number;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(cursor, "base64url").toString());
+  } catch {
+    parsed = null;
+  }
+  const parts: unknown[] = Array.isArray(parsed) ? parsed : [];
+  const [count, key, asOf] = parts;
+  if (
+    typeof count !== "number" ||
+    !Number.isSafeInteger(count) ||
+    typeof key !== "string" ||
+    typeof asOf !== "number" ||
+    !Number.isSafeInteger(asOf)
+  ) {
+    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+  }
+  return { count, key, asOf };
+}
+
 /** The project of an environment of the caller's tenant; throws 404 for any other environment. */
 export async function requireEnvironmentProject(
   ctx: TenantContext,
