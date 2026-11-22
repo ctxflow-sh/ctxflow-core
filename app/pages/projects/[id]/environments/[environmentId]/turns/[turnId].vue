@@ -8,7 +8,6 @@ import TurnHeader from "@/components/views/TurnHeader.vue";
 import TurnTabs from "@/components/views/TurnTabs.vue";
 import TurnTimeline from "@/components/views/TurnTimeline.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import { missingSignals } from "@/lib/signals";
 
 /** Turns of the conversation shown as tabs (a conversation has a handful). */
 const MAX_TABS = 100;
@@ -48,9 +47,9 @@ const turns = computed(() => siblings.value?.items ?? []);
 
 useHead({ title: () => `Turn ${turn.value?.seq ?? ""} · ctxflow` });
 const missing = computed(() => ({
-  tools: missingSignals(view.caps.value, ["S3"]),
-  retrieval: missingSignals(view.caps.value, ["S4"]),
-  usage: missingSignals(view.caps.value, ["S7"]),
+  tools: view.missing(["S3"]),
+  retrieval: view.missing(["S4"]),
+  usage: view.missing(["S7"]),
 }));
 </script>
 

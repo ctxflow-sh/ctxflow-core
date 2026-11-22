@@ -8,7 +8,6 @@ import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import type { ConversationFilters as Filters } from "@/components/views/types";
-import { missingSignals } from "@/lib/signals";
 
 const PAGE_SIZE = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -29,7 +28,7 @@ const filters = ref<Filters>({
   dateMode: "started",
 });
 /** The user filter needs S2: without it the field is disabled, cleared and never sent. */
-const userDisabled = computed(() => !view.has("S2"));
+const userDisabled = computed(() => !view.has(["S2"]));
 watch(
   userDisabled,
   (off) => {
@@ -105,10 +104,8 @@ const filtered = computed(
     filters.value.from !== "" ||
     filters.value.to !== "",
 );
-const missing = computed(() =>
-  missingSignals(view.caps.value, ["S2", "S3", "S4", "S7"]),
-);
-const missingIdentity = computed(() => missingSignals(view.caps.value, ["S2"]));
+const missing = computed(() => view.missing(["S2", "S3", "S4", "S7"]));
+const missingIdentity = computed(() => view.missing(["S2"]));
 </script>
 
 <template>

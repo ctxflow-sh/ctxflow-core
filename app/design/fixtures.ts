@@ -29,8 +29,12 @@ import {
   type OmissionKindSummary,
   type OmissionSummary,
 } from "#shared/omissions";
-import type { ActionsSummary, UserAction } from "@/components/views/types";
 import { hasSignals, missingSignals } from "@/lib/signals";
+import type {
+  ActionCall,
+  ActionTotals,
+  ActionUsersPage,
+} from "#shared/actions";
 
 export const DESIGN_STATES = [
   "full",
@@ -411,26 +415,27 @@ function action(
   id: number,
   user: string,
   tool: string,
-  status: UserAction["status"],
+  status: "ok" | "error",
   remote: boolean,
   at: string,
   conv: number,
   turn: number,
-): UserAction {
+): ActionCall {
   return {
-    toolCallId: id,
-    principalRef: user,
+    id,
+    userRef: user,
     toolName: tool,
     status,
     remote,
-    occurredAt: at,
+    sides: remote ? ["client", "server"] : ["client"],
+    agentId: SUPPORT.id,
     conversationId: conv,
-    conversationKey: `conv_${(conv * 7919).toString(16).padStart(6, "0")}`,
     turnId: turn,
+    occurredAt: at,
   };
 }
 
-export const ACTIONS: UserAction[] = [
+export const ACTIONS: ActionCall[] = [
   action(
     305,
     "usr_4821",
@@ -533,18 +538,45 @@ export const ACTIONS: UserAction[] = [
   ),
 ];
 
-export const ACTIONS_SUMMARY: ActionsSummary = {
-  total: 61,
-  failed: 3,
-  users: 5,
-  byTool: [
-    { toolName: "get_order_status", total: 22, failed: 0 },
-    { toolName: "issue_refund", total: 11, failed: 3 },
-    { toolName: "calculate_refund", total: 10, failed: 0 },
-    { toolName: "create_ticket", total: 9, failed: 0 },
-    { toolName: "update_billing_address", total: 5, failed: 0 },
-    { toolName: "cancel_subscription", total: 4, failed: 0 },
+function totals(
+  calls: number,
+  failures: number,
+  remoteCalls: number,
+  lastCallAt: string,
+): ActionTotals {
+  return {
+    calls,
+    failures,
+    remoteCalls,
+    localCalls: calls - remoteCalls,
+    lastCallAt,
+  };
+}
+
+/** `GET /actions/users` of the full scenario: 61 calls, 5 users and 2 unattributed calls. */
+export const ACTION_USERS: ActionUsersPage = {
+  items: [
+    { userRef: "usr_4821", ...totals(24, 3, 9, "2026-11-22T09:46:44Z") },
+    { userRef: "usr_1077", ...totals(15, 0, 6, "2026-11-22T09:12:08Z") },
+    { userRef: "usr_9d03", ...totals(10, 0, 4, "2026-11-21T17:30:51Z") },
+    { userRef: "usr_5b6e", ...totals(7, 0, 3, "2026-11-21T11:02:19Z") },
+    { userRef: "usr_2c4a", ...totals(3, 0, 1, "2026-11-20T15:44:03Z") },
   ],
+  nextCursor: null,
+  unattributed: totals(2, 0, 1, "2026-11-19T10:05:30Z"),
+  unavailable: null,
+  summary: {
+    totals: totals(61, 3, 24, "2026-11-22T09:46:44Z"),
+    users: 5,
+    byTool: [
+      { toolName: "get_order_status", calls: 22, failures: 0 },
+      { toolName: "issue_refund", calls: 11, failures: 3 },
+      { toolName: "calculate_refund", calls: 10, failures: 0 },
+      { toolName: "create_ticket", calls: 9, failures: 0 },
+      { toolName: "update_billing_address", calls: 5, failures: 0 },
+      { toolName: "cancel_subscription", calls: 4, failures: 0 },
+    ],
+  },
 };
 
 export const DOCUMENTS: DocumentsPage = {

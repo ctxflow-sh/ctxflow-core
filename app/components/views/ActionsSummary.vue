@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /** Aggregate counts above the actions list: totals and calls per tool. */
 import StatTile from "@/components/views/StatTile.vue";
-import type { ActionsSummary } from "@/components/views/types";
+import type { ActionsSummary } from "#shared/actions";
 
 const props = defineProps<{ summary: ActionsSummary }>();
 const peak = computed(() =>
-  Math.max(...props.summary.byTool.map((t) => t.total)),
+  Math.max(1, ...props.summary.byTool.map((t) => t.calls)),
 );
 </script>
 
@@ -16,14 +16,14 @@ const peak = computed(() =>
   >
     <StatTile
       label="Tool calls"
-      :value="summary.total"
+      :value="summary.totals.calls"
       hint="by end users, in range"
     />
     <StatTile
       label="Failed"
-      :value="summary.failed"
-      :tone="summary.failed > 0 ? 'danger' : 'default'"
-      :hint="`${summary.total - summary.failed} ok`"
+      :value="summary.totals.failures"
+      :tone="summary.totals.failures > 0 ? 'danger' : 'default'"
+      :hint="`${summary.totals.calls - summary.totals.failures} ok`"
     />
     <StatTile
       label="End users"
@@ -48,13 +48,13 @@ const peak = computed(() =>
           >
             <div
               class="h-full rounded-full bg-primary"
-              :style="{ width: `${(t.total / peak) * 100}%` }"
+              :style="{ width: `${(t.calls / peak) * 100}%` }"
             />
           </div>
           <span class="w-14 text-right tabular-nums">
-            {{ t.total
-            }}<span v-if="t.failed > 0" class="text-destructive">
-              · {{ t.failed }} failed</span
+            {{ t.calls
+            }}<span v-if="t.failures > 0" class="text-destructive">
+              · {{ t.failures }} failed</span
             >
           </span>
         </li>

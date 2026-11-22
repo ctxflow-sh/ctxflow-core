@@ -1,0 +1,150 @@
+<script setup lang="ts">
+/** What the agent consulted: the project catalog filtered by this environment. */
+import type { CatalogChunk, CatalogPage, DocumentsPage } from "#shared/catalog";
+import CatalogTable from "@/components/views/CatalogTable.vue";
+import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import PaginationBar from "@/components/views/PaginationBar.vue";
+import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import { errorMessage } from "@/lib/errors";
+
+const env = await useEnvironmentView();
+useHead({ title: () => `Catalog · ${env.environmentName} · ctxflow` });
+
+const pid = encodeURIComponent(env.projectId);
+const slice = computed(() => ({
+  ...env.range.value,
+  environment: env.environmentId,
+}));
+
+const pager = useKeysetPager();
+const { data: page } = await useFetch<DocumentsPage>(
+  `/api/projects/${pid}/catalog/documents`,
+  { query: computed(() => ({ ...slice.value, cursor: pager.cursor.value })) },
+);
+
+const available = computed(() => env.missing(["S4"]).length === 0);
+
+/** Chunks of the open document, accumulated over their pages. */
+const open = ref<DocumentsPage["items"][number] | null>(null);
+const chunks = ref<{
+  sourceId: string | null;
+  items: CatalogChunk[];
+  hasMore: boolean;
+} | null>(null);
+const chunksCursor = ref<string | null>(null);
+const chunksError = ref<string | null>(null);
+
+/** Loads one page of chunks of the open document and appends it. */
+async function loadChunks(
+  doc: NonNullable<typeof open.value>,
+  cursor: string | null,
+): Promise<void> {
+  chunksError.value = null;
+  try {
+    const res = await $fetch<CatalogPage<CatalogChunk>>(
+      `/api/projects/${pid}/catalog/chunks`,
+      {
+        query: {
+          ...slice.value,
+          ...(doc.sourceId === null
+            ? { unknownSource: true }
+            : { source: doc.sourceId }),
+          cursor: cursor ?? undefined,
+        },
+      },
+    );
+    if (open.value?.sourceId !== doc.sourceId) return;
+    chunks.value = {
+      sourceId: doc.sourceId,
+      items: [
+        ...(cursor === null ? [] : (chunks.value?.items ?? [])),
+        ...res.items,
+      ],
+      hasMore: res.nextCursor !== null,
+    };
+    chunksCursor.value = res.nextCursor;
+  } catch (e) {
+    chunksError.value = errorMessage(e, "Could not load the chunks.");
+  }
+}
+
+function expand(doc: NonNullable<typeof open.value> | null): void {
+  open.value = doc;
+  chunks.value = null;
+  chunksCursor.value = null;
+  if (doc !== null) void loadChunks(doc, null);
+}
+function moreChunks(): void {
+  if (open.value !== null && chunksCursor.value !== null) {
+    void loadChunks(open.value, chunksCursor.value);
+  }
+}
+/** Closes the open row when the page of documents changes. */
+function older(): void {
+  const next = page.value?.nextCursor;
+  if (next) changePage(() => pager.older(next));
+}
+function changePage(move: () => void): void {
+  expand(null);
+  move();
+}
+</script>
+
+<template>
+  <div class="mx-auto max-w-6xl">
+    <ViewHeader
+      :eyebrow="`Observe · ${env.environmentName}`"
+      title="Consulted catalog"
+      description="Which documents and chunks the agent was handed, and how often the answer overlapped them."
+    />
+    <EnvironmentGate
+      :state="env.state.value"
+      :caps="env.caps.value"
+      :keys-href="env.keysHref"
+      @check="env.recheck"
+    >
+      <UnavailableBanner
+        v-if="!available"
+        what="The consulted catalog"
+        :missing="env.missing(['S4'])"
+        testid="unavailable-catalog"
+      />
+      <template v-else-if="page">
+        <p
+          v-if="page.items.length === 0"
+          class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+          data-testid="catalog-empty"
+        >
+          No retrievals in this environment for the range.
+        </p>
+        <template v-else>
+          <CatalogTable
+            :key="pager.cursor.value ?? 'first'"
+            :page="page"
+            :chunks="chunks"
+            :missing-usage="env.missing(['S7'])"
+            @expand="expand"
+            @more-chunks="moreChunks"
+          />
+          <p
+            v-if="chunksError"
+            class="pt-2 text-sm text-destructive"
+            data-testid="catalog-chunks-error"
+          >
+            {{ chunksError }}
+          </p>
+          <PaginationBar
+            :shown="page.items.length"
+            noun="documents"
+            order="most retrieved first"
+            :has-newer="pager.hasNewer.value"
+            :has-older="page.nextCursor !== null"
+            @newer="changePage(pager.newer)"
+            @older="older"
+          />
+        </template>
+      </template>
+    </EnvironmentGate>
+  </div>
+</template>

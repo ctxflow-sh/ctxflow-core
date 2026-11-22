@@ -1,52 +1,37 @@
-import type { EnvironmentCapabilities } from "#shared/capabilities";
+import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
 import { environmentPath } from "@/lib/nav";
-import { hasSignals } from "@/lib/signals";
+import { hasSignals, missingSignals } from "@/lib/signals";
 
-/** Where an environment is in its life: no key or traffic, key but no data, or showing data. */
+/** What the environment has received: no key traffic, a key but no span yet, or data. */
 export type EnvironmentState = "empty" | "waiting" | "ready";
 
 /**
- * Context of an environment-scoped view (`/projects/:id/environments/:environmentId/...`): the
- * route ids, the environment, its capabilities (P8) and the state derived from them. Runs in
- * `<script setup>` of a page (awaits the environment and the capabilities). Throws 404 when the
- * environment is not found in the project.
+ * Context of an environment-scoped data view (`/projects/:id/environments/:environmentId/...`):
+ * route ids, the environment, its signals (P8: views say what is missing instead of showing zeros),
+ * the empty / waiting state and the optional `?from=&to=` range. Throws a 404 for an environment
+ * that is not in the caller's project.
  */
 export async function useEnvironmentView() {
   const route = useRoute();
   const projectId = String(route.params.id);
   const environmentId = String(route.params.environmentId);
-  const requestFetch = useRequestFetch();
-  const activeEnvironment = useActiveEnvironment();
-  const eid = encodeURIComponent(environmentId);
   const pid = encodeURIComponent(projectId);
+  const eid = encodeURIComponent(environmentId);
+  const activeEnvironment = useActiveEnvironment();
 
-  // Every composable starts before the first `await`: Nuxt loses its context after it.
-  const environmentsRequest = useFetch(`/api/projects/${pid}/environments`);
-  const capsRequest = useFetch<EnvironmentCapabilities>(
-    `/api/environments/${eid}/capabilities`,
-  );
-  /** Any key still usable, asked only while no signal has arrived (needs `apiKey:read`; a role without it counts as none). */
-  const hasKeyRequest = useAsyncData(
-    `env-has-key-${environmentId}`,
-    async () => {
-      const { data: found } = await capsRequest;
-      if (found.value?.signals.some((s) => s.present) ?? false) return false;
-      try {
-        const keys = await requestFetch(
-          `/api/projects/${pid}/environments/${eid}/api-keys`,
-        );
-        return keys.some((k) => k.revokedAt === null);
-      } catch {
-        return false;
-      }
-    },
-  );
+  // All the fetches start before the first await: Nuxt loses its context after one in a composable.
   const [
     { data: environments },
     { data: caps, refresh: refreshCaps },
-    { data: hasKey, refresh: refreshKeys },
-  ] = await Promise.all([environmentsRequest, capsRequest, hasKeyRequest]);
-
+    { data: keys, refresh: refreshKeys },
+  ] = await Promise.all([
+    useFetch(`/api/projects/${pid}/environments`),
+    useFetch<EnvironmentCapabilities>(`/api/environments/${eid}/capabilities`),
+    // Needs `apiKey:read`; a role without it gets no keys, which reads as "no key".
+    useFetch(`/api/projects/${pid}/environments/${eid}/api-keys`, {
+      default: () => [],
+    }),
+  ]);
   const environment = environments.value?.find((e) => e.id === environmentId);
   if (environment === undefined) {
     throw createError({
@@ -58,38 +43,49 @@ export async function useEnvironmentView() {
   if (caps.value === null || caps.value === undefined) {
     throw createError({
       statusCode: 502,
-      statusMessage: "Could not read the environment capabilities",
+      statusMessage: "Could not load the environment signals",
       fatal: true,
     });
   }
   activeEnvironment.set({ projectId, environmentId });
 
+  const capabilities = computed<EnvironmentCapabilities>(
+    () => caps.value ?? { environmentId, signals: [] },
+  );
   const state = computed<EnvironmentState>(() => {
-    if (caps.value && caps.value.signals.some((s) => s.present)) return "ready";
-    return hasKey.value === true ? "waiting" : "empty";
+    if (capabilities.value.signals.some((s) => s.present)) return "ready";
+    return keys.value.some((k) => k.revokedAt === null) ? "waiting" : "empty";
   });
 
-  /** Reloads what decides the state (the "Check again" of the waiting state). */
+  /** Reloads the signals and the keys: the "check again" action. */
   async function recheck(): Promise<void> {
-    await refreshCaps();
-    await refreshKeys();
+    await Promise.all([refreshCaps(), refreshKeys()]);
   }
+
+  /** Optional `?from=&to=` of the page, ISO 8601, passed to the API as the slice. */
+  const range = computed(() => ({
+    from: typeof route.query.from === "string" ? route.query.from : undefined,
+    to: typeof route.query.to === "string" ? route.query.to : undefined,
+  }));
 
   return {
     projectId,
     environmentId,
     environment,
-    caps: computed<EnvironmentCapabilities>(
-      () => caps.value ?? { environmentId, signals: [] },
-    ),
+    environmentName: environment.name,
+    caps: capabilities,
     state,
-    /** Project page, where the API keys are created. */
-    keysHref: `/projects/${encodeURIComponent(projectId)}`,
-    /** Path of a view of this environment. */
+    range,
+    /** True when every signal in `needs` is present. */
+    has: (needs: readonly SignalId[]) => hasSignals(capabilities.value, needs),
+    /** Signals of `needs` the environment lacks, with the integration that unlocks each. */
+    missing: (needs: readonly SignalId[]) =>
+      missingSignals(capabilities.value, needs),
+    recheck,
+    /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
-    has: (...needs: Parameters<typeof hasSignals>[1]) =>
-      caps.value ? hasSignals(caps.value, needs) : false,
-    recheck,
+    /** Project page, where the API keys are created. */
+    keysHref: `/projects/${pid}`,
   };
 }
