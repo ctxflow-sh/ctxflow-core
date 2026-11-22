@@ -21,6 +21,7 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 | `server/ingest/`     | OTLP decoding, custody guard and semconv validation      |
 | `server/ledger/`     | Append-only evidence ledger (the only reader/writer)     |
 | `server/normalize/`  | Normalizer: ledger spans to canonical entities           |
+| `server/analytics/`  | Usage metrics M3-M5, M8 over the metric views            |
 | `server/tasks/`      | Nitro scheduled tasks (normalizer sweep)                 |
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
@@ -241,6 +242,25 @@ Run them with `pnpm test:integration` (Docker needed): it starts the compose pos
   To retry a failed chain without deleting anything, set only `retry_at = null`.
 
 - Known cost (backlog): a trace is rebuilt from all its spans whenever a batch touches it, so a trace split over k requests is read O(N^2/k) times in total (33k spans in 3 requests: about 30 s). Index `evidence_event_chain_trace_seq_idx` (0009) serves that read.
+
+### Metrics
+
+Usage analytics (M07, core-architecture P8): every metric is a **numerator and a denominator**, with the ratio only as a convenience (null when the denominator is 0). They come from SQL views over the derived tables only (migration `0020_metric_views`, `server/db/schema/metrics.ts`): one row per turn and metric (`metric_m3`, `metric_m4`, `metric_m5`, `metric_m8`, and `metric_turn`, their union, which the API reads) with `numerator`, `denominator`, `agent_id` and `occurred_at` (start of the turn, else its end), so any slice is a sum. The views are `security_invoker` (RLS of the caller applies: tenant and project must be set, `withTenant(ctx, fn, { projectId })`) and `SELECT`-only for the app role.
+
+| Id            | Numerator / denominator                                                                                                                                                                   | Needs  |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `M3`          | retrieval calls that returned at least one item with an id / retrieval calls (a client call paired with a server call counts once)                                                        | S4     |
+| `M4`          | server tool calls whose turn names a conversation and a user / server tool calls                                                                                                          | S2, S3 |
+| `M5`          | agent turns whose client tool calls all have a server counterpart (`pair_id`) and with no unresolved item / agent turns (turns synthesized from server-only spans, `trace-root`, are out) | S1, S3 |
+| `M8`          | scored items with overlap detected (`used`) / scored items, in turns whose usage assessments are all `complete`; one score per (turn, item) even with several methods                     | S7     |
+| `M8_SCORED`   | scored items that are context items of the turn / context items of the turn, in complete turns                                                                                            | S4, S7 |
+| `M8_COMPLETE` | turns whose assessments are all `complete` / turns with an assessment; a turn that does not say it is complete counts as incomplete                                                       | S7     |
+
+Wording: M8 is `lexical-overlap-v1` (3-grams, threshold 0.2). Its precision against a human judgment is unknown, so the API and the UI say "overlap detected" / "no overlap detected", never "ignored".
+
+`GET /api/environments/:environmentId/metrics?from&to&agent` (permission `environment:read`, `withTenant` in one read-only snapshot; zod query and typed response in `shared/metrics.ts`, which also holds the catalog of labels, units and definitions; logic in `server/analytics/metrics.ts`). `from` is inclusive and `to` exclusive (ISO 8601 with offset, on the event time of the turn; `from` must be before `to`, else 400); `agent` is the numeric agent id. Response: `{ environmentId, range, agentId, metrics: [{ id, label, unit, definition, status, numerator, denominator, ratio, reason }] }`. **Availability:** a metric whose signals (column "Needs", from `environment_signal`) are absent from the environment is `status: "unavailable"` with `numerator`, `denominator` and `ratio` null and a `reason` that names the missing signal and the integration that unlocks it, never 0. The signals are those of the environment, not of the filtered slice. An available metric with denominator 0 has `ratio: null` and a `reason`. 404 for an environment of another tenant.
+
+Differences from the spike (`reports/informe-spike.md`, §2): the core has no index observer (M12) nor audit sink (S11), so M5 is the spike's lenient figure (no `verified` chunks, no sink rows) and M4 counts every server tool call, not only the ones with an action status. Items without an id are not stored, so M3 counts calls and not chunks. A usage span with no scored item leaves no row, so such a turn is not in `M8_COMPLETE`. The spike splits its figures by id mode (default or deterministic); the core has no such concept and shows the sum.
 
 ### UI
 
