@@ -1,5 +1,5 @@
 {
-  "id": "a011d279-30fd-48b0-ad45-54020c54a37e",
+  "id": "ce19820b-b5f3-47c4-9764-483c0e92286a",
   "prevId": "6b0306c7-0804-481b-becf-43b31b9e389a",
   "version": "7",
   "dialect": "postgresql",
@@ -650,13 +650,13 @@
           "name": "first_seen",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "last_seen": {
           "name": "last_seen",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "coverage_num": {
           "name": "coverage_num",
@@ -781,7 +781,7 @@
       "checkConstraints": {
         "environment_signal_coverage_ck": {
           "name": "environment_signal_coverage_ck",
-          "value": "(\"environment_signal\".\"coverage_num\" is null and \"environment_signal\".\"coverage_den\" is null) or (\"environment_signal\".\"coverage_num\" >= 0 and \"environment_signal\".\"coverage_num\" <= \"environment_signal\".\"coverage_den\")"
+          "value": "(\"environment_signal\".\"coverage_num\" is null and \"environment_signal\".\"coverage_den\" is null) or (\"environment_signal\".\"coverage_num\" is not null and \"environment_signal\".\"coverage_den\" is not null and \"environment_signal\".\"coverage_num\" >= 0 and \"environment_signal\".\"coverage_num\" <= \"environment_signal\".\"coverage_den\" and \"environment_signal\".\"coverage_den\" > 0)"
         }
       },
       "isRLSEnabled": false
@@ -1221,6 +1221,292 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.signal_contribution": {
+      "name": "signal_contribution",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "environment_id": {
+          "name": "environment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "signal": {
+          "name": "signal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trace_id": {
+          "name": "trace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "n_support": {
+          "name": "n_support",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cov_num": {
+          "name": "cov_num",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cov_den": {
+          "name": "cov_den",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_seen": {
+          "name": "first_seen",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_seen": {
+          "name": "last_seen",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_seq": {
+          "name": "first_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_seq": {
+          "name": "last_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "evidence_count": {
+          "name": "evidence_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "signal_contribution_first_seen_idx": {
+          "name": "signal_contribution_first_seen_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "signal",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_seen",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"signal_contribution\".\"first_seen\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "signal_contribution_last_seen_idx": {
+          "name": "signal_contribution_last_seen_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "signal",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_seen",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"signal_contribution\".\"last_seen\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "signal_contribution_first_seq_idx": {
+          "name": "signal_contribution_first_seq_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "signal",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"signal_contribution\".\"n_support\" > 0",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "signal_contribution_last_seq_idx": {
+          "name": "signal_contribution_last_seq_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "signal",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"signal_contribution\".\"n_support\" > 0",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "signal_contribution_environment_fk": {
+          "name": "signal_contribution_environment_fk",
+          "tableFrom": "signal_contribution",
+          "tableTo": "environment",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "signal_contribution_pk": {
+          "name": "signal_contribution_pk",
+          "columns": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "signal",
+            "trace_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "signal_contribution_signal_ck": {
+          "name": "signal_contribution_signal_ck",
+          "value": "\"signal_contribution\".\"signal\" in ('S1', 'S2', 'S3', 'S4', 'S5', 'S6')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.tool_call": {
       "name": "tool_call",
       "schema": "",
@@ -1471,6 +1757,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "principal_id": {
+          "name": "principal_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "seq": {
           "name": "seq",
           "type": "integer",
@@ -1680,6 +1972,25 @@
             "project_id",
             "environment_id",
             "agent_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "turn_principal_fk": {
+          "name": "turn_principal_fk",
+          "tableFrom": "turn",
+          "tableTo": "principal",
+          "columnsFrom": [
+            "tenant_id",
+            "project_id",
+            "environment_id",
+            "principal_id"
           ],
           "columnsTo": [
             "tenant_id",

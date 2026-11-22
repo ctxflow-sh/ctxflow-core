@@ -205,6 +205,8 @@ export interface TurnDraft {
   parentSpanId: string;
   kind: TurnKind;
   conversationKey?: string;
+  /** The user the trace names (`user.id`); set by `dedup` from the principal drafts of the trace. */
+  userRef?: string;
   serviceName?: string;
   startedAt?: Date;
   endedAt?: Date;

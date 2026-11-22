@@ -21,6 +21,7 @@ export {
 export { AdapterRegistry, detectDialects } from "./registry";
 export { counterSnapshot } from "./metrics";
 export { resetNormalization } from "./reset";
+export { verifySignals } from "./verify";
 export { listBlockedChains, type BlockedChain } from "./blocked";
 export type { Adapter, AdapterInput, Entities } from "./types";
 

@@ -13,7 +13,7 @@ import { environment, environmentSignal } from "../../../db/schema";
  */
 export default defineEventHandler(
   async (event): Promise<EnvironmentCapabilities> => {
-    const ctx = await requirePermission(event, { project: ["read"] });
+    const ctx = await requirePermission(event, { environment: ["read"] });
     const { environmentId } = await getValidatedRouterParams(
       event,
       capabilitiesParamsSchema.parse,
@@ -77,8 +77,8 @@ export default defineEventHandler(
           signal,
           name,
           present: true,
-          firstSeen: row.firstSeen.toISOString(),
-          lastSeen: row.lastSeen.toISOString(),
+          firstSeen: row.firstSeen?.toISOString() ?? null,
+          lastSeen: row.lastSeen?.toISOString() ?? null,
           coverage:
             row.num === null || row.den === null
               ? null

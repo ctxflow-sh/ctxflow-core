@@ -36,6 +36,7 @@
  *    same tool name (a retrieval and a plain tool call match, a rerank only a rerank) with
  *    enclosing spans or overlapping time, best match first.
  * 6. A turn without a conversation key takes the one the trace's spans carry (earliest first).
+ *    The turn also takes the user the trace names (`user.id`, smallest `userRef`), for S2.
  */
 import {
   clusterBySpan,
@@ -65,6 +66,7 @@ import {
 import type {
   ContextItemDraft,
   ConversationDraft,
+  PrincipalDraft,
   Entities,
   LlmCallDraft,
   ToolCallDraft,
@@ -420,6 +422,11 @@ function traceConversation(
   )[0]?.conversationKey;
 }
 
+/** The user of the trace: the smallest `userRef` of its principal drafts (stable across rebuilds). */
+function traceUser(principals: readonly PrincipalDraft[]): string | undefined {
+  return principals.map((p) => p.userRef).sort()[0];
+}
+
 interface PairCandidate {
   client: ToolCallDraft;
   server: ToolCallDraft;
@@ -589,6 +596,8 @@ export function dedup(
     turn.conversationKey ??
     traceConversation(drafts.flatMap((d) => d.conversations));
   if (conversationKey !== undefined) turn.conversationKey = conversationKey;
+  const userRef = traceUser(drafts.flatMap((d) => d.principals));
+  if (userRef !== undefined) turn.userRef = userRef;
   return {
     turns: [turn],
     toolCalls: pairToolCalls(calls, index),

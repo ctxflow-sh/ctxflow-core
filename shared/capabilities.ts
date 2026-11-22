@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** Signals of core-architecture §2.5, in order. */
+/** Signals of core-architecture §2.5, in order. Single source: the `signal_kind` DB enum is built from it. */
 export const SIGNALS = [
   "S1",
   "S2",
@@ -15,6 +15,9 @@ export const SIGNALS = [
   "S11",
 ] as const;
 export type SignalId = (typeof SIGNALS)[number];
+
+/** Signals the normalizer derives from the canonical rows; S7 is aggregated from spans. */
+export const DERIVED_SIGNALS = ["S1", "S2", "S3", "S4", "S5", "S6"] as const;
 
 /** What each signal is and the integration that unlocks it (core-architecture §2.5). */
 export const SIGNAL_CATALOG: Record<
