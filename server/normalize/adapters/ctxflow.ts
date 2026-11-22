@@ -1,4 +1,11 @@
-import { SEMCONV_VERSION, pickC1, type DeclaredC1 } from "../../semconv";
+import { SEMCONV_VERSION, pickC1 } from "../../semconv";
+import {
+  AGENT_TOOL_CALL_SPAN,
+  AGENT_TURN_SPAN,
+  CUSTODY_HMAC_PREFIX,
+  USAGE_SPAN_NAME,
+} from "../../semconv/generated";
+import { MCP_TOOL_SPAN_PREFIX } from "../registry";
 import {
   emptyEntities,
   type Adapter,
@@ -8,6 +15,14 @@ import {
   type Provenance,
   type SignalKind,
 } from "../types";
+import {
+  SHA256_HEX,
+  docIndex,
+  firstNonEmpty,
+  nonEmpty,
+  stringifyScalars,
+  tokenCount,
+} from "../values";
 
 /**
  * `ctxflow.*` adapter (M06 T3): what `ctxflow-otel` emits and the spike's spans (prefix
@@ -16,21 +31,24 @@ import {
  * confidence is `declared` (§4.3); signals are `observed` (we saw the span).
  *
  * Span -> entity: `agent.turn` turn; `agent.tool_call` client tool call; `mcp.tool {name}` and
- * `tool.{name}` server tool calls; `retrieval.documents.{i}.*` context items of the tool call
- * that is the parent of the span; `ctxflow.usage` S7. Pure: one span in, drafts out.
+ * `tool.{name}` tool calls; `retrieval.documents.{i}.*` context items; `ctxflow.usage` S7.
+ * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "1";
+const VERSION = "2";
 
-/** OTLP `SpanKind.SPAN_KIND_SERVER`. */
+/** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
-const TURN_SPAN = "agent.turn";
-const CLIENT_TOOL_SPAN = "agent.tool_call";
-const SERVER_TOOL_PREFIXES = ["mcp.tool ", "tool."];
-const USAGE_SPAN = "ctxflow.usage";
-const CUSTODY_HMAC_PREFIX = "ctxflow.custody.hmac.";
+const SPAN_KIND_CLIENT = 3;
 
-const DOC_KEY = /^retrieval\.documents\.(\d+)\.document\.(id|score|metadata)$/;
+/** Generic tool span of the examples (`tool.lookup`); not in the registry. */
+const TOOL_SPAN_PREFIX = "tool.";
+const ACTION_PREFIX = "ctxflow.action.";
+const USAGE_PREFIX = "ctxflow.usage.";
+
+const DOC_KEY =
+  /^retrieval\.documents\.([^.]+)\.document\.(id|score|metadata)$/;
+const DOC_CONTENT_KEY = /^retrieval\.documents\.([^.]+)\.document\.content$/;
 
 const nanoToDate = (nano: string): Date =>
   new Date(Number(BigInt(nano) / 1_000_000n));
@@ -46,72 +64,52 @@ function declaredStatus(value: string | undefined): "ok" | "error" | undefined {
   return v === "ok" || v === "error" ? v : undefined;
 }
 
-/** The C1 keys of a document's metadata: a JSON string (OpenInference) or a nested map. */
-function metadataC1(value: unknown): DeclaredC1 | undefined {
+/** Metadata of a document: a JSON string (OpenInference) or a key-value list. */
+function metadataObject(value: unknown): Record<string, string> | undefined {
   if (typeof value === "string") {
     try {
-      return pickC1(JSON.parse(value));
+      return stringifyScalars(JSON.parse(value));
     } catch {
       return undefined;
     }
   }
-  return pickC1(value);
+  return stringifyScalars(value);
 }
 
-function toolName(
-  name: string,
-  attrs: AdapterInput["spanAttributes"],
-): string | undefined {
-  const declared =
-    attrs.string("tool.name") ?? attrs.string("gen_ai.tool.name");
-  if (declared !== undefined) return declared;
-  for (const prefix of SERVER_TOOL_PREFIXES) {
-    if (name.startsWith(prefix) && name.length > prefix.length) {
-      return name.slice(prefix.length);
+interface DocumentKeys {
+  indexes: number[];
+  hashes: Map<number, string>;
+}
+
+/** Document indexes named by the keys of a span (bounded by `docIndex`) and their content hashes. */
+function documentKeys(a: AdapterInput["spanAttributes"]): DocumentKeys {
+  const indexes = new Set<number>();
+  const hashes = new Map<number, string>();
+  for (const key of a.keys()) {
+    const doc = DOC_KEY.exec(key)?.[1];
+    if (doc !== undefined) {
+      const i = docIndex(doc);
+      if (i !== undefined) indexes.add(i);
+      continue;
+    }
+    if (!key.startsWith(CUSTODY_HMAC_PREFIX)) continue;
+    const content = DOC_CONTENT_KEY.exec(
+      key.slice(CUSTODY_HMAC_PREFIX.length),
+    )?.[1];
+    const i = content === undefined ? undefined : docIndex(content);
+    const hash = i === undefined ? undefined : a.string(key);
+    if (i !== undefined && hash !== undefined && SHA256_HEX.test(hash)) {
+      hashes.set(i, hash);
     }
   }
-  return undefined;
-}
-
-function contextItems(
-  input: AdapterInput,
-  prov: Provenance,
-): ContextItemDraft[] {
-  const { span, spanAttributes: a } = input;
-  if (span.parentSpanId === "") return [];
-  const indexes = new Set<number>();
-  for (const key of a.keys()) {
-    const found = DOC_KEY.exec(key);
-    if (found?.[1] !== undefined) indexes.add(Number(found[1]));
-  }
-  const out: ContextItemDraft[] = [];
-  for (const i of [...indexes].sort((x, y) => x - y)) {
-    const prefix = `retrieval.documents.${i}.document`;
-    const id = a.string(`${prefix}.id`);
-    if (id === undefined) continue;
-    const score = a.number(`${prefix}.score`);
-    const c1 = metadataC1(a.json(`${prefix}.metadata`));
-    const hash = a.string(`${CUSTODY_HMAC_PREFIX}${prefix}.content`);
-    out.push({
-      traceId: span.traceId,
-      toolSpanRef: span.parentSpanId,
-      rank: i,
-      kind: "chunk",
-      itemRef: id,
-      ...(score === undefined ? {} : { score }),
-      ...(c1 === undefined ? {} : { declaredC1: c1 }),
-      ...(hash === undefined ? {} : { contentHash: hash }),
-      prov,
-    });
-  }
-  return out;
+  return { indexes: [...indexes].sort((x, y) => x - y), hashes };
 }
 
 export const ctxflowAdapter: Adapter = {
   name: NAME,
   version: VERSION,
   dialect: "ctxflow",
-  /** The wire carries no convention version today (null); a declared one must share the major. */
+  /** The wire carries no ctxflow version today (null); a declared one must share the major. */
   supports: (conventionVersion) =>
     conventionVersion === null ||
     conventionVersion.split(".")[0] === SEMCONV_VERSION.split(".")[0],
@@ -134,24 +132,44 @@ export const ctxflowAdapter: Adapter = {
     const startedAt = nanoToDate(span.startTimeUnixNano);
     const endedAt = nanoToDate(span.endTimeUnixNano);
     const signals = new Set<SignalKind>();
+    const keys = [...a.keys()];
 
-    const isTurn = span.name === TURN_SPAN;
-    const isClientTool = span.name === CLIENT_TOOL_SPAN;
-    const tool = toolName(span.name, a);
-    const isServerTool =
-      !isClientTool &&
-      (SERVER_TOOL_PREFIXES.some((p) => span.name.startsWith(p)) ||
-        a.has("ctxflow.action.status"));
-    const isUsage = span.name === USAGE_SPAN || a.has("ctxflow.usage.method");
+    const isTurn = span.name === AGENT_TURN_SPAN;
+    const isClientName = span.name === AGENT_TOOL_CALL_SPAN;
+    const isMcpTool = span.name.startsWith(MCP_TOOL_SPAN_PREFIX);
+    const isDotTool = span.name.startsWith(TOOL_SPAN_PREFIX);
+    const hasAction = keys.some((k) => k.startsWith(ACTION_PREFIX));
+    const isUsage =
+      span.name === USAGE_SPAN_NAME ||
+      keys.some((k) => k.startsWith(USAGE_PREFIX));
 
-    // Agent: declared id (gateway token) or the service of an agent-side span. An MCP server
-    // span without a declared id is not the agent.
-    const agentId = a.string("ctxflow.agent.id");
-    const agentSide = isTurn || isClientTool || isUsage;
-    const agentKey =
-      agentId ?? (agentSide ? r.string("service.name") : undefined);
+    // Tool name: declared attribute first, else the suffix of the span name.
+    const declaredTool = firstNonEmpty(
+      a.string("tool.name"),
+      a.string("gen_ai.tool.name"),
+    );
+    const prefix = isMcpTool
+      ? MCP_TOOL_SPAN_PREFIX
+      : isDotTool
+        ? TOOL_SPAN_PREFIX
+        : undefined;
+    const tool =
+      declaredTool ??
+      (prefix === undefined
+        ? undefined
+        : nonEmpty(span.name.slice(prefix.length)));
+    const isToolCall =
+      tool !== undefined &&
+      (isClientName || isMcpTool || isDotTool || hasAction);
+
+    // Agent: declared id (gateway token) or the service of an agent-side span (turn, client
+    // tool call). The conversation's agent is derived from the root turn in T6.
+    const agentKey = firstNonEmpty(
+      a.string("ctxflow.agent.id"),
+      isTurn || isClientName ? r.string("service.name") : undefined,
+    );
     if (agentKey !== undefined) {
-      const runtime = a.string("ctxflow.agent.backend");
+      const runtime = nonEmpty(a.string("ctxflow.agent.backend"));
       out.agents.push({
         serviceName: agentKey,
         ...(runtime === undefined ? {} : { runtime }),
@@ -159,10 +177,12 @@ export const ctxflowAdapter: Adapter = {
       });
     }
 
-    const userId = a.string("user.id");
+    const userId = nonEmpty(a.string("user.id"));
     if (userId !== undefined) out.principals.push({ userRef: userId, prov });
-    const conversationKey =
-      a.string("gen_ai.conversation.id") ?? a.string("session.id");
+    const conversationKey = firstNonEmpty(
+      a.string("gen_ai.conversation.id"),
+      a.string("session.id"),
+    );
     if (conversationKey !== undefined) {
       out.conversations.push({
         conversationKey,
@@ -178,8 +198,8 @@ export const ctxflowAdapter: Adapter = {
     }
 
     if (isTurn) {
-      const tokensIn = a.number("gen_ai.usage.input_tokens");
-      const tokensOut = a.number("gen_ai.usage.output_tokens");
+      const tokensIn = tokenCount(a.number("gen_ai.usage.input_tokens"));
+      const tokensOut = tokenCount(a.number("gen_ai.usage.output_tokens"));
       out.turns.push({
         traceId: span.traceId,
         rootSpanId: span.spanId,
@@ -196,23 +216,28 @@ export const ctxflowAdapter: Adapter = {
       signals.add("S1");
     }
 
-    if ((isClientTool || isServerTool) && tool !== undefined) {
-      const side = isClientTool ? "client" : "server";
+    if (isToolCall) {
+      // `agent.tool_call` and `mcp.tool` say their side; a `tool.{name}` span or an action span
+      // takes it from its kind, and an INTERNAL one is server only with `ctxflow.action.*`.
+      const side: "client" | "server" = isClientName
+        ? "client"
+        : isMcpTool
+          ? "server"
+          : span.kind === SPAN_KIND_SERVER
+            ? "server"
+            : span.kind === SPAN_KIND_CLIENT
+              ? "client"
+              : hasAction
+                ? "server"
+                : "client";
       const status =
         declaredStatus(
           a.string(
-            isClientTool ? "ctxflow.tool.status" : "ctxflow.action.status",
+            side === "client" ? "ctxflow.tool.status" : "ctxflow.action.status",
           ),
         ) ?? spanStatus(span.status.code);
-      // Client and server rows of one call meet when the server span is a child of the client
-      // span (OTel: a SERVER span's parent is the remote CLIENT span): the client's pair id is
-      // its own span id, the server's is its parent's. Sibling spans (context propagated at
-      // turn level) are not paired here: a trace-level stage (T6) has to do it.
-      const pairId = isClientTool
-        ? span.spanId
-        : span.kind === SPAN_KIND_SERVER
-          ? span.parentSpanId
-          : "";
+      // No `pair_id`: client and server spans of one call are paired by T6 (server parent =
+      // client span, or siblings of the turn), which sees the whole trace.
       out.toolCalls.push({
         traceId: span.traceId,
         spanRef: span.spanId,
@@ -220,22 +245,44 @@ export const ctxflowAdapter: Adapter = {
         toolName: tool,
         side,
         status,
-        ...(pairId === "" ? {} : { pairId }),
-        prov: nameProv,
+        prov: declaredTool === undefined ? nameProv : prov,
       });
       signals.add("S3");
     }
 
-    const items = contextItems(input, prov);
+    // Items belong to this span when it is a tool call, else to its parent.
+    const toolSpanRef = isToolCall ? span.spanId : span.parentSpanId;
+    const docs = documentKeys(a);
+    const items: ContextItemDraft[] = [];
+    let withMetadata = false;
+    if (toolSpanRef !== "") {
+      for (const i of docs.indexes) {
+        const base = `retrieval.documents.${i}.document`;
+        const itemRef = nonEmpty(a.string(`${base}.id`));
+        if (itemRef === undefined) continue;
+        const score = a.number(`${base}.score`);
+        const metadata = metadataObject(a.json(`${base}.metadata`));
+        if (metadata !== undefined && Object.keys(metadata).length > 0) {
+          withMetadata = true;
+        }
+        const c1 = pickC1(metadata);
+        const contentHash = docs.hashes.get(i);
+        items.push({
+          traceId: span.traceId,
+          toolSpanRef,
+          rank: i,
+          kind: "chunk",
+          itemRef,
+          ...(score === undefined ? {} : { score }),
+          ...(c1 === undefined ? {} : { declaredC1: c1 }),
+          ...(contentHash === undefined ? {} : { contentHash }),
+          prov,
+        });
+      }
+    }
     out.contextItems.push(...items);
     if (items.some((i) => i.score !== undefined)) signals.add("S4");
-    if (
-      [...a.keys()].some((k) =>
-        /^retrieval\.documents\.\d+\.document\.metadata$/.test(k),
-      )
-    ) {
-      signals.add("S5");
-    }
+    if (withMetadata) signals.add("S5");
     if (items.some((i) => i.contentHash !== undefined)) signals.add("S6");
     if (isUsage) signals.add("S7");
 
