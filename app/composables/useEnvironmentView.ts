@@ -62,6 +62,15 @@ export async function useEnvironmentView() {
     await Promise.all([refreshCaps(), refreshKeys()]);
   }
 
+  /** Runs `refreshers` when the environment gets its first data: the page requests made before are stale. */
+  function refreshWhenReady(...refreshers: (() => Promise<unknown>)[]): void {
+    watch(state, (now, before) => {
+      if (now === "ready" && before !== "ready") {
+        void Promise.all(refreshers.map((r) => r()));
+      }
+    });
+  }
+
   /** Optional `?from=&to=` of the page, ISO 8601, passed to the API as the slice. */
   const range = computed(() => ({
     from: typeof route.query.from === "string" ? route.query.from : undefined,
@@ -82,6 +91,7 @@ export async function useEnvironmentView() {
     missing: (needs: readonly SignalId[]) =>
       missingSignals(capabilities.value, needs),
     recheck,
+    refreshWhenReady,
     /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),

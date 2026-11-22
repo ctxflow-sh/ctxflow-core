@@ -5,6 +5,7 @@ import CatalogTable from "@/components/views/CatalogTable.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { errorMessage } from "@/lib/errors";
 
@@ -18,10 +19,13 @@ const slice = computed(() => ({
 }));
 
 const pager = useKeysetPager();
-const { data: page } = await useFetch<DocumentsPage>(
-  `/api/projects/${pid}/catalog/documents`,
-  { query: computed(() => ({ ...slice.value, cursor: pager.cursor.value })) },
-);
+const {
+  data: page,
+  error,
+  refresh,
+} = await useFetch<DocumentsPage>(`/api/projects/${pid}/catalog/documents`, {
+  query: computed(() => ({ ...slice.value, cursor: pager.cursor.value })),
+});
 
 const available = computed(() => env.missing(["S4"]).length === 0);
 
@@ -34,12 +38,16 @@ const chunks = ref<{
 } | null>(null);
 const chunksCursor = ref<string | null>(null);
 const chunksError = ref<string | null>(null);
+/** A page of chunks is being loaded: further "more" clicks wait for it. */
+const loadingChunks = ref(false);
 
 /** Loads one page of chunks of the open document and appends it. */
 async function loadChunks(
   doc: NonNullable<typeof open.value>,
   cursor: string | null,
 ): Promise<void> {
+  if (loadingChunks.value) return;
+  loadingChunks.value = true;
   chunksError.value = null;
   try {
     const res = await $fetch<CatalogPage<CatalogChunk>>(
@@ -66,10 +74,13 @@ async function loadChunks(
     chunksCursor.value = res.nextCursor;
   } catch (e) {
     chunksError.value = errorMessage(e, "Could not load the chunks.");
+  } finally {
+    if (open.value?.sourceId === doc.sourceId) loadingChunks.value = false;
   }
 }
 
 function expand(doc: NonNullable<typeof open.value> | null): void {
+  loadingChunks.value = false;
   open.value = doc;
   chunks.value = null;
   chunksCursor.value = null;
@@ -85,6 +96,15 @@ function older(): void {
   const next = page.value?.nextCursor;
   if (next) changePage(() => pager.older(next));
 }
+/** A new range starts from the newest page with nothing expanded. */
+watch(env.range, () => {
+  expand(null);
+  pager.reset();
+});
+env.refreshWhenReady(async () => {
+  expand(null);
+  await refresh();
+});
 function changePage(move: () => void): void {
   expand(null);
   move();
@@ -110,6 +130,7 @@ function changePage(move: () => void): void {
         :missing="env.missing(['S4'])"
         testid="unavailable-catalog"
       />
+      <ViewError v-else-if="error" what="the catalog" @retry="refresh()" />
       <template v-else-if="page">
         <p
           v-if="page.items.length === 0"
@@ -123,6 +144,7 @@ function changePage(move: () => void): void {
             :key="pager.cursor.value ?? 'first'"
             :page="page"
             :chunks="chunks"
+            :loading-more="loadingChunks"
             :missing-usage="env.missing(['S7'])"
             @expand="expand"
             @more-chunks="moreChunks"

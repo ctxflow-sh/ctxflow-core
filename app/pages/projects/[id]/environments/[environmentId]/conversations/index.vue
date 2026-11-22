@@ -6,6 +6,7 @@ import ConversationsTable from "@/components/views/ConversationsTable.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import type { ConversationFilters as Filters } from "@/components/views/types";
 
@@ -20,12 +21,25 @@ const { data: agents } = await useFetch(`/api/environments/${eid}/agents`, {
   default: () => [],
 });
 
+const route = useRoute();
+const router = useRouter();
+
+/** First string value of a query parameter. */
+function param(name: string): string {
+  const v = route.query[name];
+  const first = Array.isArray(v) ? v[0] : v;
+  return typeof first === "string" ? first : "";
+}
+/** Filters and cursor live in the URL query, so Back from a turn restores the list. */
 const filters = ref<Filters>({
-  principalRef: "",
-  agentId: null,
-  from: "",
-  to: "",
-  dateMode: "started",
+  principalRef: param("user"),
+  agentId:
+    Number.isInteger(Number(param("agent"))) && param("agent") !== ""
+      ? Number(param("agent"))
+      : null,
+  from: param("from"),
+  to: param("to"),
+  dateMode: param("dateMode") === "active" ? "active" : "started",
 });
 /** The user filter needs S2: without it the field is disabled, cleared and never sent. */
 const userDisabled = computed(() => !view.has(["S2"]));
@@ -52,21 +66,33 @@ const range = computed(() => {
   return invalid ? { invalid } : { from: start, to: end, invalid };
 });
 
-/** Cursor of the page shown and the cursors of the newer pages (a keyset only goes forward). */
-const cursor = ref<string | null>(null);
-const newer = ref<(string | null)[]>([]);
+/** The URL query of a filter set (empty values left out), with an optional cursor. */
+function toQuery(f: Filters, cursor?: string): Record<string, string> {
+  const q: Record<string, string> = {};
+  if (f.principalRef !== "") q.user = f.principalRef;
+  if (f.agentId !== null) q.agent = String(f.agentId);
+  if (f.from !== "") q.from = f.from;
+  if (f.to !== "") q.to = f.to;
+  if (f.dateMode !== "started") q.dateMode = f.dateMode;
+  if (cursor !== undefined) q.cursor = cursor;
+  return q;
+}
+/** Cursor of the page shown; a filter change drops it (back to the newest page). */
+const cursor = computed(() => param("cursor") || undefined);
+/** Pages walked with Older in this visit: Newer goes back through the history. */
+const walked = ref(0);
 watch(
   filters,
-  () => {
-    cursor.value = null;
-    newer.value = [];
+  (f) => {
+    walked.value = 0;
+    void router.replace({ query: toQuery(f) });
   },
   { deep: true },
 );
 
 const query = computed(() => ({
   limit: PAGE_SIZE,
-  cursor: cursor.value ?? undefined,
+  cursor: cursor.value,
   user:
     userDisabled.value || filters.value.principalRef.trim() === ""
       ? undefined
@@ -81,20 +107,25 @@ const {
   error,
   refresh,
 } = await useFetch(`/api/environments/${eid}/conversations`, { query });
+view.refreshWhenReady(refresh);
 const rows = computed<ConversationSummary[]>(() => page.value?.items ?? []);
 const nextCursor = computed(() => page.value?.nextCursor ?? null);
 
 function older(): void {
   if (nextCursor.value === null) return;
-  newer.value.push(cursor.value);
-  cursor.value = nextCursor.value;
+  walked.value++;
+  void router.push({ query: toQuery(filters.value, nextCursor.value) });
 }
 function newerPage(): void {
-  if (newer.value.length > 0) cursor.value = newer.value.pop() ?? null;
+  if (walked.value > 0) {
+    walked.value--;
+    router.back();
+  } else {
+    void router.push({ query: toQuery(filters.value) });
+  }
 }
 async function recheck(): Promise<void> {
   await view.recheck();
-  await refresh();
 }
 
 const filtered = computed(
@@ -140,13 +171,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       >
         The start date is after the end date: the dates are not applied.
       </p>
-      <p
-        v-if="error"
-        class="rounded-lg border border-dashed border-destructive/50 p-10 text-center text-sm text-destructive"
-        data-testid="conversations-error"
-      >
-        Could not load the conversations. Try again in a moment.
-      </p>
+      <ViewError v-if="error" what="the conversations" @retry="refresh()" />
       <ConversationsTable
         v-else-if="rows.length > 0"
         :rows="rows"
@@ -175,7 +200,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       <PaginationBar
         noun="conversations"
         :shown="rows.length"
-        :has-newer="newer.length > 0"
+        :has-newer="cursor !== undefined"
         :has-older="nextCursor !== null"
         @newer="newerPage"
         @older="older"

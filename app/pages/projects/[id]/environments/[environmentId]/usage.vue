@@ -4,6 +4,7 @@ import type { EnvironmentMetrics } from "#shared/metrics";
 import type { OmissionSummary } from "#shared/omissions";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import UsageOverview from "@/components/views/UsageOverview.vue";
+import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
@@ -12,14 +13,26 @@ const env = await useEnvironmentView();
 useHead({ title: () => `Usage · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
-const { data: metrics } = await useFetch<EnvironmentMetrics>(
-  `/api/environments/${eid}/metrics`,
-  { query: env.range },
-);
-const { data: omissions } = await useFetch<OmissionSummary>(
+const {
+  data: metrics,
+  error: metricsError,
+  refresh: refreshMetrics,
+} = await useFetch<EnvironmentMetrics>(`/api/environments/${eid}/metrics`, {
+  query: env.range,
+});
+const {
+  data: omissions,
+  error: omissionsError,
+  refresh: refreshOmissions,
+} = await useFetch<OmissionSummary>(
   `/api/environments/${eid}/omissions/summary`,
   { query: env.range },
 );
+
+env.refreshWhenReady(refreshMetrics, refreshOmissions);
+async function retry(): Promise<void> {
+  await Promise.all([refreshMetrics(), refreshOmissions()]);
+}
 
 /** The applied range: the bounds the query gave, else "All time". */
 const rangeLabel = computed(() => {
@@ -49,8 +62,13 @@ const rangeLabel = computed(() => {
       :keys-href="env.keysHref"
       @check="env.recheck"
     >
+      <ViewError
+        v-if="metricsError || omissionsError"
+        what="the usage figures"
+        @retry="retry"
+      />
       <UsageOverview
-        v-if="metrics && omissions"
+        v-else-if="metrics && omissions"
         :metrics="metrics"
         :omissions="omissions"
       />

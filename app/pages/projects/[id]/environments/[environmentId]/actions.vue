@@ -7,6 +7,7 @@ import ActionUsersList from "@/components/views/ActionUsersList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,21 +25,37 @@ const unattributed = ref(false);
 const calls = useKeysetPager();
 const users = useKeysetPager();
 
-const { data: usersPage, status: usersStatus } =
-  await useFetch<ActionUsersPage>(`/api/environments/${eid}/actions/users`, {
-    query: computed(() => ({ ...env.range.value, cursor: users.cursor.value })),
-  });
-const { data: callsPage, status: callsStatus } = await useFetch<ActionCallPage>(
-  `/api/environments/${eid}/actions/calls`,
-  {
-    query: computed(() => ({
-      ...env.range.value,
-      cursor: calls.cursor.value,
-      user: user.value ?? undefined,
-      unattributed: unattributed.value ? true : undefined,
-    })),
-  },
-);
+const {
+  data: usersPage,
+  status: usersStatus,
+  error: usersError,
+  refresh: refreshUsers,
+} = await useFetch<ActionUsersPage>(`/api/environments/${eid}/actions/users`, {
+  query: computed(() => ({ ...env.range.value, cursor: users.cursor.value })),
+});
+const {
+  data: callsPage,
+  status: callsStatus,
+  error: callsError,
+  refresh: refreshCalls,
+} = await useFetch<ActionCallPage>(`/api/environments/${eid}/actions/calls`, {
+  query: computed(() => ({
+    ...env.range.value,
+    cursor: calls.cursor.value,
+    user: user.value ?? undefined,
+    unattributed: unattributed.value ? true : undefined,
+  })),
+});
+
+env.refreshWhenReady(refreshUsers, refreshCalls);
+/** A new range starts both lists from their newest page. */
+watch(env.range, () => {
+  users.reset();
+  calls.reset();
+});
+async function retry(): Promise<void> {
+  await Promise.all([refreshUsers(), refreshCalls()]);
+}
 
 const unavailable = computed(
   () => usersPage.value?.unavailable ?? callsPage.value?.unavailable ?? null,
@@ -84,8 +101,13 @@ const conversationTo = (row: { conversationId: number | null }) =>
       :keys-href="env.keysHref"
       @check="env.recheck"
     >
+      <ViewError
+        v-if="usersError || callsError"
+        what="the actions"
+        @retry="retry"
+      />
       <UnavailableBanner
-        v-if="unavailable !== null"
+        v-else-if="unavailable !== null"
         what="Actions per user"
         :missing="env.missing(['S2', 'S3'])"
         :reason="unavailable"

@@ -31,6 +31,8 @@ const props = defineProps<{
   } | null;
   /** Signals missing for the usage columns; empty when S7 is present. */
   missingUsage: MissingSignal[];
+  /** A page of chunks is loading: "More chunks" is disabled meanwhile. */
+  loadingMore?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -250,7 +252,8 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                   <button
                     v-if="chunks.hasMore"
                     type="button"
-                    class="mt-2 text-sm text-primary hover:underline"
+                    class="mt-2 text-sm text-primary hover:underline disabled:opacity-50"
+                    :disabled="loadingMore"
                     data-testid="catalog-chunks-more"
                     @click="$emit('moreChunks')"
                   >
