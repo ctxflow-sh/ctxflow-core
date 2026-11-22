@@ -3,27 +3,32 @@
  * bounded natural keys, and parent stubs so a row never depends on which batch saw its parent.
  */
 import { createHash } from "node:crypto";
-import type {
-  AgentDraft,
-  ConversationDraft,
-  Entities,
-  PrincipalDraft,
-  Provenance,
-  SpanPayload,
+import {
+  STUB_METHOD,
+  type AgentDraft,
+  type ConversationDraft,
+  type Entities,
+  type PrincipalDraft,
+  type Provenance,
+  type SpanPayload,
 } from "./types";
 
 /**
  * Longest natural key stored as is. A longer value (`agent.service_name`, `principal.user_ref`,
- * `conversation_key`, and the references to them) is stored as `sha256:<hex of its UTF-8>`:
+ * `conversation_key`, and the references to them), or any value that starts with `sha256:`, is
+ * stored as `sha256:<hex of its UTF-8>`:
  * deterministic, so the same value always maps to the same row, and it keeps the unique indexes
  * far below the btree row limit, so one hostile value cannot poison a chain.
  */
 export const MAX_KEY_LENGTH = 256;
 
+const HASHED_PREFIX = "sha256:";
+
+/** Also hashes a value that starts with `sha256:`, so a literal never collides with a hashed key. */
 export function boundKey(value: string): string {
-  return value.length <= MAX_KEY_LENGTH
+  return value.length <= MAX_KEY_LENGTH && !value.startsWith(HASHED_PREFIX)
     ? value
-    : `sha256:${createHash("sha256").update(value, "utf8").digest("hex")}`;
+    : `${HASHED_PREFIX}${createHash("sha256").update(value, "utf8").digest("hex")}`;
 }
 
 /** Same drafts with every natural key (and reference to one) bounded. */
@@ -71,7 +76,7 @@ const nanoToDate = (nano: string): Date =>
 function stubProv(by: Provenance, seq: number): Provenance {
   return {
     confidence: "observed",
-    method: "referenced",
+    method: STUB_METHOD,
     adapter: by.adapter,
     adapterVersion: by.adapterVersion,
     evidenceSeqs: [seq],

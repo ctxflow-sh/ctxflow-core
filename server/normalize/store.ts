@@ -31,16 +31,17 @@ import {
   type SignalAggregate,
 } from "./aggregate";
 import { unionSeqs, type TraceEntities } from "./dedup";
-import type {
-  AgentDraft,
-  ContextItemDraft,
-  ConversationDraft,
-  Entities,
-  PrincipalDraft,
-  Provenance,
-  SignalKind,
-  ToolCallDraft,
-  TurnDraft,
+import {
+  STUB_METHOD,
+  type AgentDraft,
+  type ContextItemDraft,
+  type ConversationDraft,
+  type Entities,
+  type PrincipalDraft,
+  type Provenance,
+  type SignalKind,
+  type ToolCallDraft,
+  type TurnDraft,
 } from "./types";
 
 /** Drafts of the aggregate entities, from the new spans of a batch, in `seq` order. */
@@ -113,6 +114,27 @@ function mergeSummary(t: {
     firstSeq: sql`least(${t.firstSeq}, ${excluded(t.firstSeq)})`,
     lastSeq: sql`greatest(${t.lastSeq}, ${excluded(t.lastSeq)})`,
     evidenceCount: sql`${t.evidenceCount} + ${excluded(t.evidenceCount)}`,
+  };
+}
+
+/**
+ * `ON CONFLICT` merge of the provenance of an aggregate row: the first non-stub sighting wins,
+ * else the first stub. The stored row is replaced only when it is a stub and the new one is not.
+ */
+function mergeProvenance(t: {
+  confidence: PgColumn;
+  method: PgColumn;
+  adapter: PgColumn;
+  adapterVersion: PgColumn;
+}) {
+  const takeNew = sql`${t.method} = ${STUB_METHOD} and ${excluded(t.method)} <> ${STUB_METHOD}`;
+  const pick = (c: PgColumn) =>
+    sql`case when ${takeNew} then ${excluded(c)} else ${c} end`;
+  return {
+    confidence: pick(t.confidence),
+    method: pick(t.method),
+    adapter: pick(t.adapter),
+    adapterVersion: pick(t.adapterVersion),
   };
 }
 
@@ -199,6 +221,7 @@ async function upsertAgents(
         set: {
           name: sql`coalesce(${excluded(agent.name)}, ${agent.name})`,
           runtime: sql`coalesce(${excluded(agent.runtime)}, ${agent.runtime})`,
+          ...mergeProvenance(agent),
           ...mergeSummary(agent),
         },
       });
@@ -210,28 +233,51 @@ async function upsertPrincipals(
   chain: LedgerContext,
   drafts: readonly PrincipalDraft[],
 ): Promise<void> {
-  for (const part of chunks(drafts)) {
+  const target = [
+    principal.tenantId,
+    principal.projectId,
+    principal.environmentId,
+    principal.userRef,
+  ];
+  // A draft without `kind` leaves the stored value alone (a new row gets the column default),
+  // so it goes in its own statement without the column; a stub never has a kind.
+  const withKind = drafts.flatMap((d) =>
+    d.kind === undefined ? [] : [{ ...d, kind: d.kind }],
+  );
+  const withoutKind = drafts.filter((d) => d.kind === undefined);
+  for (const part of chunks(withKind)) {
     await tx
       .insert(principal)
       .values(
         part.map((d) => ({
           ...keyOf(chain),
           userRef: d.userRef,
-          kind: d.kind ?? "human",
+          kind: d.kind,
           ...aggColumns(d.prov),
         })),
       )
       .onConflictDoUpdate({
-        target: [
-          principal.tenantId,
-          principal.projectId,
-          principal.environmentId,
-          principal.userRef,
-        ],
+        target,
         set: {
           kind: excluded(principal.kind),
+          ...mergeProvenance(principal),
           ...mergeSummary(principal),
         },
+      });
+  }
+  for (const part of chunks(withoutKind)) {
+    await tx
+      .insert(principal)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          userRef: d.userRef,
+          ...aggColumns(d.prov),
+        })),
+      )
+      .onConflictDoUpdate({
+        target,
+        set: { ...mergeProvenance(principal), ...mergeSummary(principal) },
       });
   }
 }
@@ -307,6 +353,7 @@ async function upsertConversations(
           principalId: sql`coalesce(${excluded(conversation.principalId)}, ${conversation.principalId})`,
           firstSeen: sql`least(${conversation.firstSeen}, ${excluded(conversation.firstSeen)})`,
           lastSeen: sql`greatest(${conversation.lastSeen}, ${excluded(conversation.lastSeen)})`,
+          ...mergeProvenance(conversation),
           ...mergeSummary(conversation),
         },
       });

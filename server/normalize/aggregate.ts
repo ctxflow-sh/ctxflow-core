@@ -5,10 +5,11 @@
  * `store.ts` apply the same rule to the stored row, so folding batch by batch gives the same row
  * as folding the whole chain at once (P6):
  *
- * - provenance: the first sighting's (the stored row keeps it);
+ * - provenance: the first non-stub sighting's, or the first stub's if every sighting is a stub
+ *   (`STUB_METHOD`); the stored row keeps it unless it is a stub and the new one is not;
  * - evidence: union of every sighting, sorted;
  * - times: min of the first and max of the last time seen;
- * - attributes: the latest value that is not null wins (`principal.kind`: the latest draft).
+ * - attributes: the latest value that is not null wins (also `principal.kind`; a stub has none).
  */
 import { mergeByKey } from "./dedup";
 import type {
@@ -42,7 +43,7 @@ export function aggregatePrincipals(
     (d) => d.userRef,
     (kept, next) => {
       const { kind: _old, ...rest } = kept;
-      const kind = next.kind;
+      const kind = next.kind ?? kept.kind;
       return kind === undefined ? rest : { ...rest, kind };
     },
   );

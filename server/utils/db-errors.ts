@@ -54,25 +54,14 @@ function innermostCode(error: unknown): string | undefined {
 }
 
 /**
- * True for failures that say nothing about the data being written: connection loss or refusal,
- * shutdown, serialization failure or deadlock, a lock that could not be taken, resource limits.
- * The normalizer never dead-letters an event because of one of them (the database may be down,
- * not the span poisoned); a failure without a code is not transient (a bug in our code).
+ * True only for failures caused by the data being written: SQLSTATE class 22 (data exception),
+ * 23 (integrity constraint violation) or 54 (program limit exceeded). This is an allowlist: the
+ * normalizer dead-letters an event only for these. Anything else (no code, so a bug in our code
+ * or a driver error; 42xxx privilege or syntax; 57014 statement timeout or cancel; 08xxx
+ * connection; 40xxx serialization or deadlock; 53xxx and 55xxx resources and state...) says
+ * nothing about the event and is rethrown, so the chain backs off and no event is skipped.
  */
-export function isTransientDbError(error: unknown): boolean {
+export function isDataError(error: unknown): boolean {
   const code = innermostCode(error);
-  if (code === undefined) return false;
-  return (
-    code.startsWith("08") ||
-    code.startsWith("53") ||
-    code.startsWith("40") ||
-    code === "55P03" ||
-    code === "57P01" ||
-    code === "57P02" ||
-    code === "57P03" ||
-    code.startsWith("CONNECT") ||
-    code.startsWith("ECONN") ||
-    code === "ETIMEDOUT" ||
-    code === "EPIPE"
-  );
+  return code !== undefined && /^(22|23|54)/.test(code);
 }

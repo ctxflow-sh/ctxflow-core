@@ -3,6 +3,7 @@ import {
   type Entities,
   type Provenance,
   type TurnDraft,
+  STUB_METHOD,
 } from "./types";
 
 /** Sorted union of two evidence lists. */
@@ -21,7 +22,7 @@ export type TraceEntities = Pick<
 
 /**
  * Collapses drafts of the same natural key into one, in the order given. The first draft keeps
- * its provenance, `combine` (default: keep the first) decides the other fields, and the evidence
+ * its provenance (unless it is a parent stub and a later draft is not: see `STUB_METHOD`), `combine` (default: keep the first) decides the other fields, and the evidence
  * of every draft is united (sorted, no repeats). Never drop a draft without combining it: time
  * ranges and attributes of the others must survive the collapse.
  */
@@ -39,10 +40,15 @@ export function mergeByKey<T extends { prov: Provenance }>(
       continue;
     }
     const merged = combine(kept, draft);
+    // Provenance: the first non-stub draft wins; if none, the first stub (associative).
+    const from =
+      kept.prov.method === STUB_METHOD && draft.prov.method !== STUB_METHOD
+        ? draft.prov
+        : kept.prov;
     byKey.set(k, {
       ...merged,
       prov: {
-        ...kept.prov,
+        ...from,
         evidenceSeqs: unionSeqs(
           kept.prov.evidenceSeqs,
           draft.prov.evidenceSeqs,

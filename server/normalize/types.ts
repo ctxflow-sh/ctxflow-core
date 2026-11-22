@@ -159,6 +159,9 @@ export type Confidence = "verified" | "declared" | "observed" | "unresolved";
 export type SignalKind =
   "S1" | "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8" | "S9" | "S10" | "S11";
 
+/** `method` of a parent stub (see `keys.ts`): a placeholder that any real draft replaces. */
+export const STUB_METHOD = "referenced";
+
 /** Where a draft comes from; becomes the provenance columns of the row. */
 export interface Provenance {
   confidence: Confidence;

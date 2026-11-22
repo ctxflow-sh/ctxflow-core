@@ -41,33 +41,53 @@ const chainId = (c: LedgerContext) =>
 const running = new Map<string, boolean>();
 
 /**
- * Hook after a successful append: normalizes the chain in the background and returns at once.
- * A failure is recorded on the cursor (error name and code only) with a backoff; the sweep
- * retries when it expires. The map only avoids piling up runs of one chain in this process; the
- * cursor lock (`SKIP LOCKED`) keeps more than one process safe.
+ * Starts (or marks for a rerun) the background run of a chain. Resolves after its first
+ * `normalizeChain` call, rejects if that one fails; the run goes on in the background while the
+ * chain has `more` backlog or an append arrived meanwhile (the `running` flag). Every trigger of
+ * this process (hook and sweep) goes through here, so one that finds the chain busy, or locked
+ * by a run that may have read the head already, is not lost: the run repeats.
  */
-export function requestNormalize(chain: LedgerContext): void {
+function schedule(chain: LedgerContext): Promise<void> {
   const id = chainId(chain);
   if (running.has(id)) {
     running.set(id, true);
-    return;
+    return Promise.resolve();
   }
   running.set(id, false);
-  void (async () => {
-    try {
-      let more = false;
-      do {
-        running.set(id, false);
-        // One slot per call (a capped number of batches): a chain with a long backlog queues
-        // again behind the others instead of holding the slot.
-        more = (await limit.run(() => normalizeChain(chain))).more;
-      } while (more || running.get(id) === true);
-    } catch {
-      // Already logged and stored on the cursor by `normalizeChain`.
-    } finally {
-      running.delete(id);
-    }
-  })();
+  return new Promise<void>((resolve, reject) => {
+    void (async () => {
+      let first = true;
+      try {
+        let more = false;
+        do {
+          running.set(id, false);
+          // One slot per call (a capped number of batches): a chain with a long backlog queues
+          // again behind the others instead of holding the slot.
+          more = (await limit.run(() => normalizeChain(chain))).more;
+          if (first) {
+            first = false;
+            resolve();
+          }
+        } while (more || running.get(id) === true);
+      } catch (error) {
+        // Already logged and stored on the cursor by `normalizeChain`.
+        if (first) reject(error);
+      } finally {
+        running.delete(id);
+      }
+    })();
+  });
+}
+
+/**
+ * Hook after a successful append: normalizes the chain in the background and returns at once.
+ * A failure is recorded on the cursor (error name and code only) with a backoff; the sweep
+ * retries when it expires. The `running` flag covers this process; the cursor lock
+ * (`SKIP LOCKED`) keeps more than one process safe, and an append that finds the lock held by
+ * another process is picked up by the next sweep.
+ */
+export function requestNormalize(chain: LedgerContext): void {
+  schedule(chain).catch(() => {});
 }
 
 /**
@@ -94,10 +114,10 @@ export async function sweepPending(): Promise<{
       environmentId: row.environment_id,
     };
     try {
-      const result = await limit.run(() => normalizeChain(chain));
+      // Same path as the hook: a backlog left at the batch cap goes on in the background, and a
+      // hook that arrives while this runs marks it for a rerun.
+      await schedule(chain);
       chains += 1;
-      // Backlog left at the batch cap: continue in the background, behind the other chains.
-      if (result.more) requestNormalize(chain);
     } catch (error) {
       failed += 1;
       count("sweep_failures");

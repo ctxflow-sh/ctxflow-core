@@ -4,20 +4,25 @@
  * entities idempotently. Entities are a function of the ledger, so running it again over the
  * same chain changes nothing. One transaction per batch writes the entities and moves the cursor
  * together. The cursor row is locked `FOR UPDATE SKIP LOCKED`: a second normalizer of the same
- * chain (another replica, the hook and the sweep) returns at once instead of queueing.
+ * chain (another replica, the hook and the sweep) returns at once instead of queueing; inside one
+ * process `requestNormalize` marks the chain for a rerun, so an append is not lost.
  *
  * A batch that throws rolls back and leaves the cursor where it was, so no event is skipped; the
  * failure goes to the cursor row (`attempts`, `last_error`, `failed_at`, `retry_at`) and the chain
  * is retried with exponential backoff (10 s doubling up to 1 h). After `DEAD_LETTER_AFTER` failed
- * attempts the failing batch is bisected inside one transaction (nested savepoints) down to the
- * single events that fail; those go to `normalize_skipped` (the poisoned seq, an error code, never
- * the payload) and the cursor moves past them, so one poisoned span cannot block a chain forever.
+ * attempts the failing batch (cut to `DEAD_LETTER_BATCH` events, to keep the subtransactions of
+ * one transaction few) is bisected inside one transaction (nested savepoints) down to the single
+ * events that fail; those go to `normalize_skipped` (the poisoned seq, an error code, never the
+ * payload) and the cursor moves past them, so one poisoned span cannot block a chain forever.
+ * Only data errors (SQLSTATE 22, 23, 54: `isDataError`) are dead-lettered; any other error is
+ * rethrown and handled by the backoff. Circuit breaker: if every event of a bisected batch
+ * fails, the cause is not the events, so nothing is skipped and the error is rethrown.
  * `resetNormalization` clears the table, which retries them.
  */
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { describeError, isTransientDbError } from "../utils/db-errors";
+import { describeError, isDataError } from "../utils/db-errors";
 import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import { probeAdapter } from "./adapters/probe";
@@ -65,6 +70,8 @@ const DEFAULT_BATCH = 500;
 const MAX_BATCHES_PER_CALL = 20;
 /** Consecutive failed attempts at one cursor position before the failing batch is bisected. */
 export const DEAD_LETTER_AFTER = 5;
+/** Events per batch in dead-letter mode: bounds the savepoints (subtransactions) of one transaction. */
+const DEAD_LETTER_BATCH = 50;
 /** Hashes per `IN` list. */
 const HASH_SLICE = 5000;
 /** First retry delay after a failure; doubles per consecutive failure. */
@@ -284,9 +291,10 @@ async function processEvents(
 /**
  * Dead-letter pass: tries `batch` in a savepoint; when it fails, splits it in two and tries each
  * half (the right half starts after the last event of the left one, as a real batch would), down
- * to single events. A single span event that still fails goes to `normalize_skipped`. Never
- * skips on a transient database error (see `isTransientDbError`): that is rethrown, the chain
- * keeps its backoff and the events are not lost.
+ * to single events. A single span event that still fails with a data error goes to
+ * `normalize_skipped`. Any other error (see `isDataError`) is rethrown, the chain keeps its
+ * backoff and the events are not lost. Returns the number of events skipped, with the first
+ * error they raised.
  */
 async function isolate(
   tx: TenantTx,
@@ -294,14 +302,14 @@ async function isolate(
   options: Required<NormalizeOptions>,
   after: number,
   batch: readonly BatchEvent[],
-): Promise<void> {
+): Promise<{ skipped: number; error: unknown }> {
   try {
     await tx.transaction((inner) =>
       processEvents(inner, chain, options, after, batch),
     );
-    return;
+    return { skipped: 0, error: undefined };
   } catch (error) {
-    if (isTransientDbError(error)) throw error;
+    if (!isDataError(error)) throw error;
     const only = batch.length === 1 ? batch[0] : undefined;
     if (only !== undefined) {
       if (only.kind !== "span") throw error;
@@ -325,18 +333,19 @@ async function isolate(
         seq: only.seq,
         error: code,
       });
-      return;
+      return { skipped: 1, error };
     }
     const mid = batch.length >> 1;
     const left = batch.slice(0, mid);
-    await isolate(tx, chain, options, after, left);
-    await isolate(
+    const a = await isolate(tx, chain, options, after, left);
+    const b = await isolate(
       tx,
       chain,
       options,
       left.at(-1)?.seq ?? after,
       batch.slice(mid),
     );
+    return { skipped: a.skipped + b.skipped, error: a.error ?? b.error };
   }
 }
 
@@ -371,10 +380,15 @@ async function normalizeBatch(
           ),
         )
         .for("update", { skipLocked: true });
-      // No row: another normalizer holds the lock (it will read everything up to the head).
+      // No row: another normalizer holds the lock. It may have read the head already, so the caller
+      // that has new events asks for a rerun (`requestNormalize`); across processes the sweep does.
       if (cursor === undefined) return null;
       if (cursor.backedOff && !options.ignoreBackoff) return null;
 
+      const limit =
+        cursor.attempts >= DEAD_LETTER_AFTER
+          ? Math.min(options.batchSize, DEAD_LETTER_BATCH)
+          : options.batchSize;
       const batch = await tx
         .select({
           seq: evidenceEvent.seq,
@@ -384,12 +398,27 @@ async function normalizeBatch(
         .from(evidenceEvent)
         .where(and(chainWhere(chain), gt(evidenceEvent.seq, cursor.lastSeq)))
         .orderBy(asc(evidenceEvent.seq))
-        .limit(options.batchSize);
+        .limit(limit);
       const last = batch.at(-1);
       if (last === undefined) return null;
 
+      // Stays in dead-letter mode after a batch that skipped events and was full: poison tends
+      // to come in runs, and a normal batch would fail again and wait out a backoff.
+      let nextAttempts = 0;
       if (cursor.attempts >= DEAD_LETTER_AFTER) {
-        await isolate(tx, chain, options, cursor.lastSeq, batch);
+        const { skipped, error } = await isolate(
+          tx,
+          chain,
+          options,
+          cursor.lastSeq,
+          batch,
+        );
+        // Circuit breaker: every event failing says the cause is not the events. Rethrowing rolls
+        // the transaction back, so none of the skips is kept.
+        if (batch.length > 1 && skipped === batch.length) throw error;
+        if (skipped > 0 && batch.length === limit) {
+          nextAttempts = DEAD_LETTER_AFTER;
+        }
       } else {
         await processEvents(tx, chain, options, cursor.lastSeq, batch);
       }
@@ -399,7 +428,7 @@ async function normalizeBatch(
         .set({
           lastSeq: last.seq,
           updatedAt: new Date(),
-          attempts: 0,
+          attempts: nextAttempts,
           lastError: null,
           failedAt: null,
           retryAt: null,
