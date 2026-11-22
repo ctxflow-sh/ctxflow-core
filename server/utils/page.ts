@@ -73,6 +73,21 @@ export function decodeCountCursor(cursor: string): {
   return { count, key, asOf };
 }
 
+/** The time of a cursor as Postgres prints a timestamptz (`2026-11-18 18:24:05.729+00`). */
+const CURSOR_TIME =
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-](0\d|1[0-5])(:[0-5]\d)?$/;
+
+/** True for a time in the format we emit that is also a real instant (no 02-30, no hour 25). */
+export function validCursorTime(time: string): boolean {
+  if (!CURSOR_TIME.test(time)) return false;
+  // The wall-clock part read as UTC: it only has to be a real date and time, whatever the offset.
+  const wall = new Date(`${time.slice(0, 19).replace(" ", "T")}Z`);
+  return (
+    !Number.isNaN(wall.getTime()) &&
+    wall.toISOString().slice(0, 19) === time.slice(0, 19).replace(" ", "T")
+  );
+}
+
 /** The project of an environment of the caller's tenant; throws 404 for any other environment. */
 export async function requireEnvironmentProject(
   ctx: TenantContext,

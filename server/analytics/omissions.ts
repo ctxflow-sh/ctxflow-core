@@ -31,7 +31,7 @@ import { anyRetrievalCall, presentSignals, unavailableReason } from "./metrics";
 import { sliceFilters } from "./slice";
 import { omission } from "./views";
 import type { LedgerContext } from "../ledger";
-import { decodeJsonCursor } from "../utils/page";
+import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 
 /** Why each kind is unavailable in the environment, null when it is available. */
@@ -51,21 +51,6 @@ async function kindReasons(
 
 /** md5 of the subject: the last tie-break of the order and of the cursor, so the cursor stays small. */
 const subjectKey = sql<string>`md5(${omission.subject})`;
-
-/** The time of a cursor as Postgres prints a timestamptz (`2026-11-18 18:24:05.729+00`). */
-const CURSOR_TIME =
-  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-](0\d|1[0-5])(:[0-5]\d)?$/;
-
-/** True for a time in the format we emit that is also a real instant (no 02-30, no hour 25). */
-function validCursorTime(time: string): boolean {
-  if (!CURSOR_TIME.test(time)) return false;
-  // The wall-clock part read as UTC: it only has to be a real date and time, whatever the offset.
-  const wall = new Date(`${time.slice(0, 19).replace(" ", "T")}Z`);
-  return (
-    !Number.isNaN(wall.getTime()) &&
-    wall.toISOString().slice(0, 19) === time.slice(0, 19).replace(" ", "T")
-  );
-}
 
 /** Rows of the view that match `where`, newest first (time, turn, kind, subject). */
 function selectRows(tx: TenantTx, where: SQL[], limit?: number) {
