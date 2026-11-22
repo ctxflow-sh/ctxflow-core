@@ -49,6 +49,24 @@ async function kindReasons(
   );
 }
 
+/** md5 of the subject: the last tie-break of the order and of the cursor, so the cursor stays small. */
+const subjectKey = sql<string>`md5(${omission.subject})`;
+
+/** The time of a cursor as Postgres prints a timestamptz (`2026-11-18 18:24:05.729+00`). */
+const CURSOR_TIME =
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2})?$/;
+
+/** True for a time in the format we emit that is also a real instant (no 02-30, no hour 25). */
+function validCursorTime(time: string): boolean {
+  if (!CURSOR_TIME.test(time)) return false;
+  // The wall-clock part read as UTC: it only has to be a real date and time, whatever the offset.
+  const wall = new Date(`${time.slice(0, 19).replace(" ", "T")}Z`);
+  return (
+    !Number.isNaN(wall.getTime()) &&
+    wall.toISOString().slice(0, 19) === time.slice(0, 19).replace(" ", "T")
+  );
+}
+
 /** Rows of the view that match `where`, newest first (time, turn, kind, subject). */
 function selectRows(tx: TenantTx, where: SQL[], limit?: number) {
   const query = tx
@@ -56,6 +74,7 @@ function selectRows(tx: TenantTx, where: SQL[], limit?: number) {
       ...getViewSelectedFields(omission),
       // Text of the exact timestamp: the cursor must not lose the microseconds.
       occurredAtText: sql<string>`${omission.occurredAt}::text`,
+      subjectMd5: subjectKey,
     })
     .from(omission)
     .where(and(...where))
@@ -63,7 +82,7 @@ function selectRows(tx: TenantTx, where: SQL[], limit?: number) {
       desc(omission.occurredAt),
       desc(omission.turnId),
       asc(omission.kind),
-      asc(omission.subject),
+      asc(subjectKey),
     );
   return limit === undefined ? query : query.limit(limit);
 }
@@ -92,28 +111,29 @@ function toOmission(row: OmissionRow): Omission {
   };
 }
 
-/** Keyset position (time as the database prints it, turn, kind, subject) of the last row of a page. */
+/** Keyset position (time as the database prints it, turn, kind, md5 of the subject) of the last row of a page. */
 function encodeCursor(row: OmissionRow): string {
   return Buffer.from(
-    JSON.stringify([row.occurredAtText, row.turnId, row.kind, row.subject]),
+    JSON.stringify([row.occurredAtText, row.turnId, row.kind, row.subjectMd5]),
   ).toString("base64url");
 }
 
 /** Filter for the rows after the cursor; throws 400 on a cursor that is not from `encodeCursor`. */
 function afterCursor(cursor: string): SQL {
-  const [time, turnId, kind, subject] = decodeJsonCursor(cursor);
+  const [time, turnId, kind, subjectMd5] = decodeJsonCursor(cursor);
   if (
     typeof time !== "string" ||
-    Number.isNaN(Date.parse(time)) ||
+    !validCursorTime(time) ||
     typeof turnId !== "number" ||
     !Number.isSafeInteger(turnId) ||
-    typeof kind !== "string" ||
-    typeof subject !== "string"
+    !OMISSION_KINDS.some((k) => k === kind) ||
+    typeof subjectMd5 !== "string" ||
+    !/^[0-9a-f]{32}$/.test(subjectMd5)
   ) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
   }
   const at = sql`${time}::timestamptz`;
-  return sql`(${omission.occurredAt} < ${at} or (${omission.occurredAt} = ${at} and (${omission.turnId} < ${turnId} or (${omission.turnId} = ${turnId} and (${omission.kind}, ${omission.subject}) > (${kind}, ${subject}))))) `;
+  return sql`(${omission.occurredAt} < ${at} or (${omission.occurredAt} = ${at} and (${omission.turnId} < ${turnId} or (${omission.turnId} = ${turnId} and (${omission.kind}, ${subjectKey}) > (${kind}, ${subjectMd5}))))) `;
 }
 
 /**
@@ -154,6 +174,13 @@ export async function listOmissions(
   };
 }
 
+/** The kinds with no reason against them. */
+function availableKinds(
+  reasons: ReadonlyMap<OmissionKind, string | null>,
+): OmissionKind[] {
+  return OMISSION_KINDS.filter((k) => reasons.get(k) === null);
+}
+
 /** Count per kind in the slice; every kind is listed, an unavailable one with its reason and no count. */
 export async function omissionSummary(
   tx: TenantTx,
@@ -166,7 +193,12 @@ export async function omissionSummary(
       await tx
         .select({ kind: omission.kind, n: count() })
         .from(omission)
-        .where(and(...sliceFilters(omission, chain, query)))
+        .where(
+          and(
+            ...sliceFilters(omission, chain, query),
+            inArray(omission.kind, availableKinds(reasons)),
+          ),
+        )
         .groupBy(omission.kind)
     ).map((r) => [r.kind, r.n]),
   );
@@ -196,7 +228,7 @@ export async function turnOmissions(
   turnId: number,
 ): Promise<Omission[]> {
   const reasons = await kindReasons(tx, chain);
-  const available = OMISSION_KINDS.filter((k) => reasons.get(k) === null);
+  const available = availableKinds(reasons);
   if (available.length === 0) return [];
   const rows = await selectRows(tx, [
     ...sliceFilters(omission, chain, {}),

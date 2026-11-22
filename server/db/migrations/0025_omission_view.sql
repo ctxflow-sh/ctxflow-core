@@ -14,7 +14,7 @@
 --   context_ignored  a scored item (`lexical-overlap-v1`, linked to a retrieved context item) with
 --                    no overlap detected (`used` false), only in turns whose assessments are all
 --                    `complete` (the same rule as M8: an incomplete turn is no basis for the claim).
---   no_retrieval     an agent turn with no retrieval call and no remote client call without a
+--   no_retrieval     an agent turn of an agent that makes retrieval calls, with none in the turn and no remote client call without a
 --                    server twin (such a call could have been the retrieval: "surely none").
 --   tool_failed      a tool call (any kind, either side) with status `error`; the client and the
 --                    server call of one pair count once.
@@ -29,7 +29,7 @@ SELECT t.tenant_id, t.project_id, t.environment_id, t.id AS turn_id, t.conversat
        ARRAY[x.tool_call_id]::bigint[] AS tool_call_ids,
        ARRAY[x.context_item_id]::bigint[] AS context_item_ids,
        ARRAY[x.id]::bigint[] AS usage_assessment_ids,
-       ARRAY(SELECT DISTINCT e FROM unnest(x.evidence_ids || x.item_evidence_ids) e ORDER BY e)
+       ARRAY(SELECT DISTINCT e FROM unnest(t.evidence_ids || x.evidence_ids || x.item_evidence_ids) e ORDER BY e)
          AS evidence_ids
 FROM turn t
 CROSS JOIN LATERAL (
@@ -42,7 +42,7 @@ CROSS JOIN LATERAL (
     AND NOT EXISTS (SELECT 1 FROM usage_assessment b
                     WHERE b.turn_id = t.id AND b.scoring_method = 'lexical-overlap-v1'
                       AND b.complete IS NOT TRUE)
-  OFFSET 0
+  OFFSET 0 -- planner fence: keeps the per-turn lookup; do not remove
 ) x
 UNION ALL
 SELECT t.tenant_id, t.project_id, t.environment_id, t.id, t.conversation_id, t.agent_id,
@@ -64,14 +64,24 @@ CROSS JOIN LATERAL (
            AS has_unlinked
   FROM tool_call c WHERE c.turn_id = t.id
 ) x
-WHERE (t.method <> 'trace-root' OR x.has_client) AND NOT x.has_retrieval AND NOT x.has_unlinked
+WHERE (t.method <> 'trace-root' OR x.has_client)
+  -- Per agent: a turn of an agent that never makes retrieval calls is not an omission. The set of
+  -- agents is one uncorrelated InitPlan (agent ids are unique, RLS limits it to the project). The
+  -- CASE keeps it lazy: it runs once, and only when a turn gets this far. No agent: the reader's
+  -- environment-level check applies.
+  AND CASE WHEN x.has_retrieval OR x.has_unlinked THEN false
+           WHEN t.agent_id IS NULL THEN true
+           ELSE t.agent_id = ANY (ARRAY(
+                  SELECT DISTINCT t2.agent_id FROM turn t2 JOIN tool_call r ON r.turn_id = t2.id
+                  WHERE r.kind = 'retrieval' AND t2.agent_id IS NOT NULL)) END
 UNION ALL
 SELECT t.tenant_id, t.project_id, t.environment_id, t.id, t.conversation_id, t.agent_id,
        coalesce(t.started_at, t.ended_at, t.created_at),
        'tool_failed', x.subject, 'tool_error',
        format('Tool call %s ended with status error (%s side)', x.tool_name, x.sides),
        x.call_ids, '{}'::bigint[], '{}'::bigint[],
-       ARRAY(SELECT DISTINCT e FROM tool_call c2, unnest(c2.evidence_ids) e
+       ARRAY(SELECT DISTINCT e FROM unnest(t.evidence_ids) e
+             UNION SELECT e FROM tool_call c2, unnest(c2.evidence_ids) e
              WHERE c2.id = ANY (x.call_ids) ORDER BY e)
 FROM turn t
 CROSS JOIN LATERAL (
