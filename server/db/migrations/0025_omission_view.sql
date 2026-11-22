@@ -85,13 +85,13 @@ SELECT t.tenant_id, t.project_id, t.environment_id, t.id, t.conversation_id, t.a
              WHERE c2.id = ANY (x.call_ids) ORDER BY e)
 FROM turn t
 CROSS JOIN LATERAL (
-  SELECT coalesce(c.pair_id, '#' || c.id::text) AS subject,
+  SELECT CASE WHEN c.pair_id IS NULL THEN 'call:' || c.id::text ELSE 'pair:' || c.pair_id END AS subject,
          (array_agg(c.tool_name ORDER BY (c.side = 'server') DESC, c.id))[1] AS tool_name,
          string_agg(DISTINCT c.side, ' and ' ORDER BY c.side) FILTER (WHERE c.status = 'error') AS sides,
          array_agg(c.id ORDER BY c.id)::bigint[] AS call_ids
   FROM tool_call c
   WHERE c.turn_id = t.id
-  GROUP BY coalesce(c.pair_id, '#' || c.id::text)
+  GROUP BY CASE WHEN c.pair_id IS NULL THEN 'call:' || c.id::text ELSE 'pair:' || c.pair_id END
   HAVING bool_or(c.status = 'error')
 ) x;
 --> statement-breakpoint

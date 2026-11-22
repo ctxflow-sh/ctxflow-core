@@ -54,7 +54,7 @@ const subjectKey = sql<string>`md5(${omission.subject})`;
 
 /** The time of a cursor as Postgres prints a timestamptz (`2026-11-18 18:24:05.729+00`). */
 const CURSOR_TIME =
-  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2})?$/;
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-](0\d|1[0-5])(:[0-5]\d)?$/;
 
 /** True for a time in the format we emit that is also a real instant (no 02-30, no hour 25). */
 function validCursorTime(time: string): boolean {
