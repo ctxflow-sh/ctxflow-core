@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import type postgres from "postgres";
 
 /** Key in the documented format `ctx_<8 hex>_<43 base64url>`; the store keeps the SHA-256 hex. */
@@ -41,4 +41,26 @@ export async function seedTenant(
   await admin`insert into environment (id, tenant_id, project_id, name, slug) values (${tenant.environmentId}, ${tenant.tenantId}, ${tenant.projectId}, 'prod', 'prod')`;
   await admin`insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash) values (${tenant.keyId}, ${tenant.tenantId}, ${tenant.projectId}, ${tenant.environmentId}, 'it', ${key.prefix}, ${key.hash})`;
   return tenant;
+}
+
+/** Secret of the server under test (`startServer`), which signs the session cookie. */
+export const AUTH_SECRET = "integration-test-secret-0123456789abcdef";
+
+/**
+ * Inserts an owner of the tenant with a live session (as the superuser) and returns the `Cookie`
+ * header of that session: the token signed as Better Auth signs it (HMAC-SHA256, base64).
+ */
+export async function seedSession(
+  admin: postgres.Sql,
+  tenant: Tenant,
+): Promise<string> {
+  const id = randomUUID();
+  const token = randomBytes(24).toString("base64url");
+  await admin`insert into "user" (id, name, email, email_verified) values (${`usr-${id}`}, 'it', ${`it-${id}@example.test`}, true)`;
+  await admin`insert into member (id, organization_id, user_id, role, created_at) values (${`mem-${id}`}, ${tenant.tenantId}, ${`usr-${id}`}, 'owner', now())`;
+  await admin`insert into session (id, expires_at, token, updated_at, user_id, active_organization_id) values (${`ses-${id}`}, now() + interval '1 day', ${token}, now(), ${`usr-${id}`}, ${tenant.tenantId})`;
+  const signature = createHmac("sha256", AUTH_SECRET)
+    .update(token)
+    .digest("base64");
+  return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
 }

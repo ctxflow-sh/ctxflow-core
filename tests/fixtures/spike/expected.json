@@ -36,5 +36,152 @@
     "retrieved_chunks": 64,
     "tool_calls_client": 26,
     "tool_calls_server": 26
+  },
+  "usage": {
+    "note": "M7 T9. metrics = {numerator, denominator} or {unavailable: reason substring}; omissions = count per kind or {unavailable: reason substring}. byConversation (conversation key -> kind -> count) is the normalizer's per-conversation split of the summed spike figures: the spike reports give per-conversation tables only for a different run (other session ids), so it is pinned here once the sums match the spike.",
+    "ctxobs": {
+      "source": "M8 9/61 from the spike database of the fixture run (the report's M8 row, 5/26 default run, is an earlier run); omissions from reports/informe-spike.md: context_ignored 52, no_retrieval 6, tool_failed 1 (stale_context 12 and unattributed 2 are out of M07 scope)",
+      "metrics": {
+        "M3": {
+          "numerator": 21,
+          "denominator": 21
+        },
+        "M4": {
+          "numerator": 5,
+          "denominator": 5
+        },
+        "M5": {
+          "numerator": 24,
+          "denominator": 26
+        },
+        "M8": {
+          "numerator": 9,
+          "denominator": 61
+        }
+      },
+      "omissions": {
+        "context_ignored": 52,
+        "no_retrieval": 6,
+        "tool_failed": 1
+      },
+      "byConversation": {
+        "544b3436-aa95-476e-b9bb-30ec1be23ea8": {
+          "context_ignored": 5
+        },
+        "b58b2d8b-ce81-45bf-89fc-e9e3d390ffb4": {
+          "no_retrieval": 1,
+          "context_ignored": 8
+        },
+        "5c01875a-d45e-443b-80c9-ff9d7f0729e2": {
+          "context_ignored": 5
+        },
+        "40b878c1-e094-4ea5-97d6-22fb711dc5a1": {
+          "no_retrieval": 2,
+          "tool_failed": 1,
+          "context_ignored": 4
+        },
+        "fb2f01c6-52f2-422d-9fe3-ec88c544abfa": {
+          "no_retrieval": 1,
+          "context_ignored": 1
+        },
+        "13d29cda-15fd-4022-b828-9fefc0cc91cd": {
+          "context_ignored": 6
+        },
+        "bca31e69-ced7-4c26-a6ca-24b39820d973": {
+          "context_ignored": 6
+        },
+        "e6162f04-c09c-492c-b0ad-c83800397a53": {
+          "context_ignored": 5
+        },
+        "0c784149-7d0e-4d1e-b2c4-bbc8065fa4b6": {
+          "no_retrieval": 1,
+          "context_ignored": 3
+        },
+        "34300482-d788-4ce9-9bdc-c8ad91bd082e": {
+          "no_retrieval": 1,
+          "context_ignored": 5
+        },
+        "b0ef0ea3-132b-43ea-be74-a1361788f301": {
+          "context_ignored": 4
+        }
+      }
+    },
+    "ctxobs_unst": {
+      "source": "reports/informe-unstructured.md / unstructured-metrics.md: the fixture is a LATER run than the report (report: 17/56 used, context_ignored 39; fixture: 16/56 used, context_ignored 40); no_retrieval 6, tool_failed 1 match",
+      "metrics": {
+        "M8": {
+          "numerator": 16,
+          "denominator": 56
+        }
+      },
+      "omissions": {
+        "context_ignored": 40,
+        "no_retrieval": 6,
+        "tool_failed": 1
+      },
+      "byConversation": {
+        "e3105b4d-c31f-4ab1-8a67-2636226c16db": {
+          "context_ignored": 3
+        },
+        "ad5bd5b7-cb87-4e37-8350-cc751a9188e3": {
+          "no_retrieval": 1,
+          "context_ignored": 2
+        },
+        "e34d3153-356e-47d7-b7f0-3e5e6fc68704": {
+          "context_ignored": 4
+        },
+        "bc26d722-e9c6-4605-a452-066fb2b49b00": {
+          "no_retrieval": 2,
+          "tool_failed": 1,
+          "context_ignored": 2
+        },
+        "f31a1cd3-8db3-49f5-b842-dfa2e56dc410": {
+          "no_retrieval": 1,
+          "context_ignored": 3
+        },
+        "509afa87-7ac7-4e10-a382-85faac92d1aa": {
+          "context_ignored": 5
+        },
+        "d49a93e5-768e-4d04-95c8-af46dca0b123": {
+          "context_ignored": 6
+        },
+        "3951c9d2-90bc-4f4c-9b57-deb6cbcfee63": {
+          "context_ignored": 4
+        },
+        "7c871d8e-10f9-4f13-b401-ae437abce329": {
+          "no_retrieval": 1,
+          "context_ignored": 3
+        },
+        "6b6cb9a9-dce1-4d5b-abad-dae5825fb7ef": {
+          "no_retrieval": 1,
+          "context_ignored": 4
+        },
+        "92696c77-8179-4fc6-af2b-9b86c13182ef": {
+          "context_ignored": 4
+        }
+      }
+    },
+    "ctxobs_sql": {
+      "source": "reports/informe-sql-api.md: no retriever spans with ids, so M8, M3, context_ignored and no_retrieval are unavailable. tool_failed 2 here; the spike reported tool_failed 1 + permission_denied 1 (permission_denied is out of M07 scope: the core counts both as tool_failed)",
+      "metrics": {
+        "M8": {
+          "unavailable": "S4"
+        }
+      },
+      "omissions": {
+        "context_ignored": {
+          "unavailable": "S4"
+        },
+        "no_retrieval": {
+          "unavailable": "retrieval calls"
+        },
+        "tool_failed": 2
+      },
+      "byConversation": {
+        "a3ac7d60-e979-404d-b2f8-ab35ef13db52": {
+          "tool_failed": 2
+        }
+      }
+    }
   }
 }

@@ -3,13 +3,22 @@ import { gunzipSync } from "node:zlib";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  getJson,
   postTraces,
   startServer,
   waitNormalized,
   type RunningServer,
 } from "./harness.ts";
-import { seedTenant, type Tenant } from "./seed.ts";
+import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import type { ConversationSummary, Page } from "../../shared/agent-read";
+import type { EnvironmentMetrics } from "../../shared/metrics";
+import type {
+  OmissionKind,
+  OmissionPage,
+  OmissionSummary,
+} from "../../shared/omissions";
 
+const cases = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
 let admin: postgres.Sql;
 let server: RunningServer;
 
@@ -36,11 +45,25 @@ interface Expected {
   tool_calls_server: number;
 }
 
+type Unavailable = { unavailable: string };
+
+/** Spike figures of M3-M5, M8 and the omissions of one database (see `usage.note`). */
+interface Usage {
+  metrics: Record<
+    string,
+    { numerator: number; denominator: number } | Unavailable
+  >;
+  omissions: Record<string, number | Unavailable>;
+  /** Omission counts per conversation key and kind. */
+  byConversation: Record<string, Partial<Record<OmissionKind, number>>>;
+}
+
 /** Counts of the spike views (`v_turns`, `v_tool_calls`, `v_retrieved_chunks`) per database. */
 const expected = JSON.parse(readFileSync(fixture("expected.json"), "utf8")) as {
   ctxobs: Expected;
   ctxobs_sql: Expected;
   ctxobs_unst: Expected;
+  usage: Record<(typeof cases)[number], Usage>;
 };
 
 interface FixtureSpan {
@@ -122,7 +145,6 @@ async function ingestFixture(name: string): Promise<Tenant> {
 }
 
 describe("normalizer parity with the spike views (POST /v1/traces)", () => {
-  const cases = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
   const tenants = new Map<string, Tenant>();
   beforeAll(async () => {
     for (const name of cases) tenants.set(name, await ingestFixture(name));
@@ -130,6 +152,7 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
 
   for (const name of cases) {
     const want = expected[name];
+    const usage = expected.usage[name];
     const tenantOf = (): Tenant => {
       const tenant = tenants.get(name);
       if (tenant === undefined) throw new Error("not ingested");
@@ -151,6 +174,85 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       );
       expect(got.items).toBe(want.retrieved_chunks);
       expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
+    });
+
+    it(`${name}: M3-M5, M8 and the omissions match the spike (HTTP API, signed-in user)`, async () => {
+      const t = tenantOf();
+      const cookie = await seedSession(admin, t);
+      const base = `/api/environments/${t.environmentId}`;
+      const metrics = await getJson<EnvironmentMetrics>(
+        server,
+        cookie,
+        `${base}/metrics`,
+      );
+      for (const [id, metric] of Object.entries(usage.metrics)) {
+        const got = metrics.metrics.find((m) => m.id === id);
+        if ("unavailable" in metric) {
+          expect([id, got?.status]).toEqual([id, "unavailable"]);
+          expect(got?.reason).toContain(metric.unavailable);
+        } else {
+          expect([id, got?.numerator, got?.denominator]).toEqual([
+            id,
+            metric.numerator,
+            metric.denominator,
+          ]);
+        }
+      }
+
+      const summary = await getJson<OmissionSummary>(
+        server,
+        cookie,
+        `${base}/omissions/summary`,
+      );
+      for (const [kind, count] of Object.entries(usage.omissions)) {
+        const got = summary.kinds.find((k) => k.kind === kind);
+        if (typeof count === "number") {
+          expect([kind, got?.status, got?.count]).toEqual([
+            kind,
+            "available",
+            count,
+          ]);
+        } else {
+          expect([kind, got?.status, got?.count]).toEqual([
+            kind,
+            "unavailable",
+            null,
+          ]);
+          expect(got?.reason).toContain(count.unavailable);
+        }
+      }
+
+      // Per conversation: the omissions of the list, grouped by the conversation key.
+      const keyOf = new Map(
+        (
+          await getJson<Page<ConversationSummary>>(
+            server,
+            cookie,
+            `${base}/conversations?limit=100`,
+          )
+        ).items.map((c) => [c.id, c.key]),
+      );
+      const perConversation: Record<
+        string,
+        Partial<Record<OmissionKind, number>>
+      > = {};
+      let cursor: string | null = null;
+      do {
+        const page: OmissionPage = await getJson<OmissionPage>(
+          server,
+          cookie,
+          `${base}/omissions?limit=100${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
+        );
+        for (const o of page.items) {
+          const key = keyOf.get(o.conversationId ?? -1);
+          if (key === undefined)
+            throw new Error("omission without conversation");
+          const kinds = (perConversation[key] ??= {});
+          kinds[o.kind] = (kinds[o.kind] ?? 0) + 1;
+        }
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+      expect(perConversation).toEqual(usage.byConversation);
     });
 
     it(`${name}: tool calls by side match the spike`, async () => {
