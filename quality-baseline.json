@@ -8,7 +8,7 @@
     "eslint/sonarjs/no-nested-template-literals": 1,
     "eslint/jsdoc/require-jsdoc": 1,
     "jscpd/clones": 7,
-    "jscpd/duplicatedLinesPct": 0.48,
+    "jscpd/duplicatedLinesPct": 0.47,
     "knip/dependencies": 2,
     "knip/unlisted": 3,
     "knip/exports": 44,

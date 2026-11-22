@@ -146,10 +146,43 @@ export interface RelatedNode {
 const pairKey = (a: number, b: number, n: number): number =>
   a < b ? a * n + b : b * n + a;
 
-/** Pairs of nodes whose intervals touch or overlap, by a sweep over the start times. */
+/** Candidates kept per node and per other group by the sweep: the ones that started nearest. */
+const MAX_PER_NODE = 64;
+/** Entries of an active list the sweep looks at, newest first. */
+const SCAN_WINDOW = 256;
+/** Enclosing spans of one span that take part as candidates (the nearest ones). */
+const MAX_ENCLOSING = 16;
+/** A call with more enclosed candidates than this is a wrapper, without counting them. */
+const MAX_ENCLOSED = 64;
+
+/** The newest entries of an active list that an interval starting at `iv.start` can still reach. */
+function nearestReachable(
+  list: readonly number[],
+  nodes: readonly RelatedNode[],
+  iv: Interval,
+  reach?: (node: number) => number,
+): number[] {
+  const out: number[] = [];
+  const floor = Math.max(0, list.length - SCAN_WINDOW);
+  for (let k = list.length - 1; k >= floor && out.length < MAX_PER_NODE; k--) {
+    const m = list[k] ?? 0;
+    const mi = nodes[m]?.interval;
+    if (mi === undefined) continue;
+    if (iv.start - mi.start <= (reach?.(m) ?? mi.end - mi.start)) out.push(m);
+  }
+  return out;
+}
+
+/**
+ * Pairs of nodes of different groups whose intervals overlap, by a sweep over the start times.
+ * `reach` is the largest start lag an earlier node can have to pair with a later one (default:
+ * its length, that is, the intervals touch). Per node only the nearest starts of each other group
+ * are paired, so a fan-out of overlapping spans stays near linear.
+ */
 export function overlappingPairs(
   nodes: readonly RelatedNode[],
-  sideOf?: (node: number) => 0 | 1,
+  groupOf: (node: number) => number,
+  reach?: (node: number) => number,
 ): [number, number][] {
   const order = nodes
     .flatMap((n, i) => (n.interval === undefined ? [] : [i]))
@@ -161,26 +194,25 @@ export function overlappingPairs(
         a - b
       );
     });
-  const active: number[][] = [[], []];
+  const active = new Map<number, number[]>();
   const out: [number, number][] = [];
   for (const n of order) {
     const iv = nodes[n]?.interval;
     if (iv === undefined) continue;
-    const side = sideOf?.(n) ?? 0;
-    const list = active[sideOf === undefined ? 0 : 1 - side] ?? [];
-    let kept = 0;
-    for (const m of list) {
-      if ((nodes[m]?.interval?.end ?? 0) < iv.start) continue;
-      list[kept++] = m;
-      out.push([m, n]);
+    const group = groupOf(n);
+    for (const [other, list] of active) {
+      if (other === group) continue;
+      for (const m of nearestReachable(list, nodes, iv, reach))
+        out.push([m, n]);
     }
-    list.length = kept;
-    active[sideOf === undefined ? 0 : side]?.push(n);
+    const own = active.get(group);
+    if (own === undefined) active.set(group, [n]);
+    else own.push(n);
   }
   return out;
 }
 
-/** Pairs of nodes where a span of one is an ancestor of a span of the other. */
+/** Pairs `[outer, inner]` of nodes where a span of the first is an ancestor of a span of the second. */
 export function enclosingPairs(
   nodes: readonly RelatedNode[],
   index: SpanIndex,
@@ -191,24 +223,23 @@ export function enclosingPairs(
   const out: [number, number][] = [];
   nodes.forEach((n, i) => {
     for (const span of n.spans) {
+      let found = 0;
       index.findAncestor(span, (anc) => {
         const o = owner.get(anc);
-        if (
-          o !== undefined &&
-          o !== i &&
-          !seen.has(pairKey(i, o, nodes.length))
-        ) {
-          seen.add(pairKey(i, o, nodes.length));
+        if (o === undefined || o === i) return false;
+        const key = pairKey(i, o, nodes.length);
+        if (!seen.has(key)) {
+          seen.add(key);
           out.push([o, i]);
         }
-        return false;
+        return ++found >= MAX_ENCLOSING;
       });
     }
   });
   return out;
 }
 
-/** True when a span of `a` encloses a span of `b` or the other way round. */
+/** True when a span of `a` encloses a span of `b` (or the other way round unless `oneWay`). */
 function isEnclosing(
   a: readonly string[],
   b: readonly string[],
@@ -222,6 +253,9 @@ function isEnclosing(
   );
 }
 
+/** Bounds this close (microseconds) count as the same bound: clocks and instrumentation jitter. */
+const BOUND_TOLERANCE_US = 500;
+
 /** Intersection over union of two intervals, in [0, 1]; two equal points count as 1. */
 export function iou(a: Interval, b: Interval): number {
   const inter = Math.min(a.end, b.end) - Math.max(a.start, b.start);
@@ -230,13 +264,34 @@ export function iou(a: Interval, b: Interval): number {
   return union === 0 ? 1 : inter / union;
 }
 
+/** `iou`, but two intervals whose bounds are both within the tolerance are identical. */
+function closeIou(a: Interval, b: Interval): number {
+  const same =
+    Math.abs(a.start - b.start) <= BOUND_TOLERANCE_US &&
+    Math.abs(a.end - b.end) <= BOUND_TOLERANCE_US;
+  return same ? 1 : iou(a, b);
+}
+
 /** Overlap needed when the content of two clusters shows they are one call (same usage, same documents). */
 const MIN_IOU_EVIDENCE = 0.8;
 /** Overlap needed when nothing else tells two calls of the same name apart (parallel calls overlap a lot). */
 const MIN_IOU_BARE = 0.95;
+/** Overlap needed when the content differs in a way that may be a format (document refs): the same interval. */
+const MIN_IOU_WEAK = 1;
 
-/** How well the content of two clusters agrees: `undefined` means they cannot be one call. */
-export type Agreement = "evidence" | "neutral" | undefined;
+/**
+ * How well the content of two clusters agrees: `evidence` (same usage or documents), `neutral`
+ * (nothing to compare, or close), `weak` (differs, but may be a format difference); `undefined`
+ * means they cannot be one call.
+ */
+export type Agreement = "evidence" | "neutral" | "weak" | undefined;
+
+const STRENGTH = { evidence: 2, neutral: 1, weak: 0 } as const;
+const NEEDED_IOU = {
+  evidence: MIN_IOU_EVIDENCE,
+  neutral: MIN_IOU_BARE,
+  weak: MIN_IOU_WEAK,
+} as const;
 
 /** What makes two clusters candidates for the cross-dialect merge; `F` are facts per cluster. */
 export interface CrossRule<T extends { prov: Provenance }, F> {
@@ -248,24 +303,34 @@ export interface CrossRule<T extends { prov: Provenance }, F> {
   relatedKey: (facts: F) => string;
   /** Content agreement; `related` is true when one span encloses the other. */
   agree: (a: F, b: F, related: boolean) => Agreement;
+  /** Span a draft was read from. */
+  spanOf: (draft: T) => string;
   /** Time range of one draft, used when its spans are not in the span tree. */
   draftInterval: (draft: T) => Interval | undefined;
 }
 
 interface Info {
-  key: string;
+  /** Adapters of the outermost span of the cluster: the dialect that wrote the operation. */
   adapters: ReadonlySet<string>;
   adapterKey: string;
   interval: Interval | undefined;
   parents: ReadonlySet<string>;
 }
 
+interface Item<T, F> {
+  cluster: Cluster<T>;
+  info: Info;
+  facts: F;
+}
+
 interface Candidate {
   a: number;
   b: number;
   related: boolean;
-  /** Position of the cluster whose span encloses the other's, when related. */
+  /** Position of the cluster that encloses the other, when related. */
   outer: number;
+  inner: number;
+  strength: number;
   iou: number;
   distance: number;
   sameParent: boolean;
@@ -279,7 +344,13 @@ function describe<T extends { prov: Provenance }, F>(
   index: SpanIndex,
   rule: CrossRule<T, F>,
 ): Info {
-  const adapters = new Set(c.drafts.map((d) => d.prov.adapter));
+  const outer = [...c.spans].sort(
+    (a, b) => index.depth(a) - index.depth(b) || (a < b ? -1 : 1),
+  )[0];
+  const atOuter = c.drafts.filter((d) => rule.spanOf(d) === outer);
+  const adapters = new Set(
+    (atOuter.length > 0 ? atOuter : c.drafts).map((d) => d.prov.adapter),
+  );
   const known = c.spans.map((s) => index.interval(s));
   const fromSpans = hull(known);
   const interval =
@@ -287,7 +358,6 @@ function describe<T extends { prov: Provenance }, F>(
       ? hull(c.drafts.map(rule.draftInterval))
       : fromSpans;
   return {
-    key: keyOf(c),
     adapters,
     adapterKey: [...adapters].sort().join("|"),
     interval,
@@ -296,33 +366,75 @@ function describe<T extends { prov: Provenance }, F>(
 }
 
 /** Buckets of cluster positions, skipping those where no two members could differ in dialect. */
-function bucketsOf(
-  count: number,
-  keyOfCluster: (i: number) => string,
-  infos: readonly Info[],
+function bucketsOf<T, F>(
+  items: readonly Item<T, F>[],
+  keyOfItem: (facts: F) => string,
 ): number[][] {
   const buckets = new Map<string, number[]>();
-  for (let i = 0; i < count; i++) {
-    const key = keyOfCluster(i);
+  items.forEach((item, i) => {
+    const key = keyOfItem(item.facts);
     const list = buckets.get(key);
     if (list === undefined) buckets.set(key, [i]);
     else list.push(i);
-  }
+  });
   return [...buckets.values()].filter(
-    (m) => m.length > 1 && new Set(m.map((i) => infos[i]?.adapterKey)).size > 1,
+    (m) =>
+      m.length > 1 && new Set(m.map((i) => items[i]?.info.adapterKey)).size > 1,
   );
 }
 
-/** Best first: enclosed, then overlap, then closest bounds, then same parent, then position (span ids). */
+/** Best first: enclosed, then content, then overlap, then closest bounds, same parent, position. */
 function compare(x: Candidate, y: Candidate): number {
   return (
     Number(y.related) - Number(x.related) ||
+    y.strength - x.strength ||
     y.iou - x.iou ||
     x.distance - y.distance ||
     Number(y.sameParent) - Number(x.sameParent) ||
     x.a - y.a ||
     x.b - y.b
   );
+}
+
+/**
+ * Related candidates of a wrapper are dropped: an enclosing call is the twin of the nearest
+ * enclosed candidate only when that one is alone (the candidates that another candidate of the
+ * same call encloses do not count). Two or more nearest ones mean the call wraps several calls.
+ */
+function withoutWrappers<T, F>(
+  found: Iterable<Candidate>,
+  items: readonly Item<T, F>[],
+  index: SpanIndex,
+): Candidate[] {
+  const byOuter = new Map<number, Candidate[]>();
+  const kept: Candidate[] = [];
+  for (const c of found) {
+    if (!c.related) {
+      kept.push(c);
+      continue;
+    }
+    const list = byOuter.get(c.outer);
+    if (list === undefined) byOuter.set(c.outer, [c]);
+    else list.push(c);
+  }
+  for (const list of byOuter.values()) {
+    if (list.length > MAX_ENCLOSED) continue;
+    const nearest = list.filter(
+      (c) =>
+        !list.some(
+          (o) =>
+            o !== c &&
+            isEnclosing(
+              items[o.inner]?.cluster.spans ?? [],
+              items[c.inner]?.cluster.spans ?? [],
+              index,
+              true,
+            ),
+        ),
+    );
+    if (nearest.length === 1) kept.push(...nearest);
+  }
+  return kept;
 }
 
 /** Joins the clusters of different dialects that describe one operation (see the file header). */
@@ -333,84 +445,86 @@ export function mergeCrossDialect<T extends { prov: Provenance }, F>(
 ): Cluster<T>[] {
   // Positions follow the content order, so ties never depend on arrival.
   const clusters = [...input].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
-  const infos = clusters.map((c) => describe(c, index, rule));
-  const facts = clusters.map((c) => rule.facts(c));
-  const factOf = (i: number): F => facts[i] as F;
-  const n = clusters.length;
+  const items: Item<T, F>[] = clusters.map((cluster) => ({
+    cluster,
+    info: describe(cluster, index, rule),
+    facts: rule.facts(cluster),
+  }));
+  const n = items.length;
   const found = new Map<number, Candidate>();
   const consider = (a: number, b: number, related: boolean): void => {
+    const [ia, ib] = [items[a], items[b]];
     const k = pairKey(a, b, n);
-    if (found.has(k)) return;
-    const [ia, ib] = [infos[a], infos[b]];
-    if (ia === undefined || ib === undefined) return;
-    if (!disjoint(ia.adapters, ib.adapters)) return;
-    const verdict = rule.agree(factOf(a), factOf(b), related);
+    if (ia === undefined || ib === undefined || found.has(k)) return;
+    if (!disjoint(ia.info.adapters, ib.info.adapters)) return;
+    const verdict = rule.agree(ia.facts, ib.facts, related);
     if (verdict === undefined) return;
-    const [x, y] = [ia.interval, ib.interval];
-    const overlap = x === undefined || y === undefined ? 0 : iou(x, y);
-    if (!related) {
-      const need = verdict === "evidence" ? MIN_IOU_EVIDENCE : MIN_IOU_BARE;
-      if (overlap < need) return;
-    }
+    const [x, y] = [ia.info.interval, ib.info.interval];
+    const overlap = x === undefined || y === undefined ? 0 : closeIou(x, y);
+    if (!related && overlap < NEEDED_IOU[verdict]) return;
+    const aOuter = isEnclosing(ia.cluster.spans, ib.cluster.spans, index, true);
     found.set(k, {
       a: Math.min(a, b),
       b: Math.max(a, b),
       related,
-      outer: isEnclosing(
-        clusters[a]?.spans ?? [],
-        clusters[b]?.spans ?? [],
-        index,
-        true,
-      )
-        ? a
-        : b,
+      outer: aOuter ? a : b,
+      inner: aOuter ? b : a,
+      strength: STRENGTH[verdict],
       iou: overlap,
       distance:
         x === undefined || y === undefined
           ? Infinity
           : Math.abs(x.start - y.start) + Math.abs(x.end - y.end),
-      sameParent: [...ia.parents].some((p) => p !== "" && ib.parents.has(p)),
+      sameParent: [...ia.info.parents].some(
+        (p) => p !== "" && ib.info.parents.has(p),
+      ),
     });
   };
-  const nodes: RelatedNode[] = clusters.map((c, i) => ({
-    spans: c.spans,
-    interval: infos[i]?.interval,
-  }));
-  for (const members of bucketsOf(
-    n,
-    (i) => rule.overlapKey(factOf(i)),
-    infos,
-  )) {
-    const sub = members.map((i) => nodes[i] as RelatedNode);
-    for (const [p, q] of overlappingPairs(sub)) {
+  const adapterGroups = new Map<string, number>();
+  const groupOfItem = (i: number): number => {
+    const key = items[i]?.info.adapterKey ?? "";
+    const known = adapterGroups.get(key);
+    if (known !== undefined) return known;
+    adapterGroups.set(key, adapterGroups.size);
+    return adapterGroups.size - 1;
+  };
+  const nodeOf = (i: number): RelatedNode => ({
+    spans: items[i]?.cluster.spans ?? [],
+    interval: items[i]?.info.interval,
+  });
+  for (const members of bucketsOf(items, (f) => rule.overlapKey(f))) {
+    const nodes = members.map(nodeOf);
+    const lag = (m: number): number => {
+      const iv = nodes[m]?.interval;
+      return iv === undefined
+        ? 0
+        : (iv.end - iv.start) * (1 - MIN_IOU_EVIDENCE) + BOUND_TOLERANCE_US;
+    };
+    for (const [p, q] of overlappingPairs(
+      nodes,
+      (m) => groupOfItem(members[m] ?? 0),
+      lag,
+    )) {
       const [a, b] = [members[p] ?? 0, members[q] ?? 0];
       consider(
         a,
         b,
-        isEnclosing(clusters[a]?.spans ?? [], clusters[b]?.spans ?? [], index),
+        isEnclosing(
+          items[a]?.cluster.spans ?? [],
+          items[b]?.cluster.spans ?? [],
+          index,
+        ),
       );
     }
   }
-  for (const members of bucketsOf(
-    n,
-    (i) => rule.relatedKey(factOf(i)),
-    infos,
-  )) {
-    const sub = members.map((i) => nodes[i] as RelatedNode);
-    for (const [p, q] of enclosingPairs(sub, index)) {
+  for (const members of bucketsOf(items, (f) => rule.relatedKey(f))) {
+    for (const [p, q] of enclosingPairs(members.map(nodeOf), index)) {
       consider(members[p] ?? 0, members[q] ?? 0, true);
     }
   }
   const groups = new Groups(n);
-  const joined = infos.map((i) => i.adapters);
-  // An enclosing call with two enclosed candidates is a wrapper of calls, not a twin of one.
-  const inner = new Map<number, number>();
-  for (const c of found.values()) {
-    if (c.related) inner.set(c.outer, (inner.get(c.outer) ?? 0) + 1);
-  }
-  const ranked = [...found.values()]
-    .filter((c) => !c.related || inner.get(c.outer) === 1)
-    .sort(compare);
+  const joined = items.map((i) => i.info.adapters);
+  const ranked = withoutWrappers(found.values(), items, index).sort(compare);
   for (const { a, b } of ranked) {
     const [ra, rb] = [groups.find(a), groups.find(b)];
     const [sa, sb] = [joined[ra], joined[rb]];

@@ -198,26 +198,44 @@ export class SpanIndex {
   depth(spanId: string): number {
     const known = this.depths.get(spanId);
     if (known !== undefined) return known;
-    const d = this.ancestors(spanId).length;
-    this.depths.set(spanId, d);
-    return d;
+    const path = [spanId];
+    let lastDepth = 0;
+    for (
+      let cur = this.parentOf(spanId);
+      cur !== undefined && path.length <= this.parents.size;
+      cur = this.parentOf(cur)
+    ) {
+      const seen = this.depths.get(cur);
+      if (seen !== undefined) {
+        lastDepth = seen + 1;
+        break;
+      }
+      path.push(cur);
+    }
+    path.forEach((id, k) =>
+      this.depths.set(id, lastDepth + path.length - 1 - k),
+    );
+    return this.depths.get(spanId) ?? 0;
   }
 
-  /** The earliest span without a parent in the trace (ties by span id). */
+  /**
+   * The earliest span without a parent in the trace (ties by span id); when every span has one
+   * (a cycle), the earliest span.
+   */
   root(): SpanInfo | undefined {
-    let best: SpanInfo | undefined;
-    for (const s of this.spans.values()) {
-      if (this.parentOf(s.spanId) !== undefined) continue;
-      const [a, b] = [spanInterval(s).start, best && spanInterval(best).start];
-      if (
-        best === undefined ||
-        b === undefined ||
-        a < b ||
-        (a === b && s.spanId < best.spanId)
-      ) {
-        best = s;
-      }
-    }
-    return best;
+    const all = [...this.spans.values()];
+    const roots = all.filter((s) => this.parentOf(s.spanId) === undefined);
+    const key = (s: SpanInfo): [number, string] => [
+      spanInterval(s).start,
+      s.spanId,
+    ];
+    const earlier = (a: SpanInfo, b: SpanInfo): SpanInfo => {
+      const [[sa, ia], [sb, ib]] = [key(a), key(b)];
+      return sa < sb || (sa === sb && ia < ib) ? a : b;
+    };
+    return (roots.length > 0 ? roots : all).reduce<SpanInfo | undefined>(
+      (best, s) => (best === undefined ? s : earlier(best, s)),
+      undefined,
+    );
   }
 }

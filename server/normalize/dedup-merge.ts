@@ -45,7 +45,8 @@ function rank<T extends { prov: Provenance }>(
       CONFIDENCE_RANK[b.prov.confidence] - CONFIDENCE_RANK[a.prov.confidence] ||
       index.depth(spanOf(a)) - index.depth(spanOf(b)) ||
       (startOf(a)?.getTime() ?? 0) - (startOf(b)?.getTime() ?? 0) ||
-      spanOf(a).localeCompare(spanOf(b)),
+      spanOf(a).localeCompare(spanOf(b)) ||
+      a.prov.adapter.localeCompare(b.prov.adapter),
   );
 }
 

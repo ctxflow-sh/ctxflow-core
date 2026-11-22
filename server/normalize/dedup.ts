@@ -112,7 +112,7 @@ function agreeTools(a: ToolFacts, b: ToolFacts, related: boolean): Agreement {
     return undefined;
   }
   if (!related && a.docs !== "" && b.docs !== "") {
-    return a.docs === b.docs ? "evidence" : undefined;
+    return a.docs === b.docs ? "evidence" : "weak";
   }
   return "neutral";
 }
@@ -157,6 +157,7 @@ function mergeTools(
     relatedKey: ({ call }) =>
       `${call.kind === "rerank" ? "rerank" : "call"}|${call.side}`,
     agree: agreeTools,
+    spanOf: (d) => d.spanRef,
     draftInterval: (d) => intervalOf(d.startedAt, d.endedAt),
   });
   const calls = clusters.map((c) => mergeToolCalls(c.drafts, index));
@@ -173,7 +174,10 @@ function sameModel(a: string, b: string): boolean {
   return x === y || x.startsWith(y) || y.startsWith(x);
 }
 
-/** Two LLM calls can be one call: compatible models; unless enclosed, the same usage when both give it. */
+/** Share of the larger count that two token counts of one call may differ by (cache tokens). */
+const TOKEN_SLACK = 0.05;
+
+/** Two LLM calls can be one call: compatible models; unless enclosed, close usage when both give it. */
 function agreeLlm(
   x: LlmCallDraft,
   y: LlmCallDraft,
@@ -184,11 +188,18 @@ function agreeLlm(
   }
   if (related) return "neutral";
   const pairs = [
-    [x.tokensIn, y.tokensIn],
-    [x.tokensOut, y.tokensOut],
-  ].filter(([p, q]) => p !== undefined && q !== undefined);
-  if (pairs.some(([p, q]) => p !== q)) return undefined;
-  return pairs.length > 0 ? "evidence" : "neutral";
+    { a: x.tokensIn, b: y.tokensIn },
+    { a: x.tokensOut, b: y.tokensOut },
+  ].flatMap(({ a, b }) => (a === undefined || b === undefined ? [] : [[a, b]]));
+  const close = (a: number, b: number) =>
+    Math.abs(a - b) <= TOKEN_SLACK * Math.max(a, b);
+  if (pairs.every(([a, b]) => a === b)) {
+    return pairs.length > 0 ? "evidence" : "neutral";
+  }
+  const outputEqual = x.tokensOut !== undefined && x.tokensOut === y.tokensOut;
+  return pairs.every(([a, b]) => close(a ?? 0, b ?? 0)) || outputEqual
+    ? "neutral"
+    : undefined;
 }
 
 /** LLM calls, one per operation. */
@@ -208,6 +219,7 @@ function mergeLlm(
     overlapKey: () => "llm",
     relatedKey: () => "llm",
     agree: agreeLlm,
+    spanOf: (d) => d.spanId,
     draftInterval: (d) => intervalOf(d.startedAt, d.endedAt),
   });
 }
