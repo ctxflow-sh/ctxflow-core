@@ -275,6 +275,8 @@ pnpm quality:ci      # what CI runs: pnpm quality + fail if the baseline is high
 
 Ratchet: `quality-baseline.json` holds the current counts. Numbers may only go down. When one drops, run `pnpm quality:update` and commit the new baseline in the same PR; CI rejects a stale (too high) baseline.
 
+Suppressions: a finding that is legitimate on one line can be silenced with `// eslint-disable-next-line sonarjs/<rule> -- <reason>`. The sonarjs and jsdoc plugins are registered (rules off) in `eslint.config.mjs`, so the comment is valid in `pnpm lint`; `pnpm quality` reads eslint's output, where suppressed findings do not appear, so they are not counted. A reason after `--` is mandatory.
+
 Rule for agents (boy scout): never raise a number. Fix the findings in the files you touch, and lower the baseline in the same PR. When a metric reaches its goal, the goal becomes a hard failure.
 
 ### Gates

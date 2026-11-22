@@ -57,14 +57,15 @@ Data appears after a few seconds: the normalizer processes new traces in the bac
 
 Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production` and these variables:
 
-| Variable                                   | Required  | Purpose                                                                       |
-| ------------------------------------------ | --------- | ----------------------------------------------------------------------------- |
-| `NUXT_DATABASE_URL`                        | yes       | Postgres connection as the `ctxflow_app` role                                 |
-| `BETTER_AUTH_SECRET`                       | yes       | 32+ characters (`openssl rand -base64 32`)                                    |
-| `BETTER_AUTH_URL`                          | yes       | Public base URL of the server                                                 |
-| `CTXFLOW_SMTP_URL`                         | see mail  | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`         |
-| `CTXFLOW_MAIL_FROM`                        | with SMTP | Sender address, for example `ctxflow@example.com`                             |
-| `CTXFLOW_MAIL_TRANSPORT`                   | no        | `log`: write emails (links) to the server log instead of sending. Trials only |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no        | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`        |
+| Variable                                   | Required  | Purpose                                                                                              |
+| ------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------- |
+| `NUXT_DATABASE_URL`                        | yes       | Postgres connection as the `ctxflow_app` role                                                        |
+| `BETTER_AUTH_SECRET`                       | yes       | 32+ characters (`openssl rand -base64 32`)                                                           |
+| `BETTER_AUTH_URL`                          | yes       | Public base URL of the server                                                                        |
+| `CTXFLOW_SMTP_URL`                         | see mail  | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                |
+| `CTXFLOW_MAIL_FROM`                        | with SMTP | Sender address, for example `ctxflow@example.com`                                                    |
+| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`             | no        | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required |
+| `CTXFLOW_MAIL_TRANSPORT`                   | no        | `log`: write emails (links) to the server log instead of sending. Trials only                        |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no        | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                               |
 
 **Mail.** Sign-in links and invitations are sent by SMTP. In production the server refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.

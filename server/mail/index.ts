@@ -1,3 +1,5 @@
+import nodemailer from "nodemailer";
+import type SMTPTransport from "nodemailer/lib/smtp-transport";
 /** A plain email: `text` is always sent, `html` is optional. */
 export interface MailMessage {
   to: string;
@@ -23,6 +25,9 @@ function resolveMode(env: NodeJS.ProcessEnv): MailMode {
         "CTXFLOW_MAIL_FROM is required with CTXFLOW_SMTP_URL (e.g. ctxflow@example.com)",
       );
     }
+    if (!/^smtps?:\/\//.test(env.CTXFLOW_SMTP_URL)) {
+      throw new Error("CTXFLOW_SMTP_URL must start with smtps:// or smtp://");
+    }
     return "smtp";
   }
   if (env.NODE_ENV === "production") {
@@ -33,9 +38,27 @@ function resolveMode(env: NodeJS.ProcessEnv): MailMode {
   return "dev-log";
 }
 
+/** True when plain (unencrypted) SMTP is explicitly allowed, for local relays such as Mailpit. */
+function allowPlaintext(env: NodeJS.ProcessEnv): boolean {
+  return env.CTXFLOW_SMTP_ALLOW_PLAINTEXT === "1";
+}
+
+/** Transport options: `smtps://` is TLS from the start; `smtp://` must upgrade with STARTTLS unless plaintext is allowed. */
+function smtpOptions(env: NodeJS.ProcessEnv): SMTPTransport.Options {
+  return env.CTXFLOW_SMTP_URL?.startsWith("smtp://") && !allowPlaintext(env)
+    ? { requireTLS: true }
+    : {};
+}
+
 /** Fails fast at startup on a missing or invalid mail configuration; warns for the log transport. */
 export function assertMailEnv(env: NodeJS.ProcessEnv = process.env): void {
-  if (resolveMode(env) === "log") {
+  const mode = resolveMode(env);
+  if (mode === "smtp" && allowPlaintext(env)) {
+    console.warn(
+      "[mail] WARNING: CTXFLOW_SMTP_ALLOW_PLAINTEXT=1. SMTP may run without TLS; use it only for a local relay.",
+    );
+  }
+  if (mode === "log") {
     console.warn(
       "[mail] WARNING: CTXFLOW_MAIL_TRANSPORT=log. Sign-in and invitation links are written to the server log; anyone with log access can sign in. Use SMTP in production.",
     );
@@ -52,8 +75,11 @@ export async function sendMail(message: MailMessage): Promise<void> {
     );
     return;
   }
-  const { createTransport } = await import("nodemailer");
-  const transport = createTransport(env.CTXFLOW_SMTP_URL);
+  // eslint-disable-next-line sonarjs/no-clear-text-protocols -- smtps:// or STARTTLS (requireTLS) by default; plain SMTP only with CTXFLOW_SMTP_ALLOW_PLAINTEXT=1
+  const transport = nodemailer.createTransport(
+    env.CTXFLOW_SMTP_URL ?? "",
+    smtpOptions(env),
+  );
   try {
     await transport.sendMail({ from: env.CTXFLOW_MAIL_FROM, ...message });
   } finally {
