@@ -205,6 +205,8 @@ export interface TurnDraft {
   parentSpanId: string;
   kind: TurnKind;
   conversationKey?: string;
+  /** The user the trace names (`user.id`); set by `dedup` from the principal drafts of the trace. */
+  userRef?: string;
   serviceName?: string;
   startedAt?: Date;
   endedAt?: Date;
@@ -253,10 +255,10 @@ export interface ContextItemDraft {
   contentHash?: string;
   prov: Provenance;
 }
+/** A signal read from one span (only S7: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;
   seenAt: Date;
-  coverage?: number;
   prov: Provenance;
 }
 

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   doublePrecision,
   foreignKey,
   index,
@@ -16,6 +17,7 @@ import {
   unique,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { DERIVED_SIGNALS, SIGNALS } from "../../../shared/capabilities";
 import type { DeclaredC1 } from "../../semconv";
 import { environment } from "./tenancy";
 
@@ -48,20 +50,8 @@ export const entityKind = pgEnum("entity_kind", [
   "environment_signal",
 ]);
 
-/** Capability signals of core-architecture §2.5. */
-export const signalKind = pgEnum("signal_kind", [
-  "S1",
-  "S2",
-  "S3",
-  "S4",
-  "S5",
-  "S6",
-  "S7",
-  "S8",
-  "S9",
-  "S10",
-  "S11",
-]);
+/** Capability signals of core-architecture §2.5 (the list lives in `shared/capabilities.ts`). */
+export const signalKind = pgEnum("signal_kind", SIGNALS);
 
 /** Chain key columns shared by every table. */
 const chainKey = {
@@ -248,6 +238,8 @@ export const turn = pgTable(
     ...chainKey,
     conversationId: bigint("conversation_id", { mode: "number" }),
     agentId: bigint("agent_id", { mode: "number" }),
+    /** User the trace names (`user.id`); with the conversation it is what S2 counts. */
+    principalId: bigint("principal_id", { mode: "number" }),
     /** Order inside the conversation (by start time); null without a conversation. */
     seq: integer("seq"),
     traceId: text("trace_id").notNull(),
@@ -270,6 +262,7 @@ export const turn = pgTable(
     chainIdUnique("turn_chain_id_uq", t),
     parentFk("turn_conversation_fk", t, t.conversationId, conversation),
     parentFk("turn_agent_fk", t, t.agentId, agent),
+    parentFk("turn_principal_fk", t, t.principalId, principal),
     uniqueIndex("turn_key_uq").on(
       t.tenantId,
       t.projectId,
@@ -278,6 +271,7 @@ export const turn = pgTable(
       t.rootSpanId,
     ),
     index("turn_conversation_idx").on(t.conversationId, t.seq),
+    index("turn_principal_idx").on(t.principalId),
   ],
 );
 
@@ -345,15 +339,24 @@ export const environmentSignal = pgTable(
     id: id(),
     ...chainKey,
     signal: signalKind("signal").notNull(),
-    firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
-    lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
-    /** Share (0..1) of the units that carry the signal, when it has a denominator. */
-    coverage: doublePrecision("coverage"),
+    /** Null when no supporting row has a time. */
+    firstSeen: timestamp("first_seen", { withTimezone: true }),
+    lastSeen: timestamp("last_seen", { withTimezone: true }),
+    /**
+     * Coverage as units that carry the signal over units that could (e.g. 3 of 5 turns); both
+     * null when the signal has no denominator. Never a percentage: the reader can say "3 of 5".
+     */
+    coverageNum: bigint("coverage_num", { mode: "number" }),
+    coverageDen: bigint("coverage_den", { mode: "number" }),
     ...derived,
     ...aggregateEvidence,
   },
   (t) => [
     environmentFk("environment_signal_environment_fk", t),
+    check(
+      "environment_signal_coverage_ck",
+      sql`(${t.coverageNum} is null and ${t.coverageDen} is null) or (${t.coverageNum} is not null and ${t.coverageDen} is not null and ${t.coverageNum} >= 0 and ${t.coverageNum} <= ${t.coverageDen} and ${t.coverageDen} > 0)`,
+    ),
     uniqueIndex("environment_signal_key_uq").on(
       t.tenantId,
       t.projectId,
@@ -361,6 +364,66 @@ export const environmentSignal = pgTable(
       t.signal,
     ),
   ],
+);
+
+/**
+ * What one trace adds to the S1-S6 signals of its environment (M06 T7): one row per (signal,
+ * trace), computed from the canonical rows of the trace and replaced whenever the trace is
+ * rebuilt. `environment_signal` is the sum of its contributions (counts add up, times and seqs
+ * are min and max found by the indexes below), so a batch costs O(touched traces), not O(the
+ * environment). A trace has one turn, so its seqs belong to it alone and `evidence_count`
+ * adds up exactly. `n_support` counts supporting rows (the signal is present when some trace has
+ * one); `cov_num` / `cov_den` are the trace's share of the coverage; the times and seqs are
+ * null when nothing supports the signal in the trace or the turn has no time.
+ */
+export const signalContribution = pgTable(
+  "signal_contribution",
+  {
+    ...chainKey,
+    /**
+     * Text, not the `signal_kind` enum: `enum_eq` is not leakproof, so under RLS an equality on an
+     * enum column cannot be an index condition and the min/max lookups would scan the signal.
+     */
+    signal: text("signal", { enum: DERIVED_SIGNALS }).notNull(),
+    traceId: text("trace_id").notNull(),
+    nSupport: bigint("n_support", { mode: "number" }).notNull(),
+    covNum: bigint("cov_num", { mode: "number" }).notNull(),
+    covDen: bigint("cov_den", { mode: "number" }).notNull(),
+    firstSeen: timestamp("first_seen", { withTimezone: true }),
+    lastSeen: timestamp("last_seen", { withTimezone: true }),
+    firstSeq: bigint("first_seq", { mode: "number" }),
+    lastSeq: bigint("last_seq", { mode: "number" }),
+    evidenceCount: bigint("evidence_count", { mode: "number" }).notNull(),
+  },
+  (t) => {
+    const scope = [t.tenantId, t.projectId, t.environmentId, t.signal] as const;
+    return [
+      environmentFk("signal_contribution_environment_fk", t),
+      check(
+        "signal_contribution_signal_ck",
+        sql`${t.signal} in (${sql.join(
+          DERIVED_SIGNALS.map((signal) => sql.raw(`'${signal}'`)),
+          sql`, `,
+        )})`,
+      ),
+      primaryKey({
+        name: "signal_contribution_pk",
+        columns: [...scope, t.traceId],
+      }),
+      index("signal_contribution_first_seen_idx")
+        .on(...scope, t.firstSeen)
+        .where(sql`${t.firstSeen} is not null`),
+      index("signal_contribution_last_seen_idx")
+        .on(...scope, t.lastSeen)
+        .where(sql`${t.lastSeen} is not null`),
+      index("signal_contribution_first_seq_idx")
+        .on(...scope, t.firstSeq)
+        .where(sql`${t.nSupport} > 0`),
+      index("signal_contribution_last_seq_idx")
+        .on(...scope, t.lastSeq)
+        .where(sql`${t.nSupport} > 0`),
+    ];
+  },
 );
 
 /**

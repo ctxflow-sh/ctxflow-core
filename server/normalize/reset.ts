@@ -12,6 +12,7 @@ import {
   contextItem,
   conversation,
   environmentSignal,
+  signalContribution,
   evidenceLink,
   normalizeCursor,
   normalizeSkipped,
@@ -59,6 +60,7 @@ export function resetNormalization(chain: LedgerContext): Promise<void> {
       await tx.delete(toolCall).where(at(toolCall));
       await tx.delete(turn).where(at(turn));
       await tx.delete(conversation).where(at(conversation));
+      await tx.delete(signalContribution).where(at(signalContribution));
       await tx.delete(environmentSignal).where(at(environmentSignal));
       await tx.delete(principal).where(at(principal));
       await tx.delete(agent).where(at(agent));

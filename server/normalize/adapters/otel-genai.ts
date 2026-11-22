@@ -4,7 +4,6 @@ import {
   type AdapterInput,
   type Entities,
   type Provenance,
-  type SignalDraft,
   type ToolKind,
 } from "../types";
 import { nanoToDate, firstNonEmpty, nonEmpty, tokenCount } from "../values";
@@ -26,14 +25,13 @@ import {
  * the adapter cannot read them; ids such as `gen_ai.tool.call.id` do arrive. Empty strings count
  * as absent for every key.
  *
- * | Input                                              | Output                                   | Signal |
- * | -------------------------------------------------- | ---------------------------------------- | ------ |
- * | `gen_ai.operation.name` = `invoke_*` (agent, workflow, runner...) | turn candidate (+ agent)  | S1     |
- * | `execute_tool`, `retrieval`                        | tool call (kind tool / retrieval)        | S3     |
- * | `chat`, `text_completion`, `generate_content`      | LLM call (model, usage)                  |        |
- * | `gen_ai.conversation.id`, else `session.id`        | conversation (+ principal)               | S2     |
- * | `user.id`, else `enduser.id`                       | principal                                | S2     |
- * | custody hash of `gen_ai.retrieval.documents`       | none                                     | S6     |
+ * | Input                                              | Output                                   |
+ * | -------------------------------------------------- | ---------------------------------------- |
+ * | `gen_ai.operation.name` = `invoke_*` (agent, workflow, runner...) | turn candidate (+ agent)  |
+ * | `execute_tool`, `retrieval`                        | tool call (kind tool / retrieval)        |
+ * | `chat`, `text_completion`, `generate_content`      | LLM call (model, usage)                  |
+ * | `gen_ai.conversation.id`, else `session.id`        | conversation (+ principal)               |
+ * | `user.id`, else `enduser.id`                       | principal                                |
  *
  * Rules:
  * - Every `invoke_*` span is a turn candidate; `dedup` keeps the outermost (root) one per trace.
@@ -52,10 +50,7 @@ import {
  */
 
 const ADAPTER = "otel-genai";
-const VERSION = "3";
-
-/** Custody hash of the retrieved documents, made at the edge (S6). */
-const CUSTODY_DOCUMENTS = "ctxflow.custody.hmac.gen_ai.retrieval.documents";
+const VERSION = "4";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 const LLM_OPERATIONS: ReadonlySet<string> = new Set([
@@ -153,7 +148,6 @@ interface Ctx {
   prov: Provenance;
   startedAt: Date;
   endedAt: Date;
-  signal: (kind: SignalDraft["signal"]) => void;
 }
 
 /** Agent (turn spans only), principal and conversation of the span; S2. */
@@ -189,7 +183,6 @@ function addIdentity(ctx: Ctx, isTurn: boolean): string | undefined {
       prov,
     });
   }
-  if (conversationKey !== undefined || userRef !== undefined) ctx.signal("S2");
   return conversationKey;
 }
 
@@ -210,7 +203,6 @@ function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
     status: spanStatus(input),
     prov: ctx.prov,
   });
-  ctx.signal("S1");
 }
 
 function addTool(ctx: Ctx, kind: ToolKind): void {
@@ -229,10 +221,6 @@ function addTool(ctx: Ctx, kind: ToolKind): void {
     ...(pair === undefined ? {} : { pairId: pair }),
     prov: ctx.prov,
   });
-  ctx.signal("S3");
-  if (kind === "retrieval" && input.spanAttributes.has(CUSTODY_DOCUMENTS)) {
-    ctx.signal("S6");
-  }
 }
 
 function addLlm(ctx: Ctx): void {
@@ -274,9 +262,6 @@ export const otelGenAiAdapter: Adapter = {
       prov,
       startedAt,
       endedAt: nanoToDate(span.endTimeUnixNano),
-      signal: (kind) => {
-        out.signals.push({ signal: kind, seenAt: startedAt, prov });
-      },
     };
     const isTurn = op?.startsWith("invoke_") === true;
     const conversationKey = addIdentity(ctx, isTurn);

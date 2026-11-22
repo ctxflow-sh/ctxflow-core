@@ -31,6 +31,7 @@ import {
   type SignalAggregate,
 } from "./aggregate";
 import { unionSeqs } from "./evidence";
+import { deriveSignals } from "./signals";
 import type { TraceEntities } from "./dedup";
 import {
   STUB_METHOD,
@@ -382,6 +383,7 @@ async function upsertTurns(
   drafts: readonly TurnDraft[],
   conversations: Map<string, number>,
   agents: Map<string, number>,
+  principals: Map<string, number>,
 ): Promise<void> {
   const prov = replaceProv(turn);
   for (const part of chunks(drafts)) {
@@ -400,6 +402,10 @@ async function upsertTurns(
             d.serviceName === undefined
               ? null
               : (agents.get(d.serviceName) ?? null),
+          principalId:
+            d.userRef === undefined
+              ? null
+              : (principals.get(d.userRef) ?? null),
           startedAt: d.startedAt ?? null,
           endedAt: d.endedAt ?? null,
           tokensIn: d.tokensIn ?? null,
@@ -420,6 +426,7 @@ async function upsertTurns(
         set: {
           conversationId: excluded(turn.conversationId),
           agentId: excluded(turn.agentId),
+          principalId: excluded(turn.principalId),
           startedAt: excluded(turn.startedAt),
           endedAt: excluded(turn.endedAt),
           tokensIn: excluded(turn.tokensIn),
@@ -431,6 +438,7 @@ async function upsertTurns(
         setWhere: anyChange(
           turn.conversationId,
           turn.agentId,
+          turn.principalId,
           turn.startedAt,
           turn.endedAt,
           turn.tokensIn,
@@ -555,7 +563,6 @@ async function upsertSignals(
           signal: draft.signal,
           firstSeen,
           lastSeen,
-          coverage: draft.coverage ?? null,
           ...aggColumns(draft.prov),
         })),
       )
@@ -569,7 +576,6 @@ async function upsertSignals(
         set: {
           firstSeen: sql`least(${environmentSignal.firstSeen}, ${excluded(environmentSignal.firstSeen)})`,
           lastSeen: sql`greatest(${environmentSignal.lastSeen}, ${excluded(environmentSignal.lastSeen)})`,
-          coverage: sql`coalesce(${excluded(environmentSignal.coverage)}, ${environmentSignal.coverage})`,
           ...mergeSummary(environmentSignal),
         },
       });
@@ -739,6 +745,7 @@ export async function writeEntities(
       [
         ...principals.map((p) => p.userRef),
         ...conversations.map((c) => c.userRef),
+        ...trace.turns.map((t) => t.userRef),
       ].filter((r): r is string => r !== undefined),
     ),
   ]);
@@ -751,7 +758,14 @@ export async function writeEntities(
       ),
     ]),
   ]);
-  await upsertTurns(tx, chain, trace.turns, conversationIdMap, agentIdMap);
+  await upsertTurns(
+    tx,
+    chain,
+    trace.turns,
+    conversationIdMap,
+    agentIdMap,
+    principalIdMap,
+  );
 
   // Ids of the turns of these traces (one per trace after `dedup`).
   const turnRows: { id: number; trace: string; root: string }[] = [];
@@ -874,6 +888,7 @@ export async function writeEntities(
   await renumberTurns(tx, chain, [...affected]);
   await deriveConversationAgents(tx, chain, [...affected]);
   await upsertSignals(tx, chain, signals);
+  if (traceIds.length > 0) await deriveSignals(tx, chain, traceIds);
 
   // "Why": one insert-only link per new span that mentions each aggregate row.
   const links = <T>(
