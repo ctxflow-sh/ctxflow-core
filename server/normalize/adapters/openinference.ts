@@ -1,6 +1,13 @@
 import { pickC1, type DeclaredC1 } from "../../semconv";
 import { CUSTODY_HMAC_PREFIX, RETRIEVAL_SPAN } from "../../semconv/generated";
 import {
+  SHA256_HEX,
+  docIndex,
+  nonEmpty,
+  stringifyScalars,
+  tokenCount,
+} from "../values";
+import {
   emptyEntities,
   type Adapter,
   type AdapterInput,
@@ -13,13 +20,11 @@ import {
 const NAME = "openinference";
 const VERSION = "1";
 
-/** Index of a document: no leading zeros, at most `MAX_DOCS` (bounds rows and int4 ranks). */
-const INDEX = String.raw`(0|[1-9]\d{0,8})`;
-const MAX_DOCS = 10_000;
+/** Document index segment; `docIndex` validates and bounds it. */
+const INDEX = String.raw`(\d+)`;
 const DOC_KEY = new RegExp(
   `^retrieval\\.documents\\.${INDEX}\\.document\\.(id|score|metadata)$`,
 );
-const SHA256_HEX = /^[0-9a-f]{64}$/;
 const HMAC_DOC_CONTENT = new RegExp(
   `^${CUSTODY_HMAC_PREFIX.replaceAll(".", "\\.")}retrieval\\.documents\\.${INDEX}\\.document\\.content$`,
 );
@@ -34,23 +39,6 @@ const statusOf = (code: number): "ok" | "error" | "unset" =>
 function runtimeOf(scopeName: string): string | undefined {
   const found = /^openinference\.instrumentation\.(.+)$/.exec(scopeName);
   return found?.[1];
-}
-
-/** Token count: a non-negative safe integer, else undefined (never poisons a bigint column). */
-const tokenCount = (n: number | undefined): number | undefined =>
-  n !== undefined && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
-
-/** Scalars of a metadata object as strings, so `pickC1` keeps numeric or boolean C1 values. */
-function stringifyScalars(value: unknown): unknown {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.entries(value).map(([k, v]) => [
-      k,
-      typeof v === "number" || typeof v === "boolean" ? String(v) : v,
-    ]),
-  );
 }
 
 /** Document metadata as a plain object: a JSON string (the OpenInference form) or a kvlist. */
@@ -92,19 +80,20 @@ function readDocuments(input: AdapterInput): Map<number, RetrievedDoc> {
   for (const key of attrs.keys()) {
     const hmac = HMAC_DOC_CONTENT.exec(key);
     if (hmac?.[1] !== undefined) {
-      const i = Number(hmac[1]);
+      const i = docIndex(hmac[1]);
       const hash = attrs.string(key);
-      if (i < MAX_DOCS && hash !== undefined && SHA256_HEX.test(hash)) {
+      if (i !== undefined && hash !== undefined && SHA256_HEX.test(hash)) {
         doc(i).contentHash = hash;
       }
       continue;
     }
     const found = DOC_KEY.exec(key);
-    if (found?.[1] === undefined || Number(found[1]) >= MAX_DOCS) continue;
-    const d = doc(Number(found[1]));
+    const i = found?.[1] === undefined ? undefined : docIndex(found[1]);
+    if (found === null || i === undefined) continue;
+    const d = doc(i);
     if (found[2] === "id") {
-      const id = attrs.string(key);
-      if (id !== undefined && id !== "") d.id = id;
+      const id = nonEmpty(attrs.string(key));
+      if (id !== undefined) d.id = id;
     } else if (found[2] === "score") {
       const score = attrs.number(key);
       if (score !== undefined) d.score = score;
