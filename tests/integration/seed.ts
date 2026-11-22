@@ -53,13 +53,14 @@ export const AUTH_SECRET = "integration-test-secret-0123456789abcdef";
 export async function seedSession(
   admin: postgres.Sql,
   tenant: Tenant,
+  authSecret: string = AUTH_SECRET,
 ): Promise<string> {
   const id = randomUUID();
   const token = randomBytes(24).toString("base64url");
   await admin`insert into "user" (id, name, email, email_verified) values (${`usr-${id}`}, 'it', ${`it-${id}@example.test`}, true)`;
   await admin`insert into member (id, organization_id, user_id, role, created_at) values (${`mem-${id}`}, ${tenant.tenantId}, ${`usr-${id}`}, 'owner', now())`;
   await admin`insert into session (id, expires_at, token, updated_at, user_id, active_organization_id) values (${`ses-${id}`}, now() + interval '1 day', ${token}, now(), ${`usr-${id}`}, ${tenant.tenantId})`;
-  const signature = createHmac("sha256", AUTH_SECRET)
+  const signature = createHmac("sha256", authSecret)
     .update(token)
     .digest("base64");
   return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
