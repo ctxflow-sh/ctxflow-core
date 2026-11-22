@@ -10,10 +10,15 @@ defineProps<{
   caps: EnvironmentCapabilities;
   keysHref: string;
 }>();
+defineEmits<{ check: [] }>();
 </script>
 
 <template>
   <EmptyProject v-if="state === 'empty'" :keys-href="keysHref" />
-  <WaitingForData v-else-if="state === 'waiting'" :caps="caps" />
+  <WaitingForData
+    v-else-if="state === 'waiting'"
+    :caps="caps"
+    @check="$emit('check')"
+  />
   <slot v-else />
 </template>

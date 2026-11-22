@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Tool calls by end user: identity, tool, status, locality, conversation and turn. */
 import type { RouteLocationRaw } from "vue-router";
-import type { UserAction } from "@/components/views/types";
+import type { ActionCall } from "#shared/actions";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -14,9 +14,9 @@ import {
 import { formatDateTime } from "@/lib/format";
 
 defineProps<{
-  rows: UserAction[];
+  rows: ActionCall[];
   /** Link to the turn timeline of a row. */
-  turnTo: (row: UserAction) => RouteLocationRaw;
+  turnTo: (row: ActionCall) => RouteLocationRaw;
 }>();
 </script>
 
@@ -37,22 +37,31 @@ defineProps<{
       <TableBody>
         <TableRow
           v-for="a in rows"
-          :key="a.toolCallId"
+          :key="a.id"
           data-testid="action-row"
-          :data-status="a.status"
-          :data-tool-call-id="a.toolCallId"
+          :data-status="a.status ?? 'unknown'"
+          :data-tool-call-id="a.id"
         >
-          <TableCell class="font-mono text-[13px]" data-testid="action-user">{{
-            a.principalRef
-          }}</TableCell>
+          <TableCell class="font-mono text-[13px]" data-testid="action-user">
+            <span v-if="a.userRef !== null">{{ a.userRef }}</span>
+            <span v-else class="font-sans text-muted-foreground"
+              >unattributed</span
+            >
+          </TableCell>
           <TableCell class="font-mono text-[13px]" data-testid="action-tool">{{
             a.toolName
           }}</TableCell>
           <TableCell>
             <Badge
-              :variant="a.status === 'error' ? 'destructive' : 'soft'"
+              :variant="
+                a.status === 'error'
+                  ? 'destructive'
+                  : a.status === 'ok'
+                    ? 'soft'
+                    : 'outline'
+              "
               data-testid="action-status"
-              >{{ a.status }}</Badge
+              >{{ a.status ?? "unknown" }}</Badge
             >
           </TableCell>
           <TableCell class="text-muted-foreground">{{
@@ -62,7 +71,7 @@ defineProps<{
             formatDateTime(a.occurredAt)
           }}</TableCell>
           <TableCell class="font-mono text-xs text-muted-foreground">{{
-            a.conversationKey
+            a.conversationId === null ? "none" : `#${a.conversationId}`
           }}</TableCell>
           <TableCell class="text-right">
             <NuxtLink

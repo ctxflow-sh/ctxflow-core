@@ -5,6 +5,7 @@ import type { EnvironmentCapabilities } from "#shared/capabilities";
 import { Button } from "@/components/ui/button";
 
 const props = defineProps<{ caps: EnvironmentCapabilities }>();
+defineEmits<{ check: [] }>();
 
 /** The signals a first trace usually carries, in the order they show up. */
 const AWAITED = ["S1", "S2", "S3", "S4"] as const;
@@ -58,11 +59,13 @@ const rows = computed(() =>
 
     <div class="mt-6 flex flex-wrap items-center gap-4">
       <Button variant="outline" size="sm" as-child>
-        <NuxtLink
-          :to="{ query: { state: 'waiting' } }"
+        <button
+          type="button"
           data-testid="waiting-check"
-          ><RefreshCw /> Check again</NuxtLink
+          @click="$emit('check')"
         >
+          <RefreshCw /> Check again
+        </button>
       </Button>
       <p class="text-xs text-muted-foreground">
         Still empty after a minute? Check the key, the endpoint and the

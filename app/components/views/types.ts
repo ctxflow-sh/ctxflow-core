@@ -40,25 +40,3 @@ export interface TurnUsage {
   complete: boolean;
   items: ItemUsage[];
 }
-
-/** One tool call of an end user (proposed row of `GET .../actions`). */
-export interface UserAction {
-  toolCallId: number;
-  principalRef: string;
-  toolName: string;
-  status: "ok" | "error";
-  /** Call crosses a process boundary (client + server twin). */
-  remote: boolean;
-  occurredAt: string;
-  conversationId: number;
-  conversationKey: string;
-  turnId: number;
-}
-
-/** Aggregates on top of the actions list (proposed). */
-export interface ActionsSummary {
-  total: number;
-  failed: number;
-  users: number;
-  byTool: { toolName: string; total: number; failed: number }[];
-}

@@ -40,6 +40,9 @@ import { findPrincipal } from "./slice";
 const NEEDS_CALLS = { requires: ["S3"] } as const;
 const NEEDS_CALLS_BY_USER = { requires: ["S2", "S3"] } as const;
 
+/** Tools listed in the summary of the actions. */
+const TOP_TOOLS = 10;
+
 /** S2 can be unlocked by a conversation id alone, so the note says it. */
 const S2_NOTE =
   " (S2 can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)";
@@ -205,7 +208,13 @@ export async function listActionUsers(
 ): Promise<ActionUsersPage> {
   const unavailable = await unavailableActions(tx, chain, true);
   if (unavailable !== null) {
-    return { items: [], nextCursor: null, unattributed: null, unavailable };
+    return {
+      items: [],
+      nextCursor: null,
+      summary: null,
+      unattributed: null,
+      unavailable,
+    };
   }
   const after =
     query.cursor === undefined ? null : decodeUsersCursor(query.cursor);
@@ -245,9 +254,26 @@ export async function listActionUsers(
     .select(cols)
     .from(sq)
     .where(isNull(sq.principalId));
+  const [all] = await tx
+    .select({
+      ...cols,
+      users: sql<number>`count(distinct ${sq.principalId})`.mapWith(Number),
+    })
+    .from(sq);
+  const byTool = await tx
+    .select({
+      toolName: sq.toolName,
+      calls: count(),
+      failures: cols.failures,
+    })
+    .from(sq)
+    .groupBy(sq.toolName)
+    .orderBy(desc(count()), sq.toolName)
+    .limit(TOP_TOOLS);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
+    summary: { totals: toTotals(all), users: all?.users ?? 0, byTool },
     items: page.map((r) => ({ userRef: r.userRef, ...toTotals(r) })),
     nextCursor:
       rows.length > query.limit && last
