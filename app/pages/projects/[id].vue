@@ -79,6 +79,10 @@ async function create(): Promise<void> {
       <p class="font-mono text-[13px] text-muted-foreground">
         {{ project?.slug }}
       </p>
+      <p class="text-[13px] text-muted-foreground">
+        Project id
+        <AppCopyId :value="id" label="project id" testid="project-id" />
+      </p>
     </div>
 
     <form
@@ -110,6 +114,7 @@ async function create(): Promise<void> {
         <TableHeader>
           <TableRow>
             <TableHead>Environment</TableHead>
+            <TableHead>Id</TableHead>
             <TableHead class="text-right">Slug</TableHead>
           </TableRow>
         </TableHeader>
@@ -120,6 +125,13 @@ async function create(): Promise<void> {
             :data-testid="`env-row-${env.slug}`"
           >
             <TableCell>{{ env.name }}</TableCell>
+            <TableCell>
+              <AppCopyId
+                :value="env.id"
+                label="environment id"
+                :testid="`env-id-${env.slug}`"
+              />
+            </TableCell>
             <TableCell class="text-right">
               <Badge variant="soft" class="font-mono">{{ env.slug }}</Badge>
             </TableCell>
