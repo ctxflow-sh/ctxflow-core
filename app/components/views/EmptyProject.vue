@@ -4,19 +4,15 @@ import { BookOpen, KeyRound } from "@lucide/vue";
 import CodeBlock from "@/components/views/CodeBlock.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import { Button } from "@/components/ui/button";
+import { DOCS_HREF, otlpEndpoint, otlpSnippet } from "@/lib/otlp";
 
 defineProps<{
   /** Project page where the API key is created. */
   keysHref: string;
 }>();
 
-const DOCS_HREF =
-  "https://github.com/OscarRoLlo/ctxflow-core/blob/main/docs/onboarding.md";
-const origin = useRequestURL().origin;
-const endpoint = `${origin}/v1/traces`;
-const snippet = `export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${endpoint}
-export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer <your API key>"
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`;
+const endpoint = otlpEndpoint(useRequestURL().origin);
+const snippet = otlpSnippet(endpoint, "<your API key>");
 </script>
 
 <template>

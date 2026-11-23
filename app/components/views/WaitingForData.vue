@@ -2,10 +2,14 @@
 /** A key exists but no span has arrived: shows what is awaited and when to worry. */
 import { RefreshCw } from "@lucide/vue";
 import type { EnvironmentCapabilities } from "#shared/capabilities";
+import CopyId from "@/components/app/CopyId.vue";
 import { Button } from "@/components/ui/button";
+import { DOCS_HREF, otlpEndpoint } from "@/lib/otlp";
 
 const props = defineProps<{ caps: EnvironmentCapabilities }>();
 defineEmits<{ check: [] }>();
+
+const endpoint = otlpEndpoint(useRequestURL().origin);
 
 /** The signals a first trace usually carries, in the order they show up. */
 const AWAITED = ["S1", "S2", "S3", "S4"] as const;
@@ -33,7 +37,17 @@ const rows = computed(() =>
         <p class="mt-1 max-w-xl text-sm text-muted-foreground">
           The key is ready. Data lands up to a minute after a turn ends: the
           edge worker waits about 8 seconds for the last spans, then the
-          normalizer builds the turn.
+          normalizer builds the turn. This page checks by itself every few
+          seconds and opens the data when it arrives.
+        </p>
+        <p class="mt-3 flex flex-wrap items-center gap-1 text-sm">
+          Sending to
+          <CopyId
+            :value="endpoint"
+            label="endpoint"
+            testid="waiting-endpoint"
+          />
+          with the key as a Bearer token.
         </p>
       </div>
     </div>
@@ -68,7 +82,15 @@ const rows = computed(() =>
       </Button>
       <p class="text-xs text-muted-foreground">
         Still empty after a minute? Check the key, the endpoint and the
-        collector log.
+        collector log, or read the
+        <a
+          :href="DOCS_HREF"
+          target="_blank"
+          rel="noopener"
+          class="text-primary underline-offset-4 hover:underline"
+          data-testid="waiting-docs-link"
+          >getting started guide</a
+        >.
       </p>
     </div>
   </section>

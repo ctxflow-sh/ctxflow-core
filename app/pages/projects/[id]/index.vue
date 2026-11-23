@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
+import { otlpEndpoint } from "@/lib/otlp";
 import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
 
 const route = useRoute();
@@ -27,6 +28,7 @@ if (!z.uuid().safeParse(id).success) {
   });
 }
 const eid = encodeURIComponent(id);
+const endpoint = otlpEndpoint(useRequestURL().origin);
 const { can } = useOrgRole();
 
 const { data: project, error } = await useFetch(`/api/projects/${eid}`);
@@ -84,7 +86,26 @@ async function create(): Promise<void> {
         Project id
         <AppCopyId :value="id" label="project id" testid="project-id" />
       </p>
+      <p class="text-[13px] text-muted-foreground">
+        OTLP endpoint
+        <AppCopyId
+          :value="endpoint"
+          label="OTLP endpoint"
+          testid="project-endpoint"
+        />
+      </p>
     </div>
+
+    <p
+      v-if="can({ apiKey: ['create'] })"
+      class="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground"
+      data-testid="project-next-steps"
+    >
+      To see data: create an API key in an environment below, send traces to the
+      endpoint above with that key, then open the environment views
+      (Conversations, Actions, Catalog, Usage). The first data shows up within
+      about a minute.
+    </p>
 
     <form
       v-if="can({ environment: ['create'] })"

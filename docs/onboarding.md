@@ -15,11 +15,15 @@ On first sign-in ctxflow asks for an organization name. All projects, keys and m
 
 ## 3. Create a project and an environment
 
-Open `<core>/projects` and create a project. It starts with default environments (Development, Staging and Production). An environment is where data from one deployment of your agent goes.
+Open `<core>/projects` and create a project. It starts with three environments, always in this order: Development (`dev`), Staging (`staging`) and Production (`prod`). Add more on the project page. An environment is where data from one deployment of your agent goes, and each one has its own keys and its own views.
+
+The project page shows the project id, the OTLP endpoint (with a copy button) and, for every environment, its id and links to its views (Conversations, Actions, Catalog, Usage).
 
 ## 4. Create an API key
 
-Open the project page, pick the environment and create an API key. **The secret is shown once**: copy it now. If you lose it, revoke it and create another. Keys look like `ctx_xxxxxxxx_...`.
+Open the project page, find the environment and press **Create key** in its section. **The secret is shown once**: copy it now. If you lose it, revoke it and create another. Keys look like `ctx_xxxxxxxx_...`. The same dialog shows the exporter settings with your key already filled in (see step 5) and an **Open this environment** button that takes you to the Conversations view of that environment.
+
+A key sends data to one environment only. Use one key per service or deployment so you can revoke them one by one.
 
 ## 5. Send traces
 
@@ -37,11 +41,44 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer <key>"
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
+The OTLP endpoint is also shown on the project page and on the empty-project screen of every environment view.
+
 Message content (prompts, tool inputs and outputs) is never accepted: a request that carries it is rejected with `400` and nothing is stored.
 
-## 6. See the results
+## 6. See the results in the web app
 
-Today the results are available through the API (the web UI shows projects, environments, keys and members). Every read endpoint below needs the permission `environment:read` and answers `404` for a project, environment or conversation of another organization.
+Open the project page and use the links of the environment, or the **Environment** group of the sidebar (it shows the environment you opened last).
+
+A new environment shows one of two screens instead of the views:
+
+- **No data yet**: no key has been used. It shows the endpoint, the exporter settings and a link to this guide.
+- **Waiting for the first spans**: a key exists, no span has arrived. The page asks again every few seconds and opens the data by itself, with a message, when the first span lands. Allow up to a minute after a turn ends (see "When data appears").
+
+The views:
+
+| View          | What you find                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Conversations | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                        |
+| Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version), tool calls (client and server side), tokens and usage.       |
+| Actions       | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified. |
+| Catalog       | The documents your agent retrieved (by `source_id`): times retrieved, turns, how many times the answer overlapped them, versions seen. Open one to see its chunks.                                            |
+| Usage         | The metrics M3, M4, M5 and M8 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                             |
+
+**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow-edge usage evaluator". Send that data and the figure appears; nothing else to configure. The signals:
+
+| Signal | Name               | Unlocked by                                                                                      |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------ |
+| S1     | Turn               | Agent spans (`agent.turn` of ctxflow-otel, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN) |
+| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Actions)        |
+| S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow-otel tool calls)                         |
+| S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                     |
+| S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)       |
+| S6     | Item content hash  | ctxflow-edge `CustodyProcessor`                                                                  |
+| S7     | Usage              | ctxflow-edge usage evaluator (needs the edge worker and spans that carry text)                   |
+
+## 7. Read the results through the API
+
+Everything the web views show is also available through the API. Every read endpoint below needs the permission `environment:read` and answers `404` for a project, environment or conversation of another organization.
 
 ### Authentication
 
@@ -54,8 +91,8 @@ The examples below use `<cookie>` for that `<cookie name>=<cookie value>` pair.
 
 ### Where the ids are
 
-- **Project id**: shown on the project page (`<core>/projects`, open the project), with a copy button, and in its URL (`<core>/projects/<projectId>`).
-- **Environment id**: shown on the same page, in the list of environments, with a copy button. The API gives it too: `GET <core>/api/projects/<projectId>/environments` returns the environments in creation order (Development, Staging, Production, then yours), each with its `id` and `slug`.
+- **Project id**: shown on the project page (`<core>/projects`, open the project), with a copy button, and in its URL (`<core>/projects/<projectId>`). The environment views have the environment id in the URL too (`<core>/projects/<projectId>/environments/<environmentId>/conversations`).
+- **Environment id**: shown on the same page, in the list of environments, with a copy button. The API gives it too: `GET <core>/api/projects/<projectId>/environments` returns the environments in creation order (Development, Staging, Production, then yours), each with its `id` and `slug`. The web app lists them in the same order.
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
@@ -86,6 +123,13 @@ curl -H "Cookie: <cookie>" \
 #            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
 
+Filters (all optional, they combine): `user` (the user id as received), `agent` (numeric agent id), `from` (inclusive) and `to` (exclusive), ISO 8601 with `Z` or an offset. `dateMode` says what the dates bound: `started` (default) the first time the conversation was seen, `active` any activity in the range. The agents of an environment, for the `agent` filter:
+
+```sh
+curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/agents"
+# [{"id":3,"serviceName":"my-agent","name":null}]
+```
+
 List pages use `limit` (1-100, default 50) and `cursor`: pass the previous `nextCursor` to get the next page; it is `null` on the last page.
 
 Turns of a conversation, in time order (`conversationId` is the numeric `id`, not the `key`):
@@ -105,7 +149,7 @@ curl -H "Cookie: <cookie>" \
 Two turn fields need a note:
 
 - `status` is the status of the turn span itself, as OpenTelemetry defines it: `ok`, `error` or `unset`. `unset` is the default and means the instrumentation did not set a status; it does **not** mean success or failure. A turn whose tool failed is still `unset` when your code did not mark the turn span as an error: the failure is on the tool call (`toolCalls[].status`) and shows as a `tool_failed` omission. Set the status of the turn span if you want the turn itself to read `error`.
-- `closed` is reserved for a future "no more spans of this trace are expected" mark. It is always `false` today; ignore it.
+- `closed` is reserved for a future "no more spans of this trace are expected" mark. It is always `false` today; ignore it. A turn is complete when its spans stopped arriving (about a minute after the end of the turn), not when `closed` says so.
 
 ### Metrics
 
@@ -133,7 +177,7 @@ Query (all optional): `from` (inclusive) and `to` (exclusive), ISO 8601 with a t
 
 Notes:
 
-- **M4 counts server tool calls only.** A tool that runs inside your agent process and sends no span from a server (for example a client-only function tool) is a client call and is not in M4: with only such calls M4 is `0` of `0`. M4 is about calls the server side saw and could tie to a user and a conversation.
+- **M4 is the share of server tool calls tied to a user and a conversation.** It counts **server tool calls only**. A tool that runs inside your agent process and sends no span from a server (for example a client-only function tool) is a client call and is not in M4: with only such calls M4 is `0` of `0`. M4 is about calls the server side saw and could tie to a user and a conversation.
 - **M8 says "overlap detected", never "ignored".** The check is `lexical-overlap-v1` (3-grams, threshold 0.2); how well it matches a human judgment is unknown. `unlinkedAssessments` counts scored items with no retrieved item behind them; they are not in M8.
 - **`unavailable`.** A metric whose signals are missing in the environment comes with `"status":"unavailable"`, `numerator`, `denominator` and `ratio` as `null`, and a `reason` that names the missing signal and what unlocks it. It is never `0`. `M3` is unavailable only when the environment has recorded no retrieval call at all. An available metric with denominator 0 has `ratio: null` and a `reason`.
 
@@ -170,6 +214,28 @@ curl -H "Cookie: <cookie>" \
 ```
 
 Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`context_ignored`, `no_retrieval` or `tool_failed`), `limit` and `cursor`. The omissions of one turn are also inside its detail (`omissions`), for the available kinds only. There is no per-conversation omissions endpoint.
+
+### Actions per user
+
+Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval and rerank calls are not actions. Needs S3 (tools); the user needs S2, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
+
+```sh
+curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/users?limit=20"
+# {"items":[{"userRef":"luis","calls":5,"failures":1,"remoteCalls":3,"localCalls":2,"lastCallAt":"..."}],
+#  "nextCursor":null,"summary":{"totals":{...},"users":1,"byTool":[{"toolName":"write_note","calls":5,"failures":1}]},
+#  "unattributed":{"calls":0,...},"unavailable":null}
+```
+
+The calls themselves, newest first. `user=<id>` keeps one user, `unattributed=true` the calls with no user (both together answer `400`):
+
+```sh
+curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/calls?user=luis&limit=20"
+# {"items":[{"id":5,"toolName":"write_note","status":"error","remote":true,"sides":["client","server"],
+#            "userRef":"luis","agentId":3,"conversationId":2,"turnId":7,"conversationKey":"...","occurredAt":"..."}],
+#  "nextCursor":null,"unavailable":null}
+```
+
+When the tool calls were not received, `unavailable` carries the reason and no number is a 0.
 
 ### Consulted catalog
 
