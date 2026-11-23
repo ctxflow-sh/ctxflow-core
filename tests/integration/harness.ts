@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type postgres from "postgres";
 import { inject } from "vitest";
@@ -81,24 +81,40 @@ export function getRaw(
   return fetch(`${server.baseUrl}${path}`, { headers: { cookie } });
 }
 
-/** Seeds an environment, posts every request of a spike fixture and waits for the normalizer. */
+const fixtureUrl = (file: string): URL =>
+  new URL(`../fixtures/spike/${file}`, import.meta.url);
+
+/** Requests of a gzip fixture of `tests/fixtures/spike`. */
+function fixtureRequests(file: string): unknown[] {
+  return JSON.parse(
+    gunzipSync(readFileSync(fixtureUrl(file))).toString("utf8"),
+  ) as unknown[];
+}
+
+/**
+ * Seeds an environment, posts every request of a spike fixture and waits for the normalizer. With
+ * `observe`, it also posts the observer events of the spike (`<name>.observe.otlp.json.gz`: the
+ * `index.change` and `source.version` spans, M12 T8).
+ */
 export async function ingestFixture(
   admin: postgres.Sql,
   server: Pick<RunningServer, "baseUrl">,
   name: string,
+  options: { observe?: boolean } = {},
 ): Promise<Tenant> {
   const tenant = await seedTenant(admin, name.replace("_", "-"));
-  const file = new URL(
-    `../fixtures/spike/${name}.otlp.json.gz`,
-    import.meta.url,
-  );
-  const requests = JSON.parse(
-    gunzipSync(readFileSync(file)).toString("utf8"),
-  ) as unknown[];
-  for (const body of requests) {
-    const res = await postTraces(server, tenant.secret, body);
-    if (res.status !== 200) {
-      throw new Error(`POST /v1/traces -> ${res.status}`);
+  const files = [`${name}.otlp.json.gz`];
+  const observe = `${name}.observe.otlp.json.gz`;
+  // A database without observer events (the SQL-API spike has none) has no such file.
+  if (options.observe === true && existsSync(fixtureUrl(observe))) {
+    files.push(observe);
+  }
+  for (const file of files) {
+    for (const body of fixtureRequests(file)) {
+      const res = await postTraces(server, tenant.secret, body);
+      if (res.status !== 200) {
+        throw new Error(`POST /v1/traces -> ${res.status}`);
+      }
     }
   }
   await waitNormalized(admin, tenant);
