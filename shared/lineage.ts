@@ -1,0 +1,161 @@
+import { z } from "zod";
+
+/**
+ * Lineage of a retrieved context item (M12, core-architecture §4.3): was the chunk in the index
+ * at the time of the retrieval (C4) and was its source still the published one (C6). Computed at
+ * read time from the observer events; every verdict that is not certain says so with a reason,
+ * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the SQL view
+ * `context_item_lineage` returns these codes and the API returns this shape.
+ */
+
+/** C4: validity of the chunk in the index at t. */
+export const C4_VALIDITIES = [
+  "valid",
+  "not_valid",
+  "unknown",
+  "ambiguous",
+] as const;
+
+/** C6: state of the source of the item at t (`SourceState` of the semconv registry). */
+export const C6_STATES = ["current", "stale", "unknown", "ambiguous"] as const;
+export type C6State = (typeof C6_STATES)[number];
+
+/** Why the validity of C4 is what it is (`validityReasonCode`). */
+export const C4_REASON_CODES = [
+  "in_interval",
+  "deleted_before_t",
+  "not_indexed_yet",
+  "never_observed",
+  "no_index_signal",
+  "not_a_chunk",
+  "no_retrieval_time",
+  "within_poll_window",
+  "resync_gap",
+  "multiple_indexes",
+] as const;
+export type C4ReasonCode = (typeof C4_REASON_CODES)[number];
+
+/** Why the state of C6 is what it is (`sourceReasonCode`). */
+export const C6_REASON_CODES = [
+  "source_deleted",
+  "hash_mismatch",
+  "hash_match",
+  "within_poll_window",
+  "resync_gap",
+  "multiple_sources",
+  "multiple_indexes",
+  "no_source_id",
+  "no_item_hash",
+  "source_not_observed",
+  "source_level_n1",
+  "no_published_hash",
+  "no_source_signal",
+  "no_retrieval_time",
+] as const;
+export type C6ReasonCode = (typeof C6_REASON_CODES)[number];
+
+/** The state each C6 reason implies; a pair outside this table is a bug. */
+export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
+  source_deleted: "stale",
+  hash_mismatch: "stale",
+  hash_match: "current",
+  within_poll_window: "ambiguous",
+  resync_gap: "ambiguous",
+  multiple_sources: "ambiguous",
+  multiple_indexes: "ambiguous",
+  no_source_id: "unknown",
+  no_item_hash: "unknown",
+  source_not_observed: "unknown",
+  source_level_n1: "unknown",
+  no_published_hash: "unknown",
+  no_source_signal: "unknown",
+  no_retrieval_time: "unknown",
+};
+
+/** One sentence per reason code, in the words the UI and the omissions show. */
+export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
+  {
+    in_interval: "The chunk was in the index when it was retrieved",
+    deleted_before_t:
+      "The chunk had been deleted from the index when it was retrieved",
+    not_indexed_yet: "The chunk was not in the index yet when it was retrieved",
+    never_observed:
+      "The index observer has no event of this chunk before the retrieval",
+    no_index_signal: "The environment has no index observer (S9)",
+    not_a_chunk: "The item is not a chunk, so it has no index entry",
+    no_retrieval_time: "The retrieval has no start time",
+    within_poll_window:
+      "The retrieval happened inside the poll window of the change: it may have come before or after",
+    resync_gap:
+      "The retrieval falls in the gap that a resync baseline closes, and the baseline changes the state",
+    multiple_indexes:
+      "Two indexes disagree about the chunk, or about its source hash, at that time",
+    source_deleted: "The source was deleted when the chunk was retrieved",
+    hash_mismatch:
+      "The hash of the chunk differs from the source hash published at that time",
+    hash_match:
+      "The hash of the chunk equals the source hash published at that time",
+    multiple_sources:
+      "Two sources publish the same source id with different hashes at that time",
+    no_source_id: "The item does not declare ctxflow.source_id",
+    no_item_hash:
+      "Neither the span nor the index interval gives ctxflow.source_hash for the item",
+    source_not_observed:
+      "The source has no observer event before the retrieval",
+    source_level_n1:
+      "The source is observed at level N1 (no hash of the original): needs N2",
+    no_published_hash:
+      "The source event is level N2 but carries no source hash to compare",
+    no_source_signal: "The environment has no source observer (S10)",
+  };
+
+/** Where the hash compared for C6 came from. */
+export const HASH_ORIGINS = ["span", "index-c1"] as const;
+
+/** `verified`: the C1 of the span equals the C1 of the index interval; `unresolved`: unknown. */
+export const LINEAGE_CONFIDENCES = [
+  "verified",
+  "observed",
+  "unresolved",
+] as const;
+
+const itemLineageSchema = z.object({
+  contextItemId: z.number().int(),
+  toolCallId: z.number().int(),
+  rank: z.number().int(),
+  kind: z.string(),
+  ref: z.string(),
+  /** Instant of the retrieval: the tool call start, else the turn start; null when neither exists. */
+  t: z.string().nullable(),
+  tOrigin: z.enum(["tool_call", "turn"]).nullable(),
+  validity: z.enum(C4_VALIDITIES),
+  validityReasonCode: z.enum(C4_REASON_CODES),
+  validityReason: z.string(),
+  sourceState: z.enum(C6_STATES),
+  sourceReasonCode: z.enum(C6_REASON_CODES),
+  sourceReason: z.string(),
+  /** Source hash, version and level published at t by the source that decides (null when none). */
+  published: z.object({
+    sourceName: z.string().nullable(),
+    hash: z.string().nullable(),
+    version: z.string().nullable(),
+    level: z.enum(["N1", "N2"]).nullable(),
+  }),
+  hashOrigin: z.enum(HASH_ORIGINS).nullable(),
+  confidence: z.enum(LINEAGE_CONFIDENCES),
+  /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
+  indexNames: z.array(z.string()),
+  indexEventIds: z.array(z.number().int()),
+  sourceEventIds: z.array(z.number().int()),
+  evidenceIds: z.array(z.number().int()),
+});
+export type ItemLineage = z.infer<typeof itemLineageSchema>;
+
+/** Lineage of every context item of one turn, in call and rank order. */
+export const turnLineageSchema = z.object({
+  turnId: z.number().int(),
+  items: z.array(itemLineageSchema),
+  /** True when a call returned more than `MAX_ITEMS_PER_CALL` items (the first ones are shown). */
+  truncated: z.boolean(),
+});
+export type TurnLineage = z.infer<typeof turnLineageSchema>;

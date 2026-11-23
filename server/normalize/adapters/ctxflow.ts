@@ -79,7 +79,8 @@ import {
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "10";
+// 11: context items carry `source_key` (M12); the new version replays the ledger.
+const VERSION = "11";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
