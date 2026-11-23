@@ -24,6 +24,8 @@ const props = defineProps<{
     tools: MissingSignal[];
     retrieval: MissingSignal[];
     usage: MissingSignal[];
+    /** Source id and version of the chunks (S5); optional. */
+    metadata?: MissingSignal[];
   };
 }>();
 
@@ -196,7 +198,23 @@ const retrievedCount = computed(() =>
           data-testid="usage-unavailable-note"
         >
           Usage column hidden: needs
-          {{ missing.usage.map((m) => `${m.signal} ${m.name}`).join(", ") }}.
+          {{
+            missing.usage
+              .map((m) => `${m.signal} ${m.name} (${m.unlockedBy})`)
+              .join(", ")
+          }}.
+        </p>
+        <p
+          v-if="s.retrieval && (missing.metadata?.length ?? 0) > 0"
+          class="mt-2 text-xs text-muted-foreground"
+          data-testid="metadata-unavailable-note"
+        >
+          Source and version of the chunks not available: needs
+          {{
+            (missing.metadata ?? [])
+              .map((m) => `${m.signal} ${m.name} (${m.unlockedBy})`)
+              .join(", ")
+          }}.
         </p>
       </div>
     </li>

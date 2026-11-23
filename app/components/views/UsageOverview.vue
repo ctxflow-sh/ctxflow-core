@@ -72,7 +72,7 @@ const peak = computed(() =>
             <UnavailableBanner
               compact
               what="This count"
-              reason="Needs M8 to be available"
+              :reason="byId.get('M8')?.reason ?? null"
               testid="usage-unlinked-unavailable"
             />
           </div>

@@ -92,6 +92,7 @@ const missing = computed(() => ({
   tools: view.missing(["S3"]),
   retrieval: view.missing(["S4"]),
   usage: view.missing(["S7"]),
+  metadata: view.missing(["S5"]),
 }));
 </script>
 

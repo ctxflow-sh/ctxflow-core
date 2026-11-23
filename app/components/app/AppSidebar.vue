@@ -2,14 +2,7 @@
 /** App navigation sidebar. Collapses to an icon rail. */
 import type { Component } from "vue";
 import { toast } from "vue-sonner";
-import {
-  FolderKanban,
-  House,
-  LayoutTemplate,
-  LogOut,
-  Palette,
-  Users,
-} from "lucide-vue-next";
+import { FolderKanban, House, LogOut, Palette, Users } from "lucide-vue-next";
 import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
 import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
@@ -45,10 +38,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "System",
-    items: [
-      { to: "/ui-kit", label: "UI kit", icon: Palette },
-      { to: "/design", label: "Design mockups", icon: LayoutTemplate },
-    ],
+    items: [{ to: "/ui-kit", label: "UI kit", icon: Palette }],
   },
 ];
 
