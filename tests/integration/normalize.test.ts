@@ -68,6 +68,7 @@ interface Usage {
   byConversation: Record<string, Partial<Record<OmissionKind, number>>>;
   /** Spike split of the retrieved chunks by C6 state (M12 T8); absent when the DB has none. */
   c6Coverage?: {
+    status: string;
     total: number;
     known: number;
     ambiguous: number;
@@ -221,6 +222,7 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       if (usage.c6Coverage !== undefined) {
         // C6 is never a false 0: the coverage says what it leaves out (M12).
         expect({
+          status: c6?.status,
           total: c6?.coverage?.total,
           known: c6?.coverage?.known,
           ambiguous: c6?.coverage?.ambiguous,
