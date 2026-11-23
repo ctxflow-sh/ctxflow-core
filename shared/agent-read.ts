@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { metricsQuerySchema } from "./metrics";
-import type { Omission } from "./omissions";
+import type { Omission, UnavailableOmissionKind } from "./omissions";
 
 /** Context items returned per tool call; more set `contextItemsTruncated`. */
 export const MAX_ITEMS_PER_CALL = 200;
@@ -52,7 +52,8 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-interface AgentRef {
+/** An agent as the read API names it. */
+export interface AgentRef {
   id: number;
   serviceName: string;
   name: string | null;
@@ -69,6 +70,22 @@ export interface ConversationSummary {
   firstSeen: string;
   lastSeen: string;
   turnCount: number;
+  /**
+   * Tool calls of the conversation, counted as the actions view counts them: logical calls of
+   * kind `tool` (a client + server pair counts once; retrieval and rerank calls are not tool
+   * calls). Null without S3.
+   */
+  toolCalls: number | null;
+  /** Of `toolCalls`, those with status error on either side (the actions `failures`); null without S3. */
+  failedToolCalls: number | null;
+  /**
+   * Omissions of the kinds the environment can compute (see `omissionKindsUnavailable`). A count
+   * with unavailable kinds is PARTIAL: the reader must say so, never present it as a total. Null
+   * only when no kind is available.
+   */
+  omissions: number | null;
+  /** Omission kinds not counted in `omissions`, each with its reason (the same as `TurnDetail.unavailableOmissions`). */
+  omissionKindsUnavailable: UnavailableOmissionKind[];
 }
 
 export interface TurnSummary {
@@ -108,11 +125,46 @@ export interface ToolCallView {
   contextItemsTruncated: boolean;
 }
 
+/** Usage method whose verdicts the API reports (the one metric M8 and the omissions use). */
+export const USAGE_METHOD = "lexical-overlap-v1";
+
+/** Verdict of the usage evaluator on one retrieved item of a turn. */
+export interface ItemUsage {
+  /** The item ref the verdict is about (the `ref` of a `ContextItemView`). */
+  ref: string;
+  /** True when the item text overlaps the answer (overlap detected). */
+  used: boolean;
+  /** Overlap measure, 0..1. */
+  overlap: number;
+}
+
+/** Usage assessment of a turn: only the items that were scored have a verdict. */
+export interface TurnUsage {
+  method: typeof USAGE_METHOD;
+  /** Overlap threshold the evaluator applied; null when it did not say. */
+  threshold: number | null;
+  /** Assessments of the turn (scored or not, linked or not). 0: the turn was not assessed. */
+  assessments: number;
+  /**
+   * True when the turn has assessments and every one reports all the retrievals (the M8 rule).
+   * When false with `assessments > 0` the verdicts are provisional: M8 and the omissions leave the turn out.
+   */
+  complete: boolean;
+  /** Items scored and linked to a retrieved item, one per ref. */
+  items: ItemUsage[];
+}
+
 export interface TurnDetail extends TurnSummary {
+  /** The conversation id as emitted by the instrumentation; null when the turn names none. */
+  conversationKey: string | null;
   agent: AgentRef | null;
   principalRef: string | null;
   closed: boolean;
   toolCalls: ToolCallView[];
   /** Omissions of the turn, only of the kinds the environment can compute (see `Omission`). */
   omissions: Omission[];
+  /** Omission kinds left out because the environment lacks their signals, each with the reason (never a 0). */
+  unavailableOmissions: UnavailableOmissionKind[];
+  /** Usage verdicts of the retrieved items; null when the environment has no S7 (usage). */
+  usage: TurnUsage | null;
 }

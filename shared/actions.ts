@@ -63,9 +63,31 @@ interface UserActions extends ActionTotals {
  * `/calls?unattributed=true`) also need identity (S2), like metric M4.
  */
 
+/** Calls and failures of one tool in the slice. */
+interface ToolActions {
+  toolName: string;
+  calls: number;
+  failures: number;
+}
+
+/** Whole-slice figures above the per-user list: they do not depend on the page. */
+export interface ActionsSummary {
+  /** All logical calls of the slice, attributed or not. */
+  totals: ActionTotals;
+  /** Distinct end users with at least one call. */
+  users: number;
+  /** The tools with most calls, at most 10, most first. */
+  byTool: ToolActions[];
+}
+
 /** Response of `GET .../actions/users`: users by calls, most first. */
 export interface ActionUsersPage extends Page<UserActions> {
-  /** Calls whose turn names no user; always present, on every page. Null when unavailable. */
+  /**
+   * Whole-slice summary (it does not depend on the page). Only the first page (no `cursor`) has
+   * it: pages after it, and an unavailable environment, have `null`.
+   */
+  summary: ActionsSummary | null;
+  /** Calls whose turn names no user; present on every page. Null when unavailable. */
   unattributed: ActionTotals | null;
   /** Why the actions cannot be computed (tool calls not received); then no figure is a 0. */
   unavailable: string | null;
@@ -89,6 +111,8 @@ export interface ActionCall {
   agentId: number | null;
   conversationId: number | null;
   turnId: number;
+  /** The conversation id as emitted by the instrumentation; null with no conversation. */
+  conversationKey: string | null;
   /** ISO 8601, event time of the turn. */
   occurredAt: string;
 }

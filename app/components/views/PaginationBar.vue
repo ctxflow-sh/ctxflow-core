@@ -3,14 +3,19 @@
 import { ChevronLeft, ChevronRight } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 
-defineProps<{
-  /** Rows on this page. */
-  shown: number;
-  hasNewer: boolean;
-  hasOlder: boolean;
-  /** What the rows are, e.g. "conversations". */
-  noun: string;
-}>();
+withDefaults(
+  defineProps<{
+    /** Rows on this page. */
+    shown: number;
+    hasNewer: boolean;
+    hasOlder: boolean;
+    /** What the rows are, e.g. "conversations". */
+    noun: string;
+    /** How the rows are ordered. */
+    order?: string;
+  }>(),
+  { order: "newest first" },
+);
 defineEmits<{ newer: []; older: [] }>();
 </script>
 
@@ -20,7 +25,7 @@ defineEmits<{ newer: []; older: [] }>();
     data-testid="pagination"
   >
     <span data-testid="pagination-count"
-      >{{ shown }} {{ noun }} · newest first</span
+      >{{ shown }} {{ noun }} · {{ order }}</span
     >
     <div class="flex gap-2">
       <Button

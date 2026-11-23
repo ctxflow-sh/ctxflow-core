@@ -2,6 +2,7 @@
 /** Mockup: tool calls per end user. */
 import ActionsSummary from "@/components/views/ActionsSummary.vue";
 import ActionsTable from "@/components/views/ActionsTable.vue";
+import ActionUsersList from "@/components/views/ActionUsersList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
@@ -9,7 +10,7 @@ import StateSwitcher from "@/components/design/StateSwitcher.vue";
 import { Input } from "@/components/ui/input";
 import {
   ACTIONS,
-  ACTIONS_SUMMARY,
+  ACTION_USERS,
   hasSignals,
   missingSignals,
 } from "@/design/fixtures";
@@ -20,7 +21,7 @@ const { state, caps, to } = useDesignState();
 const available = computed(() => hasSignals(caps.value, ["S2", "S3"]));
 const user = ref("");
 const rows = computed(() =>
-  ACTIONS.filter((a) => a.principalRef.includes(user.value)),
+  ACTIONS.filter((a) => (a.userRef ?? "").includes(user.value)),
 );
 </script>
 
@@ -40,7 +41,17 @@ const rows = computed(() =>
         testid="unavailable-actions"
       />
       <template v-else>
-        <ActionsSummary :summary="ACTIONS_SUMMARY" class="mb-6" />
+        <ActionsSummary
+          v-if="ACTION_USERS.summary"
+          :summary="ACTION_USERS.summary"
+          class="mb-6"
+        />
+        <ActionUsersList
+          :page="ACTION_USERS"
+          :selected-user="null"
+          :unattributed-selected="false"
+          class="mb-6"
+        />
         <div class="mb-4 w-56">
           <Input
             v-model="user"
@@ -54,8 +65,8 @@ const rows = computed(() =>
           class="pt-3 text-sm text-muted-foreground"
           data-testid="actions-count"
         >
-          Showing {{ rows.length }} of {{ ACTIONS_SUMMARY.total }} tool calls ·
-          newest first
+          Showing {{ rows.length }} of
+          {{ ACTION_USERS.summary?.totals.calls }} tool calls · newest first
         </p>
       </template>
     </EnvironmentGate>

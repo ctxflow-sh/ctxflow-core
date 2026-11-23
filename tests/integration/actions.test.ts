@@ -272,6 +272,19 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
         localCalls: 0,
       }),
     );
+    // The whole-slice summary on the first page: totals, users and calls per tool.
+    expect(users.summary).toEqual({
+      totals: expect.objectContaining({
+        calls: 5,
+        failures: 1,
+        remoteCalls: 4,
+        localCalls: 1,
+      }),
+      users: 2,
+      byTool: expect.any(Array),
+    });
+    expect(users.summary?.byTool.reduce((n, t) => n + t.calls, 0)).toBe(5);
+    expect(users.summary?.byTool.reduce((n, t) => n + t.failures, 0)).toBe(1);
     // Nothing is dropped: users + unattributed = every logical call of the environment.
     const total =
       users.items.reduce((n, u) => n + u.calls, 0) +
@@ -298,6 +311,9 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       `${base(a)}/users?limit=1&cursor=${encodeURIComponent(first.nextCursor ?? "")}`,
     );
     expect(second.items.map((u) => u.userRef)).toEqual(["bob"]);
+    // Only the first page carries the summary.
+    expect(first.summary).not.toBeNull();
+    expect(second.summary).toBeNull();
     expect(second.nextCursor).toBeNull();
     expect(second.unattributed?.calls).toBe(1);
   });

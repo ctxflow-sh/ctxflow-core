@@ -94,7 +94,7 @@ const peak = computed(() =>
           :data-status="k.status"
         >
           <div>
-            <p class="flex items-center gap-2 text-sm font-medium">
+            <div class="flex items-center gap-2 text-sm font-medium">
               {{ k.label }}
               <Badge
                 v-if="k.status === 'available'"
@@ -102,7 +102,7 @@ const peak = computed(() =>
                 data-testid="omission-count"
                 >{{ k.count }}</Badge
               >
-            </p>
+            </div>
             <p
               class="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground"
             >

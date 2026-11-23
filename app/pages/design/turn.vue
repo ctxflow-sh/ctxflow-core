@@ -38,7 +38,7 @@ const missing = computed(() => ({
     </NuxtLink>
     <ViewHeader
       eyebrow="Observe · prod"
-      :title="`Turn ${detail.turn.seq} of ${FEATURED_CONVERSATION.key}`"
+      :title="`Turn ${detail.seq} of ${FEATURED_CONVERSATION.key}`"
       description="What the agent retrieved, which tools it called and how the answer relates to the context."
     />
     <StateSwitcher :state="state" />
@@ -49,22 +49,18 @@ const missing = computed(() => ({
           :key="t.id"
           :class="[
             'rounded-md border px-2.5 py-1 font-mono text-xs',
-            t.seq === detail.turn.seq
+            t.seq === detail.seq
               ? 'border-primary bg-accent text-accent-foreground'
               : 'border-border text-muted-foreground',
           ]"
-          :aria-current="t.seq === detail.turn.seq ? 'step' : undefined"
+          :aria-current="t.seq === detail.seq ? 'step' : undefined"
           title="Mockup: only turn 4 has data"
           >Turn {{ t.seq }}</span
         >
       </div>
-      <TurnHeader :turn="detail.turn" class="mb-8" />
+      <TurnHeader :turn="detail" class="mb-8" />
       <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <TurnTimeline
-          :turn="detail.turn"
-          :usage="detail.usage"
-          :missing="missing"
-        />
+        <TurnTimeline :turn="detail" :missing="missing" />
         <aside
           class="lg:sticky lg:top-6 lg:self-start"
           data-testid="turn-omissions"
@@ -75,7 +71,7 @@ const missing = computed(() => ({
             Omissions in this turn
           </h2>
           <OmissionList
-            :omissions="detail.turn.omissions"
+            :omissions="detail.omissions"
             :unavailable="
               summary.kinds.filter((k) => k.status === 'unavailable')
             "

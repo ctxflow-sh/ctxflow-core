@@ -38,6 +38,7 @@ async function select(organizationId: string): Promise<void> {
     toast.error(errorMessage(error, "Could not switch organization."));
     return;
   }
+  useActiveEnvironment().clear();
   await loadSession();
   await refresh();
   await navigateTo("/projects");

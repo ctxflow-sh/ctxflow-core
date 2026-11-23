@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /** Chunks of one retrieval: rank, score, provenance (source id and version) and usage. */
 import { CircleHelp } from "@lucide/vue";
-import type { ContextItemView } from "#shared/agent-read";
+import type { ContextItemView, ItemUsage } from "#shared/agent-read";
 import UsageBadge from "@/components/views/UsageBadge.vue";
-import type { ItemUsage } from "@/components/views/types";
 import { Badge } from "@/components/ui/badge";
 import { formatScore } from "@/lib/format";
 
@@ -11,6 +10,8 @@ const props = defineProps<{
   items: ContextItemView[];
   /** Usage verdicts by item ref; null when S7 is absent (usage column hidden). */
   usage: ItemUsage[] | null;
+  /** The turn's assessment is incomplete: verdicts are shown muted. */
+  provisional?: boolean;
 }>();
 
 /** Verdict of an item, null when not scored. */
@@ -35,12 +36,13 @@ function usageOf(ref: string): ItemUsage | null {
         <p class="truncate font-mono text-[13px]" data-testid="chunk-ref">
           {{ c.ref }}
         </p>
-        <p
+        <div
           class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
         >
-          <template v-if="c.declaredC1 !== null">
+          <template v-if="c.declaredC1?.source_id">
             <span data-testid="chunk-source">{{ c.declaredC1.source_id }}</span>
             <Badge
+              v-if="c.declaredC1.source_version"
               variant="outline"
               class="px-1.5 py-0 font-mono text-[10px]"
               data-testid="chunk-version"
@@ -61,7 +63,7 @@ function usageOf(ref: string): ItemUsage | null {
           >
             · no content hash
           </span>
-        </p>
+        </div>
       </div>
       <div
         class="col-start-2 flex items-center gap-2 sm:col-start-auto"
@@ -72,8 +74,9 @@ function usageOf(ref: string): ItemUsage | null {
           aria-hidden="true"
         >
           <div
+            v-if="c.score !== null"
             class="h-full rounded-full bg-primary"
-            :style="{ width: `${Math.round((c.score ?? 0) * 100)}%` }"
+            :style="{ width: `${Math.round(c.score * 100)}%` }"
           />
         </div>
         <span class="w-9 text-right font-mono text-xs tabular-nums">{{
@@ -84,7 +87,7 @@ function usageOf(ref: string): ItemUsage | null {
         v-if="usage !== null"
         class="col-start-2 sm:col-start-auto sm:justify-self-end"
       >
-        <UsageBadge :usage="usageOf(c.ref)" />
+        <UsageBadge :usage="usageOf(c.ref)" :provisional="provisional" />
       </div>
     </li>
   </ol>

@@ -23,13 +23,27 @@ type Doc = DocumentsPage["items"][number];
 
 const props = defineProps<{
   page: DocumentsPage;
-  /** Chunks of the document that is loaded on expand (the mock has one). */
-  chunks: { sourceId: string; items: CatalogChunk[] } | null;
+  /** Chunks of the document that is open, once loaded; `sourceId` null is the unknown bucket. */
+  chunks: {
+    sourceId: string | null;
+    items: CatalogChunk[];
+    hasMore?: boolean;
+  } | null;
   /** Signals missing for the usage columns; empty when S7 is present. */
   missingUsage: MissingSignal[];
+  /** A page of chunks is loading: "More chunks" is disabled meanwhile. */
+  loadingMore?: boolean;
 }>();
 
-const open = ref<string | null>(props.chunks?.sourceId ?? null);
+const emit = defineEmits<{
+  /** A row was opened (the document) or closed (null): the parent loads the chunks. */
+  expand: [doc: Doc | null];
+  moreChunks: [];
+}>();
+
+const open = ref<string | null>(
+  props.chunks === null ? null : (props.chunks.sourceId ?? "__unknown__"),
+);
 const usageOn = computed(() => props.missingUsage.length === 0);
 const withoutSourcePct = computed(() =>
   Math.round(
@@ -44,7 +58,9 @@ function keyOf(d: Doc): string {
 
 /** Toggles the chunks of a document. */
 function toggle(d: Doc): void {
-  open.value = open.value === keyOf(d) ? null : keyOf(d);
+  const closing = open.value === keyOf(d);
+  open.value = closing ? null : keyOf(d);
+  emit("expand", closing ? null : d);
 }
 
 /** `used / assessed` as a percentage; null when nothing was assessed (never 0 %). */
@@ -199,7 +215,14 @@ function usedPct(c: { used: number; assessed: number }): string | null {
               <TableCell />
               <TableCell :colspan="usageOn ? 7 : 5" class="py-3">
                 <template v-if="chunks && chunks.sourceId === d.sourceId">
+                  <p
+                    v-if="chunks.items.length === 0"
+                    class="text-sm text-muted-foreground"
+                  >
+                    No chunks in the range.
+                  </p>
                   <ul
+                    v-if="chunks.items.length > 0"
                     class="flex flex-col divide-y divide-border rounded-md border border-border bg-card"
                   >
                     <li
@@ -226,10 +249,23 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                       }}</span>
                     </li>
                   </ul>
+                  <button
+                    v-if="chunks.hasMore"
+                    type="button"
+                    class="mt-2 text-sm text-primary hover:underline disabled:opacity-50"
+                    :disabled="loadingMore"
+                    data-testid="catalog-chunks-more"
+                    @click="$emit('moreChunks')"
+                  >
+                    More chunks
+                  </button>
                 </template>
-                <p v-else class="text-sm text-muted-foreground">
-                  Chunks load when the row opens (the mock holds them for
-                  kb/refunds-policy only).
+                <p
+                  v-else
+                  class="text-sm text-muted-foreground"
+                  data-testid="catalog-chunks-loading"
+                >
+                  Loading chunks...
                 </p>
               </TableCell>
             </TableRow>

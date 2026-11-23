@@ -56,7 +56,13 @@ defineProps<{ turn: TurnDetail }>();
     </div>
     <div class="flex items-center gap-2 sm:col-span-2 lg:col-span-4">
       <Badge
-        :variant="turn.status === 'ok' ? 'soft' : 'destructive'"
+        :variant="
+          turn.status === 'error'
+            ? 'destructive'
+            : turn.status === 'ok'
+              ? 'soft'
+              : 'outline'
+        "
         data-testid="turn-status"
         >{{ turn.status ?? "unknown" }}</Badge
       >

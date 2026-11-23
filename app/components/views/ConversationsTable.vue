@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /** Conversations list. Each row carries the facts that tell where to look first. */
 import type { RouteLocationRaw } from "vue-router";
-import type { ConversationRow } from "@/components/views/types";
+import type { ConversationSummary } from "#shared/agent-read";
+import { OMISSION_CATALOG } from "#shared/omissions";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -14,10 +15,17 @@ import {
 import { formatDateTime } from "@/lib/format";
 
 defineProps<{
-  rows: ConversationRow[];
+  rows: ConversationSummary[];
   /** Where a row leads (the turn timeline of the conversation). */
-  rowTo: (row: ConversationRow) => RouteLocationRaw;
+  rowTo: (row: ConversationSummary) => RouteLocationRaw;
 }>();
+
+/** Tooltip of an omission count that does not cover every kind: the kinds left out and why (server reasons). */
+function missingKinds(row: ConversationSummary): string {
+  return row.omissionKindsUnavailable
+    .map((k) => `${OMISSION_CATALOG[k.kind].label}: ${k.reason}`)
+    .join("\n");
+}
 </script>
 
 <template>
@@ -93,16 +101,27 @@ defineProps<{
             >
           </TableCell>
           <TableCell class="text-right" data-testid="cell-omissions">
-            <template v-if="r.omissions !== null">
+            <div
+              v-if="r.omissions !== null"
+              class="flex items-center justify-end gap-1.5"
+            >
               <Badge v-if="r.omissions > 0" variant="soft">{{
                 r.omissions
               }}</Badge>
               <span v-else class="text-muted-foreground tabular-nums">0</span>
-            </template>
+              <span
+                v-if="r.omissionKindsUnavailable.length > 0"
+                class="cursor-help text-[11px] text-warning"
+                :title="`Partial count. Not counted:\n${missingKinds(r)}`"
+                data-testid="cell-omissions-partial"
+                >partial</span
+              >
+            </div>
             <span
               v-else
-              class="text-muted-foreground"
-              title="Needs S4 Retrieval and S7 Usage"
+              class="cursor-help text-muted-foreground"
+              :title="`Not available:\n${missingKinds(r)}`"
+              data-testid="cell-omissions-na"
               >n/a</span
             >
           </TableCell>

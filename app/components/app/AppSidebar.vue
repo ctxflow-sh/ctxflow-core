@@ -10,6 +10,7 @@ import {
   Palette,
   Users,
 } from "lucide-vue-next";
+import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
 import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
@@ -53,6 +54,34 @@ const NAV: { label: string; items: NavItem[] }[] = [
 
 const route = useRoute();
 const session = useSession();
+const { active: activeEnvironment, clear: forgetEnvironment } =
+  useActiveEnvironment();
+/** Views of the environment on screen, else the one looked at last; none until one is opened. */
+const environmentGroup = computed(() => {
+  const { id, environmentId } = route.params;
+  const env =
+    typeof id === "string" && typeof environmentId === "string"
+      ? { projectId: id, environmentId }
+      : activeEnvironment.value;
+  if (env === null) return null;
+  return {
+    label: "Environment",
+    items: ENVIRONMENT_NAV.map((item) => ({
+      to: environmentPath(env.projectId, env.environmentId, item.segment),
+      label: item.label,
+      icon: item.icon,
+    })),
+  };
+});
+/** Groups of the sidebar: the environment views follow "Observe". */
+const groups = computed(() => {
+  const [observe = { label: "Observe", items: [] }, ...rest] = NAV;
+  return [
+    observe,
+    ...(environmentGroup.value === null ? [] : [environmentGroup.value]),
+    ...rest,
+  ];
+});
 
 async function signOut(): Promise<void> {
   const { error } = await useAuthClient().signOut();
@@ -60,6 +89,7 @@ async function signOut(): Promise<void> {
     toast.error("Could not sign out. Please try again.");
     return;
   }
+  forgetEnvironment();
   session.value = null;
   await navigateTo("/login");
 }
@@ -91,7 +121,7 @@ async function signOut(): Promise<void> {
           <SidebarMenuItem><OrgSwitcher /></SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      <SidebarGroup v-for="group in NAV" :key="group.label">
+      <SidebarGroup v-for="group in groups" :key="group.label">
         <SidebarGroupLabel
           class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
         >

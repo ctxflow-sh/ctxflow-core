@@ -1,0 +1,9 @@
+/** Reader of the current route's query: the first string value of a parameter, `""` when absent. */
+export function useQueryParam(): (name: string) => string {
+  const route = useRoute();
+  return (name) => {
+    const v = route.query[name];
+    const first = Array.isArray(v) ? v[0] : v;
+    return typeof first === "string" ? first : "";
+  };
+}

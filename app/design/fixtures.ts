@@ -3,7 +3,11 @@
  * `shared/` (and the proposed view models of `components/views/types.ts`), so the views can be
  * wired to the API later without reshaping.
  */
-import type { TurnDetail } from "#shared/agent-read";
+import type {
+  ConversationSummary,
+  TurnDetail,
+  TurnUsage,
+} from "#shared/agent-read";
 import {
   SIGNALS,
   SIGNAL_CATALOG,
@@ -25,12 +29,12 @@ import {
   type OmissionKindSummary,
   type OmissionSummary,
 } from "#shared/omissions";
+import { hasSignals, missingSignals } from "@/lib/signals";
 import type {
-  ActionsSummary,
-  ConversationRow,
-  TurnUsage,
-  UserAction,
-} from "@/components/views/types";
+  ActionCall,
+  ActionTotals,
+  ActionUsersPage,
+} from "#shared/actions";
 
 export const DESIGN_STATES = [
   "full",
@@ -102,29 +106,7 @@ export function capabilitiesFor(state: DesignState): EnvironmentCapabilities {
   };
 }
 
-/** True when every signal in `needs` is present in the scenario. */
-export function hasSignals(
-  caps: EnvironmentCapabilities,
-  needs: readonly SignalId[],
-): boolean {
-  return needs.every((s) =>
-    caps.signals.some((c) => c.signal === s && c.present),
-  );
-}
-
-/** Signals of `needs` that the scenario lacks, with the integration that unlocks each. */
-export function missingSignals(
-  caps: EnvironmentCapabilities,
-  needs: readonly SignalId[],
-): { signal: SignalId; name: string; unlockedBy: string }[] {
-  return needs
-    .filter((s) => !hasSignals(caps, [s]))
-    .map((signal) => ({
-      signal,
-      name: SIGNAL_CATALOG[signal].name,
-      unlockedBy: SIGNAL_CATALOG[signal].unlockedBy,
-    }));
-}
+export { hasSignals, missingSignals };
 
 const FULL_FIGURES: Record<MetricId, [number, number]> = {
   M3: [37, 41],
@@ -197,7 +179,7 @@ export function omissionSummaryFor(state: DesignState): OmissionSummary {
 }
 
 /** Conversations page of a scenario; user and tool columns are null when S2 / S3 are absent. */
-export function conversationsFor(state: DesignState): ConversationRow[] {
+export function conversationsFor(state: DesignState): ConversationSummary[] {
   const caps = capabilitiesFor(state);
   const s2 = hasSignals(caps, ["S2"]);
   const s3 = hasSignals(caps, ["S3"]);
@@ -207,19 +189,22 @@ export function conversationsFor(state: DesignState): ConversationRow[] {
     toolCalls: s3 ? c.toolCalls : null,
     failedToolCalls: s3 ? c.failedToolCalls : null,
     omissions: state === "full" ? c.omissions : null,
+    omissionKindsUnavailable: omissionSummaryFor(state).kinds.flatMap((k) =>
+      k.reason === null ? [] : [{ kind: k.kind, reason: k.reason }],
+    ),
   }));
 }
 
 function conv(
   id: number,
-  agent: ConversationRow["agent"],
+  agent: ConversationSummary["agent"],
   user: string | null,
   last: string,
   turns: number,
   tools: number,
   failed: number,
   omissions: number,
-): ConversationRow {
+): ConversationSummary {
   return {
     id,
     key: `conv_${(id * 7919).toString(16).padStart(6, "0")}`,
@@ -235,10 +220,11 @@ function conv(
     toolCalls: tools,
     failedToolCalls: failed,
     omissions,
+    omissionKindsUnavailable: [],
   };
 }
 
-const CONVERSATIONS: ConversationRow[] = [
+const CONVERSATIONS: ConversationSummary[] = [
   conv(12, SUPPORT, "usr_4821", "2026-11-22T09:47:00Z", 6, 9, 1, 4),
   conv(11, SUPPORT, "usr_1077", "2026-11-22T09:31:00Z", 3, 4, 0, 2),
   conv(10, BILLING, "usr_9d03", "2026-11-22T09:12:00Z", 4, 7, 2, 3),
@@ -252,12 +238,15 @@ const CONVERSATIONS: ConversationRow[] = [
 ];
 
 /** Conversation shown by the timeline page. */
-export const FEATURED_CONVERSATION = CONVERSATIONS[0] as ConversationRow;
+export const FEATURED_CONVERSATION = CONVERSATIONS[0] as ConversationSummary;
 
 /** Turn detail of the timeline: a retrieval, a remote tool pair, a failed refund tool and omissions. */
 export const TURN: TurnDetail = {
   id: 87,
   conversationId: FEATURED_CONVERSATION.id,
+  conversationKey: FEATURED_CONVERSATION.key,
+  usage: null,
+  unavailableOmissions: [],
   seq: 4,
   traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
   startedAt: "2026-11-22T09:46:41.200Z",
@@ -405,6 +394,8 @@ function item(
 /** Usage assessment of the featured turn: lexical-overlap-v1, complete; item 6 is not scored. */
 export const TURN_USAGE: TurnUsage = {
   method: "lexical-overlap-v1",
+  threshold: 0.2,
+  assessments: 5,
   complete: true,
   items: [
     { ref: "kb/refunds-policy#c3", used: true, overlap: 0.61 },
@@ -429,26 +420,28 @@ function action(
   id: number,
   user: string,
   tool: string,
-  status: UserAction["status"],
+  status: "ok" | "error",
   remote: boolean,
   at: string,
   conv: number,
   turn: number,
-): UserAction {
+): ActionCall {
   return {
-    toolCallId: id,
-    principalRef: user,
+    id,
+    userRef: user,
     toolName: tool,
     status,
     remote,
-    occurredAt: at,
+    sides: remote ? ["client", "server"] : ["client"],
+    agentId: SUPPORT.id,
     conversationId: conv,
     conversationKey: `conv_${(conv * 7919).toString(16).padStart(6, "0")}`,
     turnId: turn,
+    occurredAt: at,
   };
 }
 
-export const ACTIONS: UserAction[] = [
+export const ACTIONS: ActionCall[] = [
   action(
     305,
     "usr_4821",
@@ -551,18 +544,45 @@ export const ACTIONS: UserAction[] = [
   ),
 ];
 
-export const ACTIONS_SUMMARY: ActionsSummary = {
-  total: 61,
-  failed: 3,
-  users: 5,
-  byTool: [
-    { toolName: "get_order_status", total: 22, failed: 0 },
-    { toolName: "issue_refund", total: 11, failed: 3 },
-    { toolName: "calculate_refund", total: 10, failed: 0 },
-    { toolName: "create_ticket", total: 9, failed: 0 },
-    { toolName: "update_billing_address", total: 5, failed: 0 },
-    { toolName: "cancel_subscription", total: 4, failed: 0 },
+function totals(
+  calls: number,
+  failures: number,
+  remoteCalls: number,
+  lastCallAt: string,
+): ActionTotals {
+  return {
+    calls,
+    failures,
+    remoteCalls,
+    localCalls: calls - remoteCalls,
+    lastCallAt,
+  };
+}
+
+/** `GET /actions/users` of the full scenario: 61 calls, 5 users and 2 unattributed calls. */
+export const ACTION_USERS: ActionUsersPage = {
+  items: [
+    { userRef: "usr_4821", ...totals(24, 3, 9, "2026-11-22T09:46:44Z") },
+    { userRef: "usr_1077", ...totals(15, 0, 6, "2026-11-22T09:12:08Z") },
+    { userRef: "usr_9d03", ...totals(10, 0, 4, "2026-11-21T17:30:51Z") },
+    { userRef: "usr_5b6e", ...totals(7, 0, 3, "2026-11-21T11:02:19Z") },
+    { userRef: "usr_2c4a", ...totals(3, 0, 1, "2026-11-20T15:44:03Z") },
   ],
+  nextCursor: null,
+  unattributed: totals(2, 0, 1, "2026-11-19T10:05:30Z"),
+  unavailable: null,
+  summary: {
+    totals: totals(61, 3, 24, "2026-11-22T09:46:44Z"),
+    users: 5,
+    byTool: [
+      { toolName: "get_order_status", calls: 22, failures: 0 },
+      { toolName: "issue_refund", calls: 11, failures: 3 },
+      { toolName: "calculate_refund", calls: 10, failures: 0 },
+      { toolName: "create_ticket", calls: 9, failures: 0 },
+      { toolName: "update_billing_address", calls: 5, failures: 0 },
+      { toolName: "cancel_subscription", calls: 4, failures: 0 },
+    ],
+  },
 };
 
 export const DOCUMENTS: DocumentsPage = {
@@ -642,19 +662,14 @@ function chunk(
 }
 
 /** Turn detail of a scenario: without S3 there are no tool calls, without S2 no user, without S7 no usage. */
-export function turnFor(state: DesignState): {
-  turn: TurnDetail;
-  usage: TurnUsage | null;
-} {
+export function turnFor(state: DesignState): TurnDetail {
   const caps = capabilitiesFor(state);
   const full = state === "full";
   return {
-    turn: {
-      ...TURN,
-      principalRef: hasSignals(caps, ["S2"]) ? TURN.principalRef : null,
-      toolCalls: hasSignals(caps, ["S3"]) ? TURN.toolCalls : [],
-      omissions: full ? TURN.omissions : [],
-    },
+    ...TURN,
+    principalRef: hasSignals(caps, ["S2"]) ? TURN.principalRef : null,
+    toolCalls: hasSignals(caps, ["S3"]) ? TURN.toolCalls : [],
+    omissions: full ? TURN.omissions : [],
     usage: hasSignals(caps, ["S7"]) ? TURN_USAGE : null,
   };
 }
