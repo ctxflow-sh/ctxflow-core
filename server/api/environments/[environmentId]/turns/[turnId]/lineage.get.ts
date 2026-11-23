@@ -8,9 +8,10 @@ import { turnLineage } from "../../../../../analytics/lineage";
  * the turn detail (`ContextItemView.lineage`).
  */
 export default defineEventHandler(async (event): Promise<TurnLineage> => {
-  const params = await getValidatedRouterParams(event, turnParamsSchema.parse);
   const ctx = await requirePermission(event, { environment: ["read"] });
-  const { environmentId, turnId } = params;
+  const { environmentId, turnId } = await getValidatedRouterParams(event, (p) =>
+    turnParamsSchema.parse(p),
+  );
   const projectId = await requireEnvironmentProject(ctx, environmentId);
   const chain = { tenantId: ctx.tenantId, projectId, environmentId };
   const found = await withTenant(ctx, (tx) => turnLineage(tx, chain, turnId), {

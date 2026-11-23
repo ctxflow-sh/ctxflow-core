@@ -85,6 +85,14 @@ export const indexEvent = pgTable(
       t.chunkId,
       t.observedAt,
     ),
+    /** First event of an index (is the observer already watching it at t). */
+    index("index_event_index_time_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.indexName,
+      t.observedAt,
+    ),
     /** By chunk in every index (the C4 lookup of a context item has no index name). */
     index("index_event_chunk_only_idx").on(
       t.tenantId,

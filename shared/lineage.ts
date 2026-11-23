@@ -43,10 +43,12 @@ export const C6_REASON_CODES = [
   "within_poll_window",
   "resync_gap",
   "multiple_sources",
+  "multiple_indexes",
   "no_source_id",
   "no_item_hash",
   "source_not_observed",
   "source_level_n1",
+  "no_published_hash",
   "no_source_signal",
   "no_retrieval_time",
 ] as const;
@@ -60,10 +62,12 @@ export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
   within_poll_window: "ambiguous",
   resync_gap: "ambiguous",
   multiple_sources: "ambiguous",
+  multiple_indexes: "ambiguous",
   no_source_id: "unknown",
   no_item_hash: "unknown",
   source_not_observed: "unknown",
   source_level_n1: "unknown",
+  no_published_hash: "unknown",
   no_source_signal: "unknown",
   no_retrieval_time: "unknown",
 };
@@ -84,7 +88,8 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
       "The retrieval happened inside the poll window of the change: it may have come before or after",
     resync_gap:
       "The retrieval falls in the gap that a resync baseline closes, and the baseline changes the state",
-    multiple_indexes: "Two indexes disagree about the chunk at that time",
+    multiple_indexes:
+      "Two indexes disagree about the chunk, or about its source hash, at that time",
     source_deleted: "The source was deleted when the chunk was retrieved",
     hash_mismatch:
       "The hash of the chunk differs from the source hash published at that time",
@@ -99,6 +104,8 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
       "The source has no observer event before the retrieval",
     source_level_n1:
       "The source is observed at level N1 (no hash of the original): needs N2",
+    no_published_hash:
+      "The source event is level N2 but carries no source hash to compare",
     no_source_signal: "The environment has no source observer (S10)",
   };
 
@@ -148,5 +155,7 @@ export type ItemLineage = z.infer<typeof itemLineageSchema>;
 export const turnLineageSchema = z.object({
   turnId: z.number().int(),
   items: z.array(itemLineageSchema),
+  /** True when a call returned more than `MAX_ITEMS_PER_CALL` items (the first ones are shown). */
+  truncated: z.boolean(),
 });
 export type TurnLineage = z.infer<typeof turnLineageSchema>;

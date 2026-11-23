@@ -347,6 +347,36 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
       }),
       idx("idx", "chunk-3", "insert", "08:00:00", { resync: true }),
       idx("idx", "chunk-3", "delete", "08:10:10", { since: at("08:10:00") }),
+      // Observer of "late-idx" starts at 08:30: before that nothing is known (never_observed).
+      idx("late-idx", "chunk-4", "insert", "08:30:00", {
+        since: at("08:29:50"),
+      }),
+      // "idx" is watched since 08:00; chunk-5 appears at 08:25, outside any window of t = 08:05.
+      idx("idx", "chunk-5", "insert", "08:25:10", { since: at("08:25:00") }),
+      // chunk-6: two indexes with other C1 hashes of doc-1 (the span gives none).
+      idx("a", "chunk-6", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H1,
+      }),
+      idx("b", "chunk-6", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // chunk-7: the C1 hash changes H1 -> H2 inside the window of t = 08:05:05.
+      idx("idx", "chunk-7", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H1,
+      }),
+      idx("idx", "chunk-7", "update", "08:05:10", {
+        since: at("08:05:00"),
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // doc-6: a level N2 event with no source hash.
+      src("corpus", "doc-6", "insert", "08:00:00", { resync: true }),
       // chunk-2 is in index "a" and was deleted from index "b" at 08:02.
       idx("a", "chunk-2", "insert", "08:00:00", { resync: true }),
       idx("b", "chunk-2", "insert", "07:00:00", { resync: true }),
@@ -443,6 +473,27 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
       { label: "index-window", t: "08:10:05", chunk: "chunk-3" },
       { label: "index-deleted", t: "08:15:00", chunk: "chunk-3" },
       { label: "multi-index", t: "08:05:00", chunk: "chunk-2" },
+      { label: "observer-later", t: "08:05:00", chunk: "chunk-4" },
+      { label: "not-indexed-yet", t: "08:05:00", chunk: "chunk-5" },
+      {
+        label: "conflicting-indexes",
+        t: "08:05:00",
+        chunk: "chunk-6",
+        sourceId: "doc-1",
+      },
+      {
+        label: "index-hash-window",
+        t: "08:05:05",
+        chunk: "chunk-7",
+        sourceId: "doc-1",
+      },
+      {
+        label: "no-published-hash",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-6",
+        sourceHash: H1,
+      },
       {
         label: "late",
         t: "08:05:00",
@@ -532,6 +583,41 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
       ["index-deleted", "not_valid", "deleted_before_t"],
       ["multi-index", "ambiguous", "multiple_indexes"],
     ]);
+
+    // Before the first observation nothing is inferred; the proof of "not there yet" needs a watcher.
+    expect(
+      await Promise.all(
+        ["observer-later", "not-indexed-yet"].map(async (l) => {
+          const i = await of(l);
+          return [l, i.validity, i.validityReasonCode] as const;
+        }),
+      ),
+    ).toEqual([
+      ["observer-later", "unknown", "never_observed"],
+      ["not-indexed-yet", "not_valid", "not_indexed_yet"],
+    ]);
+    // The future insert that proves the chunk was not there yet is in the evidence.
+    const notYet = await of("not-indexed-yet");
+    expect(notYet.indexEventIds).toHaveLength(1);
+    expect(notYet.evidenceIds.length).toBeGreaterThan(0);
+
+    // Index C1 hashes (the span gives none): conflicting indexes and a change inside the window.
+    expect(await of("conflicting-indexes")).toMatchObject({
+      sourceState: "ambiguous",
+      sourceReasonCode: "multiple_indexes",
+    });
+    const hashWindow = await of("index-hash-window");
+    expect(hashWindow).toMatchObject({
+      validity: "valid",
+      sourceState: "ambiguous",
+      sourceReasonCode: "within_poll_window",
+      hashOrigin: "index-c1",
+    });
+    expect(hashWindow.indexEventIds).toHaveLength(2);
+    expect(await of("no-published-hash")).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "no_published_hash",
+    });
 
     // Late data: a source.version that arrives after the turn changes the verdict on the next query.
     expect(

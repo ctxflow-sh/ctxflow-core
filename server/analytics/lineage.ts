@@ -5,14 +5,15 @@
  * late changes the verdict of the next call. Pure function of the database: the caller opens the
  * tenant transaction (`withTenant`, with the project).
  */
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { MAX_ITEMS_PER_CALL } from "#shared/agent-read";
 import {
   C6_REASON_STATE,
   LINEAGE_REASON_TEXT,
   type ItemLineage,
   type TurnLineage,
 } from "#shared/lineage";
-import { turn } from "../db/schema";
+import { contextItem, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { contextItemLineage as view } from "./views";
@@ -35,6 +36,19 @@ export async function turnLineage(
       ),
     );
   if (found === undefined) return null;
+  // The first MAX + 1 items of each call by rank (as the turn detail): the extra one only
+  // signals truncation, and the view is evaluated for the kept items only.
+  const kept = await tx.execute<{ id: string; pos: string }>(sql`
+    select id, pos from (
+      select ci.id, row_number() over (partition by ci.tool_call_id order by ci.rank, ci.id) as pos
+      from ${contextItem} ci join ${toolCall} tc on tc.id = ci.tool_call_id
+      where tc.turn_id = ${turnId}) ranked
+    where pos <= ${MAX_ITEMS_PER_CALL + 1}`);
+  const truncated = kept.some((k) => Number(k.pos) > MAX_ITEMS_PER_CALL);
+  const ids = kept
+    .filter((k) => Number(k.pos) <= MAX_ITEMS_PER_CALL)
+    .map((k) => Number(k.id));
+  if (ids.length === 0) return { turnId, items: [], truncated };
   const rows = await tx
     .select()
     .from(view)
@@ -44,6 +58,7 @@ export async function turnLineage(
         eq(view.projectId, chain.projectId),
         eq(view.environmentId, chain.environmentId),
         eq(view.turnId, turnId),
+        inArray(view.contextItemId, ids),
       ),
     )
     .orderBy(asc(view.toolCallId), asc(view.rank), asc(view.contextItemId));
@@ -83,5 +98,5 @@ export async function turnLineage(
       ].sort((a, b) => a - b),
     };
   });
-  return { turnId, items };
+  return { turnId, items, truncated };
 }

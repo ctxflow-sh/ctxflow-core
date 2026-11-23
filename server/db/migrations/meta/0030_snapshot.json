@@ -1,5 +1,5 @@
 {
-  "id": "5b642534-7115-4c6a-8a8d-c451966470b0",
+  "id": "2a426768-a1a6-4ae1-8c71-1035496cbf9d",
   "prevId": "4aad0402-3b72-4b5a-8b61-56c3fdb96616",
   "version": "7",
   "dialect": "postgresql",
@@ -4525,6 +4525,45 @@
             },
             {
               "expression": "chunk_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "observed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "index_event_index_time_idx": {
+          "name": "index_event_index_time_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "index_name",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
