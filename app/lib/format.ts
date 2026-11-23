@@ -29,6 +29,22 @@ export function formatRatio(ratio: number | null): string | null {
   return ratio === null ? null : `${Math.round(ratio * 100)} %`;
 }
 
+/** Span status as shown to people: in OpenTelemetry `unset` means the span reported no error. */
+export function statusLabel(status: string | null): string {
+  if (status === null) return "unknown";
+  return status === "unset" ? "no status (ok)" : status;
+}
+
+/** Tooltip that explains a span status. */
+export function statusHint(status: string | null): string | undefined {
+  if (status === "unset") {
+    return "OpenTelemetry status unset: the code did not mark the call as failed or as ok. It is not an error.";
+  }
+  if (status === "error") return "The call ended with status error.";
+  if (status === "ok") return "The call was explicitly marked ok.";
+  return undefined;
+}
+
 /** `0.84` for a 0..1 score. */
 export function formatScore(score: number | null): string {
   return score === null ? "n/a" : score.toFixed(2);

@@ -40,7 +40,9 @@ const peak = computed(() =>
     </section>
 
     <section data-testid="usage-m8-support">
-      <h2 class="mb-1 text-sm font-medium">How far to trust M8</h2>
+      <h2 class="mb-1 text-sm font-medium">
+        How far to trust "retrieved context with overlap detected" (M8)
+      </h2>
       <p class="mb-3 text-sm text-muted-foreground">
         M8 counts only turns whose usage assessment is complete, and only scored
         items linked to a retrieved chunk.
@@ -51,13 +53,12 @@ const peak = computed(() =>
           class="rounded-lg border border-border bg-card p-4"
           data-testid="usage-unlinked"
         >
-          <p
-            class="font-mono text-[11px] tracking-[0.16em] text-brand-aqua uppercase"
-          >
-            Left out of M8
-          </p>
-          <h3 class="mt-1 text-sm font-medium">
+          <h3 class="text-sm leading-snug font-medium">
             Scored assessments with no retrieved chunk
+            <span
+              class="ml-1 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
+              >left out of M8</span
+            >
           </h3>
           <template v-if="metrics.unlinkedAssessments">
             <p class="mt-4 text-sm text-muted-foreground tabular-nums">

@@ -322,6 +322,8 @@ export const toolCall = pgTable(
     /** Span id of the call. */
     spanRef: text("span_ref").notNull(),
     status: text("status"),
+    /** Start of the call's span; orders the steps of a turn (null in rows written before it). */
+    startedAt: timestamp("started_at", { withTimezone: true }),
     /** Pairing of the client and server side of the same call. */
     pairId: text("pair_id"),
     /** The call crosses a process boundary (span kind CLIENT, MCP or RPC): it needs a server twin. */

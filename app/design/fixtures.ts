@@ -3,10 +3,12 @@
  * `shared/` (and the proposed view models of `components/views/types.ts`), so the views can be
  * wired to the API later without reshaping.
  */
-import type {
-  ConversationSummary,
-  TurnDetail,
-  TurnUsage,
+import {
+  DECLARED_SOURCE_ID,
+  DECLARED_SOURCE_VERSION,
+  type ConversationSummary,
+  type TurnDetail,
+  type TurnUsage,
 } from "#shared/agent-read";
 import {
   SIGNALS,
@@ -386,7 +388,10 @@ function item(
     declaredC1:
       sourceId === null
         ? null
-        : { source_id: sourceId, source_version: version ?? "" },
+        : {
+            [DECLARED_SOURCE_ID]: sourceId,
+            [DECLARED_SOURCE_VERSION]: version ?? "",
+          },
     hasContentHash: sourceId !== null && rank !== 4,
   };
 }

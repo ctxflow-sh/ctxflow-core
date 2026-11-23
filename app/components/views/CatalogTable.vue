@@ -183,7 +183,8 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                   <span class="tabular-nums">{{ d.used }}</span>
                   <span
                     class="ml-1 text-xs text-muted-foreground tabular-nums"
-                    >{{ usedPct(d) }}</span
+                    title="Share of the assessed retrievals where overlap was detected"
+                    >({{ usedPct(d) }})</span
                   >
                 </template>
                 <span v-else class="text-xs text-muted-foreground">n/a</span>
@@ -220,6 +221,21 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                     class="text-sm text-muted-foreground"
                   >
                     No chunks in the range.
+                  </p>
+                  <p
+                    v-if="chunks.items.length > 0"
+                    class="mb-2 text-xs text-muted-foreground"
+                    data-testid="catalog-chunks-caption"
+                  >
+                    {{ chunks.items.length }}
+                    {{ chunks.items.length === 1 ? "chunk" : "chunks" }} of
+                    <code class="font-mono">{{
+                      d.sourceId ?? "unknown source"
+                    }}</code>: chunk id, times retrieved<template
+                      v-if="usageOn"
+                    >
+                      , times used of times assessed</template
+                    >, version.
                   </p>
                   <ul
                     v-if="chunks.items.length > 0"

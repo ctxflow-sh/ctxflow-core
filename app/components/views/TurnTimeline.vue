@@ -158,9 +158,16 @@ const retrievedCount = computed(() =>
           <code class="font-mono text-sm font-medium">{{
             s.call.toolName
           }}</code>
-          <Badge variant="outline" data-testid="step-locality">{{
-            isRemote(s) ? "remote · client + server" : "local"
-          }}</Badge>
+          <Badge
+            variant="outline"
+            :title="
+              isRemote(s)
+                ? 'Remote: the call crossed a process boundary; the client and the server span are one step.'
+                : 'Local: the tool ran inside the agent process; there is no server span.'
+            "
+            data-testid="step-locality"
+            >{{ isRemote(s) ? "remote · client + server" : "local" }}</Badge
+          >
           <Badge
             :variant="failed(s) ? 'destructive' : 'soft'"
             data-testid="step-status"

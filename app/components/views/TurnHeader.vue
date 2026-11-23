@@ -3,7 +3,12 @@
 import type { TurnDetail } from "#shared/agent-read";
 import CopyId from "@/components/app/CopyId.vue";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime, formatDuration } from "@/lib/format";
+import {
+  formatDateTime,
+  formatDuration,
+  statusHint,
+  statusLabel,
+} from "@/lib/format";
 
 defineProps<{ turn: TurnDetail }>();
 </script>
@@ -63,10 +68,15 @@ defineProps<{ turn: TurnDetail }>();
               ? 'soft'
               : 'outline'
         "
+        :title="statusHint(turn.status)"
         data-testid="turn-status"
-        >{{ turn.status ?? "unknown" }}</Badge
+        >{{ statusLabel(turn.status) }}</Badge
       >
-      <span class="text-xs text-muted-foreground">trace</span>
+      <span
+        class="text-xs text-muted-foreground"
+        title="The OpenTelemetry trace of this turn: one trace is one turn."
+        >trace</span
+      >
       <CopyId :value="turn.traceId" label="trace id" testid="turn-trace" />
     </div>
   </div>

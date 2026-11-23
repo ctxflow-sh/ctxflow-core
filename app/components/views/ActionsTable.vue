@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, statusHint, statusLabel } from "@/lib/format";
 
 defineProps<{
   rows: ActionCall[];
@@ -62,13 +62,20 @@ defineProps<{
                     ? 'soft'
                     : 'outline'
               "
+              :title="statusHint(a.status)"
               data-testid="action-status"
-              >{{ a.status ?? "unknown" }}</Badge
+              >{{ statusLabel(a.status) }}</Badge
             >
           </TableCell>
-          <TableCell class="text-muted-foreground">{{
-            a.remote ? "remote" : "local"
-          }}</TableCell>
+          <TableCell
+            class="text-muted-foreground"
+            :title="
+              a.remote
+                ? 'Remote: the call crossed a process boundary (client and server spans).'
+                : 'Local: the tool ran inside the agent process; there is no server span.'
+            "
+            >{{ a.remote ? "remote" : "local" }}</TableCell
+          >
           <TableCell class="text-muted-foreground">{{
             formatDateTime(a.occurredAt)
           }}</TableCell>
