@@ -29,7 +29,8 @@ export async function seedTenant(
   const id = `${label}-${randomUUID()}`;
   const tenant: Tenant = {
     tenantId: `org-${id}`,
-    projectId: `prj-${id}`,
+    // A UUID, as the app creates them: the project page rejects any other id.
+    projectId: randomUUID(),
     environmentId: `env-${id}`,
     keyId: `key-${id}`,
     secret: "",
