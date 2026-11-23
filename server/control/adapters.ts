@@ -36,31 +36,43 @@ export const ADAPTER_SCHEMA_ID: string = z
   .object({ $id: z.string() })
   .parse(ADAPTER_SCHEMA).$id;
 
-/** What the schema says about the identity of an adapter: `kind` enum and `name` pattern. */
+/** A branch of the adapter schema: the `kind` it is for and its `name` pattern, when it has one. */
+const branchRule = z.object({
+  properties: z.object({
+    kind: z.object({ const: z.string() }),
+    name: z.object({ pattern: z.string() }),
+  }),
+});
+
+/** What the schema says about the identity of an adapter: `kind` enum and a `name` pattern per kind. */
 const identityRules = z
   .object({
     properties: z.object({ kind: z.object({ enum: z.array(z.string()) }) }),
-    $defs: z.object({
-      index_adapter: z.object({
-        properties: z.object({ name: z.object({ pattern: z.string() }) }),
-      }),
-    }),
+    $defs: z.record(z.string(), z.unknown()),
   })
   .parse(ADAPTER_SCHEMA);
 
+/** `name` pattern of the schema branch for `kind`, or undefined when no branch declares one. */
+function namePattern(kind: string): string | undefined {
+  for (const def of Object.values(identityRules.$defs)) {
+    const rule = branchRule.safeParse(def);
+    if (rule.success && rule.data.properties.kind.const === kind) {
+      return rule.data.properties.name.pattern;
+    }
+  }
+  return undefined;
+}
+
 /** Errors when `name` or `kind` break the schema's rules for them; empty when both are fine. */
 export function identityErrors(name: string, kind: string): string[] {
-  const errors: string[] = [];
-  if (!identityRules.properties.kind.enum.includes(kind)) {
-    errors.push(
-      `kind must be one of: ${identityRules.properties.kind.enum.join(", ")}`,
-    );
+  const kinds = identityRules.properties.kind.enum;
+  if (!kinds.includes(kind)) {
+    return [`kind must be one of: ${kinds.join(", ")}`];
   }
-  const pattern = identityRules.$defs.index_adapter.properties.name.pattern;
-  if (!new RegExp(pattern).test(name)) {
-    errors.push(`name must match ${pattern}`);
-  }
-  return errors;
+  const pattern = namePattern(kind);
+  return pattern === undefined || new RegExp(pattern).test(name)
+    ? []
+    : [`name must match ${pattern}`];
 }
 
 /** Every string under a `regex` key, at any depth, with its JSON pointer. */
