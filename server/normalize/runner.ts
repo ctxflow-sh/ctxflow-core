@@ -39,9 +39,11 @@ import { nanoToDate } from "./values";
 import {
   Attributes,
   emptyEntities,
+  MalformedObserverSpan,
   resourcePayloadSchema,
   scopePayloadSchema,
   spanEventSchema,
+  type Adapter,
   type AdapterInput,
   type Entities,
   type ResourcePayload,
@@ -191,6 +193,39 @@ interface Drafted {
 
 type SpanEventRow = z.infer<typeof spanEventSchema> & { seq: number };
 
+/** Counts level N2 observer events that carry no hash (accepted: the level promises one). */
+function countMissingHashes(out: Entities): void {
+  const missing =
+    out.indexEvents.filter((d) => d.level === "N2" && d.textHash === undefined)
+      .length +
+    out.sourceEvents.filter(
+      (d) => d.level === "N2" && d.sourceHash === undefined,
+    ).length;
+  if (missing > 0) count("observer_n2_without_hash", missing);
+}
+
+/** Counts and logs (up to the cap) one adapter failure on a new span. */
+function reportAdapterFailure(
+  adapter: Adapter,
+  seq: number,
+  error: unknown,
+  drafted: Drafted,
+): void {
+  drafted.adapterFailures += 1;
+  count(`adapter_failures.${adapter.name}@${adapter.version}`);
+  if (drafted.adapterFailures > ADAPTER_LOG_CAP) return;
+  logEvent("normalize.adapter_failed", {
+    adapter: adapter.name,
+    version: adapter.version,
+    seq,
+    error: describeError(error),
+    // Attribute key only, never a value.
+    ...(error instanceof MalformedObserverSpan
+      ? { reason: error.attribute }
+      : {}),
+  });
+}
+
 /** Runs the adapters selected for one span and adds their drafts (new spans also feed the aggregates). */
 function draftEvent(
   event: SpanEventRow,
@@ -231,6 +266,7 @@ function draftEvent(
       );
       drafts.push(out);
       if (isNew) {
+        countMissingHashes(out);
         drafted.aggregate.agents.push(...out.agents);
         drafted.aggregate.principals.push(...out.principals);
         drafted.aggregate.conversations.push(...out.conversations);
@@ -243,16 +279,7 @@ function draftEvent(
       // fixed and the chain reset (derived data is recomputable). It is reported once, when the
       // span is new.
       if (!isNew) continue;
-      drafted.adapterFailures += 1;
-      count(`adapter_failures.${adapter.name}@${adapter.version}`);
-      if (drafted.adapterFailures <= ADAPTER_LOG_CAP) {
-        logEvent("normalize.adapter_failed", {
-          adapter: adapter.name,
-          version: adapter.version,
-          seq: event.seq,
-          error: describeError(error),
-        });
-      }
+      reportAdapterFailure(adapter, event.seq, error, drafted);
     }
   }
 }

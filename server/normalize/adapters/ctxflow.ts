@@ -45,6 +45,7 @@ import {
   type AdapterInput,
   type ContextItemDraft,
   type Entities,
+  MalformedObserverSpan,
   type IndexEventDraft,
   type ObservedEventDraft,
   type SourceEventDraft,
@@ -413,45 +414,69 @@ function addUsage(ctx: Ctx): void {
   });
 }
 
-/** An RFC 3339 attribute as a date; undefined when absent, empty or not a date. */
-function dateOf(
+/** Calendar date and time with an explicit offset (`Z` or `+hh:mm`), as the edge writes them. */
+const RFC3339 =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * An RFC 3339 attribute as the text Postgres reads (`timestamptz` keeps the microseconds a JS
+ * `Date` would cut). Undefined when absent or empty; a present value that is not a valid
+ * timestamp with an explicit offset makes the span malformed.
+ */
+function timestampOf(
   a: AdapterInput["spanAttributes"],
   key: string,
-): Date | undefined {
+): string | undefined {
   const text = nonEmpty(a.string(key));
   if (text === undefined) return undefined;
-  const date = new Date(text);
-  return Number.isNaN(date.getTime()) ? undefined : date;
+  if (!RFC3339.test(text) || Number.isNaN(new Date(text).getTime())) {
+    throw new MalformedObserverSpan(key);
+  }
+  return text;
 }
 
 /** A required attribute of an observer span; a missing one makes the event malformed. */
-function required(
-  a: AdapterInput["spanAttributes"],
-  span: string,
-  key: string,
-): string {
+function required(a: AdapterInput["spanAttributes"], key: string): string {
   const value = nonEmpty(a.string(key));
-  if (value === undefined) throw new Error(`${span} without ${key}`);
+  if (value === undefined) throw new MalformedObserverSpan(key);
   return value;
 }
 
+/** A required attribute whose value must be one of `allowed`. */
+function oneOf<T extends string>(
+  a: AdapterInput["spanAttributes"],
+  key: string,
+  allowed: readonly T[],
+): T {
+  const value = required(a, key);
+  const found = allowed.find((v) => v === value);
+  if (found === undefined) throw new MalformedObserverSpan(key);
+  return found;
+}
+
+/** A number attribute that must pass `valid`; undefined when absent, malformed when present and not valid. */
+function numberOf(
+  a: AdapterInput["spanAttributes"],
+  key: string,
+  valid: (n: number) => boolean,
+): number | undefined {
+  if (!a.has(key)) return undefined;
+  const n = a.number(key);
+  if (n === undefined || !valid(n)) throw new MalformedObserverSpan(key);
+  return n;
+}
+
 /** The fields every observer event has; throws when a required one is missing or invalid. */
-function observedCommon(ctx: Ctx, name: string): ObservedEventDraft {
+function observedCommon(ctx: Ctx): ObservedEventDraft {
   const a = ctx.input.spanAttributes;
-  const op = required(a, name, OBSERVE_OP);
-  if (op !== "insert" && op !== "update" && op !== "delete") {
-    throw new Error(`${name} with an unknown ${OBSERVE_OP}`);
-  }
-  const level = required(a, name, OBSERVE_LEVEL);
-  if (level !== "N1" && level !== "N2") {
-    throw new Error(`${name} with an unknown ${OBSERVE_LEVEL}`);
-  }
-  const observedAt = dateOf(a, OBSERVE_OBSERVED_AT);
+  const op = oneOf(a, OBSERVE_OP, ["insert", "update", "delete"] as const);
+  const level = oneOf(a, OBSERVE_LEVEL, ["N1", "N2"] as const);
+  const observedAt = timestampOf(a, OBSERVE_OBSERVED_AT);
   if (observedAt === undefined) {
-    throw new Error(`${name} without a valid ${OBSERVE_OBSERVED_AT}`);
+    throw new MalformedObserverSpan(OBSERVE_OBSERVED_AT);
   }
   const draft: ObservedEventDraft = {
-    eventId: required(a, name, OBSERVE_EVENT_ID),
+    eventId: required(a, OBSERVE_EVENT_ID),
     op,
     level,
     observedAt,
@@ -460,12 +485,14 @@ function observedCommon(ctx: Ctx, name: string): ObservedEventDraft {
   };
   const version = nonEmpty(a.string(OBSERVE_VERSION));
   if (version !== undefined) draft.version = version;
-  const since = dateOf(a, OBSERVE_SINCE);
+  const since = timestampOf(a, OBSERVE_SINCE);
   if (since !== undefined) draft.since = since;
-  const pollIntervalS = a.number(OBSERVE_POLL_INTERVAL_S);
-  if (pollIntervalS !== undefined && pollIntervalS >= 0) {
-    draft.pollIntervalS = pollIntervalS;
-  }
+  const pollIntervalS = numberOf(
+    a,
+    OBSERVE_POLL_INTERVAL_S,
+    (n) => Number.isFinite(n) && n > 0,
+  );
+  if (pollIntervalS !== undefined) draft.pollIntervalS = pollIntervalS;
   const configVersion = nonEmpty(a.string(OBSERVE_CONFIG_VERSION));
   if (configVersion !== undefined) draft.configVersion = configVersion;
   return draft;
@@ -474,9 +501,9 @@ function observedCommon(ctx: Ctx, name: string): ObservedEventDraft {
 function indexEventOf(ctx: Ctx): IndexEventDraft {
   const a = ctx.input.spanAttributes;
   const draft: IndexEventDraft = {
-    ...observedCommon(ctx, INDEX_CHANGE_SPAN),
-    indexName: required(a, INDEX_CHANGE_SPAN, OBSERVE_INDEX),
-    chunkId: required(a, INDEX_CHANGE_SPAN, OBSERVE_CHUNK_ID),
+    ...observedCommon(ctx),
+    indexName: required(a, OBSERVE_INDEX),
+    chunkId: required(a, OBSERVE_CHUNK_ID),
   };
   const fields = [
     ["textHash", OBSERVE_TEXT_HASH],
@@ -497,18 +524,22 @@ function indexEventOf(ctx: Ctx): IndexEventDraft {
 function sourceEventOf(ctx: Ctx): SourceEventDraft {
   const a = ctx.input.spanAttributes;
   const draft: SourceEventDraft = {
-    ...observedCommon(ctx, SOURCE_VERSION_SPAN),
-    sourceName: required(a, SOURCE_VERSION_SPAN, OBSERVE_SOURCE),
-    sourceId: required(a, SOURCE_VERSION_SPAN, SOURCE_ID),
+    ...observedCommon(ctx),
+    sourceName: required(a, OBSERVE_SOURCE),
+    sourceId: required(a, SOURCE_ID),
   };
   const sourceHash = nonEmpty(a.string(SOURCE_HASH));
   if (sourceHash !== undefined) draft.sourceHash = sourceHash;
   const etag = nonEmpty(a.string(OBSERVE_ETAG));
   if (etag !== undefined) draft.etag = etag;
-  const lastModified = dateOf(a, OBSERVE_LAST_MODIFIED);
+  const lastModified = timestampOf(a, OBSERVE_LAST_MODIFIED);
   if (lastModified !== undefined) draft.lastModified = lastModified;
-  const size = a.number(OBSERVE_SIZE);
-  if (size !== undefined && size >= 0) draft.size = size;
+  const size = numberOf(
+    a,
+    OBSERVE_SIZE,
+    (n) => Number.isSafeInteger(n) && n >= 0,
+  );
+  if (size !== undefined) draft.size = size;
   return draft;
 }
 

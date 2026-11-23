@@ -283,6 +283,17 @@ export interface UsageDraft {
   complete?: boolean;
   prov: Provenance;
 }
+/**
+ * An `index.change` or `source.version` span the core cannot use: a required attribute is missing
+ * or one is invalid. `message` is the attribute key only, never a value (the runner logs it).
+ */
+export class MalformedObserverSpan extends Error {
+  constructor(readonly attribute: string) {
+    super(attribute);
+    this.name = "MalformedObserverSpan";
+  }
+}
+
 /** Fields every observer event has (M11): what changed, when it was seen and how to dedupe it. */
 export interface ObservedEventDraft {
   /** `ctxflow.observe.event_id`: the idempotency key of the event. */
@@ -291,9 +302,9 @@ export interface ObservedEventDraft {
   version?: string;
   level: "N1" | "N2";
   /** Time of the poll that saw the change. */
-  observedAt: Date;
+  observedAt: string;
   /** Start of the previous successful poll; the change happened between it and `observedAt`. */
-  since?: Date;
+  since?: string;
   pollIntervalS?: number;
   configVersion?: string;
   /** The event belongs to a baseline (the observer had no usable state). */
@@ -320,7 +331,7 @@ export interface SourceEventDraft extends ObservedEventDraft {
   /** Hash of the original (level N2). */
   sourceHash?: string;
   etag?: string;
-  lastModified?: Date;
+  lastModified?: string;
   size?: number;
 }
 /** A signal read from one span (S7, S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */

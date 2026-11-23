@@ -726,7 +726,7 @@ function observerBody(spans: ObserverSpan[]) {
 const INDEX_ATTRS = {
   "ctxflow.observe.index": "spike",
   "ctxflow.observe.level": "N2",
-  "ctxflow.observe.observed_at": "2027-01-15T08:00:00.000000Z",
+  "ctxflow.observe.observed_at": "2027-01-15T08:00:00.123456Z",
   "ctxflow.observe.since": "2027-01-15T07:59:00.000000Z",
   "ctxflow.observe.poll_interval_s": 60,
   "ctxflow.observe.config_version": "spike@1+0123456789abcdef",
@@ -806,7 +806,8 @@ describe("observer events: index.change and source.version (POST /v1/traces)", (
       Record<string, string | number | boolean | null>[]
     >`select event_id, index_name, chunk_id, op, version, text_hash, level, resync,
         poll_interval_s, config_version, source_id, source_version, evidence_ids::text[] as evidence,
-        since is not null as has_since
+        since is not null as has_since,
+        to_char(observed_at at time zone 'UTC', 'HH24:MI:SS.US') as observed_time
       from index_event where environment_id = ${a.environmentId} order by event_id`;
     const sourceRows = () => admin<
       Record<string, string | number | boolean | null>[]
@@ -831,8 +832,14 @@ describe("observer events: index.change and source.version (POST /v1/traces)", (
       source_id: "doc-1",
       source_version: "v1",
       has_since: true,
+      observed_time: "08:00:00.123456",
     });
-    expect(index[1]).toMatchObject({ resync: false, text_hash: null });
+    // A delete keeps the last version seen.
+    expect(index[1]).toMatchObject({
+      resync: false,
+      text_hash: null,
+      version: "v1",
+    });
     const source = await sourceRows();
     expect(source).toHaveLength(1);
     expect(source[0]).toMatchObject({

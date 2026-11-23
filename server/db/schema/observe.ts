@@ -19,7 +19,7 @@ import { chainKey, derived, environmentFk, perTraceEvidence } from "./agent";
  * 0028. `event_id` is the observer's idempotency key (`ctxflow.observe.event_id`): the edge
  * re-sends a poll after a crash by design, and `(tenant, project, environment, event_id)` makes
  * the second write a no-op. `chunk_id`, `source_id` and the names are bounded keys (see
- * `server/normalize/keys.ts`), so they join with `context_item.item_ref`. Times are event time:
+ * `server/normalize/keys.ts`), so they join with `context_item.item_ref`. Times are event time, kept as the text the edge sent (`mode: "string"`: microseconds survive):
  * `observed_at` is the poll that saw the change; the change happened between `since` and it.
  */
 const observed = {
@@ -28,8 +28,14 @@ const observed = {
   /** Version of the chunk or original as the observed system reports it. */
   version: text("version"),
   level: text("level", { enum: ["N1", "N2"] }).notNull(),
-  observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
-  since: timestamp("since", { withTimezone: true }),
+  observedAt: timestamp("observed_at", {
+    withTimezone: true,
+    mode: "string",
+  }).notNull(),
+  since: timestamp("since", {
+    withTimezone: true,
+    mode: "string",
+  }),
   pollIntervalS: doublePrecision("poll_interval_s"),
   configVersion: text("config_version"),
   /** The event belongs to a baseline: `observed_at` is only an upper bound of the change. */
@@ -95,7 +101,10 @@ export const sourceEvent = pgTable(
     /** Hash of the original computed in the customer's network (level N2). */
     sourceHash: text("source_hash"),
     etag: text("etag"),
-    lastModified: timestamp("last_modified", { withTimezone: true }),
+    lastModified: timestamp("last_modified", {
+      withTimezone: true,
+      mode: "string",
+    }),
     size: bigint("size", { mode: "number" }),
     ...derived,
     ...perTraceEvidence,
