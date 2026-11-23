@@ -85,6 +85,15 @@ export const indexEvent = pgTable(
       t.chunkId,
       t.observedAt,
     ),
+    /** By chunk in every index (the C4 lookup of a context item has no index name). */
+    index("index_event_chunk_only_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.chunkId,
+      t.observedAt,
+      t.id,
+    ),
   ],
 );
 
@@ -126,6 +135,15 @@ export const sourceEvent = pgTable(
       t.sourceName,
       t.sourceId,
       t.observedAt,
+    ),
+    /** By source id in every source (the C6 lookup of a context item has no source name). */
+    index("source_event_source_only_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.sourceId,
+      t.observedAt,
+      t.id,
     ),
   ],
 );
