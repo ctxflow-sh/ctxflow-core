@@ -1,5 +1,5 @@
 /**
- * Session guard. Every page needs a session except `/login`, which sends a
+ * Session guard. Every page needs a session except `/docs` (public guides) and `/login`, which sends a
  * signed-in user to `?next` (or `/`). A signed-in user without an active
  * organization is sent to `/onboarding` to create one. The session is loaded
  * once per SSR request and again on client navigations (not on the hydration
@@ -11,6 +11,8 @@ const PUBLIC_PATHS = new Set(["/login"]);
 const NO_ORG_PATHS = ["/onboarding", "/accept-invitation/"];
 
 export default defineNuxtRouteMiddleware(async (to) => {
+  // The customer guides are public: they are linked before sign-up.
+  if (to.path === "/docs" || to.path.startsWith("/docs/")) return undefined;
   const state = useSession();
   const session =
     import.meta.client && useNuxtApp().isHydrating && state.value !== undefined

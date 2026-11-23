@@ -1,8 +1,7 @@
 /** Where a customer sends traces, and the guide that explains how. */
 
-/** Customer guide. Needs a reachable copy of the docs (the repository is private today). */
-export const DOCS_HREF =
-  "https://github.com/OscarRoLlo/ctxflow-core/blob/main/docs/onboarding.md";
+/** Customer guide, served by the app itself (public, no sign-in needed). */
+export const DOCS_HREF = "/docs/onboarding";
 
 /** OTLP/HTTP traces endpoint of the server at `origin`. */
 export function otlpEndpoint(origin: string): string {
