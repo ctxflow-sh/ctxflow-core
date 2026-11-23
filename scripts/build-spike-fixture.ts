@@ -473,6 +473,13 @@ for (const name of DATABASES) {
   );
 }
 for (const name of OBSERVE_DATABASES) {
+  if (
+    !existsSync(join(source, `${name}.index_events.jsonl.gz`)) ||
+    !existsSync(join(source, `${name}.source_events.jsonl.gz`))
+  ) {
+    console.log(`${name}: no observer export, observer fixture left as it is`);
+    continue;
+  }
   const indexRows = readJsonl<IndexEventRow>(source, `${name}.index_events`);
   const sourceRows = readJsonl<SourceEventRow>(source, `${name}.source_events`);
   const spans = [
