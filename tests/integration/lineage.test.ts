@@ -375,6 +375,24 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
         sourceId: "doc-1",
         hash: H2,
       }),
+      // chunk-8: first seen at 08:25:10 (non-resync), t = 08:25:05 is inside its window: its hash
+      // is not a candidate before any observed interval.
+      idx("idx", "chunk-8", "insert", "08:25:10", {
+        since: at("08:25:00"),
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // chunk-9: a resync baseline changes the C1 hash after t (a gap, not a poll window).
+      idx("idx", "chunk-9", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H1,
+      }),
+      idx("idx", "chunk-9", "update", "08:05:10", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H2,
+      }),
       // doc-6: a level N2 event with no source hash.
       src("corpus", "doc-6", "insert", "08:00:00", { resync: true }),
       // chunk-2 is in index "a" and was deleted from index "b" at 08:02.
@@ -492,6 +510,32 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
         t: "08:05:00",
         chunk: "chunk-x",
         sourceId: "doc-6",
+        sourceHash: H1,
+      },
+      {
+        label: "hash-before-observation",
+        t: "08:25:05",
+        chunk: "chunk-8",
+        sourceId: "doc-1",
+      },
+      {
+        label: "hash-resync-gap",
+        t: "08:05:00",
+        chunk: "chunk-9",
+        sourceId: "doc-1",
+      },
+      {
+        label: "c1-conflict-hash",
+        t: "08:05:00",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+        sourceHash: H2,
+      },
+      {
+        label: "c1-conflict-id",
+        t: "08:05:00",
+        chunk: "chunk-1",
+        sourceId: "doc-2",
         sourceHash: H1,
       },
       {
@@ -617,6 +661,28 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
     expect(await of("no-published-hash")).toMatchObject({
       sourceState: "unknown",
       sourceReasonCode: "no_published_hash",
+    });
+
+    // No hash from a future insert alone; a resync that changes the hash is a gap; a span whose
+    // C1 contradicts the index interval is only observed.
+    expect(await of("hash-before-observation")).toMatchObject({
+      validity: "ambiguous",
+      sourceState: "unknown",
+      sourceReasonCode: "no_item_hash",
+      hashOrigin: null,
+    });
+    expect(await of("hash-resync-gap")).toMatchObject({
+      sourceState: "ambiguous",
+      sourceReasonCode: "resync_gap",
+    });
+    expect(await of("c1-conflict-hash")).toMatchObject({
+      sourceState: "stale",
+      confidence: "observed",
+    });
+    // doc-2 is in a resync gap at 08:05, still a known (not unresolved) verdict.
+    expect(await of("c1-conflict-id")).toMatchObject({
+      sourceState: "ambiguous",
+      confidence: "observed",
     });
 
     // Late data: a source.version that arrives after the turn changes the verdict on the next query.

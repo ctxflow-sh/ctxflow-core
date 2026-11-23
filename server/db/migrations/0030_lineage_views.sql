@@ -86,7 +86,7 @@ SELECT
        WHEN cardinality(c4.cur_hashes) + cardinality(c4.nxt_hashes) > 0 THEN 'index-c1' END
     AS hash_origin,
   CASE WHEN c6.source_state = 'unknown' THEN 'unresolved'
-       WHEN i.span_hash IS NOT NULL AND i.span_hash = ANY (c4.cur_hashes) THEN 'verified'
+       WHEN c4.c1_verified THEN 'verified'
        ELSE 'observed' END AS confidence,
   c4.index_names,
   ARRAY(SELECT DISTINCT e FROM unnest(c6.index_event_ids) e ORDER BY e) AS index_event_ids,
@@ -103,6 +103,7 @@ FROM (
               WHEN tu.started_at IS NOT NULL THEN 'turn' END AS t_origin,
          nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') AS source_id,
          nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
+         nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
          s.has_s9, s.has_s10
   FROM context_item ci
   JOIN tool_call tc ON tc.id = ci.tool_call_id
@@ -149,6 +150,12 @@ CROSS JOIN LATERAL (
       AS cur_hashes,
     coalesce(array_agg(DISTINCT p.nxt_hash) FILTER (WHERE p.nxt_hash IS NOT NULL), '{}'::text[])
       AS nxt_hashes,
+    -- `verified`: the C1 the span declared (source id, version if any, hash) agrees with an
+    -- index interval that holds t and no such interval contradicts it.
+    (coalesce(bool_or(p.c1_agree), false) AND NOT coalesce(bool_or(p.c1_conflict), false))
+      AS c1_verified,
+    -- The next event that supplies a hash is a resync baseline (a gap, not a poll window).
+    coalesce(bool_or(p.nxt_hash_resync), false) AS nxt_hash_resync,
     coalesce(array_agg(DISTINCT p.index_name) FILTER (WHERE p.index_name IS NOT NULL),
              '{}'::text[]) AS index_names,
     coalesce(array_agg(DISTINCT x.eid) FILTER (WHERE x.eid IS NOT NULL), '{}'::bigint[])
@@ -158,8 +165,24 @@ CROSS JOIN LATERAL (
   FROM (
     SELECT n.index_name, cur.event_id AS cur_event, nxt.event_id AS nxt_event,
            CASE WHEN NOT cur.deleted THEN cur.source_hash END AS cur_hash,
-           CASE WHEN w.nxt_play AND NOT nxt.deleted THEN nxt.source_hash END AS nxt_hash,
-           CASE WHEN w.nxt_play THEN nxt.event_id END AS nxt_play_event,
+           -- The next event supplies a hash only together with an observed interval at t.
+           CASE WHEN w.nxt_play AND cur.event_id IS NOT NULL AND NOT nxt.deleted
+                THEN nxt.source_hash END AS nxt_hash,
+           CASE WHEN w.nxt_play AND cur.event_id IS NOT NULL THEN nxt.event_id END
+             AS nxt_play_event,
+           CASE WHEN w.nxt_play AND cur.event_id IS NOT NULL AND NOT nxt.deleted
+                     AND nxt.source_hash IS NOT NULL THEN nxt.resync END AS nxt_hash_resync,
+           (cur.event_id IS NOT NULL AND NOT cur.deleted AND i.span_hash IS NOT NULL
+            AND cur.source_hash = i.span_hash
+            AND (i.source_id IS NULL OR cur.source_id = i.source_id)
+            AND (i.span_version IS NULL OR cur.source_version = i.span_version)) AS c1_agree,
+           (cur.event_id IS NOT NULL AND NOT cur.deleted
+            AND ((i.span_hash IS NOT NULL AND cur.source_hash IS NOT NULL
+                  AND cur.source_hash <> i.span_hash)
+              OR (i.source_id IS NOT NULL AND cur.source_id IS NOT NULL
+                  AND cur.source_id <> i.source_id)
+              OR (i.span_version IS NOT NULL AND cur.source_version IS NOT NULL
+                  AND cur.source_version <> i.span_version))) AS c1_conflict,
            q.validity, q.reason,
            -- The deciding events: before and after t when they decide; the future insert that
            -- proves the chunk was not there yet.
@@ -171,6 +194,7 @@ CROSS JOIN LATERAL (
             AND e.environment_id = i.environment_id AND e.chunk_id = i.item_ref) n
     LEFT JOIN LATERAL (
       SELECT e.id AS event_id, e.op = 'delete' AS deleted, e.resync, e.source_hash, e.op,
+             e.source_id, e.source_version,
              coalesce(e.since, e.observed_at - make_interval(secs => e.poll_interval_s),
                       e.observed_at) AS window_start
       FROM index_event e
@@ -232,7 +256,9 @@ CROSS JOIN LATERAL (
       WHEN count(DISTINCT s.source_state) > 1 THEN
         coalesce(min(s.source_reason_code) FILTER (WHERE s.source_state = 'ambiguous'),
                  CASE WHEN count(DISTINCT s.h) FILTER (WHERE s.grp = 'cur') > 1
-                      THEN 'multiple_indexes' ELSE 'within_poll_window' END)
+                      THEN 'multiple_indexes'
+                      WHEN c4.nxt_hash_resync THEN 'resync_gap'
+                      ELSE 'within_poll_window' END)
       ELSE (array_agg(s.source_reason_code ORDER BY s.ord))[1]
     END AS source_reason_code,
     (array_agg(s.published_hash ORDER BY s.ord))[1] AS published_hash,
