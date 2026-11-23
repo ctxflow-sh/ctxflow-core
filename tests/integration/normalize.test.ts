@@ -50,6 +50,9 @@ interface Expected {
   retrieved_chunks: number;
   tool_calls_client: number;
   tool_calls_server: number;
+  /** Rows of the spike's observer tables (M12 T8); each one is an `index.change` / `source.version` span. */
+  index_events: number;
+  source_events: number;
 }
 
 type Unavailable = { unavailable: string };
@@ -63,6 +66,13 @@ interface Usage {
   omissions: Record<string, number | Unavailable>;
   /** Omission counts per conversation key and kind. */
   byConversation: Record<string, Partial<Record<OmissionKind, number>>>;
+  /** Spike split of the retrieved chunks by C6 state (M12 T8); absent when the DB has none. */
+  c6Coverage?: {
+    total: number;
+    known: number;
+    ambiguous: number;
+    unknown: Record<string, number>;
+  };
 }
 
 /** Counts of the spike views (`v_turns`, `v_tool_calls`, `v_retrieved_chunks`) per database. */
@@ -141,7 +151,10 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
   const tenants = new Map<string, Tenant>();
   beforeAll(async () => {
     for (const name of cases)
-      tenants.set(name, await ingestFixture(admin, server, name));
+      tenants.set(
+        name,
+        await ingestFixture(admin, server, name, { observe: true }),
+      );
   }, 240_000);
 
   for (const name of cases) {
@@ -157,7 +170,18 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       const [ledger] = await admin<
         { spans: number }[]
       >`select count(*)::int as spans from evidence_event where environment_id = ${tenantOf().environmentId} and kind = 'span'`;
-      expect(ledger?.spans).toBe(want.spans);
+      // The ledger holds the spans of the conversations and the observer spans (M12 T8).
+      expect(ledger?.spans).toBe(
+        want.spans + want.index_events + want.source_events,
+      );
+      const [observed] = await admin<
+        { index: number; source: number }[]
+      >`select (select count(*) from index_event where environment_id = ${tenantOf().environmentId})::int as index,
+               (select count(*) from source_event where environment_id = ${tenantOf().environmentId})::int as source`;
+      expect([observed?.index, observed?.source]).toEqual([
+        want.index_events,
+        want.source_events,
+      ]);
       const got = await counts(tenantOf());
       expect(got.conversations).toBe(want.conversations);
       // Turns that come from an `agent.turn` span are exactly the spike's turns ...
@@ -191,6 +215,19 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
             metric.denominator,
           ]);
         }
+      }
+
+      const c6 = metrics.metrics.find((m) => m.id === "C6");
+      if (usage.c6Coverage !== undefined) {
+        // C6 is never a false 0: the coverage says what it leaves out (M12).
+        expect({
+          total: c6?.coverage?.total,
+          known: c6?.coverage?.known,
+          ambiguous: c6?.coverage?.ambiguous,
+          unknown: Object.fromEntries(
+            (c6?.coverage?.unknown ?? []).map((u) => [u.reasonCode, u.count]),
+          ),
+        }).toEqual(usage.c6Coverage);
       }
 
       const summary = await getJson<OmissionSummary>(
