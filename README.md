@@ -2,7 +2,7 @@
 
 ctxflow core: ingests OpenTelemetry traces from your AI agents and shows what they did.
 
-**Using ctxflow? Start with [Getting started](docs/onboarding.md)**: sign in, create a project, get an API key, send traces, operator settings (including email).
+**Using ctxflow? Start with [Getting started](docs/onboarding.md)** (also served by the app at `/docs`, no sign-in needed): sign in, create a project, get an API key, send traces, operator settings (including email).
 
 ## Development
 
@@ -25,6 +25,10 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 | `server/tasks/`      | Nitro scheduled tasks (normalizer sweep)                 |
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
+
+### Customer docs
+
+The app serves the guides at `/docs` and `/docs/<slug>`, rendered on the server from the Markdown files in `docs/` (raw HTML in them is escaped, never passed through). The list of guides is `DOC_PAGES` in `shared/docs.ts`. `docs/onboarding.md` is written here. `docs/edge-quickstart.md` is a vendored copy of `ctxflow-edge/docs/quickstart.md`: do not edit it here. To refresh it, copy that file over it (`cp ../ctxflow-edge/docs/quickstart.md docs/edge-quickstart.md`) and keep the first line, the HTML comment that names the source. Guides link to each other by file name (`onboarding.md`); the renderer turns those links into `/docs/<slug>`.
 
 ### Run locally
 
@@ -72,7 +76,7 @@ Roles are org-level and defined once in `shared/access.ts` (used by the server a
 
 Any signed-in user can create an organization (at most 10 each). Server routes call `requirePermission(event, { project: ["create"] })` (`server/utils/require-permission.ts`): 401 without session, 409 without active organization, 403 when the user is not a member of it (the active organization is then cleared, so the UI goes to onboarding) or the role lacks the permission. It returns `{ userId, tenantId, role }`: the tenant is the session's active organization, never a value from the client, and the role is read from the membership row of that same tenant, so switching the active organization concurrently cannot mix them. A new session starts in the user's oldest organization.
 
-API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`; API keys under `/api/projects/:id/environments/:environmentId/api-keys` (see API keys). Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
+API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments`; API keys under `/api/projects/:id/environments/:environmentId/api-keys` (see API keys). Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, the environment views `/projects/:id/environments/:environmentId/conversations`, `.../conversations/:conversationId` (opens its first turn) and `.../turns/:turnId` (the list of views is `app/lib/nav.ts`; the sidebar links the last environment viewed), `/members` (invite), `/accept-invitation/:id`, and the organization switcher in the sidebar.
 
 Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) sends the link with `sendMail`; the link is built from `BETTER_AUTH_URL`. An invited user signs in first (the login keeps `?next`), then accepts.
 
@@ -294,7 +298,10 @@ API (permission `environment:read`, `withTenant` in one read-only snapshot, zod 
 
 - `GET /api/environments/:environmentId/omissions?kind&from&to&agent&limit&cursor`: newest first, keyset on (time, turn, kind, md5 of the subject) (the cursor carries the time as the database prints it, so no microsecond is lost, and the md5 keeps it small for any subject length; a cursor that is not ours is 400). Response `{ items: [{ turnId, conversationId, agentId, occurredAt, kind, subject, reasonCode, reason, evidence: { toolCallIds, contextItemIds, usageAssessmentIds, evidenceIds } }], nextCursor, unavailable: [{ kind, reason }] }`. `from` inclusive, `to` exclusive, as in Metrics.
 - `GET /api/environments/:environmentId/omissions/summary?from&to&agent`: `{ environmentId, range, agentId, kinds: [{ kind, label, definition, status, count, reason }] }`, always every kind; `count` is null when unavailable.
-- `GET .../turns/:turnId` has `omissions`: the omissions of the turn, available kinds only.
+- `GET .../turns/:turnId` has `omissions`: the omissions of the turn, available kinds only, and `unavailableOmissions`: the kinds left out with their reason.
+- `GET .../turns/:turnId` has `usage` (`null` without S7): `{ method, threshold, complete, items: [{ ref, used, overlap }] }`, the `lexical-overlap-v1` verdicts of the items scored and linked to a retrieved item (one per ref); `complete` is the M8 rule. It also has `conversationKey`.
+- `GET .../conversations` rows have `toolCalls` (a client + server pair counts once), `failedToolCalls` (as the `tool_failed` omission) and `omissions` (every available kind); each is `null` when the environment cannot compute it (S3, or no omission kind available), never 0. Counted for the page only.
+- `GET /api/environments/:environmentId/agents`: `[{ id, serviceName, name }]`, the options of the `agent` filter.
 
 Cost (EXPLAIN as `ctxflow_app` on the synthetic project of Metrics, 50k turns, 4 items and assessments each, 5 % of the turns with a failed call): one turn, 0.2 ms; a 500-turn slice, about 60 ms for a page and about 20 ms for the summary; the whole environment, about 0.9 s for the summary and about 2 s for the list. **Every page costs O(slice)**, not O(page): omissions have no index, so each page reads every turn of the slice before it sorts. Always give a time range (`from`, `to`) on a large environment. The `OFFSET 0` in the `context_ignored` lookup is a planner fence that keeps it a per-turn lookup; without it the planner joins all the assessments of the project.
 

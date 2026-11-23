@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   getJson,
+  ingestFixture,
   postTraces,
   startServer,
   waitNormalized,
@@ -130,24 +131,11 @@ async function counts(t: Tenant) {
   return row;
 }
 
-/** Seeds an environment, posts every request of the fixture and waits for the normalizer. */
-async function ingestFixture(name: string): Promise<Tenant> {
-  const tenant = await seedTenant(admin, name.replace("_", "-"));
-  const requests = JSON.parse(
-    gunzipSync(readFileSync(fixture(`${name}.otlp.json.gz`))).toString("utf8"),
-  ) as unknown[];
-  for (const body of requests) {
-    const res = await postTraces(server, tenant.secret, body);
-    expect(res.status).toBe(200);
-  }
-  await waitNormalized(admin, tenant);
-  return tenant;
-}
-
 describe("normalizer parity with the spike views (POST /v1/traces)", () => {
   const tenants = new Map<string, Tenant>();
   beforeAll(async () => {
-    for (const name of cases) tenants.set(name, await ingestFixture(name));
+    for (const name of cases)
+      tenants.set(name, await ingestFixture(admin, server, name));
   }, 240_000);
 
   for (const name of cases) {

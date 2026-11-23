@@ -1,0 +1,226 @@
+<script setup lang="ts">
+/** Conversations of an environment: filters (user, agent, dates), keyset pagination and per-row facts. */
+import type { ConversationSummary } from "#shared/agent-read";
+import { isDay } from "@/lib/range";
+import ConversationFilters from "@/components/views/ConversationFilters.vue";
+import ConversationsTable from "@/components/views/ConversationsTable.vue";
+import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import PaginationBar from "@/components/views/PaginationBar.vue";
+import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+import ViewError from "@/components/views/ViewError.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import type { ConversationFilters as Filters } from "@/components/views/types";
+
+const PAGE_SIZE = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const view = await useEnvironmentView();
+useHead({ title: () => `Conversations · ${view.environment.name} · ctxflow` });
+const eid = encodeURIComponent(view.environmentId);
+
+const { data: agents } = await useFetch(`/api/environments/${eid}/agents`, {
+  default: () => [],
+});
+
+const route = useRoute();
+const router = useRouter();
+const listQuery = useConversationsListQuery(view.environmentId);
+
+const param = useQueryParam();
+/** Filters of the URL query. Without S2 the user filter is dropped. */
+function fromQuery(): Filters {
+  const agent = Number(param("agent"));
+  return {
+    principalRef: view.has(["S2"]) ? param("user") : "",
+    agentId: param("agent") !== "" && Number.isInteger(agent) ? agent : null,
+    from: param("from"),
+    to: param("to"),
+    dateMode: param("dateMode") === "active" ? "active" : "started",
+  };
+}
+/** The URL query of a filter set (empty values left out); no cursor: a filter change starts at the newest page. */
+function toQuery(f: Filters): Record<string, string> {
+  const q: Record<string, string> = {};
+  if (f.principalRef !== "") q.user = f.principalRef;
+  if (f.agentId !== null) q.agent = String(f.agentId);
+  if (f.from !== "") q.from = f.from;
+  if (f.to !== "") q.to = f.to;
+  if (f.dateMode !== "started") q.dateMode = f.dateMode;
+  return q;
+}
+/** The string params of the URL query: what the way back from a turn restores. */
+function stringParams(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(route.query).flatMap(([k, v]) =>
+      typeof v === "string" ? [[k, v]] : [],
+    ),
+  );
+}
+/** Filters and cursor live in the URL query, so Back from a turn restores the list. */
+const filters = ref<Filters>(fromQuery());
+/** The user filter needs S2: without it the field is disabled, cleared and never sent. */
+const userDisabled = computed(() => !view.has(["S2"]));
+const sameFilters = (a: Filters, b: Filters): boolean =>
+  JSON.stringify(toQuery(a)) === JSON.stringify(toQuery(b));
+/** The URL is the source of truth: Back, Forward and links change the filters. */
+watch(
+  () => route.query,
+  () => {
+    listQuery.value = stringParams();
+    const next = fromQuery();
+    if (!sameFilters(next, filters.value)) filters.value = next;
+  },
+);
+/** A filter change goes to the URL and drops the cursor (back to the newest page). */
+watch(
+  filters,
+  (f) => {
+    if (sameFilters(f, fromQuery())) return;
+    void router.replace({ query: toQuery(f) });
+  },
+  { deep: true },
+);
+// Without S2 a `?user=` of the URL is dropped from it too.
+if (userDisabled.value && param("user") !== "") {
+  void router.replace({
+    query: Object.fromEntries(
+      Object.entries(route.query).filter(([k]) => k !== "user"),
+    ),
+  });
+}
+
+/** `from` / `to` of the API: the inputs are inclusive days, `to` is exclusive there. */
+const range = computed(() => {
+  const { from, to } = filters.value;
+  // A date that is not a real day, or a start after the end, is not applied.
+  const bad =
+    (from !== "" && !isDay(from)) ||
+    (to !== "" && !isDay(to)) ||
+    (from !== "" && to !== "" && from > to);
+  if (bad) return { invalid: true as const };
+  return {
+    from: from === "" ? undefined : `${from}T00:00:00Z`,
+    to:
+      to === ""
+        ? undefined
+        : new Date(Date.parse(`${to}T00:00:00Z`) + DAY_MS).toISOString(),
+    invalid: false as const,
+  };
+});
+
+/** Cursor of the page shown; a filter change drops it (back to the newest page). */
+const pager = useUrlCursor("cursor");
+const cursor = pager.cursor;
+listQuery.value = stringParams();
+const query = computed(() => ({
+  limit: PAGE_SIZE,
+  cursor: cursor.value,
+  user:
+    userDisabled.value || filters.value.principalRef.trim() === ""
+      ? undefined
+      : filters.value.principalRef.trim(),
+  agent: filters.value.agentId ?? undefined,
+  from: range.value.invalid ? undefined : range.value.from,
+  to: range.value.invalid ? undefined : range.value.to,
+  dateMode: filters.value.dateMode,
+}));
+const {
+  data: page,
+  error,
+  refresh,
+} = await useFetch(`/api/environments/${eid}/conversations`, { query });
+view.refreshWhenReady(refresh);
+const rows = computed<ConversationSummary[]>(() => page.value?.items ?? []);
+const nextCursor = computed(() => page.value?.nextCursor ?? null);
+
+function older(): void {
+  if (nextCursor.value !== null) void pager.older(nextCursor.value);
+}
+function newerPage(): void {
+  void pager.newer();
+}
+async function recheck(): Promise<void> {
+  await view.recheck();
+}
+
+const filtered = computed(
+  () =>
+    filters.value.principalRef !== "" ||
+    filters.value.agentId !== null ||
+    filters.value.from !== "" ||
+    filters.value.to !== "",
+);
+const missing = computed(() => view.missing(["S2", "S3", "S4", "S7"]));
+const missingIdentity = computed(() => view.missing(["S2"]));
+</script>
+
+<template>
+  <div class="mx-auto max-w-6xl">
+    <ViewHeader
+      :eyebrow="`Observe · ${view.environment.slug}`"
+      title="Conversations"
+      description="Newest first. Open a conversation to see the timeline of its turns."
+    />
+    <EnvironmentGate
+      :state="view.state.value"
+      :caps="view.caps.value"
+      :keys-href="view.keysHref"
+      @check="recheck"
+    >
+      <UnavailableBanner
+        v-if="missing.length > 0"
+        class="mb-4"
+        what="User, tool and omission columns"
+        :missing="missing"
+        testid="unavailable-conversation-columns"
+      />
+      <ConversationFilters
+        v-model="filters"
+        :agents="agents"
+        :disabled="{ user: userDisabled }"
+      />
+      <p
+        v-if="range.invalid"
+        class="mb-3 text-sm text-destructive"
+        data-testid="conversations-range-invalid"
+      >
+        The dates are not valid (or the start is after the end): they are not
+        applied.
+      </p>
+      <ViewError v-if="error" what="the conversations" @retry="refresh()" />
+      <ConversationsTable
+        v-else-if="rows.length > 0"
+        :rows="rows"
+        :row-to="(r) => view.pathOf(`conversations/${r.id}`)"
+      />
+      <UnavailableBanner
+        v-else-if="!filtered && missingIdentity.length > 0"
+        what="Conversations"
+        :missing="missingIdentity"
+        testid="unavailable-conversations"
+      />
+      <p
+        v-else-if="!filtered"
+        class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
+        data-testid="conversations-none"
+      >
+        No conversations yet in this environment.
+      </p>
+      <p
+        v-else
+        class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
+        data-testid="conversations-no-match"
+      >
+        No conversation matches these filters.
+      </p>
+      <PaginationBar
+        noun="conversations"
+        :shown="rows.length"
+        :has-newer="pager.hasNewer.value"
+        :has-older="nextCursor !== null"
+        @newer="newerPage"
+        @older="older"
+      />
+    </EnvironmentGate>
+  </div>
+</template>

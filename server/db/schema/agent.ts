@@ -235,6 +235,23 @@ export const conversation = pgTable(
       t.firstSeen.desc(),
       t.id.desc(),
     ),
+    // Serve the list filters (user, agent): same order, one more equality before the time.
+    index("conversation_principal_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.principalId,
+      t.firstSeen.desc(),
+      t.id.desc(),
+    ),
+    index("conversation_agent_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.agentId,
+      t.firstSeen.desc(),
+      t.id.desc(),
+    ),
   ],
 );
 
@@ -305,6 +322,8 @@ export const toolCall = pgTable(
     /** Span id of the call. */
     spanRef: text("span_ref").notNull(),
     status: text("status"),
+    /** Start of the call's span; orders the steps of a turn (null in rows written before it). */
+    startedAt: timestamp("started_at", { withTimezone: true }),
     /** Pairing of the client and server side of the same call. */
     pairId: text("pair_id"),
     /** The call crosses a process boundary (span kind CLIENT, MCP or RPC): it needs a server twin. */

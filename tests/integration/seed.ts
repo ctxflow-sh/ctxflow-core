@@ -29,7 +29,8 @@ export async function seedTenant(
   const id = `${label}-${randomUUID()}`;
   const tenant: Tenant = {
     tenantId: `org-${id}`,
-    projectId: `prj-${id}`,
+    // A UUID, as the app creates them: the project page rejects any other id.
+    projectId: randomUUID(),
     environmentId: `env-${id}`,
     keyId: `key-${id}`,
     secret: "",
@@ -53,14 +54,34 @@ export const AUTH_SECRET = "integration-test-secret-0123456789abcdef";
 export async function seedSession(
   admin: postgres.Sql,
   tenant: Tenant,
+  authSecret: string = AUTH_SECRET,
 ): Promise<string> {
   const id = randomUUID();
   const token = randomBytes(24).toString("base64url");
   await admin`insert into "user" (id, name, email, email_verified) values (${`usr-${id}`}, 'it', ${`it-${id}@example.test`}, true)`;
   await admin`insert into member (id, organization_id, user_id, role, created_at) values (${`mem-${id}`}, ${tenant.tenantId}, ${`usr-${id}`}, 'owner', now())`;
   await admin`insert into session (id, expires_at, token, updated_at, user_id, active_organization_id) values (${`ses-${id}`}, now() + interval '1 day', ${token}, now(), ${`usr-${id}`}, ${tenant.tenantId})`;
-  const signature = createHmac("sha256", AUTH_SECRET)
+  const signature = createHmac("sha256", authSecret)
     .update(token)
     .digest("base64");
   return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
+}
+
+/** Adds a second environment, with its own active API key, to the project of `tenant`. */
+export async function seedEnvironment(
+  admin: postgres.Sql,
+  tenant: Tenant,
+  label: string,
+): Promise<Tenant> {
+  const id = `${label}-${randomUUID()}`;
+  const key = newApiKey();
+  const env: Tenant = {
+    ...tenant,
+    environmentId: `env-${id}`,
+    keyId: `key-${id}`,
+    secret: key.secret,
+  };
+  await admin`insert into environment (id, tenant_id, project_id, name, slug) values (${env.environmentId}, ${tenant.tenantId}, ${tenant.projectId}, ${label}, ${label})`;
+  await admin`insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash) values (${env.keyId}, ${tenant.tenantId}, ${tenant.projectId}, ${env.environmentId}, 'it', ${key.prefix}, ${key.hash})`;
+  return env;
 }

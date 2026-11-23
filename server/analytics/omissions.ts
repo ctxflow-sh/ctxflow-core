@@ -26,20 +26,22 @@ import {
   type OmissionSummary,
   type UnavailableOmissionKind,
 } from "#shared/omissions";
+import type { SignalId } from "#shared/capabilities";
 import type { MetricsQuery } from "#shared/metrics";
 import { anyRetrievalCall, presentSignals, unavailableReason } from "./metrics";
 import { sliceFilters } from "./slice";
 import { omission } from "./views";
 import type { LedgerContext } from "../ledger";
-import { decodeJsonCursor } from "../utils/page";
+import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 
 /** Why each kind is unavailable in the environment, null when it is available. */
 async function kindReasons(
   tx: TenantTx,
   chain: LedgerContext,
+  known?: ReadonlySet<SignalId>,
 ): Promise<Map<OmissionKind, string | null>> {
-  const present = await presentSignals(tx, chain);
+  const present = known ?? (await presentSignals(tx, chain));
   const hasRetrieval = await anyRetrievalCall(tx, chain);
   return new Map(
     OMISSION_KINDS.map((kind) => [
@@ -51,21 +53,6 @@ async function kindReasons(
 
 /** md5 of the subject: the last tie-break of the order and of the cursor, so the cursor stays small. */
 const subjectKey = sql<string>`md5(${omission.subject})`;
-
-/** The time of a cursor as Postgres prints a timestamptz (`2026-11-18 18:24:05.729+00`). */
-const CURSOR_TIME =
-  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-](0\d|1[0-5])(:[0-5]\d)?$/;
-
-/** True for a time in the format we emit that is also a real instant (no 02-30, no hour 25). */
-function validCursorTime(time: string): boolean {
-  if (!CURSOR_TIME.test(time)) return false;
-  // The wall-clock part read as UTC: it only has to be a real date and time, whatever the offset.
-  const wall = new Date(`${time.slice(0, 19).replace(" ", "T")}Z`);
-  return (
-    !Number.isNaN(wall.getTime()) &&
-    wall.toISOString().slice(0, 19) === time.slice(0, 19).replace(" ", "T")
-  );
-}
 
 /** Rows of the view that match `where`, newest first (time, turn, kind, subject). */
 function selectRows(tx: TenantTx, where: SQL[], limit?: number) {
@@ -174,6 +161,16 @@ export async function listOmissions(
   };
 }
 
+/** The kinds left out, each with its reason. */
+function unavailableKinds(
+  reasons: ReadonlyMap<OmissionKind, string | null>,
+): UnavailableOmissionKind[] {
+  return OMISSION_KINDS.flatMap((kind) => {
+    const reason = reasons.get(kind) ?? null;
+    return reason === null ? [] : [{ kind, reason }];
+  });
+}
+
 /** The kinds with no reason against them. */
 function availableKinds(
   reasons: ReadonlyMap<OmissionKind, string | null>,
@@ -221,19 +218,58 @@ export async function omissionSummary(
   };
 }
 
-/** Omissions of one turn (available kinds only), in the order of the list. */
+/** Omissions of one turn (available kinds only, in the order of the list) and the kinds left out with their reason. */
 export async function turnOmissions(
   tx: TenantTx,
   chain: LedgerContext,
   turnId: number,
-): Promise<Omission[]> {
+): Promise<{ omissions: Omission[]; unavailable: UnavailableOmissionKind[] }> {
   const reasons = await kindReasons(tx, chain);
   const available = availableKinds(reasons);
-  if (available.length === 0) return [];
+  const unavailable = unavailableKinds(reasons);
+  if (available.length === 0) return { omissions: [], unavailable };
   const rows = await selectRows(tx, [
     ...sliceFilters(omission, chain, {}),
     eq(omission.turnId, turnId),
     inArray(omission.kind, available),
   ]);
-  return rows.map(toOmission);
+  return { omissions: rows.map(toOmission), unavailable };
+}
+
+/**
+ * Omissions per conversation among `conversationIds`, summed over the kinds the environment can
+ * compute, and the kinds it cannot (with their reason). `total` is null when no kind is available;
+ * with some kinds unavailable it is a partial count, which the caller must say. `present` are the
+ * signals already read by the caller.
+ */
+export async function conversationOmissionCounts(
+  tx: TenantTx,
+  chain: LedgerContext,
+  conversationIds: number[],
+  present: ReadonlySet<SignalId>,
+): Promise<{
+  total: Map<number, number> | null;
+  unavailable: UnavailableOmissionKind[];
+}> {
+  const reasons = await kindReasons(tx, chain, present);
+  const available = availableKinds(reasons);
+  const unavailable = unavailableKinds(reasons);
+  if (available.length === 0) return { total: null, unavailable };
+  const total = new Map<number, number>();
+  if (conversationIds.length === 0) return { total, unavailable };
+  const rows = await tx
+    .select({ conversationId: omission.conversationId, n: count() })
+    .from(omission)
+    .where(
+      and(
+        ...sliceFilters(omission, chain, {}),
+        inArray(omission.conversationId, conversationIds),
+        inArray(omission.kind, available),
+      ),
+    )
+    .groupBy(omission.conversationId);
+  for (const r of rows) {
+    if (r.conversationId !== null) total.set(r.conversationId, r.n);
+  }
+  return { total, unavailable };
 }

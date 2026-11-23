@@ -1,0 +1,85 @@
+import { expect, test } from "./fixtures.ts";
+
+/** Conversation of the `ctxobs` spike fixture: turn 1 retrieves 3 chunks (2 used), turn 2 calls `write_note`. */
+const CONVERSATION_KEY = "fb2f01c6-52f2-422d-9fe3-ec88c544abfa";
+
+test("a user walks from the app entry to the timeline of a turn", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  test.setTimeout(240_000);
+  const tenant = await seed.ingestedTenant("ctxobs");
+  await seed.signIn(context, tenant);
+
+  const [conversation] = await admin<{ id: string }[]>`
+    select id::text from conversation
+    where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
+  const turns = await admin<{ id: string; seq: number }[]>`
+    select t.id::text, t.seq from turn t
+    where t.conversation_id = ${conversation?.id ?? "0"} order by t.seq`;
+  const [first, second] = turns;
+  expect(turns).toHaveLength(2);
+  const refs = (
+    await admin<{ item_ref: string }[]>`
+      select i.item_ref from context_item i join tool_call c on c.id = i.tool_call_id
+      where c.turn_id = ${first?.id ?? "0"} order by i.rank`
+  ).map((r) => r.item_ref);
+  expect(refs).toHaveLength(3);
+
+  // Entry, as a new user would find it: the sidebar, then the project, then the environment.
+  await page.goto("/");
+  await page.getByTestId("nav-/projects").click();
+  await page.getByTestId("project-row-ctxobs").getByRole("link").click();
+  await page.getByTestId("env-view-prod-conversations").click();
+
+  // The 12 conversations of the fixture, newest first; open the one with a retrieval and a tool.
+  await expect(page.getByTestId("conversations-table")).toBeVisible();
+  await expect(page.getByTestId("conversation-row")).toHaveCount(12);
+  await page
+    .locator(
+      `[data-testid="conversation-row"][data-conversation-id="${conversation?.id}"]`,
+    )
+    .getByTestId("conversation-link")
+    .click();
+
+  // The conversation opens on its first turn: one retrieval step with its 3 chunks and usage.
+  await expect(page).toHaveURL(new RegExp(`/turns/${first?.id}$`));
+  await expect(page.getByTestId(`turn-tab-${first?.id}`)).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+  await expect(page.getByTestId("turn-tokens")).toHaveText("82207 / 196");
+  const retrieval = page.locator(
+    '[data-testid="timeline-step"][data-step-kind="retrieval"]',
+  );
+  await expect(retrieval).toHaveCount(1);
+  await expect(retrieval).toContainText("search_docs");
+  await expect(retrieval.getByTestId("chunk-row")).toHaveCount(3);
+  for (const ref of refs) {
+    await expect(
+      retrieval.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`),
+    ).toBeVisible();
+  }
+  await expect(retrieval.getByTestId("usage-used")).toHaveCount(2);
+  await expect(retrieval.getByTestId("usage-no-overlap")).toHaveCount(1);
+  await expect(page.getByTestId("answer-usage-summary")).toContainText(
+    "2 of 3 scored chunks",
+  );
+
+  // The next turn, through the tabs: a tool call and no chunks.
+  await page.getByTestId(`turn-tab-${second?.id}`).click();
+  await expect(page).toHaveURL(new RegExp(`/turns/${second?.id}$`));
+  const tool = page.locator(
+    '[data-testid="timeline-step"][data-step-kind="tool"]',
+  );
+  await expect(tool).toHaveCount(1);
+  await expect(tool).toContainText("write_note");
+  await expect(tool.getByTestId("step-status")).toHaveText("ok");
+  await expect(page.getByTestId("chunk-row")).toHaveCount(0);
+
+  // The way back keeps the list.
+  await page.getByTestId("back-to-conversations").click();
+  await expect(page.getByTestId("conversation-row")).toHaveCount(12);
+});

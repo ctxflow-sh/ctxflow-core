@@ -1,7 +1,7 @@
-import { and, eq, gte, lt, type SQL } from "drizzle-orm";
+import { and, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { MetricsQuery } from "#shared/metrics";
-import { agent } from "../db/schema";
+import { agent, principal, toolCall } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 
@@ -57,3 +57,30 @@ export async function requireAgent(
     throw createError({ statusCode: 404, statusMessage: "Agent not found" });
   }
 }
+
+/** Id of the user `userRef` (the user id as received) in the environment `chain`; null when unknown. */
+export async function findPrincipal(
+  tx: TenantTx,
+  chain: LedgerContext,
+  userRef: string,
+): Promise<number | null> {
+  const [found] = await tx
+    .select({ id: principal.id })
+    .from(principal)
+    .where(
+      and(
+        eq(principal.tenantId, chain.tenantId),
+        eq(principal.projectId, chain.projectId),
+        eq(principal.environmentId, chain.environmentId),
+        eq(principal.userRef, userRef),
+      ),
+    );
+  return found?.id ?? null;
+}
+
+/**
+ * Key of a logical tool call inside a turn: `pair:<pair_id>` for the client and server calls of
+ * one pair (they count once), `call:<id>` for a call without a pair. The same expression as the
+ * `omission` view (migration 0025). Group by `(turn_id, key)`.
+ */
+export const logicalCallKey = sql<string>`case when ${toolCall.pairId} is null then 'call:' || ${toolCall.id}::text else 'pair:' || ${toolCall.pairId} end`;

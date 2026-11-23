@@ -1,0 +1,51 @@
+/** Display helpers for the data views. All times render in UTC so server and client agree. */
+
+const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC",
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** `22 Nov, 09:41` (UTC) from an ISO 8601 string. */
+export function formatDateTime(iso: string): string {
+  return DATE_TIME.format(new Date(iso));
+}
+
+/** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing. */
+export function formatDuration(
+  from: string | null,
+  to: string | null,
+): string | null {
+  if (from === null || to === null) return null;
+  const ms = new Date(to).getTime() - new Date(from).getTime();
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+}
+
+/** `62 %` from a 0..1 ratio, rounded; null in, null out (callers show "not available"). */
+export function formatRatio(ratio: number | null): string | null {
+  return ratio === null ? null : `${Math.round(ratio * 100)} %`;
+}
+
+/** Span status as shown to people: in OpenTelemetry `unset` means the span reported no error. */
+export function statusLabel(status: string | null): string {
+  if (status === null) return "unknown";
+  return status === "unset" ? "no status (ok)" : status;
+}
+
+/** Tooltip that explains a span status. */
+export function statusHint(status: string | null): string | undefined {
+  if (status === "unset") {
+    return "OpenTelemetry status unset: the code did not mark the call as failed or as ok. It is not an error.";
+  }
+  if (status === "error") return "The call ended with status error.";
+  if (status === "ok") return "The call was explicitly marked ok.";
+  return undefined;
+}
+
+/** `0.84` for a 0..1 score. */
+export function formatScore(score: number | null): string {
+  return score === null ? "n/a" : score.toFixed(2);
+}

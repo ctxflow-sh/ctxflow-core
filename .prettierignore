@@ -6,3 +6,6 @@ server/db/migrations
 server/semconv/generated.ts
 server/semconv/*.json
 .quality
+test-results
+playwright-report
+docs/edge-quickstart.md

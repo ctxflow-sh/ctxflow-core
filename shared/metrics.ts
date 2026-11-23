@@ -19,6 +19,8 @@ interface MetricSpec {
   definition: string;
   /** Signals (S1-S11) that must be present in the environment; else the metric is `unavailable`. */
   requires: readonly SignalId[];
+  /** Why the denominator is 0 when no filter is set (the generic text names the filters). */
+  emptyReason?: string;
   /** The environment must have recorded retrieval calls (a real 0 of N when none has ids). */
   needsRetrieval?: true;
 }
@@ -39,6 +41,8 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
     definition:
       "Server tool calls (kind tool) whose turn names a conversation and a user, over all server tool calls.",
     requires: ["S2", "S3"],
+    emptyReason:
+      "No server tool calls seen. Tools that run inside the agent have no server span, so there is nothing to attribute.",
   },
   M5: {
     label: "Turns reconstructed",

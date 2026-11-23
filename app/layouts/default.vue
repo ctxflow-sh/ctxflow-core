@@ -30,7 +30,7 @@ watch(() => session.value?.session.activeOrganizationId, loadRole);
         <div class="flex-1" />
         <ThemeToggle />
       </header>
-      <main class="min-w-0 flex-1 p-8">
+      <main data-testid="app-shell" class="min-w-0 flex-1 p-8">
         <slot />
       </main>
     </SidebarInset>

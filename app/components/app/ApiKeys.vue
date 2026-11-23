@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -23,7 +24,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import CodeBlock from "@/components/views/CodeBlock.vue";
 import { errorMessage } from "@/lib/errors";
+import { environmentPath } from "@/lib/nav";
+import {
+  QUICKSTART_COLLECTOR_HREF,
+  QUICKSTART_DIRECT_HREF,
+  collectorSnippet,
+  otlpEndpoint,
+  otlpSnippet,
+} from "@/lib/otlp";
 import type { ApiKeySummary, CreatedApiKey } from "~~/shared/tenancy";
 
 const props = defineProps<{
@@ -41,6 +51,13 @@ const base = computed(
 const { data: keys, refresh } = await useFetch<ApiKeySummary[]>(base, {
   key: `api-keys-${props.environmentId}`,
 });
+
+const origin = useRequestURL().origin;
+const endpoint = otlpEndpoint(origin);
+const directSnippet = computed(() => otlpSnippet(endpoint, secret.value ?? ""));
+const collectorVars = computed(() =>
+  collectorSnippet(origin, secret.value ?? ""),
+);
 
 const createOpen = ref(false);
 const name = ref("");
@@ -197,6 +214,7 @@ async function revoke(): Promise<void> {
 
     <Dialog :open="secret !== null">
       <DialogContent
+        class="max-h-[90vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-xl"
         :show-close-button="false"
         @escape-key-down.prevent
         @pointer-down-outside.prevent
@@ -215,13 +233,14 @@ async function revoke(): Promise<void> {
         </Alert>
         <div class="flex items-center gap-2">
           <code
-            class="flex-1 rounded-md border border-border bg-card px-3 py-2 font-mono text-[13px] break-all"
+            class="min-w-0 flex-1 rounded-md border border-border bg-card px-3 py-2 font-mono text-[13px] break-all"
             :data-testid="`key-secret-${slug}`"
             >{{ secret }}</code
           >
           <Button
             variant="outline"
             size="icon"
+            class="shrink-0"
             aria-label="Copy the API key"
             :data-testid="`key-copy-${slug}`"
             @click="copySecret"
@@ -229,7 +248,58 @@ async function revoke(): Promise<void> {
             <Copy />
           </Button>
         </div>
+        <Tabs default-value="collector" class="min-w-0 gap-2">
+          <TabsList class="w-full">
+            <TabsTrigger
+              value="collector"
+              :data-testid="`key-tab-collector-${slug}`"
+              >Through the ctxflow collector (recommended)</TabsTrigger
+            >
+            <TabsTrigger value="direct" :data-testid="`key-tab-direct-${slug}`"
+              >Directly from the SDK</TabsTrigger
+            >
+          </TabsList>
+          <TabsContent value="collector" class="flex min-w-0 flex-col gap-2">
+            <p class="text-sm text-muted-foreground">
+              The collector adds the key and removes sensitive content before it
+              reaches ctxflow. The app only needs the collector address.
+              <NuxtLink
+                :to="QUICKSTART_COLLECTOR_HREF"
+                target="_blank"
+                class="text-primary underline-offset-4 hover:underline"
+                :data-testid="`key-docs-collector-${slug}`"
+                >Collector setup in the quickstart</NuxtLink
+              >
+            </p>
+            <CodeBlock :code="collectorVars" :testid="`key-snippet-${slug}`" />
+          </TabsContent>
+          <TabsContent value="direct" class="flex min-w-0 flex-col gap-2">
+            <p class="text-sm text-muted-foreground">
+              Point your OpenTelemetry exporter at this environment. The key
+              stays in the app.
+              <NuxtLink
+                :to="QUICKSTART_DIRECT_HREF"
+                target="_blank"
+                class="text-primary underline-offset-4 hover:underline"
+                :data-testid="`key-docs-direct-${slug}`"
+                >Direct setup in the quickstart</NuxtLink
+              >
+            </p>
+            <CodeBlock
+              :code="directSnippet"
+              :testid="`key-snippet-direct-${slug}`"
+            />
+          </TabsContent>
+        </Tabs>
         <DialogFooter>
+          <Button as-child variant="outline">
+            <NuxtLink
+              :to="environmentPath(projectId, environmentId, 'conversations')"
+              :data-testid="`key-open-${slug}`"
+              @click="secret = null"
+              >Open this environment</NuxtLink
+            >
+          </Button>
           <Button :data-testid="`key-done-${slug}`" @click="secret = null">
             I have copied it
           </Button>
