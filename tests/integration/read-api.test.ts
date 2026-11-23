@@ -19,7 +19,6 @@ import type {
   TurnDetail,
   TurnSummary,
 } from "../../shared/agent-read";
-import type { TurnLineage } from "../../shared/lineage";
 import type { EnvironmentMetrics } from "../../shared/metrics";
 import type { OmissionPage, OmissionSummary } from "../../shared/omissions";
 import type {
@@ -446,14 +445,16 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
   }
 
   async function lineage() {
-    const result = await getJson<TurnLineage>(
+    const result = await getJson<TurnDetail>(
       server,
       cookieA,
-      `/api/environments/${a.environmentId}/turns/${turnId}/lineage`,
+      `/api/environments/${a.environmentId}/turns/${turnId}`,
     );
-    const found = result.items.find((i) => i.ref === item.ref);
-    if (found === undefined) throw new Error("item not in the lineage");
-    return found;
+    const found = result.toolCalls
+      .flatMap((c) => c.contextItems)
+      .find((i) => i.ref === item.ref);
+    if (found === undefined) throw new Error("item not in the turn detail");
+    return found.lineage;
   }
 
   beforeAll(async () => {

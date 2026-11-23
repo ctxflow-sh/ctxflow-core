@@ -9,13 +9,17 @@ import {
   METRIC_CATALOG,
   METRIC_IDS,
   missingSignalsReason,
+  missingSignalsUnlockedBy,
   NO_RETRIEVAL_REASON,
   type EnvironmentMetrics,
   type MetricId,
   type MetricResult,
   type MetricsQuery,
+  type Unavailable,
 } from "#shared/metrics";
-import type { SignalId } from "#shared/capabilities";
+import { c6Unavailable } from "#shared/lineage";
+import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
+import { c6Aggregate } from "./lineage";
 import { environmentSignal } from "../db/schema";
 import { sliceFilters } from "./slice";
 import { metricTurn } from "./views";
@@ -27,6 +31,9 @@ interface Sum {
   denominator: number;
 }
 
+/** The metrics read from `metric_turn`; C6 has its own path (`c6Aggregate`). */
+const VIEW_METRIC_IDS = METRIC_IDS.filter((id) => id !== "C6");
+
 /** Sums per metric id (and `M8_UNLINKED`) over the turns that match the filters. */
 async function sums(
   tx: TenantTx,
@@ -37,7 +44,7 @@ async function sums(
   const view = metricTurn;
   const filters = sliceFilters(view, chain, query);
   // One plain aggregate with FILTER (no GROUP BY): no sort of the per-turn rows.
-  const picks = [...METRIC_IDS, "M8_UNLINKED"] as const;
+  const picks = [...VIEW_METRIC_IDS, "M8_UNLINKED"] as const;
   const columns = Object.fromEntries(
     picks.flatMap((id) => [
       [
@@ -77,10 +84,60 @@ function emptyReasonOf(
     : (spec.emptyReason ?? "Nothing to count yet");
 }
 
+/** The result of a metric that cannot be computed: no figures, never 0. */
+function unavailableResult(
+  base: Pick<MetricResult, "id" | "label" | "unit" | "definition">,
+  why: Unavailable,
+  coverage: MetricResult["coverage"] = null,
+): MetricResult {
+  return {
+    ...base,
+    status: "unavailable",
+    numerator: null,
+    denominator: null,
+    ratio: null,
+    reason: why.reason,
+    unlockedBy: why.unlockedBy,
+    coverage,
+  };
+}
+
 /**
- * M3, M4, M5 and M8 (with its two companions) of the environment `chain`, filtered by the event
- * time of the turn (`from` inclusive, `to` exclusive) and by agent. Reads in one snapshot when the
- * caller's transaction is a snapshot.
+ * C6: stale items over the items whose source state is known. `partial` when some items are
+ * unknown or ambiguous (they are in `coverage`, never in the figures); `unavailable` when none is
+ * known.
+ */
+async function c6Result(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: MetricsQuery,
+  base: Pick<MetricResult, "id" | "label" | "unit" | "definition">,
+): Promise<MetricResult> {
+  const { stale, current, coverage } = await c6Aggregate(tx, chain, query);
+  const why = c6Unavailable(coverage);
+  if (why !== null) return unavailableResult(base, why, coverage);
+  const denominator = stale + current;
+  const left = coverage.total - coverage.known;
+  const top = coverage.unknown[0];
+  return {
+    ...base,
+    status: left === 0 ? "available" : "partial",
+    numerator: stale,
+    denominator,
+    ratio: stale / denominator,
+    reason:
+      left === 0
+        ? null
+        : `C6 is known for ${coverage.known} of ${coverage.total} items (${coverage.unknown.reduce((n, u) => n + u.count, 0)} unknown, ${coverage.ambiguous} ambiguous)`,
+    unlockedBy: top?.unlockedBy ?? null,
+    coverage,
+  };
+}
+
+/**
+ * M3, M4, M5 and M8 (with its two companions) and C6 of the environment `chain`, filtered by the
+ * event time of the turn (`from` inclusive, `to` exclusive) and by agent. Reads in one snapshot
+ * when the caller's transaction is a snapshot.
  */
 export async function environmentMetrics(
   tx: TenantTx,
@@ -90,7 +147,8 @@ export async function environmentMetrics(
   const present = await presentSignals(tx, chain);
   const hasRetrieval = await anyRetrievalCall(tx, chain);
   const totals = await sums(tx, chain, query);
-  const metrics = METRIC_IDS.map((id): MetricResult => {
+  const metrics: MetricResult[] = [];
+  for (const id of METRIC_IDS) {
     const spec = METRIC_CATALOG[id];
     const base = {
       id,
@@ -98,16 +156,14 @@ export async function environmentMetrics(
       unit: spec.unit,
       definition: spec.definition,
     };
-    const reason = unavailableReason(spec, present, hasRetrieval);
-    if (reason !== null) {
-      return {
-        ...base,
-        status: "unavailable",
-        numerator: null,
-        denominator: null,
-        ratio: null,
-        reason,
-      };
+    const why = unavailableWhy(spec, present, hasRetrieval);
+    if (why !== null) {
+      metrics.push(unavailableResult(base, why));
+      continue;
+    }
+    if (id === "C6") {
+      metrics.push(await c6Result(tx, chain, query, base));
+      continue;
     }
     const { numerator, denominator } = totals.get(id) ?? {
       numerator: 0,
@@ -118,15 +174,17 @@ export async function environmentMetrics(
         `metric ${id}: numerator ${numerator} above denominator ${denominator}`,
       );
     }
-    return {
+    metrics.push({
       ...base,
       status: "available",
       numerator,
       denominator,
       ratio: denominator === 0 ? null : numerator / denominator,
       reason: denominator === 0 ? emptyReasonOf(spec, query) : null,
-    };
-  });
+      unlockedBy: null,
+      coverage: null,
+    });
+  }
   return {
     environmentId: chain.environmentId,
     range: { from: query.from ?? null, to: query.to ?? null },
@@ -178,17 +236,34 @@ export async function anyRetrievalCall(
 }
 
 /**
- * Why a metric or omission kind is unavailable: missing signals first, else no retrieval call
- * when it needs one; null when it is available.
+ * Why a metric or omission kind is unavailable and what unlocks it: missing signals first, else no
+ * retrieval call when it needs one; null when it is available.
  */
+export function unavailableWhy(
+  spec: { requires: readonly SignalId[]; needsRetrieval?: true },
+  present: ReadonlySet<SignalId>,
+  hasRetrieval: boolean,
+): Unavailable | null {
+  const missing = spec.requires.filter((s) => !present.has(s));
+  if (missing.length > 0) {
+    return {
+      reason: missingSignalsReason(missing),
+      unlockedBy: missingSignalsUnlockedBy(missing),
+    };
+  }
+  return spec.needsRetrieval === true && !hasRetrieval
+    ? {
+        reason: NO_RETRIEVAL_REASON,
+        unlockedBy: SIGNAL_CATALOG.S4.unlockedBy,
+      }
+    : null;
+}
+
+/** The reason text of `unavailableWhy`; null when it is available. */
 export function unavailableReason(
   spec: { requires: readonly SignalId[]; needsRetrieval?: true },
   present: ReadonlySet<SignalId>,
   hasRetrieval: boolean,
 ): string | null {
-  const missing = spec.requires.filter((s) => !present.has(s));
-  if (missing.length > 0) return missingSignalsReason(missing);
-  return spec.needsRetrieval === true && !hasRetrieval
-    ? NO_RETRIEVAL_REASON
-    : null;
+  return unavailableWhy(spec, present, hasRetrieval)?.reason ?? null;
 }

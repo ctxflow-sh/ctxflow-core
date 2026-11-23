@@ -8,6 +8,7 @@ export const OMISSION_KINDS = [
   "context_ignored",
   "no_retrieval",
   "tool_failed",
+  "stale_context",
 ] as const;
 export type OmissionKind = (typeof OMISSION_KINDS)[number];
 
@@ -19,6 +20,8 @@ interface OmissionSpec {
   requires: readonly SignalId[];
   /** The environment must have recorded retrieval calls (else every turn would lack one). */
   needsRetrieval?: true;
+  /** Needs a known C6 state on at least one item of the slice (else a count of 0 would be a guess). */
+  needsKnownC6?: true;
 }
 
 /** Catalog of the kinds. Wording: "no overlap detected", never "ignored" (precision unknown). */
@@ -41,6 +44,13 @@ export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
     definition:
       "A tool call (any kind, client or server side) with status error. The client and the server call of one pair count once.",
     requires: ["S3"],
+  },
+  stale_context: {
+    label: "Retrieved context from a stale source",
+    definition:
+      "A retrieved item whose source was deleted, or had another hash than the item, when it was retrieved (C6 stale). One per turn and item. The reason says which: `source_deleted` or `hash_mismatch`. Items whose source state is unknown or ambiguous are not counted. Needs at least one item with a known state in the slice, else it is unavailable, never 0.",
+    requires: ["S4", "S10"],
+    needsKnownC6: true,
   },
 };
 
@@ -79,6 +89,8 @@ export interface Omission {
 export interface UnavailableOmissionKind {
   kind: OmissionKind;
   reason: string;
+  /** The integration that unlocks the kind; null when none helps. */
+  unlockedBy: string | null;
 }
 
 /** Response of `GET /api/environments/:environmentId/omissions`: newest first. */
@@ -96,6 +108,8 @@ export interface OmissionKindSummary {
   count: number | null;
   /** Why the kind is unavailable; null otherwise. */
   reason: string | null;
+  /** The integration that unlocks the kind; null when available or when none helps. */
+  unlockedBy: string | null;
 }
 
 /** Response of `GET /api/environments/:environmentId/omissions/summary`: always every kind. */

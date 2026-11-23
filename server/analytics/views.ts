@@ -35,7 +35,7 @@ const columns = {
 export const metricTurn = pgView("metric_turn", columns).existing();
 
 /**
- * Read-only view `omission` (migration 0025_omission_view): one row per (turn, kind, subject) with
+ * Read-only view `omission` (migrations 0025_omission_view, 0031_stale_context): one row per (turn, kind, subject) with
  * the reason and the evidence. Same rules as `metricTurn` (derived tables only, `security_invoker`,
  * `.existing()`).
  */
@@ -60,7 +60,7 @@ export const omission = pgView("omission", {
 }).existing();
 
 /**
- * Read-only view `context_item_lineage` (migration 0030_lineage_views): one row per context item
+ * Read-only view `context_item_lineage` (migrations 0030_lineage_views, 0031_stale_context): one row per context item
  * with the C4 validity and the C6 state at the time of the retrieval, as codes (the text of each
  * code is in `shared/lineage.ts`). `.existing()`, `security_invoker`, derived tables only.
  */

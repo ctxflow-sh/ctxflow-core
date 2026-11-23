@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { metricsQuerySchema } from "./metrics";
+import type { ItemLineage } from "./lineage";
 import type { Omission, UnavailableOmissionKind } from "./omissions";
 
 /** Context items returned per tool call; more set `contextItemsTruncated`. */
@@ -114,6 +115,12 @@ export interface ContextItemView {
   declaredC1: Record<string, string> | null;
   /** True when the edge sent a content hash (the hash itself is not exposed). */
   hasContentHash: boolean;
+  /**
+   * State of the chunk in the index (C4) and of its source (C6) when it was retrieved. Read at
+   * request time: a late observer event changes it on the next call. Never a default value: an
+   * unknown state says why and what unlocks it.
+   */
+  lineage: ItemLineage;
 }
 
 export interface ToolCallView {
