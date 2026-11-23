@@ -1,0 +1,131 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  doublePrecision,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { chainKey, derived, environmentFk, perTraceEvidence } from "./agent";
+
+/**
+ * Observer events (M11 T4): one row per `index.change` (C4) or `source.version` (C6) span the
+ * edge worker emitted. Derived from the evidence ledger like the canonical agent tables
+ * (provenance columns, `evidence_ids` = the `evidence_event.seq` of the span), RLS in migration
+ * 0028. `event_id` is the observer's idempotency key (`ctxflow.observe.event_id`): the edge
+ * re-sends a poll after a crash by design, and `(tenant, project, environment, event_id)` makes
+ * the second write a no-op. `chunk_id`, `source_id` and the names are bounded keys (see
+ * `server/normalize/keys.ts`), so they join with `context_item.item_ref`. Times are event time, kept as the text the edge sent (`mode: "string"`: microseconds survive):
+ * `observed_at` is the poll that saw the change; the change happened between `since` and it.
+ */
+const observed = {
+  /** `insert`, `update` or `delete` (C4). */
+  op: text("op", { enum: ["insert", "update", "delete"] }).notNull(),
+  /** Version of the chunk or original as the observed system reports it. */
+  version: text("version"),
+  level: text("level", { enum: ["N1", "N2"] }).notNull(),
+  observedAt: timestamp("observed_at", {
+    withTimezone: true,
+    mode: "string",
+  }).notNull(),
+  since: timestamp("since", {
+    withTimezone: true,
+    mode: "string",
+  }),
+  pollIntervalS: doublePrecision("poll_interval_s"),
+  configVersion: text("config_version"),
+  /** The event belongs to a baseline: `observed_at` is only an upper bound of the change. */
+  resync: boolean("resync").notNull().default(false),
+  eventId: text("event_id").notNull(),
+};
+
+const id = () =>
+  bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity();
+
+/** A change of one chunk seen by the index observer. */
+export const indexEvent = pgTable(
+  "index_event",
+  {
+    id: id(),
+    ...chainKey,
+    indexName: text("index_name").notNull(),
+    chunkId: text("chunk_id").notNull(),
+    ...observed,
+    /** sha256 of the chunk text computed in the customer's database (level N2). */
+    textHash: text("text_hash"),
+    /** C1 keys the span declared about the chunk. */
+    sourceId: text("source_id"),
+    sourceVersion: text("source_version"),
+    sourceHash: text("source_hash"),
+    idMode: text("id_mode"),
+    chunkerVersion: text("chunker_version"),
+    embedModel: text("embed_model"),
+    ...derived,
+    ...perTraceEvidence,
+  },
+  (t) => [
+    environmentFk("index_event_environment_fk", t),
+    check("index_event_op_ck", sql`${t.op} in ('insert', 'update', 'delete')`),
+    check("index_event_level_ck", sql`${t.level} in ('N1', 'N2')`),
+    uniqueIndex("index_event_event_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.eventId,
+    ),
+    index("index_event_chunk_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.indexName,
+      t.chunkId,
+      t.observedAt,
+    ),
+  ],
+);
+
+/** A publication of one original seen by the source observer. */
+export const sourceEvent = pgTable(
+  "source_event",
+  {
+    id: id(),
+    ...chainKey,
+    sourceName: text("source_name").notNull(),
+    /** `ctxflow.source_id` (C1): the document id. */
+    sourceId: text("source_id").notNull(),
+    ...observed,
+    /** Hash of the original computed in the customer's network (level N2). */
+    sourceHash: text("source_hash"),
+    etag: text("etag"),
+    lastModified: timestamp("last_modified", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    size: bigint("size", { mode: "number" }),
+    ...derived,
+    ...perTraceEvidence,
+  },
+  (t) => [
+    environmentFk("source_event_environment_fk", t),
+    check("source_event_op_ck", sql`${t.op} in ('insert', 'update', 'delete')`),
+    check("source_event_level_ck", sql`${t.level} in ('N1', 'N2')`),
+    uniqueIndex("source_event_event_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.eventId,
+    ),
+    index("source_event_source_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.sourceName,
+      t.sourceId,
+      t.observedAt,
+    ),
+  ],
+);

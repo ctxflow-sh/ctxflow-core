@@ -1,4 +1,4 @@
-ref: feat/edge-worker-usage
-sha: a11069328cadd2c58da2c2d150fd88b07c4cc26b
+ref: 981f91d
+sha: 981f91d733280bbeb5474f420810756be18fe88d
 semconv: 0.1.0
 repo: OscarRoLlo/ctxflow-edge

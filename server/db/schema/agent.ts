@@ -54,7 +54,7 @@ export const entityKind = pgEnum("entity_kind", [
 export const signalKind = pgEnum("signal_kind", SIGNALS);
 
 /** Chain key columns shared by every table. */
-const chainKey = {
+export const chainKey = {
   tenantId: text("tenant_id").notNull(),
   projectId: text("project_id").notNull(),
   environmentId: text("environment_id").notNull(),
@@ -67,7 +67,7 @@ interface ChainKeyColumns {
 }
 
 /** Composite FK to `environment`, so a row cannot point at another tenant's environment. */
-function environmentFk(name: string, table: ChainKeyColumns) {
+export function environmentFk(name: string, table: ChainKeyColumns) {
   return foreignKey({
     columns: [table.tenantId, table.projectId, table.environmentId],
     foreignColumns: [
@@ -113,7 +113,7 @@ function chainIdUnique(name: string, t: ChainParent) {
 }
 
 /** Provenance columns of every derived row (no evidence list: see `perTraceEvidence`). */
-const derived = {
+export const derived = {
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -129,7 +129,7 @@ const derived = {
  * `evidence_ids` holds the `evidence_event.seq` values (same chain) that justify the row, sorted
  * and without repeats. The size is bounded by the spans of one trace.
  */
-const perTraceEvidence = {
+export const perTraceEvidence = {
   evidenceIds: bigint("evidence_ids", { mode: "number" })
     .array()
     .notNull()

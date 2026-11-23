@@ -61,6 +61,18 @@ function boundKeys(out: Entities): Entities {
       itemRef: boundKey(d.itemRef),
       scoringMethod: boundKey(d.scoringMethod),
     })),
+    indexEvents: out.indexEvents.map((d) => ({
+      ...d,
+      indexName: boundKey(d.indexName),
+      chunkId: boundKey(d.chunkId),
+      eventId: boundKey(d.eventId),
+    })),
+    sourceEvents: out.sourceEvents.map((d) => ({
+      ...d,
+      sourceName: boundKey(d.sourceName),
+      sourceId: boundKey(d.sourceId),
+      eventId: boundKey(d.eventId),
+    })),
     turns: out.turns.map((d) => {
       const { serviceName, conversationKey, ...rest } = d;
       return {
