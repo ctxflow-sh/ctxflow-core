@@ -14,6 +14,7 @@ import {
   toolCall,
   turn,
 } from "../../../../db/schema";
+import { itemLineages } from "../../../../analytics/lineage";
 import { turnOmissions } from "../../../../analytics/omissions";
 import { turnUsage } from "../../../../analytics/usage";
 
@@ -86,14 +87,27 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       const chain = { tenantId: ctx.tenantId, projectId, environmentId };
       const { omissions, unavailable } = await turnOmissions(tx, chain, turnId);
       const usage = await turnUsage(tx, chain, turnId);
-      return { row, calls, items, omissions, unavailable, usage };
+      // Lineage of the items the response keeps (the first MAX per call), at request time.
+      const perCall = new Map<number, number>();
+      const kept = items.filter(({ item }) => {
+        const n = (perCall.get(item.toolCallId) ?? 0) + 1;
+        perCall.set(item.toolCallId, n);
+        return n <= MAX_ITEMS_PER_CALL;
+      });
+      const lineage = await itemLineages(
+        tx,
+        chain,
+        turnId,
+        kept.map(({ item }) => item.id),
+      );
+      return { row, calls, items, omissions, unavailable, usage, lineage };
     },
     { projectId, snapshot: true },
   );
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const { row, calls, items, omissions, unavailable, usage } = found;
+  const { row, calls, items, omissions, unavailable, usage, lineage } = found;
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -102,6 +116,10 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       truncated.add(item.toolCallId);
       continue;
     }
+    const itemLineage = lineage.get(item.id);
+    if (itemLineage === undefined) {
+      throw new Error(`turn ${turnId}: no lineage for context item ${item.id}`);
+    }
     list.push({
       rank: item.rank,
       kind: item.kind,
@@ -109,6 +127,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       score: item.score,
       declaredC1: item.declaredC1 ?? null,
       hasContentHash: item.contentHash !== null,
+      lineage: itemLineage,
     });
     byCall.set(item.toolCallId, list);
   }

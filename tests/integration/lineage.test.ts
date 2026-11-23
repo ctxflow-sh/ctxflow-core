@@ -8,7 +8,8 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
-import type { ItemLineage, TurnLineage } from "../../shared/lineage";
+import type { TurnDetail } from "../../shared/agent-read";
+import type { ItemLineage } from "../../shared/lineage";
 import type { EnvironmentMetrics, MetricResult } from "../../shared/metrics";
 import type { OmissionPage } from "../../shared/omissions";
 
@@ -259,22 +260,23 @@ async function ingestRetrievals(
   );
 }
 
-/** The only item of the lineage of a turn, read over HTTP. */
+/** The lineage of the only context item of a turn, read from the turn detail over HTTP. */
 async function lineageOf(
   tenant: Tenant,
   cookie: string,
   turnId: number | undefined,
 ): Promise<ItemLineage> {
   if (turnId === undefined) throw new Error("no turn");
-  const lineage = await getJson<TurnLineage>(
+  const detail = await getJson<TurnDetail>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/turns/${turnId}/lineage`,
+    `/api/environments/${tenant.environmentId}/turns/${turnId}`,
   );
-  expect(lineage.items).toHaveLength(1);
-  const [item] = lineage.items;
+  const items = detail.toolCalls.flatMap((c) => c.contextItems);
+  expect(items).toHaveLength(1);
+  const [item] = items;
   if (item === undefined) throw new Error("no item");
-  return item;
+  return item.lineage;
 }
 
 /** C6 of the environment as `GET .../metrics` returns it. */
@@ -298,7 +300,7 @@ async function staleOmissions(tenant: Tenant, cookie: string) {
   );
 }
 
-describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage, /metrics, /omissions)", () => {
+describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics, /omissions)", () => {
   it("gives current, stale by hash, stale by delete, unknown, ambiguous and applies a late event", async () => {
     const tenant = await seedTenant(admin, "lineage");
     const cookie = await seedSession(admin, tenant);

@@ -32,6 +32,7 @@ import {
   type OmissionKindSummary,
   type OmissionSummary,
 } from "#shared/omissions";
+import { LINEAGE_REASON_TEXT, LINEAGE_UNLOCKED_BY } from "#shared/lineage";
 import { hasSignals, missingSignals } from "@/lib/signals";
 import type {
   ActionCall,
@@ -406,6 +407,25 @@ function item(
             [DECLARED_SOURCE_VERSION]: version ?? "",
           },
     hasContentHash: sourceId !== null && rank !== 4,
+    lineage: {
+      t: "2026-11-22T09:46:42.000Z",
+      tOrigin: "tool_call",
+      validity: "unknown",
+      validityReasonCode: "no_index_signal",
+      validityReason: LINEAGE_REASON_TEXT.no_index_signal,
+      validityUnlockedBy: LINEAGE_UNLOCKED_BY.no_index_signal ?? null,
+      sourceState: "unknown",
+      sourceReasonCode: "no_source_signal",
+      sourceReason: LINEAGE_REASON_TEXT.no_source_signal,
+      sourceUnlockedBy: LINEAGE_UNLOCKED_BY.no_source_signal ?? null,
+      published: { sourceName: null, hash: null, version: null, level: null },
+      hashOrigin: null,
+      confidence: "unresolved",
+      indexNames: [],
+      indexEventIds: [],
+      sourceEventIds: [],
+      evidenceIds: [],
+    },
   };
 }
 

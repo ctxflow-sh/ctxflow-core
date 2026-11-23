@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { SIGNAL_CATALOG } from "./capabilities";
 
 /**
@@ -110,57 +109,6 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     no_source_signal: "The environment has no source observer (S10)",
   };
 
-/** Where the hash compared for C6 came from. */
-export const HASH_ORIGINS = ["span", "index-c1"] as const;
-
-/** `verified`: the C1 of the span equals the C1 of the index interval; `unresolved`: unknown. */
-export const LINEAGE_CONFIDENCES = [
-  "verified",
-  "observed",
-  "unresolved",
-] as const;
-
-const itemLineageSchema = z.object({
-  contextItemId: z.number().int(),
-  toolCallId: z.number().int(),
-  rank: z.number().int(),
-  kind: z.string(),
-  ref: z.string(),
-  /** Instant of the retrieval: the tool call start, else the turn start; null when neither exists. */
-  t: z.string().nullable(),
-  tOrigin: z.enum(["tool_call", "turn"]).nullable(),
-  validity: z.enum(C4_VALIDITIES),
-  validityReasonCode: z.enum(C4_REASON_CODES),
-  validityReason: z.string(),
-  sourceState: z.enum(C6_STATES),
-  sourceReasonCode: z.enum(C6_REASON_CODES),
-  sourceReason: z.string(),
-  /** Source hash, version and level published at t by the source that decides (null when none). */
-  published: z.object({
-    sourceName: z.string().nullable(),
-    hash: z.string().nullable(),
-    version: z.string().nullable(),
-    level: z.enum(["N1", "N2"]).nullable(),
-  }),
-  hashOrigin: z.enum(HASH_ORIGINS).nullable(),
-  confidence: z.enum(LINEAGE_CONFIDENCES),
-  /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
-  indexNames: z.array(z.string()),
-  indexEventIds: z.array(z.number().int()),
-  sourceEventIds: z.array(z.number().int()),
-  evidenceIds: z.array(z.number().int()),
-});
-export type ItemLineage = z.infer<typeof itemLineageSchema>;
-
-/** Lineage of every context item of one turn, in call and rank order. */
-export const turnLineageSchema = z.object({
-  turnId: z.number().int(),
-  items: z.array(itemLineageSchema),
-  /** True when a call returned more than `MAX_ITEMS_PER_CALL` items (the first ones are shown). */
-  truncated: z.boolean(),
-});
-export type TurnLineage = z.infer<typeof turnLineageSchema>;
-
 /** What the reader can do to turn an `unknown` verdict into a known one, by reason code. */
 export const LINEAGE_UNLOCKED_BY: Partial<
   Record<C4ReasonCode | C6ReasonCode, string>
@@ -180,9 +128,54 @@ export const LINEAGE_UNLOCKED_BY: Partial<
     "Source observer events (S10) of level N2 that carry source_hash",
 };
 
+/** Who decided: `span` = the hash the agent saw, `index-c1` = the C1 of the index interval. */
+export const HASH_ORIGINS = ["span", "index-c1"] as const;
+
+/** `verified`: the C1 of the span equals the C1 of the index interval; `unresolved`: unknown. */
+export const LINEAGE_CONFIDENCES = [
+  "verified",
+  "observed",
+  "unresolved",
+] as const;
+
 /** Level of an observer event: N1 (no hash of the original) or N2. */
 export const OBSERVER_LEVELS = ["N1", "N2"] as const;
 export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
+
+/**
+ * Lineage of one retrieved context item (`ContextItemView.lineage`): the state of the chunk in
+ * the index (C4) and of its source (C6) at the time of the retrieval, each with a reason. An
+ * `unknown` verdict carries the integration that unlocks it, never a default value.
+ */
+export interface ItemLineage {
+  /** Instant of the retrieval: the tool call start, else the turn start; null when neither exists. */
+  t: string | null;
+  tOrigin: "tool_call" | "turn" | null;
+  validity: (typeof C4_VALIDITIES)[number];
+  validityReasonCode: C4ReasonCode;
+  validityReason: string;
+  /** Set when `validity` is `unknown` and an integration unlocks it. */
+  validityUnlockedBy: string | null;
+  sourceState: C6State;
+  sourceReasonCode: C6ReasonCode;
+  sourceReason: string;
+  /** Set when `sourceState` is `unknown` and an integration unlocks it. */
+  sourceUnlockedBy: string | null;
+  /** Source hash, version and level published at t by the source that decides (null when none). */
+  published: {
+    sourceName: string | null;
+    hash: string | null;
+    version: string | null;
+    level: ObserverLevel | null;
+  };
+  hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  confidence: (typeof LINEAGE_CONFIDENCES)[number];
+  /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
+  indexNames: string[];
+  indexEventIds: number[];
+  sourceEventIds: number[];
+  evidenceIds: number[];
+}
 
 /**
  * How much of C6 is known in a slice, apart from the rate (core-architecture P8): the rate counts
