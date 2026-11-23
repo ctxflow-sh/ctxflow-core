@@ -83,7 +83,7 @@ SELECT
   c6.source_state, c6.source_reason_code,
   c6.published_hash, c6.published_version, c6.published_level, c6.source_name,
   CASE WHEN i.span_hash IS NOT NULL THEN 'span'
-       WHEN cardinality(c4.cur_hashes) + cardinality(c4.nxt_hashes) > 0 THEN 'index-c1' END
+       WHEN c4.cand_has_hash THEN 'index-c1' END
     AS hash_origin,
   CASE WHEN c6.source_state = 'unknown' THEN 'unresolved'
        WHEN c4.c1_verified THEN 'verified'
@@ -144,34 +144,41 @@ CROSS JOIN LATERAL (
         THEN min(p.reason) FILTER (WHERE p.validity = 'not_valid')
       ELSE 'never_observed'
     END AS validity_reason_code,
-    -- C1 hashes of the index that C6 may compare: the interval that holds t, and the next event
-    -- when t is inside its window.
-    coalesce(array_agg(DISTINCT p.cur_hash) FILTER (WHERE p.cur_hash IS NOT NULL), '{}'::text[])
-      AS cur_hashes,
-    coalesce(array_agg(DISTINCT p.nxt_hash) FILTER (WHERE p.nxt_hash IS NOT NULL), '{}'::text[])
-      AS nxt_hashes,
+    -- Index-hash fallback of C6 (used only when the span has no `source_hash`), one rule:
+    --   per index, candidates = {hash of the interval that holds t (`cur`; NULL = UNKNOWN when
+    --   the interval has none)} + {hash of the next event (`nxt`), only when `cur` exists and t
+    --   is inside the window of `nxt` or `nxt` is a resync baseline}; no `cur`, no candidates.
+    --   A candidate whose interval declares another `source_id` than the span is dropped.
+    --   C6 judges each candidate (UNKNOWN judges as unknown); equal verdicts give that verdict,
+    --   else `ambiguous` (`multiple_indexes`, `resync_gap` or `within_poll_window`), and every
+    --   candidate event goes to the evidence.
+    coalesce(jsonb_agg(jsonb_build_object('h', p.cur_hash, 'grp', 'cur', 'resync', false,
+                                          'idx', p.index_name, 'ev', p.cur_event))
+               FILTER (WHERE p.cur_cand_ok), '[]'::jsonb)
+    || coalesce(jsonb_agg(jsonb_build_object('h', p.nxt_hash, 'grp', 'nxt',
+                                             'resync', p.nxt_resync,
+                                             'idx', p.index_name, 'ev', p.nxt_event))
+               FILTER (WHERE p.nxt_cand_ok), '[]'::jsonb) AS cands,
+    coalesce(bool_or(p.cur_hash IS NOT NULL) FILTER (WHERE p.cur_cand_ok), false)
+      OR coalesce(bool_or(p.nxt_hash IS NOT NULL) FILTER (WHERE p.nxt_cand_ok), false)
+      AS cand_has_hash,
     -- `verified`: the C1 the span declared (source id, version if any, hash) agrees with an
     -- index interval that holds t and no such interval contradicts it.
     (coalesce(bool_or(p.c1_agree), false) AND NOT coalesce(bool_or(p.c1_conflict), false))
       AS c1_verified,
-    -- The next event that supplies a hash is a resync baseline (a gap, not a poll window).
-    coalesce(bool_or(p.nxt_hash_resync), false) AS nxt_hash_resync,
     coalesce(array_agg(DISTINCT p.index_name) FILTER (WHERE p.index_name IS NOT NULL),
              '{}'::text[]) AS index_names,
     coalesce(array_agg(DISTINCT x.eid) FILTER (WHERE x.eid IS NOT NULL), '{}'::bigint[])
-      AS index_event_ids,
-    coalesce(array_agg(DISTINCT p.nxt_play_event) FILTER (WHERE p.nxt_play_event IS NOT NULL),
-             '{}'::bigint[]) AS nxt_play_event_ids
+      AS index_event_ids
   FROM (
     SELECT n.index_name, cur.event_id AS cur_event, nxt.event_id AS nxt_event,
-           CASE WHEN NOT cur.deleted THEN cur.source_hash END AS cur_hash,
-           -- The next event supplies a hash only together with an observed interval at t.
-           CASE WHEN w.nxt_play AND cur.event_id IS NOT NULL AND NOT nxt.deleted
-                THEN nxt.source_hash END AS nxt_hash,
-           CASE WHEN w.nxt_play AND cur.event_id IS NOT NULL THEN nxt.event_id END
-             AS nxt_play_event,
-           CASE WHEN w.nxt_play AND cur.event_id IS NOT NULL AND NOT nxt.deleted
-                     AND nxt.source_hash IS NOT NULL THEN nxt.resync END AS nxt_hash_resync,
+           cur.source_hash AS cur_hash, nxt.source_hash AS nxt_hash, nxt.resync AS nxt_resync,
+           (cur.event_id IS NOT NULL AND NOT cur.deleted
+            AND (i.source_id IS NULL OR cur.source_id IS NULL OR cur.source_id = i.source_id))
+             AS cur_cand_ok,
+           (w.nxt_play AND cur.event_id IS NOT NULL AND NOT nxt.deleted
+            AND (i.source_id IS NULL OR nxt.source_id IS NULL OR nxt.source_id = i.source_id))
+             AS nxt_cand_ok,
            (cur.event_id IS NOT NULL AND NOT cur.deleted AND i.span_hash IS NOT NULL
             AND cur.source_hash = i.span_hash
             AND (i.source_id IS NULL OR cur.source_id = i.source_id)
@@ -204,6 +211,7 @@ CROSS JOIN LATERAL (
       ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) cur ON true
     LEFT JOIN LATERAL (
       SELECT e.id AS event_id, e.op = 'delete' AS deleted, e.resync, e.source_hash, e.op,
+             e.source_id,
              coalesce(e.since, e.observed_at - make_interval(secs => e.poll_interval_s),
                       e.observed_at) AS window_start
       FROM index_event e
@@ -255,9 +263,10 @@ CROSS JOIN LATERAL (
     CASE
       WHEN count(DISTINCT s.source_state) > 1 THEN
         coalesce(min(s.source_reason_code) FILTER (WHERE s.source_state = 'ambiguous'),
-                 CASE WHEN count(DISTINCT s.h) FILTER (WHERE s.grp = 'cur') > 1
+                 CASE WHEN count(DISTINCT s.source_state) FILTER (WHERE s.grp = 'cur') > 1
                       THEN 'multiple_indexes'
-                      WHEN c4.nxt_hash_resync THEN 'resync_gap'
+                      WHEN coalesce(bool_or(s.resync) FILTER (WHERE s.grp = 'nxt'), false)
+                      THEN 'resync_gap'
                       ELSE 'within_poll_window' END)
       ELSE (array_agg(s.source_reason_code ORDER BY s.ord))[1]
     END AS source_reason_code,
@@ -265,22 +274,28 @@ CROSS JOIN LATERAL (
     (array_agg(s.published_version ORDER BY s.ord))[1] AS published_version,
     (array_agg(s.published_level ORDER BY s.ord))[1] AS published_level,
     (array_agg(s.source_name ORDER BY s.ord))[1] AS source_name,
-    -- Index events: the ones C4 used, plus the next event when the index hashes decide.
+    -- Index events: the ones C4 used, plus every candidate event when the candidates disagree.
     (c4.index_event_ids
-       || CASE WHEN count(DISTINCT s.source_state) > 1 THEN c4.nxt_play_event_ids
+       || CASE WHEN count(DISTINCT s.source_state) > 1
+               THEN coalesce(array_agg(DISTINCT s.ev) FILTER (WHERE s.ev IS NOT NULL),
+                             '{}'::bigint[])
                ELSE '{}'::bigint[] END) AS index_event_ids,
     coalesce(array_agg(DISTINCT y.eid) FILTER (WHERE y.eid IS NOT NULL), '{}'::bigint[])
       AS source_event_ids
   FROM (
     -- One verdict per candidate hash of the item.
-    SELECT v.h, v.grp, v.ord, b.*
+    SELECT v.h, v.grp, v.ord, v.resync, v.ev, b.*
     FROM (
-      SELECT i.span_hash AS h, 'span' AS grp, 0 AS ord WHERE i.span_hash IS NOT NULL
-      UNION ALL SELECT x, 'cur', 1 FROM unnest(c4.cur_hashes) x WHERE i.span_hash IS NULL
-      UNION ALL SELECT x, 'nxt', 2 FROM unnest(c4.nxt_hashes) x WHERE i.span_hash IS NULL
-      UNION ALL SELECT NULL, 'none', 3
-        WHERE i.span_hash IS NULL AND cardinality(c4.cur_hashes) = 0
-          AND cardinality(c4.nxt_hashes) = 0
+      SELECT i.span_hash AS h, 'span' AS grp, 0 AS ord, false AS resync, NULL::bigint AS ev
+        WHERE i.span_hash IS NOT NULL
+      UNION ALL
+      SELECT x.h, x.grp, CASE x.grp WHEN 'cur' THEN 1 ELSE 2 END, x.resync, x.ev
+        FROM jsonb_to_recordset(c4.cands)
+             AS x (h text, grp text, resync boolean, idx text, ev bigint)
+        WHERE i.span_hash IS NULL
+      UNION ALL
+      SELECT NULL, 'none', 3, false, NULL::bigint
+        WHERE i.span_hash IS NULL AND jsonb_array_length(c4.cands) = 0
     ) v
     CROSS JOIN LATERAL (
       SELECT

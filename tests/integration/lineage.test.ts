@@ -393,6 +393,22 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
         sourceId: "doc-1",
         hash: H2,
       }),
+      // chunk-10: the interval at t has no hash, the next event (in its window) has one.
+      idx("idx", "chunk-10", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+      }),
+      idx("idx", "chunk-10", "update", "08:05:10", {
+        since: at("08:05:00"),
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // chunk-11: its interval declares another source id (doc-9) than the span (doc-1).
+      idx("idx", "chunk-11", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-9",
+        hash: H1,
+      }),
       // doc-6: a level N2 event with no source hash.
       src("corpus", "doc-6", "insert", "08:00:00", { resync: true }),
       // chunk-2 is in index "a" and was deleted from index "b" at 08:02.
@@ -539,6 +555,18 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
         sourceHash: H1,
       },
       {
+        label: "unhashed-cur-hashed-nxt",
+        t: "08:05:05",
+        chunk: "chunk-10",
+        sourceId: "doc-1",
+      },
+      {
+        label: "other-source-interval",
+        t: "08:05:00",
+        chunk: "chunk-11",
+        sourceId: "doc-1",
+      },
+      {
         label: "late",
         t: "08:05:00",
         chunk: "chunk-x",
@@ -683,6 +711,20 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
     expect(await of("c1-conflict-id")).toMatchObject({
       sourceState: "ambiguous",
       confidence: "observed",
+    });
+
+    // One fallback rule: an unhashed interval next to a hashed event in its window is ambiguous
+    // (not a definitive verdict), and an interval of another source id gives no hash at all.
+    const mixed = await of("unhashed-cur-hashed-nxt");
+    expect(mixed).toMatchObject({
+      sourceState: "ambiguous",
+      sourceReasonCode: "within_poll_window",
+    });
+    expect(mixed.indexEventIds).toHaveLength(2);
+    expect(await of("other-source-interval")).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "no_item_hash",
+      hashOrigin: null,
     });
 
     // Late data: a source.version that arrives after the turn changes the verdict on the next query.
