@@ -1,7 +1,6 @@
 import type { H3Event } from "h3";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
-import { sql } from "drizzle-orm";
 import {
   Rejection,
   TooLarge,
@@ -52,10 +51,7 @@ export default defineEventHandler(async (event) => {
 });
 
 async function ingest(event: H3Event, format: WireFormat | undefined) {
-  const secret = /^Bearer +(\S+)$/i.exec(
-    getRequestHeader(event, "authorization") ?? "",
-  )?.[1];
-  const key = secret === undefined ? null : await resolveApiKey(secret);
+  const key = await resolveBearerKey(getRequestHeader(event, "authorization"));
   if (key === null) {
     setResponseHeader(event, "www-authenticate", "Bearer");
     return fail(
@@ -136,13 +132,9 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
     throw error;
   }
   // Best effort: a failure to record the use of the key must not fail an accepted request.
-  await touchKey(key.tenantId, key.projectId, key.keyId).catch(
-    (error: unknown) => {
-      console.error(
-        `ingest: last_used_at not updated (${describeError(error)})`,
-      );
-    },
-  );
+  await touchApiKey(key).catch((error: unknown) => {
+    console.error(`ingest: last_used_at not updated (${describeError(error)})`);
+  });
 
   if (format === "protobuf") {
     setResponseHeader(event, "content-type", "application/x-protobuf");
@@ -194,22 +186,4 @@ async function readLimited(event: H3Event): Promise<Buffer | null> {
     chunks.push(part);
   }
   return Buffer.concat(chunks);
-}
-
-/** Sets `last_used_at`, at most once per minute per key. */
-async function touchKey(
-  tenantId: string,
-  projectId: string,
-  keyId: string,
-): Promise<void> {
-  await withTenant(
-    { tenantId },
-    async (tx) => {
-      await tx.execute(
-        sql`update api_key set last_used_at = now()
-          where id = ${keyId} and (last_used_at is null or last_used_at < now() - interval '1 minute')`,
-      );
-    },
-    { projectId },
-  );
 }

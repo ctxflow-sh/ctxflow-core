@@ -283,7 +283,58 @@ export interface UsageDraft {
   complete?: boolean;
   prov: Provenance;
 }
-/** A signal read from one span (only S7: S1-S6 are derived from the canonical rows, see `signals.ts`). */
+/**
+ * An `index.change` or `source.version` span the core cannot use: a required attribute is missing
+ * or one is invalid. `message` is the attribute key only, never a value (the runner logs it).
+ */
+export class MalformedObserverSpan extends Error {
+  constructor(readonly attribute: string) {
+    super(attribute);
+    this.name = "MalformedObserverSpan";
+  }
+}
+
+/** Fields every observer event has (M11): what changed, when it was seen and how to dedupe it. */
+export interface ObservedEventDraft {
+  /** `ctxflow.observe.event_id`: the idempotency key of the event. */
+  eventId: string;
+  op: "insert" | "update" | "delete";
+  version?: string;
+  level: "N1" | "N2";
+  /** Time of the poll that saw the change. */
+  observedAt: string;
+  /** Start of the previous successful poll; the change happened between it and `observedAt`. */
+  since?: string;
+  pollIntervalS?: number;
+  configVersion?: string;
+  /** The event belongs to a baseline (the observer had no usable state). */
+  resync: boolean;
+  prov: Provenance;
+}
+/** A chunk change seen by the index observer (`index.change`, C4). */
+export interface IndexEventDraft extends ObservedEventDraft {
+  indexName: string;
+  chunkId: string;
+  textHash?: string;
+  /** C1 keys the span declared about the chunk. */
+  sourceId?: string;
+  sourceVersion?: string;
+  sourceHash?: string;
+  idMode?: string;
+  chunkerVersion?: string;
+  embedModel?: string;
+}
+/** A publication of an original seen by the source observer (`source.version`, C6). */
+export interface SourceEventDraft extends ObservedEventDraft {
+  sourceName: string;
+  sourceId: string;
+  /** Hash of the original (level N2). */
+  sourceHash?: string;
+  etag?: string;
+  lastModified?: string;
+  size?: number;
+}
+/** A signal read from one span (S7, S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;
   seenAt: Date;
@@ -300,6 +351,8 @@ export interface Entities {
   contextItems: ContextItemDraft[];
   llmCalls: LlmCallDraft[];
   usage: UsageDraft[];
+  indexEvents: IndexEventDraft[];
+  sourceEvents: SourceEventDraft[];
   signals: SignalDraft[];
 }
 
@@ -314,6 +367,8 @@ export function emptyEntities(): Entities {
     contextItems: [],
     llmCalls: [],
     usage: [],
+    indexEvents: [],
+    sourceEvents: [],
     signals: [],
   };
 }

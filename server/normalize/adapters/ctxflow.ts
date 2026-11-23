@@ -2,8 +2,32 @@ import { SEMCONV_VERSION, pickC1 } from "../../semconv";
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
+  CHUNKER_VERSION,
   CUSTODY_HMAC_PREFIX,
+  EMBED_MODEL,
+  ID_MODE,
+  INDEX_CHANGE_SPAN,
+  OBSERVE_CHUNK_ID,
+  OBSERVE_CONFIG_VERSION,
+  OBSERVE_ETAG,
+  OBSERVE_EVENT_ID,
+  OBSERVE_INDEX,
+  OBSERVE_LAST_MODIFIED,
+  OBSERVE_LEVEL,
+  OBSERVE_OBSERVED_AT,
+  OBSERVE_OP,
+  OBSERVE_POLL_INTERVAL_S,
+  OBSERVE_RESYNC,
+  OBSERVE_SINCE,
+  OBSERVE_SIZE,
+  OBSERVE_SOURCE,
+  OBSERVE_TEXT_HASH,
+  OBSERVE_VERSION,
   RETRIEVAL_SPAN,
+  SOURCE_HASH,
+  SOURCE_ID,
+  SOURCE_VERSION,
+  SOURCE_VERSION_SPAN,
   USAGE_CHUNK_IDS,
   USAGE_COMPLETE,
   USAGE_METHOD,
@@ -21,6 +45,10 @@ import {
   type AdapterInput,
   type ContextItemDraft,
   type Entities,
+  MalformedObserverSpan,
+  type IndexEventDraft,
+  type ObservedEventDraft,
+  type SourceEventDraft,
   type Provenance,
   type ToolCallDraft,
 } from "../types";
@@ -46,11 +74,12 @@ import {
  * `tool.{name}` tool calls; a span with `retrieval.documents.{i}.*` that is not a tool call is a
  * `retrieval` tool call (`dedup` joins it to the tool call that encloses it); those keys give
  * the context items of the span's own tool call; `ctxflow.usage` S7 and one usage draft per
- * scored id (M07 T5, `usage.ts` explains the join to the turn).
+ * scored id (M07 T5, `usage.ts` explains the join to the turn); `index.change` and
+ * `source.version` (M11 T4) the observer events (S9, S10), see `addObserverEvent`.
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-const VERSION = "9";
+const VERSION = "10";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -385,6 +414,152 @@ function addUsage(ctx: Ctx): void {
   });
 }
 
+/** Calendar date and time with an explicit offset (`Z` or `+hh:mm`), as the edge writes them. */
+const RFC3339 =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * An RFC 3339 attribute as the text Postgres reads (`timestamptz` keeps the microseconds a JS
+ * `Date` would cut). Undefined when absent or empty; a present value that is not a valid
+ * timestamp with an explicit offset makes the span malformed.
+ */
+function timestampOf(
+  a: AdapterInput["spanAttributes"],
+  key: string,
+): string | undefined {
+  const text = nonEmpty(a.string(key));
+  if (text === undefined) return undefined;
+  if (!RFC3339.test(text) || Number.isNaN(new Date(text).getTime())) {
+    throw new MalformedObserverSpan(key);
+  }
+  return text;
+}
+
+/** A required attribute of an observer span; a missing one makes the event malformed. */
+function required(a: AdapterInput["spanAttributes"], key: string): string {
+  const value = nonEmpty(a.string(key));
+  if (value === undefined) throw new MalformedObserverSpan(key);
+  return value;
+}
+
+/** A required attribute whose value must be one of `allowed`. */
+function oneOf<T extends string>(
+  a: AdapterInput["spanAttributes"],
+  key: string,
+  allowed: readonly T[],
+): T {
+  const value = required(a, key);
+  const found = allowed.find((v) => v === value);
+  if (found === undefined) throw new MalformedObserverSpan(key);
+  return found;
+}
+
+/** A number attribute that must pass `valid`; undefined when absent, malformed when present and not valid. */
+function numberOf(
+  a: AdapterInput["spanAttributes"],
+  key: string,
+  valid: (n: number) => boolean,
+): number | undefined {
+  if (!a.has(key)) return undefined;
+  const n = a.number(key);
+  if (n === undefined || !valid(n)) throw new MalformedObserverSpan(key);
+  return n;
+}
+
+/** The fields every observer event has; throws when a required one is missing or invalid. */
+function observedCommon(ctx: Ctx): ObservedEventDraft {
+  const a = ctx.input.spanAttributes;
+  const op = oneOf(a, OBSERVE_OP, ["insert", "update", "delete"] as const);
+  const level = oneOf(a, OBSERVE_LEVEL, ["N1", "N2"] as const);
+  const observedAt = timestampOf(a, OBSERVE_OBSERVED_AT);
+  if (observedAt === undefined) {
+    throw new MalformedObserverSpan(OBSERVE_OBSERVED_AT);
+  }
+  const draft: ObservedEventDraft = {
+    eventId: required(a, OBSERVE_EVENT_ID),
+    op,
+    level,
+    observedAt,
+    resync: a.bool(OBSERVE_RESYNC) === true,
+    prov: ctx.prov,
+  };
+  const version = nonEmpty(a.string(OBSERVE_VERSION));
+  if (version !== undefined) draft.version = version;
+  const since = timestampOf(a, OBSERVE_SINCE);
+  if (since !== undefined) draft.since = since;
+  const pollIntervalS = numberOf(
+    a,
+    OBSERVE_POLL_INTERVAL_S,
+    (n) => Number.isFinite(n) && n > 0,
+  );
+  if (pollIntervalS !== undefined) draft.pollIntervalS = pollIntervalS;
+  const configVersion = nonEmpty(a.string(OBSERVE_CONFIG_VERSION));
+  if (configVersion !== undefined) draft.configVersion = configVersion;
+  return draft;
+}
+
+function indexEventOf(ctx: Ctx): IndexEventDraft {
+  const a = ctx.input.spanAttributes;
+  const draft: IndexEventDraft = {
+    ...observedCommon(ctx),
+    indexName: required(a, OBSERVE_INDEX),
+    chunkId: required(a, OBSERVE_CHUNK_ID),
+  };
+  const fields = [
+    ["textHash", OBSERVE_TEXT_HASH],
+    ["sourceId", SOURCE_ID],
+    ["sourceVersion", SOURCE_VERSION],
+    ["sourceHash", SOURCE_HASH],
+    ["idMode", ID_MODE],
+    ["chunkerVersion", CHUNKER_VERSION],
+    ["embedModel", EMBED_MODEL],
+  ] as const;
+  for (const [field, key] of fields) {
+    const value = nonEmpty(a.string(key));
+    if (value !== undefined) draft[field] = value;
+  }
+  return draft;
+}
+
+function sourceEventOf(ctx: Ctx): SourceEventDraft {
+  const a = ctx.input.spanAttributes;
+  const draft: SourceEventDraft = {
+    ...observedCommon(ctx),
+    sourceName: required(a, OBSERVE_SOURCE),
+    sourceId: required(a, SOURCE_ID),
+  };
+  const sourceHash = nonEmpty(a.string(SOURCE_HASH));
+  if (sourceHash !== undefined) draft.sourceHash = sourceHash;
+  const etag = nonEmpty(a.string(OBSERVE_ETAG));
+  if (etag !== undefined) draft.etag = etag;
+  const lastModified = timestampOf(a, OBSERVE_LAST_MODIFIED);
+  if (lastModified !== undefined) draft.lastModified = lastModified;
+  const size = numberOf(
+    a,
+    OBSERVE_SIZE,
+    (n) => Number.isSafeInteger(n) && n >= 0,
+  );
+  if (size !== undefined) draft.size = size;
+  return draft;
+}
+
+/**
+ * Observer event (M11 T4) of an `index.change` or `source.version` span: one draft, plus S9 or
+ * S10. The span is the evidence: the signal is read from it, like S7. The fields the core cannot
+ * do without (name, key, `op`, `level`, `observed_at`, `event_id`) must be there and valid: a
+ * span that misses one throws, the runner logs it with its `seq` and counts it
+ * (`adapter_failures`) and the chain goes on, so a malformed event is never a row or a crash.
+ */
+function addObserverEvent(ctx: Ctx, isIndex: boolean): void {
+  if (isIndex) ctx.out.indexEvents.push(indexEventOf(ctx));
+  else ctx.out.sourceEvents.push(sourceEventOf(ctx));
+  ctx.out.signals.push({
+    signal: isIndex ? "S9" : "S10",
+    seenAt: ctx.startedAt,
+    prov: { ...ctx.prov, confidence: "observed", method: "span" },
+  });
+}
+
 export const ctxflowAdapter: Adapter = {
   name: NAME,
   version: VERSION,
@@ -420,6 +595,11 @@ export const ctxflowAdapter: Adapter = {
           : undefined,
       ),
     };
+    // Observer spans are root spans of the worker: no identity, turn or tool call.
+    if (span.name === INDEX_CHANGE_SPAN || span.name === SOURCE_VERSION_SPAN) {
+      addObserverEvent(ctx, span.name === INDEX_CHANGE_SPAN);
+      return ctx.out;
+    }
     const conversationKey = addIdentity(ctx);
     if (shape.isTurn) addTurn(ctx, conversationKey);
     if (shape.tool !== undefined) addTool(ctx, shape.tool);

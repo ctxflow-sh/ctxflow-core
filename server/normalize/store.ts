@@ -10,14 +10,16 @@
  * Every query also filters by tenant and project (defence in depth on top of RLS).
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import {
   agent,
   contextItem,
   conversation,
   environmentSignal,
   evidenceLink,
+  indexEvent,
   principal,
+  sourceEvent,
   toolCall,
   turn,
   usageAssessment,
@@ -42,9 +44,12 @@ import {
   type ContextItemDraft,
   type ConversationDraft,
   type Entities,
+  type IndexEventDraft,
+  type ObservedEventDraft,
   type PrincipalDraft,
   type Provenance,
   type SignalKind,
+  type SourceEventDraft,
   type ToolCallDraft,
   type TurnDraft,
   type UsageDraft,
@@ -53,7 +58,12 @@ import {
 /** Drafts of the aggregate entities, from the new spans of a batch, in `seq` order. */
 export type AggregateEntities = Pick<
   Entities,
-  "agents" | "principals" | "conversations" | "signals"
+  | "agents"
+  | "principals"
+  | "conversations"
+  | "signals"
+  | "indexEvents"
+  | "sourceEvents"
 >;
 
 /** Rows per INSERT statement. */
@@ -789,6 +799,78 @@ async function resolveUsage(
   }
 }
 
+/** Columns every observer event has in common. */
+function observedColumns(d: ObservedEventDraft) {
+  return {
+    op: d.op,
+    version: d.version,
+    level: d.level,
+    observedAt: d.observedAt,
+    since: d.since,
+    pollIntervalS: d.pollIntervalS,
+    configVersion: d.configVersion,
+    resync: d.resync,
+    eventId: d.eventId,
+  };
+}
+
+/**
+ * Inserts the observer events of the new spans. `event_id` is the observer's idempotency key:
+ * the edge re-sends a poll by design, so a second span with the same id (any batch, any order)
+ * is a no-op and the first one keeps its evidence.
+ */
+async function insertObserverEvents(
+  tx: TenantTx,
+  chain: LedgerContext,
+  indexEvents: readonly IndexEventDraft[],
+  sourceEvents: readonly SourceEventDraft[],
+): Promise<void> {
+  await insertIgnoringDuplicates(
+    tx,
+    indexEvent,
+    indexEvents.map((d) => ({
+      ...keyOf(chain),
+      indexName: d.indexName,
+      chunkId: d.chunkId,
+      ...observedColumns(d),
+      textHash: d.textHash,
+      sourceId: d.sourceId,
+      sourceVersion: d.sourceVersion,
+      sourceHash: d.sourceHash,
+      idMode: d.idMode,
+      chunkerVersion: d.chunkerVersion,
+      embedModel: d.embedModel,
+      ...provColumns(d.prov),
+    })),
+  );
+  await insertIgnoringDuplicates(
+    tx,
+    sourceEvent,
+    sourceEvents.map((d) => ({
+      ...keyOf(chain),
+      sourceName: d.sourceName,
+      sourceId: d.sourceId,
+      ...observedColumns(d),
+      sourceHash: d.sourceHash,
+      etag: d.etag,
+      lastModified: d.lastModified,
+      size: d.size,
+      ...provColumns(d.prov),
+    })),
+  );
+}
+
+/** `INSERT ... ON CONFLICT DO NOTHING` of `rows` in statements of `CHUNK` rows. */
+async function insertIgnoringDuplicates<T extends PgTable>(
+  tx: TenantTx,
+  table: T,
+  rows: readonly T["$inferInsert"][],
+): Promise<void> {
+  for (const part of chunks(rows)) {
+    await tx.insert(table).values(part).onConflictDoNothing();
+  }
+}
+
 async function upsertSignals(
   tx: TenantTx,
   chain: LedgerContext,
@@ -1142,6 +1224,12 @@ export async function writeEntities(
   }
   await renumberTurns(tx, chain, [...affected]);
   await deriveConversationAgents(tx, chain, [...affected]);
+  await insertObserverEvents(
+    tx,
+    chain,
+    aggregate.indexEvents,
+    aggregate.sourceEvents,
+  );
   await upsertSignals(tx, chain, signals);
   if (traceIds.length > 0) await deriveSignals(tx, chain, traceIds);
 
