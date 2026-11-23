@@ -22,12 +22,13 @@ CREATE TABLE "adapter_version" (
 	"config_version" text,
 	"signature" text,
 	"key_id" text,
+	"schema_id" text,
 	"created_by" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"published_at" timestamp with time zone,
 	CONSTRAINT "adapter_version_status_ck" CHECK ("adapter_version"."status" in ('draft', 'published')),
 	CONSTRAINT "adapter_version_published_ck" CHECK ("adapter_version"."status" = 'draft' or ("adapter_version"."digest" is not null and "adapter_version"."config_version" is not null
-        and "adapter_version"."signature" is not null and "adapter_version"."key_id" is not null and "adapter_version"."published_at" is not null))
+        and "adapter_version"."signature" is not null and "adapter_version"."key_id" is not null and "adapter_version"."schema_id" is not null and "adapter_version"."published_at" is not null))
 );
 --> statement-breakpoint
 ALTER TABLE "adapter" ADD CONSTRAINT "adapter_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

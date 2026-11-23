@@ -1,4 +1,5 @@
-import Ajv2020 from "ajv/dist/2020.js";
+import Ajv2020, { type ValidateFunction } from "ajv/dist/2020.js";
+import { z } from "zod";
 import {
   adapterDocumentSchema,
   adapterVersionSchema,
@@ -12,16 +13,95 @@ import { loadSigningKey, signBytes } from "./signing";
 /** Length of the digest in `config_version`: hex chars of the sha256. */
 const DIGEST_LENGTH = 16;
 
-const validateAdapter = new Ajv2020({ allErrors: true }).compile(
-  ADAPTER_SCHEMA,
-);
+/** The adapter schema cannot be compiled: a deployment error, not a client error. */
+export class AdapterSchemaError extends Error {}
 
-/** Messages of the schema errors of a document, or an empty list when it is valid. */
+let compiled: ValidateFunction | undefined;
+
+/** Compiles the adapter schema on first use, so a schema Ajv rejects never breaks module load. */
+function validator(): ValidateFunction {
+  if (compiled) return compiled;
+  try {
+    compiled = new Ajv2020({ allErrors: true }).compile(ADAPTER_SCHEMA);
+  } catch (error) {
+    throw new AdapterSchemaError(
+      `the adapter schema cannot be compiled: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return compiled;
+}
+
+/** `$id` of the adapter schema that validates documents (its semconv version). */
+export const ADAPTER_SCHEMA_ID: string = z
+  .object({ $id: z.string() })
+  .parse(ADAPTER_SCHEMA).$id;
+
+/** What the schema says about the identity of an adapter: `kind` enum and `name` pattern. */
+const identityRules = z
+  .object({
+    properties: z.object({ kind: z.object({ enum: z.array(z.string()) }) }),
+    $defs: z.object({
+      index_adapter: z.object({
+        properties: z.object({ name: z.object({ pattern: z.string() }) }),
+      }),
+    }),
+  })
+  .parse(ADAPTER_SCHEMA);
+
+/** Errors when `name` or `kind` break the schema's rules for them; empty when both are fine. */
+export function identityErrors(name: string, kind: string): string[] {
+  const errors: string[] = [];
+  if (!identityRules.properties.kind.enum.includes(kind)) {
+    errors.push(
+      `kind must be one of: ${identityRules.properties.kind.enum.join(", ")}`,
+    );
+  }
+  const pattern = identityRules.$defs.index_adapter.properties.name.pattern;
+  if (!new RegExp(pattern).test(name)) {
+    errors.push(`name must match ${pattern}`);
+  }
+  return errors;
+}
+
+/** Every string under a `regex` key, at any depth, with its JSON pointer. */
+function regexFields(
+  value: unknown,
+  path: string,
+  out: { path: string; pattern: string }[],
+): void {
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => regexFields(v, `${path}/${i}`, out));
+  } else if (typeof value === "object" && value !== null) {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "regex" && typeof v === "string") {
+        out.push({ path: `${path}/${k}`, pattern: v });
+      } else regexFields(v, `${path}/${k}`, out);
+    }
+  }
+}
+
+/**
+ * Messages of the schema errors of a document, plus every `regex` field that JS `RegExp` cannot
+ * compile (a compatibility pre-check: the edge matches with Python `regex` and a timeout). Empty
+ * when the document is valid. Throws {@link AdapterSchemaError} when the schema cannot compile.
+ */
 export function adapterDocumentErrors(document: AdapterDocument): string[] {
-  if (validateAdapter(document)) return [];
-  return (validateAdapter.errors ?? []).map(
-    (e) => `${e.instancePath || "/"} ${e.message ?? "is invalid"}`,
-  );
+  const validate = validator();
+  const errors = validate(document)
+    ? []
+    : (validate.errors ?? []).map(
+        (e) => `${e.instancePath || "/"} ${e.message ?? "is invalid"}`,
+      );
+  const fields: { path: string; pattern: string }[] = [];
+  regexFields(document, "", fields);
+  for (const { path, pattern } of fields) {
+    try {
+      new RegExp(pattern);
+    } catch {
+      errors.push(`${path} is not a valid regular expression`);
+    }
+  }
+  return errors;
 }
 
 /** A document after validation, canonicalization and signature. */
@@ -75,6 +155,7 @@ export function toAdapterVersion(row: {
   digest: string | null;
   signature: string | null;
   keyId: string | null;
+  schemaId: string | null;
   createdAt: Date;
   publishedAt: Date | null;
 }): AdapterVersion {

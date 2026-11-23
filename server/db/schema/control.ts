@@ -85,6 +85,7 @@ export const adapterVersion = pgTable(
     configVersion: text("config_version"),
     signature: text("signature"),
     keyId: text("key_id"),
+    schemaId: text("schema_id"),
     ...authorColumns(),
     publishedAt: timestamp("published_at", { withTimezone: true }),
   },
@@ -111,7 +112,7 @@ export const adapterVersion = pgTable(
     check(
       "adapter_version_published_ck",
       sql`${table.status} = 'draft' or (${table.digest} is not null and ${table.configVersion} is not null
-        and ${table.signature} is not null and ${table.keyId} is not null and ${table.publishedAt} is not null)`,
+        and ${table.signature} is not null and ${table.keyId} is not null and ${table.schemaId} is not null and ${table.publishedAt} is not null)`,
     ),
     uniqueIndex("adapter_version_one_draft_uq")
       .on(table.adapterId)

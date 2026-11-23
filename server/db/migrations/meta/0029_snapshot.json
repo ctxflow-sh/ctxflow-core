@@ -3439,6 +3439,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "schema_id": {
+          "name": "schema_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -3571,7 +3577,7 @@
         },
         "adapter_version_published_ck": {
           "name": "adapter_version_published_ck",
-          "value": "\"adapter_version\".\"status\" = 'draft' or (\"adapter_version\".\"digest\" is not null and \"adapter_version\".\"config_version\" is not null\n        and \"adapter_version\".\"signature\" is not null and \"adapter_version\".\"key_id\" is not null and \"adapter_version\".\"published_at\" is not null)"
+          "value": "\"adapter_version\".\"status\" = 'draft' or (\"adapter_version\".\"digest\" is not null and \"adapter_version\".\"config_version\" is not null\n        and \"adapter_version\".\"signature\" is not null and \"adapter_version\".\"key_id\" is not null and \"adapter_version\".\"schema_id\" is not null and \"adapter_version\".\"published_at\" is not null)"
         }
       },
       "isRLSEnabled": false

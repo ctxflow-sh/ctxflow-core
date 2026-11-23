@@ -101,7 +101,9 @@ describe("adapters in the control plane (M11 T5)", () => {
     const draft = (await created.json()) as AdapterVersion;
     expect(draft.status).toBe("draft");
 
-    const published = await manage(`/${draft.adapterId}/publish`, "POST");
+    const published = await manage(`/${draft.adapterId}/publish`, "POST", {
+      draftId: draft.id,
+    });
     expect(published.status).toBe(200);
     const version = (await published.json()) as AdapterVersion;
     expect(version.status).toBe("published");
@@ -116,6 +118,7 @@ describe("adapters in the control plane (M11 T5)", () => {
     const [served] = body.adapters;
     expect(served?.configVersion).toBe(version.configVersion);
     expect(served?.signatureAlgorithm).toBe("Ed25519");
+    expect(served?.schemaId).toBe("urn:ctxflow:semconv:0.1.0:adapter");
     expect(served?.document).toEqual(DOCUMENT);
     // The signature covers exactly the JCS bytes of the document.
     expect(
@@ -148,7 +151,9 @@ describe("adapters in the control plane (M11 T5)", () => {
     const created = await manage("", "POST", { document: invalid });
     expect(created.status).toBe(200);
     const draft = (await created.json()) as AdapterVersion;
-    const res = await manage(`/${draft.adapterId}/publish`, "POST");
+    const res = await manage(`/${draft.adapterId}/publish`, "POST", {
+      draftId: draft.id,
+    });
     expect(res.status).toBe(422);
     const versions = (await (
       await manage(`/${draft.adapterId}/versions`, "GET")

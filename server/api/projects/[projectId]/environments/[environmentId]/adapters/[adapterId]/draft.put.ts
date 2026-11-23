@@ -1,10 +1,11 @@
-import { adapterDraftBodySchema, type AdapterVersion } from "#shared/adapters";
+import type { AdapterVersion } from "#shared/adapters";
 import {
   nameAndKind,
   toAdapterVersion,
 } from "../../../../../../../control/adapters";
 import {
   adapterRequest,
+  readDraftBody,
   requireAdapter,
   saveDraft,
 } from "../../../../../../../control/store";
@@ -15,10 +16,7 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
     adapter: ["update"],
   });
   const projectId = scope.projectId;
-  const { document } = await readValidatedBody(
-    event,
-    adapterDraftBodySchema.parse,
-  );
+  const document = await readDraftBody(event);
   return withTenant(
     ctx,
     async (tx) => {

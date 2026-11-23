@@ -1,6 +1,11 @@
-import { eq } from "drizzle-orm";
-import type { AdapterVersion } from "#shared/adapters";
+import { eq, sql } from "drizzle-orm";
 import {
+  publishAdapterBodySchema,
+  type AdapterVersion,
+} from "#shared/adapters";
+import {
+  ADAPTER_SCHEMA_ID,
+  AdapterSchemaError,
   adapterDocumentErrors,
   documentOf,
   signDocument,
@@ -16,34 +21,42 @@ import {
 import { adapterVersion } from "../../../../../../../db/schema";
 
 /**
- * Publishes the draft: validates it against the adapter schema, canonicalizes (JCS), signs with
- * the deployment key and freezes the row. 422 with the schema errors for an invalid document,
- * 409 without a draft or when this exact version was already published, 503 without a signing key.
+ * Publishes the draft the caller names (`{ draftId }`): validates it against the adapter schema,
+ * canonicalizes (JCS), signs with the deployment key and freezes the row. 422 with the schema
+ * errors for an invalid document, 409 without a draft, when the open draft is not `draftId` or
+ * when this exact version was already published, 503 without a signing key.
  */
 export default defineEventHandler(async (event): Promise<AdapterVersion> => {
   const { ctx, scope, adapterId } = await adapterRequest(event, {
     adapter: ["publish"],
   });
   const projectId = scope.projectId;
+  const { draftId } = await readValidatedBody(
+    event,
+    publishAdapterBodySchema.parse,
+  );
   try {
     return await withTenant(
       ctx,
       async (tx) => {
         const current = await requireAdapter(tx, scope, adapterId);
         const draft = await lockDraft(tx, adapterId);
-        if (!draft) {
+        if (draft?.id !== draftId) {
           throw createError({
             statusCode: 409,
-            statusMessage: "The adapter has no draft to publish",
+            statusMessage: draft
+              ? "The open draft is not the one named in the request"
+              : "The adapter has no draft to publish",
           });
         }
         const document = documentOf(draft.document);
-        const errors = adapterDocumentErrors(document);
+        const errors = guardSchema(() => adapterDocumentErrors(document));
         const version = document.version;
         if (
           errors.length > 0 ||
           typeof version !== "string" ||
-          document.name !== current.name
+          document.name !== current.name ||
+          document.kind !== current.kind
         ) {
           throw createError({
             statusCode: 422,
@@ -51,7 +64,9 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
             data: { errors },
           });
         }
-        const signed = signOrFail(document, current.name, version);
+        const signed = guardSchema(() =>
+          signOrFail(document, current.name, version),
+        );
         const [published] = await tx
           .update(adapterVersion)
           .set({
@@ -60,7 +75,8 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
             configVersion: signed.configVersion,
             signature: signed.signature,
             keyId: signed.keyId,
-            publishedAt: new Date(),
+            schemaId: ADAPTER_SCHEMA_ID,
+            publishedAt: sql`now()`,
           })
           .where(eq(adapterVersion.id, draft.id))
           .returning();
@@ -80,6 +96,22 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
     throw error;
   }
 });
+
+/** Maps an uncompilable adapter schema to 503 (a deployment error). */
+function guardSchema<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof AdapterSchemaError) {
+      console.error(`adapters: ${error.message}`);
+      throw createError({
+        statusCode: 503,
+        statusMessage: "Adapter schema is not usable",
+      });
+    }
+    throw error;
+  }
+}
 
 /** Signs, mapping a missing or invalid deployment key to 503 (an operator error). */
 function signOrFail(

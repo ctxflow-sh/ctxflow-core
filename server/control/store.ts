@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { Permissions, TenantContext } from "../utils/require-permission";
 import type { TenantTx } from "../utils/tenant";
 import { adapter, adapterVersion, environment } from "../db/schema";
-import type { AdapterDocument } from "#shared/adapters";
+import { adapterDraftBodySchema, type AdapterDocument } from "#shared/adapters";
 
 /** Where an adapter lives: the scope of every control-plane query. */
 export interface EnvironmentScope {
@@ -118,6 +118,13 @@ export async function saveDraft(
   document: AdapterDocument,
   userId: string,
 ) {
+  // Serialize writers of this adapter's draft: without a draft there is no row to lock, so a
+  // concurrent insert would hit the one-draft unique index.
+  await tx
+    .select({ id: adapter.id })
+    .from(adapter)
+    .where(eq(adapter.id, adapterId))
+    .for("update");
   const [updated] = await tx
     .update(adapterVersion)
     .set({ document })
@@ -142,4 +149,19 @@ export async function saveDraft(
     .returning();
   if (!created) throw new Error("adapter_version insert returned no row");
   return created;
+}
+
+/** Reads `{ document }` from the body; 422 for a document that is not a storable JSON object. */
+export async function readDraftBody(
+  event: Parameters<typeof requirePermission>[0],
+): Promise<AdapterDocument> {
+  const parsed = adapterDraftBodySchema.safeParse(await readBody(event));
+  if (!parsed.success) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: "Invalid adapter document",
+      data: { errors: parsed.error.issues.map((i) => i.message) },
+    });
+  }
+  return parsed.data.document;
 }

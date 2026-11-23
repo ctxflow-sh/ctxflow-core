@@ -1,19 +1,18 @@
 import { createHash } from "node:crypto";
 import {
   ADAPTER_SIGNATURE_ALGORITHM,
+  publishedAdaptersResponseSchema,
   type PublishedAdapter,
-  type PublishedAdaptersResponse,
 } from "#shared/adapters";
-import { documentOf } from "../../control/adapters";
+import { documentOf, nameAndKind } from "../../control/adapters";
 import { latestPublished } from "../../control/store";
-import { adapter } from "../../db/schema";
-import { and, eq, inArray } from "drizzle-orm";
 
 /**
  * Published adapters of the environment of the presented API key (`Authorization: Bearer`, like
  * `/v1/traces`): the latest published version of each, with its document, `config_version`,
- * signature and key id. The response carries a strong `ETag`; `If-None-Match` gives 304. Outside
- * `/api/`, so the CSRF middleware does not apply (no cookies are read).
+ * signature, key id and schema id. `name` and `kind` are read from the signed document, never
+ * from the mutable `adapter` row. The response carries a strong `ETag`; `If-None-Match` gives 304.
+ * Outside `/api/`, so the CSRF middleware does not apply (no cookies are read).
  */
 export default defineEventHandler(async (event) => {
   const key = await resolveBearerKey(getRequestHeader(event, "authorization"));
@@ -26,43 +25,37 @@ export default defineEventHandler(async (event) => {
     projectId: key.projectId,
     environmentId: key.environmentId,
   };
-  const adapters = await withTenant(
-    scope,
-    async (tx) => {
-      const versions = await latestPublished(tx, scope);
-      const rows = await tx
-        .select({ id: adapter.id, name: adapter.name, kind: adapter.kind })
-        .from(adapter)
-        .where(
-          and(
-            eq(adapter.environmentId, scope.environmentId),
-            inArray(
-              adapter.id,
-              versions.map((v) => v.adapterId),
-            ),
-          ),
-        )
-        .orderBy(adapter.name);
-      return rows.flatMap((row): PublishedAdapter[] => {
-        const v = versions.find((x) => x.adapterId === row.id);
-        if (!v?.configVersion || !v.signature || !v.keyId) return [];
-        return [
-          {
-            name: row.name,
-            kind: row.kind,
-            configVersion: v.configVersion,
-            document: documentOf(v.document),
-            signatureAlgorithm: ADAPTER_SIGNATURE_ALGORITHM,
-            signature: v.signature,
-            keyId: v.keyId,
-          },
-        ];
-      });
-    },
-    { projectId: scope.projectId },
+  const versions = await withTenant(scope, (tx) => latestPublished(tx, scope), {
+    projectId: scope.projectId,
+  });
+  const adapters = versions
+    .flatMap((v): PublishedAdapter[] => {
+      const document = documentOf(v.document);
+      const id = nameAndKind(document);
+      if (!id || !v.configVersion || !v.signature || !v.keyId || !v.schemaId)
+        return [];
+      return [
+        {
+          ...id,
+          configVersion: v.configVersion,
+          document,
+          signatureAlgorithm: ADAPTER_SIGNATURE_ALGORITHM,
+          signature: v.signature,
+          keyId: v.keyId,
+          schemaId: v.schemaId,
+        },
+      ];
+    })
+    .sort((a, b) => Number(a.name > b.name) - Number(a.name < b.name));
+  // Best effort: a failure to record the use of the key must not fail the request.
+  await touchApiKey(key).catch((error: unknown) => {
+    console.error(
+      `adapters: last_used_at not updated (${describeError(error)})`,
+    );
+  });
+  const text = JSON.stringify(
+    publishedAdaptersResponseSchema.parse({ adapters }),
   );
-  const body: PublishedAdaptersResponse = { adapters };
-  const text = JSON.stringify(body);
   const etag = `"${createHash("sha256").update(text).digest("hex")}"`;
   setResponseHeader(event, "etag", etag);
   setResponseHeader(event, "cache-control", "private, no-cache");

@@ -1,9 +1,13 @@
-import { adapterDraftBodySchema, type AdapterVersion } from "#shared/adapters";
+import type { AdapterVersion } from "#shared/adapters";
 import {
+  identityErrors,
   nameAndKind,
   toAdapterVersion,
 } from "../../../../../../control/adapters";
-import { requireEnvironment } from "../../../../../../control/store";
+import {
+  readDraftBody,
+  requireEnvironment,
+} from "../../../../../../control/store";
 import { adapter, adapterVersion } from "../../../../../../db/schema";
 
 /** Creates an adapter (name and kind come from the document) with its first draft. */
@@ -11,15 +15,20 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
   const ctx = await requirePermission(event, { adapter: ["create"] });
   const projectId = getRouterParam(event, "projectId") ?? "";
   const environmentId = getRouterParam(event, "environmentId") ?? "";
-  const { document } = await readValidatedBody(
-    event,
-    adapterDraftBodySchema.parse,
-  );
+  const document = await readDraftBody(event);
   const id = nameAndKind(document);
   if (id === null) {
     throw createError({
       statusCode: 422,
       statusMessage: "The document needs string `name` and `kind`",
+    });
+  }
+  const errors = identityErrors(id.name, id.kind);
+  if (errors.length > 0) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: "Invalid adapter identity",
+      data: { errors },
     });
   }
   const scope = { tenantId: ctx.tenantId, projectId, environmentId };

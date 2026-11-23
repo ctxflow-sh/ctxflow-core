@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import type { AdapterSummary } from "#shared/adapters";
+import { adapterSummarySchema, type AdapterSummary } from "#shared/adapters";
 import { toAdapterVersion } from "../../../../../../control/adapters";
 import {
   latestPublished,
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event): Promise<AdapterSummary[]> => {
   const projectId = getRouterParam(event, "projectId") ?? "";
   const environmentId = getRouterParam(event, "environmentId") ?? "";
   const scope = { tenantId: ctx.tenantId, projectId, environmentId };
-  return withTenant(
+  const summaries = await withTenant(
     ctx,
     async (tx) => {
       await requireEnvironment(tx, scope);
@@ -55,4 +55,5 @@ export default defineEventHandler(async (event): Promise<AdapterSummary[]> => {
     },
     { projectId },
   );
+  return adapterSummarySchema.array().parse(summaries);
 });

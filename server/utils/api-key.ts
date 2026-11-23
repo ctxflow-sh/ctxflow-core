@@ -87,3 +87,17 @@ export async function resolveBearerKey(
   const secret = /^Bearer +(\S+)$/i.exec(authorization ?? "")?.[1];
   return secret === undefined ? null : resolveApiKey(secret);
 }
+
+/** Sets `last_used_at` of the key, at most once per minute. Callers treat a failure as best effort. */
+export async function touchApiKey(key: ApiKeyContext): Promise<void> {
+  await withTenant(
+    { tenantId: key.tenantId },
+    async (tx) => {
+      await tx.execute(
+        sql`update api_key set last_used_at = now()
+          where id = ${key.keyId} and (last_used_at is null or last_used_at < now() - interval '1 minute')`,
+      );
+    },
+    { projectId: key.projectId },
+  );
+}
