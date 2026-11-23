@@ -1,8 +1,10 @@
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
+  INDEX_CHANGE_SPAN,
   MCP_TOOL_SPAN_FMT,
   RETRIEVAL_SPAN,
+  SOURCE_VERSION_SPAN,
   USAGE_SPAN_NAME,
 } from "../semconv/generated";
 import type { Adapter, AdapterInput, DialectId } from "./types";
@@ -57,6 +59,8 @@ function isCtxflowSpan(name: string, hasDocuments: boolean): boolean {
     name === AGENT_TURN_SPAN ||
     name === AGENT_TOOL_CALL_SPAN ||
     name === USAGE_SPAN_NAME ||
+    name === INDEX_CHANGE_SPAN ||
+    name === SOURCE_VERSION_SPAN ||
     name.startsWith(MCP_TOOL_SPAN_PREFIX) ||
     (name === RETRIEVAL_SPAN && hasDocuments)
   );

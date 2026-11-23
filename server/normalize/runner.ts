@@ -235,6 +235,8 @@ function draftEvent(
         drafted.aggregate.principals.push(...out.principals);
         drafted.aggregate.conversations.push(...out.conversations);
         drafted.aggregate.signals.push(...out.signals);
+        drafted.aggregate.indexEvents.push(...out.indexEvents);
+        drafted.aggregate.sourceEvents.push(...out.sourceEvents);
       }
     } catch (error) {
       // A failing adapter must not stop the chain; the span is skipped until the adapter is
@@ -296,7 +298,14 @@ async function processEvents(
   const drafted: Drafted = {
     perTrace: new Map(),
     // Aggregates come from the spans that are new in this batch only (see `aggregate.ts`).
-    aggregate: { agents: [], principals: [], conversations: [], signals: [] },
+    aggregate: {
+      agents: [],
+      principals: [],
+      conversations: [],
+      signals: [],
+      indexEvents: [],
+      sourceEvents: [],
+    },
     adapterFailures: 0,
   };
   for (const event of events)

@@ -14,11 +14,13 @@ import {
   contextItem,
   conversation,
   environmentSignal,
+  indexEvent,
   signalContribution,
   evidenceLink,
   normalizeCursor,
   normalizeSkipped,
   principal,
+  sourceEvent,
   toolCall,
   turn,
   usageAssessment,
@@ -48,6 +50,8 @@ export async function clearDerived(
   chain: LedgerContext,
 ): Promise<void> {
   await tx.delete(usageAssessment).where(at(usageAssessment, chain));
+  await tx.delete(indexEvent).where(at(indexEvent, chain));
+  await tx.delete(sourceEvent).where(at(sourceEvent, chain));
   await tx.delete(contextItem).where(at(contextItem, chain));
   await tx.delete(toolCall).where(at(toolCall, chain));
   await tx.delete(turn).where(at(turn, chain));
