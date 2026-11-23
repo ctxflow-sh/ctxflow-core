@@ -21,12 +21,15 @@ defineProps<{ metric: MetricResult }>();
     :data-testid="`metric-${metric.id}`"
     :data-status="metric.status"
   >
-    <p
-      class="font-mono text-[11px] tracking-[0.16em] text-brand-aqua uppercase"
-    >
-      {{ metric.id }}
-    </p>
-    <h3 class="mt-1 text-sm font-medium leading-snug">{{ metric.label }}</h3>
+    <h3 class="text-sm leading-snug font-medium">
+      {{ metric.label }}
+      <span
+        class="ml-1 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
+        title="Metric code, as used in the docs and the API"
+        data-testid="metric-code"
+        >{{ metric.id }}</span
+      >
+    </h3>
 
     <template
       v-if="

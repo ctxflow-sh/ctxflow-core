@@ -38,16 +38,27 @@ defineProps<{
         data-testid="omission-evidence"
       >
         <FileSearch class="size-3.5" aria-hidden="true" />
-        <span v-for="id in o.evidence.toolCallIds" :key="`t${id}`"
+        <span
+          v-for="id in o.evidence.toolCallIds"
+          :key="`t${id}`"
+          title="Evidence: the tool call with this id"
           >tool_call #{{ id }}</span
         >
-        <span v-for="id in o.evidence.contextItemIds" :key="`c${id}`"
+        <span
+          v-for="id in o.evidence.contextItemIds"
+          :key="`c${id}`"
+          title="Evidence: the retrieved chunk or record with this id"
           >context_item #{{ id }}</span
         >
-        <span v-for="id in o.evidence.usageAssessmentIds" :key="`u${id}`"
+        <span
+          v-for="id in o.evidence.usageAssessmentIds"
+          :key="`u${id}`"
+          title="Evidence: the usage verdict with this id"
           >assessment #{{ id }}</span
         >
-        <span>events {{ o.evidence.evidenceIds.join(", ") }}</span>
+        <span title="Ids of the stored span events that prove this omission"
+          >events {{ o.evidence.evidenceIds.join(", ") }}</span
+        >
       </p>
     </div>
     <p

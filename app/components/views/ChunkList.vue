@@ -1,7 +1,12 @@
 <script setup lang="ts">
 /** Chunks of one retrieval: rank, score, provenance (source id and version) and usage. */
 import { CircleHelp } from "@lucide/vue";
-import type { ContextItemView, ItemUsage } from "#shared/agent-read";
+import {
+  DECLARED_SOURCE_ID,
+  DECLARED_SOURCE_VERSION,
+  type ContextItemView,
+  type ItemUsage,
+} from "#shared/agent-read";
 import UsageBadge from "@/components/views/UsageBadge.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatScore } from "@/lib/format";
@@ -39,14 +44,16 @@ function usageOf(ref: string): ItemUsage | null {
         <div
           class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
         >
-          <template v-if="c.declaredC1?.source_id">
-            <span data-testid="chunk-source">{{ c.declaredC1.source_id }}</span>
+          <template v-if="c.declaredC1?.[DECLARED_SOURCE_ID]">
+            <span data-testid="chunk-source">{{
+              c.declaredC1[DECLARED_SOURCE_ID]
+            }}</span>
             <Badge
-              v-if="c.declaredC1.source_version"
+              v-if="c.declaredC1[DECLARED_SOURCE_VERSION]"
               variant="outline"
               class="px-1.5 py-0 font-mono text-[10px]"
               data-testid="chunk-version"
-              >{{ c.declaredC1.source_version }}</Badge
+              >{{ c.declaredC1[DECLARED_SOURCE_VERSION] }}</Badge
             >
           </template>
           <Badge

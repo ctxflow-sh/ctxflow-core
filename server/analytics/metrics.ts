@@ -11,6 +11,7 @@ import {
   missingSignalsReason,
   NO_RETRIEVAL_REASON,
   type EnvironmentMetrics,
+  type MetricId,
   type MetricResult,
   type MetricsQuery,
 } from "#shared/metrics";
@@ -62,6 +63,20 @@ async function sums(
   return result;
 }
 
+/** Why a metric has nothing to count: the filters when any is set, else the metric's own reason. */
+function emptyReasonOf(
+  spec: (typeof METRIC_CATALOG)[MetricId],
+  query: MetricsQuery,
+): string {
+  const filtered =
+    query.from !== undefined ||
+    query.to !== undefined ||
+    query.agent !== undefined;
+  return filtered
+    ? "Nothing to count for these filters"
+    : (spec.emptyReason ?? "Nothing to count yet");
+}
+
 /**
  * M3, M4, M5 and M8 (with its two companions) of the environment `chain`, filtered by the event
  * time of the turn (`from` inclusive, `to` exclusive) and by agent. Reads in one snapshot when the
@@ -109,7 +124,7 @@ export async function environmentMetrics(
       numerator,
       denominator,
       ratio: denominator === 0 ? null : numerator / denominator,
-      reason: denominator === 0 ? "Nothing to count for these filters" : null,
+      reason: denominator === 0 ? emptyReasonOf(spec, query) : null,
     };
   });
   return {

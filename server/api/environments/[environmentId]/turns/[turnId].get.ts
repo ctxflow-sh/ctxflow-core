@@ -54,7 +54,13 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         .select()
         .from(toolCall)
         .where(eq(toolCall.turnId, turnId))
-        .orderBy(asc(toolCall.id));
+        // Time order: the start of the span (milliseconds), then the order the spans arrived in
+        // (same millisecond: spans reach the ledger as they end), then the row id.
+        .orderBy(
+          sql`${toolCall.startedAt} asc nulls last`,
+          sql`${toolCall.evidenceIds}[1] asc`,
+          asc(toolCall.id),
+        );
       // The first MAX + 1 items of each call by rank: the extra row only signals truncation.
       const ranked = tx
         .select({
