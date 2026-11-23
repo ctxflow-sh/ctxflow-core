@@ -32,6 +32,14 @@ export function boundKey(value: string): string {
     : `${HASHED_PREFIX}${createHash("sha256").update(value, "utf8").digest("hex")}`;
 }
 
+/** Bounded key of the declared `ctxflow.source_id`, as `source_event.source_id` stores it. */
+export function sourceKeyOf(
+  declared: Readonly<Record<string, string | undefined>> | undefined,
+): string | null {
+  const id = declared?.["ctxflow.source_id"];
+  return id === undefined || id === "" ? null : boundKey(id);
+}
+
 /** Same drafts with every natural key (and reference to one) bounded. */
 function boundKeys(out: Entities): Entities {
   return {

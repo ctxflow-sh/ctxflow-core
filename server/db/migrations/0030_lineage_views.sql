@@ -1,3 +1,4 @@
+ALTER TABLE "context_item" ADD COLUMN "source_key" text;--> statement-breakpoint
 CREATE INDEX "index_event_index_time_idx" ON "index_event" USING btree ("tenant_id","project_id","environment_id","index_name","observed_at");--> statement-breakpoint
 CREATE INDEX "index_event_chunk_only_idx" ON "index_event" USING btree ("tenant_id","project_id","environment_id","chunk_id","observed_at","id");--> statement-breakpoint
 CREATE INDEX "source_event_source_only_idx" ON "source_event" USING btree ("tenant_id","project_id","environment_id","source_id","observed_at","id");
@@ -102,6 +103,7 @@ FROM (
          CASE WHEN tc.started_at IS NOT NULL THEN 'tool_call'
               WHEN tu.started_at IS NOT NULL THEN 'turn' END AS t_origin,
          nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') AS source_id,
+         ci.source_key,
          nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
          nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
          s.has_s9, s.has_s10
@@ -298,61 +300,52 @@ CROSS JOIN LATERAL (
         WHERE i.span_hash IS NULL AND jsonb_array_length(c4.cands) = 0
     ) v
     CROSS JOIN LATERAL (
+      -- Sources, one rule (the same as for the index hash): the COMBINED C6 outcome (deletion
+      -- precedence, then several sources) is computed for the base case, with every source as at
+      -- `cur` (its last event <= t), and for each alternative in which ONE source whose next
+      -- event (`nxt`) is in play (t inside its window, or a resync baseline) is already at
+      -- `nxt`. If any alternative changes the combined state, the item is `ambiguous`, with the
+      -- reason of that alternative (`resync_gap` for a resync `nxt`, else `within_poll_window`)
+      -- and its event in the evidence. A source with no `nxt` in play never gives ambiguity.
       SELECT
+        CASE WHEN bool_or(w.source_state <> w.base_state) THEN 'ambiguous'
+             ELSE min(w.base_state) END AS source_state,
         CASE
-          WHEN i.source_id IS NULL THEN 'unknown'
-          WHEN i.t IS NULL THEN 'unknown'
-          WHEN NOT i.has_s10 THEN 'unknown'
-          WHEN count(*) = 0 THEN 'unknown'
-          WHEN bool_or(r.amb IS NULL AND r.code = 'source_deleted') THEN 'stale'
-          WHEN bool_or(r.amb IS NOT NULL) THEN 'ambiguous'
-          WHEN count(DISTINCT r.pub_hash)
-               FILTER (WHERE r.code IN ('hash_match', 'hash_mismatch')) > 1 THEN 'ambiguous'
-          WHEN bool_or(r.code = 'hash_mismatch') THEN 'stale'
-          WHEN bool_or(r.code = 'hash_match') THEN 'current'
-          ELSE 'unknown'
-        END AS source_state,
-        CASE
-          WHEN i.source_id IS NULL THEN 'no_source_id'
-          WHEN i.t IS NULL THEN 'no_retrieval_time'
-          WHEN NOT i.has_s10 THEN 'no_source_signal'
-          WHEN count(*) = 0 THEN 'source_not_observed'
-          WHEN bool_or(r.amb IS NULL AND r.code = 'source_deleted') THEN 'source_deleted'
-          WHEN bool_or(r.amb IS NOT NULL) THEN min(r.amb)
-          WHEN count(DISTINCT r.pub_hash)
-               FILTER (WHERE r.code IN ('hash_match', 'hash_mismatch')) > 1
-            THEN 'multiple_sources'
-          WHEN bool_or(r.code = 'hash_mismatch') THEN 'hash_mismatch'
-          WHEN bool_or(r.code = 'hash_match') THEN 'hash_match'
-          WHEN bool_or(r.code = 'no_item_hash') THEN 'no_item_hash'
-          WHEN bool_or(r.code = 'no_published_hash') THEN 'no_published_hash'
-          WHEN bool_or(r.code = 'source_level_n1') THEN 'source_level_n1'
-          ELSE 'source_not_observed'
+          WHEN NOT bool_or(w.source_state <> w.base_state) OR min(w.base_state) = 'ambiguous'
+            THEN (array_agg(w.source_reason_code) FILTER (WHERE w.flip IS NULL))[1]
+          ELSE (array_agg(CASE WHEN w.flip_resync THEN 'resync_gap' ELSE 'within_poll_window' END
+                          ORDER BY w.flip) FILTER (WHERE w.source_state <> w.base_state))[1]
         END AS source_reason_code,
-        (array_agg(r.pub_hash ORDER BY r.rank, r.source_name))[1] AS published_hash,
-        (array_agg(r.pub_version ORDER BY r.rank, r.source_name))[1] AS published_version,
-        (array_agg(r.pub_level ORDER BY r.rank, r.source_name))[1] AS published_level,
-        (array_agg(r.source_name ORDER BY r.rank, r.source_name))[1] AS source_name,
+        (array_agg(w.published_hash) FILTER (WHERE w.flip IS NULL))[1] AS published_hash,
+        (array_agg(w.published_version) FILTER (WHERE w.flip IS NULL))[1] AS published_version,
+        (array_agg(w.published_level) FILTER (WHERE w.flip IS NULL))[1] AS published_level,
+        (array_agg(w.source_name) FILTER (WHERE w.flip IS NULL))[1] AS source_name,
         coalesce(array_agg(DISTINCT z.eid) FILTER (WHERE z.eid IS NOT NULL), '{}'::bigint[])
           AS source_event_ids
       FROM (
-        SELECT q.*,
-               CASE q.code WHEN 'source_deleted' THEN 0 WHEN 'hash_mismatch' THEN 1
-                    WHEN 'hash_match' THEN 2 WHEN 'no_item_hash' THEN 3
-                    WHEN 'no_published_hash' THEN 4 WHEN 'source_level_n1' THEN 4
-                    ELSE 5 END AS rank
-        FROM (
-          SELECT n.source_name, cur.event_id AS cur_event,
-                 CASE WHEN w.nxt_ambiguous THEN nxt.event_id END AS nxt_event,
+        SELECT o.*, first_value(o.source_state) OVER (ORDER BY (o.flip IS NOT NULL), o.flip)
+                      AS base_state
+        FROM (SELECT jsonb_agg(to_jsonb(q)) AS rows FROM (
+          SELECT n.source_name, cur.event_id AS cur_event, nxt.event_id AS nxt_event,
+                 k.cur_code, k.nxt_code,
+                 (cur.event_id IS NOT NULL AND nxt.event_id IS NOT NULL
+                  AND (nxt.resync OR i.t >= nxt.window_start)) AS nxt_play,
+                 coalesce(nxt.resync, false) AS nxt_resync,
                  cur.source_hash AS pub_hash, cur.version AS pub_version, cur.level AS pub_level,
-                 k.cur_code AS code,
-                 CASE WHEN w.nxt_ambiguous
-                      THEN CASE WHEN nxt.resync THEN 'resync_gap' ELSE 'within_poll_window' END
-                 END AS amb
+                 nxt.source_hash AS nxt_pub_hash, nxt.version AS nxt_pub_version,
+                 nxt.level AS nxt_pub_level
           FROM (SELECT DISTINCT e.source_name FROM source_event e
                 WHERE i.source_id IS NOT NULL AND i.t IS NOT NULL AND i.has_s10
                   AND e.tenant_id = i.tenant_id AND e.project_id = i.project_id
-                  AND e.environment_id = i.environment_id AND e.source_id = i.source_id) n
+                  AND e.environment_id = i.environment_id AND e.source_id = i.source_key) n
+          LEFT JOIN LATERAL (
+            SELECT e.id AS event_id, e.op = 'delete' AS deleted, e.resync, e.source_hash,
+                   e.version, e.level
+            FROM source_event e
+            WHERE e.tenant_id = i.tenant_id AND e.project_id = i.project_id
+              AND e.environment_id = i.environment_id AND e.source_id = i.source_key
+              AND e.source_name = n.source_name AND e.observed_at <= i.t
+            ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) cur ON true
           LEFT JOIN LATERAL (
             SELECT e.id AS event_id, e.op = 'delete' AS deleted, e.resync, e.source_hash,
                    e.version, e.level,
@@ -360,17 +353,7 @@ CROSS JOIN LATERAL (
                             e.observed_at) AS window_start
             FROM source_event e
             WHERE e.tenant_id = i.tenant_id AND e.project_id = i.project_id
-              AND e.environment_id = i.environment_id AND e.source_id = i.source_id
-              AND e.source_name = n.source_name AND e.observed_at <= i.t
-            ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) cur ON true
-          LEFT JOIN LATERAL (
-            SELECT e.id AS event_id, e.op = 'delete' AS deleted, e.resync, e.source_hash,
-                   e.level,
-                   coalesce(e.since, e.observed_at - make_interval(secs => e.poll_interval_s),
-                            e.observed_at) AS window_start
-            FROM source_event e
-            WHERE e.tenant_id = i.tenant_id AND e.project_id = i.project_id
-              AND e.environment_id = i.environment_id AND e.source_id = i.source_id
+              AND e.environment_id = i.environment_id AND e.source_id = i.source_key
               AND e.source_name = n.source_name AND e.observed_at > i.t
             ORDER BY e.observed_at, e.id LIMIT 1) nxt ON true
           CROSS JOIN LATERAL (
@@ -390,20 +373,80 @@ CROSS JOIN LATERAL (
                    WHEN nxt.source_hash = v.h THEN 'hash_match'
                    ELSE 'hash_mismatch' END AS nxt_code
           ) k
+        ) q) rr
+        CROSS JOIN LATERAL (
+          SELECT NULL::text AS flip
+          UNION ALL
+          SELECT x ->> 'source_name'
+          FROM jsonb_array_elements(coalesce(rr.rows, '[]'::jsonb)) x
+          WHERE (x ->> 'nxt_play')::boolean
+        ) sc
+        CROSS JOIN LATERAL (
+          -- Combined outcome of the scenario `sc.flip` (NULL: the base case).
+          SELECT
+            sc.flip AS flip,
+            CASE
+              WHEN i.source_id IS NULL THEN 'unknown'
+              WHEN i.t IS NULL THEN 'unknown'
+              WHEN NOT i.has_s10 THEN 'unknown'
+              WHEN count(*) = 0 THEN 'unknown'
+              WHEN bool_or(c.code = 'source_deleted') THEN 'stale'
+              WHEN count(DISTINCT c.hash)
+                   FILTER (WHERE c.code IN ('hash_match', 'hash_mismatch')) > 1 THEN 'ambiguous'
+              WHEN bool_or(c.code = 'hash_mismatch') THEN 'stale'
+              WHEN bool_or(c.code = 'hash_match') THEN 'current'
+              ELSE 'unknown'
+            END AS source_state,
+            CASE
+              WHEN i.source_id IS NULL THEN 'no_source_id'
+              WHEN i.t IS NULL THEN 'no_retrieval_time'
+              WHEN NOT i.has_s10 THEN 'no_source_signal'
+              WHEN count(*) = 0 THEN 'source_not_observed'
+              WHEN bool_or(c.code = 'source_deleted') THEN 'source_deleted'
+              WHEN count(DISTINCT c.hash)
+                   FILTER (WHERE c.code IN ('hash_match', 'hash_mismatch')) > 1
+                THEN 'multiple_sources'
+              WHEN bool_or(c.code = 'hash_mismatch') THEN 'hash_mismatch'
+              WHEN bool_or(c.code = 'hash_match') THEN 'hash_match'
+              WHEN bool_or(c.code = 'no_item_hash') THEN 'no_item_hash'
+              WHEN bool_or(c.code = 'no_published_hash') THEN 'no_published_hash'
+              WHEN bool_or(c.code = 'source_level_n1') THEN 'source_level_n1'
+              ELSE 'source_not_observed'
+            END AS source_reason_code,
+            (array_agg(c.hash ORDER BY c.rank, r.source_name))[1] AS published_hash,
+            (array_agg(c.pub_version ORDER BY c.rank, r.source_name))[1] AS published_version,
+            (array_agg(c.pub_level ORDER BY c.rank, r.source_name))[1] AS published_level,
+            (array_agg(r.source_name ORDER BY c.rank, r.source_name))[1] AS source_name,
+            coalesce(bool_or(r.nxt_resync) FILTER (WHERE r.source_name = sc.flip), false)
+              AS flip_resync,
+            CASE WHEN sc.flip IS NULL
+                 THEN coalesce(array_agg(r.cur_event) FILTER (WHERE r.cur_event IS NOT NULL),
+                               '{}'::bigint[])
+                 ELSE coalesce(array_agg(r.nxt_event) FILTER (WHERE r.source_name = sc.flip),
+                               '{}'::bigint[]) END AS eids
+          FROM jsonb_to_recordset(coalesce(rr.rows, '[]'::jsonb)) AS r (
+                 source_name text, cur_event bigint, nxt_event bigint, cur_code text,
+                 nxt_code text, nxt_play boolean, nxt_resync boolean, pub_hash text,
+                 pub_version text, pub_level text, nxt_pub_hash text, nxt_pub_version text,
+                 nxt_pub_level text)
           CROSS JOIN LATERAL (
-            -- The first event after t changes the state seen at t, and t may be before the change.
-            SELECT (cur.event_id IS NOT NULL AND nxt.event_id IS NOT NULL
-                    AND (nxt.resync OR i.t >= nxt.window_start)
-                    AND (CASE k.cur_code WHEN 'source_deleted' THEN 's'
-                              WHEN 'hash_mismatch' THEN 's' WHEN 'hash_match' THEN 'c'
-                              ELSE 'u' END)
-                        <> (CASE k.nxt_code WHEN 'source_deleted' THEN 's'
-                                  WHEN 'hash_mismatch' THEN 's' WHEN 'hash_match' THEN 'c'
-                                  ELSE 'u' END)) AS nxt_ambiguous
-          ) w
-        ) q
-      ) r
-      LEFT JOIN LATERAL (VALUES (r.cur_event), (r.nxt_event)) z (eid) ON true
+            SELECT CASE WHEN r.source_name = sc.flip THEN r.nxt_code ELSE r.cur_code END AS code,
+                   CASE WHEN r.source_name = sc.flip THEN r.nxt_pub_hash ELSE r.pub_hash END
+                     AS hash,
+                   CASE WHEN r.source_name = sc.flip THEN r.nxt_pub_version ELSE r.pub_version END
+                     AS pub_version,
+                   CASE WHEN r.source_name = sc.flip THEN r.nxt_pub_level ELSE r.pub_level END
+                     AS pub_level,
+                   CASE CASE WHEN r.source_name = sc.flip THEN r.nxt_code ELSE r.cur_code END
+                     WHEN 'source_deleted' THEN 0 WHEN 'hash_mismatch' THEN 1
+                     WHEN 'hash_match' THEN 2 WHEN 'no_item_hash' THEN 3
+                     WHEN 'no_published_hash' THEN 4 WHEN 'source_level_n1' THEN 4
+                     ELSE 5 END AS rank
+          ) c
+        ) o
+      ) w
+      LEFT JOIN LATERAL unnest(CASE WHEN w.flip IS NULL OR w.source_state <> w.base_state
+                                    THEN w.eids ELSE '{}'::bigint[] END) z (eid) ON true
     ) b
   ) s
   LEFT JOIN LATERAL unnest(s.source_event_ids) y (eid) ON true

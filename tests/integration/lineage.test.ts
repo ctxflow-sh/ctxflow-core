@@ -43,6 +43,8 @@ const H1 = "11".repeat(32);
 const H2 = "22".repeat(32);
 const H3 = "33".repeat(32);
 const H9 = "99".repeat(32);
+/** A source and chunk id the normalizer stores as `sha256:<hex>` (longer than 256 characters). */
+const LONG = "L".repeat(300);
 
 let spanCounter = 0;
 /** A unique 16-hex span id. */
@@ -409,6 +411,30 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
         sourceId: "doc-9",
         hash: H1,
       }),
+      // Keys the normalizer bounds (longer than 256 characters, or starting with "sha256:").
+      src("corpus", LONG, "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("corpus", "sha256:prefixed", "insert", "08:00:00", {
+        resync: true,
+        hash: H1,
+      }),
+      idx("idx", LONG, "insert", "08:00:00", {
+        resync: true,
+        sourceId: LONG,
+        hash: H1,
+      }),
+      // doc-12: corpus changes H1 -> H2 inside the window while mirror stays at H1.
+      src("corpus", "doc-12", "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("corpus", "doc-12", "update", "08:10:10", {
+        since: at("08:10:00"),
+        hash: H2,
+      }),
+      src("mirror", "doc-12", "insert", "08:00:00", { resync: true, hash: H1 }),
+      // doc-13: mirror already deleted it, corpus deletes it inside the window: the combined
+      // outcome (deletion wins) is stale either way.
+      src("corpus", "doc-13", "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("corpus", "doc-13", "delete", "08:10:10", { since: at("08:10:00") }),
+      src("mirror", "doc-13", "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("mirror", "doc-13", "delete", "08:02:00", { since: at("08:01:50") }),
       // doc-6: a level N2 event with no source hash.
       src("corpus", "doc-6", "insert", "08:00:00", { resync: true }),
       // chunk-2 is in index "a" and was deleted from index "b" at 08:02.
@@ -565,6 +591,34 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
         t: "08:05:00",
         chunk: "chunk-11",
         sourceId: "doc-1",
+      },
+      {
+        label: "long-keys",
+        t: "08:05:00",
+        chunk: LONG,
+        sourceId: LONG,
+        sourceHash: H1,
+      },
+      {
+        label: "prefixed-key",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "sha256:prefixed",
+        sourceHash: H1,
+      },
+      {
+        label: "combined-changes",
+        t: "08:10:05",
+        chunk: "chunk-x",
+        sourceId: "doc-12",
+        sourceHash: H1,
+      },
+      {
+        label: "combined-same",
+        t: "08:10:05",
+        chunk: "chunk-x",
+        sourceId: "doc-13",
+        sourceHash: H1,
       },
       {
         label: "late",
@@ -725,6 +779,28 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
       sourceState: "unknown",
       sourceReasonCode: "no_item_hash",
       hashOrigin: null,
+    });
+
+    // Keys bounded by the normalizer are found from the raw declared ids.
+    expect(await of("long-keys")).toMatchObject({
+      validity: "valid",
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+    });
+    expect(await of("prefixed-key")).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+    });
+    // Ambiguity compares the combined outcome of all sources, not each source alone.
+    const changes = await of("combined-changes");
+    expect(changes).toMatchObject({
+      sourceState: "ambiguous",
+      sourceReasonCode: "within_poll_window",
+    });
+    expect(changes.sourceEventIds).toHaveLength(3);
+    expect(await of("combined-same")).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "source_deleted",
     });
 
     // Late data: a source.version that arrives after the turn changes the verdict on the next query.

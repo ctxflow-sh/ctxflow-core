@@ -1,5 +1,5 @@
 {
-  "id": "2a426768-a1a6-4ae1-8c71-1035496cbf9d",
+  "id": "b090f869-796e-4ecf-b089-f7bb197d4019",
   "prevId": "4aad0402-3b72-4b5a-8b61-56c3fdb96616",
   "version": "7",
   "dialect": "postgresql",
@@ -260,6 +260,12 @@
         },
         "content_hash": {
           "name": "content_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_key": {
+          "name": "source_key",
           "type": "text",
           "primaryKey": false,
           "notNull": false
