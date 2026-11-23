@@ -4,3 +4,4 @@ export * from "./tenancy";
 export * from "./ledger";
 export * from "./agent";
 export * from "./observe";
+export * from "./control";

@@ -10,8 +10,10 @@ export type { RunningServer };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Starts the built server (`.output`) as the app role against the integration database. */
-export function startServer(): Promise<RunningServer> {
-  return startBuiltServer(inject("appUrl"), AUTH_SECRET);
+export function startServer(
+  extraEnv: Readonly<Record<string, string>> = {},
+): Promise<RunningServer> {
+  return startBuiltServer(inject("appUrl"), AUTH_SECRET, extraEnv);
 }
 
 /** POSTs an OTLP/JSON body to `/v1/traces` with the key of `secret` (none when undefined). */

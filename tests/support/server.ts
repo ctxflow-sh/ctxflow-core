@@ -23,11 +23,12 @@ export interface RunningServer {
 
 /**
  * Starts the built server (`.output`) as the app role (`appUrl`), signing sessions with
- * `authSecret`, and waits until `/api/health` is ok.
+ * `authSecret`, and waits until `/api/health` is ok. `extraEnv` adds variables to the child.
  */
 export async function startBuiltServer(
   appUrl: string,
   authSecret: string,
+  extraEnv: Readonly<Record<string, string>> = {},
 ): Promise<RunningServer> {
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -49,6 +50,7 @@ export async function startBuiltServer(
       BETTER_AUTH_SECRET: authSecret,
       BETTER_AUTH_URL: baseUrl,
       CTXFLOW_MAIL_TRANSPORT: "log",
+      ...extraEnv,
     },
   });
   for (let i = 0; i < 240; i++) {

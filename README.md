@@ -119,6 +119,17 @@ Project API keys authenticate ingestion (ADR-004). Several active keys per envir
 
 Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has its own checks) pass `server/middleware/csrf.ts`: the `Origin` (or `Referer`) must equal `BETTER_AUTH_URL` (the request origin when unset), and a request with a body must be `application/json`. Else 403 or 415. Ingestion (`/v1/traces`) authenticates with keys, not cookies, and lives outside `/api/`, so this middleware does not apply to it.
 
+### Adapters (control plane)
+
+Observer adapters (M11 T5) are declarative JSON documents, validated against the semconv adapter schema (`server/semconv/adapter.schema.json`, copied by `pnpm semconv:sync` from `ctxflow-edge`; Ajv 2020 on the server). Tables `adapter` (per environment: `name`, `kind`) and `adapter_version` (`document` jsonb, `digest`, `config_version`, `signature`, `key_id`, `status` `draft|published`, `created_by`, `published_at`), migration `0029_adapters`, RLS `tenant_project_isolation` (open them with `withTenant(ctx, fn, { projectId })`). An adapter has at most one `draft` (mutable) and any number of `published` versions. A trigger rejects `UPDATE` and `DELETE` of a published row for every role, so a published version is frozen (and an environment with published adapters cannot be deleted, as with evidence).
+
+- Permission `adapter` (`create`, `read`, `update`, `publish`): `owner` and `admin` only.
+- Management API under `/api/projects/:projectId/environments/:environmentId/adapters` (contract in `shared/adapters.ts`): `POST` (body `{ document }`; name and kind come from the document; 409 if the name exists) creates an adapter with its draft; `GET` lists adapters with their draft and latest published version; `PUT /:adapterId/draft` (body `{ document }`, name and kind fixed) replaces the draft or starts a new one after a publish; `POST /:adapterId/publish` validates (422 with the schema errors), canonicalizes, signs and freezes the draft (409 without a draft or when that exact `config_version` is already published, 503 without a signing key); `GET /:adapterId/versions` lists every version, newest first. Drafts are not validated against the schema, only at publish.
+- `GET /v1/adapters` (outside `/api/`, `Authorization: Bearer <environment API key>` like `/v1/traces`; 401 with no detail otherwise): `{ adapters: [{ name, kind, configVersion, document, signatureAlgorithm: "Ed25519", signature, keyId }] }`, the latest published version of each adapter of the key's environment, by name. Strong `ETag` (`"<sha256 hex of the body>"`) and `Cache-Control: private, no-cache`; `If-None-Match` with that tag (or `*`) gives `304`.
+- `config_version` is `<name>@<version>+<digest>`, `digest` = first 16 hex of sha256 of the JCS (RFC 8785) UTF-8 bytes of the document (`canonicalJson`, `server/ledger/canonical.ts`; same bytes as `observe/jcs.py` of the edge worker, checked on a sample with non-ASCII text and control characters).
+- **Signing.** Ed25519 (`node:crypto`), one key per deployment, held by the control plane. The signature (base64, standard alphabet) is over exactly the UTF-8 bytes of the JCS text of the document, nothing else. `keyId` = first 16 hex of sha256 of the raw 32-byte public key. The private key comes from `CTXFLOW_ADAPTER_SIGNING_KEY`: a PKCS#8 PEM, or the base64 of the raw 32-byte seed. Without it, publish answers 503 and logs the cause; a malformed key does the same. Reads and drafts do not need the key.
+- Generate a key: `openssl genpkey -algorithm ed25519 -out adapter-signing.pem` (set `CTXFLOW_ADAPTER_SIGNING_KEY` to the file content; the secret store of the deployment, never in git). Public key for the worker: `openssl pkey -in adapter-signing.pem -pubout`. The worker pins it with an environment variable (`CTXFLOW_ADAPTER_PUBLIC_KEY`, PEM or base64 of the raw 32 bytes; T6 reads it) and checks each `signature` over the JCS bytes of `document`; it can match `keyId` to see which key signed. Rotating the key means setting a new private key, republishing the adapters and updating the pin: versions signed with the old key stay stored but a worker that pins the new key will not apply them.
+
 ### Ingestion
 
 `POST /v1/traces` (`server/routes/v1/traces.post.ts`, logic in `server/ingest/`) is the OTLP/HTTP trace endpoint. Producers: the ctxflow collector (protobuf, gzip) and the Python SDK.
@@ -324,7 +335,7 @@ Add a component with `npx shadcn-vue@latest add <name>`, then align it with `/ui
 Attribute names and the content-key lists come from `ctxflow-edge` (private repo, needs `gh` logged in). Never edit `server/semconv/*` by hand; copy a new version with:
 
 ```sh
-pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,content-keys.json,VERSION}
+pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,content-keys.json,adapter.schema.json,VERSION}
 ```
 
 Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ATTRIBUTES_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied.

@@ -204,6 +204,13 @@
       "when": 1795423834964,
       "tag": "0028_index_source_event",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795423900000,
+      "tag": "0029_adapters",
+      "breakpoints": true
     }
   ]
 }

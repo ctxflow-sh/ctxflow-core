@@ -52,10 +52,7 @@ export default defineEventHandler(async (event) => {
 });
 
 async function ingest(event: H3Event, format: WireFormat | undefined) {
-  const secret = /^Bearer +(\S+)$/i.exec(
-    getRequestHeader(event, "authorization") ?? "",
-  )?.[1];
-  const key = secret === undefined ? null : await resolveApiKey(secret);
+  const key = await resolveBearerKey(getRequestHeader(event, "authorization"));
   if (key === null) {
     setResponseHeader(event, "www-authenticate", "Bearer");
     return fail(
