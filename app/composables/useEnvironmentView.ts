@@ -20,6 +20,8 @@ export type EnvironmentState = "empty" | "waiting" | "ready";
  */
 export async function useEnvironmentView() {
   const route = useRoute();
+  // The effect scope of the page is lost after the first await: keep it for what must die with the page.
+  const scope = getCurrentScope();
   const projectId = String(route.params.id);
   const environmentId = String(route.params.environmentId);
   const pid = encodeURIComponent(projectId);
@@ -86,18 +88,21 @@ export async function useEnvironmentView() {
   }
 
   // Until the first span lands the page asks again by itself, and says so when data arrives.
-  const poll = useIntervalFn(() => void recheck(), POLL_MS, {
-    immediate: false,
-  });
+  // Registered in the page scope, so leaving the page stops the polling and the toast.
   if (import.meta.client) {
-    if (state.value !== "ready") poll.resume();
-    watch(state, (now, before) => {
-      if (now === "ready") {
-        poll.pause();
-        if (before !== "ready") toast.success("The first data has arrived.");
-      } else {
-        poll.resume();
-      }
+    scope?.run(() => {
+      const poll = useIntervalFn(() => void recheck(), POLL_MS, {
+        immediate: false,
+      });
+      if (state.value !== "ready") poll.resume();
+      watch(state, (now, before) => {
+        if (now === "ready") {
+          poll.pause();
+          if (before !== "ready") toast.success("The first data has arrived.");
+        } else {
+          poll.resume();
+        }
+      });
     });
   }
 
