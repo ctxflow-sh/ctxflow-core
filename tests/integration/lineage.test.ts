@@ -8,10 +8,14 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
-import type { TurnDetail } from "../../shared/agent-read";
+import type {
+  ConversationSummary,
+  Page,
+  TurnDetail,
+} from "../../shared/agent-read";
 import type { ItemLineage } from "../../shared/lineage";
 import type { EnvironmentMetrics, MetricResult } from "../../shared/metrics";
-import type { OmissionPage } from "../../shared/omissions";
+import type { OmissionPage, OmissionSummary } from "../../shared/omissions";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -298,6 +302,18 @@ async function staleOmissions(tenant: Tenant, cookie: string) {
     cookie,
     `/api/environments/${tenant.environmentId}/omissions?kind=stale_context`,
   );
+}
+
+/** The `stale_context` row of `GET .../omissions/summary`. */
+async function staleSummary(tenant: Tenant, cookie: string) {
+  const summary = await getJson<OmissionSummary>(
+    server,
+    cookie,
+    `/api/environments/${tenant.environmentId}/omissions/summary`,
+  );
+  const row = summary.kinds.find((k) => k.kind === "stale_context");
+  if (row === undefined) throw new Error("no stale_context in the summary");
+  return row;
 }
 
 describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics, /omissions)", () => {
@@ -883,6 +899,23 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       expect.arrayContaining(stale.evidenceIds),
     );
 
+    // The summary count is the numerator of C6 (one rule, two read paths), and so are the
+    // conversation counts: `stale_context` is available because some item is known.
+    expect(await staleSummary(tenant, cookie)).toMatchObject({
+      status: "available",
+      count: c6.numerator,
+    });
+    const conversations = await getJson<Page<ConversationSummary>>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/conversations`,
+    );
+    for (const c of conversations.items) {
+      expect(c.omissionKindsUnavailable.map((k) => k.kind)).not.toContain(
+        "stale_context",
+      );
+    }
+
     // Late data: a source.version that arrives after the turn changes the verdict on the next query.
     expect(
       (
@@ -919,10 +952,84 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         ]),
       },
     });
+    expect(await staleSummary(tenant, cookie)).toMatchObject({ count: 6 });
     const after = await staleOmissions(tenant, cookie);
     expect(after.items).toHaveLength(6);
     expect(
       after.items.find((o) => o.turnId === turns.get("late")),
     ).toMatchObject({ reasonCode: "hash_mismatch", subject: "chunk-x" });
+  }, 180_000);
+
+  it("is unavailable, never 0, when S4 and S10 exist but no item has a known state", async () => {
+    const tenant = await seedTenant(admin, "lineage-unknown");
+    const cookie = await seedSession(admin, tenant);
+    // S10 comes from an observed source; the retrieved item names another one: not observed.
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          observerBody([
+            {
+              kind: "source",
+              name: "corpus",
+              key: "doc-other",
+              op: "insert",
+              observedAt: at("08:00:00"),
+              resync: true,
+              hash: H1,
+            },
+          ]),
+        )
+      ).status,
+    ).toBe(200);
+    const turns = await ingestRetrievals(tenant, [
+      {
+        label: "unobserved",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-missing",
+        sourceHash: H1,
+      },
+    ]);
+    const turnId = turns.get("unobserved");
+    expect((await lineageOf(tenant, cookie, turnId)).sourceReasonCode).toBe(
+      "source_not_observed",
+    );
+    expect(await c6Of(tenant, cookie)).toMatchObject({
+      status: "unavailable",
+      numerator: null,
+      denominator: null,
+      ratio: null,
+      coverage: { total: 1, known: 0 },
+    });
+    const unavailable = {
+      kind: "stale_context",
+      unlockedBy: expect.stringContaining("S10"),
+    };
+    expect((await staleOmissions(tenant, cookie)).unavailable).toEqual([
+      expect.objectContaining(unavailable),
+    ]);
+    expect(await staleSummary(tenant, cookie)).toMatchObject({
+      status: "unavailable",
+      count: null,
+    });
+    const conversations = await getJson<Page<ConversationSummary>>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/conversations`,
+    );
+    expect(conversations.items).toHaveLength(1);
+    expect(conversations.items[0]?.omissionKindsUnavailable).toEqual(
+      expect.arrayContaining([expect.objectContaining(unavailable)]),
+    );
+    const detail = await getJson<TurnDetail>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/turns/${turnId}`,
+    );
+    expect(detail.unavailableOmissions).toEqual(
+      expect.arrayContaining([expect.objectContaining(unavailable)]),
+    );
   }, 180_000);
 });

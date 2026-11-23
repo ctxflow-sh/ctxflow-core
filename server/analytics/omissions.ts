@@ -35,10 +35,9 @@ import {
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import {
   c6Aggregate,
-  sliceHasKnownC6,
-  turnKnownC6,
+  c6Availability,
+  type C6Scope,
   withoutJit,
-  type C6Aggregate,
 } from "./lineage";
 import { anyRetrievalCall, presentSignals, unavailableWhy } from "./metrics";
 import { sliceFilters } from "./slice";
@@ -72,29 +71,20 @@ async function kindReasons(
   );
 }
 
-/** C6 of the slice when `stale_context` can be shown in it (signals present, kind wanted); else nothing to check. */
-async function sliceC6(
+/**
+ * Whether C6 can be shown for `stale_context` in the scope: undefined when the kind is not wanted
+ * or lacks its signals (judged by the signals alone), null when some item is known, else why not.
+ */
+async function scopeC6(
   tx: TenantTx,
   chain: LedgerContext,
-  query: Pick<MetricsQuery, "from" | "to" | "agent">,
+  scope: C6Scope,
   present: ReadonlySet<SignalId>,
-  wanted: boolean,
-  cheap = false,
-): Promise<{
-  aggregate: C6Aggregate | null;
-  c6: Unavailable | null | undefined;
-}> {
+  wanted = true,
+): Promise<Unavailable | null | undefined> {
   const spec = OMISSION_CATALOG.stale_context;
-  if (!wanted || spec.requires.some((s) => !present.has(s))) {
-    return { aggregate: null, c6: undefined };
-  }
-  // A list only needs to know whether some item is known: stop at the first one, and pay for the
-  // full aggregate (to say why) only when none is.
-  if (cheap && (await sliceHasKnownC6(tx, chain, query))) {
-    return { aggregate: null, c6: null };
-  }
-  const aggregate = await c6Aggregate(tx, chain, query);
-  return { aggregate, c6: c6Unavailable(aggregate.coverage) };
+  if (!wanted || spec.requires.some((s) => !present.has(s))) return undefined;
+  return c6Availability(tx, chain, scope);
 }
 
 /** md5 of the subject: the last tie-break of the order and of the cursor, so the cursor stays small. */
@@ -188,13 +178,12 @@ export async function listOmissions(
 ): Promise<OmissionPage> {
   await withoutJit(tx);
   const present = await presentSignals(tx, chain);
-  const { c6 } = await sliceC6(
+  const c6 = await scopeC6(
     tx,
     chain,
     query,
     present,
     query.kind === undefined || query.kind === "stale_context",
-    true,
   );
   const reasons = await kindReasons(tx, chain, present, c6);
   const unavailable: UnavailableOmissionKind[] = [];
@@ -250,7 +239,12 @@ export async function omissionSummary(
 ): Promise<OmissionSummary> {
   await withoutJit(tx);
   const present = await presentSignals(tx, chain);
-  const { aggregate, c6 } = await sliceC6(tx, chain, query, present, true);
+  const stale = OMISSION_CATALOG.stale_context.requires.every((s) =>
+    present.has(s),
+  )
+    ? await c6Aggregate(tx, chain, query)
+    : null;
+  const c6 = stale === null ? undefined : c6Unavailable(stale.coverage);
   const reasons = await kindReasons(tx, chain, present, c6);
   const fromView = availableKinds(reasons).filter((k) => k !== "stale_context");
   const counts = new Map<OmissionKind, number>(
@@ -272,7 +266,7 @@ export async function omissionSummary(
           return kind === undefined ? [] : [[kind, r.n] as const];
         }),
   );
-  if (aggregate !== null) counts.set("stale_context", aggregate.stale);
+  if (stale !== null) counts.set("stale_context", stale.stale);
   return {
     environmentId: chain.environmentId,
     range: { from: query.from ?? null, to: query.to ?? null },
@@ -293,23 +287,6 @@ export async function omissionSummary(
   };
 }
 
-/** Whether C6 has a known item in the turn: undefined when `stale_context` lacks its signals (not checked). */
-async function turnC6(
-  tx: TenantTx,
-  chain: LedgerContext,
-  turnId: number,
-  present: ReadonlySet<SignalId>,
-): Promise<Unavailable | null | undefined> {
-  if (OMISSION_CATALOG.stale_context.requires.some((s) => !present.has(s))) {
-    return undefined;
-  }
-  if ((await turnKnownC6(tx, chain, turnId)) > 0) return null;
-  return {
-    reason: "No item of this turn has a known source state (C6)",
-    unlockedBy: null,
-  };
-}
-
 /** Omissions of one turn (available kinds only, in the order of the list) and the kinds left out with their reason. */
 export async function turnOmissions(
   tx: TenantTx,
@@ -318,7 +295,7 @@ export async function turnOmissions(
 ): Promise<{ omissions: Omission[]; unavailable: UnavailableOmissionKind[] }> {
   await withoutJit(tx);
   const present = await presentSignals(tx, chain);
-  const c6 = await turnC6(tx, chain, turnId, present);
+  const c6 = await scopeC6(tx, chain, { turnId }, present);
   const reasons = await kindReasons(tx, chain, present, c6);
   const available = availableKinds(reasons);
   const unavailable = unavailableKinds(reasons);
@@ -346,10 +323,10 @@ export async function conversationOmissionCounts(
   total: Map<number, number> | null;
   unavailable: UnavailableOmissionKind[];
 }> {
-  // `stale_context` is judged by its signals alone here: the count of a conversation is already
-  // partial by contract, and checking C6 for the whole environment would cost a full pass.
   await withoutJit(tx);
-  const reasons = await kindReasons(tx, chain, present);
+  // `stale_context` is unavailable (never a 0) when no item of the environment has a known C6.
+  const c6 = await scopeC6(tx, chain, {}, present);
+  const reasons = await kindReasons(tx, chain, present, c6);
   const available = availableKinds(reasons);
   const unavailable = unavailableKinds(reasons);
   if (available.length === 0) return { total: null, unavailable };

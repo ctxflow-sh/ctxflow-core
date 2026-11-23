@@ -12,6 +12,7 @@ import {
   C6_REASON_CODES,
   C6_REASON_STATE,
   C6_STATES,
+  c6Unavailable,
   LINEAGE_REASON_TEXT,
   LINEAGE_UNLOCKED_BY,
   OBSERVER_LEVELS,
@@ -21,7 +22,7 @@ import {
   type ItemLineage,
   type ObserverLevel,
 } from "#shared/lineage";
-import type { MetricsQuery } from "#shared/metrics";
+import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { contextItemLineage as view } from "./views";
@@ -98,46 +99,56 @@ export async function itemLineages(
   return result;
 }
 
-/** Items of the turn whose C6 state is known (`current` or `stale`), one per item ref. */
-export async function turnKnownC6(
-  tx: TenantTx,
-  chain: LedgerContext,
-  turnId: number,
-): Promise<number> {
-  await withoutJit(tx);
-  const rows = await tx.execute<{ n: number }>(sql`
-    select count(distinct item_ref)::int as n from context_item_lineage
-    where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
-      and environment_id = ${chain.environmentId} and turn_id = ${turnId}
-      and source_state in ('current', 'stale')`);
-  return rows[0]?.n ?? 0;
-}
+/** Scope of a C6 availability check: a slice (dates, agent) of the environment, or one turn. */
+export type C6Scope = Pick<MetricsQuery, "from" | "to" | "agent"> & {
+  turnId?: number;
+};
 
 /**
- * True when some retrieved item in the slice has a known C6 state. Stops at the first one: far
- * cheaper than `c6Aggregate` when the answer is yes.
+ * Why C6 cannot be shown in the scope, or null when some retrieved item has a known state. One
+ * statement and one pass decide both: the items (one per turn and item ref, the rule of
+ * `c6_turn_items`) are evaluated through a shared scan, a probe stops at the first known one, and
+ * only when there is none are they counted by reason (from the rows already evaluated).
  */
-export async function sliceHasKnownC6(
+export async function c6Availability(
   tx: TenantTx,
   chain: LedgerContext,
-  query: Pick<MetricsQuery, "from" | "to" | "agent">,
-): Promise<boolean> {
+  scope: C6Scope,
+): Promise<Unavailable | null> {
   await withoutJit(tx);
-  const rows = await tx.execute<{ found: boolean }>(sql`
-    select exists (
-      select 1 from turn tu
-      join context_item_lineage l on l.turn_id = tu.id
+  const from = scope.from ?? null;
+  const to = scope.to ?? null;
+  const rows = await tx.execute<C6GroupRow>(sql`
+    with r as materialized (
+      select l.source_state as state, l.source_reason_code as reason
+      from turn tu
+      cross join lateral c6_turn_items(tu.id) x
+      join context_item_lineage l on l.context_item_id = x.context_item_id
+        and l.turn_id = tu.id and l.tenant_id = tu.tenant_id
+        and l.project_id = tu.project_id and l.environment_id = tu.environment_id
       where tu.tenant_id = ${chain.tenantId} and tu.project_id = ${chain.projectId}
         and tu.environment_id = ${chain.environmentId}
-        and l.tenant_id = tu.tenant_id and l.project_id = tu.project_id
-        and l.environment_id = tu.environment_id
-        and (${query.from ?? null}::timestamptz is null
-             or coalesce(tu.started_at, tu.ended_at, tu.created_at) >= ${query.from ?? null}::timestamptz)
-        and (${query.to ?? null}::timestamptz is null
-             or coalesce(tu.started_at, tu.ended_at, tu.created_at) < ${query.to ?? null}::timestamptz)
-        and (${query.agent ?? null}::bigint is null or tu.agent_id = ${query.agent ?? null}::bigint)
-        and l.source_state in ('current', 'stale')) as found`);
-  return rows[0]?.found === true;
+        and (${scope.turnId ?? null}::bigint is null or tu.id = ${scope.turnId ?? null}::bigint)
+        and (${from}::timestamptz is null
+             or coalesce(tu.started_at, tu.ended_at, tu.created_at) >= ${from}::timestamptz)
+        and (${to}::timestamptz is null
+             or coalesce(tu.started_at, tu.ended_at, tu.created_at) < ${to}::timestamptz)
+        and (${scope.agent ?? null}::bigint is null or tu.agent_id = ${scope.agent ?? null}::bigint)),
+    k as (select 1 from r where state in ('current', 'stale') limit 1)
+    select state, reason, null::text as level, count(*)::int as n
+    from r where not exists (select 1 from k) group by 1, 2
+    union all
+    select null, null, null, 0 where exists (select 1 from k)`);
+  if (rows.some((r) => r.state === null)) return null;
+  const { total, ambiguous, unknown } = foldGroups(rows);
+  return c6Unavailable({
+    total,
+    known: 0,
+    ambiguous,
+    unknown: toUnknown(unknown),
+    knownByLevel: { N1: 0, N2: 0 },
+    sources: { known: 0, retrieved: 0 },
+  });
 }
 
 /** Row of the grouped C6 aggregate: one per (state, reason, level) plus the source counts. */
@@ -146,8 +157,8 @@ type C6GroupRow = {
   reason: string | null;
   level: string | null;
   n: number | null;
-  sources_retrieved: number;
-  sources_known: number;
+  sources_retrieved?: number;
+  sources_known?: number;
 };
 
 /** C6 of a slice: the figures of the metric and what is known. */
@@ -165,6 +176,20 @@ function guard<T extends string>(
   value: string | null,
 ): T | null {
   return all.find((a) => a === value) ?? null;
+}
+
+/** The unknown items by reason, most frequent first, with the text and what unlocks each. */
+function toUnknown(
+  unknown: ReadonlyMap<C6ReasonCode, number>,
+): C6Coverage["unknown"] {
+  return [...unknown]
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+    .map(([reasonCode, count]) => ({
+      reasonCode,
+      reason: LINEAGE_REASON_TEXT[reasonCode],
+      count,
+      unlockedBy: LINEAGE_UNLOCKED_BY[reasonCode] ?? null,
+    }));
 }
 
 /** Totals of the grouped rows: state counts, known items by level and unknown items by reason. */
@@ -235,14 +260,7 @@ export async function c6Aggregate(
       total,
       known: stale + current,
       ambiguous,
-      unknown: [...unknown]
-        .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
-        .map(([reasonCode, count]) => ({
-          reasonCode,
-          reason: LINEAGE_REASON_TEXT[reasonCode],
-          count,
-          unlockedBy: LINEAGE_UNLOCKED_BY[reasonCode] ?? null,
-        })),
+      unknown: toUnknown(unknown),
       knownByLevel,
       sources: {
         known: first?.sources_known ?? 0,

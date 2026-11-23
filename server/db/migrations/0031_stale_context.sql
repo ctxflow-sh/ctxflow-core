@@ -17,8 +17,8 @@
 --    evidence of `lineage_verdict` is never computed on this path.
 -- 4. `omission` is recreated with the branch `stale_context`: one row per (turn, item_ref) whose
 --    C6 is `stale`. Twin items (client and server side of one retrieval) count once: the item
---    that declares the most (source id, then source hash), else the lowest id. The same choice
---    is made in `c6_slice`.
+--    that declares the most (source id, then source hash), else the lowest id: the function
+--    `c6_turn_items`, used by `c6_slice`, this branch and the availability checks of the readers.
 CREATE FUNCTION "lineage_verdict"(
   p_tenant text, p_project text, p_environment text, p_kind text, p_item_ref text,
   p_source_id text, p_source_key text, p_span_hash text, p_span_version text,
@@ -422,6 +422,31 @@ CROSS JOIN LATERAL lineage_verdict(i.tenant_id, i.project_id, i.environment_id, 
   i.item_ref, i.source_id, i.source_key, i.span_hash, i.span_version, i.t, i.has_s9,
   i.has_s10) v;
 --> statement-breakpoint
+CREATE FUNCTION "c6_turn_items"(p_turn bigint)
+RETURNS TABLE (
+  context_item_id bigint, tool_call_id bigint, item_ref text, kind text, source_id text,
+  source_key text, span_hash text, span_version text, t timestamptz,
+  item_evidence_ids bigint[], call_evidence_ids bigint[])
+LANGUAGE sql STABLE AS $items$
+-- The items C6 judges in a turn: ONE per item_ref (the twin items of a client and a server call
+-- count once): the one that declares the most (source id, then source hash), else the lowest id.
+-- The single place of this rule: c6_slice, the omission branch and the availability checks use it.
+SELECT DISTINCT ON (y.item_ref) y.*
+FROM (
+  SELECT ci.id AS context_item_id, ci.tool_call_id, ci.item_ref, ci.kind,
+         nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') AS source_id, ci.source_key,
+         nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
+         nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
+         coalesce(tc.started_at, tu.started_at) AS t,
+         ci.evidence_ids AS item_evidence_ids, tc.evidence_ids AS call_evidence_ids
+  FROM turn tu
+  JOIN tool_call tc ON tc.turn_id = tu.id
+  JOIN context_item ci ON ci.tool_call_id = tc.id
+  WHERE tu.id = p_turn
+) y
+ORDER BY y.item_ref, (y.source_id IS NULL), (y.span_hash IS NULL), y.context_item_id
+$items$;
+--> statement-breakpoint
 CREATE FUNCTION "c6_slice"(
   p_tenant text, p_project text, p_environment text,
   p_from timestamptz, p_to timestamptz, p_agent bigint)
@@ -436,29 +461,21 @@ WITH sig AS (
   FROM environment_signal es
   WHERE es.tenant_id = p_tenant AND es.project_id = p_project
     AND es.environment_id = p_environment AND es.signal IN ('S9', 'S10')
-), cand AS (
-  -- Every item of the slice with its keys; the turn is a filter on `turn`, as in the metric views.
+), items AS MATERIALIZED (
+  -- One item per (turn, item_ref) of the slice (the rule of `c6_turn_items`); the turn is a filter
+  -- on `turn`, as in the metric views.
   SELECT tu.id AS turn_id, tu.agent_id,
          coalesce(tu.started_at, tu.ended_at, tu.created_at) AS occurred_at,
-         tc.id AS tool_call_id, ci.id AS context_item_id, ci.item_ref, ci.kind,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') AS source_id, ci.source_key,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
-         coalesce(tc.started_at, tu.started_at) AS t
+         x.context_item_id, x.item_ref, x.kind, x.source_id, x.source_key, x.span_hash,
+         x.span_version, x.t,
+         md5(row(x.kind, x.item_ref, x.source_id, x.source_key)::text) AS kid
   FROM turn tu
-  JOIN tool_call tc ON tc.turn_id = tu.id
-  JOIN context_item ci ON ci.tool_call_id = tc.id
+  CROSS JOIN LATERAL c6_turn_items(tu.id) x
   WHERE tu.tenant_id = p_tenant AND tu.project_id = p_project
     AND tu.environment_id = p_environment
     AND (p_from IS NULL OR coalesce(tu.started_at, tu.ended_at, tu.created_at) >= p_from)
     AND (p_to IS NULL OR coalesce(tu.started_at, tu.ended_at, tu.created_at) < p_to)
     AND (p_agent IS NULL OR tu.agent_id = p_agent)
-), items AS MATERIALIZED (
-  -- One item per (turn, item_ref): the one that declares the most, else the lowest id.
-  SELECT DISTINCT ON (c.turn_id, c.item_ref) c.*,
-         md5(row(c.kind, c.item_ref, c.source_id, c.source_key)::text) AS kid
-  FROM cand c
-  ORDER BY c.turn_id, c.item_ref, (c.source_id IS NULL), (c.span_hash IS NULL), c.context_item_id
 ), bps AS MATERIALIZED (
   -- Times that decide a verdict for the chunk and its source: the events of the chunk (index) and
   -- of the source (`observed_at` and start of the window) and the first event of each index that
@@ -611,21 +628,7 @@ SELECT t.tenant_id, t.project_id, t.environment_id, t.id, t.conversation_id, t.a
                                            || x.item_evidence_ids || v.index_evidence_ids
                                            || v.source_evidence_ids) e ORDER BY e)
 FROM turn t
-CROSS JOIN LATERAL (
-  -- One item per (turn, item_ref): the one that declares the most, else the lowest id (as c6_slice).
-  SELECT DISTINCT ON (y.item_ref) y.*
-  FROM (
-    SELECT ci.id AS context_item_id, ci.tool_call_id, ci.item_ref, ci.kind,
-           ci.evidence_ids AS item_evidence_ids, tc.evidence_ids AS call_evidence_ids,
-           nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') AS source_id, ci.source_key,
-           nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
-           nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
-           coalesce(tc.started_at, t.started_at) AS retrieved_at
-    FROM tool_call tc JOIN context_item ci ON ci.tool_call_id = tc.id
-    WHERE tc.turn_id = t.id
-  ) y
-  ORDER BY y.item_ref, (y.source_id IS NULL), (y.span_hash IS NULL), y.context_item_id
-) x
+CROSS JOIN LATERAL c6_turn_items(t.id) x
 CROSS JOIN LATERAL (
   SELECT coalesce(bool_or(es.signal = 'S9'), false) AS has_s9,
          coalesce(bool_or(es.signal = 'S10'), false) AS has_s10
@@ -634,7 +637,7 @@ CROSS JOIN LATERAL (
     AND es.environment_id = t.environment_id AND es.signal IN ('S9', 'S10')
 ) s
 CROSS JOIN LATERAL lineage_verdict(t.tenant_id, t.project_id, t.environment_id, x.kind,
-  x.item_ref, x.source_id, x.source_key, x.span_hash, x.span_version, x.retrieved_at,
+  x.item_ref, x.source_id, x.source_key, x.span_hash, x.span_version, x.t,
   s.has_s9, s.has_s10) v
 WHERE v.source_state = 'stale';
 --> statement-breakpoint
@@ -647,6 +650,10 @@ REVOKE ALL ON FUNCTION "lineage_verdict"(text, text, text, text, text, text, tex
   timestamptz, boolean, boolean) FROM PUBLIC;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION "c6_slice"(text, text, text, timestamptz, timestamptz, bigint) FROM PUBLIC;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION "c6_turn_items"(bigint) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION "c6_turn_items"(bigint) TO ctxflow_app;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION "lineage_verdict"(text, text, text, text, text, text, text, text, text,
   timestamptz, boolean, boolean) TO ctxflow_app;
@@ -674,7 +681,7 @@ BEGIN
       RAISE EXCEPTION '%: the view must be SELECT-only for ctxflow_app', v;
     END IF;
   END LOOP;
-  FOREACH v IN ARRAY ARRAY['lineage_verdict', 'c6_slice'] LOOP
+  FOREACH v IN ARRAY ARRAY['lineage_verdict', 'c6_slice', 'c6_turn_items'] LOOP
     IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                WHERE n.nspname = 'public' AND p.proname = v AND p.prosecdef) THEN
       RAISE EXCEPTION '%: function must be SECURITY INVOKER', v;
