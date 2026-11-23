@@ -9,6 +9,8 @@ import {
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 import type { ItemLineage, TurnLineage } from "../../shared/lineage";
+import type { EnvironmentMetrics, MetricResult } from "../../shared/metrics";
+import type { OmissionPage } from "../../shared/omissions";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -275,7 +277,28 @@ async function lineageOf(
   return item;
 }
 
-describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)", () => {
+/** C6 of the environment as `GET .../metrics` returns it. */
+async function c6Of(tenant: Tenant, cookie: string): Promise<MetricResult> {
+  const metrics = await getJson<EnvironmentMetrics>(
+    server,
+    cookie,
+    `/api/environments/${tenant.environmentId}/metrics`,
+  );
+  const c6 = metrics.metrics.find((m) => m.id === "C6");
+  if (c6 === undefined) throw new Error("C6 is not in the metrics");
+  return c6;
+}
+
+/** `stale_context` omissions of the environment as `GET .../omissions` returns them. */
+async function staleOmissions(tenant: Tenant, cookie: string) {
+  return getJson<OmissionPage>(
+    server,
+    cookie,
+    `/api/environments/${tenant.environmentId}/omissions?kind=stale_context`,
+  );
+}
+
+describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage, /metrics, /omissions)", () => {
   it("gives current, stale by hash, stale by delete, unknown, ambiguous and applies a late event", async () => {
     const tenant = await seedTenant(admin, "lineage");
     const cookie = await seedSession(admin, tenant);
@@ -803,6 +826,61 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
       sourceReasonCode: "source_deleted",
     });
 
+    // C6 over the 32 turns, one item each: 5 stale (3 deleted, 2 hash), 5 current, 9 ambiguous,
+    // 13 unknown. The rate counts the known ones only and the coverage says what is left out.
+    const c6 = await c6Of(tenant, cookie);
+    expect(c6).toMatchObject({
+      status: "partial",
+      numerator: 5,
+      denominator: 10,
+      ratio: 0.5,
+      coverage: {
+        total: 32,
+        known: 10,
+        ambiguous: 9,
+        knownByLevel: { N1: 0, N2: 10 },
+        sources: { known: 5, retrieved: 10 },
+        unknown: [
+          { reasonCode: "no_source_id", count: 6 },
+          { reasonCode: "no_item_hash", count: 3 },
+          { reasonCode: "source_not_observed", count: 2 },
+          { reasonCode: "no_published_hash", count: 1 },
+          { reasonCode: "source_level_n1", count: 1 },
+        ],
+      },
+    });
+    expect(c6.unlockedBy).toContain("ctxflow.source_id");
+
+    // Omission: one `stale_context` per stale item, with the C6 reason and the deciding evidence.
+    const before = await staleOmissions(tenant, cookie);
+    expect(before.unavailable).toEqual([]);
+    expect(
+      before.items.map((o) => o.reasonCode).sort((a, b) => a.localeCompare(b)),
+    ).toEqual([
+      "hash_mismatch",
+      "hash_mismatch",
+      "source_deleted",
+      "source_deleted",
+      "source_deleted",
+    ]);
+    for (const o of before.items) {
+      expect(o.kind).toBe("stale_context");
+      expect(o.subject).not.toBe("");
+      expect(o.evidence.contextItemIds).toHaveLength(1);
+      expect(o.evidence.toolCallIds).toHaveLength(1);
+      expect(o.evidence.evidenceIds.length).toBeGreaterThan(2);
+    }
+    const staleTurn = before.items.find(
+      (o) => o.turnId === turns.get("stale-hash"),
+    );
+    expect(staleTurn).toMatchObject({
+      reasonCode: "hash_mismatch",
+      subject: "chunk-1",
+    });
+    expect(staleTurn?.evidence.evidenceIds).toEqual(
+      expect.arrayContaining(stale.evidenceIds),
+    );
+
     // Late data: a source.version that arrives after the turn changes the verdict on the next query.
     expect(
       (
@@ -823,5 +901,26 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id/lineage)",
       sourceState: "stale",
       sourceReasonCode: "hash_mismatch",
     });
+    // The metric and the omissions change on the same next query, with no recalculation.
+    expect(await c6Of(tenant, cookie)).toMatchObject({
+      status: "partial",
+      numerator: 6,
+      denominator: 11,
+      coverage: {
+        known: 11,
+        sources: { known: 6, retrieved: 10 },
+        unknown: expect.not.arrayContaining([
+          expect.objectContaining({
+            reasonCode: "source_not_observed",
+            count: 2,
+          }),
+        ]),
+      },
+    });
+    const after = await staleOmissions(tenant, cookie);
+    expect(after.items).toHaveLength(6);
+    expect(
+      after.items.find((o) => o.turnId === turns.get("late")),
+    ).toMatchObject({ reasonCode: "hash_mismatch", subject: "chunk-x" });
   }, 180_000);
 });

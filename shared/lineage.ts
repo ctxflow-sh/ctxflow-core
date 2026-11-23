@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SIGNAL_CATALOG } from "./capabilities";
 
 /**
  * Lineage of a retrieved context item (M12, core-architecture §4.3): was the chunk in the index
@@ -159,3 +160,78 @@ export const turnLineageSchema = z.object({
   truncated: z.boolean(),
 });
 export type TurnLineage = z.infer<typeof turnLineageSchema>;
+
+/** What the reader can do to turn an `unknown` verdict into a known one, by reason code. */
+export const LINEAGE_UNLOCKED_BY: Partial<
+  Record<C4ReasonCode | C6ReasonCode, string>
+> = {
+  no_index_signal: `S9 ${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
+  no_source_signal: `S10 ${SIGNAL_CATALOG.S10.name}: ${SIGNAL_CATALOG.S10.unlockedBy}`,
+  never_observed:
+    "Start the index observer (S9) before the retrievals you want to judge",
+  no_retrieval_time: "A start time on the tool call or turn span",
+  no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
+  no_item_hash:
+    "ctxflow.source_hash in document.metadata of the retriever spans, or an index observer (S9) that declares it",
+  source_not_observed:
+    "Start the source observer (S10) before the retrievals you want to judge",
+  source_level_n1: "Observe the source at level N2 (hash of the original)",
+  no_published_hash:
+    "Source observer events (S10) of level N2 that carry source_hash",
+};
+
+/** Level of an observer event: N1 (no hash of the original) or N2. */
+export const OBSERVER_LEVELS = ["N1", "N2"] as const;
+export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
+
+/**
+ * How much of C6 is known in a slice, apart from the rate (core-architecture P8): the rate counts
+ * `current` and `stale` only, so the reader needs this to know what it leaves out.
+ */
+export interface C6Coverage {
+  /** Retrieved items in the slice, one per (turn, item_ref). */
+  total: number;
+  /** Items whose state is `current` or `stale`. */
+  known: number;
+  /** Items in doubt (poll window, resync gap, several sources or indexes). */
+  ambiguous: number;
+  /** Items with no state, by reason, most frequent first. */
+  unknown: {
+    reasonCode: C6ReasonCode;
+    reason: string;
+    count: number;
+    unlockedBy: string | null;
+  }[];
+  /** Known items by the level of the source observation that decided. */
+  knownByLevel: Record<ObserverLevel, number>;
+  /** Sources with at least one known item, over the sources the retrieved items name. */
+  sources: { known: number; retrieved: number };
+}
+
+/** Why C6 cannot be shown (no known item) and what unlocks it; null when it can. */
+export function c6Unavailable(
+  coverage: C6Coverage,
+): { reason: string; unlockedBy: string | null } | null {
+  if (coverage.known > 0) return null;
+  if (coverage.total === 0) {
+    return {
+      reason: "Nothing to count: no retrieved item in this slice",
+      unlockedBy: null,
+    };
+  }
+  const top = coverage.unknown[0];
+  const detail = coverage.unknown
+    .map((u) => `${u.count} ${u.reasonCode}`)
+    .join(", ");
+  const doubt =
+    coverage.ambiguous > 0 ? `${coverage.ambiguous} ambiguous` : null;
+  return {
+    reason: `No retrieved item has a known source state (0 of ${coverage.total}): ${[
+      detail === "" ? null : detail,
+      doubt,
+    ]
+      .filter((x) => x !== null)
+      .join(", ")}`,
+    unlockedBy: top?.unlockedBy ?? null,
+  };
+}

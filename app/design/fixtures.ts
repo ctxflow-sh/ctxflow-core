@@ -22,6 +22,7 @@ import {
   METRIC_IDS,
   NO_RETRIEVAL_REASON,
   missingSignalsReason,
+  missingSignalsUnlockedBy,
   type EnvironmentMetrics,
   type MetricId,
 } from "#shared/metrics";
@@ -82,6 +83,11 @@ function unavailableReason(missing: readonly SignalId[]): string {
     : NO_RETRIEVAL_REASON;
 }
 
+/** The integration that unlocks what is missing; null when only retrieval calls are missing. */
+function unlockedBy(missing: readonly SignalId[]): string | null {
+  return missing.length > 0 ? missingSignalsUnlockedBy(missing) : null;
+}
+
 /** `GET /capabilities` of a scenario. */
 export function capabilitiesFor(state: DesignState): EnvironmentCapabilities {
   const present = PRESENT[state];
@@ -117,6 +123,7 @@ const FULL_FIGURES: Record<MetricId, [number, number]> = {
   M8: [96, 163],
   M8_SCORED: [163, 190],
   M8_COMPLETE: [38, 41],
+  C6: [12, 61],
 };
 
 /** `GET /metrics` of a scenario; unavailable metrics carry the server's own reason, never 0. */
@@ -144,6 +151,8 @@ export function metricsFor(state: DesignState): EnvironmentMetrics {
         denominator: ok ? denominator : null,
         ratio: ok ? numerator / denominator : null,
         reason: ok ? null : unavailableReason(missing),
+        unlockedBy: ok ? null : unlockedBy(missing),
+        coverage: null,
       };
     }),
   };
@@ -153,6 +162,7 @@ const FULL_COUNTS: Record<(typeof OMISSION_KINDS)[number], number> = {
   context_ignored: 67,
   no_retrieval: 4,
   tool_failed: 5,
+  stale_context: 12,
 };
 
 /** `GET /omissions/summary` of a scenario: always every kind. */
@@ -170,6 +180,7 @@ export function omissionSummaryFor(state: DesignState): OmissionSummary {
       status: ok ? "available" : "unavailable",
       count: ok ? FULL_COUNTS[kind] : null,
       reason: ok ? null : unavailableReason(missing),
+      unlockedBy: ok ? null : unlockedBy(missing),
     };
   });
   return {
@@ -192,7 +203,9 @@ export function conversationsFor(state: DesignState): ConversationSummary[] {
     failedToolCalls: s3 ? c.failedToolCalls : null,
     omissions: state === "full" ? c.omissions : null,
     omissionKindsUnavailable: omissionSummaryFor(state).kinds.flatMap((k) =>
-      k.reason === null ? [] : [{ kind: k.kind, reason: k.reason }],
+      k.reason === null
+        ? []
+        : [{ kind: k.kind, reason: k.reason, unlockedBy: k.unlockedBy }],
     ),
   }));
 }
