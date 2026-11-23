@@ -140,6 +140,13 @@ function changePage(move: () => void): void {
           No retrievals in this environment for the range.
         </p>
         <template v-else>
+          <UnavailableBanner
+            v-if="env.missing(['S5']).length > 0"
+            class="mb-4"
+            what="Document names and versions"
+            :missing="env.missing(['S5'])"
+            testid="unavailable-catalog-metadata"
+          />
           <CatalogTable
             :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
             :page="page"

@@ -1,0 +1,256 @@
+import type { Page } from "@playwright/test";
+import { waitNormalized } from "../integration/harness.ts";
+import type { Tenant } from "../integration/seed.ts";
+import { expect, test } from "./fixtures.ts";
+
+const VIEWS = ["conversations", "actions", "catalog", "usage"] as const;
+
+/** Path of a view of the environment of `tenant`. */
+function viewPath(tenant: Tenant, segment: string): string {
+  return `/projects/${tenant.projectId}/environments/${tenant.environmentId}/${segment}`;
+}
+
+/** A trace of one agent span and nothing else: the environment gets S1 (turns) and no other signal. */
+const AGENT_ONLY_TRACE = {
+  resourceSpans: [
+    {
+      resource: {
+        attributes: [
+          { key: "service.name", value: { stringValue: "partial-agent" } },
+        ],
+      },
+      scopeSpans: [
+        {
+          scope: { name: "openinference.instrumentation.langchain" },
+          spans: [
+            {
+              traceId: "a1000000000000000000000000000001",
+              spanId: "a100000000000001",
+              parentSpanId: "",
+              name: "agent",
+              kind: 1,
+              startTimeUnixNano: "1767261600000000000",
+              endTimeUnixNano: "1767261610000000000",
+              attributes: [
+                {
+                  key: "openinference.span.kind",
+                  value: { stringValue: "AGENT" },
+                },
+              ],
+              status: { code: 0 },
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+/** Integration that unlocks each signal of the environment, as the API says it (never written in the test). */
+async function unlockedByApi(
+  page: Page,
+  tenant: Tenant,
+): Promise<(signal: string) => string> {
+  const res = await page.request.get(
+    `/api/environments/${tenant.environmentId}/capabilities`,
+  );
+  expect(res.status()).toBe(200);
+  const body = (await res.json()) as {
+    signals: { signal: string; unlockedBy: string | null }[];
+  };
+  const byId = new Map(body.signals.map((s) => [s.signal, s.unlockedBy]));
+  return (signal) => {
+    const text = byId.get(signal);
+    if (text === undefined || text === null || text === "") {
+      throw new Error(`the API gives no unlockedBy for ${signal}`);
+    }
+    return text;
+  };
+}
+
+test("views say what is not available and which integration unlocks it, never a fake zero", async ({
+  page,
+  context,
+  seed,
+  admin,
+  baseURL,
+}) => {
+  test.setTimeout(300_000);
+
+  await test.step("an environment without a live key shows the empty-project instructions", async () => {
+    const base = await seed.emptyTenant("e2e-states");
+    const empty = await seed.emptyEnvironment(base, "dev");
+    await admin`update api_key set revoked_at = now() where environment_id = ${empty.environmentId}`;
+    await seed.signIn(context, base);
+    for (const view of VIEWS) {
+      await page.goto(viewPath(empty, view));
+      await expect(page.getByTestId("empty-project")).toBeVisible();
+      await expect(page.getByTestId("empty-create-key")).toBeVisible();
+      await expect(page.getByTestId("stat-tile")).toHaveCount(0);
+      await expect(page.getByTestId("conversation-row")).toHaveCount(0);
+    }
+  });
+
+  await test.step("an environment with a key and no spans waits for the first ones", async () => {
+    const base = await seed.emptyTenant("e2e-waiting");
+    await seed.signIn(context, base);
+    for (const view of VIEWS) {
+      await page.goto(viewPath(base, view));
+      await expect(page.getByTestId("waiting-for-data")).toBeVisible();
+      await expect(page.getByTestId("waiting-S1")).toContainText("waiting");
+      await expect(page.getByTestId("waiting-check")).toBeVisible();
+      await expect(page.getByTestId("metric-M3")).toHaveCount(0);
+    }
+  });
+
+  await test.step("an environment with turns only (S1) marks every other part as not available", async () => {
+    const tenant = await seed.emptyTenant("e2e-s1-only");
+    const res = await fetch(`${baseURL}/v1/traces`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${tenant.secret}`,
+      },
+      body: JSON.stringify(AGENT_ONLY_TRACE),
+    });
+    expect(res.status).toBe(200);
+    await waitNormalized(admin, tenant);
+    await seed.signIn(context, tenant);
+    await page.goto("/");
+    const unlockedBy = await unlockedByApi(page, tenant);
+    const [turn] = await admin<{ id: string }[]>`
+      select id::text from turn where environment_id = ${tenant.environmentId}`;
+    expect(turn).toBeDefined();
+
+    // Conversations: S2 is missing, so the list says so instead of "No conversations yet".
+    await page.goto(viewPath(tenant, "conversations"));
+    const conversations = page.getByTestId("unavailable-conversations");
+    await expect(conversations).toBeVisible();
+    await expect(conversations.getByTestId("unlock-S2")).toContainText(
+      unlockedBy("S2"),
+    );
+    await expect(page.getByTestId("conversations-none")).toHaveCount(0);
+    await expect(page.getByTestId("conversation-row")).toHaveCount(0);
+
+    // Actions: S3 is missing, so no totals and no empty list.
+    await page.goto(viewPath(tenant, "actions"));
+    const actions = page.getByTestId("unavailable-actions");
+    await expect(actions).toBeVisible();
+    await expect(actions.getByTestId("unlock-S3")).toContainText(
+      unlockedBy("S3"),
+    );
+    await expect(page.getByTestId("actions-summary")).toHaveCount(0);
+    await expect(page.getByTestId("actions-empty")).toHaveCount(0);
+
+    // Catalog: S4 is missing, so no "No retrievals" fact.
+    await page.goto(viewPath(tenant, "catalog"));
+    const catalog = page.getByTestId("unavailable-catalog");
+    await expect(catalog).toBeVisible();
+    await expect(catalog.getByTestId("unlock-S4")).toContainText(
+      unlockedBy("S4"),
+    );
+    await expect(page.getByTestId("catalog-empty")).toHaveCount(0);
+    await expect(page.getByTestId("catalog-table")).toHaveCount(0);
+
+    // Usage: every metric is unavailable with the reason of the server, no ratio and no fraction.
+    await page.goto(viewPath(tenant, "usage"));
+    for (const id of ["M3", "M4", "M5", "M8"]) {
+      const metric = page.getByTestId(`metric-${id}`);
+      await expect(metric).toHaveAttribute("data-status", "unavailable");
+      await expect(
+        metric.getByTestId(`metric-${id}-unavailable`),
+      ).toBeVisible();
+      await expect(metric.getByTestId("unavailable-reason")).toContainText(
+        "Needs",
+      );
+      await expect(metric.getByTestId("metric-ratio")).toHaveCount(0);
+      await expect(metric.getByTestId("metric-fraction")).toHaveCount(0);
+      await expect(metric).not.toContainText(/\b0 ?%/);
+    }
+    await expect(page.getByTestId("usage-unlinked-unavailable")).toBeVisible();
+    await expect(page.getByTestId("usage-unlinked")).not.toContainText(/\b0\b/);
+    const kinds = await page.getByTestId("omission-kind").all();
+    expect(kinds.length).toBeGreaterThan(0);
+    for (const kind of kinds) {
+      await expect(kind).toHaveAttribute("data-status", "unavailable");
+      await expect(kind.getByTestId("omission-count")).toHaveCount(0);
+    }
+
+    // Turn: tools, retrieval and usage each name their integration; no chunk, no verdict, no user.
+    await page.goto(viewPath(tenant, `turns/${turn?.id}`));
+    for (const [testid, signal] of [
+      ["unavailable-tools", "S3"],
+      ["unavailable-retrieval", "S4"],
+      ["unavailable-usage", "S7"],
+    ] as const) {
+      const banner = page.getByTestId(testid);
+      await expect(banner).toBeVisible();
+      await expect(banner.getByTestId(`unlock-${signal}`)).toContainText(
+        unlockedBy(signal),
+      );
+    }
+    await expect(page.getByTestId("chunk-row")).toHaveCount(0);
+    await expect(page.getByTestId("answer-usage")).toHaveCount(0);
+    await expect(page.getByTestId("turn-user-missing")).toBeVisible();
+    await expect(page.getByTestId("omission-none")).toHaveCount(0);
+    await expect(page.getByTestId("omission-item")).toHaveCount(0);
+  });
+
+  await test.step("an environment that lost usage and item metadata keeps what it has and names the rest", async () => {
+    const tenant = await seed.ingestedTenant("ctxobs");
+    await admin`delete from environment_signal
+      where environment_id = ${tenant.environmentId} and signal in ('S5', 'S7')`;
+    await seed.signIn(context, tenant);
+    await page.goto("/");
+    const unlockedBy = await unlockedByApi(page, tenant);
+    const [turn] = await admin<{ id: string }[]>`
+      select t.id::text from turn t join tool_call c on c.turn_id = t.id
+      join context_item i on i.tool_call_id = c.id
+      where t.environment_id = ${tenant.environmentId} order by t.id limit 1`;
+
+    // Usage: M3 is still a figure; M8 (needs S7) is not, and says why.
+    await page.goto(viewPath(tenant, "usage"));
+    await expect(page.getByTestId("metric-M3")).toHaveAttribute(
+      "data-status",
+      "available",
+    );
+    await expect(
+      page.getByTestId("metric-M3").getByTestId("metric-fraction"),
+    ).toBeVisible();
+    const m8 = page.getByTestId("metric-M8");
+    await expect(m8).toHaveAttribute("data-status", "unavailable");
+    await expect(m8.getByTestId("unavailable-reason")).toContainText(
+      unlockedBy("S7"),
+    );
+    await expect(m8.getByTestId("metric-ratio")).toHaveCount(0);
+
+    // Catalog: documents stay, the used and assessed columns and the document names are flagged.
+    await page.goto(viewPath(tenant, "catalog"));
+    await expect(page.getByTestId("catalog-table")).toBeVisible();
+    await expect(page.getByTestId("unavailable-catalog-usage")).toContainText(
+      unlockedBy("S7"),
+    );
+    await expect(page.getByTestId("cell-used")).toHaveCount(0);
+    await expect(page.getByTestId("cell-assessed")).toHaveCount(0);
+    await expect(
+      page.getByTestId("unavailable-catalog-metadata").getByTestId("unlock-S5"),
+    ).toContainText(unlockedBy("S5"));
+
+    // Turn: the chunks stay, with no usage badge, and the timeline names S7 and S5.
+    await page.goto(viewPath(tenant, `turns/${turn?.id}`));
+    await expect(page.getByTestId("chunk-row").first()).toBeVisible();
+    await expect(page.getByTestId("usage-used")).toHaveCount(0);
+    await expect(page.getByTestId("usage-no-overlap")).toHaveCount(0);
+    await expect(page.getByTestId("usage-not-scored")).toHaveCount(0);
+    await expect(page.getByTestId("answer-usage")).toHaveCount(0);
+    await expect(
+      page.getByTestId("unavailable-usage").getByTestId("unlock-S7"),
+    ).toContainText(unlockedBy("S7"));
+    await expect(
+      page.getByTestId("usage-unavailable-note").first(),
+    ).toContainText(unlockedBy("S7"));
+    await expect(
+      page.getByTestId("metadata-unavailable-note").first(),
+    ).toContainText(unlockedBy("S5"));
+  });
+});

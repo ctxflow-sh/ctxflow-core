@@ -2,6 +2,7 @@
 /** Conversations list. Each row carries the facts that tell where to look first. */
 import type { RouteLocationRaw } from "vue-router";
 import type { ConversationSummary } from "#shared/agent-read";
+import { SIGNAL_CATALOG } from "#shared/capabilities";
 import { OMISSION_CATALOG } from "#shared/omissions";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -19,6 +20,9 @@ defineProps<{
   /** Where a row leads (the turn timeline of the conversation). */
   rowTo: (row: ConversationSummary) => RouteLocationRaw;
 }>();
+
+/** Tooltip of a cell that needs S3: the integration that unlocks it, from the signal catalog. */
+const NEEDS_TOOLS = `Needs S3 ${SIGNAL_CATALOG.S3.name}: ${SIGNAL_CATALOG.S3.unlockedBy}`;
 
 /** Tooltip of an omission count that does not cover every kind: the kinds left out and why (server reasons). */
 function missingKinds(row: ConversationSummary): string {
@@ -85,7 +89,7 @@ function missingKinds(row: ConversationSummary): string {
           }}</TableCell>
           <TableCell class="text-right tabular-nums" data-testid="cell-tools">
             <template v-if="r.toolCalls !== null">{{ r.toolCalls }}</template>
-            <span v-else class="text-muted-foreground" title="Needs S3 Tools"
+            <span v-else class="text-muted-foreground" :title="NEEDS_TOOLS"
               >n/a</span
             >
           </TableCell>
@@ -96,7 +100,7 @@ function missingKinds(row: ConversationSummary): string {
               }}</Badge>
               <span v-else class="text-muted-foreground tabular-nums">0</span>
             </template>
-            <span v-else class="text-muted-foreground" title="Needs S3 Tools"
+            <span v-else class="text-muted-foreground" :title="NEEDS_TOOLS"
               >n/a</span
             >
           </TableCell>
