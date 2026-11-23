@@ -1,3 +1,4 @@
+import { documentDigest } from "./adapters";
 import { and, desc, eq } from "drizzle-orm";
 import type { Permissions, TenantContext } from "../utils/require-permission";
 import type { TenantTx } from "../utils/tenant";
@@ -127,7 +128,7 @@ export async function saveDraft(
     .for("update");
   const [updated] = await tx
     .update(adapterVersion)
-    .set({ document })
+    .set({ document, digest: documentDigest(document) })
     .where(
       and(
         eq(adapterVersion.adapterId, adapterId),
@@ -144,6 +145,7 @@ export async function saveDraft(
       adapterId,
       status: "draft",
       document,
+      digest: documentDigest(document),
       createdBy: userId,
     })
     .returning();

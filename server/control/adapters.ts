@@ -116,6 +116,14 @@ export function adapterDocumentErrors(document: AdapterDocument): string[] {
   return errors;
 }
 
+/** JCS digest of a document: first 16 hex of the sha256 of its canonical UTF-8 bytes. */
+export function documentDigest(document: AdapterDocument): string {
+  return sha256Hex(canonicalJson(jsonValueSchema.parse(document))).slice(
+    0,
+    DIGEST_LENGTH,
+  );
+}
+
 /** A document after validation, canonicalization and signature. */
 export interface SignedDocument {
   canonical: string;
@@ -137,7 +145,7 @@ export function signDocument(
 ): SignedDocument {
   const key = loadSigningKey();
   const canonical = canonicalJson(jsonValueSchema.parse(document));
-  const digest = sha256Hex(canonical).slice(0, DIGEST_LENGTH);
+  const digest = documentDigest(document);
   return {
     canonical,
     digest,

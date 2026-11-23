@@ -1,5 +1,6 @@
 import type { AdapterVersion } from "#shared/adapters";
 import {
+  documentDigest,
   identityErrors,
   nameAndKind,
   toAdapterVersion,
@@ -53,6 +54,7 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
             adapterId,
             status: "draft",
             document,
+            digest: documentDigest(document),
             createdBy: ctx.userId,
           })
           .returning();

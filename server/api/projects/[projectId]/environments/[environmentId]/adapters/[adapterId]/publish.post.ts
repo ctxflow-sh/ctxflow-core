@@ -5,6 +5,7 @@ import {
 } from "#shared/adapters";
 import {
   ADAPTER_SCHEMA_ID,
+  documentDigest,
   AdapterSchemaError,
   adapterDocumentErrors,
   documentOf,
@@ -21,9 +22,9 @@ import {
 import { adapterVersion } from "../../../../../../../db/schema";
 
 /**
- * Publishes the draft the caller names (`{ draftId }`): validates it against the adapter schema,
+ * Publishes the draft the caller reviewed (`{ draftId, digest }`: its id and the JCS digest of its content): validates it against the adapter schema,
  * canonicalizes (JCS), signs with the deployment key and freezes the row. 422 with the schema
- * errors for an invalid document, 409 without a draft, when the open draft is not `draftId` or
+ * errors for an invalid document, 409 without a draft, when the open draft has another id or digest or
  * when this exact version was already published, 503 without a signing key.
  */
 export default defineEventHandler(async (event): Promise<AdapterVersion> => {
@@ -31,7 +32,7 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
     adapter: ["publish"],
   });
   const projectId = scope.projectId;
-  const { draftId } = await readValidatedBody(
+  const { draftId, digest } = await readValidatedBody(
     event,
     publishAdapterBodySchema.parse,
   );
@@ -41,15 +42,20 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
       async (tx) => {
         const current = await requireAdapter(tx, scope, adapterId);
         const draft = await lockDraft(tx, adapterId);
-        if (draft?.id !== draftId) {
+        if (!draft) {
           throw createError({
             statusCode: 409,
-            statusMessage: draft
-              ? "The open draft is not the one named in the request"
-              : "The adapter has no draft to publish",
+            statusMessage: "The adapter has no draft to publish",
           });
         }
         const document = documentOf(draft.document);
+        if (draft.id !== draftId || documentDigest(document) !== digest) {
+          throw createError({
+            statusCode: 409,
+            statusMessage:
+              "The open draft is not the one reviewed: its id or content changed",
+          });
+        }
         const errors = guardSchema(() => adapterDocumentErrors(document));
         const version = document.version;
         if (

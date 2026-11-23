@@ -103,6 +103,7 @@ describe("adapters in the control plane (M11 T5)", () => {
 
     const published = await manage(`/${draft.adapterId}/publish`, "POST", {
       draftId: draft.id,
+      digest: draft.digest,
     });
     expect(published.status).toBe(200);
     const version = (await published.json()) as AdapterVersion;
@@ -153,6 +154,7 @@ describe("adapters in the control plane (M11 T5)", () => {
     const draft = (await created.json()) as AdapterVersion;
     const res = await manage(`/${draft.adapterId}/publish`, "POST", {
       draftId: draft.id,
+      digest: draft.digest,
     });
     expect(res.status).toBe(422);
     const versions = (await (

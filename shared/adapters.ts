@@ -40,9 +40,11 @@ export const adapterDraftBodySchema = z.object({
   document: adapterDocumentSchema,
 });
 
-/** Body of `POST .../adapters/:adapterId/publish`: the draft the caller reviewed. */
+/** Body of `POST .../adapters/:adapterId/publish`: the draft (id and content digest) the caller reviewed. */
 export const publishAdapterBodySchema = z.object({
   draftId: z.string().min(1),
+  /** `digest` of the draft as the caller read it: the publish is refused if the content changed. */
+  digest: z.string().regex(/^[0-9a-f]{16}$/),
 });
 
 /** Signature algorithm of every published version. */
@@ -56,7 +58,7 @@ export const adapterVersionSchema = z.object({
   document: adapterDocumentSchema,
   /** `<name>@<version>+<digest>`; null while a draft. */
   configVersion: z.string().nullable(),
-  /** First 16 hex of sha256 of the JCS bytes of the document; null while a draft. */
+  /** First 16 hex of sha256 of the JCS bytes of the document (also set on a draft, at save). */
   digest: z.string().nullable(),
   /** Base64 Ed25519 signature over the JCS bytes of the document; null while a draft. */
   signature: z.string().nullable(),
