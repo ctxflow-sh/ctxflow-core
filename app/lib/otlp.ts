@@ -4,7 +4,7 @@
 export const DOCS_HREF = "/docs/onboarding";
 
 /** Edge quickstart: the collector path (topology A) and the direct path (topology B). */
-export const QUICKSTART_HREF = "/docs/edge-quickstart";
+export const QUICKSTART_HREF = "/docs/quickstart";
 export const QUICKSTART_COLLECTOR_HREF = `${QUICKSTART_HREF}#4a-topology-a-sdk-collector-core`;
 export const QUICKSTART_DIRECT_HREF = `${QUICKSTART_HREF}#4b-topology-b-sdk-core-directly`;
 
