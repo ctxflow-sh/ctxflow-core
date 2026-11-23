@@ -8,3 +8,4 @@ server/semconv/*.json
 .quality
 test-results
 playwright-report
+docs/edge-quickstart.md

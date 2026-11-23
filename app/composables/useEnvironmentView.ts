@@ -1,8 +1,13 @@
+import { useIntervalFn } from "@vueuse/core";
+import { toast } from "vue-sonner";
 import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
 import { errorStatus, isNotFound } from "@/lib/errors";
 import { isoBound } from "@/lib/range";
 import { environmentPath } from "@/lib/nav";
 import { hasSignals, missingSignals } from "@/lib/signals";
+
+/** How often an environment without data looks for its first spans. */
+const POLL_MS = 5000;
 
 /** What the environment has received: no key traffic, a key but no span yet, or data. */
 export type EnvironmentState = "empty" | "waiting" | "ready";
@@ -15,6 +20,8 @@ export type EnvironmentState = "empty" | "waiting" | "ready";
  */
 export async function useEnvironmentView() {
   const route = useRoute();
+  // The effect scope of the page is lost after the first await: keep it for what must die with the page.
+  const scope = getCurrentScope();
   const projectId = String(route.params.id);
   const environmentId = String(route.params.environmentId);
   const pid = encodeURIComponent(projectId);
@@ -78,6 +85,25 @@ export async function useEnvironmentView() {
   /** Reloads the signals and the keys: the "check again" action. */
   async function recheck(): Promise<void> {
     await Promise.all([refreshCaps(), refreshKeys()]);
+  }
+
+  // Until the first span lands the page asks again by itself, and says so when data arrives.
+  // Registered in the page scope, so leaving the page stops the polling and the toast.
+  if (import.meta.client) {
+    scope?.run(() => {
+      const poll = useIntervalFn(() => void recheck(), POLL_MS, {
+        immediate: false,
+      });
+      if (state.value !== "ready") poll.resume();
+      watch(state, (now, before) => {
+        if (now === "ready") {
+          poll.pause();
+          if (before !== "ready") toast.success("The first data has arrived.");
+        } else {
+          poll.resume();
+        }
+      });
+    });
   }
 
   /** Runs `refreshers` when the environment gets its first data: the page requests made before are stale. */

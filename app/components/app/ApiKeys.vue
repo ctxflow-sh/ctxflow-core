@@ -23,7 +23,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import CodeBlock from "@/components/views/CodeBlock.vue";
 import { errorMessage } from "@/lib/errors";
+import { environmentPath } from "@/lib/nav";
+import { otlpEndpoint, otlpSnippet } from "@/lib/otlp";
 import type { ApiKeySummary, CreatedApiKey } from "~~/shared/tenancy";
 
 const props = defineProps<{
@@ -41,6 +44,9 @@ const base = computed(
 const { data: keys, refresh } = await useFetch<ApiKeySummary[]>(base, {
   key: `api-keys-${props.environmentId}`,
 });
+
+const endpoint = otlpEndpoint(useRequestURL().origin);
+const snippet = computed(() => otlpSnippet(endpoint, secret.value ?? ""));
 
 const createOpen = ref(false);
 const name = ref("");
@@ -229,7 +235,21 @@ async function revoke(): Promise<void> {
             <Copy />
           </Button>
         </div>
+        <div class="flex flex-col gap-2">
+          <p class="text-sm text-muted-foreground">
+            Point your OpenTelemetry exporter at this environment:
+          </p>
+          <CodeBlock :code="snippet" :testid="`key-snippet-${slug}`" />
+        </div>
         <DialogFooter>
+          <Button as-child variant="outline">
+            <NuxtLink
+              :to="environmentPath(projectId, environmentId, 'conversations')"
+              :data-testid="`key-open-${slug}`"
+              @click="secret = null"
+              >Open this environment</NuxtLink
+            >
+          </Button>
           <Button :data-testid="`key-done-${slug}`" @click="secret = null">
             I have copied it
           </Button>

@@ -2,7 +2,7 @@
 
 ctxflow core: ingests OpenTelemetry traces from your AI agents and shows what they did.
 
-**Using ctxflow? Start with [Getting started](docs/onboarding.md)**: sign in, create a project, get an API key, send traces, operator settings (including email).
+**Using ctxflow? Start with [Getting started](docs/onboarding.md)** (also served by the app at `/docs`, no sign-in needed): sign in, create a project, get an API key, send traces, operator settings (including email).
 
 ## Development
 
@@ -25,6 +25,10 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 | `server/tasks/`      | Nitro scheduled tasks (normalizer sweep)                 |
 
 Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point, so a module can later move to its own process.
+
+### Customer docs
+
+The app serves the guides at `/docs` and `/docs/<slug>`, rendered on the server from the Markdown files in `docs/` (raw HTML in them is escaped, never passed through). The list of guides is `DOC_PAGES` in `shared/docs.ts`. `docs/onboarding.md` is written here. `docs/edge-quickstart.md` is a vendored copy of `ctxflow-edge/docs/quickstart.md`: do not edit it here. To refresh it, copy that file over it (`cp ../ctxflow-edge/docs/quickstart.md docs/edge-quickstart.md`) and keep the first line, the HTML comment that names the source. Guides link to each other by file name (`onboarding.md`); the renderer turns those links into `/docs/<slug>`.
 
 ### Run locally
 
