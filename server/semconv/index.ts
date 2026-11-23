@@ -1,5 +1,6 @@
 // Core-facing surface of the generated semantic conventions.
 // Code uses the TS data below; content-keys.json is kept for parity with other consumers and tools.
+import adapterSchema from "./adapter.schema.json";
 import attributesSchema from "./attributes.schema.json";
 
 import {
@@ -53,3 +54,6 @@ export function pickC1(value: unknown): DeclaredC1 | undefined {
   }
   return Object.keys(out).length === 0 ? undefined : out;
 }
+
+/** JSON Schema of an observer adapter document (the adapter contract), ready for a validator. */
+export const ADAPTER_SCHEMA: object = adapterSchema;

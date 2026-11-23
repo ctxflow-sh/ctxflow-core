@@ -45,9 +45,7 @@ const resolvedRow = z.object({
  * SHA-256 hash, so no constant-time comparison of secrets is needed. It does not touch
  * `last_used_at`: callers update it inside `withTenant`.
  */
-export async function resolveApiKey(
-  secret: string,
-): Promise<ApiKeyContext | null> {
+async function resolveApiKey(secret: string): Promise<ApiKeyContext | null> {
   if (!SECRET_RE.test(secret)) return null;
   const rows = await useDb().execute(
     sql`select key_id, tenant_id, project_id, environment_id from ctxflow_resolve_api_key(${hashApiKey(secret)})`,
@@ -80,4 +78,26 @@ export function toApiKeySummary(row: {
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
     revokedAt: row.revokedAt?.toISOString() ?? null,
   };
+}
+
+/** Resolves an `Authorization: Bearer <key>` header value, or null when absent or invalid. */
+export async function resolveBearerKey(
+  authorization: string | undefined,
+): Promise<ApiKeyContext | null> {
+  const secret = /^Bearer +(\S+)$/i.exec(authorization ?? "")?.[1];
+  return secret === undefined ? null : resolveApiKey(secret);
+}
+
+/** Sets `last_used_at` of the key, at most once per minute. Callers treat a failure as best effort. */
+export async function touchApiKey(key: ApiKeyContext): Promise<void> {
+  await withTenant(
+    { tenantId: key.tenantId },
+    async (tx) => {
+      await tx.execute(
+        sql`update api_key set last_used_at = now()
+          where id = ${key.keyId} and (last_used_at is null or last_used_at < now() - interval '1 minute')`,
+      );
+    },
+    { projectId: key.projectId },
+  );
 }
