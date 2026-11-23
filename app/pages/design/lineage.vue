@@ -178,7 +178,7 @@ const DOT: Record<C6State, string> = {
               <p class="mt-2 text-[13px] leading-snug text-foreground">
                 {{ o.reason }}
               </p>
-              <p
+              <div
                 class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground"
                 data-testid="omission-evidence"
               >
@@ -191,7 +191,7 @@ const DOT: Record<C6State, string> = {
                 <span>tool_call #{{ o.toolCallId }}</span>
                 <span>context_item #{{ o.contextItemId }}</span>
                 <span>events {{ o.evidenceIds.join(", ") }}</span>
-              </p>
+              </div>
             </div>
             <div
               class="rounded-lg border border-border bg-card p-3"
