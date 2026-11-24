@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
+import { RANGE_ORDER_ISSUE, rangeFields, rangeOrdered } from "./metrics";
 
 // ---------------------------------------------------------------------------------------------
 // Base
@@ -147,17 +148,8 @@ export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
 
 /** Query of the data views: `from` inclusive, `to` exclusive, ISO 8601 (as `metricsQuerySchema`). */
 export const dataViewQuerySchema = z
-  .object({
-    from: z.iso.datetime({ offset: true }).optional(),
-    to: z.iso.datetime({ offset: true }).optional(),
-  })
-  .refine(
-    (q) =>
-      q.from === undefined ||
-      q.to === undefined ||
-      new Date(q.from) < new Date(q.to),
-    { message: "`from` must be before `to`", path: ["from"] },
-  );
+  .object(rangeFields)
+  .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type DataViewQuery = z.infer<typeof dataViewQuerySchema>;
 
 /** `2026-11-17` for a midnight UTC, else `2026-11-17 09:30 UTC`. */
@@ -175,10 +167,9 @@ export function appliedRange(
   defaulted = false,
   label?: string,
 ): AppliedRange {
-  const text =
-    from === null && to === null
-      ? "All time"
-      : `${from === null ? "start" : boundLabel(from)} to ${to === null ? "now" : boundLabel(to)}`;
+  const start = from === null ? "start" : boundLabel(from);
+  const end = to === null ? "now" : boundLabel(to);
+  const text = from === null && to === null ? "All time" : `${start} to ${end}`;
   return {
     from: from === null ? null : new Date(from).toISOString(),
     to: to === null ? null : new Date(to).toISOString(),
@@ -190,9 +181,6 @@ export function appliedRange(
 // ---------------------------------------------------------------------------------------------
 // Index health: GET /api/environments/:environmentId/data/index-health?from&to
 // ---------------------------------------------------------------------------------------------
-
-export const indexHealthQuerySchema = dataViewQuerySchema;
-export type IndexHealthQuery = DataViewQuery;
 
 /** C1 coverage of one index: live chunks with `source_id` and `source_version`, over live chunks. */
 export interface IndexCoverage {

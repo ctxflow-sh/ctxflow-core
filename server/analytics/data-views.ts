@@ -161,22 +161,29 @@ async function readIdStability(
   to: string,
 ): Promise<IdStabilityRow[]> {
   const rows = await tx.execute(sql`
-    with ev as (
-      select e.index_name, e.chunk_id, e.op, e.observed_at, e.poll_interval_s, e.level, e.resync,
-             e.id_mode,
-             case when e.op = 'delete' then coalesce(e.source_id, lag(e.source_id) over w)
-                  else e.source_id end as sid,
-             case when e.op = 'delete' then coalesce(e.source_version, lag(e.source_version) over w)
-                  else e.source_version end as sver,
-             case when e.op = 'delete' then coalesce(e.text_hash, lag(e.text_hash) over w)
-                  else e.text_hash end as thash
+    with r as (
+      -- Inserts of the range, and its deletes with the C1 and hash of the previous event of their
+      -- chunk (one index probe each): no pass over the whole history.
+      select e.index_name, e.chunk_id, e.op, e.observed_at, e.poll_interval_s, e.level, e.id_mode,
+             e.source_id as sid, e.source_version as sver, e.text_hash as thash
       from index_event e
-      where ${chainFilter("e", chain)} and e.observed_at < ${to}::timestamptz
-      window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.id)),
-    r as (
-      select * from ev
-      where not resync and sid is not null and sver is not null
-        and (${from}::timestamptz is null or observed_at >= ${from}::timestamptz)),
+      where ${chainFilter("e", chain)} and e.op = 'insert' and not e.resync
+        and e.source_id is not null and e.source_version is not null
+        and e.observed_at < ${to}::timestamptz
+        and (${from}::timestamptz is null or e.observed_at >= ${from}::timestamptz)
+      union all
+      select d.index_name, d.chunk_id, d.op, d.observed_at, d.poll_interval_s, d.level, d.id_mode,
+             coalesce(d.source_id, p.source_id), coalesce(d.source_version, p.source_version),
+             coalesce(d.text_hash, p.text_hash)
+      from index_event d
+      left join lateral (
+        select q.source_id, q.source_version, q.text_hash from index_event q
+        where ${chainFilter("q", chain)} and q.index_name = d.index_name
+          and q.chunk_id = d.chunk_id and (q.observed_at, q.id) < (d.observed_at, d.id)
+        order by q.observed_at desc, q.id desc limit 1) p on true
+      where ${chainFilter("d", chain)} and d.op = 'delete' and not d.resync
+        and d.observed_at < ${to}::timestamptz
+        and (${from}::timestamptz is null or d.observed_at >= ${from}::timestamptz)),
     pairs as (
       select case when i.id_mode in ('default', 'deterministic') then i.id_mode
                   else 'unknown' end as mode,
@@ -285,11 +292,11 @@ async function readDaily(
       baselines: row?.baselines ?? 0,
     });
   }
-  const label = win.capped
-    ? `Last ${MAX_SERIES_DAYS} days (the series is capped)`
-    : query.from === undefined && query.to === undefined
-      ? `Last ${DEFAULT_SERIES_DAYS} days (default for this series)`
-      : undefined;
+  let label: string | undefined;
+  if (win.capped) label = `Last ${MAX_SERIES_DAYS} days (the series is capped)`;
+  else if (query.from === undefined && query.to === undefined) {
+    label = `Last ${DEFAULT_SERIES_DAYS} days (default for this series)`;
+  }
   return available({
     range: appliedRange(
       win.from.toISOString(),
@@ -385,14 +392,14 @@ async function readLag(
     },
     uncertaintyS: row.uncertainty_s ?? 0,
   };
-  return row.unmeasurable > 0
-    ? partial(
-        stats,
-        `${row.unmeasurable} source change${row.unmeasurable === 1 ? "" : "s"} at N1 cannot be measured: lag needs N2.`,
-        N2_UNLOCK,
-        OBSERVER_DOCS.S10,
-      )
-    : available(stats);
+  if (row.unmeasurable === 0) return available(stats);
+  const changes = row.unmeasurable === 1 ? "change" : "changes";
+  return partial(
+    stats,
+    `${row.unmeasurable} source ${changes} at N1 cannot be measured: lag needs N2.`,
+    N2_UNLOCK,
+    OBSERVER_DOCS.S10,
+  );
 }
 
 /**
@@ -540,6 +547,22 @@ function sourcesQuery(
 const NEEDS_N2_UP_TO_DATE =
   "Needs the source observer at N2: at N1 the version is an ETag or mtime and cannot be compared with the content the index has.";
 
+/** "Index up to date" of a row: n/a without S9, n/a at N1 (no hash to compare), else the answer. */
+function upToDateFigure(
+  upToDate: boolean | null,
+  noIndex: Why | null,
+): Figure<boolean> {
+  if (noIndex !== null) return na<boolean>(noIndex);
+  if (upToDate === null) {
+    return unavailable<boolean>(
+      NEEDS_N2_UP_TO_DATE,
+      N2_UNLOCK,
+      OBSERVER_DOCS.S10,
+    );
+  }
+  return available(upToDate);
+}
+
 /**
  * Freshness of the sources of the environment `chain`: totals over all sources and one page of
  * rows (the cursor carries the position and the instant, so the pages of a list agree).
@@ -607,16 +630,7 @@ export async function sourceFreshness(
     lastChangedAt: r.last_changed_at,
     firstObservedAt: r.first_observed_at,
     liveChunks: noIndex === null ? available(r.chunks) : na<number>(noIndex),
-    indexUpToDate:
-      noIndex !== null
-        ? na<boolean>(noIndex)
-        : r.up_to_date === null
-          ? unavailable<boolean>(
-              NEEDS_N2_UP_TO_DATE,
-              N2_UNLOCK,
-              OBSERVER_DOCS.S10,
-            )
-          : available(r.up_to_date),
+    indexUpToDate: upToDateFigure(r.up_to_date, noIndex),
     deletedStillIndexed:
       noIndex !== null ? na<boolean>(noIndex) : available(r.deleted_indexed),
   }));

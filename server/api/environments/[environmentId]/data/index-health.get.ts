@@ -1,4 +1,4 @@
-import { indexHealthQuerySchema, type IndexHealth } from "#shared/data-views";
+import { dataViewQuerySchema, type IndexHealth } from "#shared/data-views";
 import { indexHealth } from "../../../../analytics/data-views";
 
 /**
@@ -7,5 +7,5 @@ import { indexHealth } from "../../../../analytics/data-views";
  * (exclusive). A figure whose signal is missing is `unavailable`, never 0.
  */
 export default defineEventHandler((event): Promise<IndexHealth> =>
-  readEnvironmentSlice(event, indexHealthQuerySchema, indexHealth),
+  readEnvironmentSlice(event, dataViewQuerySchema, indexHealth),
 );
