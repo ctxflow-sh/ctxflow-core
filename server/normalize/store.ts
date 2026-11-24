@@ -23,6 +23,7 @@ import {
   toolCall,
   turn,
   usageAssessment,
+  usageUnevaluated,
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
@@ -37,7 +38,12 @@ import { unionSeqs } from "./evidence";
 import { sourceKeyOf } from "./keys";
 import { count, logEvent } from "./metrics";
 import { deriveSignals } from "./signals";
-import { dedupUsage, usageKey } from "./usage";
+import {
+  dedupUnevaluated,
+  dedupUsage,
+  unevaluatedKey,
+  usageKey,
+} from "./usage";
 import type { TraceEntities } from "./dedup";
 import {
   STUB_METHOD,
@@ -53,6 +59,7 @@ import {
   type SourceEventDraft,
   type ToolCallDraft,
   type TurnDraft,
+  type UnevaluatedDraft,
   type UsageDraft,
 } from "./types";
 
@@ -177,6 +184,21 @@ function inChain(
     eq(t.projectId, chain.projectId),
     eq(t.environmentId, chain.environmentId),
   );
+}
+
+/** The `source_*` columns (the span a usage row was read from) and the provenance columns. */
+function sourceColumns(d: {
+  traceId: string;
+  spanRef: string;
+  startedAt: Date;
+  prov: Provenance;
+}) {
+  return {
+    sourceTraceId: d.traceId,
+    sourceSpanRef: d.spanRef,
+    sourceStartedAt: d.startedAt,
+    ...provColumns(d.prov),
+  };
 }
 
 /** Provenance columns that a per-trace row replaces on every rebuild. */
@@ -604,10 +626,7 @@ async function upsertUsage(
           threshold: d.threshold ?? null,
           used: d.used,
           complete: d.complete ?? null,
-          sourceTraceId: d.traceId,
-          sourceSpanRef: d.spanRef,
-          sourceStartedAt: d.startedAt,
-          ...provColumns(d.prov),
+          ...sourceColumns(d),
         })),
       )
       .onConflictDoUpdate({
@@ -688,6 +707,84 @@ async function deleteStaleUsage(
           inArray(usageAssessment.id, slice),
         ),
       ),
+  );
+}
+
+/**
+ * Upserts the `usage_unevaluated` rows (already one per turn trace and reason). A stored row is
+ * replaced only by a span that is not older than its source, and only when a value would change.
+ */
+async function upsertUnevaluated(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly UnevaluatedDraft[],
+): Promise<void> {
+  const prov = replaceProv(usageUnevaluated);
+  const u = usageUnevaluated;
+  const notOlder = sql`(excluded.source_started_at, excluded.source_trace_id, excluded.source_span_ref)
+    >= (${u.sourceStartedAt}, ${u.sourceTraceId}, ${u.sourceSpanRef})`;
+  for (const part of chunks(drafts)) {
+    await tx
+      .insert(u)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          turnTraceId: d.turnTraceId,
+          reason: d.reason,
+          skippedItems: d.skippedItems,
+          ...sourceColumns(d),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          u.tenantId,
+          u.projectId,
+          u.environmentId,
+          u.turnTraceId,
+          u.reason,
+        ],
+        set: {
+          skippedItems: excluded(u.skippedItems),
+          sourceTraceId: excluded(u.sourceTraceId),
+          sourceSpanRef: excluded(u.sourceSpanRef),
+          sourceStartedAt: excluded(u.sourceStartedAt),
+          ...prov.set,
+        },
+        setWhere: and(
+          notOlder,
+          anyChange(
+            u.skippedItems,
+            u.sourceTraceId,
+            u.sourceSpanRef,
+            u.sourceStartedAt,
+            ...prov.columns,
+          ),
+        ),
+      });
+  }
+}
+
+/** Deletes the `usage_unevaluated` rows of the source traces that those traces no longer yield. */
+async function deleteStaleUnevaluated(
+  tx: TenantTx,
+  chain: LedgerContext,
+  sourceTraces: readonly string[],
+  raw: readonly UnevaluatedDraft[],
+): Promise<void> {
+  const wanted = new Set(raw.map(unevaluatedKey));
+  const stale: number[] = [];
+  const u = usageUnevaluated;
+  for (const part of chunks(sourceTraces, IN_CHUNK)) {
+    const rows = await tx
+      .select({ id: u.id, turnTraceId: u.turnTraceId, reason: u.reason })
+      .from(u)
+      .where(and(inChain(u, chain), inArray(u.sourceTraceId, part)));
+    for (const r of rows) {
+      if (!wanted.has(unevaluatedKey(r))) stale.push(r.id);
+    }
+  }
+  await inSlices(stale, (slice) =>
+    tx.delete(u).where(and(inChain(u, chain), inArray(u.id, slice))),
   );
 }
 
@@ -1033,6 +1130,7 @@ export async function writeEntities(
   trace: TraceEntities,
   aggregate: AggregateEntities,
   usage: readonly UsageDraft[],
+  unevaluated: readonly UnevaluatedDraft[],
 ): Promise<void> {
   const agents = aggregateAgents(aggregate.agents);
   const principals = aggregatePrincipals(aggregate.principals);
@@ -1216,6 +1314,8 @@ export async function writeEntities(
   await resolveUsage(tx, chain, [
     ...new Set([...traceIds, ...usageRows.map((d) => d.turnTraceId)]),
   ]);
+  await upsertUnevaluated(tx, chain, dedupUnevaluated(unevaluated));
+  await deleteStaleUnevaluated(tx, chain, traceIds, unevaluated);
 
   // Numbering of every conversation a touched turn was or is in.
   const affected = new Set(priorConversations);

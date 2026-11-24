@@ -24,6 +24,7 @@ import {
   toolCall,
   turn,
   usageAssessment,
+  usageUnevaluated,
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { withTenant, type TenantTx } from "../utils/tenant";
@@ -50,6 +51,7 @@ export async function clearDerived(
   chain: LedgerContext,
 ): Promise<void> {
   await tx.delete(usageAssessment).where(at(usageAssessment, chain));
+  await tx.delete(usageUnevaluated).where(at(usageUnevaluated, chain));
   await tx.delete(indexEvent).where(at(indexEvent, chain));
   await tx.delete(sourceEvent).where(at(sourceEvent, chain));
   await tx.delete(contextItem).where(at(contextItem, chain));
