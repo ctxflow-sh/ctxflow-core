@@ -132,10 +132,7 @@ export interface SignalCapability {
   lastSeen: string | null;
   /** Null when the signal has no denominator or is absent (the reader must not show 0 %). */
   coverage: SignalCoverage | null;
-  /**
-   * The integration that unlocks the signal; null when it is active. A `stopped` signal is still
-   * `present` (the metrics keep their availability) and names the integration to check.
-   */
+  /** The integration that unlocks the signal; null whenever it is present (also when `stopped`). */
   unlockedBy: string | null;
   /** False in S8 and S11: this version of the core never records them. */
   collected: boolean;

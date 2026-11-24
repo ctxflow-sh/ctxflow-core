@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
+import { signalGuidePath } from "./docs";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
 import {
   METRIC_CATALOG,
@@ -104,8 +105,8 @@ export function ratioOf(numerator: number, denominator: number): Ratio {
 
 /** Guide section of each observer signal (the `docsPath` of its unlock). */
 export const OBSERVER_DOCS = {
-  S9: "/docs/quickstart#observer-index",
-  S10: "/docs/quickstart#observer-source",
+  S9: signalGuidePath("S9"),
+  S10: signalGuidePath("S10"),
 } as const;
 
 const unlock = (id: SignalId): string =>
@@ -337,17 +338,27 @@ export type NeverRetrievedQuery = z.infer<typeof neverRetrievedQuerySchema>;
 export interface MatchGuard {
   /** Distinct retrieved `item_ref`s in the range that are chunk ids of the index, over all of them. Null when nothing was retrieved. */
   matchRate: Ratio | null;
-  /** S4 coverage of the environment: retrievals with ids, over retrievals. Null when it has no denominator. */
+  /**
+   * S4 coverage of the whole environment, NOT of the range: retrievals with ids, over retrievals.
+   * Null when it has no denominator.
+   */
   s4Coverage: Ratio | null;
+  /** Both rates are 100 % (or null): the list is exact. The figure is `partial` otherwise. */
+  complete: boolean;
 }
 
-/** A document (`source_id` of the index C1) with live chunks nobody retrieved. */
+/**
+ * A document (`source_id` of the index C1) with live chunks nobody retrieved. A document that a
+ * retrieved item declares by `source_id` is retrieved and is not listed.
+ */
 export interface NeverDocumentRow {
   /** Null is the "unknown source" row: live chunks that declare no `source_id`. */
   sourceId: string | null;
   indexName: string;
   liveChunks: number;
   neverRetrievedChunks: number;
+  /** Every live chunk of the document was never retrieved (`neverRetrievedChunks` = `liveChunks`). */
+  fullyNeverRetrieved: boolean;
   /** Oldest "in the index since" of its chunks (first event seen). */
   inIndexSince: string;
 }

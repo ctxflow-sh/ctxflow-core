@@ -25,21 +25,13 @@ export function hasSignals(
   );
 }
 
-/**
- * Signals of `needs` that the environment lacks, with the integration that unlocks each. With
- * `includeStopped`, a signal that was seen and stopped (state `stopped`) counts as lacking too,
- * and carries its `lastSeen`: surfaces that group what is not available show it as a regression.
- */
+/** Signals of `needs` that the environment lacks, with the integration that unlocks each. */
 export function missingSignals(
   caps: EnvironmentCapabilities,
   needs: readonly SignalId[],
-  options: { includeStopped?: boolean } = {},
 ): MissingSignal[] {
-  const stopped = (s: SignalId): boolean =>
-    options.includeStopped === true &&
-    caps.signals.some((c) => c.signal === s && c.state === "stopped");
   return needs
-    .filter((s) => !hasSignals(caps, [s]) || stopped(s))
+    .filter((s) => !hasSignals(caps, [s]))
     .map((signal) => ({
       signal,
       name: SIGNAL_CATALOG[signal].name,
@@ -123,7 +115,7 @@ export function groupBySignal(
     items.map(({ code, label, requires }) => ({
       code,
       label,
-      missing: missingSignals(caps, requires, { includeStopped: true }),
+      missing: missingSignals(caps, requires),
     })),
   );
 }
@@ -131,4 +123,35 @@ export function groupBySignal(
 /** Codes of the items that appear in some group. */
 export function groupedCodes(groups: readonly SignalGroup[]): Set<string> {
   return new Set(groups.flatMap((g) => g.items.map((i) => i.code)));
+}
+
+/** A signal that was seen and stopped while turns keep arriving: its figures cover until `lastSeen`. */
+export interface StoppedSignal {
+  signal: SignalId;
+  name: string;
+  /** Whole days between its last event and the last turn (from the API). */
+  daysAgo: number;
+  lastSeen: string;
+}
+
+/** Signals of `needs` in state `stopped`: they stay present, so their figures stay on screen. */
+export function stoppedSignals(
+  caps: EnvironmentCapabilities,
+  needs: readonly SignalId[],
+): StoppedSignal[] {
+  return caps.signals.flatMap((c) =>
+    needs.includes(c.signal) &&
+    c.state === "stopped" &&
+    c.stoppedDaysAgo !== null &&
+    c.lastSeen !== null
+      ? [
+          {
+            signal: c.signal,
+            name: c.name,
+            daysAgo: c.stoppedDaysAgo,
+            lastSeen: c.lastSeen,
+          },
+        ]
+      : [],
+  );
 }

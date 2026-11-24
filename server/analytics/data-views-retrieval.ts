@@ -1,6 +1,6 @@
 /**
  * Never retrieved (M13 T3): the live chunks of the index that no agent retrieved in a range, by
- * document or by chunk. Read at query time from the functions `never_retrieved_live_chunk` and
+ * document or by chunk. Read at query time from the functions `live_chunk_in_range`,
  * `retrieved_chunk_ref` (migration 0035, over `chunk_interval` and `consulted_item`): no table and
  * no cache. Ids, versions and counts only, never content. Pure function of the database: the
  * caller opens the tenant transaction (`withTenant`, with the project).
@@ -53,23 +53,6 @@ function fnArgs(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
     ${query.from ?? null}::timestamptz, ${query.to ?? null}::timestamptz`;
 }
 
-/** Retrieved ids of the range and how many of them are chunk ids of the index (any event, any index). */
-async function readGuard(
-  tx: TenantTx,
-  chain: LedgerContext,
-  query: NeverRetrievedQuery,
-): Promise<{ retrieved: number; matched: number }> {
-  const [row] = await tx.execute<{ retrieved: number; matched: number }>(sql`
-    with chunks as (
-      select distinct e.chunk_id from index_event e
-      where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
-        and e.environment_id = ${chain.environmentId})
-    select count(*)::int as retrieved, (count(c.chunk_id))::int as matched
-    from retrieved_chunk_ref(${fnArgs(chain, query)}) r
-    left join chunks c on c.chunk_id = r.item_ref`);
-  return row ?? { retrieved: 0, matched: 0 };
-}
-
 /** Coverage of S4 over the whole environment (the signal row keeps no time series). */
 async function readS4Coverage(
   tx: TenantTx,
@@ -106,16 +89,44 @@ const invalidCursor = () =>
 const isKey = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
 
-/** Totals repeated on every row, so an empty page still carries them. */
+/** Totals and guard counts repeated on every row, so an empty page still carries them. */
 type Totals = {
   total: number;
   never_total: number;
+  /** Distinct chunk ids retrieved in the range, and how many of them are chunk ids of the index. */
+  retrieved: number;
+  matched: number;
 };
 
 /** A row of the page; the left join gives one row of nulls for an empty page. */
 const isRow = <T extends { key: string | null }>(
   r: T,
 ): r is T & { key: string } => r.key !== null;
+
+/**
+ * CTEs shared by both levels, each evaluated once: `live` (live chunks of the range, each with
+ * `retrieved`: its chunk id was retrieved, and `doc_retrieved`: a retrieved item declares its
+ * `source_id`) and `guard` (retrieved ids and how many are chunk ids of the index).
+ */
+function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
+  return sql`
+    live0 as materialized (select * from live_chunk_in_range(${fnArgs(chain, query)})),
+    seen as materialized (select item_ref from retrieved_chunk_ref(${fnArgs(chain, query)})),
+    seen_src as materialized (select source_id from retrieved_source_ref(${fnArgs(chain, query)})),
+    idx as (
+      select distinct e.chunk_id from index_event e
+      where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
+        and e.environment_id = ${chain.environmentId}),
+    live as (
+      select l.*,
+        exists (select 1 from seen s where s.item_ref = l.chunk_id) as retrieved,
+        (l.source_id is not null
+          and exists (select 1 from seen_src s where s.source_id = l.source_id)) as doc_retrieved
+      from live0 l),
+    guard as (
+      select count(*)::int as retrieved, (count(i.chunk_id))::int as matched
+      from seen left join idx i on i.chunk_id = seen.item_ref)`;
+}
 
 type DocumentSql = Totals & {
   index_name: string;
@@ -126,14 +137,20 @@ type DocumentSql = Totals & {
   key: string | null;
 };
 
-/** A page of the list and the totals of the whole range, from one evaluation of the live chunks. */
+/** A page of the list, the totals of the whole range and the guard counts, from one evaluation. */
 interface PageRead {
   page: NeverRetrievedItems;
   total: number;
   never: number;
+  retrieved: number;
+  matched: number;
 }
 
-/** Documents (index, `source_id`) with live chunks nobody retrieved, most such chunks first. */
+/**
+ * Documents (index, `source_id`) with live chunks nobody retrieved, most such chunks first. A
+ * document that a retrieved item declares by `source_id` is retrieved: it is not listed and its
+ * chunks count as retrieved at this level.
+ */
 async function readDocuments(
   tx: TenantTx,
   chain: LedgerContext,
@@ -152,39 +169,54 @@ async function readDocuments(
     after = sql`where (g.never < ${never} or (g.never = ${never} and g.key > ${key}))`;
   }
   const rows = await tx.execute<DocumentSql>(sql`
-    with live as materialized (select * from never_retrieved_live_chunk(${fnArgs(chain, query)})),
-    tot as (select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total from live),
+    with ${liveCtes(chain, query)},
+    tot as (
+      select count(*)::int as total,
+        (count(*) filter (where not retrieved and not doc_retrieved))::int as never_total
+      from live),
     g as (
       select l.index_name, l.source_id, count(*)::int as live_chunks,
-        (count(*) filter (where not l.retrieved))::int as never,
+        (count(*) filter (where not l.retrieved and not l.doc_retrieved))::int as never,
         to_char(min(l.in_index_since) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
         md5(jsonb_build_array(l.index_name, l.source_id)::text) as key
       from live l group by l.index_name, l.source_id
-      having count(*) filter (where not l.retrieved) > 0)
-    select tot.total, tot.never_total, p.*
-    from tot left join (
+      having count(*) filter (where not l.retrieved and not l.doc_retrieved) > 0)
+    select tot.total, tot.never_total, guard.retrieved, guard.matched, p.*
+    from tot cross join guard left join (
       select * from g ${after} order by g.never desc, g.key limit ${query.limit + 1}) p on true
     order by p.never desc nulls last, p.key`);
-  const page = rows.filter(isRow).slice(0, query.limit);
+  const found = rows.filter(isRow);
+  const page = found.slice(0, query.limit);
   const last = page.at(-1);
   const items: NeverDocumentRow[] = page.map((r) => ({
     sourceId: r.source_id,
     indexName: r.index_name,
     liveChunks: r.live_chunks,
     neverRetrievedChunks: r.never,
+    fullyNeverRetrieved: r.never === r.live_chunks,
     inIndexSince: iso(r.since),
   }));
   return {
-    total: rows[0]?.total ?? 0,
-    never: rows[0]?.never_total ?? 0,
+    ...totalsOf(rows),
     page: {
       level: "documents",
       items,
       nextCursor:
-        rows.filter(isRow).length > query.limit && last !== undefined
+        found.length > query.limit && last !== undefined
           ? encodeCursor([last.never, last.key])
           : null,
     },
+  };
+}
+
+/** Totals and guard counts of the first row (they are the same on all). */
+function totalsOf(rows: readonly Totals[]) {
+  const [first] = rows;
+  return {
+    total: first?.total ?? 0,
+    never: first?.never_total ?? 0,
+    retrieved: first?.retrieved ?? 0,
+    matched: first?.matched ?? 0,
   };
 }
 
@@ -214,21 +246,24 @@ async function readChunks(
       or (c.in_index_since = ${since}::timestamptz and c.key > ${key}))`;
   }
   const rows = await tx.execute<ChunkSql>(sql`
-    with live as materialized (select * from never_retrieved_live_chunk(${fnArgs(chain, query)})),
-    tot as (select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total from live),
+    with ${liveCtes(chain, query)},
+    tot as (
+      select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total
+      from live),
     c as (
       select l.index_name, l.chunk_id, l.source_id, l.source_version, l.in_index_since,
         md5(jsonb_build_array(l.index_name, l.chunk_id)::text) as key
       from live l where not l.retrieved)
-    select tot.total, tot.never_total, p.*
-    from tot left join (
-      select c.index_name, c.chunk_id, c.source_id, c.source_version,
+    select tot.total, tot.never_total, guard.retrieved, guard.matched, p.*
+    from tot cross join guard left join (
+      select c.index_name, c.chunk_id, c.source_id, c.source_version, c.in_index_since,
         to_char(c.in_index_since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
         c.in_index_since::text as since_text, c.key
       from c where true ${after}
       order by c.in_index_since, c.key limit ${query.limit + 1}) p on true
-    order by p.since_text, p.key`);
-  const page = rows.filter(isRow).slice(0, query.limit);
+    order by p.in_index_since, p.key`);
+  const found = rows.filter(isRow);
+  const page = found.slice(0, query.limit);
   const last = page.at(-1);
   const items: NeverChunkRow[] = page.map((r) => ({
     chunkId: r.chunk_id,
@@ -238,13 +273,12 @@ async function readChunks(
     inIndexSince: iso(r.since),
   }));
   return {
-    total: rows[0]?.total ?? 0,
-    never: rows[0]?.never_total ?? 0,
+    ...totalsOf(rows),
     page: {
       level: "chunks",
       items,
       nextCursor:
-        rows.filter(isRow).length > query.limit && last !== undefined
+        found.length > query.limit && last !== undefined
           ? encodeCursor([last.since_text, last.key])
           : null,
     },
@@ -299,7 +333,7 @@ export async function readNeverRetrieved(
       result: unavailable<NeverRetrievedContent>(NO_LIVE_CHUNKS, null),
     };
   }
-  const { retrieved, matched } = await readGuard(tx, chain, query);
+  const { retrieved, matched } = read;
   if (retrieved > 0 && matched === 0) {
     return {
       ...base,
@@ -310,20 +344,22 @@ export async function readNeverRetrieved(
       ),
     };
   }
+  const matchRate = ratioOrNull(matched, retrieved);
+  const s4Coverage = await readS4Coverage(tx, chain);
+  const full = (r: Ratio | null): boolean =>
+    r === null || r.numerator === r.denominator;
   const guard: MatchGuard = {
-    matchRate: ratioOrNull(matched, retrieved),
-    s4Coverage: await readS4Coverage(tx, chain),
+    matchRate,
+    s4Coverage,
+    complete: full(matchRate) && full(s4Coverage),
   };
   const content: NeverRetrievedContent = {
     guard,
     total: ratio(read.never, read.total),
     page: read.page,
   };
-  const complete = (r: Ratio | null): boolean =>
-    r === null || r.numerator === r.denominator;
-  const result: Figure<NeverRetrievedContent> =
-    complete(guard.matchRate) && complete(guard.s4Coverage)
-      ? available(content)
-      : partial(content, PARTIAL_REASON, S4_UNLOCK, signalGuidePath("S4"));
+  const result: Figure<NeverRetrievedContent> = guard.complete
+    ? available(content)
+    : partial(content, PARTIAL_REASON, S4_UNLOCK, signalGuidePath("S4"));
   return { ...base, result };
 }

@@ -4,9 +4,10 @@
  * state, the "stopped" days and the unlocks come from the API; the UI only shows them.
  */
 import { Hourglass, Unlock } from "@lucide/vue";
-import type {
-  EnvironmentCapabilities,
-  SignalState,
+import {
+  SIGNAL_CATALOG,
+  type EnvironmentCapabilities,
+  type SignalState,
 } from "#shared/capabilities";
 import type { SignalUnlock } from "#shared/data-views";
 import InfoPopover from "@/components/views/InfoPopover.vue";
@@ -111,7 +112,11 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
 
         <InfoPopover
           :label="`${s.signal} ${s.name}`"
-          :unlocked-by="s.collected ? s.unlockedBy : null"
+          :unlocked-by="
+            s.collected && s.state !== 'active'
+              ? SIGNAL_CATALOG[s.signal].unlockedBy
+              : null
+          "
           :docs-path="s.docsPath"
           :code="s.signal"
           :testid="`signal-info-${s.signal}`"

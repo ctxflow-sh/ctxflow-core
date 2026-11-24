@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 import { waitNormalized } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
 import { expect, test } from "./fixtures.ts";
@@ -50,16 +51,24 @@ const AGENT_ONLY_TRACE = {
 async function figureUnlockedBy<T>(
   page: Page,
   url: string,
+  schema: z.ZodType<T>,
   pick: (body: T) => string | null,
 ): Promise<string> {
   const res = await page.request.get(url);
   expect(res.status()).toBe(200);
-  const text = pick((await res.json()) as T);
+  const text = pick(schema.parse(await res.json()));
   if (text === null || text === "") {
     throw new Error(`${url} gives no unlockedBy`);
   }
   return text;
 }
+
+const figure = z.object({ unlockedBy: z.string().nullable() });
+const capabilitiesBody = z.object({
+  signals: z.array(
+    z.object({ signal: z.string(), unlockedBy: z.string().nullable() }),
+  ),
+});
 
 /** Integration that unlocks each signal of the environment, as the API says it (never written in the test). */
 async function unlockedByApi(
@@ -70,9 +79,7 @@ async function unlockedByApi(
     `/api/environments/${tenant.environmentId}/capabilities`,
   );
   expect(res.status()).toBe(200);
-  const body = (await res.json()) as {
-    signals: { signal: string; unlockedBy: string | null }[];
-  };
+  const body = capabilitiesBody.parse(await res.json());
   const byId = new Map(body.signals.map((s) => [s.signal, s.unlockedBy]));
   return (signal) => {
     const text = byId.get(signal);
@@ -332,7 +339,8 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   const neverUnlock = await figureUnlockedBy(
     page,
     `${api}/data/never-retrieved`,
-    (body: { result: { unlockedBy: string | null } }) => body.result.unlockedBy,
+    z.object({ result: figure }),
+    (body) => body.result.unlockedBy,
   );
   await page.goto(`${viewPath(tenant, "catalog")}?tab=never-retrieved`);
   const never = page.getByTestId("figure-never");
@@ -378,7 +386,6 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   await expect(page.getByTestId("signals-view")).not.toContainText(/\b0 ?%/);
 });
 
-/** Index and Sources are built by M13 T2: these checks pass only once that work is merged. */
 test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   page,
   context,
@@ -404,8 +411,8 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   const indexUnlock = await figureUnlockedBy(
     page,
     `${api}/data/index-health`,
-    (body: { coverage: { total: { unlockedBy: string | null } } }) =>
-      body.coverage.total.unlockedBy,
+    z.object({ coverage: z.object({ total: figure }) }),
+    (body) => body.coverage.total.unlockedBy,
   );
   await page.goto(viewPath(tenant, "index-health"));
   const coverage = page.getByTestId("figure-coverage");
@@ -424,8 +431,8 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   const sourcesUnlock = await figureUnlockedBy(
     page,
     `${api}/data/sources`,
-    (body: { totals: { observed: { unlockedBy: string | null } } }) =>
-      body.totals.observed.unlockedBy,
+    z.object({ totals: z.object({ observed: figure }) }),
+    (body) => body.totals.observed.unlockedBy,
   );
   await page.goto(viewPath(tenant, "sources"));
   const sourcesNa = page.getByTestId("sources-na");

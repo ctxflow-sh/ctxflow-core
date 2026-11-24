@@ -6,6 +6,9 @@ import { isAbort, isNotFound } from "@/lib/errors";
 import type { Page, TurnSummary } from "#shared/agent-read";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import OmissionList from "@/components/views/OmissionList.vue";
+import StoppedSignals from "@/components/views/StoppedSignals.vue";
+import { OMISSION_CATALOG, OMISSION_KINDS } from "#shared/omissions";
+import { stoppedSignals } from "@/lib/signals";
 import TurnHeader from "@/components/views/TurnHeader.vue";
 import TurnTabs from "@/components/views/TurnTabs.vue";
 import TurnTimeline from "@/components/views/TurnTimeline.vue";
@@ -88,6 +91,16 @@ const title = computed(() => {
     : `${label} of ${t.conversationKey}`;
 });
 useHead({ title: () => `${title.value} · ctxflow` });
+/** Stopped signals the turn surface needs: one warning, what the server computed stays. */
+const stopped = computed(() =>
+  stoppedSignals(view.caps.value, [
+    "S3",
+    "S4",
+    "S5",
+    "S7",
+    ...new Set(OMISSION_KINDS.flatMap((k) => OMISSION_CATALOG[k].requires)),
+  ]),
+);
 const missing = computed(() => ({
   tools: view.missing(["S3"]),
   retrieval: view.missing(["S4"]),
@@ -124,7 +137,8 @@ const missing = computed(() => ({
           :current-id="turn.id"
           :turn-to="(t) => view.pathOf(`turns/${t.id}`)"
         />
-        <TurnHeader :turn="turn" class="mb-8" />
+        <TurnHeader :turn="turn" class="mb-4" />
+        <StoppedSignals :signals="stopped" class="mb-6" />
         <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <TurnTimeline :turn="turn" :missing="missing" grouped />
           <aside

@@ -30,6 +30,12 @@ const {
   refresh,
 } = await useFetch<DocumentsPage>(`/api/projects/${pid}/catalog/documents`, {
   query: computed(() => ({ ...slice.value, cursor: pager.cursor.value })),
+  // The documents load only while their tab is open (the other tab has its own request).
+  immediate: tab.value === "consulted",
+  watch: false,
+});
+watch([tab, () => JSON.stringify([slice.value, pager.cursor.value])], () => {
+  if (tab.value === "consulted") void refresh();
 });
 
 const available = computed(() => env.missing(["S4"]).length === 0);

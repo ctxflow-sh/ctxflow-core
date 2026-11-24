@@ -92,7 +92,7 @@ export function buildCapabilities(
           row === undefined || row.num === null || row.den === null
             ? null
             : { numerator: row.num, denominator: row.den },
-        unlockedBy: active ? null : unlockedBy,
+        unlockedBy: row === undefined ? unlockedBy : null,
         collected,
         state,
         stoppedDaysAgo: days,

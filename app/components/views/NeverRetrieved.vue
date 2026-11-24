@@ -9,7 +9,7 @@ import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
-import { Badge } from "@/components/ui/badge";
+import StatusChip from "@/components/views/StatusChip.vue";
 import {
   Table,
   TableBody,
@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatRatio } from "@/lib/format";
 
 const props = defineProps<{
@@ -93,11 +94,7 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             <dd
               :class="[
                 'tabular-nums',
-                content.guard.matchRate !== null &&
-                content.guard.matchRate.numerator <
-                  content.guard.matchRate.denominator
-                  ? 'text-warning'
-                  : '',
+                content.guard.complete ? '' : 'text-warning',
               ]"
               data-testid="guard-match"
             >
@@ -113,11 +110,7 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             <dd
               :class="[
                 'tabular-nums',
-                content.guard.s4Coverage !== null &&
-                content.guard.s4Coverage.numerator <
-                  content.guard.s4Coverage.denominator
-                  ? 'text-warning'
-                  : '',
+                content.guard.complete ? '' : 'text-warning',
               ]"
               data-testid="guard-s4"
             >
@@ -132,8 +125,8 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             label="the guard"
             :text="
               content.guard.matchRate === null
-                ? 'No chunk was retrieved in the range.'
-                : `${content.guard.matchRate.numerator} of ${content.guard.matchRate.denominator} retrieved ids exist in the index. Below 100 % the list may be too long.`
+                ? 'No chunk was retrieved in the range. Retrievals with ids (S4) is the rate of the whole environment, not of the range.'
+                : `${content.guard.matchRate.numerator} of ${content.guard.matchRate.denominator} retrieved ids exist in the index. Retrievals with ids (S4) is the rate of the whole environment, not of the range. Below 100 % the list may be too long.`
             "
           />
         </dl>
@@ -183,7 +176,13 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             </TableCell>
             <TableCell class="font-mono text-xs">{{ d.indexName }}</TableCell>
             <TableCell class="text-right tabular-nums"
-              ><strong>{{ d.neverRetrievedChunks }}</strong></TableCell
+              ><StatusChip
+                v-if="d.fullyNeverRetrieved"
+                kind="never"
+                label="all"
+                class="mr-2"
+                data-testid="never-fully"
+              /><strong>{{ d.neverRetrievedChunks }}</strong></TableCell
             >
             <TableCell class="text-right tabular-nums text-muted-foreground">{{
               d.liveChunks

@@ -33,6 +33,7 @@ const DOCS: NeverRetrievedItems = {
       indexName: "kb-main",
       liveChunks: 41,
       neverRetrievedChunks: 41,
+      fullyNeverRetrieved: true,
       inIndexSince: "2026-11-15T08:12:00Z",
     },
     {
@@ -40,6 +41,7 @@ const DOCS: NeverRetrievedItems = {
       indexName: "kb-main",
       liveChunks: 3,
       neverRetrievedChunks: 3,
+      fullyNeverRetrieved: true,
       inIndexSince: "2026-11-15T08:12:00Z",
     },
     {
@@ -47,6 +49,7 @@ const DOCS: NeverRetrievedItems = {
       indexName: "kb-main",
       liveChunks: 18,
       neverRetrievedChunks: 11,
+      fullyNeverRetrieved: false,
       inIndexSince: "2026-11-16T10:03:00Z",
     },
     {
@@ -54,6 +57,7 @@ const DOCS: NeverRetrievedItems = {
       indexName: "faq-v2",
       liveChunks: 57,
       neverRetrievedChunks: 57,
+      fullyNeverRetrieved: true,
       inIndexSince: "2026-11-15T08:12:00Z",
     },
   ],
@@ -101,7 +105,11 @@ export const AVAILABLE_DOCS: NeverRetrieved = {
   environmentId: ENV,
   range: RANGE,
   result: available({
-    guard: { matchRate: ratioOf(310, 310), s4Coverage: ratioOf(48, 48) },
+    guard: {
+      matchRate: ratioOf(310, 310),
+      s4Coverage: ratioOf(48, 48),
+      complete: true,
+    },
     total: TOTAL,
     page: DOCS,
   }),
@@ -111,7 +119,11 @@ export const AVAILABLE_DOCS: NeverRetrieved = {
 export const AVAILABLE_CHUNKS: NeverRetrieved = {
   ...AVAILABLE_DOCS,
   result: available({
-    guard: { matchRate: ratioOf(310, 310), s4Coverage: ratioOf(48, 48) },
+    guard: {
+      matchRate: ratioOf(310, 310),
+      s4Coverage: ratioOf(48, 48),
+      complete: true,
+    },
     total: TOTAL,
     page: CHUNKS,
   }),
@@ -123,7 +135,11 @@ export const PARTIAL: NeverRetrieved = {
   range: RANGE,
   result: partial(
     {
-      guard: { matchRate: ratioOf(290, 310), s4Coverage: ratioOf(41, 48) },
+      guard: {
+        matchRate: ratioOf(290, 310),
+        s4Coverage: ratioOf(41, 48),
+        complete: false,
+      },
       total: TOTAL,
       page: DOCS,
     },
@@ -160,7 +176,11 @@ export const ALL_RETRIEVED: NeverRetrieved = {
   environmentId: ENV,
   range: RANGE,
   result: available({
-    guard: { matchRate: ratioOf(310, 310), s4Coverage: ratioOf(48, 48) },
+    guard: {
+      matchRate: ratioOf(310, 310),
+      s4Coverage: ratioOf(48, 48),
+      complete: true,
+    },
     total: ratioOf(0, 1856),
     page: { level: "documents", items: [], nextCursor: null },
   }),

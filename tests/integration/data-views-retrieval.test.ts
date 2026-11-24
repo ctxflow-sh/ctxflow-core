@@ -117,7 +117,12 @@ function indexBody(events: IndexChange[]) {
 }
 
 /** A turn that searches and gets one scored chunk; the turn starts one second before `time`. */
-function retrievalBody(chunk: string, time: string, day = DAY) {
+function retrievalBody(
+  chunk: string,
+  time: string,
+  day = DAY,
+  sourceId?: string,
+) {
   const trace = `7${(++counter).toString().padStart(31, "0")}`;
   const identity = { "session.id": `s-${trace}`, "user.id": "u-1" };
   const span = (
@@ -183,6 +188,12 @@ function retrievalBody(chunk: string, time: string, day = DAY) {
                 {
                   "retrieval.documents.0.document.id": chunk,
                   "retrieval.documents.0.document.score": 0.9,
+                  ...(sourceId === undefined
+                    ? {}
+                    : {
+                        "retrieval.documents.0.document.metadata":
+                          JSON.stringify({ "ctxflow.source_id": sourceId }),
+                      }),
                 },
                 mcp,
               ),
@@ -369,6 +380,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
       denominator: 3,
       ratio: 1,
     });
+    expect(content.guard.complete).toBe(false);
     if (content.page.level !== "documents") throw new Error("no document page");
     expect(content.page.nextCursor).toBeNull();
     const since = "2027-01-15T08:00:00.000Z";
@@ -379,6 +391,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
           indexName: "faq",
           liveChunks: 1,
           neverRetrievedChunks: 1,
+          fullyNeverRetrieved: true,
           inIndexSince: since,
         },
         {
@@ -386,6 +399,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
           indexName: "kb",
           liveChunks: 2,
           neverRetrievedChunks: 1,
+          fullyNeverRetrieved: false,
           inIndexSince: since,
         },
         {
@@ -393,6 +407,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
           indexName: "kb",
           liveChunks: 2,
           neverRetrievedChunks: 1,
+          fullyNeverRetrieved: false,
           inIndexSince: since,
         },
         {
@@ -400,6 +415,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
           indexName: "kb",
           liveChunks: 1,
           neverRetrievedChunks: 1,
+          fullyNeverRetrieved: true,
           inIndexSince: since,
         },
       ].sort(bySourceThenIndex),
@@ -461,6 +477,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const to = await neverRetrieved(a, cookieA, `?to=${at("10:30:00")}`);
     expect(to.result.status).toBe("available");
     expect(to.result.reason).toBeNull();
+    expect(to.result.value?.guard.complete).toBe(true);
     expect(to.result.value?.guard.matchRate).toEqual({
       numerator: 1,
       denominator: 1,
@@ -583,6 +600,88 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
       `${server.baseUrl}/api/environments/${a.environmentId}/data/never-retrieved`,
     );
     expect(anonymous.status).toBe(401);
+  });
+
+  it("treats a document as retrieved when a retrieved item declares its source_id, and starts a live stretch at the re-insert", async () => {
+    const t = await seedTenant(admin, "never-doc");
+    const cookie = await seedSession(admin, t);
+    const row = (
+      chunk: string,
+      op: IndexChange["op"],
+      time: string,
+      sourceId: string,
+    ): IndexChange => ({
+      index: "kb",
+      chunk,
+      op,
+      observedAt: at(time),
+      sourceId,
+    });
+    await ingest(t, [
+      indexBody([
+        row("x1", "insert", "08:00:00", "doc-x"),
+        row("x2", "insert", "08:00:00", "doc-x"),
+        row("y1", "insert", "07:30:00", "doc-y"),
+        row("z1", "insert", "08:00:00", "doc-z"),
+        row("z2", "insert", "08:00:00", "doc-z"),
+        // Deleted and inserted again: live since 08:00, not since 07:00.
+        row("r1", "insert", "07:00:00", "doc-y"),
+        row("r1", "delete", "07:30:00", "doc-y"),
+        row("r1", "insert", "08:00:00", "doc-y"),
+        // Inserted and deleted at the same instant: never live.
+        row("e1", "insert", "08:00:00", "doc-e"),
+        row("e1", "delete", "08:00:00", "doc-e"),
+      ]),
+      // x1 by its id (the item declares doc-x); an id that is no chunk of the index declares doc-z.
+      retrievalBody("x1", "10:00:00", DAY, "doc-x"),
+      retrievalBody("other", "11:00:00", DAY, "doc-z"),
+    ]);
+    // Live: x1 x2 y1 z1 z2 r1 (6). Documents: doc-x and doc-z are retrieved by source_id, so only
+    // doc-y (y1, r1) is listed: 2 never of 6. Retrieved ids: x1, other; 1 of 2 is an index chunk id.
+    const docs = await neverRetrieved(t, cookie);
+    expect(docs.result.status).toBe("partial");
+    expect(docs.result.value?.total).toEqual({
+      numerator: 2,
+      denominator: 6,
+      ratio: 2 / 6,
+    });
+    expect(docs.result.value?.guard.matchRate).toEqual({
+      numerator: 1,
+      denominator: 2,
+      ratio: 1 / 2,
+    });
+    expect(docs.result.value?.page.items).toEqual([
+      {
+        sourceId: "doc-y",
+        indexName: "kb",
+        liveChunks: 2,
+        neverRetrievedChunks: 2,
+        fullyNeverRetrieved: true,
+        inIndexSince: "2027-01-15T07:30:00.000Z",
+      },
+    ]);
+    // Chunks keep the chunk-id rule: never = x2 y1 z1 z2 r1 (5 of 6), oldest first (y1 07:30, then 08:00).
+    const chunks = await neverRetrieved(t, cookie, "?level=chunks");
+    expect(chunks.result.value?.total).toEqual({
+      numerator: 5,
+      denominator: 6,
+      ratio: 5 / 6,
+    });
+    const page = chunks.result.value?.page;
+    if (page?.level !== "chunks") throw new Error("no chunk page");
+    expect(page.items.map((c) => [c.chunkId, c.inIndexSince])).toEqual([
+      ["y1", "2027-01-15T07:30:00.000Z"],
+      ...page.items
+        .slice(1)
+        .map((c) => [c.chunkId, "2027-01-15T08:00:00.000Z"]),
+    ]);
+    expect(page.items.map((c) => c.chunkId).sort()).toEqual([
+      "r1",
+      "x2",
+      "y1",
+      "z1",
+      "z2",
+    ]);
   });
 
   it("is unavailable when the retrieved ids are not chunk ids of the index", async () => {
@@ -748,8 +847,8 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
         collected: true,
       });
       expect(s.stoppedDaysAgo).toBe(14);
-      // Still present (the metrics keep their availability); it names what to check.
-      expect(s.unlockedBy).not.toBeNull();
+      // Still present (the metrics keep their availability): unlockedBy stays null, as before.
+      expect(s.unlockedBy).toBeNull();
     }
     expect(signalOf(caps, "S3").docsPath).toBe(
       "/docs/quickstart#instrument-retrieval-tools-and-the-answer-rag",
