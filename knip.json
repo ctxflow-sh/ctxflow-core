@@ -17,7 +17,7 @@
     "scripts/**/*.ts"
   ],
   "eslint": { "config": ["eslint.config.mjs", "eslint.quality.config.mjs"] },
-  "ignoreDependencies": ["jscpd", "vue-tsc", "@types/markdown-it"],
+  "ignoreDependencies": ["esbuild", "jscpd", "vue-tsc", "@types/markdown-it"],
   "ignore": [
     "server/semconv/generated.ts",
     "server/db/migrations/**",
