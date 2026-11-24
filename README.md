@@ -91,6 +91,58 @@ node .output/server/index.mjs
 
 The build bundles `docs/` (the customer guides), so rebuild after changing a guide. The font stylesheets are fetched from Google Fonts during the build. The run-time variables are the same as for the image.
 
+### Run on Cloudflare Workers
+
+The same code also runs on Cloudflare Workers (Paid plan) with Hyperdrive in front of Postgres (Neon, Postgres 18) and Cloudflare Email Service for mail. The Node/Docker path above is unchanged; the target is chosen at build time.
+
+```sh
+pnpm build:workers      # NITRO_PRESET=cloudflare_module nuxt build; also writes .output/server/wrangler.json
+pnpm exec wrangler deploy
+```
+
+`wrangler.jsonc` (repo root) is the Worker config: name `ctxflow-core`, custom domain `app.ctxflow.sh`, `nodejs_compat`, Workers Logs (`observability`), the cron trigger, the bindings and the non-secret variables. The build merges it into `.output/server/wrangler.json` and points `.wrangler/deploy/config.json` at it, so `wrangler deploy` from the repo root deploys the build. Nitro does not derive the cron trigger from `nitro.scheduledTasks`: keep `triggers.crons` in `wrangler.jsonc` equal to it (`* * * * *`, the `normalize:sweep` task).
+
+**1. Database (once).** Roles and migrations run from a machine or CI with the Docker image, against the database's **direct** endpoint (not the pooled one, not Hyperdrive): `docker run ... ghcr.io/.../ctxflow-core bootstrap-roles` then `migrate` (see Run in production). On Neon the admin role must be able to `SET ROLE` to the owner before the `ALTER DATABASE`. Hyperdrive's origin is also the direct endpoint, as `ctxflow_app`:
+
+```sh
+pnpm exec wrangler hyperdrive create ctxflow-core \
+  --connection-string="postgres://ctxflow_app:<app password>@<direct host>/ctxflow?sslmode=require" \
+  --caching-disabled
+```
+
+Keep caching **disabled**: tenant data must never be served from a Hyperdrive cache. Put the returned id in `hyperdrive[0].id` of `wrangler.jsonc` (binding `HYPERDRIVE`).
+
+**2. Secrets** (`wrangler secret put <NAME>`; never in `wrangler.jsonc`):
+
+| Secret                                     | Purpose                             |
+| ------------------------------------------ | ----------------------------------- |
+| `BETTER_AUTH_SECRET`                       | Required, 32+ characters            |
+| `CTXFLOW_ADAPTER_SIGNING_KEY`              | Optional, signs adapters on publish |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional, Google sign-in            |
+
+**3. Variables** (`vars` in `wrangler.jsonc`): `NODE_ENV=production`, `BETTER_AUTH_URL=https://app.ctxflow.sh`, `CTXFLOW_TRUSTED_IP_HEADER=cf-connecting-ip` (rate limits use the Cloudflare client address), `CTXFLOW_MAIL_TRANSPORT=cloudflare`, `CTXFLOW_MAIL_FROM` (e.g. `ctxflow <no-reply@ctxflow.sh>`), optional `CTXFLOW_INGEST_STALE_HOURS`. `NUXT_DATABASE_URL` is not used on Workers: the connection string comes from the Hyperdrive binding. Bindings: `HYPERDRIVE`, `EMAIL` (`send_email`), `ASSETS` (static files, added by the build).
+
+**4. Domain.** `routes` with `custom_domain: true` makes Cloudflare create the DNS record and certificate for `app.ctxflow.sh` on deploy (the zone `ctxflow.sh` must be in the account; the apex stays with its own project).
+
+**5. Mail.** Cloudflare dashboard, Email Service (Email Sending): onboard the sender domain `ctxflow.sh` (or a subdomain) and add the DNS records it lists (SPF, DKIM, and the DMARC record it suggests) on the zone; wait until it shows as verified. `CTXFLOW_MAIL_FROM` must be an address of that domain. The `EMAIL` binding is unrestricted; add `allowed_sender_addresses` to it to pin the sender.
+
+**6. Operation.**
+
+- _Logs._ Observability is on: with `NODE_ENV=production` each line is one JSON object logged through `console.log/info/warn/error`, which Workers Logs indexes by field (dashboard, or `wrangler tail`). Same fields as on Node.
+- _Cron._ The Cron Trigger runs the sweep every minute with its own database client. Locally: `wrangler dev --test-scheduled`, then `curl "localhost:8787/__scheduled?cron=*+*+*+*+*"`.
+- _Ingest health._ Point an external monitor at `https://app.ctxflow.sh/api/health/ingest` (and `/api/health` for liveness), as in Run in production.
+- _Per request._ A Worker cannot reuse sockets across requests, so on Workers `useDb()` and `useAuth()` build a client per request (`server/utils/request-scope.ts`): postgres.js with `max: 5` and `fetch_types: false` on the Hyperdrive connection string, closed through `waitUntil` when the response and its background work are done. `requestNormalize` after `/v1/traces` is handed to `waitUntil`, so the response does not wait for it. Row-level security is unchanged: `withTenant` uses `set_config(..., true)` inside a transaction, which Hyperdrive's transaction pooling keeps on one connection. The in-memory normalizer state (the per-chain `running` map and the concurrency semaphore) and Better Auth's in-memory rate limit are per isolate, not global.
+- _Limits._ Worker size limit is 64 MiB uncompressed (the bundle is about 4 MB); default CPU limit is 30 s per request on Paid.
+
+**Local run.** `pnpm build:workers`, put the secrets in `.dev.vars` (git-ignored; set `CTXFLOW_MAIL_TRANSPORT=log` to see links in the console), point Hyperdrive at a local Postgres and start:
+
+```sh
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://ctxflow_app:<pw>@127.0.0.1:5432/ctxflow \
+  pnpm exec wrangler dev --test-scheduled --host localhost:8787
+```
+
+`--host` keeps the request `Host`/`Origin` as `localhost:8787` (by default `wrangler dev` rewrites it to the route's domain, and Better Auth rejects the origin). Local Hyperdrive is a plain TCP proxy: it does not reproduce transaction pooling. The `send_email` binding runs in a simulator that writes the message to `.wrangler/tmp/email/`.
+
 ### Auth
 
 [Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google OAuth and the organization plugin (see Tenancy). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
@@ -105,7 +157,7 @@ The build bundles `docs/` (the customer guides), so rebuild after changing a gui
 | `CTXFLOW_ADAPTER_SIGNING_KEY`              | Optional. Ed25519 private key (PKCS#8 PEM or base64 of the 32-byte seed) that signs adapters on publish; without it publish answers 503 (see Adapters) |
 | `CTXFLOW_INGEST_STALE_HOURS`               | Optional. Hours without any ingested event after which `/api/health/ingest` answers 503; unset = check off (see Run in production)                     |
 
-Mail: `sendMail` (`server/mail/index.ts`, nodemailer) sends magic links and invitations by SMTP (`CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM`). `CTXFLOW_MAIL_TRANSPORT=log` writes them to the server log instead (startup warning). Production refuses to start with neither; outside production the log is the default. A failed send is logged and the client gets a generic error. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
+Mail: `sendMail` (`server/mail/index.ts`, nodemailer) sends magic links and invitations by SMTP (`CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM`). `CTXFLOW_MAIL_TRANSPORT=log` writes them to the server log instead (startup warning). `CTXFLOW_MAIL_TRANSPORT=cloudflare` sends through Cloudflare Email Service (the `send_email` binding `EMAIL`; Workers only; `CTXFLOW_MAIL_FROM` may be `Name <addr>`; the link is never logged). Production refuses to start with no transport; outside production the log is the default. A failed send is logged and the client gets a generic error. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
 
 Better Auth rate limiting is in memory per process; with more than one replica it needs database storage. The client address for rate limiting is the socket address; behind a reverse proxy set `CTXFLOW_TRUSTED_IP_HEADER` to a header your proxy sets and replaces (e.g. `x-real-ip`), else all clients share the proxy's bucket. The server copies it into an internal header (`server/auth/client-ip.ts`) and discards any client-sent value. `/organization/invite-member` is limited to 10 per minute. Organization names are validated server-side (1-80 characters, no control characters). A built server (`import.meta.dev` false) requires `BETTER_AUTH_URL` as an absolute URL (https unless localhost) and a mail transport, and fails at boot otherwise; only `nuxt dev` falls back to logging links.
 
@@ -442,10 +494,10 @@ Add a component with `npx shadcn-vue@latest add <name>`, then align it with `/ui
 Attribute names and the content-key lists come from `ctxflow-edge` (private repo, needs `gh` logged in). Never edit `server/semconv/*` by hand; copy a new version with:
 
 ```sh
-pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,content-keys.json,adapter.schema.json,VERSION}
+pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,content-keys.json,adapter.schema.json,VERSION} and the precompiled validators
 ```
 
-Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ATTRIBUTES_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied.
+Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ADAPTER_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied. The JSON Schema validators (span attributes, adapter documents) are precompiled to `server/semconv/*.validator.generated.mjs` by `pnpm schemas:compile` (run by `semconv:sync`; commit the result), because Ajv's runtime compiler uses `new Function`, which Workers forbids.
 
 ### Code quality
 
