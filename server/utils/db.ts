@@ -18,7 +18,8 @@ function createClient(): postgres.Sql {
     cloudflareBinding(HYPERDRIVE_BINDING, isHyperdrive).connectionString,
     { max: 5, fetch_types: false },
   );
-  onScopeEnd(() => client.end());
+  // A forced close (the scope ran out of time) must not wait for queries still in flight.
+  onScopeEnd((forced) => client.end({ timeout: forced ? 0 : 2 }));
   return client;
 }
 

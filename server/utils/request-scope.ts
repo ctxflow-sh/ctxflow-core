@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * `background` just runs the work.
  */
 interface Scope {
-  cleanups: Array<() => Promise<unknown> | unknown>;
+  cleanups: Array<(forced: boolean) => Promise<unknown> | unknown>;
   pending: Set<Promise<unknown>>;
   waitUntil: ((promise: Promise<unknown>) => void) | undefined;
   /** `Date.now()` after which background work should stop starting new batches. */
@@ -21,6 +21,11 @@ interface Scope {
 const BACKGROUND_BUDGET_MS = 20_000;
 /** Extra time, after the budget, before a scope is drained by force (still under the 30 s cut). */
 const DRAIN_GRACE_MS = 6_000;
+/** Longest the cleanups of a scope may take. */
+const CLEANUP_LIMIT_MS = 2_000;
+
+/** `Date.now()` at which a scope is closed by force. */
+const hardLimit = (scope: Scope): number => scope.deadline + DRAIN_GRACE_MS;
 
 const storage = new AsyncLocalStorage<Scope>();
 
@@ -63,8 +68,10 @@ export function deadlineReached(): boolean {
   return scope !== undefined && Date.now() >= scope.deadline;
 }
 
-/** Registers a cleanup (e.g. closing a DB client) for the end of the current scope; no-op on Node. */
-export function onScopeEnd(cleanup: () => Promise<unknown> | unknown): void {
+/** Registers a cleanup for the end of the scope (no-op on Node); `forced` means out of time. */
+export function onScopeEnd(
+  cleanup: (forced: boolean) => Promise<unknown> | unknown,
+): void {
   storage.getStore()?.cleanups.push(cleanup);
 }
 
@@ -83,10 +90,9 @@ export function background(promise: Promise<unknown>): void {
 
 /** Waits for the background work of a scope (including work it starts meanwhile), then runs the cleanups. */
 async function drain(scope: Scope): Promise<void> {
-  const limit = Math.max(0, scope.deadline - Date.now()) + DRAIN_GRACE_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, limit);
+    timer = setTimeout(resolve, Math.max(0, hardLimit(scope) - Date.now()));
   });
   const settled = (async () => {
     while (scope.pending.size > 0) await Promise.all([...scope.pending]);
@@ -94,7 +100,17 @@ async function drain(scope: Scope): Promise<void> {
   // Work that outlives the limit is abandoned: its continuations are dropped by the runtime.
   await Promise.race([settled, expired]);
   clearTimeout(timer);
-  await Promise.allSettled(scope.cleanups.map(async (cleanup) => cleanup()));
+  const forced = Date.now() >= hardLimit(scope);
+  // Cleanups are bounded too: closing a client that waits for a stuck query must not hang.
+  let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+  const cleanupExpired = new Promise<void>((resolve) => {
+    cleanupTimer = setTimeout(resolve, CLEANUP_LIMIT_MS);
+  });
+  await Promise.race([
+    Promise.allSettled(scope.cleanups.map(async (cleanup) => cleanup(forced))),
+    cleanupExpired,
+  ]);
+  clearTimeout(cleanupTimer);
 }
 
 /**
@@ -133,7 +149,7 @@ async function withinLimit<T>(scope: Scope, fn: () => Promise<T>): Promise<T> {
   const expired = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(
       () => reject(new Error("request-scope: time budget exceeded")),
-      Math.max(0, scope.deadline - Date.now()) + DRAIN_GRACE_MS,
+      Math.max(0, hardLimit(scope) - Date.now()),
     );
   });
   try {
