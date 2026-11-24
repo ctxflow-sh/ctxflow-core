@@ -5,6 +5,7 @@ import {
   sign,
   type KeyObject,
 } from "node:crypto";
+import { ADAPTER_SIGNATURE_ALGORITHM } from "#shared/adapters";
 
 /** Environment variable that holds the private signing key of the deployment. */
 const SIGNING_KEY_ENV = "CTXFLOW_ADAPTER_SIGNING_KEY";
@@ -81,4 +82,34 @@ export function loadSigningKey(
 /** Base64 Ed25519 signature over exactly `bytes`. */
 export function signBytes(key: SigningKey, bytes: Uint8Array): string {
   return sign(null, bytes, key.privateKey).toString("base64");
+}
+
+/** The public half of the deployment signing key. */
+export interface PublicSigningKey {
+  algorithm: typeof ADAPTER_SIGNATURE_ALGORITHM;
+  keyId: string;
+  publicKeyPem: string;
+}
+
+/**
+ * The public key and id of the deployment signing key, derived by the same loader publish uses
+ * (so `keyId` equals the one in published versions); null when the key is unset or malformed.
+ * The private key never leaves this module.
+ */
+export function loadPublicSigningKey(
+  env: NodeJS.ProcessEnv = process.env,
+): PublicSigningKey | null {
+  try {
+    const key = loadSigningKey(env);
+    return {
+      algorithm: ADAPTER_SIGNATURE_ALGORITHM,
+      keyId: key.keyId,
+      publicKeyPem: createPublicKey(key.privateKey)
+        .export({ format: "pem", type: "spki" })
+        .toString(),
+    };
+  } catch (error) {
+    if (error instanceof SigningKeyError) return null;
+    throw error;
+  }
 }

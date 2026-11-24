@@ -239,13 +239,24 @@ For each chunk the agent retrieved, ctxflow says whether the document it came fr
 
 What to install to unlock each part:
 
-| You want                                                    | You need                                                                                                                                                                        |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Any C6 verdict, the C6 card, `stale_context`                | S10: run the [source observer](edge-quickstart.md#observer-source) and send `ctxflow.source_id` and `ctxflow.source_version`                                                    |
-| A hash to compare (otherwise `no_item_hash`)                | Set `ctxflow.source_hash` on the retrieved items, see [source hash](edge-quickstart.md#source-hash), or let the index observer declare it                                       |
-| `current` and `stale` by hash (otherwise `source_level_n1`) | The source observer at level N2: it publishes the sha256 of the original file                                                                                                   |
-| Whether the chunk was in the index (C4)                     | S9: run the [index observer](edge-quickstart.md#observer-index) for your Postgres/pgvector index                                                                                |
-| Observer settings without redeploying (adapters)            | Published adapters: a guide for publishing them will follow with the Adapters page. Local adapters work today, see [local adapters](edge-quickstart.md#observer-local-adapters) |
+| You want                                                    | You need                                                                                                                                  |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Any C6 verdict, the C6 card, `stale_context`                | S10: run the [source observer](edge-quickstart.md#observer-source) and send `ctxflow.source_id` and `ctxflow.source_version`              |
+| A hash to compare (otherwise `no_item_hash`)                | Set `ctxflow.source_hash` on the retrieved items, see [source hash](edge-quickstart.md#source-hash), or let the index observer declare it |
+| `current` and `stale` by hash (otherwise `source_level_n1`) | The source observer at level N2: it publishes the sha256 of the original file                                                             |
+| Whether the chunk was in the index (C4)                     | S9: run the [index observer](edge-quickstart.md#observer-index) for your Postgres/pgvector index                                          |
+| Observer settings without redeploying (adapters)            | Publish signed adapters from the **Adapters** page of the environment, see [Publish adapters](#publish-adapters)                          |
+
+### Publish adapters
+
+An owner or admin manages the adapters of an environment in **Adapters** (sidebar, under the environment). Members see the adapters and their versions, and cannot change them.
+
+1. **Create.** Choose **New adapter**, write the JSON document (`kind` `index` or `source`, `name`, `version`, `connection`, ...) and choose **Create draft**. Name and kind are fixed afterwards.
+2. **Validate.** Choose **Validate**: it runs the checks of a publish without signing, and each error shows its path and its line. Fix the document and **Save draft**.
+3. **Publish.** Choose **Review and publish**: you see the digest and the changes against the latest published version. **Publish** signs and freezes exactly that content. A change is always a new `version`.
+4. **Worker.** The panel **Worker setup** of the page shows the public key and the variables of the worker. Set them as in [observers](edge-quickstart.md#observers). An index adapter also needs the view in your database (`observe index --print-view`).
+
+If the page says that the deployment cannot sign, the operator must set `CTXFLOW_ADAPTER_SIGNING_KEY` first.
 
 ### Actions per user
 

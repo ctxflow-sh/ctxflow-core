@@ -8,6 +8,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { startServer, type RunningServer } from "./harness.ts";
 import {
+  AUTH_SECRET,
   seedEnvironment,
   seedSession,
   seedTenant,
@@ -16,6 +17,8 @@ import {
 import type {
   AdapterVersion,
   PublishedAdaptersResponse,
+  SigningKeyResponse,
+  ValidateAdapterResponse,
 } from "../../shared/adapters";
 import { canonicalJson, type JsonValue } from "../../server/ledger/canonical";
 
@@ -25,6 +28,7 @@ let publicKey: KeyObject;
 let tenant: Tenant;
 let other: Tenant;
 let cookie: string;
+let memberCookie: string;
 
 /** A valid index adapter document (the spike's `unstructured` adapter in the M11 format). */
 const DOCUMENT = {
@@ -54,6 +58,7 @@ beforeAll(async () => {
   tenant = await seedTenant(admin, "adp");
   other = await seedEnvironment(admin, tenant, "adp-other");
   cookie = await seedSession(admin, tenant);
+  memberCookie = await seedSession(admin, tenant, AUTH_SECRET, "member");
   server = await startServer({
     CTXFLOW_ADAPTER_SIGNING_KEY: pair.privateKey
       .export({ format: "pem", type: "pkcs8" })
@@ -72,12 +77,13 @@ function manage(
   method: string,
   body?: unknown,
   env: Tenant = tenant,
+  as: string = cookie,
 ): Promise<Response> {
   const base = `/api/projects/${env.projectId}/environments/${env.environmentId}/adapters`;
   return fetch(`${server.baseUrl}${base}${path}`, {
     method,
     headers: {
-      cookie,
+      cookie: as,
       origin: server.baseUrl,
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
@@ -161,5 +167,99 @@ describe("adapters in the control plane (M11 T5)", () => {
       await manage(`/${draft.adapterId}/versions`, "GET")
     ).json()) as AdapterVersion[];
     expect(versions.map((v) => v.status)).toEqual(["draft"]);
+  });
+  it("validates without side effects, then publishes and serves a signature the public key verifies", async () => {
+    const document = { ...DOCUMENT, name: "validated" };
+    const created = await manage("", "POST", { document });
+    const draft = (await created.json()) as AdapterVersion;
+    const path = `/${draft.adapterId}/validate`;
+
+    const bad = await manage(path, "POST", {
+      document: { ...document, level: "N9" },
+    });
+    expect(bad.status).toBe(422);
+    const body = (await bad.json()) as { data: { errors: string[] } };
+    expect(body.data.errors.join("\n")).toContain("/level");
+
+    const good = await manage(path, "POST", { document });
+    expect(good.status).toBe(200);
+    const ok = (await good.json()) as ValidateAdapterResponse;
+    expect(ok.ok).toBe(true);
+    expect(ok.digest).toBe(draft.digest);
+    expect(ok.configVersion).toBe(`validated@1+${ok.digest}`);
+
+    // Nothing changed: still one draft, never published.
+    const versions = (await (
+      await manage(`/${draft.adapterId}/versions`, "GET")
+    ).json()) as AdapterVersion[];
+    expect(versions.map((v) => [v.id, v.status])).toEqual([
+      [draft.id, "draft"],
+    ]);
+
+    const published = await manage(`/${draft.adapterId}/publish`, "POST", {
+      draftId: draft.id,
+      digest: draft.digest,
+    });
+    expect(published.status).toBe(200);
+    const version = (await published.json()) as AdapterVersion;
+    expect(version.configVersion).toBe(ok.configVersion);
+
+    const served = (
+      (await (
+        await listPublished(tenant.secret)
+      ).json()) as PublishedAdaptersResponse
+    ).adapters.find((a) => a.name === "validated");
+    expect(served?.signature).toBeTruthy();
+
+    const keyRes = await fetch(`${server.baseUrl}/api/adapters/signing-key`, {
+      headers: { cookie },
+    });
+    expect(keyRes.status).toBe(200);
+    const key = (await keyRes.json()) as SigningKeyResponse;
+    expect(key?.algorithm).toBe("Ed25519");
+    expect(key?.keyId).toBe(served?.keyId);
+    expect(key?.keyId).toBe(version.keyId);
+    expect(JSON.stringify(key)).not.toContain("PRIVATE");
+    expect(
+      verify(
+        null,
+        Buffer.from(canonicalJson(document), "utf8"),
+        createPublicKey(key?.publicKeyPem ?? ""),
+        Buffer.from(served?.signature ?? "", "base64"),
+      ),
+    ).toBe(true);
+  });
+
+  it("lets a member read adapters but not validate, edit or publish", async () => {
+    const created = await manage("", "POST", {
+      document: { ...DOCUMENT, name: "memberless" },
+    });
+    const draft = (await created.json()) as AdapterVersion;
+    const as = (path: string, method: string, body?: unknown) =>
+      manage(path, method, body, tenant, memberCookie);
+
+    expect((await as("", "GET")).status).toBe(200);
+    expect((await as(`/${draft.adapterId}/versions`, "GET")).status).toBe(200);
+    const keyRes = await fetch(`${server.baseUrl}/api/adapters/signing-key`, {
+      headers: { cookie: memberCookie },
+    });
+    expect(keyRes.status).toBe(200);
+
+    const document = { ...DOCUMENT, name: "memberless" };
+    expect(
+      (await as(`/${draft.adapterId}/validate`, "POST", { document })).status,
+    ).toBe(403);
+    expect((await as("", "POST", { document })).status).toBe(403);
+    expect(
+      (await as(`/${draft.adapterId}/draft`, "PUT", { document })).status,
+    ).toBe(403);
+    expect(
+      (
+        await as(`/${draft.adapterId}/publish`, "POST", {
+          draftId: draft.id,
+          digest: draft.digest,
+        })
+      ).status,
+    ).toBe(403);
   });
 });

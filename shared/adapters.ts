@@ -35,7 +35,7 @@ export const adapterDocumentSchema = z
   });
 export type AdapterDocument = z.infer<typeof adapterDocumentSchema>;
 
-/** Body of `POST .../adapters` and `PUT .../adapters/:adapterId/draft`. */
+/** Body of `POST .../adapters`, `POST .../validate` and `PUT .../adapters/:adapterId/draft`. */
 export const adapterDraftBodySchema = z.object({
   document: adapterDocumentSchema,
 });
@@ -49,6 +49,33 @@ export const publishAdapterBodySchema = z.object({
 
 /** Signature algorithm of every published version. */
 export const ADAPTER_SIGNATURE_ALGORITHM = "Ed25519" as const;
+
+/** Response of `POST .../adapters/:adapterId/validate` when the document would publish. */
+export const validateAdapterResponseSchema = z.object({
+  ok: z.literal(true),
+  /** First 16 hex of sha256 of the JCS bytes of the document: what a publish of it would carry. */
+  digest: z.string().regex(/^[0-9a-f]{16}$/),
+  /** `<name>@<version>+<digest>` the publish would give. */
+  configVersion: z.string(),
+});
+export type ValidateAdapterResponse = z.infer<
+  typeof validateAdapterResponseSchema
+>;
+
+/**
+ * Response of `GET /api/adapters/signing-key`: the public half of the deployment signing key,
+ * which a worker pins. `null` when the deployment has no usable key (unset or malformed).
+ */
+export const signingKeyResponseSchema = z
+  .object({
+    algorithm: z.literal(ADAPTER_SIGNATURE_ALGORITHM),
+    /** Same id as `keyId` in the versions signed with this key. */
+    keyId: z.string(),
+    /** SPKI PEM of the Ed25519 public key. */
+    publicKeyPem: z.string(),
+  })
+  .nullable();
+export type SigningKeyResponse = z.infer<typeof signingKeyResponseSchema>;
 
 /** One version of an adapter as the management API lists it. */
 export const adapterVersionSchema = z.object({

@@ -14,7 +14,7 @@ import { loadSigningKey, signBytes } from "./signing";
 const DIGEST_LENGTH = 16;
 
 /** The adapter schema cannot be compiled: a deployment error, not a client error. */
-export class AdapterSchemaError extends Error {}
+class AdapterSchemaError extends Error {}
 
 let compiled: ValidateFunction | undefined;
 
@@ -97,7 +97,7 @@ function regexFields(
  * compile (a compatibility pre-check: the edge matches with Python `regex` and a timeout). Empty
  * when the document is valid. Throws {@link AdapterSchemaError} when the schema cannot compile.
  */
-export function adapterDocumentErrors(document: AdapterDocument): string[] {
+function adapterDocumentErrors(document: AdapterDocument): string[] {
   const validate = validator();
   const errors = validate(document)
     ? []
@@ -122,6 +122,62 @@ export function documentDigest(document: AdapterDocument): string {
     0,
     DIGEST_LENGTH,
   );
+}
+
+/** `config_version` of a document: `<name>@<version>+<digest>`. */
+export function configVersionOf(
+  name: string,
+  version: string,
+  digest: string,
+): string {
+  return `${name}@${version}+${digest}`;
+}
+
+/** Maps an uncompilable adapter schema to 503 (a deployment error). */
+export function guardSchema<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof AdapterSchemaError) {
+      console.error(`adapters: ${error.message}`);
+      throw createError({
+        statusCode: 503,
+        statusMessage: "Adapter schema is not usable",
+      });
+    }
+    throw error;
+  }
+}
+
+/**
+ * The checks of a publish, without signing: the schema and regex errors, a string `version`, and
+ * the fixed `name` and `kind` of the adapter. Throws 422 (`data.errors`, each `<json pointer>
+ * <message>`) when any fails, 503 for an uncompilable schema; returns the `version` otherwise.
+ * Shared by publish and validate, so the two can never disagree.
+ */
+export function assertPublishable(
+  document: AdapterDocument,
+  adapter: { name: string; kind: string },
+): { version: string } {
+  const errors = guardSchema(() => adapterDocumentErrors(document));
+  const version = document.version;
+  if (typeof version !== "string") {
+    errors.push("/version must be a string");
+  }
+  if (document.name !== adapter.name) {
+    errors.push(`/name must stay "${adapter.name}"`);
+  }
+  if (document.kind !== adapter.kind) {
+    errors.push(`/kind must stay "${adapter.kind}"`);
+  }
+  if (errors.length > 0 || typeof version !== "string") {
+    throw createError({
+      statusCode: 422,
+      statusMessage: "Invalid adapter document",
+      data: { errors },
+    });
+  }
+  return { version };
 }
 
 /** A document after validation, canonicalization and signature. */
@@ -149,7 +205,7 @@ export function signDocument(
   return {
     canonical,
     digest,
-    configVersion: `${name}@${version}+${digest}`,
+    configVersion: configVersionOf(name, version, digest),
     signature: signBytes(key, Buffer.from(canonical, "utf8")),
     keyId: key.keyId,
   };
