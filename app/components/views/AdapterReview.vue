@@ -194,6 +194,7 @@ const SIGN: Record<DiffKind, string> = { add: "+", del: "-", same: " " };
         variant="outline"
         type="button"
         data-testid="back-to-editor"
+        :disabled="publishing"
         @click="$emit('back')"
         >Back to the editor</Button
       >
