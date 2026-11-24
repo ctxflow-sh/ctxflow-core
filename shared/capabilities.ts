@@ -66,7 +66,8 @@ export const SIGNAL_CATALOG: Record<
   S7: {
     collected: true,
     name: "Usage",
-    unlockedBy: "ctxflow-edge usage evaluator (ctxflow.usage spans)",
+    unlockedBy:
+      "ctxflow-edge usage evaluator (ctxflow.usage spans); with the worker route the app needs CTXFLOW_CUSTODY=collector",
   },
   S8: {
     collected: false,
