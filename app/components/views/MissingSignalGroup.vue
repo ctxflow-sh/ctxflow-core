@@ -5,14 +5,10 @@
  * 0. When the signal was seen before and stopped, it is a regression: shown open and in warning.
  */
 import { ChevronRight, PlugZap, TriangleAlert } from "@lucide/vue";
+import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
-
-export interface HiddenItem {
-  /** What is not available, e.g. "Tool calls attributed to a user and a conversation". */
-  label: string;
-  /** Short code or kind, e.g. `M4`. */
-  code: string;
-}
+import { formatDateTime } from "@/lib/format";
+import type { HiddenItem } from "@/lib/signals";
 
 const props = defineProps<{
   signal: MissingSignal;
@@ -79,12 +75,13 @@ const regression = computed(() => props.lastSeen != null);
     </summary>
     <div class="border-t border-dashed border-border px-3 py-2.5">
       <p
-        v-if="regression"
+        v-if="lastSeen != null"
         class="mb-2 text-[13px] text-warning"
         data-testid="signal-group-regression"
       >
-        {{ signal.signal }} {{ signal.name }} was seen until {{ lastSeen }} and
-        stopped. Check the instrumentation of the agent.
+        {{ signal.signal }} {{ signal.name }} was seen until
+        {{ formatDateTime(lastSeen) }} UTC and stopped. Check the
+        instrumentation of the agent.
       </p>
       <ul class="flex flex-col gap-1.5">
         <li
@@ -105,7 +102,7 @@ const regression = computed(() => props.lastSeen != null);
         Needs
         <span class="text-foreground"
           >{{ signal.signal }} {{ signal.name }}</span
-        >: {{ signal.unlockedBy }}.
+        >: <DocLinkedText :text="signal.unlockedBy" :code="signal.signal" />.
       </p>
     </div>
   </details>

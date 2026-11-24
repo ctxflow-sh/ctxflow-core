@@ -14,7 +14,9 @@ import ChunkList from "@/components/views/ChunkList.vue";
 import UnavailableBanner, {
   type MissingSignal,
 } from "@/components/views/UnavailableBanner.vue";
+import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
 import { Badge } from "@/components/ui/badge";
+import { groupMissing } from "@/lib/signals";
 
 const props = defineProps<{
   /** The turn; `turn.usage` is null when S7 is absent. */
@@ -27,7 +29,31 @@ const props = defineProps<{
     /** Source id and version of the chunks (S5); optional. */
     metadata?: MissingSignal[];
   };
+  /** Fold the missing parts into one line per signal (unless every part is missing: banners). */
+  grouped?: boolean;
 }>();
+
+/** The parts of the turn that miss a signal, one group per signal (R4 H10). */
+const groups = computed(() => {
+  if (props.grouped !== true) return [];
+  const parts = [
+    {
+      code: "retrieval",
+      label: "Retrieval and chunks",
+      missing: props.missing.retrieval,
+    },
+    { code: "tools", label: "Tool calls", missing: props.missing.tools },
+    {
+      code: "usage",
+      label: "Usage of the retrieved context",
+      missing: props.missing.usage,
+    },
+  ];
+  return parts.every((p) => p.missing.length > 0) ? [] : groupMissing(parts);
+});
+const hidden = computed(
+  () => new Set(groups.value.flatMap((g) => g.items.map((i) => i.code))),
+);
 
 interface Step {
   /** The call, or its client side when it has a server twin. */
@@ -227,7 +253,23 @@ const retrievedCount = computed(() =>
     </li>
 
     <li
-      v-if="missing.retrieval.length > 0"
+      v-if="groups.length > 0"
+      class="relative flex gap-4"
+      data-testid="timeline-step"
+      data-step-kind="not-available"
+    >
+      <span class="size-8 shrink-0" aria-hidden="true" />
+      <div class="min-w-0 flex-1">
+        <MissingSignalGroups
+          :groups="groups"
+          noun="steps"
+          part="steps"
+          testid="group-turn-steps"
+        />
+      </div>
+    </li>
+    <li
+      v-if="missing.retrieval.length > 0 && !hidden.has('retrieval')"
       class="relative flex gap-4"
       data-testid="timeline-step"
       data-step-kind="unavailable"
@@ -246,7 +288,7 @@ const retrievedCount = computed(() =>
       </div>
     </li>
     <li
-      v-if="missing.tools.length > 0"
+      v-if="missing.tools.length > 0 && !hidden.has('tools')"
       class="relative flex gap-4"
       data-testid="timeline-step"
       data-step-kind="unavailable"
@@ -338,7 +380,7 @@ const retrievedCount = computed(() =>
           </p>
         </div>
         <UnavailableBanner
-          v-else
+          v-else-if="!hidden.has('usage')"
           class="mt-1"
           what="Usage of the retrieved context"
           :missing="missing.usage"

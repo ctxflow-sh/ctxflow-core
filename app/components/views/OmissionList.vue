@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Omissions of a turn with the evidence that proves each one; unavailable kinds say why. */
 import { FileSearch } from "@lucide/vue";
+import type { EnvironmentCapabilities } from "#shared/capabilities";
 import {
   OMISSION_CATALOG,
   OMISSION_KINDS,
@@ -8,13 +9,37 @@ import {
   type OmissionKind,
 } from "#shared/omissions";
 import { Badge } from "@/components/ui/badge";
+import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+import { groupBySignal, groupedCodes } from "@/lib/signals";
 
-defineProps<{
+const props = defineProps<{
   omissions: Omission[];
   /** Kinds the environment cannot compute, with the reason. */
   unavailable: { kind: OmissionKind; reason: string | null }[];
+  /**
+   * Signals of the environment. With it, the kinds that miss a signal fold into one line per
+   * signal, unless no kind is available (then every kind keeps its banner).
+   */
+  caps?: EnvironmentCapabilities;
 }>();
+
+const groups = computed(() =>
+  props.caps === undefined || props.unavailable.length >= OMISSION_KINDS.length
+    ? []
+    : groupBySignal(
+        props.caps,
+        props.unavailable.map((u) => ({
+          code: u.kind,
+          label: OMISSION_CATALOG[u.kind].label,
+          requires: OMISSION_CATALOG[u.kind].requires,
+        })),
+      ),
+);
+const ungrouped = computed(() => {
+  const hidden = groupedCodes(groups.value);
+  return props.unavailable.filter((u) => !hidden.has(u.kind));
+});
 </script>
 
 <template>
@@ -86,8 +111,14 @@ defineProps<{
     >
       No omissions in this turn.
     </p>
+    <MissingSignalGroups
+      :groups="groups"
+      noun="omission kinds"
+      part="omissions"
+      testid="group-omissions"
+    />
     <UnavailableBanner
-      v-for="u in unavailable"
+      v-for="u in ungrouped"
       :key="u.kind"
       compact
       :what="OMISSION_CATALOG[u.kind].label"
