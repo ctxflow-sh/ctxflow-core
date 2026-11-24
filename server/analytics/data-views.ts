@@ -156,7 +156,7 @@ const stabilityRow = z.object({
  * its chunk. For each group (and `id_mode` of the insert), with `t0` the first paired delete and
  * `t1` the last paired insert: the denominator is the chunks of that source version live just
  * before `t0`; the numerator is those still live after `t1` with the same `chunk_id` and the same
- * C1 and `text_hash` (no event, or an `update` that kept them). `resync` baselines are not
+ * C1 and `text_hash` (no event, or an `update` that kept them: the observer's `update` carries the full C1 and hash of the chunk, so a cleared value is a change). Only chunks of the group's `id_mode` count. `resync` baselines are not
  * ingestions. At N1 there is no hash: the pair is matched on the version alone (`partial`).
  */
 async function readIdStability(
@@ -198,9 +198,9 @@ async function readIdStability(
       group by 1, 2, 3, 4),
     kept as (
       select g.mode, g.n1,
-             (a.op <> 'delete' and (a.source_id is null or a.source_id = b.source_id)
-              and (a.source_version is null or a.source_version = b.source_version)
-              and (a.text_hash is null or a.text_hash is not distinct from b.text_hash)) as kept
+             (a.op <> 'delete' and a.source_id is not distinct from b.source_id
+              and a.source_version is not distinct from b.source_version
+              and a.text_hash is not distinct from b.text_hash) as kept
       from grp g
       cross join lateral (
         select distinct e.chunk_id from index_event e
@@ -208,7 +208,7 @@ async function readIdStability(
           and e.source_id = g.sid and e.source_version = g.sver
           and e.observed_at < g.t0) c
       cross join lateral (
-        select q.op, q.source_id, q.source_version, q.text_hash from index_event q
+        select q.op, q.source_id, q.source_version, q.text_hash, q.id_mode from index_event q
         where ${chainFilter("q", chain)} and q.index_name = g.index_name
           and q.chunk_id = c.chunk_id and q.observed_at < g.t0
         order by q.observed_at desc, q.id desc limit 1) b
@@ -217,7 +217,9 @@ async function readIdStability(
         where ${chainFilter("q", chain)} and q.index_name = g.index_name
           and q.chunk_id = c.chunk_id and q.observed_at <= g.t1
         order by q.observed_at desc, q.id desc limit 1) a
-      where b.op <> 'delete' and b.source_id = g.sid and b.source_version = g.sver)
+      where b.op <> 'delete' and b.source_id = g.sid and b.source_version = g.sver
+        and case when b.id_mode in ('default', 'deterministic') then b.id_mode
+                 else 'unknown' end = g.mode)
     select mode, count(*)::int as total, (count(*) filter (where kept))::int as kept,
            bool_or(n1) as n1
     from kept group by mode`);
