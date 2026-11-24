@@ -413,6 +413,9 @@ function addUsage(ctx: Ctx): void {
 }
 
 /** Reasons a usage span may give for not evaluating a turn (the registry enum). */
+/** Largest value of a Postgres `integer` column (`usage_unevaluated.skipped_items`). */
+const MAX_INT4 = 2_147_483_647;
+
 function isNotEvaluatedReason(value: string): value is UsageNotEvaluated {
   return Object.values<string>(UsageNotEvaluated).includes(value);
 }
@@ -453,7 +456,10 @@ function addUnevaluated(ctx: Ctx): boolean {
     turnTraceId: usageTurn(ctx).turnTraceId,
     reason,
     skippedItems:
-      skipped !== undefined && Number.isInteger(skipped) && skipped >= 0
+      skipped !== undefined &&
+      Number.isInteger(skipped) &&
+      skipped >= 0 &&
+      skipped <= MAX_INT4
         ? skipped
         : 0,
     prov: ctx.prov,

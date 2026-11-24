@@ -1,10 +1,16 @@
-import { and, count, eq, max } from "drizzle-orm";
+import { and, count, eq, max, sql } from "drizzle-orm";
 import {
   capabilitiesParamsSchema,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
+import { UsageNotEvaluated } from "../../../semconv/generated";
 import { buildCapabilities } from "#shared/signal-capabilities";
-import { environmentSignal, usageUnevaluated } from "../../../db/schema";
+import {
+  environmentSignal,
+  turn,
+  usageAssessment,
+  usageUnevaluated,
+} from "../../../db/schema";
 
 /**
  * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, their
@@ -50,7 +56,17 @@ export default defineEventHandler(
               eq(usageUnevaluated.tenantId, ctx.tenantId),
               eq(usageUnevaluated.projectId, projectId),
               eq(usageUnevaluated.environmentId, environmentId),
-              eq(usageUnevaluated.reason, "no_text"),
+              eq(usageUnevaluated.reason, UsageNotEvaluated.NO_TEXT),
+              // Only real turns, and a turn that also has an assessment counts as assessed.
+              sql`exists (select 1 from ${turn} t where t.tenant_id = ${usageUnevaluated.tenantId}
+                and t.project_id = ${usageUnevaluated.projectId}
+                and t.environment_id = ${usageUnevaluated.environmentId}
+                and t.trace_id = ${usageUnevaluated.turnTraceId})`,
+              sql`not exists (select 1 from ${usageAssessment} a
+                where a.tenant_id = ${usageUnevaluated.tenantId}
+                and a.project_id = ${usageUnevaluated.projectId}
+                and a.environment_id = ${usageUnevaluated.environmentId}
+                and a.turn_trace_id = ${usageUnevaluated.turnTraceId})`,
             ),
           ),
       }),
@@ -64,7 +80,7 @@ export default defineEventHandler(
         ? []
         : [
             {
-              reason: "no_text",
+              reason: UsageNotEvaluated.NO_TEXT,
               turns: skipped.turns,
               lastSeen: skipped.lastSeen,
             },

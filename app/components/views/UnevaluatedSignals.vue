@@ -11,9 +11,15 @@ import { formatDay } from "@/lib/format";
 
 const props = defineProps<{ caps?: EnvironmentCapabilities }>();
 
-const unevaluated = computed(
-  () => props.caps?.signals.find((c) => c.signal === "S7")?.unevaluated ?? null,
-);
+/** Shown only while it is the latest news: once S7 sees a newer event the cause is fixed. */
+const unevaluated = computed(() => {
+  const s7 = props.caps?.signals.find((c) => c.signal === "S7");
+  const u = s7?.unevaluated ?? null;
+  if (u === null) return null;
+  return s7?.lastSeen == null || new Date(u.lastSeen) > new Date(s7.lastSeen)
+    ? u
+    : null;
+});
 </script>
 
 <template>

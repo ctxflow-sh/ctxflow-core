@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UsageNotEvaluated } from "../server/semconv/generated";
 import type { SignalUnlock } from "./data-views";
 
 /** Signals of core-architecture §2.5, in order. Single source: the `signal_kind` DB enum is built from it. */
@@ -124,7 +125,7 @@ export const STOPPABLE_SIGNALS: readonly SignalId[] = [
 export const STOPPED_AFTER_DAYS = 7;
 
 /** Why the edge worker did not evaluate a turn (`ctxflow.usage.not_evaluated` of the semconv registry). */
-export type NotEvaluatedReason = "no_text";
+export type NotEvaluatedReason = UsageNotEvaluated;
 
 /**
  * Turns the edge worker reported as not evaluated for `reason` (S7). They are not assessments: no
