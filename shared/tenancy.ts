@@ -30,6 +30,10 @@ export const createApiKeySchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 
+/** Why ingestion rejected a request that can be attributed to a key (`ctxflow_record_api_key_rejection`). */
+export const API_KEY_REJECTION_REASONS = ["revoked", "wrong_secret"] as const;
+export type ApiKeyRejectionReason = (typeof API_KEY_REJECTION_REASONS)[number];
+
 /** An API key as listed: never includes the hash or the secret. */
 export interface ApiKeySummary {
   id: string;
@@ -39,6 +43,9 @@ export interface ApiKeySummary {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  /** Last 401 of ingestion attributed to the key (ISO 8601) and why; null when none. */
+  lastRejectedAt: string | null;
+  lastRejectionReason: ApiKeyRejectionReason | null;
 }
 
 /** Response of the create endpoint: the only time the full secret is returned. */

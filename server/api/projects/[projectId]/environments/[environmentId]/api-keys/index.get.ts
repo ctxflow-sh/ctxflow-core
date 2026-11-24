@@ -11,14 +11,7 @@ export default defineEventHandler(async (event): Promise<ApiKeySummary[]> => {
     ctx,
     (tx) =>
       tx
-        .select({
-          id: apiKey.id,
-          name: apiKey.name,
-          prefix: apiKey.prefix,
-          createdAt: apiKey.createdAt,
-          lastUsedAt: apiKey.lastUsedAt,
-          revokedAt: apiKey.revokedAt,
-        })
+        .select(apiKeySummaryColumns)
         .from(apiKey)
         .where(
           and(

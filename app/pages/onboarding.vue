@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/errors";
+import { randomHex } from "@/lib/utils";
 import { slugify } from "#shared/slug";
 
 definePageMeta({ layout: "auth" });
@@ -26,7 +27,7 @@ async function submit(): Promise<void> {
   if (!canSubmit.value) return;
   pending.value = true;
   // The slug must be unique across organizations: add a short random suffix.
-  const slug = `${slugify(name.value)}-${crypto.randomUUID().slice(0, 4)}`;
+  const slug = `${slugify(name.value)}-${randomHex(4)}`;
   const { error } = await useAuthClient().organization.create({
     name: name.value.trim(),
     slug,
