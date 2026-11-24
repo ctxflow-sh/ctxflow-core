@@ -1,51 +1,66 @@
-// Fails when the `when` values of the drizzle journal are not strictly increasing in `idx` order.
-// Why: the drizzle migrator applies a migration only if `last_applied.created_at < migration.when`. A new entry whose
-// `when` is not above the previous one is silently skipped on every database that already applied the previous
-// migration, while a fresh database (CI) applies it. Fix: set `when` above the previous entry in _journal.json
-// (`drizzle-kit generate` uses Date.now(), which is below the hand-set values of 0035..0037).
+// Fails when the drizzle journal would make the migrator skip a migration.
+// Why: the migrator walks `entries` in ARRAY order and applies a migration only if `last_applied.created_at < when`.
+// A new entry whose `when` is not above the previous one is silently skipped on every database that already applied
+// the previous migration, while a fresh database (CI) applies it. Fix: set `when` above the previous entry in
+// _journal.json (`drizzle-kit generate` uses Date.now(), which is below the hand-set values of 0035..0037).
+// Also checked: `entries[i].idx === i`, no duplicate idx or tag, `when` a safe integer.
 // Usage: pnpm check:journal [path/to/_journal.json]
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-
-interface JournalEntry {
-  idx: number;
-  tag: string;
-  when: number;
-}
 
 const DEFAULT_JOURNAL = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../server/db/migrations/meta/_journal.json",
 );
 
-/** Returns one message per entry whose `when` is not strictly above the previous entry's, in `idx` order. */
-function findJournalViolations(entries: JournalEntry[]): string[] {
-  const sorted = [...entries].sort((a, b) => a.idx - b.idx);
+/** Returns one message per problem found in the journal; empty when it is sound. Accepts any parsed JSON. */
+function findJournalProblems(journal: unknown): string[] {
+  const entries = (journal as { entries?: unknown } | null)?.entries;
+  if (!Array.isArray(entries)) return ['"entries" is not an array.'];
   const problems: string[] = [];
-  for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1]!;
-    const cur = sorted[i]!;
-    if (cur.when <= prev.when) {
+  const tags = new Set<string>();
+  let prev: { tag: string; when: number } | undefined;
+  entries.forEach((raw: unknown, i: number) => {
+    const e = (raw ?? {}) as { idx?: unknown; tag?: unknown; when?: unknown };
+    const tag = typeof e.tag === "string" ? e.tag : `#${i}`;
+    if (typeof e.tag !== "string")
+      problems.push(`entry ${i} has no string "tag".`);
+    else if (tags.has(tag)) problems.push(`${tag}: duplicate tag.`);
+    else tags.add(tag);
+    if (e.idx !== i)
       problems.push(
-        `${cur.tag} (idx ${cur.idx}, when ${cur.when}) is not above ${prev.tag} (idx ${prev.idx}, when ${prev.when}). ` +
+        `${tag}: "idx" is ${String(e.idx)}, expected ${i} (the position in the array; also duplicate idx).`,
+      );
+    if (typeof e.when !== "number" || !Number.isSafeInteger(e.when)) {
+      problems.push(`${tag}: "when" is not a safe integer.`);
+      prev = undefined;
+      return;
+    }
+    if (prev && e.when <= prev.when)
+      problems.push(
+        `${tag} (when ${e.when}) is not above ${prev.tag} (when ${prev.when}). ` +
           `Set its "when" in _journal.json above ${prev.when}, otherwise databases that already applied ${prev.tag} skip it silently.`,
       );
-    }
-  }
+    prev = { tag, when: e.when };
+  });
   return problems;
 }
 
 const path = resolve(process.argv[2] ?? DEFAULT_JOURNAL);
-const journal = JSON.parse(readFileSync(path, "utf8")) as {
-  entries: JournalEntry[];
-};
-const problems = findJournalViolations(journal.entries);
+let parsed: unknown;
+try {
+  parsed = JSON.parse(readFileSync(path, "utf8"));
+} catch (err) {
+  console.error(`check:journal: cannot read ${path}: ${String(err)}`);
+  process.exit(1);
+}
+const problems = findJournalProblems(parsed);
 if (problems.length > 0) {
   console.error(`check:journal: ${path}`);
   for (const p of problems) console.error(`  - ${p}`);
   process.exit(1);
 }
 console.log(
-  `check:journal: ${journal.entries.length} entries, "when" strictly increasing.`,
+  `check:journal: ${(parsed as { entries: unknown[] }).entries.length} entries, "when" strictly increasing in array order.`,
 );
