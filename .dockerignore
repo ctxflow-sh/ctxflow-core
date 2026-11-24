@@ -1,0 +1,15 @@
+.git
+.github
+.nuxt
+.output
+.data
+.quality
+node_modules
+dist
+.env
+.env.*
+test-results
+playwright-report
+tests
+*.md
+!docs/*.md

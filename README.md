@@ -46,7 +46,37 @@ curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 
 ### Run in production
 
-Build once, then run the output with Node (Node ≥ 24 on the host, no `pnpm` needed at run time):
+The image `ghcr.io/oscarrollo/ctxflow-core:<version>` (amd64 and arm64; Node 24, runs as a non-root user) has three commands, no checkout needed: the default starts the server, `bootstrap-roles` creates the database roles and `migrate` applies the migrations.
+
+```sh
+docker pull ghcr.io/oscarrollo/ctxflow-core:<version>
+# 1. Roles (once; safe to repeat). The database `ctxflow` must exist already; the admin URL must point at it.
+#    Needs a Postgres superuser (BYPASSRLS roles). Passwords in URLs must be %-encoded.
+docker run --rm -e CTXFLOW_ADMIN_URL=postgres://postgres:<admin password>@<host>:5432/ctxflow \
+  -e CTXFLOW_OWNER_PASSWORD=<owner password> -e CTXFLOW_APP_PASSWORD=<app password> \
+  ghcr.io/oscarrollo/ctxflow-core:<version> bootstrap-roles
+# 2. Migrations (first start and after each upgrade), as the owner role.
+docker run --rm -e DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow \
+  ghcr.io/oscarrollo/ctxflow-core:<version> migrate
+# 3. Server on port 3000.
+docker run -d -p 3000:3000 \
+  -e NUXT_DATABASE_URL=postgres://ctxflow_app:<app password>@<host>:5432/ctxflow \
+  -e BETTER_AUTH_SECRET=<openssl rand -base64 32> -e BETTER_AUTH_URL=https://ctxflow.example.com \
+  -e CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465 -e CTXFLOW_MAIL_FROM=ctxflow@example.com \
+  ghcr.io/oscarrollo/ctxflow-core:<version>
+```
+
+- **`bootstrap-roles`.** Runs `docker/initdb/01-roles.sh` (the same script compose uses) with `CTXFLOW_ADMIN_URL`. Idempotent: roles that exist are kept, then their attributes, passwords and grants are set again to the exact values, and the database is handed to `ctxflow`. `CTXFLOW_OWNER_PASSWORD` and `CTXFLOW_APP_PASSWORD` are required here (no defaults; the dev defaults apply only to the compose initdb), so re-running with other values changes the passwords. The command does not create the database: on an external Postgres create `ctxflow` first and point `CTXFLOW_ADMIN_URL` at it (another name: set `CTXFLOW_DB` too); it stops if the connection points at a different database (`/postgres`, `/defaultdb`) or the admin is one of the four roles. Creating `ctxflow_key_resolver` and `ctxflow_chain_scanner` (`BYPASSRLS`) needs a superuser; on managed Postgres without one the command fails with a message that says so (see Database roles). Passwords go through the environment, not the command line; the script needs `psql` 15+ (the image has it). Percent-encode special characters of passwords in every `postgres://` URL.
+- **`migrate`.** Applies `server/db/migrations` as the owner role (`DATABASE_MIGRATION_URL`). It uses the same migrations table as `pnpm db:migrate`; it is implemented in `scripts/db-migrate.ts` (drizzle-orm migrator, bundled in the image). The server never migrates: run it before the first start and after each upgrade, then restart the server.
+- **Run time.** `NUXT_DATABASE_URL` (as `ctxflow_app`), `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` (the public base URL, the origin users open), and a mail transport (`CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM`, or `CTXFLOW_MAIL_TRANSPORT=log` for a trial): the server refuses to start without the mail transport. `PORT` and `HOST` (Nitro, defaults 3000 and all interfaces) set the listener. Optional: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `CTXFLOW_TRUSTED_IP_HEADER` (behind a proxy), `CTXFLOW_SMTP_ALLOW_PLAINTEXT`, and `CTXFLOW_ADAPTER_SIGNING_KEY` (only to publish adapters; see Adapters).
+- **Check.** `curl <url>/api/health` answers `{"status":"ok","db":"ok"}` (plus the semconv version). The customer guides are at `/docs`.
+- **Logs.** With `NODE_ENV=production` every line the server writes is one JSON object on stdout or stderr: `{"time","level","msg", ...fields}` (`level` is `debug`, `info`, `warn` or `error`). Errors add `error` (name and Postgres code, never the message, which can hold SQL parameters) and `stack` (frames only). Unhandled errors and every 5xx in a route are logged at `error` with `route` (path without the query string), `method` and `status`; so are failures of the ingest hook and the normalizer, and unhandled promise rejections. Fields are ids, counts and names, never content, API keys or tokens. Outside production the same calls print `[level] msg key=value`. Code logs with `log` from `server/log.ts` (not `console`). Known exception: Nitro prints one plain `Listening on ...` line at start, so filter with `grep '^{'` before `jq`.
+- **Ingest health.** `/api/health` is liveness only (200 while the process and the database answer, else 503); use it for the container healthcheck. `/api/health/ingest` is for an external uptime monitor. With `CTXFLOW_INGEST_STALE_HOURS` unset it answers 200 `{"status":"off",...}`. When set to a positive number of hours, it compares the newest event of the whole ledger (all tenants, read with the `SECURITY DEFINER` function `ctxflow_last_ingest()` of migration `0037`, one primary-key lookup) with that threshold: 200 `{"status":"fresh"|"empty","stale":false,"ageSeconds":n,"staleAfterHours":h}`, and **503** `{"status":"stale","stale":true,...}` when the newest event is older. `empty` (nothing ingested yet) is 200, so a new deployment does not alert before its first trace. A database error answers 503 `{"status":"unknown"}`. The body holds a status, an age and the threshold, never tenant data. Point the monitor at `/api/health/ingest` and alert on non-200; a quiet period never restarts the container because the healthcheck uses `/api/health`. The age is the receipt time of the newest event, not a per-tenant value: one active tenant keeps it fresh. A value that is not a positive number stops the server at start.
+- **Release.** Pushing a tag `vX.Y.Z` (it must match `package.json`) runs `.github/workflows/release.yml`, which pushes `<version>` and `<major.minor>` to GHCR. CI builds the image on every pull request (amd64, no push).
+
+#### Without Docker
+
+Build once, then run the output with Node (Node ≥ 24 on the host, no `pnpm` needed at run time). Create the roles with `docker/initdb/01-roles.sh` (set `CTXFLOW_ADMIN_URL`, needs `psql`) or by hand, and migrate from a checkout:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -59,12 +89,7 @@ CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465 CTXFLOW_MAIL_FROM=ctxflo
 node .output/server/index.mjs
 ```
 
-- **Build time.** Nothing is read from the environment. The build bundles `docs/` (the customer guides), so rebuild after changing a guide. The font stylesheets are fetched from Google Fonts during the build.
-- **Run time.** `NUXT_DATABASE_URL` (as `ctxflow_app`), `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` (the public base URL, the origin users open), and a mail transport (`CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM`, or `CTXFLOW_MAIL_TRANSPORT=log` for a trial): the server refuses to start without the mail transport. `PORT` and `HOST` (Nitro, defaults 3000 and all interfaces) set the listener. Optional: `CTXFLOW_INGEST_STALE_HOURS` (see Ingest health), `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `CTXFLOW_TRUSTED_IP_HEADER` (behind a proxy), `CTXFLOW_SMTP_ALLOW_PLAINTEXT`, and `CTXFLOW_ADAPTER_SIGNING_KEY` (only to publish adapters; see Adapters).
-- **Migrations.** The server never migrates. Run `pnpm db:migrate` as the owner role from a checkout, before the first start and after each upgrade; the roles must exist first (see Database roles).
-- **Check.** `curl <url>/api/health` answers `{"status":"ok","db":"ok"}`. The customer guides are at `/docs`.
-- **Logs.** With `NODE_ENV=production` every line the server writes is one JSON object on stdout or stderr: `{"time","level","msg", ...fields}` (`level` is `debug`, `info`, `warn` or `error`). Errors add `error` (name and Postgres code, never the message, which can hold SQL parameters) and `stack` (frames only). Unhandled errors and every 5xx in a route are logged at `error` with `route` (path without the query string), `method` and `status`; so are failures of the ingest hook and the normalizer, and unhandled promise rejections. Fields are ids, counts and names, never content, API keys or tokens. Outside production the same calls print `[level] msg key=value`. Code logs with `log` from `server/log.ts` (not `console`). Known exception: Nitro prints one plain `Listening on ...` line at start, so filter with `grep '^{'` before `jq`.
-- **Ingest health.** `/api/health` is liveness only (200 while the process and the database answer, else 503); use it for the container healthcheck. `/api/health/ingest` is for an external uptime monitor. With `CTXFLOW_INGEST_STALE_HOURS` unset it answers 200 `{"status":"off",...}`. When set to a positive number of hours, it compares the newest event of the whole ledger (all tenants, read with the `SECURITY DEFINER` function `ctxflow_last_ingest()` of migration `0037`, one primary-key lookup) with that threshold: 200 `{"status":"fresh"|"empty","stale":false,"ageSeconds":n,"staleAfterHours":h}`, and **503** `{"status":"stale","stale":true,...}` when the newest event is older. `empty` (nothing ingested yet) is 200, so a new deployment does not alert before its first trace. A database error answers 503 `{"status":"unknown"}`. The body holds a status, an age and the threshold, never tenant data. Point the monitor at `/api/health/ingest` and alert on non-200; a quiet period never restarts the container because the healthcheck uses `/api/health`. The age is the receipt time of the newest event, not a per-tenant value: one active tenant keeps it fresh. A value that is not a positive number stops the server at start.
+The build bundles `docs/` (the customer guides), so rebuild after changing a guide. The font stylesheets are fetched from Google Fonts during the build. The run-time variables are the same as for the image.
 
 ### Auth
 
@@ -73,7 +98,7 @@ node .output/server/index.mjs
 | Variable                                   | Purpose                                                                                                                                                |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `NUXT_DATABASE_URL`                        | Postgres connection of the app, as the `ctxflow_app` role (see Database roles)                                                                         |
-| `DATABASE_MIGRATION_URL`                   | Postgres connection of the owner role, used only by `drizzle-kit` (`pnpm db:generate`, `pnpm db:migrate`)                                              |
+| `DATABASE_MIGRATION_URL`                   | Postgres connection of the owner role, used only by `drizzle-kit` (`pnpm db:generate`, `pnpm db:migrate`) and the image command `migrate`              |
 | `BETTER_AUTH_SECRET`                       | Required, 32+ characters, `openssl rand -base64 32` (checked at startup)                                                                               |
 | `BETTER_AUTH_URL`                          | Public base URL of the app, e.g. `http://localhost:3000`                                                                                               |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google`                                         |
@@ -114,7 +139,7 @@ Four Postgres roles (ADR-004), same in dev and production (the last two, `ctxflo
 - Owner (`ctxflow`, `DATABASE_MIGRATION_URL`): owns the database and the tables and runs the migrations. `NOSUPERUSER NOBYPASSRLS`, so RLS applies to it too (`FORCE`). Never use it in the app.
 - App (`ctxflow_app`, `NUXT_DATABASE_URL`): `NOBYPASSRLS`, not the owner, `SELECT/INSERT/UPDATE/DELETE` on the `public` tables and `USAGE, SELECT` on sequences (also for tables created later, by default privileges), no DDL, no access to the `drizzle` schema. `TEMPORARY` on the database is revoked from `PUBLIC`.
 
-Docker compose starts with the superuser `postgres` only to bootstrap: `docker/initdb/01-roles.sh` (first start of an empty volume) creates both roles with `CTXFLOW_OWNER_PASSWORD` and `CTXFLOW_APP_PASSWORD`. With an existing volume run it by hand. Migration `0002_rls_app_role` creates `ctxflow_app` as `NOLOGIN` when it is missing; no password is stored in a migration. Ops (or initdb) enable it with `ALTER ROLE ctxflow_app LOGIN PASSWORD '...'`, before the app starts.
+Docker compose starts with the superuser `postgres` only to bootstrap: `docker/initdb/01-roles.sh` (first start of an empty volume) creates the roles. The script is idempotent and also runs as the image command `bootstrap-roles` (see Run in production). It creates the four roles with `CTXFLOW_OWNER_PASSWORD` and `CTXFLOW_APP_PASSWORD`. With an existing volume run it by hand. Migration `0002_rls_app_role` creates `ctxflow_app` as `NOLOGIN` when it is missing; no password is stored in a migration. Ops (or initdb) enable it with `ALTER ROLE ctxflow_app LOGIN PASSWORD '...'`, before the app starts.
 
 CI (a GitHub Actions Postgres service has no initdb): as the service superuser, create the owner and the app role like `01-roles.sh` does (`CREATE ROLE ctxflow ... NOSUPERUSER NOBYPASSRLS`, `ALTER DATABASE <db> OWNER TO ctxflow`, `CREATE ROLE ctxflow_app NOLOGIN`, `ALTER ROLE ctxflow_app LOGIN PASSWORD ...`), run `pnpm db:migrate` with `DATABASE_MIGRATION_URL`, and give the tests `NUXT_DATABASE_URL`. Simplest: run `sh docker/initdb/01-roles.sh` with `POSTGRES_USER`, `POSTGRES_DB` and `PGPASSWORD`/`PGHOST` set.
 
