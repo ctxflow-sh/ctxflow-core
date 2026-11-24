@@ -1,3 +1,5 @@
+import type { SignalId } from "./capabilities";
+
 /** Customer guides served by the app at `/docs/<slug>`; the Markdown files live in `docs/`. */
 export interface DocPage {
   slug: string;
@@ -38,4 +40,21 @@ export function headingId(text: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+}
+
+/** Section of the instrumentation quickstart (`/docs/quickstart`) that explains each signal; none for the ones with no section. */
+export const SIGNAL_GUIDE_ANCHOR: Partial<Record<SignalId, string>> = {
+  S1: "3-the-minimal-agent",
+  S3: "instrument-retrieval-tools-and-the-answer-rag",
+  S4: "instrument-retrieval-tools-and-the-answer-rag",
+  S5: "source-hash",
+  S6: "source-hash",
+  S9: "observer-index",
+  S10: "observer-source",
+};
+
+/** Guide path (`/docs/quickstart#...`) of a signal; null when the guide has no section for it. */
+export function signalGuidePath(signal: SignalId): string | null {
+  const anchor = SIGNAL_GUIDE_ANCHOR[signal];
+  return anchor === undefined ? null : `/docs/quickstart#${anchor}`;
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Mockup-only: the environment navigation as proposed (M13 proposal 16), new entries marked. */
-import { Activity, Radio, RefreshCw } from "@lucide/vue";
+import { Activity, RefreshCw } from "@lucide/vue";
 import type { Component } from "vue";
 import { ENVIRONMENT_NAV } from "@/lib/nav";
 
@@ -21,12 +21,6 @@ entries.splice(
   { segment: "index", label: "Index", icon: Activity, isNew: true },
   { segment: "sources", label: "Sources", icon: RefreshCw, isNew: true },
 );
-entries.splice(at(entries, "adapters"), 0, {
-  segment: "signals",
-  label: "Signals",
-  icon: Radio,
-  isNew: true,
-});
 </script>
 
 <template>

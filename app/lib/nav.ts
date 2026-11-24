@@ -5,7 +5,14 @@
  * `app/pages/projects/[id]/environments/[environmentId]/`).
  */
 import type { Component } from "vue";
-import { Gauge, Library, MessagesSquare, Plug, Wrench } from "@lucide/vue";
+import {
+  Gauge,
+  Library,
+  MessagesSquare,
+  Plug,
+  Radio,
+  Wrench,
+} from "@lucide/vue";
 
 export interface EnvironmentNavItem {
   /** Last path segment of the view. */
@@ -19,6 +26,7 @@ export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] = [
   { segment: "actions", label: "Actions", icon: Wrench },
   { segment: "catalog", label: "Catalog", icon: Library },
   { segment: "usage", label: "Usage", icon: Gauge },
+  { segment: "signals", label: "Signals", icon: Radio },
   { segment: "adapters", label: "Adapters", icon: Plug },
 ];
 

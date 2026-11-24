@@ -1,7 +1,7 @@
 /**
- * Sample data of `/design/never-retrieved`, typed with the PROPOSED response of
+ * Sample data of `/design/never-retrieved`, typed with the response of
  * `GET /api/environments/:environmentId/data/never-retrieved?level=documents|chunks`
- * (proposal 8). Ids, versions and counts only: never content.
+ * (shared/data-views.ts). Ids, versions and counts only: never content.
  */
 import {
   OBSERVER_DOCS,
@@ -12,52 +12,9 @@ import {
   ratioOf,
   unavailable,
   type AppliedRange,
-  type Figure,
-  type Ratio,
-} from "@/design/data-views";
-
-/** The guard against a false 0: do the retrieved ids exist in the index? */
-export interface MatchGuard {
-  /** Retrieved `item_ref`s in the range that exist in the index, over all retrieved. */
-  matchRate: Ratio;
-  /** S4 coverage: retrievals with ids, over retrievals. */
-  s4Coverage: Ratio;
-}
-
-export interface NeverDocumentRow {
-  /** Null is the "unknown source" row: live chunks that declare no `source_id`. */
-  sourceId: string | null;
-  indexName: string;
-  liveChunks: number;
-  neverRetrievedChunks: number;
-  /** Oldest "in the index since" of its chunks. */
-  inIndexSince: string;
-}
-
-export interface NeverChunkRow {
-  chunkId: string;
-  indexName: string;
-  sourceId: string | null;
-  version: string | null;
-  inIndexSince: string;
-}
-
-export type NeverRetrievedItems =
-  | { level: "documents"; items: NeverDocumentRow[]; nextCursor: string | null }
-  | { level: "chunks"; items: NeverChunkRow[]; nextCursor: string | null };
-
-export interface NeverRetrievedContent {
-  guard: MatchGuard;
-  /** Never retrieved live chunks over live chunks in the range. */
-  total: Ratio;
-  page: NeverRetrievedItems;
-}
-
-export interface NeverRetrieved {
-  environmentId: string;
-  range: AppliedRange;
-  result: Figure<NeverRetrievedContent>;
-}
+  type NeverRetrieved,
+  type NeverRetrievedItems,
+} from "#shared/data-views";
 
 const ENV = "env_prod_8c1f";
 const RANGE: AppliedRange = {

@@ -3,14 +3,15 @@
  * maps signal ids and lineage reason codes to anchors of the edge quickstart (`/docs/quickstart`).
  */
 import type { SignalId } from "#shared/capabilities";
+import { SIGNAL_GUIDE_ANCHOR } from "#shared/docs";
 import type { C4ReasonCode, C6ReasonCode } from "#shared/lineage";
 
 const QUICKSTART = "/docs/quickstart";
 
 /** Anchor of the guide section by signal id. */
 const SIGNAL_ANCHOR: Partial<Record<SignalId, string>> = {
-  S9: "observer-index",
-  S10: "observer-source",
+  S9: SIGNAL_GUIDE_ANCHOR.S9,
+  S10: SIGNAL_GUIDE_ANCHOR.S10,
 };
 
 /** Anchor of the guide section by lineage reason code. */

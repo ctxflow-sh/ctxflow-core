@@ -25,13 +25,21 @@ export function hasSignals(
   );
 }
 
-/** Signals of `needs` that the environment lacks, with the integration that unlocks each. */
+/**
+ * Signals of `needs` that the environment lacks, with the integration that unlocks each. With
+ * `includeStopped`, a signal that was seen and stopped (state `stopped`) counts as lacking too,
+ * and carries its `lastSeen`: surfaces that group what is not available show it as a regression.
+ */
 export function missingSignals(
   caps: EnvironmentCapabilities,
   needs: readonly SignalId[],
+  options: { includeStopped?: boolean } = {},
 ): MissingSignal[] {
+  const stopped = (s: SignalId): boolean =>
+    options.includeStopped === true &&
+    caps.signals.some((c) => c.signal === s && c.state === "stopped");
   return needs
-    .filter((s) => !hasSignals(caps, [s]))
+    .filter((s) => !hasSignals(caps, [s]) || stopped(s))
     .map((signal) => ({
       signal,
       name: SIGNAL_CATALOG[signal].name,
@@ -115,7 +123,7 @@ export function groupBySignal(
     items.map(({ code, label, requires }) => ({
       code,
       label,
-      missing: missingSignals(caps, requires),
+      missing: missingSignals(caps, requires, { includeStopped: true }),
     })),
   );
 }

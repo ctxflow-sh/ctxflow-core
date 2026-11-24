@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /** Mockup of the Sources view: renders one `SourceFreshness` response. */
 import { FolderSync } from "@lucide/vue";
-import DataFigure from "@/components/design/DataFigure.vue";
-import InfoPopover from "@/components/design/InfoPopover.vue";
-import StatusChip from "@/components/design/StatusChip.vue";
+import DataFigure from "@/components/views/DataFigure.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import StatusChip from "@/components/views/StatusChip.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,

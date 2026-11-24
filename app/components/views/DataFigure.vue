@@ -4,9 +4,9 @@
  * value plus a "partial" chip. `unavailable`: an "n/a" chip, never a 0. The definition, the
  * reason, what unlocks it and the guide link live behind the (i) popover.
  */
-import type { DataStatus } from "@/design/data-views";
-import InfoPopover from "@/components/design/InfoPopover.vue";
-import StatusChip from "@/components/design/StatusChip.vue";
+import type { DataStatus } from "#shared/data-views";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import StatusChip from "@/components/views/StatusChip.vue";
 
 const FRAME: Record<DataStatus, string> = {
   available: "border-border",

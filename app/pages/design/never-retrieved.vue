@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /** Mockup (M13 T1): "Never retrieved", a tab of Catalog: what the index holds and nobody uses. */
 import DataViewPage from "@/components/design/DataViewPage.vue";
-import NeverRetrievedMock from "@/components/design/NeverRetrievedMock.vue";
 import Scenario from "@/components/design/Scenario.vue";
+import CatalogTabs from "@/components/views/CatalogTabs.vue";
+import NeverRetrievedView from "@/components/views/NeverRetrieved.vue";
 import {
   ALL_RETRIEVED,
   AVAILABLE_CHUNKS,
@@ -27,7 +28,7 @@ const SCENARIOS = [
 <template>
   <DataViewPage
     title="Never retrieved"
-    notes-title="Proposed contract for shared/data-views.ts · never-retrieved"
+    notes-title="Contract · never-retrieved"
     :scenarios="SCENARIOS"
   >
     <template #notes>
@@ -38,6 +39,7 @@ const SCENARIOS = [
             /api/environments/:environmentId/data/never-retrieved?from&amp;to&amp;level=documents|chunks&amp;cursor&amp;limit</code
           >
           (proposals 1 and 8). Types:
+          <code>shared/data-views.ts</code>; sample data in
           <code>app/design/never-retrieved.ts</code>.
         </li>
         <li>
@@ -61,30 +63,60 @@ const SCENARIOS = [
       title="Available · documents"
       note="All ids match."
     >
-      <NeverRetrievedMock :data="AVAILABLE_DOCS" />
+      <NeverRetrievedView
+        :data="AVAILABLE_DOCS"
+        :level="AVAILABLE_DOCS.result.value?.page.level ?? 'documents'"
+      >
+        <template #tabs><CatalogTabs current="never-retrieved" /></template>
+      </NeverRetrievedView>
     </Scenario>
     <Scenario id="chunks" title="Available · chunks" note="Level chunks.">
-      <NeverRetrievedMock :data="AVAILABLE_CHUNKS" />
+      <NeverRetrievedView
+        :data="AVAILABLE_CHUNKS"
+        :level="AVAILABLE_CHUNKS.result.value?.page.level ?? 'documents'"
+      >
+        <template #tabs><CatalogTabs current="never-retrieved" /></template>
+      </NeverRetrievedView>
     </Scenario>
     <Scenario id="partial" title="Partial" note="Match 94 %, S4 85 %.">
-      <NeverRetrievedMock :data="PARTIAL" />
+      <NeverRetrievedView
+        :data="PARTIAL"
+        :level="PARTIAL.result.value?.page.level ?? 'documents'"
+      >
+        <template #tabs><CatalogTabs current="never-retrieved" /></template>
+      </NeverRetrievedView>
     </Scenario>
     <Scenario
       id="zero-match"
       title="Not available · 0 % match"
       note="0 % match."
     >
-      <NeverRetrievedMock :data="ZERO_MATCH" />
+      <NeverRetrievedView
+        :data="ZERO_MATCH"
+        :level="ZERO_MATCH.result.value?.page.level ?? 'documents'"
+      >
+        <template #tabs><CatalogTabs current="never-retrieved" /></template>
+      </NeverRetrievedView>
     </Scenario>
     <Scenario
       id="no-signal"
       title="Not available · no S4 or S9"
       note="No S4 or S9."
     >
-      <NeverRetrievedMock :data="NO_SIGNAL" />
+      <NeverRetrievedView
+        :data="NO_SIGNAL"
+        :level="NO_SIGNAL.result.value?.page.level ?? 'documents'"
+      >
+        <template #tabs><CatalogTabs current="never-retrieved" /></template>
+      </NeverRetrievedView>
     </Scenario>
     <Scenario id="empty" title="Empty" note="Known zero.">
-      <NeverRetrievedMock :data="ALL_RETRIEVED" />
+      <NeverRetrievedView
+        :data="ALL_RETRIEVED"
+        :level="ALL_RETRIEVED.result.value?.page.level ?? 'documents'"
+      >
+        <template #tabs><CatalogTabs current="never-retrieved" /></template>
+      </NeverRetrievedView>
     </Scenario>
   </DataViewPage>
 </template>
