@@ -1,4 +1,4 @@
-ref: feat/m09-no-text-signal
-sha: df648e130a2109d723c0fd47473624043265ec34
+ref: 5e7116196c6e720b28df5b1382caafecd7ecb7dd
+sha: 5e7116196c6e720b28df5b1382caafecd7ecb7dd
 semconv: 0.2.0
 repo: OscarRoLlo/ctxflow-edge
