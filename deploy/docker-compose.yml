@@ -131,7 +131,9 @@ services:
     environment:
       CTXFLOW_DOMAIN: ${CTXFLOW_DOMAIN:-app.ctxflow.sh}
     volumes:
-      - ${CTXFLOW_CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.${CTXFLOW_EDGE_MODE:-direct}:/etc/caddy/Caddyfile:ro
+      - ./cloudflare-ips.caddy:/etc/caddy/cloudflare-ips.caddy:ro
+      - ./origin:/certs:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
