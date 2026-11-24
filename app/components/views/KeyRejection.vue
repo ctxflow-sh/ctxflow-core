@@ -16,14 +16,8 @@ const props = defineProps<{
   testid?: string;
 }>();
 
-// The clock starts on the client: the server render shows the absolute time, so both agree.
-const now = ref<number | null>(null);
-let timer: ReturnType<typeof setInterval> | undefined;
-onMounted(() => {
-  now.value = Date.now();
-  timer = setInterval(() => (now.value = Date.now()), 30_000);
-});
-onBeforeUnmount(() => clearInterval(timer));
+// No clock on the server: it renders the absolute time, so both renders agree.
+const now = useClientNow();
 const text = computed(() => {
   const r = props.rejection;
   if (r === null) return null;

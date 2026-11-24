@@ -114,22 +114,38 @@ export async function resolveBearerKey(
   return secret === undefined ? null : resolveApiKey(secret);
 }
 
-/** `ctx_` plus 8 hex: the visible part of a key, which attributes a request whose secret is wrong. */
-const PREFIX_RE = /^ctx_[0-9a-f]{8}/;
+/** Prefixes whose rejection was sent to the database lately, with the time (ms). */
+const recentRejections = new Map<string, number>();
+const REJECTION_TTL_MS = 60_000;
+const REJECTION_CACHE_MAX = 1000;
 
 /**
  * Records that ingestion rejected `authorization` (401), when the request can be attributed to a
- * key: the secret of a revoked key, or a known prefix with a wrong secret. The write is the
- * SECURITY DEFINER function `ctxflow_record_api_key_rejection`: it only updates existing rows, at
- * most once a minute per key, so an unauthenticated caller cannot create or flood anything. An
- * unknown key leaves no trace. Best effort: the caller ignores a failure.
+ * key: the secret of a revoked key, or a prefix that names exactly one key with a wrong secret.
+ * The write is the SECURITY DEFINER function `ctxflow_record_api_key_rejection`: it only updates
+ * existing rows, at most once a minute per key, so an unauthenticated caller cannot create or flood
+ * anything. A malformed token and an unknown key never reach the database, and a key already sent
+ * in the last minute (in this process) is skipped. Callers do not await it and log a failure.
  */
 export async function recordApiKeyRejection(
   authorization: string | undefined,
+  nowMs: number = Date.now(),
 ): Promise<void> {
   const secret = /^Bearer +(\S+)$/i.exec(authorization ?? "")?.[1];
-  const prefix = secret === undefined ? undefined : PREFIX_RE.exec(secret)?.[0];
-  if (secret === undefined || prefix === undefined) return;
+  if (secret === undefined || !SECRET_RE.test(secret)) return;
+  const prefix = secret.slice(0, "ctx_".length + 8);
+  const sentAt = recentRejections.get(prefix);
+  if (sentAt !== undefined && nowMs - sentAt < REJECTION_TTL_MS) return;
+  if (recentRejections.size >= REJECTION_CACHE_MAX) {
+    for (const [key, at] of recentRejections) {
+      if (nowMs - at >= REJECTION_TTL_MS) recentRejections.delete(key);
+    }
+    // Still full: drop the oldest entry (insertion order) so memory stays bounded.
+    const oldest = recentRejections.keys().next().value;
+    if (recentRejections.size >= REJECTION_CACHE_MAX && oldest !== undefined)
+      recentRejections.delete(oldest);
+  }
+  recentRejections.set(prefix, nowMs);
   await useDb().execute(
     sql`select ctxflow_record_api_key_rejection(${hashApiKey(secret)}, ${prefix})`,
   );

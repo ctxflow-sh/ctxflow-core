@@ -110,5 +110,6 @@ export const apiKey = pgTable(
     }).onDelete("cascade"),
     uniqueIndex("api_key_hash_uq").on(table.hash),
     index("api_key_environment_idx").on(table.environmentId),
+    index("api_key_prefix_idx").on(table.prefix),
   ],
 );

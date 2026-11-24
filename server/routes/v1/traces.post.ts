@@ -54,8 +54,9 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   const authorization = getRequestHeader(event, "authorization");
   const key = await resolveBearerKey(authorization);
   if (key === null) {
-    // Best effort: lets the key list and the waiting screen say why the data does not arrive.
-    await recordApiKeyRejection(authorization).catch((error: unknown) => {
+    // Best effort and not awaited: lets the key list and the waiting screen say why the data
+    // does not arrive, without making the 401 wait for (or fail on) the database.
+    void recordApiKeyRejection(authorization).catch((error: unknown) => {
       console.error(`ingest: rejection not recorded (${describeError(error)})`);
     });
     setResponseHeader(event, "www-authenticate", "Bearer");

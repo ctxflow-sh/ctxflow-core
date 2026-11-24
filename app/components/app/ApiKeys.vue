@@ -54,6 +54,9 @@ const { data: keys, refresh } = await useFetch<ApiKeySummary[]>(base, {
   key: `api-keys-${props.environmentId}`,
 });
 
+// Rejections older than an hour hide once the client clock runs.
+const now = useClientNow();
+
 const origin = useRequestURL().origin;
 const endpoint = otlpEndpoint(origin);
 const directSnippet = computed(() => otlpSnippet(endpoint, secret.value ?? ""));
@@ -167,7 +170,7 @@ async function revoke(): Promise<void> {
               {{ key.revokedAt === null ? "Active" : "Revoked" }}
             </Badge>
             <KeyRejection
-              :rejection="pendingRejection(key)"
+              :rejection="pendingRejection(key, now ?? undefined)"
               :testid="`key-rejected-${key.id}`"
               class="mt-1 flex"
             />

@@ -17,10 +17,11 @@ const props = defineProps<{
 }>();
 defineEmits<{ check: [] }>();
 
-// Only while there is no data: once data flows, an old 401 is not news.
+// Only while there is no data: once data flows, an old 401 is not news. Older than an hour hides.
+const now = useClientNow();
 const rejection = computed(() =>
   props.state === "empty" || props.state === "waiting"
-    ? latestRejection(props.keys ?? [])
+    ? latestRejection(props.keys ?? [], now.value ?? undefined)
     : null,
 );
 </script>
@@ -28,13 +29,10 @@ const rejection = computed(() =>
 <template>
   <div
     v-if="rejection"
-    class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm"
+    class="mb-4 rounded-lg border border-border bg-card px-4 py-3 text-sm"
     data-testid="key-rejected"
   >
     <KeyRejection :rejection="rejection" testid="key-rejected-chip" />
-    <span class="text-muted-foreground"
-      >ctxflow refused the key and the collector drops that data.</span
-    >
   </div>
   <EmptyProject v-if="state === 'empty'" :keys-href="keysHref" />
   <WaitingForData
