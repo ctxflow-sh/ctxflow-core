@@ -1,15 +1,21 @@
 <script setup lang="ts">
-/** Chunks of one retrieval: rank, score, provenance (source id and version) and usage. */
-import { CircleHelp } from "@lucide/vue";
+/**
+ * Chunks of one retrieval: rank, score, provenance (source id and version), usage and lineage
+ * (C6 source state and C4 index validity at the retrieval time, each with its reason and evidence).
+ */
+import { ChevronRight, CircleHelp, PlugZap } from "@lucide/vue";
 import {
+  DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   type ContextItemView,
   type ItemUsage,
 } from "#shared/agent-read";
+import LineageBadge from "@/components/views/LineageBadge.vue";
 import UsageBadge from "@/components/views/UsageBadge.vue";
 import { Badge } from "@/components/ui/badge";
-import { formatScore } from "@/lib/format";
+import { formatClock, formatScore, shortHash } from "@/lib/format";
+import { C4_LABEL } from "@/lib/lineage";
 
 const props = defineProps<{
   items: ContextItemView[];
@@ -22,6 +28,65 @@ const props = defineProps<{
 /** Verdict of an item, null when not scored. */
 function usageOf(ref: string): ItemUsage | null {
   return props.usage?.find((u) => u.ref === ref) ?? null;
+}
+
+interface EvidenceRow {
+  label: string;
+  value: string | null;
+  /** Text shown when there is no value. */
+  empty: string;
+}
+
+/** Rows of the evidence panel of one item. */
+function evidenceRows(c: ContextItemView): EvidenceRow[] {
+  const l = c.lineage;
+  const pub = l.published;
+  let published: string | null = null;
+  if (l.sourceReasonCode === "source_deleted") published = "deleted";
+  else if (pub.hash !== null)
+    published = `${pub.version ?? "no version"} · hash ${shortHash(pub.hash)}`;
+  else if (pub.level === "N1") published = "not visible at level N1";
+  else if (pub.level !== null) published = "no hash published";
+  const spanHash = c.declaredC1?.[DECLARED_SOURCE_HASH];
+  const servedHash =
+    spanHash === undefined && l.hashOrigin === "index-c1"
+      ? "not declared (decided by index C1)"
+      : `hash ${shortHash(spanHash)}`;
+  const ids = (label: string, list: number[]): EvidenceRow => ({
+    label,
+    value: list.length > 0 ? list.join(", ") : null,
+    empty: "-",
+  });
+  return [
+    {
+      label: "Retrieved at (t)",
+      value: l.t === null ? null : `${formatClock(l.t)} UTC`,
+      empty: "no start time",
+    },
+    {
+      label: "Served by the agent",
+      value: `${c.declaredC1?.[DECLARED_SOURCE_VERSION] || "version not declared"} · ${servedHash}`,
+      empty: "",
+    },
+    {
+      label: "Published at t",
+      value: published,
+      empty: "no source observation",
+    },
+    {
+      label: "Index (C4)",
+      value: [l.validity, l.validityReasonCode, ...l.indexNames].join(" · "),
+      empty: "",
+    },
+    {
+      label: "Confidence",
+      value: [l.confidence, l.hashOrigin].filter(Boolean).join(" · "),
+      empty: "",
+    },
+    ids("Index events", l.indexEventIds),
+    ids("Source events", l.sourceEventIds),
+    ids("Events", l.evidenceIds),
+  ];
 }
 </script>
 
@@ -95,6 +160,101 @@ function usageOf(ref: string): ItemUsage | null {
         class="col-start-2 sm:col-start-auto sm:justify-self-end"
       >
         <UsageBadge :usage="usageOf(c.ref)" :provisional="provisional" />
+      </div>
+
+      <div class="col-span-full mt-1 sm:pl-9" data-testid="lineage">
+        <div class="flex flex-wrap items-center gap-2">
+          <LineageBadge
+            :state="c.lineage.sourceState"
+            :reason="c.lineage.sourceReasonCode"
+          />
+          <Badge
+            variant="outline"
+            :class="[
+              'px-1.5 py-0 text-[11px] font-normal',
+              c.lineage.validity === 'valid'
+                ? 'text-muted-foreground'
+                : c.lineage.validity === 'not_valid'
+                  ? 'border-destructive/50 text-destructive'
+                  : 'border-dashed text-muted-foreground',
+            ]"
+            title="C4: was this chunk in the index at the retrieval time? Separate from the source state."
+            data-testid="lineage-c4"
+            :data-validity="c.lineage.validity"
+            >{{ C4_LABEL[c.lineage.validity] }} ·
+            {{ c.lineage.validityReasonCode }}</Badge
+          >
+        </div>
+        <p
+          class="mt-1.5 max-w-3xl text-[13px] leading-snug"
+          :class="
+            c.lineage.sourceState === 'unknown' ||
+            c.lineage.sourceState === 'ambiguous'
+              ? 'text-muted-foreground'
+              : 'text-foreground'
+          "
+          data-testid="lineage-sentence"
+        >
+          {{ c.lineage.sourceReason }}
+        </p>
+        <p
+          v-if="c.lineage.sourceUnlockedBy"
+          class="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground"
+          data-testid="lineage-unlocked-by"
+        >
+          <PlugZap
+            class="mt-0.5 size-3.5 shrink-0 text-warning"
+            aria-hidden="true"
+          />
+          <span
+            >Needs
+            <span class="text-foreground">{{
+              c.lineage.sourceUnlockedBy
+            }}</span></span
+          >
+        </p>
+        <p
+          v-if="c.lineage.validityUnlockedBy"
+          class="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground"
+          data-testid="lineage-c4-unlocked-by"
+        >
+          <PlugZap
+            class="mt-0.5 size-3.5 shrink-0 text-warning"
+            aria-hidden="true"
+          />
+          <span
+            >Index needs
+            <span class="text-foreground">{{
+              c.lineage.validityUnlockedBy
+            }}</span></span
+          >
+        </p>
+
+        <details class="group mt-1.5" data-testid="lineage-evidence">
+          <summary
+            class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden"
+          >
+            <ChevronRight
+              class="size-3.5 transition-transform group-open:rotate-90"
+              aria-hidden="true"
+            />
+            Evidence
+          </summary>
+          <dl
+            class="mt-2 grid max-w-3xl grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-md border border-border bg-muted/30 p-3 text-xs"
+          >
+            <template v-for="row in evidenceRows(c)" :key="row.label">
+              <dt class="text-muted-foreground">{{ row.label }}</dt>
+              <dd
+                :class="
+                  row.value === null ? 'text-muted-foreground' : 'font-mono'
+                "
+              >
+                {{ row.value ?? row.empty }}
+              </dd>
+            </template>
+          </dl>
+        </details>
       </div>
     </li>
   </ol>

@@ -49,3 +49,17 @@ export function statusHint(status: string | null): string | undefined {
 export function formatScore(score: number | null): string {
   return score === null ? "n/a" : score.toFixed(2);
 }
+
+/** Time of day in UTC with the fraction of a second when present: `09:46:41.2`. */
+export function formatClock(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number): string => String(n).padStart(2, "0");
+  const base = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+  const ms = d.getUTCMilliseconds();
+  return ms === 0 ? base : base + (ms / 1000).toString().slice(1);
+}
+
+/** Short form of a content hash for display; `none` when absent. */
+export function shortHash(hash: string | null | undefined): string {
+  return hash ? hash.slice(0, 8) : "none";
+}

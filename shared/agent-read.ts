@@ -106,6 +106,7 @@ export interface TurnSummary {
 /** Keys of `ContextItemView.declaredC1` the UI shows (the C1 semconv keys, namespaced as sent). */
 export const DECLARED_SOURCE_ID = "ctxflow.source_id";
 export const DECLARED_SOURCE_VERSION = "ctxflow.source_version";
+export const DECLARED_SOURCE_HASH = "ctxflow.source_hash";
 
 export interface ContextItemView {
   rank: number;
