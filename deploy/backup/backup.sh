@@ -3,13 +3,17 @@
 #   daemon               one backup a day at CTXFLOW_BACKUP_HOUR_UTC (default command)
 #   now                  one backup now, then prune old ones
 #   list                 list the backups in the bucket
-#   restore <key|latest> restore a backup into an EMPTY database (CTXFLOW_RESTORE_DB, default ctxflow_restore)
-# The dump runs as CTXFLOW_ADMIN_URL: the owner role has FORCE ROW LEVEL SECURITY and no BYPASSRLS, so a
+#   restore <key|latest> restore a backup into an EMPTY database (CTXFLOW_RESTORE_DB, default ctxflow_restore);
+#                        an encrypted backup needs the age private key on stdin (run with -T: < backup.key)
+# Connection: the libpq environment (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE), so no
+# password is in a command line. The dump runs as that admin: the owner role has FORCE ROW LEVEL SECURITY and no BYPASSRLS, so a
 # dump as the owner would fail or (with --enable-row-security) silently drop rows. A superuser or BYPASSRLS
 # role reads every row; `check_admin` refuses any other role.
 set -eu
 
-: "${CTXFLOW_ADMIN_URL:?CTXFLOW_ADMIN_URL is required}"
+: "${PGHOST:?PGHOST is required (libpq environment of the admin)}"
+: "${PGUSER:?PGUSER is required}"
+: "${PGPASSWORD:?PGPASSWORD is required}"
 PREFIX="${CTXFLOW_BACKUP_S3_PREFIX:-ctxflow}"
 RETENTION_DAYS="${CTXFLOW_BACKUP_RETENTION_DAYS:-14}"
 HOUR="${CTXFLOW_BACKUP_HOUR_UTC:-3}"
@@ -45,23 +49,24 @@ s3() {
 
 s3_base() { echo "s3://$CTXFLOW_BACKUP_S3_BUCKET/$PREFIX"; }
 
-# The URL of the same server with another database name.
-url_for_db() { echo "$CTXFLOW_ADMIN_URL" | sed "s#^\([a-z]*://[^/]*/\)[^?]*#\1$1#"; }
-
 check_admin() {
-  ok=$(psql "$CTXFLOW_ADMIN_URL" -Atc "select rolsuper or rolbypassrls from pg_roles where rolname = current_user")
+  ok=$(psql -Atc "select rolsuper or rolbypassrls from pg_roles where rolname = current_user")
   [ "$ok" = "t" ] || die "the admin role must be a superuser or have BYPASSRLS: a dump as any other role would omit rows protected by row-level security"
 }
 
 backup_once() {
   s3_setup
   check_admin
-  db=$(psql "$CTXFLOW_ADMIN_URL" -Atc "select current_database()")
+  db=$(psql -Atc "select current_database()")
   ts=$(date -u +%Y%m%dT%H%M%SZ)
   name="ctxflow-$db-$ts.dump"
-  file="$WORK/$name"
+  # One directory per attempt, removed on exit: a failed attempt must not leave a dump behind.
+  dir="$WORK/attempt"
+  rm -rf "$dir"
+  mkdir "$dir"
+  file="$dir/$name"
   log "dumping $db"
-  pg_dump --format=custom --no-password --dbname "$CTXFLOW_ADMIN_URL" --file "$file" || die "pg_dump failed"
+  pg_dump --format=custom --no-password --file "$file" || die "pg_dump failed"
   pg_restore --list "$file" >/dev/null || die "the dump does not read back"
   if [ -n "${CTXFLOW_BACKUP_AGE_RECIPIENT:-}" ]; then
     age --recipient "$CTXFLOW_BACKUP_AGE_RECIPIENT" --output "$file.age" "$file" || die "age encryption failed"
@@ -113,25 +118,26 @@ restore() {
   file="$WORK/$want"
   case "$want" in
     *.age)
-      [ -n "${CTXFLOW_BACKUP_AGE_IDENTITY:-}" ] || die "$want is encrypted: set CTXFLOW_BACKUP_AGE_IDENTITY (the private key)"
-      printf '%s\n' "$CTXFLOW_BACKUP_AGE_IDENTITY" >"$WORK/identity"
+      [ ! -t 0 ] || die "$want is encrypted: pass the age private key on stdin, e.g. docker compose run --rm --no-deps -T restore latest < backup.key"
+      cat >"$WORK/identity"
+      grep -q 'AGE-SECRET-KEY-' "$WORK/identity" || die "stdin holds no age private key"
       age --decrypt --identity "$WORK/identity" --output "${file%.age}" "$file" || die "decryption failed"
       file=${file%.age}
       ;;
   esac
   pg_restore --list "$file" >/dev/null || die "not a valid dump"
 
-  target_url=$(url_for_db "$target")
-  exists=$(psql "$CTXFLOW_ADMIN_URL" -Atc "select 1 from pg_database where datname = '$target'")
+  exists=$(psql -Atc "select 1 from pg_database where datname = '$target'")
   if [ -z "$exists" ]; then
-    psql "$CTXFLOW_ADMIN_URL" -v ON_ERROR_STOP=1 -c "create database \"$target\"" || die "cannot create database $target"
+    psql -v ON_ERROR_STOP=1 -c "create database \"$target\"" || die "cannot create database $target"
   fi
-  tables=$(psql "$target_url" -Atc "select count(*) from pg_tables where schemaname not in ('pg_catalog','information_schema')")
+  tables=$(psql -d "$target" -Atc "select count(*) from pg_tables where schemaname not in ('pg_catalog','information_schema')")
   [ "$tables" = 0 ] || die "database $target is not empty ($tables tables); drop it and its data first or pick another CTXFLOW_RESTORE_DB"
 
   # Roles are cluster-wide: create them (idempotent) and give the database to the owner, then load.
-  CTXFLOW_ADMIN_URL="$target_url" CTXFLOW_DB="$target" sh /opt/01-roles.sh || die "bootstrap-roles failed"
-  pg_restore --exit-on-error --no-password --dbname "$target_url" "$file" || die "pg_restore failed"
+  # Also sets TEMPORARY on the database back to revoked (a dump holds no database privileges).
+  PGDATABASE="$target" CTXFLOW_DB="$target" sh /opt/01-roles.sh || die "bootstrap-roles failed"
+  pg_restore --single-transaction --exit-on-error --no-password --dbname "$target" "$file" || die "pg_restore failed"
   log "restored into $target"
 }
 
@@ -150,7 +156,7 @@ daemon() {
   while :; do
     sleep "$(seconds_until_next_run)"
     # A failure must not stop the loop: log it (the line says ERROR) and retry later.
-    until ( backup_once ); do
+    until ( trap 'rm -rf "$WORK/attempt"' EXIT; backup_once ); do
       log "ERROR: backup failed, retrying in ${RETRY_SECONDS}s" >&2
       sleep "$RETRY_SECONDS"
     done

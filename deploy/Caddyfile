@@ -25,6 +25,12 @@
 
 	log {
 		output stdout
-		format json
+		# Magic links and invitations carry a one-time token in the query: keep it out of the log.
+		format filter {
+			wrap json
+			request>uri query {
+				delete token
+			}
+		}
 	}
 }

@@ -4,6 +4,8 @@
 # COMPOSE_PROFILES (set in .env) picks the optional parts:
 #   internal-db  run Postgres in this stack (leave it out to use an external/managed Postgres)
 #   backup       run the daily backup service (needs the CTXFLOW_BACKUP_* variables)
+# To build the core image from this checkout instead of pulling it, add docker-compose.build.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 x-logging: &logging
   driver: json-file
@@ -13,16 +15,36 @@ x-logging: &logging
 
 x-core: &core
   image: ghcr.io/oscarrollo/ctxflow-core:${CTXFLOW_VERSION:?set CTXFLOW_VERSION in .env}
-  # Fallback: `docker compose up -d --build` builds the image from this checkout (tag = CTXFLOW_VERSION).
-  build:
-    context: ..
-    dockerfile: Dockerfile
   logging: *logging
+
+# The admin connection, as libpq variables (psql, pg_dump, pg_restore): no password in a command line.
+x-pg-admin: &pg-admin
+  PGHOST: ${CTXFLOW_DB_HOST:-postgres}
+  PGPORT: ${CTXFLOW_DB_PORT:-5432}
+  PGUSER: ${CTXFLOW_DB_ADMIN_USER:-postgres}
+  PGPASSWORD: ${CTXFLOW_DB_ADMIN_PASSWORD:?set CTXFLOW_DB_ADMIN_PASSWORD in .env}
+  PGDATABASE: ${CTXFLOW_DB_NAME:-ctxflow}
+  PGSSLMODE: ${CTXFLOW_DB_SSLMODE:-disable}
+
+x-backup-env: &backup-env
+  CTXFLOW_BACKUP_S3_ENDPOINT: ${CTXFLOW_BACKUP_S3_ENDPOINT:-}
+  CTXFLOW_BACKUP_S3_BUCKET: ${CTXFLOW_BACKUP_S3_BUCKET:-}
+  CTXFLOW_BACKUP_S3_PREFIX: ${CTXFLOW_BACKUP_S3_PREFIX:-ctxflow}
+  CTXFLOW_BACKUP_S3_REGION: ${CTXFLOW_BACKUP_S3_REGION:-us-east-1}
+  CTXFLOW_BACKUP_S3_PATH_STYLE: ${CTXFLOW_BACKUP_S3_PATH_STYLE:-}
+  AWS_ACCESS_KEY_ID: ${CTXFLOW_BACKUP_S3_ACCESS_KEY:-}
+  AWS_SECRET_ACCESS_KEY: ${CTXFLOW_BACKUP_S3_SECRET_KEY:-}
+  CTXFLOW_BACKUP_RETENTION_DAYS: ${CTXFLOW_BACKUP_RETENTION_DAYS:-14}
+  CTXFLOW_BACKUP_HOUR_UTC: ${CTXFLOW_BACKUP_HOUR_UTC:-3}
+  CTXFLOW_BACKUP_AGE_RECIPIENT: ${CTXFLOW_BACKUP_AGE_RECIPIENT:-}
+  CTXFLOW_BACKUP_PING_URL: ${CTXFLOW_BACKUP_PING_URL:-}
 
 services:
   postgres:
     profiles: ["internal-db"]
-    image: postgres:17
+    image: postgres:17.11
+    stop_grace_period: 60s
+    shm_size: 256mb
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${CTXFLOW_DB_ADMIN_USER:-postgres}
@@ -44,7 +66,7 @@ services:
     command: ["bootstrap-roles"]
     restart: "no"
     environment:
-      CTXFLOW_ADMIN_URL: postgres://${CTXFLOW_DB_ADMIN_USER:-postgres}:${CTXFLOW_DB_ADMIN_PASSWORD}@${CTXFLOW_DB_HOST:-postgres}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
+      <<: *pg-admin
       CTXFLOW_DB: ${CTXFLOW_DB_NAME:-ctxflow}
       CTXFLOW_OWNER_PASSWORD: ${CTXFLOW_OWNER_PASSWORD:?set CTXFLOW_OWNER_PASSWORD in .env}
       CTXFLOW_APP_PASSWORD: ${CTXFLOW_APP_PASSWORD:?set CTXFLOW_APP_PASSWORD in .env}
@@ -78,6 +100,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       CTXFLOW_ADAPTER_SIGNING_KEY: ${CTXFLOW_ADAPTER_SIGNING_KEY:-}
+      CTXFLOW_INGEST_STALE_HOURS: ${CTXFLOW_INGEST_STALE_HOURS:-}
       # Caddy sets this header from the socket address and replaces any client value.
       CTXFLOW_TRUSTED_IP_HEADER: x-real-ip
     depends_on:
@@ -99,7 +122,7 @@ services:
       start_period: 20s
 
   caddy:
-    image: caddy:2
+    image: caddy:2.11
     restart: unless-stopped
     ports:
       - "${CTXFLOW_HTTP_PORT:-80}:80"
@@ -116,7 +139,7 @@ services:
         condition: service_healthy
     logging: *logging
 
-  # Daily pg_dump to S3-compatible storage. Also: `docker compose run --rm backup now|list|restore <key|latest>`.
+  # Daily pg_dump to S3-compatible storage (no owner/app passwords here: only the admin connection).
   backup:
     profiles: ["backup"]
     build:
@@ -126,24 +149,28 @@ services:
     image: ctxflow-backup:local
     restart: unless-stopped
     environment:
-      CTXFLOW_ADMIN_URL: postgres://${CTXFLOW_DB_ADMIN_USER:-postgres}:${CTXFLOW_DB_ADMIN_PASSWORD}@${CTXFLOW_DB_HOST:-postgres}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
-      CTXFLOW_OWNER_PASSWORD: ${CTXFLOW_OWNER_PASSWORD:?set CTXFLOW_OWNER_PASSWORD in .env}
-      CTXFLOW_APP_PASSWORD: ${CTXFLOW_APP_PASSWORD:?set CTXFLOW_APP_PASSWORD in .env}
-      CTXFLOW_BACKUP_S3_ENDPOINT: ${CTXFLOW_BACKUP_S3_ENDPOINT:-}
-      CTXFLOW_BACKUP_S3_BUCKET: ${CTXFLOW_BACKUP_S3_BUCKET:-}
-      CTXFLOW_BACKUP_S3_PREFIX: ${CTXFLOW_BACKUP_S3_PREFIX:-ctxflow}
-      CTXFLOW_BACKUP_S3_REGION: ${CTXFLOW_BACKUP_S3_REGION:-us-east-1}
-      CTXFLOW_BACKUP_S3_PATH_STYLE: ${CTXFLOW_BACKUP_S3_PATH_STYLE:-}
-      AWS_ACCESS_KEY_ID: ${CTXFLOW_BACKUP_S3_ACCESS_KEY:-}
-      AWS_SECRET_ACCESS_KEY: ${CTXFLOW_BACKUP_S3_SECRET_KEY:-}
-      CTXFLOW_BACKUP_RETENTION_DAYS: ${CTXFLOW_BACKUP_RETENTION_DAYS:-14}
-      CTXFLOW_BACKUP_HOUR_UTC: ${CTXFLOW_BACKUP_HOUR_UTC:-3}
-      CTXFLOW_BACKUP_AGE_RECIPIENT: ${CTXFLOW_BACKUP_AGE_RECIPIENT:-}
-      CTXFLOW_BACKUP_AGE_IDENTITY: ${CTXFLOW_BACKUP_AGE_IDENTITY:-}
-      CTXFLOW_BACKUP_PING_URL: ${CTXFLOW_BACKUP_PING_URL:-}
+      <<: [*pg-admin, *backup-env]
     depends_on:
       migrate:
         condition: service_completed_successfully
+    logging: *logging
+
+  # Manual tools, same image: `docker compose run --rm --no-deps -T restore latest < backup.key`.
+  # Holds the role passwords because a restore re-creates the roles. Not part of `up`.
+  restore:
+    profiles: ["tools"]
+    build:
+      context: ./backup
+      additional_contexts:
+        core: ..
+    image: ctxflow-backup:local
+    entrypoint: ["ctxflow-backup", "restore"]
+    restart: "no"
+    environment:
+      <<: [*pg-admin, *backup-env]
+      CTXFLOW_OWNER_PASSWORD: ${CTXFLOW_OWNER_PASSWORD:?set CTXFLOW_OWNER_PASSWORD in .env}
+      CTXFLOW_APP_PASSWORD: ${CTXFLOW_APP_PASSWORD:?set CTXFLOW_APP_PASSWORD in .env}
+      CTXFLOW_RESTORE_DB: ${CTXFLOW_RESTORE_DB:-ctxflow_restore}
     logging: *logging
 
 volumes:
