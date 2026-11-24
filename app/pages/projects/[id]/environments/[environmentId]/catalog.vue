@@ -133,6 +133,7 @@ function changePage(move: () => void): void {
       :state="env.state.value"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
+      :keys="env.keys.value"
       @check="env.recheck"
     >
       <NeverRetrievedPanel

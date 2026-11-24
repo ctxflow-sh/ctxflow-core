@@ -40,14 +40,7 @@ export default defineEventHandler(async (event): Promise<CreatedApiKey> => {
           hash,
           createdBy: ctx.userId,
         })
-        .returning({
-          id: apiKey.id,
-          name: apiKey.name,
-          prefix: apiKey.prefix,
-          createdAt: apiKey.createdAt,
-          lastUsedAt: apiKey.lastUsedAt,
-          revokedAt: apiKey.revokedAt,
-        });
+        .returning(apiKeySummaryColumns);
       if (!created) throw new Error("api_key insert returned no row");
       return { ...toApiKeySummary(created), secret };
     },

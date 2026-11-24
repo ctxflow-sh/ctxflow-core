@@ -94,6 +94,9 @@ export const apiKey = pgTable(
       .notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** Last 401 of ingestion attributed to this key (`ctxflow_record_api_key_rejection`, 0036). */
+    lastRejectedAt: timestamp("last_rejected_at", { withTimezone: true }),
+    lastRejectionReason: text("last_rejection_reason"),
   },
   (table) => [
     foreignKey({

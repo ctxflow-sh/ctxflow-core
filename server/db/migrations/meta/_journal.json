@@ -253,6 +253,13 @@
       "when": 1795600000000,
       "tag": "0035_data_views_retrieval",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0036_api_key_rejection",
+      "breakpoints": true
     }
   ]
 }

@@ -25,6 +25,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import CodeBlock from "@/components/views/CodeBlock.vue";
+import KeyRejection from "@/components/views/KeyRejection.vue";
+import { pendingRejection } from "@/lib/api-keys";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import {
@@ -164,6 +166,11 @@ async function revoke(): Promise<void> {
             >
               {{ key.revokedAt === null ? "Active" : "Revoked" }}
             </Badge>
+            <KeyRejection
+              :rejection="pendingRejection(key)"
+              :testid="`key-rejected-${key.id}`"
+              class="mt-1 flex"
+            />
           </TableCell>
           <TableCell class="text-right">
             <Button

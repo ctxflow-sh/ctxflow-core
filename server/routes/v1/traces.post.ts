@@ -51,8 +51,13 @@ export default defineEventHandler(async (event) => {
 });
 
 async function ingest(event: H3Event, format: WireFormat | undefined) {
-  const key = await resolveBearerKey(getRequestHeader(event, "authorization"));
+  const authorization = getRequestHeader(event, "authorization");
+  const key = await resolveBearerKey(authorization);
   if (key === null) {
+    // Best effort: lets the key list and the waiting screen say why the data does not arrive.
+    await recordApiKeyRejection(authorization).catch((error: unknown) => {
+      console.error(`ingest: rejection not recorded (${describeError(error)})`);
+    });
     setResponseHeader(event, "www-authenticate", "Bearer");
     return fail(
       event,
@@ -62,6 +67,8 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       "unauthenticated",
     );
   }
+  // The key is checked before the content type on purpose: `ctxflow-edge-worker check` sends a
+  // `text/plain` body and reads 401 (bad key) or 415 (good key) without ingesting anything.
   if (format === undefined) {
     return fail(
       event,

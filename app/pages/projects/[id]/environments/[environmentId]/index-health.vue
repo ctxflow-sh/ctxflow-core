@@ -30,6 +30,7 @@ env.refreshWhenReady(refresh);
       :state="env.state.value"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
+      :keys="env.keys.value"
       @check="env.recheck"
     >
       <ViewError v-if="error" what="the index health" @retry="refresh()" />
