@@ -42,6 +42,14 @@ export function logLine(
       ? {}
       : { error: describeError(error), stack: frames(error) };
   if (jsonMode()) {
+    const toStderr = level === "warn" || level === "error";
+    if (isWorkers()) {
+      // Workers has no process streams: Workers Logs stamps each line, indexes the fields of a
+      // logged object and takes the level from the console method. No `time` of our own: the
+      // clock is frozen at 1970 in the global scope, where the startup lines are written.
+      console[level]({ level, msg, ...fields, ...detail });
+      return;
+    }
     const line = {
       time: new Date().toISOString(),
       level,
@@ -49,13 +57,6 @@ export function logLine(
       ...fields,
       ...detail,
     };
-    const toStderr = level === "warn" || level === "error";
-    if (isWorkers()) {
-      // Workers has no process streams: Workers Logs indexes the fields of a logged object and
-      // takes the level from the console method.
-      console[level](line);
-      return;
-    }
     // Written to the stream, not through `console`, which the error plugin filters.
     (toStderr ? process.stderr : process.stdout).write(
       `${JSON.stringify(line)}\n`,

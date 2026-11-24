@@ -13,7 +13,7 @@ import {
 import { LedgerLimitError, appendSpans } from "../../ledger";
 import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
-import { isWorkers } from "../../utils/request-scope";
+import { background, isWorkers } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -58,13 +58,16 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   if (key === null) {
     // Best effort and not awaited: lets the key list and the waiting screen say why the data
     // does not arrive, without making the 401 wait for (or fail on) the database.
-    void recordApiKeyRejection(authorization).catch((error: unknown) => {
-      log.error(
-        "ingest: rejection not recorded",
-        { route: "/v1/traces" },
-        error,
-      );
-    });
+    // On Workers `background` keeps the request's DB client open until it is done.
+    background(
+      recordApiKeyRejection(authorization).catch((error: unknown) => {
+        log.error(
+          "ingest: rejection not recorded",
+          { route: "/v1/traces" },
+          error,
+        );
+      }),
+    );
     setResponseHeader(event, "www-authenticate", "Bearer");
     return fail(
       event,

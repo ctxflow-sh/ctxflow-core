@@ -9,7 +9,18 @@ interface Scope {
   cleanups: Array<() => Promise<unknown> | unknown>;
   pending: Set<Promise<unknown>>;
   waitUntil: ((promise: Promise<unknown>) => void) | undefined;
+  /** `Date.now()` after which background work should stop starting new batches. */
+  deadline: number;
 }
+
+/**
+ * Time a scope's background work may keep starting batches. Workers cuts `waitUntil` work about
+ * 30 s after the response and drops its continuations, so anything unfinished must be left for
+ * the next sweep.
+ */
+const BACKGROUND_BUDGET_MS = 20_000;
+/** Extra time, after the budget, before a scope is drained by force (still under the 30 s cut). */
+const DRAIN_GRACE_MS = 6_000;
 
 const storage = new AsyncLocalStorage<Scope>();
 
@@ -46,6 +57,12 @@ export function perRequest<T>(factory: () => T): () => T {
   };
 }
 
+/** True when the scope's background budget is spent (always false on Node). */
+export function deadlineReached(): boolean {
+  const scope = storage.getStore();
+  return scope !== undefined && Date.now() >= scope.deadline;
+}
+
 /** Registers a cleanup (e.g. closing a DB client) for the end of the current scope; no-op on Node. */
 export function onScopeEnd(cleanup: () => Promise<unknown> | unknown): void {
   storage.getStore()?.cleanups.push(cleanup);
@@ -66,7 +83,17 @@ export function background(promise: Promise<unknown>): void {
 
 /** Waits for the background work of a scope (including work it starts meanwhile), then runs the cleanups. */
 async function drain(scope: Scope): Promise<void> {
-  while (scope.pending.size > 0) await Promise.all([...scope.pending]);
+  const limit = Math.max(0, scope.deadline - Date.now()) + DRAIN_GRACE_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limit);
+  });
+  const settled = (async () => {
+    while (scope.pending.size > 0) await Promise.all([...scope.pending]);
+  })();
+  // Work that outlives the limit is abandoned: its continuations are dropped by the runtime.
+  await Promise.race([settled, expired]);
+  clearTimeout(timer);
   await Promise.allSettled(scope.cleanups.map(async (cleanup) => cleanup()));
 }
 
@@ -78,6 +105,7 @@ async function drain(scope: Scope): Promise<void> {
 export async function runInScope<T>(
   fn: () => Promise<T>,
   waitUntil?: (promise: Promise<unknown>) => void,
+  budgetMs: number = BACKGROUND_BUDGET_MS,
 ): Promise<T> {
   // Nested (internal fetch) calls share the scope of the request that made them.
   if (!isWorkers() || storage.getStore() !== undefined) return fn();
@@ -85,12 +113,32 @@ export async function runInScope<T>(
     cleanups: [],
     pending: new Set(),
     waitUntil,
+    deadline: Date.now() + budgetMs,
   };
   try {
-    return await storage.run(scope, fn);
+    // Without `waitUntil` (scheduled tasks) the caller must always get its answer in time.
+    return waitUntil
+      ? await storage.run(scope, fn)
+      : await withinLimit(scope, fn);
   } finally {
     // Through `waitUntil` the response is not delayed; without it the caller waits.
     if (waitUntil) waitUntil(drain(scope));
     else await drain(scope);
+  }
+}
+
+/** Runs `fn` in `scope`; rejects when it is still running after the budget plus the grace. */
+async function withinLimit<T>(scope: Scope, fn: () => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("request-scope: time budget exceeded")),
+      Math.max(0, scope.deadline - Date.now()) + DRAIN_GRACE_MS,
+    );
+  });
+  try {
+    return await Promise.race([storage.run(scope, fn), expired]);
+  } finally {
+    clearTimeout(timer);
   }
 }
