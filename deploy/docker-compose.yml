@@ -90,7 +90,7 @@ services:
     <<: *core
     restart: unless-stopped
     environment:
-      NUXT_DATABASE_URL: postgres://ctxflow_app:${CTXFLOW_APP_PASSWORD}@${CTXFLOW_DB_HOST:-postgres}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
+      NUXT_DATABASE_URL: postgres://ctxflow_app:${CTXFLOW_APP_PASSWORD}@${CTXFLOW_DB_APP_HOST:-${CTXFLOW_DB_HOST:-postgres}}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       BETTER_AUTH_URL: https://${CTXFLOW_DOMAIN:-app.ctxflow.sh}
       CTXFLOW_SMTP_URL: ${CTXFLOW_SMTP_URL:-}
@@ -148,6 +148,8 @@ services:
       context: ./backup
       additional_contexts:
         core: ..
+      args:
+        PG_VERSION: ${CTXFLOW_PG_VERSION:-17.11}
     image: ctxflow-backup:local
     restart: unless-stopped
     environment:
@@ -165,6 +167,8 @@ services:
       context: ./backup
       additional_contexts:
         core: ..
+      args:
+        PG_VERSION: ${CTXFLOW_PG_VERSION:-17.11}
     image: ctxflow-backup:local
     entrypoint: ["ctxflow-backup", "restore"]
     restart: "no"
