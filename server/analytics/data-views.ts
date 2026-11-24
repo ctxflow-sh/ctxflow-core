@@ -148,11 +148,16 @@ const stabilityRow = z.object({
 });
 
 /**
- * M2: a re-ingestion without change is a `delete` of a chunk and an `insert` of a chunk of the
- * same index, `source_id`, `source_version` and `text_hash`, in the same poll or the next one.
- * Stability = chunks inserted by those re-ingestions that kept their `chunk_id`, over all of them.
- * A delete takes the C1 and the hash of the previous event of its chunk. `resync` baselines are
- * not ingestions. At N1 there is no hash: the pair is matched on the version alone (`partial`).
+ * M2. The observer diffs snapshots, so a chunk that keeps its `chunk_id` through a re-ingestion
+ * emits no event (or an `update` when its content changed): only the chunks whose id changes
+ * show up, as a `delete` and an `insert`. Those pairs only DETECT the re-ingested group: a
+ * `delete` and an `insert` (at or after it, within two polls) of the same index, `source_id`,
+ * `source_version` and `text_hash`; the delete takes its C1 and hash from the previous event of
+ * its chunk. For each group (and `id_mode` of the insert), with `t0` the first paired delete and
+ * `t1` the last paired insert: the denominator is the chunks of that source version live just
+ * before `t0`; the numerator is those still live after `t1` with the same `chunk_id` and the same
+ * C1 and `text_hash` (no event, or an `update` that kept them). `resync` baselines are not
+ * ingestions. At N1 there is no hash: the pair is matched on the version alone (`partial`).
  */
 async function readIdStability(
   tx: TenantTx,
@@ -161,20 +166,11 @@ async function readIdStability(
   to: string,
 ): Promise<IdStabilityRow[]> {
   const rows = await tx.execute(sql`
-    with r as (
-      -- Inserts of the range, and its deletes with the C1 and hash of the previous event of their
-      -- chunk (one index probe each): no pass over the whole history.
-      select e.index_name, e.chunk_id, e.op, e.observed_at, e.poll_interval_s, e.level, e.id_mode,
-             e.source_id as sid, e.source_version as sver, e.text_hash as thash
-      from index_event e
-      where ${chainFilter("e", chain)} and e.op = 'insert' and not e.resync
-        and e.source_id is not null and e.source_version is not null
-        and e.observed_at < ${to}::timestamptz
-        and (${from}::timestamptz is null or e.observed_at >= ${from}::timestamptz)
-      union all
-      select d.index_name, d.chunk_id, d.op, d.observed_at, d.poll_interval_s, d.level, d.id_mode,
-             coalesce(d.source_id, p.source_id), coalesce(d.source_version, p.source_version),
-             coalesce(d.text_hash, p.text_hash)
+    with dels as (
+      select d.index_name, d.observed_at, d.poll_interval_s, d.level,
+             coalesce(d.source_id, p.source_id) as sid,
+             coalesce(d.source_version, p.source_version) as sver,
+             coalesce(d.text_hash, p.text_hash) as thash
       from index_event d
       left join lateral (
         select q.source_id, q.source_version, q.text_hash from index_event q
@@ -184,21 +180,47 @@ async function readIdStability(
       where ${chainFilter("d", chain)} and d.op = 'delete' and not d.resync
         and d.observed_at < ${to}::timestamptz
         and (${from}::timestamptz is null or d.observed_at >= ${from}::timestamptz)),
-    pairs as (
-      select case when i.id_mode in ('default', 'deterministic') then i.id_mode
+    grp as (
+      select d.index_name, d.sid, d.sver,
+             case when i.id_mode in ('default', 'deterministic') then i.id_mode
                   else 'unknown' end as mode,
-             i.index_name, i.sid, i.sver, i.chunk_id as ic, d.chunk_id as dc,
-             (d.level = 'N1' or i.level = 'N1') as n1
-      from r d join r i
-        on d.op = 'delete' and i.op = 'insert' and d.index_name = i.index_name
-       and d.sid = i.sid and d.sver = i.sver and d.thash is not distinct from i.thash
-       and abs(extract(epoch from i.observed_at - d.observed_at))
-           <= 2 * coalesce(greatest(d.poll_interval_s, i.poll_interval_s), 0))
-    select mode,
-           (count(distinct (index_name, sid, sver, ic)))::int as total,
-           (count(distinct (index_name, sid, sver, ic)) filter (where ic = dc))::int as kept,
+             min(d.observed_at) as t0, max(i.observed_at) as t1,
+             bool_or(d.level = 'N1' or i.level = 'N1') as n1
+      from dels d
+      join lateral (
+        select e.observed_at, e.level, e.id_mode from index_event e
+        where ${chainFilter("e", chain)} and e.op = 'insert' and not e.resync
+          and e.source_id = d.sid and e.source_version = d.sver
+          and e.index_name = d.index_name and e.text_hash is not distinct from d.thash
+          and e.observed_at >= d.observed_at
+          and e.observed_at <= d.observed_at + make_interval(secs => 2 * coalesce(d.poll_interval_s, 0))
+          and e.observed_at < ${to}::timestamptz) i on true
+      group by 1, 2, 3, 4),
+    kept as (
+      select g.mode, g.n1,
+             (a.op <> 'delete' and (a.source_id is null or a.source_id = b.source_id)
+              and (a.source_version is null or a.source_version = b.source_version)
+              and (a.text_hash is null or a.text_hash is not distinct from b.text_hash)) as kept
+      from grp g
+      cross join lateral (
+        select distinct e.chunk_id from index_event e
+        where ${chainFilter("e", chain)} and e.index_name = g.index_name
+          and e.source_id = g.sid and e.source_version = g.sver
+          and e.observed_at < g.t0) c
+      cross join lateral (
+        select q.op, q.source_id, q.source_version, q.text_hash from index_event q
+        where ${chainFilter("q", chain)} and q.index_name = g.index_name
+          and q.chunk_id = c.chunk_id and q.observed_at < g.t0
+        order by q.observed_at desc, q.id desc limit 1) b
+      cross join lateral (
+        select q.op, q.source_id, q.source_version, q.text_hash from index_event q
+        where ${chainFilter("q", chain)} and q.index_name = g.index_name
+          and q.chunk_id = c.chunk_id and q.observed_at <= g.t1
+        order by q.observed_at desc, q.id desc limit 1) a
+      where b.op <> 'delete' and b.source_id = g.sid and b.source_version = g.sver)
+    select mode, count(*)::int as total, (count(*) filter (where kept))::int as kept,
            bool_or(n1) as n1
-    from pairs group by mode`);
+    from kept group by mode`);
   const byMode = new Map(
     rows.map((r) => {
       const row = stabilityRow.parse(r);
@@ -244,7 +266,9 @@ function seriesWindow(
   const earliest = new Date(to.getTime() - MAX_SERIES_DAYS * DAY_MS);
   const capped = from < earliest;
   if (capped) from = earliest;
-  return { from, to, defaulted: query.from === undefined || capped, capped };
+  const defaulted =
+    query.from === undefined || query.to === undefined || capped;
+  return { from, to, defaulted, capped };
 }
 
 /** Inserts, updates and deletes per UTC day over the series window; `resync` events apart. */
@@ -335,6 +359,11 @@ async function readLag(
 ): Promise<Figure<LagStats>> {
   const [row] = (
     await tx.execute(sql`
+    -- Materialized: inlined, the view would run its probes again for every aggregate.
+    with l as materialized (
+      select * from source_change_lag l
+      where ${chainFilter("l", chain)} and l.changed_at < ${to}::timestamptz
+        and (${from}::timestamptz is null or l.changed_at >= ${from}::timestamptz))
     select
       (count(*) filter (where measurable and matched_at is not null
                           and matched_at < ${to}::timestamptz))::int as measured,
@@ -352,9 +381,7 @@ async function readLag(
         as oldest_pending_s,
       (max(uncertainty_s) filter (where measurable and matched_at < ${to}::timestamptz))::float8
         as uncertainty_s
-    from source_change_lag l
-    where ${chainFilter("l", chain)} and l.changed_at < ${to}::timestamptz
-      and (${from}::timestamptz is null or l.changed_at >= ${from}::timestamptz)`)
+    from l`)
   ).map((r) => lagRow.parse(r));
   if (
     row === undefined ||
@@ -364,22 +391,10 @@ async function readLag(
   }
   if (row.measured + row.pending === 0) {
     return unavailable(
-      "Lag needs content hashes on both sides: it is not measured at N1, and it is not approximated.",
+      "Lag needs content hashes on both sides (a source at N2 and chunks that declare ctxflow.source_hash): it is not measured without them, and it is not approximated.",
       N2_UNLOCK,
       OBSERVER_DOCS.S10,
     );
-  }
-  if (row.measured === 0) {
-    const [declared] = await tx.execute(sql`
-      select exists (select 1 from index_event e
-                     where ${chainFilter("e", chain)} and e.source_hash is not null) as yes`);
-    if (declared?.yes !== true) {
-      return unavailable(
-        "No index event declares ctxflow.source_hash, so no source change can be matched to the index.",
-        N2_UNLOCK,
-        OBSERVER_DOCS.S9,
-      );
-    }
   }
   const stats: LagStats = {
     medianS: row.median_s,
@@ -396,7 +411,7 @@ async function readLag(
   const changes = row.unmeasurable === 1 ? "change" : "changes";
   return partial(
     stats,
-    `${row.unmeasurable} source ${changes} at N1 cannot be measured: lag needs N2.`,
+    `${row.unmeasurable} source ${changes} cannot be measured: lag needs content hashes on both sides (N2).`,
     N2_UNLOCK,
     OBSERVER_DOCS.S10,
   );
@@ -462,6 +477,7 @@ const sourceRow = z.object({
   chunks: count,
   /** True/false at N2 (and for a deleted source); null when unknown (N1). */
   up_to_date: z.boolean().nullable(),
+  unknown_why: z.enum(["source_n1", "index_no_hash"]).nullable(),
   deleted_indexed: z.boolean(),
 });
 
@@ -529,9 +545,13 @@ function sourcesQuery(
              coalesce(v.chunks, 0) as chunks,
              (l.op = 'delete' and coalesce(v.chunks, 0) > 0) as deleted_indexed,
              case when l.op = 'delete' then coalesce(v.chunks, 0) = 0
-                  when l.source_hash is null then null
-                  else coalesce(v.chunks, 0) > 0 and not v.any_null
-                       and v.hashes = array[l.source_hash] end as up_to_date
+                  when not ${hasIndex}::boolean or l.source_hash is null then null
+                  when coalesce(v.chunks, 0) = 0 then false
+                  when v.any_null then null
+                  else v.hashes = array[l.source_hash] end as up_to_date,
+             case when l.op = 'delete' or not ${hasIndex}::boolean then null
+                  when l.source_hash is null then 'source_n1'
+                  when v.any_null then 'index_no_hash' end as unknown_why
       from last l
       join agg a using (source_name, source_id)
       left join live v on v.source_id = l.source_id),
@@ -547,20 +567,25 @@ function sourcesQuery(
 const NEEDS_N2_UP_TO_DATE =
   "Needs the source observer at N2: at N1 the version is an ETag or mtime and cannot be compared with the content the index has.";
 
-/** "Index up to date" of a row: n/a without S9, n/a at N1 (no hash to compare), else the answer. */
+const INDEX_NO_HASH =
+  "Needs an index adapter that declares ctxflow.source_hash: the chunks of this source carry no hash to compare with the source.";
+
+/** "Index up to date" of a row: n/a without S9, n/a when a hash is missing on either side, else the answer. */
 function upToDateFigure(
   upToDate: boolean | null,
+  why: "source_n1" | "index_no_hash" | null,
   noIndex: Why | null,
 ): Figure<boolean> {
   if (noIndex !== null) return na<boolean>(noIndex);
-  if (upToDate === null) {
-    return unavailable<boolean>(
-      NEEDS_N2_UP_TO_DATE,
-      N2_UNLOCK,
-      OBSERVER_DOCS.S10,
-    );
+  if (upToDate !== null) return available(upToDate);
+  if (why === "index_no_hash") {
+    return unavailable<boolean>(INDEX_NO_HASH, N2_UNLOCK, OBSERVER_DOCS.S9);
   }
-  return available(upToDate);
+  return unavailable<boolean>(
+    NEEDS_N2_UP_TO_DATE,
+    N2_UNLOCK,
+    OBSERVER_DOCS.S10,
+  );
 }
 
 /**
@@ -616,21 +641,21 @@ export async function sourceFreshness(
     await tx.execute(sql`${cte}
       select rn, source_name, source_id, version, hash, level, op,
              ${iso("last_changed")} as last_changed_at, ${iso("first_obs")} as first_observed_at,
-             chunks, up_to_date, deleted_indexed
+             chunks, up_to_date, unknown_why, deleted_indexed
       from ranked where rn > ${offset} order by rn limit ${query.limit + 1}`)
   ).map((r) => sourceRow.parse(r));
   const page = pageRows.slice(0, query.limit);
   const items: SourceRow[] = page.map((r) => ({
     sourceName: r.source_name,
     sourceId: r.source_id,
-    version: r.version ?? r.hash ?? "",
+    version: r.version,
     hash: r.hash,
     level: r.level,
     op: r.op,
     lastChangedAt: r.last_changed_at,
     firstObservedAt: r.first_observed_at,
     liveChunks: noIndex === null ? available(r.chunks) : na<number>(noIndex),
-    indexUpToDate: upToDateFigure(r.up_to_date, noIndex),
+    indexUpToDate: upToDateFigure(r.up_to_date, r.unknown_why, noIndex),
     deletedStillIndexed:
       noIndex !== null ? na<boolean>(noIndex) : available(r.deleted_indexed),
   }));

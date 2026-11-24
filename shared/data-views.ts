@@ -282,8 +282,8 @@ export type SourcesQuery = z.infer<typeof sourcesQuerySchema>;
 export interface SourceRow {
   sourceName: string;
   sourceId: string;
-  /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1. */
-  version: string;
+  /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1; null when the observer sent none. */
+  version: string | null;
   /** Null at N1. */
   hash: string | null;
   level: ObserverLevel;
