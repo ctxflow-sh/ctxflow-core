@@ -27,7 +27,17 @@ export default defineNitroPlugin((nitroApp) => {
       error,
     );
   });
-  if (import.meta.dev) return; // the dev server reloads plugins: listeners would pile up
+  if (import.meta.dev) return;
+  // Nitro's default error handler prints `[request error] [GET] <url with query>` and the raw
+  // error (SQL parameters, i.e. span payloads) through `console.error`. The error hook above
+  // already logged what matters, so the print is dropped; Nuxt's error page is unaffected.
+  const consoleError = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    if (typeof args[0] === "string" && args[0].startsWith("[request error]")) {
+      return;
+    }
+    consoleError(...args);
+  }; // the dev server reloads plugins: listeners would pile up
   const onRejection = (reason: unknown) => {
     log.error("unhandled rejection", {}, reason);
   };

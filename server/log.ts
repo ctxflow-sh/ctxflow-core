@@ -41,14 +41,17 @@ export function logLine(
       ? {}
       : { error: describeError(error), stack: frames(error) };
   if (jsonMode()) {
-    console[level](
-      JSON.stringify({
+    // Written to the stream, not through `console`, which the error plugin filters.
+    const stream =
+      level === "warn" || level === "error" ? process.stderr : process.stdout;
+    stream.write(
+      `${JSON.stringify({
         time: new Date().toISOString(),
         level,
         msg,
         ...fields,
         ...detail,
-      }),
+      })}\n`,
     );
     return;
   }
