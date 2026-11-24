@@ -154,8 +154,6 @@ BEGIN
 END $$;
 ALTER ROLE ctxflow PASSWORD :'owner_password';
 ALTER ROLE ctxflow_app PASSWORD :'app_password';
--- PUBLIC has TEMPORARY on every database (migration 0002 revokes it; a restored database needs it again). Before the hand-over: a non-superuser admin may only revoke while it owns the database.
-SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', :'target_db') \gexec
 -- A non-superuser admin (managed Postgres: CREATEROLE + BYPASSRLS) needs SET on the role to hand the database over,
 -- and to inherit it to read the tables for pg_dump (BYPASSRLS skips policies, not table privileges), and SET on the two
 -- function owners to restore a dump (ALTER FUNCTION ... OWNER TO). A repeated GRANT keeps the options of an existing
@@ -182,6 +180,8 @@ END $$;
 -- (Skipped when ctxflow owns it already: a non-superuser needs CREATEDB to change the owner of a database.)
 SELECT format('ALTER DATABASE %I OWNER TO ctxflow', :'target_db')
   WHERE (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'target_db') <> 'ctxflow' \gexec
+-- PUBLIC has TEMPORARY on every database (migration 0002 revokes it; a restored database needs it again). After the hand-over: a non-superuser admin revokes as a member of the owner (INHERIT, granted above).
+SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', :'target_db') \gexec
 -- 4. Memberships of the owner in the two function owners (migrations 0004 and 0010 hand the functions over): INHERIT false,
 -- SET true, ADMIN false. Every existing grant is replaced; a superuser revokes grants of any grantor (GRANTED BY names it),
 -- a non-superuser only its own (the preflight refused the others when they carry ADMIN or INHERIT).
@@ -230,14 +230,14 @@ BEGIN
     END IF;
   END LOOP;
   IF NOT adm.rolsuper AND NOT EXISTS (SELECT FROM pg_auth_members WHERE roleid = 'ctxflow'::regrole AND member = adm.oid AND inherit_option AND set_option) THEN
-    problems := problems || 'the admin has no INHERIT and SET on ctxflow (needed to back up and restore)';
+    problems := array_append(problems, 'the admin has no INHERIT and SET on ctxflow (needed to back up and restore)');
   END IF;
   IF (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()) <> 'ctxflow' THEN
     problems := problems || format('the database %s is not owned by ctxflow', current_database());
   END IF;
   IF EXISTS (SELECT FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
              WHERE d.datname = current_database() AND a.grantee = 0 AND a.privilege_type = 'TEMPORARY') THEN
-    problems := problems || 'PUBLIC still has TEMPORARY on the database';
+    problems := array_append(problems, 'PUBLIC still has TEMPORARY on the database');
   END IF;
   IF cardinality(problems) > 0 THEN
     RAISE EXCEPTION E'bootstrap-roles: end state check failed. Nothing was changed.\n  - %', array_to_string(problems, E'\n  - ');

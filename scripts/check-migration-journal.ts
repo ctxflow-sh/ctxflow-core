@@ -14,15 +14,19 @@ const DEFAULT_JOURNAL = resolve(
   "../server/db/migrations/meta/_journal.json",
 );
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Returns one message per problem found in the journal; empty when it is sound. Accepts any parsed JSON. */
 function findJournalProblems(journal: unknown): string[] {
-  const entries = (journal as { entries?: unknown } | null)?.entries;
-  if (!Array.isArray(entries)) return ['"entries" is not an array.'];
+  if (!isRecord(journal) || !Array.isArray(journal.entries))
+    return ['"entries" is not an array.'];
   const problems: string[] = [];
   const tags = new Set<string>();
   let prev: { tag: string; when: number } | undefined;
-  entries.forEach((raw: unknown, i: number) => {
-    const e = (raw ?? {}) as { idx?: unknown; tag?: unknown; when?: unknown };
+  journal.entries.forEach((raw: unknown, i: number) => {
+    const e = isRecord(raw) ? raw : {};
     const tag = typeof e.tag === "string" ? e.tag : `#${i}`;
     if (typeof e.tag !== "string")
       problems.push(`entry ${i} has no string "tag".`);
@@ -30,12 +34,11 @@ function findJournalProblems(journal: unknown): string[] {
     else tags.add(tag);
     if (e.idx !== i)
       problems.push(
-        `${tag}: "idx" is ${String(e.idx)}, expected ${i} (the position in the array; also duplicate idx).`,
+        `${tag}: "idx" is ${String(e.idx)}, expected ${i} (its position in the array; a repeated idx shows up here too).`,
       );
     if (typeof e.when !== "number" || !Number.isSafeInteger(e.when)) {
       problems.push(`${tag}: "when" is not a safe integer.`);
-      prev = undefined;
-      return;
+      return; // keep comparing against the last valid entry
     }
     if (prev && e.when <= prev.when)
       problems.push(
@@ -61,6 +64,8 @@ if (problems.length > 0) {
   for (const p of problems) console.error(`  - ${p}`);
   process.exit(1);
 }
+const count =
+  isRecord(parsed) && Array.isArray(parsed.entries) ? parsed.entries.length : 0;
 console.log(
-  `check:journal: ${(parsed as { entries: unknown[] }).entries.length} entries, "when" strictly increasing in array order.`,
+  `check:journal: ${count} entries, "when" strictly increasing in array order.`,
 );
