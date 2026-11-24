@@ -13,6 +13,7 @@ export default base.append({
   ],
   ignores: [
     "server/semconv/generated.ts",
+    "server/ingest/otlp.generated.d.ts",
     "server/db/migrations/meta/**",
     "app/components/ui/**",
   ],

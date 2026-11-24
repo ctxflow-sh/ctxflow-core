@@ -1,0 +1,29 @@
+// Cloudflare Workers target of ctxflow-core. Build with `pnpm build:workers`: Nitro merges this
+// file into `.output/server/wrangler.json` and points `.wrangler/deploy/config.json` at it, so
+// `pnpm exec wrangler deploy` (or `wrangler dev`) from the repo root uses the build.
+// `main` and `assets` are filled in by the build. Secrets are NOT here: `wrangler secret put`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ctxflow-core",
+  "compatibility_date": "2026-11-21",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "app.ctxflow.sh", "custom_domain": true }],
+  "observability": { "enabled": true },
+  // The sweep (`nitro.scheduledTasks` in nuxt.config.ts). Keep both in sync.
+  "triggers": { "crons": ["* * * * *"] },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // Hyperdrive config `ctxflow-core` (Neon direct endpoint, user ctxflow_app, caching DISABLED: tenant data must never be served from cache).
+      "id": "82647127a5bb43e6b5a94f4aafedd47d",
+    },
+  ],
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    "NODE_ENV": "production",
+    "BETTER_AUTH_URL": "https://app.ctxflow.sh",
+    "CTXFLOW_TRUSTED_IP_HEADER": "cf-connecting-ip",
+    "CTXFLOW_MAIL_TRANSPORT": "cloudflare",
+    "CTXFLOW_MAIL_FROM": "ctxflow <no-reply@ctxflow.sh>",
+  },
+}

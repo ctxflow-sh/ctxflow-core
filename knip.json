@@ -8,6 +8,7 @@
     "server/plugins/**/*.ts",
     "server/tasks/**/*.ts",
     "scripts/*.ts",
+    "workers/entry.ts",
     "tests/**/*.ts"
   ],
   "project": [
@@ -17,8 +18,16 @@
     "scripts/**/*.ts"
   ],
   "eslint": { "config": ["eslint.config.mjs", "eslint.quality.config.mjs"] },
-  "ignoreDependencies": ["esbuild", "jscpd", "vue-tsc", "@types/markdown-it"],
+  "ignoreDependencies": [
+    "esbuild",
+    "wrangler",
+    "jscpd",
+    "vue-tsc",
+    "@types/markdown-it"
+  ],
+  "ignoreIssues": { "workers/entry.ts": ["unlisted"] },
   "ignore": [
+    "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",
     "server/db/migrations/**",
     "app/components/ui/**"

@@ -21,6 +21,8 @@ jobs:
       - run: pnpm check:journal
       - run: pnpm typecheck
       - run: pnpm build
+      # The committed Ajv validators must match their schemas.
+      - run: pnpm schemas:compile && git diff --exit-code server/semconv server/ingest
 
   quality:
     runs-on: ubuntu-latest

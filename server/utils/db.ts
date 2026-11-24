@@ -1,11 +1,32 @@
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "../db/schema";
+import { cloudflareBinding, isHyperdrive } from "./cloudflare-env";
+import { isWorkers, onScopeEnd, perRequest } from "./request-scope";
 
-let instance: PostgresJsDatabase<typeof schema> | undefined;
+/** Hyperdrive binding name (see `wrangler.jsonc`). */
+const HYPERDRIVE_BINDING = "HYPERDRIVE";
 
-/** Shared Drizzle client, created on first use from `runtimeConfig.databaseUrl`. */
-export function useDb(): PostgresJsDatabase<typeof schema> {
-  instance ??= drizzle(postgres(useRuntimeConfig().databaseUrl), { schema });
-  return instance;
+/**
+ * The postgres.js client: on Node a process pool from `runtimeConfig.databaseUrl`; on Workers a
+ * small client per request on the Hyperdrive connection string (Cloudflare's recommended
+ * settings: no type fetch, few connections), closed when the request scope ends.
+ */
+function createClient(): postgres.Sql {
+  if (!isWorkers()) return postgres(useRuntimeConfig().databaseUrl);
+  const client = postgres(
+    cloudflareBinding(HYPERDRIVE_BINDING, isHyperdrive).connectionString,
+    { max: 5, fetch_types: false },
+  );
+  // A forced close (the scope ran out of time) must not wait for queries still in flight.
+  onScopeEnd((forced) => client.end({ timeout: forced ? 0 : 2 }));
+  return client;
 }
+
+/**
+ * Drizzle client: shared on Node, one per request on Workers (see `request-scope.ts`; sockets
+ * cannot cross requests there). Cheap to call repeatedly within a request.
+ */
+export const useDb: () => PostgresJsDatabase<typeof schema> = perRequest(() =>
+  drizzle(createClient(), { schema }),
+);

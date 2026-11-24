@@ -1,6 +1,12 @@
 import nodemailer from "nodemailer";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
 import { log } from "../log";
+import { cloudflareBinding, isSendEmail } from "../utils/cloudflare-env";
+import { isWorkers } from "../utils/request-scope";
+
+/** `send_email` binding name (see `wrangler.jsonc`). */
+const EMAIL_BINDING = "EMAIL";
+
 /** A plain email: `text` is always sent, `html` is optional. */
 export interface MailMessage {
   to: string;
@@ -9,23 +15,41 @@ export interface MailMessage {
   html?: string;
 }
 
-type MailMode = "smtp" | "log" | "dev-log";
+type MailMode = "smtp" | "cloudflare" | "log" | "dev-log";
 
 /** Reads the mail configuration; throws when production has neither SMTP nor the log transport. */
 function resolveMode(env: NodeJS.ProcessEnv): MailMode {
   const transport = env.CTXFLOW_MAIL_TRANSPORT;
-  if (transport !== undefined && transport !== "" && transport !== "log") {
+  if (
+    transport !== undefined &&
+    transport !== "" &&
+    transport !== "log" &&
+    transport !== "cloudflare"
+  ) {
     throw new Error(
-      `CTXFLOW_MAIL_TRANSPORT must be "log" or unset, got "${transport}"`,
+      `CTXFLOW_MAIL_TRANSPORT must be "log", "cloudflare" or unset, got "${transport}"`,
     );
   }
   if (transport === "log") return "log";
-  if (env.CTXFLOW_SMTP_URL) {
-    if (!env.CTXFLOW_MAIL_FROM) {
+  if (transport === "cloudflare") {
+    if (!isWorkers()) {
       throw new Error(
-        "CTXFLOW_MAIL_FROM is required with CTXFLOW_SMTP_URL (e.g. ctxflow@example.com)",
+        "CTXFLOW_MAIL_TRANSPORT=cloudflare only works on Workers",
       );
     }
+    assertMailFrom(
+      env,
+      "CTXFLOW_MAIL_TRANSPORT=cloudflare (an address of the verified sender domain)",
+    );
+    return "cloudflare";
+  }
+  if (env.CTXFLOW_SMTP_URL) {
+    if (isWorkers()) {
+      throw new Error(
+        "CTXFLOW_SMTP_URL does not work on Workers (no SMTP sockets); use CTXFLOW_MAIL_TRANSPORT=cloudflare",
+      );
+    }
+    assertMailFrom(env, "CTXFLOW_SMTP_URL (e.g. ctxflow@example.com)");
     if (!/^smtps?:\/\//.test(env.CTXFLOW_SMTP_URL)) {
       throw new Error("CTXFLOW_SMTP_URL must start with smtps:// or smtp://");
     }
@@ -34,7 +58,7 @@ function resolveMode(env: NodeJS.ProcessEnv): MailMode {
   }
   if (import.meta.dev) return "dev-log";
   throw new Error(
-    "no mail configured: set CTXFLOW_SMTP_URL and CTXFLOW_MAIL_FROM, or CTXFLOW_MAIL_TRANSPORT=log for a local trial (links are written to the server log)",
+    "no mail configured: set CTXFLOW_SMTP_URL and CTXFLOW_MAIL_FROM, CTXFLOW_MAIL_TRANSPORT=cloudflare (Workers) or CTXFLOW_MAIL_TRANSPORT=log for a local trial (links are written to the server log)",
   );
 }
 
@@ -85,10 +109,66 @@ export function assertMailEnv(env: NodeJS.ProcessEnv = process.env): void {
   }
 }
 
-/** Sends one email by SMTP, or writes it to the server log when the log transport is on. */
+const BARE_ADDRESS = /^[^\s@<>",]+@[^\s@<>",]+$/;
+
+/**
+ * Parses a sender as written for SMTP: `addr@host`, `<addr@host>` or `Name <addr@host>` (the
+ * name may be quoted). Returns a bare address string, or an address object when there is a
+ * name; null when it is not a single valid address.
+ */
+function parseAddress(
+  value: string,
+): string | { email: string; name: string } | null {
+  const text = value.trim();
+  if (BARE_ADDRESS.test(text)) return text;
+  if (!text.endsWith(">")) return null;
+  const open = text.lastIndexOf("<");
+  if (open < 0) return null;
+  const email = text.slice(open + 1, -1).trim();
+  if (!BARE_ADDRESS.test(email)) return null;
+  let name = text.slice(0, open).trim();
+  if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
+    name = name.slice(1, -1).replace(/\\(.)/g, "$1");
+  }
+  return name === "" ? email : { email, name };
+}
+
+/** Throws unless `CTXFLOW_MAIL_FROM` is set and is a single valid address. */
+function assertMailFrom(env: NodeJS.ProcessEnv, why: string): void {
+  if (!env.CTXFLOW_MAIL_FROM) {
+    throw new Error(`CTXFLOW_MAIL_FROM is required with ${why}`);
+  }
+  if (parseAddress(env.CTXFLOW_MAIL_FROM) === null) {
+    throw new Error(
+      'CTXFLOW_MAIL_FROM must be one address: "addr@host" or "Name <addr@host>"',
+    );
+  }
+}
+
+/** Sends one email by Cloudflare Email Service (`send_email` binding, Workers only). */
+async function sendByCloudflare(
+  message: MailMessage,
+  from: string,
+): Promise<void> {
+  const address = parseAddress(from);
+  if (address === null) throw new Error("CTXFLOW_MAIL_FROM is not valid");
+  await cloudflareBinding(EMAIL_BINDING, isSendEmail).send({
+    from: address,
+    ...message,
+  });
+}
+
+/**
+ * Sends one email by SMTP or Cloudflare Email Service, or writes it to the server log when the
+ * log transport is on. Only the log transport ever writes the message (and its link) to the log.
+ */
 export async function sendMail(message: MailMessage): Promise<void> {
   const env = process.env;
   const mode = resolveMode(env);
+  if (mode === "cloudflare") {
+    await sendByCloudflare(message, env.CTXFLOW_MAIL_FROM ?? "");
+    return;
+  }
   if (mode !== "smtp") {
     log.info(`mail: to ${message.to}: ${message.subject}\n${message.text}`);
     return;

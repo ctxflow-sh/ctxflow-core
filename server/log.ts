@@ -1,4 +1,5 @@
 import { describeError } from "./utils/db-errors";
+import { isWorkers } from "./utils/request-scope";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -41,17 +42,24 @@ export function logLine(
       ? {}
       : { error: describeError(error), stack: frames(error) };
   if (jsonMode()) {
+    const toStderr = level === "warn" || level === "error";
+    if (isWorkers()) {
+      // Workers has no process streams: Workers Logs stamps each line, indexes the fields of a
+      // logged object and takes the level from the console method. No `time` of our own: the
+      // clock is frozen at 1970 in the global scope, where the startup lines are written.
+      console[level]({ level, msg, ...fields, ...detail });
+      return;
+    }
+    const line = {
+      time: new Date().toISOString(),
+      level,
+      msg,
+      ...fields,
+      ...detail,
+    };
     // Written to the stream, not through `console`, which the error plugin filters.
-    const stream =
-      level === "warn" || level === "error" ? process.stderr : process.stdout;
-    stream.write(
-      `${JSON.stringify({
-        time: new Date().toISOString(),
-        level,
-        msg,
-        ...fields,
-        ...detail,
-      })}\n`,
+    (toStderr ? process.stderr : process.stdout).write(
+      `${JSON.stringify(line)}\n`,
     );
     return;
   }

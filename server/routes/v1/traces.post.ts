@@ -13,6 +13,7 @@ import {
 import { LedgerLimitError, appendSpans } from "../../ledger";
 import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
+import { background, isWorkers } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -57,13 +58,16 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   if (key === null) {
     // Best effort and not awaited: lets the key list and the waiting screen say why the data
     // does not arrive, without making the 401 wait for (or fail on) the database.
-    void recordApiKeyRejection(authorization).catch((error: unknown) => {
-      log.error(
-        "ingest: rejection not recorded",
-        { route: "/v1/traces" },
-        error,
-      );
-    });
+    // On Workers `background` keeps the request's DB client open until it is done.
+    background(
+      recordApiKeyRejection(authorization).catch((error: unknown) => {
+        log.error(
+          "ingest: rejection not recorded",
+          { route: "/v1/traces" },
+          error,
+        );
+      }),
+    );
     setResponseHeader(event, "www-authenticate", "Bearer");
     return fail(
       event,
@@ -193,6 +197,12 @@ function fail(
 async function readLimited(event: H3Event): Promise<Buffer | null> {
   const declared = Number(getRequestHeader(event, "content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) return null;
+  if (isWorkers()) {
+    // Nitro has already buffered the body there and its mock request is not async-iterable.
+    const body = await readRawBody(event, false);
+    if (body === undefined) return Buffer.alloc(0);
+    return body.length > MAX_BODY_BYTES ? null : body;
+  }
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of event.node.req) {

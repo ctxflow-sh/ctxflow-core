@@ -1,7 +1,6 @@
 // Core-facing surface of the generated semantic conventions.
 // Code uses the TS data below; content-keys.json is kept for parity with other consumers and tools.
 import adapterSchema from "./adapter.schema.json";
-import attributesSchema from "./attributes.schema.json";
 
 import {
   CHUNKER_VERSION,
@@ -25,9 +24,6 @@ export type {
   Dialect,
   DialectName,
 } from "./generated";
-
-/** JSON Schema of the span `attributes` object, ready for a validator. */
-export const ATTRIBUTES_SCHEMA: object = attributesSchema;
 
 /** C1 (source identity and version) keys a context item can declare about the content it got. */
 export const C1_KEYS = [

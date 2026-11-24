@@ -1,4 +1,5 @@
 import { log } from "../log";
+import { isWorkers } from "../utils/request-scope";
 
 /**
  * Logs what escapes every `catch` (background work, timers) as a structured error line, and
@@ -31,13 +32,23 @@ export default defineNitroPlugin((nitroApp) => {
   // Nitro's default error handler prints `[request error] [GET] <url with query>` and the raw
   // error (SQL parameters, i.e. span payloads) through `console.error`. The error hook above
   // already logged what matters, so the print is dropped; Nuxt's error page is unaffected.
+  // The task runner prints a failed scheduled task the same way (with the full database
+  // message); the task itself logs it as JSON, so that print is dropped too.
   const consoleError = console.error.bind(console);
   console.error = (...args: unknown[]) => {
-    if (typeof args[0] === "string" && args[0].startsWith("[request error]")) {
+    const first = args[0];
+    if (
+      typeof first === "string" &&
+      (first.startsWith("[request error]") ||
+        first.startsWith("Error while running scheduled task"))
+    ) {
       return;
     }
     consoleError(...args);
-  }; // the dev server reloads plugins: listeners would pile up
+  };
+  // Workers has no process events (the runtime reports them) and no process to exit.
+  if (isWorkers()) return;
+  // the dev server reloads plugins: listeners would pile up
   const onRejection = (reason: unknown) => {
     log.error("unhandled rejection", {}, reason);
   };

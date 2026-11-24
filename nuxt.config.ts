@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
@@ -46,6 +47,13 @@ export default defineNuxtConfig({
     serverAssets: [{ baseName: "docs", dir: "./docs" }],
     // Sweep for chains the post-append hook missed (restart, failure).
     scheduledTasks: { "* * * * *": ["normalize:sweep"] },
+    // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
+    // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
+    cloudflare: { deployConfig: true, nodeCompat: true },
+    // Worker entry with a request body cap (see workers/entry.ts); Workers build only.
+    ...(process.env.NITRO_PRESET === "cloudflare_module"
+      ? { entry: fileURLToPath(new URL("./workers/entry.ts", import.meta.url)) }
+      : {}),
   },
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.

@@ -8,7 +8,6 @@ import {
   ADAPTER_SCHEMA_ID,
   documentDigest,
   assertPublishable,
-  guardSchema,
   documentOf,
   signDocument,
   toAdapterVersion,
@@ -59,9 +58,7 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
           });
         }
         const { version } = assertPublishable(document, current);
-        const signed = guardSchema(() =>
-          signOrFail(document, current.name, version),
-        );
+        const signed = signOrFail(document, current.name, version);
         const [published] = await tx
           .update(adapterVersion)
           .set({
