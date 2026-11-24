@@ -32,19 +32,24 @@ function resolveMode(env: NodeJS.ProcessEnv): MailMode {
   }
   if (transport === "log") return "log";
   if (transport === "cloudflare") {
-    if (!env.CTXFLOW_MAIL_FROM) {
+    if (!isWorkers()) {
       throw new Error(
-        "CTXFLOW_MAIL_FROM is required with CTXFLOW_MAIL_TRANSPORT=cloudflare (an address of the verified sender domain)",
+        "CTXFLOW_MAIL_TRANSPORT=cloudflare only works on Workers",
       );
     }
+    assertMailFrom(
+      env,
+      "CTXFLOW_MAIL_TRANSPORT=cloudflare (an address of the verified sender domain)",
+    );
     return "cloudflare";
   }
   if (env.CTXFLOW_SMTP_URL) {
-    if (!env.CTXFLOW_MAIL_FROM) {
+    if (isWorkers()) {
       throw new Error(
-        "CTXFLOW_MAIL_FROM is required with CTXFLOW_SMTP_URL (e.g. ctxflow@example.com)",
+        "CTXFLOW_SMTP_URL does not work on Workers (no SMTP sockets); use CTXFLOW_MAIL_TRANSPORT=cloudflare",
       );
     }
+    assertMailFrom(env, "CTXFLOW_SMTP_URL (e.g. ctxflow@example.com)");
     if (!/^smtps?:\/\//.test(env.CTXFLOW_SMTP_URL)) {
       throw new Error("CTXFLOW_SMTP_URL must start with smtps:// or smtp://");
     }
@@ -104,15 +109,40 @@ export function assertMailEnv(env: NodeJS.ProcessEnv = process.env): void {
   }
 }
 
-/** `Name <addr>` (as written for SMTP) becomes the binding's address object; a bare address stays. */
-function parseAddress(value: string): string | { email: string; name: string } {
-  const open = value.lastIndexOf("<");
-  const close = value.lastIndexOf(">");
-  if (open < 1 || close !== value.length - 1) return value.trim();
-  return {
-    name: value.slice(0, open).trim(),
-    email: value.slice(open + 1, close).trim(),
-  };
+const BARE_ADDRESS = /^[^\s@<>",]+@[^\s@<>",]+$/;
+
+/**
+ * Parses a sender as written for SMTP: `addr@host`, `<addr@host>` or `Name <addr@host>` (the
+ * name may be quoted). Returns a bare address string, or an address object when there is a
+ * name; null when it is not a single valid address.
+ */
+function parseAddress(
+  value: string,
+): string | { email: string; name: string } | null {
+  const text = value.trim();
+  if (BARE_ADDRESS.test(text)) return text;
+  if (!text.endsWith(">")) return null;
+  const open = text.lastIndexOf("<");
+  if (open < 0) return null;
+  const email = text.slice(open + 1, -1).trim();
+  if (!BARE_ADDRESS.test(email)) return null;
+  let name = text.slice(0, open).trim();
+  if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
+    name = name.slice(1, -1).replace(/\\(.)/g, "$1");
+  }
+  return name === "" ? email : { email, name };
+}
+
+/** Throws unless `CTXFLOW_MAIL_FROM` is set and is a single valid address. */
+function assertMailFrom(env: NodeJS.ProcessEnv, why: string): void {
+  if (!env.CTXFLOW_MAIL_FROM) {
+    throw new Error(`CTXFLOW_MAIL_FROM is required with ${why}`);
+  }
+  if (parseAddress(env.CTXFLOW_MAIL_FROM) === null) {
+    throw new Error(
+      'CTXFLOW_MAIL_FROM must be one address: "addr@host" or "Name <addr@host>"',
+    );
+  }
 }
 
 /** Sends one email by Cloudflare Email Service (`send_email` binding, Workers only). */
@@ -120,11 +150,10 @@ async function sendByCloudflare(
   message: MailMessage,
   from: string,
 ): Promise<void> {
-  if (!isWorkers()) {
-    throw new Error("CTXFLOW_MAIL_TRANSPORT=cloudflare only works on Workers");
-  }
+  const address = parseAddress(from);
+  if (address === null) throw new Error("CTXFLOW_MAIL_FROM is not valid");
   await cloudflareBinding(EMAIL_BINDING, isSendEmail).send({
-    from: parseAddress(from),
+    from: address,
     ...message,
   });
 }
