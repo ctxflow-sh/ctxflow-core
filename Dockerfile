@@ -2,7 +2,8 @@
 # ctxflow-core image. Commands: (default) server, `migrate`, `bootstrap-roles` (see docker/entrypoint.sh).
 ARG NODE_VERSION=24
 
-FROM node:${NODE_VERSION}-alpine AS build
+# The output is plain JS (no native addons), so it is built on the host architecture even for arm64.
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS build
 WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./

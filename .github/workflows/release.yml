@@ -15,6 +15,7 @@ concurrency:
 jobs:
   image:
     name: Push ctxflow-core to GHCR
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     permissions:
       contents: read
