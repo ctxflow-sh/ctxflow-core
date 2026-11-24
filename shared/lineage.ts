@@ -144,7 +144,10 @@ export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
 
 /**
  * State of the source of an item NOW: its newest observer event, whatever the retrieval time. It
- * is context, not a verdict: C6 stays decided at t (`ItemLineage.sourceState`).
+ * is context, not a verdict: C6 stays decided at t (`ItemLineage.sourceState`). The newest event
+ * is taken across every source observer that names the source id (the verdict combines them too);
+ * when two observers disagree, `latest` is simply the most recent observation, not a reconciliation.
+ * Null without a source observer (S10) in the environment.
  */
 export interface LatestSource {
   /** Version of the source now; null when the observer sees none, or when it was deleted. */

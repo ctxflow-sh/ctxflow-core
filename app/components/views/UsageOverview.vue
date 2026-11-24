@@ -37,13 +37,13 @@ const metricGroups = computed(() => {
   const shown = [...HEADLINE, ...SUPPORT, "C6" as const].flatMap(
     (id) => byId.value.get(id) ?? [],
   );
-  if (caps === undefined || shown.every((m) => m.status !== "available")) {
+  if (caps === undefined || shown.every((m) => m.status === "unavailable")) {
     return [];
   }
   return groupBySignal(
     caps,
     shown
-      .filter((m) => m.status !== "available")
+      .filter((m) => m.status === "unavailable")
       .map((m) => ({
         code: m.id,
         label: m.label,
@@ -55,14 +55,14 @@ const omissionGroups = computed(() => {
   const { caps } = props;
   if (
     caps === undefined ||
-    props.omissions.kinds.every((k) => k.status !== "available")
+    props.omissions.kinds.every((k) => k.status === "unavailable")
   ) {
     return [];
   }
   return groupBySignal(
     caps,
     props.omissions.kinds
-      .filter((k) => k.status !== "available")
+      .filter((k) => k.status === "unavailable")
       .map((k) => ({
         code: k.kind,
         label: k.label,
@@ -125,7 +125,10 @@ const peak = computed(() =>
       </div>
     </section>
 
-    <section v-if="!hiddenMetrics.has('M8')" data-testid="usage-m8-support">
+    <section
+      v-if="support.length > 0 || !hiddenMetrics.has('M8')"
+      data-testid="usage-m8-support"
+    >
       <h2 class="mb-1 text-sm font-medium">
         How far to trust "retrieved context with overlap detected" (M8)
       </h2>
@@ -136,6 +139,7 @@ const peak = computed(() =>
       <div class="grid gap-4 md:grid-cols-3">
         <RatioStat v-for="m in support" :key="m.id" :metric="m" />
         <div
+          v-if="!hiddenMetrics.has('M8')"
           class="rounded-lg border border-border bg-card p-4"
           data-testid="usage-unlinked"
         >

@@ -2,8 +2,8 @@
 --
 -- `context_item_lineage` gets five columns appended: the newest `source_event` of the same source
 -- in the same environment, with no filter on t (the lineage verdict of C4 and C6 is still decided
--- at t and is not touched). A source with no event, or an item with no source id, has all five
--- NULL (`latest_observed_at IS NULL` = never observed). A deletion has version and hash NULL.
+-- at t and is not touched). A source with no event, an item with no source id, or an environment
+-- with no source observer (S10) has all five NULL (`latest_observed_at IS NULL` = never observed). A deletion has version and hash NULL.
 -- Read at query time, no cache. The lateral join is one index probe per item, backwards on
 -- `source_event_source_only_idx` (tenant, project, environment, source_id, observed_at, id), which
 -- already exists since 0030. `CREATE OR REPLACE VIEW` keeps the columns, the owner, the grants and
@@ -48,7 +48,7 @@ LEFT JOIN LATERAL (
          CASE WHEN e.op = 'delete' THEN NULL ELSE e.version END AS version,
          CASE WHEN e.op = 'delete' THEN NULL ELSE e.source_hash END AS source_hash
   FROM source_event e
-  WHERE i.source_key IS NOT NULL
+  WHERE i.source_key IS NOT NULL AND i.has_s10
     AND e.tenant_id = i.tenant_id AND e.project_id = i.project_id
     AND e.environment_id = i.environment_id AND e.source_id = i.source_key
   ORDER BY e.observed_at DESC, e.id DESC LIMIT 1
