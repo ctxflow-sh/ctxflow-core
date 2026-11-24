@@ -10,6 +10,7 @@ import {
 import { canonicalJson, jsonValueSchema, sha256Hex } from "../ledger/canonical";
 import { ADAPTER_SCHEMA } from "../semconv";
 import { loadSigningKey, signBytes } from "./signing";
+import { log } from "../log";
 
 /** Length of the digest in `config_version`: hex chars of the sha256. */
 const DIGEST_LENGTH = 16;
@@ -140,7 +141,7 @@ export function guardSchema<T>(run: () => T): T {
     return run();
   } catch (error) {
     if (error instanceof AdapterSchemaError) {
-      console.error(`adapters: ${error.message}`);
+      log.error(`adapters: ${error.message}`);
       throw createError({
         statusCode: 503,
         statusMessage: "Adapter schema is not usable",

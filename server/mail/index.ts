@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
+import { log } from "../log";
 /** A plain email: `text` is always sent, `html` is optional. */
 export interface MailMessage {
   to: string;
@@ -73,13 +74,13 @@ function smtpOptions(env: NodeJS.ProcessEnv): SMTPTransport.Options {
 export function assertMailEnv(env: NodeJS.ProcessEnv = process.env): void {
   const mode = resolveMode(env);
   if (mode === "smtp" && allowPlaintext(env)) {
-    console.warn(
-      "[mail] WARNING: CTXFLOW_SMTP_ALLOW_PLAINTEXT=1. SMTP may run without TLS; use it only for a local relay.",
+    log.warn(
+      "mail: CTXFLOW_SMTP_ALLOW_PLAINTEXT=1. SMTP may run without TLS; use it only for a local relay.",
     );
   }
   if (mode === "log") {
-    console.warn(
-      "[mail] WARNING: CTXFLOW_MAIL_TRANSPORT=log. Sign-in and invitation links are written to the server log; anyone with log access can sign in. Use SMTP in production.",
+    log.warn(
+      "mail: CTXFLOW_MAIL_TRANSPORT=log. Sign-in and invitation links are written to the server log; anyone with log access can sign in. Use SMTP in production.",
     );
   }
 }
@@ -89,9 +90,7 @@ export async function sendMail(message: MailMessage): Promise<void> {
   const env = process.env;
   const mode = resolveMode(env);
   if (mode !== "smtp") {
-    console.info(
-      `[mail] to ${message.to}: ${message.subject}\n${message.text}`,
-    );
+    log.info(`mail: to ${message.to}: ${message.subject}\n${message.text}`);
     return;
   }
   // eslint-disable-next-line sonarjs/no-clear-text-protocols -- smtps:// or STARTTLS (requireTLS) by default; plain SMTP only with CTXFLOW_SMTP_ALLOW_PLAINTEXT=1

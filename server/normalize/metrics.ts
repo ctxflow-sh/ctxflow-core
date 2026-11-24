@@ -1,7 +1,9 @@
+import { log } from "../log";
+
 /**
- * Structured logs and in-process counters of the normalizer. Logs are one JSON object per line
- * with names, ids and counts only, never span payloads or error messages (Drizzle messages hold
- * the SQL parameters). Counters are per process; the sweep task returns a snapshot.
+ * Logs and in-process counters of the normalizer. Logs carry names, ids and counts only, never
+ * span payloads or error messages (Drizzle messages hold the SQL parameters). Counters are per
+ * process; the sweep task returns a snapshot.
  */
 const counters = new Map<string, number>();
 
@@ -14,17 +16,11 @@ export function counterSnapshot(): Record<string, number> {
   return Object.fromEntries(counters);
 }
 
-/** One JSON line on stderr. */
+/** One structured error line (see `server/log.ts`); `error` adds its name, code and stack frames. */
 export function logEvent(
   event: string,
   fields: Record<string, string | number | null>,
+  error?: unknown,
 ): void {
-  console.error(
-    JSON.stringify({
-      level: "error",
-      ts: new Date().toISOString(),
-      event,
-      ...fields,
-    }),
-  );
+  log.error(event, fields, error);
 }

@@ -7,6 +7,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
 import { ac, roles } from "#shared/access";
 import { organizationNameSchema } from "#shared/tenancy";
+import { logLine } from "../log";
 import { CLIENT_IP_HEADER } from "./client-ip";
 import { sendInvitation } from "./send-invitation";
 import { sendMagicLink } from "./send-magic-link";
@@ -73,6 +74,18 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   const googleId = process.env.GOOGLE_CLIENT_ID;
   const googleSecret = process.env.GOOGLE_CLIENT_SECRET;
   return betterAuth({
+    // Same JSON lines as the rest of the server in production; the dev console keeps the default.
+    logger: import.meta.dev
+      ? undefined
+      : {
+          log: (level, message, ...args) =>
+            logLine(
+              level,
+              `auth: ${message}`,
+              {},
+              args.find((arg): arg is Error => arg instanceof Error),
+            ),
+        },
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     rateLimit: {
       // Better Auth enables it only when NODE_ENV=production; a built server always limits.

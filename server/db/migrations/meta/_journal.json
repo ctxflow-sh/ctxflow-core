@@ -260,6 +260,13 @@
       "when": 1795700000000,
       "tag": "0036_api_key_rejection",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795800000000,
+      "tag": "0037_ingest_health",
+      "breakpoints": true
     }
   ]
 }

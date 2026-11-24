@@ -6,6 +6,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 import { ADAPTER_SIGNATURE_ALGORITHM } from "#shared/adapters";
+import { log } from "../log";
 
 /** Environment variable that holds the private signing key of the deployment. */
 const SIGNING_KEY_ENV = "CTXFLOW_ADAPTER_SIGNING_KEY";
@@ -112,7 +113,7 @@ export function loadPublicSigningKey(
     if (error instanceof SigningKeyError) {
       // Unset is the normal "no key" state; a set but unreadable key is a deployment error.
       if ((env[SIGNING_KEY_ENV] ?? "").trim() !== "") {
-        console.error(`adapters: ${error.message}`);
+        log.error(`adapters: ${error.message}`);
       }
       return null;
     }
