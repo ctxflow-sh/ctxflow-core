@@ -8,6 +8,7 @@
     "server/plugins/**/*.ts",
     "server/tasks/**/*.ts",
     "scripts/*.ts",
+    "workers/entry.ts",
     "tests/**/*.ts"
   ],
   "project": [
@@ -24,6 +25,7 @@
     "vue-tsc",
     "@types/markdown-it"
   ],
+  "ignoreIssues": { "workers/entry.ts": ["unlisted"] },
   "ignore": [
     "server/semconv/generated.ts",
     "server/db/migrations/**",
