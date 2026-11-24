@@ -6,6 +6,7 @@ import {
 } from "#shared/adapters";
 import { documentOf, nameAndKind } from "../../control/adapters";
 import { latestPublished } from "../../control/store";
+import { log } from "../../log";
 
 /**
  * Published adapters of the environment of the presented API key (`Authorization: Bearer`, like
@@ -49,9 +50,7 @@ export default defineEventHandler(async (event) => {
     .sort((a, b) => Number(a.name > b.name) - Number(a.name < b.name));
   // Best effort: a failure to record the use of the key must not fail the request.
   await touchApiKey(key).catch((error: unknown) => {
-    console.error(
-      `adapters: last_used_at not updated (${describeError(error)})`,
-    );
+    log.error("adapters: last_used_at not updated", {}, error);
   });
   const text = JSON.stringify(
     publishedAdaptersResponseSchema.parse({ adapters }),

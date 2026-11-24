@@ -11,6 +11,7 @@ import {
   type WireFormat,
 } from "../../ingest";
 import { LedgerLimitError, appendSpans } from "../../ledger";
+import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
 
 const gunzipAsync = promisify(gunzip);
@@ -38,7 +39,7 @@ export default defineEventHandler(async (event) => {
     return await ingest(event, format);
   } catch (error) {
     // Anything that is not a client mistake is retryable: OTLP exporters retry 503, not 500.
-    console.error(`ingest: unavailable (${describeError(error)})`);
+    log.error("ingest: unavailable", { route: "/v1/traces" }, error);
     setResponseHeader(event, "retry-after", RETRY_AFTER_SECONDS);
     return fail(
       event,
@@ -133,7 +134,11 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   }
   // Best effort: a failure to record the use of the key must not fail an accepted request.
   await touchApiKey(key).catch((error: unknown) => {
-    console.error(`ingest: last_used_at not updated (${describeError(error)})`);
+    log.error(
+      "ingest: last_used_at not updated",
+      { route: "/v1/traces" },
+      error,
+    );
   });
 
   if (format === "protobuf") {

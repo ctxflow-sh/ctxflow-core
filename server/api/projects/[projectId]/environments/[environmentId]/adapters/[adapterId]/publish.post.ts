@@ -21,6 +21,7 @@ import {
   requireAdapter,
 } from "../../../../../../../control/store";
 import { adapterVersion } from "../../../../../../../db/schema";
+import { log } from "../../../../../../../log";
 
 /**
  * Publishes the draft the caller reviewed (`{ draftId, digest }`: its id and the JCS digest of its content): validates it against the adapter schema,
@@ -101,7 +102,7 @@ function signOrFail(
     return signDocument(document, name, version);
   } catch (error) {
     if (error instanceof SigningKeyError) {
-      console.error(`adapters: ${error.message}`);
+      log.error(`adapters: ${error.message}`);
       throw createError({
         statusCode: 503,
         statusMessage: "Adapter signing key is not configured",

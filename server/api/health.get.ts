@@ -1,7 +1,11 @@
 import { sql } from "drizzle-orm";
 import { SEMCONV_VERSION } from "../semconv";
 
-/** Liveness and database reachability. */
+/**
+ * Liveness and database reachability only: 200 while the process and the database answer. Use it
+ * for the container healthcheck. Ingestion staleness is `/api/health/ingest`, so a quiet period
+ * never restarts the container.
+ */
 export default defineEventHandler(async (event) => {
   try {
     await useDb().execute(sql`select 1`);
