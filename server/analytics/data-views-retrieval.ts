@@ -111,8 +111,9 @@ const isRow = <T extends { key: string | null }>(
 function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
   return sql`
     live0 as materialized (select * from live_chunk_in_range(${fnArgs(chain, query)})),
-    seen as materialized (select item_ref from retrieved_chunk_ref(${fnArgs(chain, query)})),
-    seen_src as materialized (select source_id from retrieved_source_ref(${fnArgs(chain, query)})),
+    seen0 as materialized (select * from retrieved_chunk_ref(${fnArgs(chain, query)})),
+    seen as (select distinct item_ref from seen0),
+    seen_src as (select distinct source_id from seen0 where source_id is not null),
     idx as (
       select distinct e.chunk_id from index_event e
       where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
