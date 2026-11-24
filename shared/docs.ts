@@ -45,10 +45,12 @@ export function headingId(text: string): string {
 /** Section of the instrumentation quickstart (`/docs/quickstart`) that explains each signal; none for the ones with no section. */
 export const SIGNAL_GUIDE_ANCHOR: Partial<Record<SignalId, string>> = {
   S1: "3-the-minimal-agent",
+  S2: "identity",
   S3: "instrument-retrieval-tools-and-the-answer-rag",
   S4: "instrument-retrieval-tools-and-the-answer-rag",
   S5: "source-hash",
   S6: "source-hash",
+  S7: "usage",
   S9: "observer-index",
   S10: "observer-source",
 };
