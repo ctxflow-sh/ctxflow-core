@@ -1,13 +1,14 @@
 import { eq, sql } from "drizzle-orm";
 import {
   publishAdapterBodySchema,
+  type UnavailableReason,
   type AdapterVersion,
 } from "#shared/adapters";
 import {
   ADAPTER_SCHEMA_ID,
   documentDigest,
-  AdapterSchemaError,
-  adapterDocumentErrors,
+  assertPublishable,
+  guardSchema,
   documentOf,
   signDocument,
   toAdapterVersion,
@@ -56,20 +57,7 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
               "The open draft is not the one reviewed: its id or content changed",
           });
         }
-        const errors = guardSchema(() => adapterDocumentErrors(document));
-        const version = document.version;
-        if (
-          errors.length > 0 ||
-          typeof version !== "string" ||
-          document.name !== current.name ||
-          document.kind !== current.kind
-        ) {
-          throw createError({
-            statusCode: 422,
-            statusMessage: "Invalid adapter document",
-            data: { errors },
-          });
-        }
+        const { version } = assertPublishable(document, current);
         const signed = guardSchema(() =>
           signOrFail(document, current.name, version),
         );
@@ -103,22 +91,6 @@ export default defineEventHandler(async (event): Promise<AdapterVersion> => {
   }
 });
 
-/** Maps an uncompilable adapter schema to 503 (a deployment error). */
-function guardSchema<T>(run: () => T): T {
-  try {
-    return run();
-  } catch (error) {
-    if (error instanceof AdapterSchemaError) {
-      console.error(`adapters: ${error.message}`);
-      throw createError({
-        statusCode: 503,
-        statusMessage: "Adapter schema is not usable",
-      });
-    }
-    throw error;
-  }
-}
-
 /** Signs, mapping a missing or invalid deployment key to 503 (an operator error). */
 function signOrFail(
   document: ReturnType<typeof documentOf>,
@@ -133,6 +105,7 @@ function signOrFail(
       throw createError({
         statusCode: 503,
         statusMessage: "Adapter signing key is not configured",
+        data: { reason: "no-key" satisfies UnavailableReason },
       });
     }
     throw error;

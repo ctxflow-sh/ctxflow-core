@@ -35,7 +35,7 @@ export const adapterDocumentSchema = z
   });
 export type AdapterDocument = z.infer<typeof adapterDocumentSchema>;
 
-/** Body of `POST .../adapters` and `PUT .../adapters/:adapterId/draft`. */
+/** Body of `POST .../adapters`, `POST .../validate` and `PUT .../adapters/:adapterId/draft`. */
 export const adapterDraftBodySchema = z.object({
   document: adapterDocumentSchema,
 });
@@ -49,6 +49,40 @@ export const publishAdapterBodySchema = z.object({
 
 /** Signature algorithm of every published version. */
 export const ADAPTER_SIGNATURE_ALGORITHM = "Ed25519" as const;
+
+/** Response of `POST .../adapters/:adapterId/validate` when the document would publish. */
+export const validateAdapterResponseSchema = z.object({
+  ok: z.literal(true),
+  /** First 16 hex of sha256 of the JCS bytes of the document: what a publish of it would carry. */
+  digest: z.string().regex(/^[0-9a-f]{16}$/),
+  /** `<name>@<version>+<digest>` the publish would give. */
+  configVersion: z.string(),
+});
+export type ValidateAdapterResponse = z.infer<
+  typeof validateAdapterResponseSchema
+>;
+
+/** Public half of the deployment signing key, which a worker pins. */
+const publicSigningKeySchema = z.object({
+  algorithm: z.literal(ADAPTER_SIGNATURE_ALGORITHM),
+  /** Same id as `keyId` in the versions signed with this key. */
+  keyId: z.string(),
+  /** SPKI PEM of the Ed25519 public key. */
+  publicKeyPem: z.string(),
+});
+
+/**
+ * Response of `GET /api/adapters/signing-key`. `signingKey` is `null` when the deployment has no
+ * usable key (unset or malformed); a wrapper, because a bare `null` body would be a 204.
+ */
+export const signingKeyResponseSchema = z.object({
+  signingKey: publicSigningKeySchema.nullable(),
+});
+export type SigningKeyResponse = z.infer<typeof signingKeyResponseSchema>;
+
+/** Why a 503 of the adapters API happened: the schema cannot be used, or the deployment has no usable key. */
+export const unavailableReasonSchema = z.enum(["schema", "no-key"]);
+export type UnavailableReason = z.infer<typeof unavailableReasonSchema>;
 
 /** One version of an adapter as the management API lists it. */
 export const adapterVersionSchema = z.object({

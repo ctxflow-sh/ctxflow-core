@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import type { FullConfig } from "@playwright/test";
 import { startBuiltServer } from "../support/server.ts";
 import { setupStack } from "../support/stack.ts";
@@ -21,7 +21,13 @@ export default async function globalSetup(
   const stack = setupStack("E2E");
   try {
     const authSecret = randomBytes(32).toString("hex");
-    const server = await startBuiltServer(stack.appUrl, authSecret);
+    // A signing key, so the pages that publish adapters work against the real server.
+    const signingKey = generateKeyPairSync("ed25519")
+      .privateKey.export({ format: "pem", type: "pkcs8" })
+      .toString();
+    const server = await startBuiltServer(stack.appUrl, authSecret, {
+      CTXFLOW_ADAPTER_SIGNING_KEY: signingKey,
+    });
     process.env[E2E_ENV.adminUrl] = stack.adminUrl;
     process.env[E2E_ENV.baseUrl] = server.baseUrl;
     process.env[E2E_ENV.authSecret] = authSecret;

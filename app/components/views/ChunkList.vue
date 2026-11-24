@@ -11,10 +11,12 @@ import {
   type ContextItemView,
   type ItemUsage,
 } from "#shared/agent-read";
+import LatestSource from "@/components/views/LatestSource.vue";
 import LineageBadge from "@/components/views/LineageBadge.vue";
 import UsageBadge from "@/components/views/UsageBadge.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatClock, formatScore, shortHash } from "@/lib/format";
+import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { C4_LABEL } from "@/lib/lineage";
 
 const props = defineProps<{
@@ -52,6 +54,14 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
     spanHash === undefined && l.hashOrigin === "index-c1"
       ? "not declared (decided by index C1)"
       : `hash ${shortHash(spanHash)}`;
+  const now = l.latest;
+  let latest: string | null = null;
+  if (now?.deleted === true)
+    latest = `deleted · seen ${formatClock(now.observedAt)} UTC`;
+  else if (now !== null && now.hash !== null)
+    latest = `${now.version ?? "no version"} · hash ${shortHash(now.hash)}`;
+  else if (now !== null)
+    latest = `${now.version ?? "no version"} · ${now.level === "N1" ? "not visible at level N1" : "no hash published"}`;
   const ids = (label: string, list: number[]): EvidenceRow => ({
     label,
     value: list.length > 0 ? list.join(", ") : null,
@@ -71,6 +81,11 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
     {
       label: "Published at t",
       value: published,
+      empty: "no source observation",
+    },
+    {
+      label: "Now",
+      value: latest,
       empty: "no source observation",
     },
     {
@@ -178,11 +193,11 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
                   ? 'border-destructive/50 text-destructive'
                   : 'border-dashed text-muted-foreground',
             ]"
-            title="C4: was this chunk in the index at the retrieval time? Separate from the source state."
+            :title="`C4: was this chunk in the index at the retrieval time? Separate from the source state. Reason: ${c.lineage.validityReasonCode}`"
             data-testid="lineage-c4"
             :data-validity="c.lineage.validity"
-            >{{ C4_LABEL[c.lineage.validity] }} ·
-            {{ c.lineage.validityReasonCode }}</Badge
+            :data-reason="c.lineage.validityReasonCode"
+            >{{ C4_LABEL[c.lineage.validityReasonCode] }}</Badge
           >
         </div>
         <p
@@ -197,6 +212,7 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
         >
           {{ c.lineage.sourceReason }}
         </p>
+        <LatestSource :item="c" />
         <p
           v-if="c.lineage.sourceUnlockedBy"
           class="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground"
@@ -208,10 +224,11 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
           />
           <span
             >Needs
-            <span class="text-foreground">{{
-              c.lineage.sourceUnlockedBy
-            }}</span></span
-          >
+            <span class="text-foreground"
+              ><DocLinkedText
+                :text="c.lineage.sourceUnlockedBy"
+                :code="c.lineage.sourceReasonCode" /></span
+          ></span>
         </p>
         <p
           v-if="c.lineage.validityUnlockedBy"
@@ -224,10 +241,11 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
           />
           <span
             >Index needs
-            <span class="text-foreground">{{
-              c.lineage.validityUnlockedBy
-            }}</span></span
-          >
+            <span class="text-foreground"
+              ><DocLinkedText
+                :text="c.lineage.validityUnlockedBy"
+                :code="c.lineage.validityReasonCode" /></span
+          ></span>
         </p>
 
         <details class="group mt-1.5" data-testid="lineage-evidence">

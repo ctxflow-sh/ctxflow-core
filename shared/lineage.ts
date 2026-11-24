@@ -116,13 +116,13 @@ export const LINEAGE_UNLOCKED_BY: Partial<
   no_index_signal: `S9 ${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
   no_source_signal: `S10 ${SIGNAL_CATALOG.S10.name}: ${SIGNAL_CATALOG.S10.unlockedBy}`,
   never_observed:
-    "Start the index observer (S9) before the retrievals you want to judge",
+    "An index observer (S9) already running at the retrieval: only retrievals after its first event for the chunk can be judged",
   no_retrieval_time: "A start time on the tool call or turn span",
   no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
   no_item_hash:
     "ctxflow.source_hash in document.metadata of the retriever spans, or an index observer (S9) that declares it",
   source_not_observed:
-    "Start the source observer (S10) before the retrievals you want to judge",
+    "A source observer (S10) already running at the retrieval: only retrievals after its first observation can be judged",
   source_level_n1: "Observe the source at level N2 (hash of the original)",
   no_published_hash:
     "Source observer events (S10) of level N2 that carry source_hash",
@@ -141,6 +141,25 @@ export const LINEAGE_CONFIDENCES = [
 /** Level of an observer event: N1 (no hash of the original) or N2. */
 export const OBSERVER_LEVELS = ["N1", "N2"] as const;
 export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
+
+/**
+ * State of the source of an item NOW: its newest observer event, whatever the retrieval time. It
+ * is context, not a verdict: C6 stays decided at t (`ItemLineage.sourceState`). The newest event
+ * is taken across every source observer that names the source id (the verdict combines them too);
+ * when two observers disagree, `latest` is simply the most recent observation, not a reconciliation.
+ * Null without a source observer (S10) in the environment.
+ */
+export interface LatestSource {
+  /** Version of the source now; null when the observer sees none, or when it was deleted. */
+  version: string | null;
+  /** Source hash now (level N2); null at N1, or when it was deleted. */
+  hash: string | null;
+  /** When the source observer saw this state (ISO 8601). */
+  observedAt: string;
+  /** The newest event is a deletion; `version` and `hash` are then null. */
+  deleted: boolean;
+  level: ObserverLevel;
+}
 
 /**
  * Lineage of one retrieved context item (`ContextItemView.lineage`): the state of the chunk in
@@ -169,6 +188,8 @@ export interface ItemLineage {
     level: ObserverLevel | null;
   };
   hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  /** Source state now, read at query time; null = the source was never observed or has no id. */
+  latest: LatestSource | null;
   confidence: (typeof LINEAGE_CONFIDENCES)[number];
   /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
   indexNames: string[];

@@ -126,7 +126,7 @@ const missing = computed(() => ({
         />
         <TurnHeader :turn="turn" class="mb-8" />
         <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <TurnTimeline :turn="turn" :missing="missing" />
+          <TurnTimeline :turn="turn" :missing="missing" grouped />
           <aside
             class="lg:sticky lg:top-6 lg:self-start"
             data-testid="turn-omissions"
@@ -139,6 +139,7 @@ const missing = computed(() => ({
             <OmissionList
               :omissions="turn.omissions"
               :unavailable="turn.unavailableOmissions"
+              :caps="view.caps.value"
             />
           </aside>
         </div>

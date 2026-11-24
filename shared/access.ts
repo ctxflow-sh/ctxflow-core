@@ -23,6 +23,8 @@ const viewerStatements = {
   project: ["read"],
   environment: ["read"],
   apiKey: ["read"],
+  /** Members and viewers see adapters and their versions; only owner and admin change them. */
+  adapter: ["read"],
 } as const;
 
 /** Full control, including deleting the organization. */

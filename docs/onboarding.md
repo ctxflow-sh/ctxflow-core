@@ -56,13 +56,13 @@ A new environment shows one of two screens instead of the views:
 
 The views:
 
-| View          | What you find                                                                                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Conversations | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                        |
-| Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version), tool calls (client and server side), tokens and usage.       |
-| Actions       | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified. |
-| Catalog       | The documents your agent retrieved (by `source_id`): times retrieved, turns, how many times the answer overlapped them, versions seen. Open one to see its chunks.                                            |
-| Usage         | The metrics M3, M4, M5 and M8 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                             |
+| View          | What you find                                                                                                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Conversations | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                               |
+| Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side), tokens and usage. |
+| Actions       | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                        |
+| Catalog       | The documents your agent retrieved (by `source_id`): times retrieved, turns, how many times the answer overlapped them, versions seen. Open one to see its chunks.                                                                                                                   |
+| Usage         | The metrics M3, M4, M5, M8 and C6 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                                                                                                |
 
 **"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow-edge usage evaluator". Send that data and the figure appears; nothing else to configure. The signals:
 
@@ -75,6 +75,8 @@ The views:
 | S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)       |
 | S6     | Item content hash  | ctxflow-edge `CustodyProcessor`                                                                  |
 | S7     | Usage              | ctxflow-edge usage evaluator (needs the edge worker and spans that carry text)                   |
+| S9     | Index observer     | [Index observer](edge-quickstart.md#observer-index) (`observe index`)                            |
+| S10    | Source observer    | [Source observer](edge-quickstart.md#observer-source) (`observe source`)                         |
 
 ## 7. Read the results through the API
 
@@ -174,22 +176,25 @@ Query (all optional): `from` (inclusive) and `to` (exclusive), ISO 8601 with a t
 | `M8`          | Scored items with overlap detected between the item text and the answer / scored items linked to a retrieved item, in turns with a complete usage assessment | scored items    |
 | `M8_SCORED`   | Items the usage evaluator scored / all context items of the turn, in turns with a complete usage assessment                                                  | context items   |
 | `M8_COMPLETE` | Turns whose usage assessment reports all the retrievals / turns with a usage assessment                                                                      | turns           |
+| `C6`          | Retrieved items whose source was deleted or had another hash when retrieved (stale) / items whose source state is known (current or stale)                   | retrieved items |
 
 Notes:
 
 - **M4 is the share of server tool calls tied to a user and a conversation.** It counts **server tool calls only**. A tool that runs inside your agent process and sends no span from a server (for example a client-only function tool) is a client call and is not in M4: with only such calls M4 is `0` of `0`. M4 is about calls the server side saw and could tie to a user and a conversation.
 - **M8 says "overlap detected", never "ignored".** The check is `lexical-overlap-v1` (3-grams, threshold 0.2); how well it matches a human judgment is unknown. `unlinkedAssessments` counts scored items with no retrieved item behind them; they are not in M8.
+- **C6 is the stale-context rate, and it has a coverage.** Items whose state is `unknown` or `ambiguous` are never counted as current or stale: they are in `coverage` (see "Is the context current?"). Its `status` is `available` (every item has a known state), `partial` (the figures cover the known items only) or `unavailable` (no item has a known state: no figure, never 0). It needs S4 and S10; S9 and `ctxflow.source_hash` raise the share of known items.
 - **`unavailable`.** A metric whose signals are missing in the environment comes with `"status":"unavailable"`, `numerator`, `denominator` and `ratio` as `null`, and a `reason` that names the missing signal and what unlocks it. It is never `0`. `M3` is unavailable only when the environment has recorded no retrieval call at all. An available metric with denominator 0 has `ratio: null` and a `reason`.
 
 ### Omissions
 
-What a turn shows it lacks. There are three kinds today. Each comes with a reason and the ids of the evidence behind it. Two more kinds of the architecture (`stale_context`, `unattributed`) are not computed.
+What a turn shows it lacks. There are four kinds today. Each comes with a reason and the ids of the evidence behind it. One more kind of the architecture (`unattributed`) is not computed.
 
-| Kind              | Definition                                                                                                                                                                                                        | Needs                                                     |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `context_ignored` | A retrieved item scored by `lexical-overlap-v1` whose text does **not overlap** the answer, in a turn with a complete usage assessment. Read it as "no overlap detected", not as proof that the agent ignored it. | S4 retrieval with ids, S7 usage                           |
-| `no_retrieval`    | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval).                       | S1 turn, S3 tools, and retrieval calls in the environment |
-| `tool_failed`     | A tool call, client or server side, with status `error`. The client and the server call of one pair count once.                                                                                                   | S3 tools                                                  |
+| Kind              | Definition                                                                                                                                                                                                        | Needs                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `context_ignored` | A retrieved item scored by `lexical-overlap-v1` whose text does **not overlap** the answer, in a turn with a complete usage assessment. Read it as "no overlap detected", not as proof that the agent ignored it. | S4 retrieval with ids, S7 usage                                                      |
+| `no_retrieval`    | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval).                       | S1 turn, S3 tools, and retrieval calls in the environment                            |
+| `tool_failed`     | A tool call, client or server side, with status `error`. The client and the server call of one pair count once.                                                                                                   | S3 tools                                                                             |
+| `stale_context`   | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                 | S4 retrieval with ids, S10 source observer, and at least one item with a known state |
 
 **Availability.** A kind whose signals are missing is `unavailable` with a `reason`. It is never counted as 0, and its rows are not listed (without the signals they would be false: with no retrieval recorded, every turn would lack one). `no_retrieval` also needs retrieval calls to exist in the environment.
 
@@ -213,7 +218,45 @@ curl -H "Cookie: <cookie>" \
 #  "nextCursor":null,"unavailable":[{"kind":"...","reason":"..."}]}
 ```
 
-Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`context_ignored`, `no_retrieval` or `tool_failed`), `limit` and `cursor`. The omissions of one turn are also inside its detail (`omissions`), for the available kinds only. There is no per-conversation omissions endpoint.
+Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`context_ignored`, `no_retrieval`, `tool_failed` or `stale_context`), `limit` and `cursor`. The omissions of one turn are also inside its detail (`omissions`), for the available kinds only. There is no per-conversation omissions endpoint.
+
+### Is the context current? (C4, C6)
+
+For each chunk the agent retrieved, ctxflow says whether the document it came from was still the published one at the moment of the retrieval. It does this at read time from two optional observers that run next to your systems (see the [observers guide](edge-quickstart.md#observers)): the **index observer** (S9) watches your vector index, the **source observer** (S10) watches where the documents live. Without them every chunk is `unknown`: ctxflow never guesses.
+
+**The mark of a chunk** (turn detail, and `lineage` in the API) has two parts:
+
+- **Source state (C6)**, the main mark:
+  - `current`: the hash of the chunk equals the hash the source published at that time (`hash_match`).
+  - `stale`: the source had been deleted (`source_deleted`) or its hash differed from the chunk's (`hash_mismatch`).
+  - `ambiguous`: the retrieval fell inside the poll window of the change (`within_poll_window`), or in a gap that a resync closes (`resync_gap`), or several sources or indexes disagree (`multiple_sources`, `multiple_indexes`). It may have been current or stale.
+  - `unknown`: ctxflow lacks something to judge. The reason says what: no `ctxflow.source_id` on the item (`no_source_id`), no `ctxflow.source_hash` (`no_item_hash`), the source was not observed yet when the chunk was retrieved (`source_not_observed`), the observer only sees the source at level N1, without a hash of the original file (`source_level_n1`), the source event has no hash (`no_published_hash`), no source observer at all (`no_source_signal`) or no start time for the retrieval (`no_retrieval_time`).
+- **Index validity (C4)**, a second label: "in the index at that time", "removed from the index before", "not yet indexed", or "index state ambiguous". It is separate from C6: a chunk can be in the index and still stale against its source.
+
+**The C6 card** (Usage view and `C6` in `/metrics`) shows the share of stale items over the items with a known state. Next to it, always, the coverage: how many items are known, how many are **ambiguous**, and how many are unknown, split by reason. The card is `available` when every item is known, `partial` when some are not (the rate covers the known ones only), and `n/a` when none is known (no rate, never 0 %). "C6 on 3 of 5 sources" counts the sources with at least one known item. Items retrieved before the source observer's first observation stay unknown; only later retrievals can be judged.
+
+**`stale_context`** is the omission made of the stale items: one per turn and chunk, with `source_deleted` or `hash_mismatch` as reason. It is `unavailable` until at least one item has a known state.
+
+What to install to unlock each part:
+
+| You want                                                    | You need                                                                                                                                  |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Any C6 verdict, the C6 card, `stale_context`                | S10: run the [source observer](edge-quickstart.md#observer-source) and send `ctxflow.source_id` and `ctxflow.source_version`              |
+| A hash to compare (otherwise `no_item_hash`)                | Set `ctxflow.source_hash` on the retrieved items, see [source hash](edge-quickstart.md#source-hash), or let the index observer declare it |
+| `current` and `stale` by hash (otherwise `source_level_n1`) | The source observer at level N2: it publishes the sha256 of the original file                                                             |
+| Whether the chunk was in the index (C4)                     | S9: run the [index observer](edge-quickstart.md#observer-index) for your Postgres/pgvector index                                          |
+| Observer settings without redeploying (adapters)            | Publish signed adapters from the **Adapters** page of the environment, see [Publish adapters](#publish-adapters)                          |
+
+### Publish adapters
+
+An owner or admin manages the adapters of an environment in **Adapters** (sidebar, under the environment). Members see the adapters and their versions, and cannot change them.
+
+1. **Create.** Choose **New adapter**, write the JSON document (`kind` `index` or `source`, `name`, `version`, `connection`, ...) and choose **Create draft**. Name and kind are fixed afterwards.
+2. **Validate.** Choose **Validate**: it runs the checks of a publish without signing, and each error shows its path and its line. Fix the document and **Save draft**.
+3. **Publish.** Choose **Review and publish**: you see the digest and the changes against the latest published version. **Publish** signs and freezes exactly that content. A change is always a new `version`.
+4. **Worker.** The panel **Worker setup** of the page shows the public key and the variables of the worker. Set them as in [observers](edge-quickstart.md#observers). An index adapter also needs the view in your database (`observe index --print-view`).
+
+If the page says that the deployment cannot sign, the operator must set `CTXFLOW_ADAPTER_SIGNING_KEY` first.
 
 ### Actions per user
 
@@ -258,20 +301,21 @@ curl -G -H "Cookie: <cookie>" \
 
 ## Operator notes
 
-Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production` and these variables:
+Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production` and these variables. It listens on `PORT` (default 3000) and `HOST` (default all interfaces):
 
-| Variable                                   | Required   | Purpose                                                                                              |
-| ------------------------------------------ | ---------- | ---------------------------------------------------------------------------------------------------- |
-| `NUXT_DATABASE_URL`                        | yes        | Postgres connection as the `ctxflow_app` role                                                        |
-| `BETTER_AUTH_SECRET`                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                           |
-| `BETTER_AUTH_URL`                          | yes        | Public base URL of the server                                                                        |
-| `CTXFLOW_SMTP_URL`                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                |
-| `CTXFLOW_MAIL_FROM`                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                    |
-| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required |
-| `CTXFLOW_MAIL_TRANSPORT`                   | no         | `log`: write emails (links) to the server log instead of sending. Trials only                        |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no         | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                               |
-| `CTXFLOW_TRUSTED_IP_HEADER`                | no         | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                |
-| `DATABASE_MIGRATION_URL`                   | migrations | Postgres connection as the owner role `ctxflow`, only for `pnpm db:migrate` (see Database)           |
+| Variable                                   | Required            | Purpose                                                                                                                  |
+| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `NUXT_DATABASE_URL`                        | yes                 | Postgres connection as the `ctxflow_app` role                                                                            |
+| `BETTER_AUTH_SECRET`                       | yes                 | 32+ characters (`openssl rand -base64 32`)                                                                               |
+| `BETTER_AUTH_URL`                          | yes                 | Public base URL of the server                                                                                            |
+| `CTXFLOW_SMTP_URL`                         | see mail            | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                                    |
+| `CTXFLOW_MAIL_FROM`                        | with SMTP           | Sender address, for example `ctxflow@example.com`                                                                        |
+| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`             | no                  | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required                     |
+| `CTXFLOW_MAIL_TRANSPORT`                   | no                  | `log`: write emails (links) to the server log instead of sending. Trials only                                            |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no                  | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                                   |
+| `CTXFLOW_ADAPTER_SIGNING_KEY`              | to publish adapters | Ed25519 private key (PKCS#8 PEM, or base64 of the 32-byte seed) that signs published adapters. Not needed to run the app |
+| `CTXFLOW_TRUSTED_IP_HEADER`                | no                  | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                                    |
+| `DATABASE_MIGRATION_URL`                   | migrations          | Postgres connection as the owner role `ctxflow`, only for `pnpm db:migrate` (see Database)                               |
 
 **Mail.** Sign-in links and invitations are sent by SMTP. A built server (`node .output/server/index.mjs`, whatever `NODE_ENV` is) refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
 
