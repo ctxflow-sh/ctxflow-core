@@ -13,6 +13,7 @@ import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
+import UnevaluatedSignals from "@/components/views/UnevaluatedSignals.vue";
 import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
 
 const props = defineProps<{
@@ -113,6 +114,7 @@ const peak = computed(() =>
 <template>
   <div class="flex flex-col gap-8">
     <StoppedSignals :signals="stopped" />
+    <UnevaluatedSignals :caps="caps" />
     <section>
       <div
         class="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
