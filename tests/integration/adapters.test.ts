@@ -125,7 +125,7 @@ describe("adapters in the control plane (M11 T5)", () => {
     const [served] = body.adapters;
     expect(served?.configVersion).toBe(version.configVersion);
     expect(served?.signatureAlgorithm).toBe("Ed25519");
-    expect(served?.schemaId).toBe("urn:ctxflow:semconv:0.1.0:adapter");
+    expect(served?.schemaId).toBe("urn:ctxflow:semconv:0.2.0:adapter");
     expect(served?.document).toEqual(DOCUMENT);
     // The signature covers exactly the JCS bytes of the document.
     expect(

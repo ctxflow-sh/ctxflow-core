@@ -19,7 +19,7 @@ export const SIGNING_KEY: SigningKeyResponse["signingKey"] = {
   publicKeyPem:
     "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----",
 };
-export const SCHEMA_ID = "urn:ctxflow:semconv:0.1.0:adapter";
+export const SCHEMA_ID = "urn:ctxflow:semconv:0.2.0:adapter";
 
 /** Index adapter v1 (published). */
 export const DOC_INDEX_V1: AdapterDocument = {
