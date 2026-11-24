@@ -2,8 +2,7 @@
  * OTLP trace ingestion (M05 T8): decode (protobuf or JSON), custody guard, semconv validation,
  * canonical ledger spans. Pure functions; the HTTP route and the ledger call them.
  */
-import Ajv2020 from "ajv/dist/2020.js";
-import { ATTRIBUTES_SCHEMA } from "../semconv";
+import validateAttributes from "../semconv/attributes.validator.generated.mjs";
 import type { JsonValue, LedgerBatch } from "../ledger";
 import {
   Rejection,
@@ -34,8 +33,6 @@ export {
 } from "./otlp-proto";
 
 export type WireFormat = "protobuf" | "json";
-
-const validateAttributes = new Ajv2020().compile(ATTRIBUTES_SCHEMA);
 
 /** Decodes a request body into the typed OTLP model. Throws {@link Rejection} when malformed. */
 export function decodeTraceRequest(

@@ -1,4 +1,4 @@
-import Ajv2020, { type ValidateFunction } from "ajv/dist/2020.js";
+import type { ValidateFunction } from "ajv";
 import { z } from "zod";
 import {
   adapterDocumentSchema,
@@ -9,6 +9,7 @@ import {
 } from "#shared/adapters";
 import { canonicalJson, jsonValueSchema, sha256Hex } from "../ledger/canonical";
 import { ADAPTER_SCHEMA } from "../semconv";
+import validateAdapter from "../semconv/adapter.validator.generated.mjs";
 import { loadSigningKey, signBytes } from "./signing";
 import { log } from "../log";
 
@@ -18,19 +19,9 @@ const DIGEST_LENGTH = 16;
 /** The adapter schema cannot be compiled: a deployment error, not a client error. */
 class AdapterSchemaError extends Error {}
 
-let compiled: ValidateFunction | undefined;
-
-/** Compiles the adapter schema on first use, so a schema Ajv rejects never breaks module load. */
+/** The adapter schema validator, precompiled by `scripts/compile-validators.ts` (no runtime codegen). */
 function validator(): ValidateFunction {
-  if (compiled) return compiled;
-  try {
-    compiled = new Ajv2020({ allErrors: true }).compile(ADAPTER_SCHEMA);
-  } catch (error) {
-    throw new AdapterSchemaError(
-      `the adapter schema cannot be compiled: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  return compiled;
+  return validateAdapter;
 }
 
 /** `$id` of the adapter schema that validates documents (its semconv version). */
