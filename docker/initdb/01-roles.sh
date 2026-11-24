@@ -57,21 +57,40 @@ if ! out=$(run_psql -v ON_ERROR_STOP=1 2>&1 <<'SQL'
 \getenv app_password CTXFLOW_APP_PASSWORD
 \getenv target_db CTXFLOW_DB
 SELECT 'CREATE ROLE ctxflow' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow') \gexec
-ALTER ROLE ctxflow LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'owner_password';
+ALTER ROLE ctxflow LOGIN NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'owner_password';
+-- PUBLIC has TEMPORARY on every database (migration 0002 revokes it; a restored database needs it again). Before the hand-over: a non-superuser admin may only revoke while it owns the database.
+SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', :'target_db') \gexec
+-- A non-superuser admin (managed Postgres: CREATEROLE + BYPASSRLS) needs SET on the role to hand the database over,
+-- and to inherit it to read the tables for pg_dump (BYPASSRLS skips policies, not table privileges).
+-- (A repeated GRANT leaves the options of an existing grant as they are, so replace it.)
+SELECT format('REVOKE ctxflow FROM %1$I; GRANT ctxflow TO %1$I WITH INHERIT TRUE, SET TRUE', current_user)
+  WHERE NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) \gexec
 SELECT format('ALTER DATABASE %I OWNER TO ctxflow', :'target_db') \gexec
 SELECT 'CREATE ROLE ctxflow_app' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow_app') \gexec
-ALTER ROLE ctxflow_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
+ALTER ROLE ctxflow_app LOGIN NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
 -- Owner of ctxflow_resolve_api_key (migration 0004): the only BYPASSRLS role, no login, SELECT on a few api_key columns.
 -- Only a superuser can create it; the owner is a member so the migration can hand the function over.
 SELECT 'CREATE ROLE ctxflow_key_resolver' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow_key_resolver') \gexec
-ALTER ROLE ctxflow_key_resolver NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+ALTER ROLE ctxflow_key_resolver NOLOGIN BYPASSRLS NOCREATEDB NOCREATEROLE;
 GRANT ctxflow_key_resolver TO ctxflow WITH INHERIT FALSE, SET TRUE;
 -- Owner of ctxflow_pending_chains (migration 0010): chain keys whose ledger is ahead of the normalizer cursor.
 SELECT 'CREATE ROLE ctxflow_chain_scanner' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow_chain_scanner') \gexec
-ALTER ROLE ctxflow_chain_scanner NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+ALTER ROLE ctxflow_chain_scanner NOLOGIN BYPASSRLS NOCREATEDB NOCREATEROLE;
 GRANT ctxflow_chain_scanner TO ctxflow WITH INHERIT FALSE, SET TRUE;
--- PUBLIC has TEMPORARY on every database (migration 0002 revokes it; a restored database needs it again).
-SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', :'target_db') \gexec
+-- A non-superuser admin also needs SET on the two function owners to restore a dump (ALTER FUNCTION ... OWNER TO).
+SELECT format('REVOKE %1$I FROM %2$I; GRANT %1$I TO %2$I WITH INHERIT FALSE, SET TRUE', r, current_user)
+  FROM unnest(ARRAY['ctxflow_key_resolver', 'ctxflow_chain_scanner']) AS r
+  WHERE NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) \gexec
+-- NOSUPERUSER on an existing role: only a superuser may issue it (PG16+ refuses it from CREATEROLE even when it changes
+-- nothing). Roles are created NOSUPERUSER, so a non-superuser admin only has to check that none was made a superuser.
+SELECT format('ALTER ROLE %I NOSUPERUSER', r)
+  FROM unnest(ARRAY['ctxflow', 'ctxflow_app', 'ctxflow_key_resolver', 'ctxflow_chain_scanner']) AS r
+  WHERE (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) \gexec
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolsuper AND rolname IN ('ctxflow', 'ctxflow_app', 'ctxflow_key_resolver', 'ctxflow_chain_scanner')) THEN
+    RAISE EXCEPTION 'one of the ctxflow roles is a SUPERUSER and the admin cannot change it';
+  END IF;
+END $$;
 SQL
 ); then
   echo "$out" >&2
