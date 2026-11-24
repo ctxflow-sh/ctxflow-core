@@ -50,6 +50,16 @@ const atT = computed(() => {
   return sameAsServed || sameAsNow ? null : p;
 });
 
+/** The newest observation is after the retrieval: only then is "changed after" a known fact. */
+const laterThanT = computed(() => {
+  const now = latest.value;
+  return (
+    now !== null &&
+    l.value.t !== null &&
+    Date.parse(now.observedAt) > Date.parse(l.value.t)
+  );
+});
+
 const stale = computed(() => l.value.sourceState === "stale");
 const known = computed(() => latest.value !== null);
 const tone = computed(() =>
@@ -119,7 +129,7 @@ function label(
       {{ formatDateTime(latest.observedAt) }} UTC</span
     >
     <span
-      v-if="l.sourceState === 'current'"
+      v-if="l.sourceState === 'current' && laterThanT"
       class="font-sans text-muted-foreground"
       data-testid="latest-not-stale-note"
       >· changed after the retrieval, so not stale at that time</span
