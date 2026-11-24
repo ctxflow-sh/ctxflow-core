@@ -32,12 +32,28 @@ defineProps<{
         }}</Badge>
         <code class="font-mono text-xs">{{ o.subject }}</code>
       </div>
-      <p class="mt-2 text-[13px] text-muted-foreground">{{ o.reason }}</p>
       <p
+        class="mt-2 text-[13px] leading-snug"
+        :class="
+          o.kind === 'stale_context'
+            ? 'text-foreground'
+            : 'text-muted-foreground'
+        "
+      >
+        {{ o.reason }}
+      </p>
+      <div
         class="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground"
         data-testid="omission-evidence"
       >
         <FileSearch class="size-3.5" aria-hidden="true" />
+        <Badge
+          v-if="o.kind === 'stale_context'"
+          variant="outline"
+          class="px-1.5 py-0 font-mono text-[10px]"
+          data-testid="omission-reason-code"
+          >{{ o.reasonCode }}</Badge
+        >
         <span
           v-for="id in o.evidence.toolCallIds"
           :key="`t${id}`"
@@ -59,7 +75,7 @@ defineProps<{
         <span title="Ids of the stored span events that prove this omission"
           >events {{ o.evidence.evidenceIds.join(", ") }}</span
         >
-      </p>
+      </div>
     </div>
     <p
       v-if="

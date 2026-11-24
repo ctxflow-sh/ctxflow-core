@@ -4,9 +4,9 @@
  * never styled like current, and always carry their reason.
  */
 import { CircleCheck, CircleHelp, History, Split } from "@lucide/vue";
-import { C6_LABEL, type C6Reason, type C6State } from "@/design/lineage";
+import type { C6ReasonCode, C6State } from "#shared/lineage";
 
-defineProps<{ state: C6State; reason: C6Reason }>();
+defineProps<{ state: C6State; reason: C6ReasonCode }>();
 
 const LOOK: Record<C6State, string> = {
   current: "border-success/40 bg-success/10 text-success",
@@ -34,7 +34,7 @@ const LOOK: Record<C6State, string> = {
       aria-hidden="true"
     />
     <CircleHelp v-else class="size-3" aria-hidden="true" />
-    {{ C6_LABEL[state] }}
+    {{ state }}
     <span class="font-mono text-[10px] font-normal opacity-80">{{
       reason
     }}</span>

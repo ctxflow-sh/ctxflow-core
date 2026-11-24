@@ -4,13 +4,15 @@
  * 0 %: without a rate it says "n/a" and which integration unlocks it.
  */
 import { PlugZap } from "@lucide/vue";
+import type { C6ReasonCode } from "#shared/lineage";
+import type { MetricResult } from "#shared/metrics";
 import { Badge } from "@/components/ui/badge";
 import { formatRatio } from "@/lib/format";
-import type { C6Metric } from "@/design/lineage";
 
-const props = defineProps<{ metric: C6Metric }>();
+const props = defineProps<{ metric: MetricResult }>();
 
-const REASON_LABEL: Record<string, string> = {
+/** Short label of the reasons that leave an item unknown; other codes show as they are. */
+const REASON_LABEL: Partial<Record<C6ReasonCode, string>> = {
   no_source_id: "no source id declared",
   no_item_hash: "no item hash declared",
   source_not_observed: "before first observation",
@@ -20,7 +22,7 @@ const REASON_LABEL: Record<string, string> = {
 
 const cov = computed(() => props.metric.coverage);
 const unknownTotal = computed(() =>
-  Object.values(cov.value?.unknownByReason ?? {}).reduce((a, b) => a + b, 0),
+  (cov.value?.unknown ?? []).reduce((n, u) => n + u.count, 0),
 );
 const segments = computed(() => {
   const c = cov.value;
@@ -160,21 +162,23 @@ const level = computed(() => (cov.value?.knownByLevel.N2 ? "N2" : "N1"));
         <dd data-testid="c6-ambiguous">{{ cov.ambiguous }}</dd>
         <dt class="text-muted-foreground">Unknown</dt>
         <dd data-testid="c6-unknown">{{ unknownTotal }}</dd>
-        <template v-for="(n, r) in cov.unknownByReason" :key="r">
+        <template v-for="u in cov.unknown" :key="u.reasonCode">
           <dt class="pl-3 text-muted-foreground">
-            {{ REASON_LABEL[r] ?? r }}
-            <span class="font-mono text-[10px]">{{ r }}</span>
+            {{ REASON_LABEL[u.reasonCode] ?? u.reasonCode }}
+            <span class="font-mono text-[10px]">{{ u.reasonCode }}</span>
           </dt>
-          <dd class="text-muted-foreground">{{ n }}</dd>
+          <dd class="text-muted-foreground" data-testid="c6-unknown-reason">
+            {{ u.count }}
+          </dd>
         </template>
         <dt class="text-muted-foreground">Known by level</dt>
         <dd>N1 {{ cov.knownByLevel.N1 }} · N2 {{ cov.knownByLevel.N2 }}</dd>
       </dl>
       <p class="mt-3 text-sm" data-testid="c6-sources">
         <strong
-          >C6 on {{ cov.sourcesKnown }} of
-          {{ cov.sourcesRetrieved }} sources</strong
-        ><template v-if="cov.sourcesKnown > 0">, level {{ level }}</template>
+          >C6 on {{ cov.sources.known }} of
+          {{ cov.sources.retrieved }} sources</strong
+        ><template v-if="cov.sources.known > 0">, level {{ level }}</template>
       </p>
     </section>
 

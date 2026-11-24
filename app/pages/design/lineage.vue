@@ -1,10 +1,17 @@
 <script setup lang="ts">
 /** Mockup (M12 T6): lineage marks per chunk, the C6 card and the `stale_context` omission. */
-import { ChevronLeft, Database, FileSearch } from "@lucide/vue";
+import { ChevronLeft, Database } from "@lucide/vue";
 import KitSection from "@/components/app/KitSection.vue";
-import LineageChunkList from "@/components/design/LineageChunkList.vue";
+import {
+  C6_REASON_STATE,
+  C6_STATES,
+  LINEAGE_REASON_TEXT,
+  type C6State,
+} from "#shared/lineage";
 import C6Card from "@/components/views/C6Card.vue";
+import ChunkList from "@/components/views/ChunkList.vue";
 import LineageBadge from "@/components/views/LineageBadge.vue";
+import OmissionList from "@/components/views/OmissionList.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { Badge } from "@/components/ui/badge";
@@ -18,14 +25,10 @@ import {
 } from "@/components/ui/table";
 import {
   C6_METRIC,
-  C6_STATES,
   CONVERSATION_OMISSIONS,
   LINEAGE_CHUNKS,
   REASON_EXAMPLES,
-  STALE_OMISSIONS,
-  describeLineage,
-  type C6State,
-  type ItemLineage,
+  TURN_OMISSIONS,
 } from "@/design/lineage";
 
 useHead({ title: "Lineage · design · ctxflow" });
@@ -38,40 +41,11 @@ const NAV = [
 ] as const;
 
 const counts = computed(() =>
-  C6_STATES.map((s) => ({
-    state: s,
-    n: LINEAGE_CHUNKS.filter((c) => c.lineage.c6.state === s).length,
+  C6_STATES.map((st) => ({
+    state: st,
+    n: LINEAGE_CHUNKS.filter((c) => c.lineage.sourceState === st).length,
   })).filter((c) => c.n > 0),
 );
-
-/** Sentence of a reason, built on a bare lineage so the legend uses the same wording as the rows. */
-function sentenceFor(state: C6State, reason: ItemLineage["c6"]["reason"]) {
-  const base = LINEAGE_CHUNKS.find((c) => c.lineage.c6.reason === reason);
-  if (base) return describeLineage(base.lineage);
-  return describeLineage({
-    t: "2026-11-22T09:46:41.200Z",
-    c4: { validity: "unknown", reason: "never_observed", index: null },
-    c6: {
-      state,
-      reason,
-      servedVersion: "v1",
-      servedHash: null,
-      published: {
-        version: null,
-        hash: null,
-        deleted: false,
-        observedAt: "2026-11-22T09:50:12.000Z",
-        since: null,
-        pollIntervalS: null,
-        level: "N2",
-      },
-      confidence: null,
-      method: null,
-      unlockedBy: null,
-      evidenceIds: [],
-    },
-  });
-}
 
 const peak = 12;
 const DOT: Record<C6State, string> = {
@@ -146,7 +120,7 @@ const DOT: Record<C6State, string> = {
               <span>{{ c.state }}</span>
             </span>
           </p>
-          <LineageChunkList :chunks="LINEAGE_CHUNKS" />
+          <ChunkList :items="LINEAGE_CHUNKS" :usage="null" />
           <p class="mt-3 max-w-2xl text-xs text-muted-foreground">
             The source state (C6) and the index validity (C4) are separate. The
             gift-cards chunk is not in the index and its source is deleted. The
@@ -163,50 +137,7 @@ const DOT: Record<C6State, string> = {
           >
             Omissions in this turn
           </h2>
-          <section class="flex flex-col gap-3" data-testid="omission-list">
-            <div
-              v-for="o in STALE_OMISSIONS"
-              :key="o.subject"
-              class="rounded-lg border border-border bg-card p-3"
-              data-testid="omission-item"
-              data-kind="stale_context"
-            >
-              <div class="flex flex-wrap items-center gap-2">
-                <Badge variant="soft">Stale context</Badge>
-                <code class="font-mono text-xs">{{ o.subject }}</code>
-              </div>
-              <p class="mt-2 text-[13px] leading-snug text-foreground">
-                {{ o.reason }}
-              </p>
-              <div
-                class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground"
-                data-testid="omission-evidence"
-              >
-                <FileSearch class="size-3.5" aria-hidden="true" />
-                <Badge
-                  variant="outline"
-                  class="px-1.5 py-0 font-mono text-[10px]"
-                  >{{ o.reasonCode }}</Badge
-                >
-                <span>tool_call #{{ o.toolCallId }}</span>
-                <span>context_item #{{ o.contextItemId }}</span>
-                <span>events {{ o.evidenceIds.join(", ") }}</span>
-              </div>
-            </div>
-            <div
-              class="rounded-lg border border-border bg-card p-3"
-              data-testid="omission-item"
-              data-kind="tool_failed"
-            >
-              <div class="flex flex-wrap items-center gap-2">
-                <Badge variant="destructive">Tool failed</Badge>
-                <code class="font-mono text-xs">issue_refund</code>
-              </div>
-              <p class="mt-2 text-[13px] text-muted-foreground">
-                The tool call issue_refund ended with status error.
-              </p>
-            </div>
-          </section>
+          <OmissionList :omissions="TURN_OMISSIONS" :unavailable="[]" />
           <p class="mt-3 text-xs text-muted-foreground">
             Only stale chunks raise the omission. Ambiguous and unknown chunks
             do not: we cannot say they were outdated.
@@ -225,13 +156,13 @@ const DOT: Record<C6State, string> = {
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableRow v-for="r in REASON_EXAMPLES" :key="r.reason">
+            <TableRow v-for="r in REASON_EXAMPLES" :key="r">
               <TableCell class="align-top">
-                <LineageBadge :state="r.state" :reason="r.reason" />
+                <LineageBadge :state="C6_REASON_STATE[r]" :reason="r" />
               </TableCell>
               <TableCell
                 class="text-[13px] whitespace-normal text-muted-foreground"
-                >{{ sentenceFor(r.state, r.reason) }}</TableCell
+                >{{ LINEAGE_REASON_TEXT[r] }}</TableCell
               >
             </TableRow>
           </TableBody>

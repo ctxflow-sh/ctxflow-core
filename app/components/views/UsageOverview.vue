@@ -1,7 +1,8 @@
 <script setup lang="ts">
-/** Usage overview: M3, M4, M5 and M8 with their fractions, the M8 support figures, and omissions by kind. */
+/** Usage overview: M3, M4, M5 and M8 with their fractions, the M8 support figures, C6 with its coverage, and omissions by kind. */
 import type { EnvironmentMetrics, MetricId } from "#shared/metrics";
 import { OMISSION_CATALOG, type OmissionSummary } from "#shared/omissions";
+import C6Card from "@/components/views/C6Card.vue";
 import RatioStat from "@/components/views/RatioStat.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +24,7 @@ const headline = computed(() =>
 const support = computed(() =>
   SUPPORT.flatMap((id) => byId.value.get(id) ?? []),
 );
+const c6 = computed(() => byId.value.get("C6") ?? null);
 const peak = computed(() =>
   Math.max(1, ...props.omissions.kinds.map((k) => k.count ?? 0)),
 );
@@ -36,6 +38,19 @@ const peak = computed(() =>
         data-testid="usage-metrics"
       >
         <RatioStat v-for="m in headline" :key="m.id" :metric="m" />
+      </div>
+    </section>
+
+    <section v-if="c6" data-testid="usage-c6">
+      <h2 class="mb-1 text-sm font-medium">
+        Was the retrieved context current?
+      </h2>
+      <p class="mb-3 text-sm text-muted-foreground">
+        C6 compares each retrieved chunk with the version its source had
+        published at that moment.
+      </p>
+      <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <C6Card :metric="c6" />
       </div>
     </section>
 
