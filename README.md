@@ -45,6 +45,8 @@ curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 
 ### Run in production
 
+For a server, use the deployment kit in [`deploy/`](deploy/README.md): a compose stack (core, Postgres, Caddy with automatic TLS), external Postgres mode, daily S3 backups with `restore`, and the runbook (first deploy, upgrade, secret rotation). The rest of this section explains the image commands that the kit uses.
+
 The image `ghcr.io/oscarrollo/ctxflow-core:<version>` (amd64 and arm64; Node 24, runs as a non-root user) has three commands, no checkout needed: the default starts the server, `bootstrap-roles` creates the database roles and `migrate` applies the migrations.
 
 ```sh

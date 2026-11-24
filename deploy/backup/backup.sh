@@ -87,7 +87,8 @@ prune() {
   s3 ls "$(s3_base)/" | awk '{print $4}' | grep '^ctxflow-.*\.dump' | sort | sed '$d' |
     while read -r key; do
       kts=$(echo "$key" | sed 's/^ctxflow-.*-\([0-9]\{8\}T[0-9]\{6\}Z\)\.dump.*$/\1/')
-      if [ "$kts" \< "$cutoff" ]; then
+      older=$(printf '%s\n%s\n' "$kts" "$cutoff" | sort | head -n 1)
+      if [ "$older" = "$kts" ] && [ "$kts" != "$cutoff" ]; then
         s3 rm --only-show-errors "$(s3_base)/$key" && log "pruned $key"
       fi
     done
