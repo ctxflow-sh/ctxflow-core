@@ -60,13 +60,13 @@ async function readGuard(
   query: NeverRetrievedQuery,
 ): Promise<{ retrieved: number; matched: number }> {
   const [row] = await tx.execute<{ retrieved: number; matched: number }>(sql`
-    select count(*)::int as retrieved,
-      (count(*) filter (where exists (
-        select 1 from index_event e
-        where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
-          and e.environment_id = ${chain.environmentId} and e.chunk_id = r.item_ref
-      )))::int as matched
-    from retrieved_chunk_ref(${fnArgs(chain, query)}) r`);
+    with chunks as (
+      select distinct e.chunk_id from index_event e
+      where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
+        and e.environment_id = ${chain.environmentId})
+    select count(*)::int as retrieved, (count(c.chunk_id))::int as matched
+    from retrieved_chunk_ref(${fnArgs(chain, query)}) r
+    left join chunks c on c.chunk_id = r.item_ref`);
   return row ?? { retrieved: 0, matched: 0 };
 }
 
@@ -106,21 +106,39 @@ const invalidCursor = () =>
 const isKey = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
 
-type DocumentSql = {
+/** Totals repeated on every row, so an empty page still carries them. */
+type Totals = {
+  total: number;
+  never_total: number;
+};
+
+/** A row of the page; the left join gives one row of nulls for an empty page. */
+const isRow = <T extends { key: string | null }>(
+  r: T,
+): r is T & { key: string } => r.key !== null;
+
+type DocumentSql = Totals & {
   index_name: string;
   source_id: string | null;
   live_chunks: number;
   never: number;
   since: string;
-  key: string;
+  key: string | null;
 };
+
+/** A page of the list and the totals of the whole range, from one evaluation of the live chunks. */
+interface PageRead {
+  page: NeverRetrievedItems;
+  total: number;
+  never: number;
+}
 
 /** Documents (index, `source_id`) with live chunks nobody retrieved, most such chunks first. */
 async function readDocuments(
   tx: TenantTx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
-): Promise<NeverRetrievedItems> {
+): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
     const [never, key] = decodeJsonCursor(query.cursor);
@@ -134,7 +152,8 @@ async function readDocuments(
     after = sql`where (g.never < ${never} or (g.never = ${never} and g.key > ${key}))`;
   }
   const rows = await tx.execute<DocumentSql>(sql`
-    with live as (select * from never_retrieved_live_chunk(${fnArgs(chain, query)})),
+    with live as materialized (select * from never_retrieved_live_chunk(${fnArgs(chain, query)})),
+    tot as (select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total from live),
     g as (
       select l.index_name, l.source_id, count(*)::int as live_chunks,
         (count(*) filter (where not l.retrieved))::int as never,
@@ -142,8 +161,11 @@ async function readDocuments(
         md5(jsonb_build_array(l.index_name, l.source_id)::text) as key
       from live l group by l.index_name, l.source_id
       having count(*) filter (where not l.retrieved) > 0)
-    select * from g ${after} order by g.never desc, g.key limit ${query.limit + 1}`);
-  const page = rows.slice(0, query.limit);
+    select tot.total, tot.never_total, p.*
+    from tot left join (
+      select * from g ${after} order by g.never desc, g.key limit ${query.limit + 1}) p on true
+    order by p.never desc nulls last, p.key`);
+  const page = rows.filter(isRow).slice(0, query.limit);
   const last = page.at(-1);
   const items: NeverDocumentRow[] = page.map((r) => ({
     sourceId: r.source_id,
@@ -153,23 +175,27 @@ async function readDocuments(
     inIndexSince: iso(r.since),
   }));
   return {
-    level: "documents",
-    items,
-    nextCursor:
-      rows.length > query.limit && last !== undefined
-        ? encodeCursor([last.never, last.key])
-        : null,
+    total: rows[0]?.total ?? 0,
+    never: rows[0]?.never_total ?? 0,
+    page: {
+      level: "documents",
+      items,
+      nextCursor:
+        rows.filter(isRow).length > query.limit && last !== undefined
+          ? encodeCursor([last.never, last.key])
+          : null,
+    },
   };
 }
 
-type ChunkSql = {
+type ChunkSql = Totals & {
   index_name: string;
   chunk_id: string;
   source_id: string | null;
   source_version: string | null;
   since: string;
   since_text: string;
-  key: string;
+  key: string | null;
 };
 
 /** Live chunks nobody retrieved, in the index the longest first. */
@@ -177,7 +203,7 @@ async function readChunks(
   tx: TenantTx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
-): Promise<NeverRetrievedItems> {
+): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
     const [since, key] = decodeJsonCursor(query.cursor);
@@ -188,17 +214,21 @@ async function readChunks(
       or (c.in_index_since = ${since}::timestamptz and c.key > ${key}))`;
   }
   const rows = await tx.execute<ChunkSql>(sql`
-    with live as (select * from never_retrieved_live_chunk(${fnArgs(chain, query)})),
+    with live as materialized (select * from never_retrieved_live_chunk(${fnArgs(chain, query)})),
+    tot as (select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total from live),
     c as (
       select l.index_name, l.chunk_id, l.source_id, l.source_version, l.in_index_since,
         md5(jsonb_build_array(l.index_name, l.chunk_id)::text) as key
       from live l where not l.retrieved)
-    select c.index_name, c.chunk_id, c.source_id, c.source_version,
-      to_char(c.in_index_since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
-      c.in_index_since::text as since_text, c.key
-    from c where true ${after}
-    order by c.in_index_since, c.key limit ${query.limit + 1}`);
-  const page = rows.slice(0, query.limit);
+    select tot.total, tot.never_total, p.*
+    from tot left join (
+      select c.index_name, c.chunk_id, c.source_id, c.source_version,
+        to_char(c.in_index_since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
+        c.in_index_since::text as since_text, c.key
+      from c where true ${after}
+      order by c.in_index_since, c.key limit ${query.limit + 1}) p on true
+    order by p.since_text, p.key`);
+  const page = rows.filter(isRow).slice(0, query.limit);
   const last = page.at(-1);
   const items: NeverChunkRow[] = page.map((r) => ({
     chunkId: r.chunk_id,
@@ -208,12 +238,16 @@ async function readChunks(
     inIndexSince: iso(r.since),
   }));
   return {
-    level: "chunks",
-    items,
-    nextCursor:
-      rows.length > query.limit && last !== undefined
-        ? encodeCursor([last.since_text, last.key])
-        : null,
+    total: rows[0]?.total ?? 0,
+    never: rows[0]?.never_total ?? 0,
+    page: {
+      level: "chunks",
+      items,
+      nextCursor:
+        rows.filter(isRow).length > query.limit && last !== undefined
+          ? encodeCursor([last.since_text, last.key])
+          : null,
+    },
   };
 }
 
@@ -253,11 +287,13 @@ export async function readNeverRetrieved(
     };
   }
   await withoutJit(tx);
-  const [totals] = await tx.execute<{ total: number; never: number }>(sql`
-    select count(*)::int as total, (count(*) filter (where not retrieved))::int as never
-    from never_retrieved_live_chunk(${fnArgs(chain, query)})`);
-  const total = totals?.total ?? 0;
-  if (total === 0) {
+  // The history is sorted once per request: keep it in memory (transaction-local).
+  await tx.execute(sql`select set_config('work_mem', '64MB', true)`);
+  const read =
+    query.level === "documents"
+      ? await readDocuments(tx, chain, query)
+      : await readChunks(tx, chain, query);
+  if (read.total === 0) {
     return {
       ...base,
       result: unavailable<NeverRetrievedContent>(NO_LIVE_CHUNKS, null),
@@ -280,11 +316,8 @@ export async function readNeverRetrieved(
   };
   const content: NeverRetrievedContent = {
     guard,
-    total: ratio(totals?.never ?? 0, total),
-    page:
-      query.level === "documents"
-        ? await readDocuments(tx, chain, query)
-        : await readChunks(tx, chain, query),
+    total: ratio(read.never, read.total),
+    page: read.page,
   };
   const complete = (r: Ratio | null): boolean =>
     r === null || r.numerator === r.denominator;

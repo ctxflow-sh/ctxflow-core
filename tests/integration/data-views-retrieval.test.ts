@@ -449,7 +449,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const from = await neverRetrieved(a, cookieA, `?from=${at("09:00:00")}`);
     expect(from.range.from).toBe("2027-01-15T09:00:00.000Z");
     expect(from.range.to).toBeNull();
-    expect(from.range.label).toBe("From 15 Jan");
+    expect(from.range.label).toBe("2027-01-15 09:00 UTC to now");
     expect(from.result.value?.total).toEqual({
       numerator: 3,
       denominator: 5,
