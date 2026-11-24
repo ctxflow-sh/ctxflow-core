@@ -27,6 +27,7 @@
   ],
   "ignoreIssues": { "workers/entry.ts": ["unlisted"] },
   "ignore": [
+    "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",
     "server/db/migrations/**",
     "app/components/ui/**"

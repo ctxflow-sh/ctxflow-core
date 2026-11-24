@@ -499,7 +499,7 @@ Attribute names and the content-key lists come from `ctxflow-edge` (private repo
 pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,content-keys.json,adapter.schema.json,VERSION} and the precompiled validators
 ```
 
-Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ADAPTER_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied. The JSON Schema validators (span attributes, adapter documents) are precompiled to `server/semconv/*.validator.generated.mjs` by `pnpm schemas:compile` (run by `semconv:sync`; commit the result), because Ajv's runtime compiler uses `new Function`, which Workers forbids.
+Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, the filter allow-lists and `ADAPTER_SCHEMA`. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied. The JSON Schema validators (span attributes, adapter documents) are precompiled to `server/semconv/*.validator.generated.mjs` by `pnpm schemas:compile` (run by `semconv:sync`; commit the result), because Ajv's runtime compiler uses `new Function`, which Workers forbids. The OTLP protobuf messages are likewise compiled ahead of time: `server/ingest/otlp.proto` -> `server/ingest/otlp.generated.{js,d.ts}` with `pnpm proto:compile` (also run by `schemas:compile`; commit the result; CI fails on a diff), because protobufjs reflection also generates code at run time. The plain `Reader`/`Writer` are used, since the Buffer-based ones fail in workerd.
 
 ### Code quality
 

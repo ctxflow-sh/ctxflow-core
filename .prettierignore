@@ -11,3 +11,4 @@ playwright-report
 docs/edge-quickstart.md
 
 server/semconv/*.generated.mjs
+server/ingest/otlp.generated.*

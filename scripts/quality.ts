@@ -21,6 +21,7 @@ import ts from "typescript";
 const ROOTS = ["app", "server", "shared", "scripts"];
 const EXCLUDED = [
   "server/semconv/generated.ts",
+  "server/ingest/otlp.generated.d.ts",
   "server/db/migrations/",
   "app/components/ui/", // vendored shadcn-vue generator output
 ];

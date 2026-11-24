@@ -14,15 +14,16 @@
     "format:check": "prettier --check .",
     "typecheck": "nuxt typecheck && tsc -p tsconfig.scripts.json && tsc -p tsconfig.workers.json && tsc -p tsconfig.tests.json",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck",
-    "semconv:sync": "node scripts/semconv-sync.ts && node scripts/compile-validators.ts",
-    "schemas:compile": "node scripts/compile-validators.ts",
+    "semconv:sync": "node scripts/semconv-sync.ts && pnpm schemas:compile",
+    "schemas:compile": "node scripts/compile-validators.ts && pnpm proto:compile",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "quality": "node scripts/quality.ts",
     "quality:update": "node scripts/quality.ts --update",
-    "quality:ci": "node scripts/quality.ts --ci"
+    "quality:ci": "node scripts/quality.ts --ci",
+    "proto:compile": "pbjs -t static-module -w es6 --no-create --no-verify --no-delimited -o server/ingest/otlp.generated.js server/ingest/otlp.proto && pbts -o server/ingest/otlp.generated.d.ts server/ingest/otlp.generated.js"
   },
   "dependencies": {
     "@lucide/vue": "^1.77.0",
@@ -66,6 +67,7 @@
     "jscpd": "^5.4.3",
     "knip": "^6.47.0",
     "prettier": "^3.10.1",
+    "protobufjs-cli": "^2.7.1",
     "shadcn-nuxt": "^2.9.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.1",

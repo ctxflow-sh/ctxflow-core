@@ -6,7 +6,12 @@ import withNuxt from "./.nuxt/eslint.config.mjs";
 
 export default withNuxt(
   // Standalone Ajv output (scripts/compile-validators.ts).
-  { ignores: ["server/semconv/*.generated.mjs"] },
+  {
+    ignores: [
+      "server/semconv/*.generated.mjs",
+      "server/ingest/otlp.generated.*",
+    ],
+  },
   {
     // Registered (rules off) so `eslint-disable-next-line sonarjs/... -- reason` is valid here;
     // eslint.quality.config.mjs turns the rules on. Suppressed findings are not counted by `pnpm quality`.
