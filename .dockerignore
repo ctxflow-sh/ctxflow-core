@@ -6,6 +6,7 @@
 .quality
 node_modules
 dist
+deploy/origin
 **/.env
 **/.env.*
 !**/.env.example

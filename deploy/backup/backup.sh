@@ -80,28 +80,61 @@ backup_once() {
   s3 cp --only-show-errors "$file" "$(s3_base)/$name" || die "upload failed"
   log "uploaded $(s3_base)/$name ($size bytes)"
   rm -f "$file"
-  prune
+  prune || die "retention failed (the new dump is uploaded)"
   if [ -n "${CTXFLOW_BACKUP_PING_URL:-}" ]; then
     wget -q -O /dev/null "$CTXFLOW_BACKUP_PING_URL" || log "warning: ping failed"
   fi
 }
 
-# Deletes dumps whose timestamp (in the name) is older than the retention. Never deletes the newest one.
+# The database whose dumps this run works on: CTXFLOW_BACKUP_SOURCE_DB, else PGDATABASE (the configured one).
+source_db() {
+  if [ -n "${CTXFLOW_BACKUP_SOURCE_DB:-}" ]; then
+    echo "$CTXFLOW_BACKUP_SOURCE_DB"
+  else
+    echo "${PGDATABASE:?PGDATABASE (or CTXFLOW_BACKUP_SOURCE_DB) names the database whose backups to use}"
+  fi
+}
+
+# Prints the object names of the dumps of one database (oldest first). Fails if S3 cannot be listed.
+# Name: ctxflow-<db>-<UTC timestamp>.dump[.age]; the prefix match is literal, so another database under
+# the same prefix is never selected (a database whose name ends in "-<something>" cannot match either: the
+# 16-character timestamp must follow the prefix directly).
+list_keys() {
+  prefix="ctxflow-$1-"
+  listing=$(s3 ls "$(s3_base)/") || return 1
+  printf '%s\n' "$listing" | awk -v p="$prefix" '{ k = $4 }
+    index(k, p) == 1 && substr(k, length(p) + 1) ~ /^[0-9]{8}T[0-9]{6}Z\.dump(\.age)?$/ { print k }' | sort
+}
+
+# Deletes dumps of the source database older than the retention. Never deletes the newest one.
+# Returns non-zero when the listing or any deletion fails.
 prune() {
+  db=$(source_db)
   cutoff=$(date -u -d "@$(( $(date -u +%s) - RETENTION_DAYS * 86400 ))" +%Y%m%dT%H%M%SZ)
-  s3 ls "$(s3_base)/" | awk '{print $4}' | grep '^ctxflow-.*\.dump' | sort | sed '$d' |
-    while read -r key; do
-      kts=$(echo "$key" | sed 's/^ctxflow-.*-\([0-9]\{8\}T[0-9]\{6\}Z\)\.dump.*$/\1/')
-      older=$(printf '%s\n%s\n' "$kts" "$cutoff" | sort | head -n 1)
-      if [ "$older" = "$kts" ] && [ "$kts" != "$cutoff" ]; then
-        s3 rm --only-show-errors "$(s3_base)/$key" && log "pruned $key"
+  keys=$(list_keys "$db") || { log "ERROR: cannot list $(s3_base)/ to prune" >&2; return 1; }
+  [ -n "$keys" ] || return 0
+  failed=0
+  # Without the newest key (last line).
+  printf '%s\n' "$keys" | sed '$d' >"$WORK/prune.keys"
+  while read -r key; do
+    kts=${key#"ctxflow-$db-"}
+    kts=${kts%%.dump*}
+    older=$(printf '%s\n%s\n' "$kts" "$cutoff" | sort | head -n 1)
+    if [ "$older" = "$kts" ] && [ "$kts" != "$cutoff" ]; then
+      if s3 rm --only-show-errors "$(s3_base)/$key"; then
+        log "pruned $key"
+      else
+        log "ERROR: cannot delete $key" >&2
+        failed=1
       fi
-    done
+    fi
+  done <"$WORK/prune.keys"
+  return "$failed"
 }
 
 list_backups() {
   s3_setup
-  s3 ls "$(s3_base)/" | grep 'ctxflow-.*\.dump' || true
+  list_keys "$(source_db)" || die "cannot list $(s3_base)/"
 }
 
 restore() {
@@ -109,8 +142,9 @@ restore() {
   s3_setup
   target="${CTXFLOW_RESTORE_DB:-ctxflow_restore}"
   if [ "$want" = latest ]; then
-    want=$(s3 ls "$(s3_base)/" | awk '{print $4}' | grep '^ctxflow-.*\.dump' | sort | tail -n 1)
-    [ -n "$want" ] || die "no backup found in $(s3_base)/"
+    keys=$(list_keys "$(source_db)") || die "cannot list $(s3_base)/"
+    want=$(printf '%s\n' "$keys" | tail -n 1)
+    [ -n "$want" ] || die "no backup of database $(source_db) found in $(s3_base)/"
   fi
   want=${want##*/}
   log "restoring $want into database $target"
