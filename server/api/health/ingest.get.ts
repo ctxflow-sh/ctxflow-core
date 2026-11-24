@@ -13,7 +13,11 @@ export default defineEventHandler(async (event) => {
     if (health.stale) setResponseStatus(event, 503);
     return health;
   } catch (error) {
-    log.error("health: ingest check failed", { route: event.path }, error);
+    log.error(
+      "health: ingest check failed",
+      { route: getRequestURL(event).pathname },
+      error,
+    );
     setResponseStatus(event, 503);
     return { status: "unknown" as const, stale: null };
   }

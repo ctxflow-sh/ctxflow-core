@@ -3,7 +3,6 @@
   "entry": [
     "app/**/*.{ts,vue}",
     "server/api/**/*.ts",
-    "server/error-handler.ts",
     "server/routes/**/*.ts",
     "server/middleware/**/*.ts",
     "server/plugins/**/*.ts",

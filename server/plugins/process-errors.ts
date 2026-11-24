@@ -1,13 +1,53 @@
 import { log } from "../log";
 
-/** Logs what escapes every `catch` (background work, timers) as a structured error line. */
-export default defineNitroPlugin(() => {
-  if (import.meta.dev) return; // the dev server reloads plugins: listeners would pile up
-  process.on("unhandledRejection", (reason) => {
-    log.error("unhandled rejection", {}, reason);
+/**
+ * Logs what escapes every `catch` (background work, timers) as a structured error line, and
+ * every unhandled or 5xx error of a request. Nitro's node preset adds its own process listeners
+ * that print the error with its message in plain text; they are removed after startup and only
+ * ours run.
+ * An uncaught exception still ends the process with code 1, as in Node.
+ */
+export default defineNitroPlugin((nitroApp) => {
+  nitroApp.hooks.hook("error", (error, context) => {
+    const status =
+      "statusCode" in error ? Number(error.statusCode) || 500 : 500;
+    const unhandled = "unhandled" in error && error.unhandled === true;
+    if (!unhandled && status < 500) return;
+    const event = context.event;
+    log.error(
+      "request failed",
+      event
+        ? {
+            route: getRequestURL(event).pathname,
+            method: event.method,
+            status,
+            unhandled,
+          }
+        : { status, unhandled },
+      error,
+    );
   });
-  process.on("uncaughtException", (error) => {
+  if (import.meta.dev) return; // the dev server reloads plugins: listeners would pile up
+  const onRejection = (reason: unknown) => {
+    log.error("unhandled rejection", {}, reason);
+  };
+  const onUncaught = (error: Error) => {
     log.error("uncaught exception", {}, error);
     process.exit(1);
+  };
+  process.on("unhandledRejection", onRejection);
+  process.on("uncaughtException", onUncaught);
+  // Nitro's node preset adds its listeners after the plugins have run: drop them once startup
+  // is over, keeping ours.
+  setImmediate(() => {
+    for (const [event, ours] of [
+      ["unhandledRejection", onRejection],
+      ["uncaughtException", onUncaught],
+    ] as const) {
+      for (const listener of process.listeners(event)) {
+        if (!Object.is(listener as unknown, ours))
+          process.removeListener(event, listener);
+      }
+    }
   });
 });
