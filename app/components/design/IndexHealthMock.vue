@@ -1,21 +1,25 @@
 <script setup lang="ts">
 /** Mockup of the Index view: renders one `IndexHealth` response. */
-import { Database } from "@lucide/vue";
+import { Database, RefreshCw } from "@lucide/vue";
 import DataFigure from "@/components/design/DataFigure.vue";
+import InfoPopover from "@/components/design/InfoPopover.vue";
+import StatusChip from "@/components/design/StatusChip.vue";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { formatDateTime, formatRatio, formatSeconds } from "@/lib/format";
 import { viewStateOf, type IndexHealth } from "@/design/index-health";
 
 const props = defineProps<{ data: IndexHealth }>();
 const state = computed(() => viewStateOf(props.data));
+
+/** Total changes of a day: the chart shows one bar per day, not the split. */
+const dayTotal = (d: {
+  inserts: number;
+  updates: number;
+  deletes: number;
+}): number => d.inserts + d.updates + d.deletes;
+const baselineDays = computed(
+  () => props.data.daily.value?.days.filter((d) => d.baselines > 0) ?? [],
+);
 </script>
 
 <template>
@@ -25,10 +29,7 @@ const state = computed(() => viewStateOf(props.data));
       data-testid="range-badge"
     >
       <Badge variant="outline">{{ data.range.label }}</Badge>
-      <span
-        >"Now" figures computed at
-        <span class="font-mono">{{ formatDateTime(data.asOf) }} UTC</span></span
-      >
+      <span class="font-mono">{{ formatDateTime(data.asOf) }} UTC</span>
     </div>
 
     <div
@@ -37,17 +38,14 @@ const state = computed(() => viewStateOf(props.data));
       data-testid="index-empty"
     >
       <Database class="mx-auto mb-3 size-6 text-muted-foreground" />
-      <p class="text-sm font-medium">No index events in this range</p>
-      <p class="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-        The index observer is connected, but it reported nothing between the two
-        dates. Observers send events only on changes: widen the range.
-      </p>
+      <p class="text-sm font-medium">No events in range</p>
+      <p class="mt-1 text-sm text-muted-foreground">Widen the range.</p>
     </div>
 
     <template v-else>
       <div class="grid gap-4 lg:grid-cols-2">
         <DataFigure
-          label="Source coverage of live chunks"
+          label="Source coverage"
           code="C1 · M1"
           :status="data.coverage.total.status"
           :reason="data.coverage.total.reason"
@@ -64,49 +62,28 @@ const state = computed(() => viewStateOf(props.data));
                 >{{ formatRatio(data.coverage.total.value.ratio) }}</span
               >
               <span class="text-sm text-muted-foreground tabular-nums"
-                ><strong class="text-foreground">{{
-                  data.coverage.total.value.numerator
-                }}</strong>
-                of
-                <strong class="text-foreground">{{
-                  data.coverage.total.value.denominator
-                }}</strong>
-                chunks · all indexes</span
+                >{{ data.coverage.total.value.numerator }} /
+                {{ data.coverage.total.value.denominator }}</span
               >
             </p>
             <ul
-              class="mt-4 flex flex-col gap-3"
+              class="mt-3 flex flex-col gap-2"
               data-testid="coverage-by-index"
             >
               <li
                 v-for="i in data.coverage.indexes"
                 :key="i.indexName"
+                class="flex items-center gap-2 text-sm"
                 data-testid="coverage-index-row"
                 :data-index="i.indexName"
               >
-                <div class="flex items-baseline justify-between gap-2 text-sm">
-                  <span class="flex items-center gap-2">
-                    <code class="font-mono text-[13px]">{{ i.indexName }}</code>
-                    <Badge variant="outline" class="font-mono">{{
-                      i.level
-                    }}</Badge>
-                  </span>
-                  <span
-                    v-if="i.coverage.value"
-                    class="text-muted-foreground tabular-nums"
-                    ><strong class="text-foreground">{{
-                      formatRatio(i.coverage.value.ratio)
-                    }}</strong>
-                    · {{ i.coverage.value.numerator }} of
-                    {{ i.coverage.value.denominator }}</span
-                  >
-                  <span v-else class="font-mono text-xs text-muted-foreground"
-                    >n/a</span
-                  >
-                </div>
+                <code class="w-20 shrink-0 truncate font-mono text-[13px]">{{
+                  i.indexName
+                }}</code>
+                <Badge variant="outline" class="font-mono">{{ i.level }}</Badge>
                 <div
                   v-if="i.coverage.value"
-                  class="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"
+                  class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
                   aria-hidden="true"
                 >
                   <div
@@ -114,55 +91,45 @@ const state = computed(() => viewStateOf(props.data));
                     :style="{ width: `${i.coverage.value.ratio * 100}%` }"
                   />
                 </div>
+                <span v-else class="flex-1" />
+                <strong v-if="i.coverage.value" class="tabular-nums">{{
+                  formatRatio(i.coverage.value.ratio)
+                }}</strong>
+                <StatusChip v-else kind="na" />
               </li>
             </ul>
           </template>
         </DataFigure>
 
         <DataFigure
-          label="ID stability by id_mode"
+          label="ID stability"
           code="M2"
           :status="data.idStability.status"
           :reason="data.idStability.reason"
           :unlocked-by="data.idStability.unlockedBy"
           :docs-path="data.idStability.docsPath"
-          definition="Of the chunks of a source version that was re-ingested unchanged, how many kept their chunk_id."
+          definition="Of the chunks of a source version re-ingested unchanged, how many kept their chunk_id."
           testid="figure-stability"
         >
           <ul
             v-if="data.idStability.value"
-            class="flex flex-col gap-4"
+            class="flex flex-col gap-2.5"
             data-testid="stability-rows"
           >
             <li
               v-for="r in data.idStability.value"
               :key="r.idMode"
-              class="flex flex-col gap-1"
+              class="flex items-center gap-2 text-sm"
               data-testid="stability-row"
               :data-id-mode="r.idMode"
               :data-status="r.stability.status"
             >
-              <p class="flex items-baseline justify-between gap-2 text-sm">
-                <code class="font-mono text-[13px]"
-                  >id_mode = {{ r.idMode }}</code
-                >
-                <span
-                  v-if="r.stability.value"
-                  class="text-muted-foreground tabular-nums"
-                  ><strong class="text-lg text-foreground">{{
-                    formatRatio(r.stability.value.ratio)
-                  }}</strong>
-                  · {{ r.stability.value.numerator }} of
-                  {{ r.stability.value.denominator }}
-                  chunks</span
-                >
-                <span v-else class="font-mono text-xs text-muted-foreground"
-                  >n/a</span
-                >
-              </p>
+              <code class="w-28 shrink-0 font-mono text-[13px]">{{
+                r.idMode
+              }}</code>
               <div
                 v-if="r.stability.value"
-                class="h-1.5 overflow-hidden rounded-full bg-muted"
+                class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
                 aria-hidden="true"
               >
                 <div
@@ -175,55 +142,57 @@ const state = computed(() => viewStateOf(props.data));
                   :style="{ width: `${r.stability.value.ratio * 100}%` }"
                 />
               </div>
-              <p
+              <span v-else class="flex-1" />
+              <strong v-if="r.stability.value" class="text-lg tabular-nums">{{
+                formatRatio(r.stability.value.ratio)
+              }}</strong>
+              <StatusChip
                 v-if="r.stability.status === 'partial'"
-                class="text-xs text-warning"
+                kind="partial"
                 data-testid="stability-partial"
-              >
-                <span class="font-mono tracking-wider uppercase">partial</span>
-                · {{ r.stability.reason }}
-              </p>
-              <p
-                v-if="r.stability.status === 'unavailable'"
-                class="text-xs text-muted-foreground"
+              />
+              <StatusChip
+                v-else-if="r.stability.status === 'unavailable'"
+                kind="na"
                 data-testid="stability-na"
-              >
-                {{ r.stability.reason }}
-              </p>
+              />
+              <InfoPopover
+                v-if="r.stability.status !== 'available'"
+                :label="`${r.idMode} stability`"
+                :text="r.stability.reason"
+                :unlocked-by="r.stability.unlockedBy"
+                :docs-path="r.stability.docsPath"
+              />
             </li>
           </ul>
         </DataFigure>
       </div>
 
       <DataFigure
-        label="Adds and deletes per day"
+        label="Changes per day"
         code="S9"
         :status="data.daily.status"
         :reason="data.daily.reason"
         :unlocked-by="data.daily.unlockedBy"
         :docs-path="data.daily.docsPath"
-        definition="Index events by UTC day. A resync is a baseline, not a change: it is counted apart."
+        definition="Index events by UTC day: adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
         testid="figure-daily"
       >
         <template v-if="data.daily.value">
-          <div
-            class="mb-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
-          >
+          <p class="flex items-baseline gap-2">
+            <span
+              class="text-3xl font-semibold tabular-nums"
+              data-testid="daily-total"
+              >{{
+                data.daily.value.days.reduce((n, d) => n + dayTotal(d), 0)
+              }}</span
+            >
             <Badge variant="soft" data-testid="daily-range">{{
               data.daily.value.range.label
             }}</Badge>
-            <span class="flex items-center gap-1"
-              ><span class="size-2 rounded-sm bg-primary" /> insert</span
-            >
-            <span class="flex items-center gap-1"
-              ><span class="size-2 rounded-sm bg-brand-aqua" /> update</span
-            >
-            <span class="flex items-center gap-1"
-              ><span class="size-2 rounded-sm bg-destructive" /> delete</span
-            >
-          </div>
+          </p>
           <div
-            class="flex h-32 items-end gap-0.5 border-b border-border"
+            class="mt-3 flex h-24 items-end gap-0.5 border-b border-border"
             role="img"
             aria-label="Index changes per day"
             data-testid="daily-chart"
@@ -231,27 +200,15 @@ const state = computed(() => viewStateOf(props.data));
             <div
               v-for="d in data.daily.value.days"
               :key="d.day"
-              class="group relative flex h-full flex-1 flex-col-reverse"
-              :title="`${d.day}: ${d.inserts} inserts, ${d.updates} updates, ${d.deletes} deletes${d.baselines > 0 ? `, ${d.baselines} baseline` : ''}`"
+              class="flex h-full flex-1 items-end"
+              :title="`${d.day}: ${dayTotal(d)}`"
               data-testid="daily-bar"
               :data-day="d.day"
             >
               <div
-                class="bg-primary"
+                class="w-full bg-primary"
                 :style="{
-                  height: `${(d.inserts / data.daily.value.peak) * 100}%`,
-                }"
-              />
-              <div
-                class="bg-brand-aqua"
-                :style="{
-                  height: `${(d.updates / data.daily.value.peak) * 100}%`,
-                }"
-              />
-              <div
-                class="bg-destructive"
-                :style="{
-                  height: `${(d.deletes / data.daily.value.peak) * 100}%`,
+                  height: `${(dayTotal(d) / data.daily.value.peak) * 100}%`,
                 }"
               />
             </div>
@@ -263,99 +220,98 @@ const state = computed(() => viewStateOf(props.data));
             <span>{{ data.daily.value.days.at(-1)?.day }}</span>
           </p>
           <p
-            v-if="data.daily.value.days.some((d) => d.baselines > 0)"
-            class="mt-2 text-xs text-muted-foreground"
+            v-if="baselineDays.length > 0"
+            class="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
             data-testid="daily-baselines"
           >
-            Baselines (resync, not changes):
-            <span
-              v-for="d in data.daily.value.days.filter((x) => x.baselines > 0)"
-              :key="d.day"
-              class="font-mono"
-              >{{ d.baselines }} chunks on {{ d.day }}</span
-            >.
+            <RefreshCw class="size-3.5" aria-hidden="true" />
+            <span class="font-mono">{{
+              baselineDays.map((d) => `${d.baselines} on ${d.day}`).join(", ")
+            }}</span>
           </p>
         </template>
       </DataFigure>
 
       <DataFigure
-        label="Lag, source to index"
+        label="Lag"
         code="S9 + S10"
         :status="data.lag.status"
         :reason="data.lag.reason"
         :unlocked-by="data.lag.unlockedBy"
         :docs-path="data.lag.docsPath"
-        definition="Time from a source change to the first index event that carries its source_hash. Resync baselines do not count. A delete counts until the last chunk of the source is deleted."
+        definition="Time from a source change to the first index event that carries its source_hash. Resync baselines do not count."
         testid="figure-lag"
       >
         <template v-if="data.lag.value">
-          <Table data-testid="lag-table">
-            <TableHeader>
-              <TableRow>
-                <TableHead class="text-right">Median</TableHead>
-                <TableHead class="text-right">p95</TableHead>
-                <TableHead class="text-right">Max</TableHead>
-                <TableHead class="text-right">Measured</TableHead>
-                <TableHead class="text-right">Pending</TableHead>
-                <TableHead class="text-right">Oldest pending</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow>
-                <TableCell
-                  class="text-right text-lg font-semibold tabular-nums"
-                  data-testid="lag-median"
-                  >{{ formatSeconds(data.lag.value.medianS) }}</TableCell
-                >
-                <TableCell
-                  class="text-right text-lg font-semibold tabular-nums"
-                  data-testid="lag-p95"
-                  >{{ formatSeconds(data.lag.value.p95S) }}</TableCell
-                >
-                <TableCell
-                  class="text-right text-lg font-semibold tabular-nums"
-                  data-testid="lag-max"
-                  >{{ formatSeconds(data.lag.value.maxS) }}</TableCell
-                >
-                <TableCell
-                  class="text-right tabular-nums"
-                  data-testid="lag-measured"
-                  >{{ data.lag.value.measured }} changes</TableCell
-                >
-                <TableCell
-                  class="text-right tabular-nums"
-                  :class="
-                    data.lag.value.pending.count > 0 ? 'text-warning' : ''
-                  "
-                  data-testid="lag-pending"
-                  >{{ data.lag.value.pending.count }}</TableCell
-                >
-                <TableCell
-                  class="text-right tabular-nums"
-                  data-testid="lag-oldest-pending"
-                  ><template v-if="data.lag.value.pending.oldestAgeS !== null"
-                    >{{
-                      formatSeconds(data.lag.value.pending.oldestAgeS)
-                    }}
-                    old</template
-                  ><span v-else class="text-muted-foreground"
-                    >none pending</span
-                  ></TableCell
-                >
-              </TableRow>
-            </TableBody>
-          </Table>
-          <p
-            class="mt-3 rounded-md border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
-            data-testid="lag-uncertainty"
+          <dl
+            class="grid grid-cols-3 gap-4 sm:grid-cols-5"
+            data-testid="lag-table"
           >
-            Uncertainty, apart from the figures: each lag can be off by up to
-            <strong class="text-foreground tabular-nums"
-              >±{{ formatSeconds(data.lag.value.uncertaintyS) }}</strong
-            >
-            (the two polling windows added). Pending changes have no matching
-            index event yet; they are not in the median.
-          </p>
+            <div>
+              <dd
+                class="text-2xl font-semibold tabular-nums"
+                data-testid="lag-median"
+              >
+                {{ formatSeconds(data.lag.value.medianS) }}
+              </dd>
+              <dt class="text-xs text-muted-foreground">median</dt>
+            </div>
+            <div>
+              <dd
+                class="text-2xl font-semibold tabular-nums"
+                data-testid="lag-p95"
+              >
+                {{ formatSeconds(data.lag.value.p95S) }}
+              </dd>
+              <dt class="text-xs text-muted-foreground">p95</dt>
+            </div>
+            <div>
+              <dd
+                class="text-2xl font-semibold tabular-nums"
+                data-testid="lag-max"
+              >
+                {{ formatSeconds(data.lag.value.maxS) }}
+              </dd>
+              <dt class="text-xs text-muted-foreground">max</dt>
+            </div>
+            <div>
+              <dd
+                :class="[
+                  'text-2xl font-semibold tabular-nums',
+                  data.lag.value.pending.count > 0 ? 'text-warning' : '',
+                ]"
+                data-testid="lag-pending"
+              >
+                {{ data.lag.value.pending.count }}
+              </dd>
+              <dt class="text-xs text-muted-foreground">
+                pending<template
+                  v-if="data.lag.value.pending.oldestAgeS !== null"
+                  >,
+                  <span data-testid="lag-oldest-pending">{{
+                    formatSeconds(data.lag.value.pending.oldestAgeS)
+                  }}</span>
+                  oldest</template
+                >
+              </dt>
+            </div>
+            <div>
+              <dd
+                class="text-2xl font-semibold text-muted-foreground tabular-nums"
+                data-testid="lag-measured"
+              >
+                {{ data.lag.value.measured }}
+              </dd>
+              <dt class="flex items-center gap-1 text-xs text-muted-foreground">
+                measured
+                <InfoPopover
+                  label="lag uncertainty"
+                  :text="`Each lag can be off by up to ±${formatSeconds(data.lag.value.uncertaintyS)} (two polling windows). Pending changes are not in the median.`"
+                  testid="lag-uncertainty"
+                />
+              </dt>
+            </div>
+          </dl>
         </template>
       </DataFigure>
     </template>

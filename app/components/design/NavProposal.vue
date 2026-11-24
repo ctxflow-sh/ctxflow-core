@@ -56,21 +56,14 @@ entries.splice(at(entries, "adapters"), 0, {
         >
       </li>
     </ul>
-    <div class="flex flex-col gap-2 text-[13px]">
-      <p>
-        <strong>Index</strong> (<code>index</code>),
-        <strong>Sources</strong> (<code>sources</code>) and
-        <strong>Signals</strong> (<code>signals</code>) are new entries of
-        <code>ENVIRONMENT_NAV</code>. Index and Sources sit next to Usage
-        because they answer the same kind of question ("how healthy is it?");
-        Signals sits last of the views, right before Adapters, because it
-        explains what the rest needs.
-      </p>
-      <p>
-        <strong>Never retrieved</strong> is not an entry: it is a tab of Catalog
-        ("Consulted" | "Never retrieved"), the complement of the same document
-        and chunk lists.
-      </p>
-    </div>
+    <ul class="flex flex-col gap-1 text-[13px]">
+      <li class="ml-4 list-disc">
+        <strong>Index</strong>, <strong>Sources</strong>: after Usage.
+      </li>
+      <li class="ml-4 list-disc"><strong>Signals</strong>: before Adapters.</li>
+      <li class="ml-4 list-disc">
+        <strong>Never retrieved</strong>: a tab of Catalog, not an entry.
+      </li>
+    </ul>
   </div>
 </template>

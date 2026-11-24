@@ -2,6 +2,7 @@
 /** Mockup of the "Never retrieved" tab of Catalog: renders one `NeverRetrieved` response. */
 import { CircleHelp, PartyPopper } from "@lucide/vue";
 import DataFigure from "@/components/design/DataFigure.vue";
+import InfoPopover from "@/components/design/InfoPopover.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -62,15 +63,15 @@ const tab = computed(() => page.value?.level ?? "documents");
     </div>
 
     <DataFigure
-      label="Live chunks that no agent retrieved"
+      label="Never retrieved"
       :status="data.result.status"
       :reason="data.result.reason"
       :unlocked-by="data.result.unlockedBy"
       :docs-path="data.result.docsPath"
-      definition="Chunks alive in the index at some instant of the range with no retrieval of their chunk_id in the range. Index minus consulted catalog."
+      definition="Live chunks with no retrieval of their chunk_id in the range: index minus consulted catalog."
       testid="figure-never"
     >
-      <div v-if="content" class="flex flex-col gap-3">
+      <div v-if="content" class="flex flex-col gap-2">
         <p class="flex flex-wrap items-baseline gap-2">
           <span
             class="text-3xl font-semibold tabular-nums"
@@ -78,38 +79,42 @@ const tab = computed(() => page.value?.level ?? "documents");
             >{{ formatRatio(content.total.ratio) }}</span
           >
           <span class="text-sm text-muted-foreground tabular-nums"
-            ><strong class="text-foreground">{{
-              content.total.numerator
-            }}</strong>
-            of
-            <strong class="text-foreground">{{
-              content.total.denominator
-            }}</strong>
-            live chunks</span
+            >{{ content.total.numerator }} /
+            {{ content.total.denominator }}</span
           >
         </p>
         <dl
-          class="grid gap-x-8 gap-y-1 text-xs sm:grid-cols-2"
+          class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs"
           data-testid="match-guard"
         >
-          <div class="flex justify-between gap-3">
-            <dt class="text-muted-foreground">
-              Retrieved ids found in the index
-            </dt>
-            <dd class="tabular-nums" data-testid="guard-match">
+          <div class="flex items-center gap-1.5">
+            <dt class="text-muted-foreground">ids in index</dt>
+            <dd
+              :class="[
+                'tabular-nums',
+                content.guard.matchRate.ratio < 1 ? 'text-warning' : '',
+              ]"
+              data-testid="guard-match"
+            >
               <strong>{{ formatRatio(content.guard.matchRate.ratio) }}</strong>
-              · {{ content.guard.matchRate.numerator }} of
-              {{ content.guard.matchRate.denominator }}
             </dd>
           </div>
-          <div class="flex justify-between gap-3">
-            <dt class="text-muted-foreground">Retrievals with ids (S4)</dt>
-            <dd class="tabular-nums" data-testid="guard-s4">
+          <div class="flex items-center gap-1.5">
+            <dt class="text-muted-foreground">retrievals with ids (S4)</dt>
+            <dd
+              :class="[
+                'tabular-nums',
+                content.guard.s4Coverage.ratio < 1 ? 'text-warning' : '',
+              ]"
+              data-testid="guard-s4"
+            >
               <strong>{{ formatRatio(content.guard.s4Coverage.ratio) }}</strong>
-              · {{ content.guard.s4Coverage.numerator }} of
-              {{ content.guard.s4Coverage.denominator }}
             </dd>
           </div>
+          <InfoPopover
+            label="the guard"
+            :text="`${content.guard.matchRate.numerator} of ${content.guard.matchRate.denominator} retrieved ids exist in the index; ${content.guard.s4Coverage.numerator} of ${content.guard.s4Coverage.denominator} retrievals carry ids. Below 100 % the list may be too long.`"
+          />
         </dl>
       </div>
     </DataFigure>
@@ -120,11 +125,7 @@ const tab = computed(() => page.value?.level ?? "documents");
       data-testid="never-empty"
     >
       <PartyPopper class="mx-auto mb-3 size-6 text-muted-foreground" />
-      <p class="text-sm font-medium">Every live chunk was retrieved</p>
-      <p class="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-        In this range each chunk of the index was returned at least once. The
-        figure above is a known zero: the retrieved ids match the index.
-      </p>
+      <p class="text-sm font-medium">All retrieved</p>
     </div>
 
     <div v-else-if="page" class="rounded-lg border border-border bg-card">
@@ -133,9 +134,9 @@ const tab = computed(() => page.value?.level ?? "documents");
           <TableRow>
             <TableHead>Document</TableHead>
             <TableHead>Index</TableHead>
-            <TableHead class="text-right">Never retrieved</TableHead>
-            <TableHead class="text-right">Live chunks</TableHead>
-            <TableHead>In the index since</TableHead>
+            <TableHead class="text-right">Never</TableHead>
+            <TableHead class="text-right">Live</TableHead>
+            <TableHead>Since</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -155,10 +156,8 @@ const tab = computed(() => page.value?.level ?? "documents");
                 class="flex items-center gap-2 text-sm"
                 data-testid="never-unknown-source"
               >
+                <CircleHelp class="size-4 text-warning" aria-hidden="true" />
                 Unknown source
-                <Badge variant="outline" class="border-warning/50 text-warning"
-                  ><CircleHelp />no source_id</Badge
-                >
               </span>
             </TableCell>
             <TableCell class="font-mono text-xs">{{ d.indexName }}</TableCell>
@@ -181,7 +180,7 @@ const tab = computed(() => page.value?.level ?? "documents");
             <TableHead>Index</TableHead>
             <TableHead>Source</TableHead>
             <TableHead>Version</TableHead>
-            <TableHead>In the index since</TableHead>
+            <TableHead>Since</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -196,12 +195,10 @@ const tab = computed(() => page.value?.level ?? "documents");
               <span v-if="c.sourceId" class="font-mono text-[13px]">{{
                 c.sourceId
               }}</span>
-              <span v-else class="text-sm text-muted-foreground"
-                >unknown source</span
-              >
+              <span v-else class="text-sm text-muted-foreground">unknown</span>
             </TableCell>
             <TableCell class="font-mono text-xs">{{
-              c.version ?? "none declared"
+              c.version ?? "none"
             }}</TableCell>
             <TableCell class="text-muted-foreground">{{
               formatDateTime(c.inIndexSince)
@@ -213,7 +210,7 @@ const tab = computed(() => page.value?.level ?? "documents");
         v-if="page.nextCursor"
         class="border-t border-border px-4 py-2 text-xs text-muted-foreground"
       >
-        <span class="text-primary">Next page</span> (cursor)
+        <span class="text-primary">Next page</span>
       </p>
     </div>
   </div>

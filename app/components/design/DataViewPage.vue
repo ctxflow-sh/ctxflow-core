@@ -7,7 +7,7 @@ import ViewHeader from "@/components/views/ViewHeader.vue";
 
 defineProps<{
   title: string;
-  description: string;
+  description?: string;
   /** Title of the notes block: "Proposed contract for shared/data-views.ts · ...". */
   notesTitle: string;
   scenarios: readonly { id: string; label: string }[];
