@@ -1,23 +1,79 @@
 #!/bin/sh
-# Bootstraps the roles on the first start of an empty volume, as the compose superuser.
+# Creates the four roles and the owner of the database. Idempotent: roles that exist are kept, then their
+# attributes, passwords and grants are set again to the exact values below.
+# Used by the compose initdb (first start of an empty volume, as the compose superuser) and by the
+# image command `bootstrap-roles` (with CTXFLOW_ADMIN_URL).
 # ctxflow: owner of the database and its tables, runs migrations; NOSUPERUSER NOBYPASSRLS.
 # ctxflow_app: used by the app; owns nothing; its grants come from the migrations.
 # ctxflow_key_resolver: NOLOGIN BYPASSRLS, owns the API key lookup function only.
 # ctxflow_chain_scanner: NOLOGIN BYPASSRLS, owns the pending-chains function of the normalizer only.
+# Connection: CTXFLOW_ADMIN_URL (a postgres:// URL, passwords %-encoded) when set, else POSTGRES_USER and
+# POSTGRES_DB plus the libpq variables. The database must exist and be the one the connection points at.
+# Variables: CTXFLOW_DB (target database, default POSTGRES_DB or ctxflow), CTXFLOW_OWNER_PASSWORD and
+# CTXFLOW_APP_PASSWORD (required with CTXFLOW_ADMIN_URL; dev defaults otherwise). Needs psql 15+ (\getenv):
+# secrets go through the environment, never argv.
 set -eu
-psql -v ON_ERROR_STOP=1 \
-  -v owner_password="${CTXFLOW_OWNER_PASSWORD:-ctxflow}" \
-  -v app_password="${CTXFLOW_APP_PASSWORD:-ctxflow_app}" \
-  --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
-CREATE ROLE ctxflow LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'owner_password';
-ALTER DATABASE ctxflow OWNER TO ctxflow;
-CREATE ROLE ctxflow_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-ALTER ROLE ctxflow_app LOGIN PASSWORD :'app_password';
+
+fail() {
+  echo "bootstrap-roles: $*" >&2
+  exit 1
+}
+
+run_psql() {
+  if [ -n "${CTXFLOW_ADMIN_URL:-}" ]; then
+    psql "$CTXFLOW_ADMIN_URL" "$@"
+  else
+    psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" "$@"
+  fi
+}
+
+if [ -n "${CTXFLOW_ADMIN_URL:-}" ]; then
+  # Production path: never fall back to a guessable password.
+  : "${CTXFLOW_OWNER_PASSWORD:?bootstrap-roles: CTXFLOW_OWNER_PASSWORD is required}"
+  : "${CTXFLOW_APP_PASSWORD:?bootstrap-roles: CTXFLOW_APP_PASSWORD is required}"
+fi
+CTXFLOW_OWNER_PASSWORD="${CTXFLOW_OWNER_PASSWORD:-ctxflow}"
+CTXFLOW_APP_PASSWORD="${CTXFLOW_APP_PASSWORD:-ctxflow_app}"
+CTXFLOW_DB="${CTXFLOW_DB:-${POSTGRES_DB:-ctxflow}}"
+export CTXFLOW_OWNER_PASSWORD CTXFLOW_APP_PASSWORD CTXFLOW_DB
+
+if ! who=$(run_psql -Atq -c "SELECT current_database() || ' ' || current_user" 2>&1); then
+  fail "cannot connect with the admin connection: $who"
+fi
+db="${who% *}"
+admin="${who#* }"
+[ "$db" = "$CTXFLOW_DB" ] || fail "the admin connection points at database '$db', not '$CTXFLOW_DB'. Create '$CTXFLOW_DB' first and put it in CTXFLOW_ADMIN_URL (or set CTXFLOW_DB)."
+case "$admin" in
+  ctxflow | ctxflow_app | ctxflow_key_resolver | ctxflow_chain_scanner)
+    fail "the admin user must not be '$admin': use a different role (a superuser)." ;;
+esac
+
+if ! out=$(run_psql -v ON_ERROR_STOP=1 2>&1 <<'SQL'
+\getenv owner_password CTXFLOW_OWNER_PASSWORD
+\getenv app_password CTXFLOW_APP_PASSWORD
+\getenv target_db CTXFLOW_DB
+SELECT 'CREATE ROLE ctxflow' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow') \gexec
+ALTER ROLE ctxflow LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'owner_password';
+SELECT format('ALTER DATABASE %I OWNER TO ctxflow', :'target_db') \gexec
+SELECT 'CREATE ROLE ctxflow_app' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow_app') \gexec
+ALTER ROLE ctxflow_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
 -- Owner of ctxflow_resolve_api_key (migration 0004): the only BYPASSRLS role, no login, SELECT on a few api_key columns.
 -- Only a superuser can create it; the owner is a member so the migration can hand the function over.
-CREATE ROLE ctxflow_key_resolver NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+SELECT 'CREATE ROLE ctxflow_key_resolver' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow_key_resolver') \gexec
+ALTER ROLE ctxflow_key_resolver NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT ctxflow_key_resolver TO ctxflow WITH INHERIT FALSE, SET TRUE;
 -- Owner of ctxflow_pending_chains (migration 0010): chain keys whose ledger is ahead of the normalizer cursor.
-CREATE ROLE ctxflow_chain_scanner NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+SELECT 'CREATE ROLE ctxflow_chain_scanner' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow_chain_scanner') \gexec
+ALTER ROLE ctxflow_chain_scanner NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT ctxflow_chain_scanner TO ctxflow WITH INHERIT FALSE, SET TRUE;
 SQL
+); then
+  echo "$out" >&2
+  if echo "$out" | grep -qi 'bypassrls\|permission denied\|must be superuser'; then
+    echo "bootstrap-roles: the admin user cannot create the roles (BYPASSRLS needs a superuser)." >&2
+    echo "  Use a superuser in CTXFLOW_ADMIN_URL. On managed Postgres without superuser, ask the provider for a user that can create BYPASSRLS roles, or create the roles by hand (see the README, Database roles)." >&2
+  fi
+  exit 1
+fi
+echo "$out"
+echo "bootstrap-roles: roles ready (ctxflow, ctxflow_app, ctxflow_key_resolver, ctxflow_chain_scanner), database '$CTXFLOW_DB' owned by ctxflow."
