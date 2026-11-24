@@ -3,7 +3,7 @@
 import { ChevronLeft } from "@lucide/vue";
 import DesignNotes from "@/components/design/DesignNotes.vue";
 import KitSection from "@/components/app/KitSection.vue";
-import LatestChunkRow from "@/components/views/LatestChunkRow.vue";
+import ChunkList from "@/components/views/ChunkList.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { CHUNKS_WITH_LATEST, CONTRACT_SNIPPET } from "@/design/stale-now";
 
@@ -93,16 +93,9 @@ const CASES = [
 
     <KitSection title="Turn timeline · retrieval with the proposed line">
       <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <ol
-          class="flex flex-col divide-y divide-border rounded-lg border border-border"
-          data-testid="stale-now-chunks"
-        >
-          <LatestChunkRow
-            v-for="c in CHUNKS_WITH_LATEST"
-            :key="c.ref"
-            :item="c"
-          />
-        </ol>
+        <div data-testid="stale-now-chunks">
+          <ChunkList :items="CHUNKS_WITH_LATEST" :usage="null" />
+        </div>
         <aside class="lg:sticky lg:top-6 lg:self-start">
           <h2
             class="mb-3 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"

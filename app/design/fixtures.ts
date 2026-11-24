@@ -420,6 +420,7 @@ function item(
       sourceUnlockedBy: LINEAGE_UNLOCKED_BY.no_source_signal ?? null,
       published: { sourceName: null, hash: null, version: null, level: null },
       hashOrigin: null,
+      latest: null,
       confidence: "unresolved",
       indexNames: [],
       indexEventIds: [],

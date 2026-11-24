@@ -9,10 +9,10 @@ import {
   DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_VERSION,
 } from "#shared/agent-read";
-import type { ChunkWithLatest } from "@/design/stale-now";
+import type { ContextItemView } from "#shared/agent-read";
 import { formatDateTime, shortHash } from "@/lib/format";
 
-const props = defineProps<{ item: ChunkWithLatest }>();
+const props = defineProps<{ item: ContextItemView }>();
 
 const served = computed(() => ({
   version: props.item.declaredC1?.[DECLARED_SOURCE_VERSION] || null,
@@ -63,7 +63,11 @@ function label(
 
 <template>
   <p
-    v-if="!known && l.sourceReasonCode !== 'no_source_id'"
+    v-if="
+      !known &&
+      l.sourceReasonCode !== 'no_source_id' &&
+      l.sourceReasonCode !== 'no_source_signal'
+    "
     class="mt-1.5 text-xs text-muted-foreground"
     data-testid="latest-unknown"
   >

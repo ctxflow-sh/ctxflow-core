@@ -960,6 +960,155 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     ).toMatchObject({ reasonCode: "hash_mismatch", subject: "chunk-x" });
   }, 180_000);
 
+  it("gives the state of the source now (latest) without changing C4 or C6", async () => {
+    const tenant = await seedTenant(admin, "lineage-latest");
+    const cookie = await seedSession(admin, tenant);
+    const src = (
+      key: string,
+      op: Observed["op"],
+      observedAt: string,
+      extra: Partial<Observed>,
+    ): Observed => ({
+      kind: "source",
+      name: "corpus",
+      key,
+      op,
+      observedAt: at(observedAt),
+      ...extra,
+    });
+    const baseline = (key: string): Observed =>
+      src(key, "insert", "08:00:00", { resync: true, hash: H1, version: "v1" });
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          observerBody([
+            // doc-a: v2 published at 08:10, so an item served H1 at 08:15 is stale by hash.
+            baseline("doc-a"),
+            src("doc-a", "update", "08:10:10", {
+              since: at("08:10:00"),
+              hash: H2,
+              version: "v2",
+            }),
+            // doc-b: deleted at 08:10.
+            baseline("doc-b"),
+            src("doc-b", "delete", "08:10:10", {
+              since: at("08:10:00"),
+              version: "v1",
+            }),
+            // doc-c: current at 08:05, changed at 08:20 (after the retrieval).
+            baseline("doc-c"),
+            src("doc-c", "update", "08:20:10", {
+              since: at("08:20:00"),
+              hash: H2,
+              version: "v2",
+            }),
+            // doc-d: never changes.
+            baseline("doc-d"),
+          ]),
+        )
+      ).status,
+    ).toBe(200);
+    const turns = await ingestRetrievals(tenant, [
+      {
+        label: "stale-hash",
+        t: "08:15:00",
+        chunk: "chunk-a",
+        sourceId: "doc-a",
+        sourceHash: H1,
+      },
+      {
+        label: "stale-delete",
+        t: "08:15:00",
+        chunk: "chunk-b",
+        sourceId: "doc-b",
+        sourceHash: H1,
+      },
+      {
+        label: "current-changed-later",
+        t: "08:05:00",
+        chunk: "chunk-c",
+        sourceId: "doc-c",
+        sourceHash: H1,
+      },
+      {
+        label: "current-unchanged",
+        t: "08:05:00",
+        chunk: "chunk-d",
+        sourceId: "doc-d",
+        sourceHash: H1,
+      },
+      {
+        label: "never-observed",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-missing",
+        sourceHash: H1,
+      },
+      { label: "no-source-id", t: "08:05:00", chunk: "chunk-y" },
+    ]);
+    const of = (label: string) => lineageOf(tenant, cookie, turns.get(label));
+    const observedAt = (time: string) => `${DAY}T${time}.000Z`;
+
+    // Stale by hash: the verdict is the one at t (v2 published), `latest` is the newest event.
+    expect(await of("stale-hash")).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "hash_mismatch",
+      validity: "unknown",
+      validityReasonCode: "no_index_signal",
+      published: { hash: H2, version: "v2" },
+      latest: {
+        version: "v2",
+        hash: H2,
+        observedAt: observedAt("08:10:10"),
+        deleted: false,
+        level: "N2",
+      },
+    });
+    // Deleted source: `deleted` with no version or hash.
+    expect(await of("stale-delete")).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "source_deleted",
+      latest: {
+        version: null,
+        hash: null,
+        observedAt: observedAt("08:10:10"),
+        deleted: true,
+        level: "N2",
+      },
+    });
+    // Current at t and changed afterwards: the mark stays current, `latest` is the later state.
+    expect(await of("current-changed-later")).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+      published: { hash: H1, version: "v1" },
+      latest: { version: "v2", hash: H2, deleted: false },
+    });
+    expect(await of("current-unchanged")).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+      latest: { version: "v1", hash: H1, deleted: false },
+    });
+    // No observation of the source, or no source id: `latest` is null and the verdicts hold.
+    expect(await of("never-observed")).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "source_not_observed",
+      latest: null,
+    });
+    expect(await of("no-source-id")).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "no_source_id",
+      latest: null,
+    });
+    // C6 counts the known items only: 2 stale of 4 known (the two unknown ones stay out).
+    expect(await c6Of(tenant, cookie)).toMatchObject({
+      status: "partial",
+      numerator: 2,
+      denominator: 4,
+    });
+  }, 180_000);
+
   it("is unavailable, never 0, when S4 and S10 exist but no item has a known state", async () => {
     const tenant = await seedTenant(admin, "lineage-unknown");
     const cookie = await seedSession(admin, tenant);

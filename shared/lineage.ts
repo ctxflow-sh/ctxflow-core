@@ -143,6 +143,22 @@ export const OBSERVER_LEVELS = ["N1", "N2"] as const;
 export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
 
 /**
+ * State of the source of an item NOW: its newest observer event, whatever the retrieval time. It
+ * is context, not a verdict: C6 stays decided at t (`ItemLineage.sourceState`).
+ */
+export interface LatestSource {
+  /** Version of the source now; null when the observer sees none, or when it was deleted. */
+  version: string | null;
+  /** Source hash now (level N2); null at N1, or when it was deleted. */
+  hash: string | null;
+  /** When the source observer saw this state (ISO 8601). */
+  observedAt: string;
+  /** The newest event is a deletion; `version` and `hash` are then null. */
+  deleted: boolean;
+  level: ObserverLevel;
+}
+
+/**
  * Lineage of one retrieved context item (`ContextItemView.lineage`): the state of the chunk in
  * the index (C4) and of its source (C6) at the time of the retrieval, each with a reason. An
  * `unknown` verdict carries the integration that unlocks it, never a default value.
@@ -169,6 +185,8 @@ export interface ItemLineage {
     level: ObserverLevel | null;
   };
   hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  /** Source state now, read at query time; null = the source was never observed or has no id. */
+  latest: LatestSource | null;
   confidence: (typeof LINEAGE_CONFIDENCES)[number];
   /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
   indexNames: string[];

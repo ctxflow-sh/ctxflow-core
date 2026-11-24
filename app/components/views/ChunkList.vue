@@ -11,6 +11,7 @@ import {
   type ContextItemView,
   type ItemUsage,
 } from "#shared/agent-read";
+import LatestSource from "@/components/views/LatestSource.vue";
 import LineageBadge from "@/components/views/LineageBadge.vue";
 import UsageBadge from "@/components/views/UsageBadge.vue";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +54,14 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
     spanHash === undefined && l.hashOrigin === "index-c1"
       ? "not declared (decided by index C1)"
       : `hash ${shortHash(spanHash)}`;
+  const now = l.latest;
+  let latest: string | null = null;
+  if (now?.deleted === true)
+    latest = `deleted · seen ${formatClock(now.observedAt)} UTC`;
+  else if (now !== null && now.hash !== null)
+    latest = `${now.version ?? "no version"} · hash ${shortHash(now.hash)}`;
+  else if (now !== null)
+    latest = `${now.version ?? "no version"} · ${now.level === "N1" ? "not visible at level N1" : "no hash published"}`;
   const ids = (label: string, list: number[]): EvidenceRow => ({
     label,
     value: list.length > 0 ? list.join(", ") : null,
@@ -72,6 +81,11 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
     {
       label: "Published at t",
       value: published,
+      empty: "no source observation",
+    },
+    {
+      label: "Now",
+      value: latest,
       empty: "no source observation",
     },
     {
@@ -198,6 +212,7 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
         >
           {{ c.lineage.sourceReason }}
         </p>
+        <LatestSource :item="c" />
         <p
           v-if="c.lineage.sourceUnlockedBy"
           class="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground"

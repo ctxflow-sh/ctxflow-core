@@ -20,6 +20,7 @@ import {
   type C6Coverage,
   type C6ReasonCode,
   type ItemLineage,
+  type LatestSource,
   type ObserverLevel,
 } from "#shared/lineage";
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
@@ -38,6 +39,33 @@ function unlockedBy(
   code: C4ReasonCode | C6ReasonCode,
 ): string | null {
   return state === "unknown" ? (LINEAGE_UNLOCKED_BY[code] ?? null) : null;
+}
+
+/** The newest source event of a view row as `LatestSource`; null when the source was never observed. */
+function latestOf(
+  r: Pick<
+    typeof view.$inferSelect,
+    | "latestObservedAt"
+    | "latestVersion"
+    | "latestHash"
+    | "latestDeleted"
+    | "latestLevel"
+  >,
+): LatestSource | null {
+  if (
+    r.latestObservedAt === null ||
+    r.latestDeleted === null ||
+    r.latestLevel === null
+  ) {
+    return null;
+  }
+  return {
+    version: r.latestVersion,
+    hash: r.latestHash,
+    observedAt: new Date(r.latestObservedAt).toISOString(),
+    deleted: r.latestDeleted,
+    level: r.latestLevel,
+  };
 }
 
 /** Lineage of the context items `ids` of the turn, by item id (items not in the environment are absent). */
@@ -87,6 +115,7 @@ export async function itemLineages(
         level: r.publishedLevel,
       },
       hashOrigin: r.hashOrigin,
+      latest: latestOf(r),
       confidence: r.confidence,
       indexNames: r.indexNames,
       indexEventIds: r.indexEventIds,
