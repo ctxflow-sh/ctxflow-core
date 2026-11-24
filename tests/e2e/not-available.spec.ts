@@ -209,8 +209,9 @@ test("views say what is not available and which integration unlocks it, never a 
       join context_item i on i.tool_call_id = c.id
       where t.environment_id = ${tenant.environmentId} order by t.id limit 1`;
 
-    // Usage: M3 is still a figure; M8 (needs S7) is not, and says why.
     await page.goto(viewPath(tenant, "usage"));
+    // Usage: M3 is still a figure; M8 (needs S7) and C6 (needs S10) fold into one collapsed line
+    // per missing signal, never a card with a 0 %: opened, each item is "n/a" with what unlocks it.
     await expect(page.getByTestId("metric-M3")).toHaveAttribute(
       "data-status",
       "available",
@@ -218,28 +219,29 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(
       page.getByTestId("metric-M3").getByTestId("metric-fraction"),
     ).toBeVisible();
-    const m8 = page.getByTestId("metric-M8");
-    await expect(m8).toHaveAttribute("data-status", "unavailable");
-    await expect(m8.getByTestId("unavailable-reason")).toContainText(
-      unlockedBy("S7"),
-    );
-    await expect(m8.getByTestId("metric-ratio")).toHaveCount(0);
-
-    // C6 (needs S10): "n/a" with the integration that unlocks it, never a 0 %, no coverage to show.
-    const c6 = page.getByTestId("metric-C6");
-    await expect(c6).toHaveAttribute("data-status", "unavailable");
-    await expect(c6.getByTestId("metric-na")).toHaveText("n/a");
-    await expect(c6.getByTestId("c6-unlocked-by")).toContainText(
-      unlockedBy("S10"),
-    );
-    await expect(c6.getByTestId("metric-ratio")).toHaveCount(0);
-    await expect(c6.getByTestId("metric-fraction")).toHaveCount(0);
-    await expect(c6).not.toContainText(/\b0 ?%/);
-    const staleKind = page
-      .getByTestId("omission-kind")
-      .and(page.locator('[data-kind="stale_context"]'));
-    await expect(staleKind).toHaveAttribute("data-status", "unavailable");
-    await expect(staleKind.getByTestId("omission-count")).toHaveCount(0);
+    await expect(page.getByTestId("metric-M8")).toHaveCount(0);
+    await expect(page.getByTestId("metric-C6")).toHaveCount(0);
+    const s7 = page.getByTestId("group-usage-metrics-S7");
+    await expect(s7).toHaveAttribute("data-regression", "false");
+    await expect(s7).not.toHaveAttribute("open", "");
+    await s7.locator("summary").click();
+    await expect(s7.locator('[data-code="M8"]')).toContainText("n/a");
+    await expect(s7).toContainText(unlockedBy("S7"));
+    const s10 = page.getByTestId("group-usage-metrics-S10");
+    await s10.locator("summary").click();
+    await expect(s10.locator('[data-code="C6"]')).toContainText("n/a");
+    await expect(s10).toContainText(unlockedBy("S10"));
+    await expect(s10).not.toContainText(/\b0 ?%/);
+    const staleGroup = page.getByTestId("group-usage-omissions-S10");
+    await staleGroup.locator("summary").click();
+    await expect(
+      staleGroup.locator('[data-code="stale_context"]'),
+    ).toContainText("n/a");
+    await expect(
+      page
+        .getByTestId("omission-kind")
+        .and(page.locator('[data-kind="stale_context"]')),
+    ).toHaveCount(0);
 
     // Catalog: documents stay, the used and assessed columns and the document names are flagged.
     await page.goto(viewPath(tenant, "catalog"));
@@ -274,9 +276,11 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(page.getByTestId("usage-no-overlap")).toHaveCount(0);
     await expect(page.getByTestId("usage-not-scored")).toHaveCount(0);
     await expect(page.getByTestId("answer-usage")).toHaveCount(0);
-    await expect(
-      page.getByTestId("unavailable-usage").getByTestId("unlock-S7"),
-    ).toContainText(unlockedBy("S7"));
+    // The usage step is not a banner: it folds into the S7 line of the timeline (collapsed).
+    await expect(page.getByTestId("unavailable-usage")).toHaveCount(0);
+    const usageStep = page.getByTestId("group-turn-steps-S7");
+    await expect(usageStep.locator('[data-code="usage"]')).toContainText("n/a");
+    await expect(usageStep).toContainText(unlockedBy("S7"));
     await expect(
       page.getByTestId("usage-unavailable-note").first(),
     ).toContainText(unlockedBy("S7"));
