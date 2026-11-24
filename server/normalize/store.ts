@@ -34,6 +34,7 @@ import {
   type SignalAggregate,
 } from "./aggregate";
 import { unionSeqs } from "./evidence";
+import { sourceKeyOf } from "./keys";
 import { count, logEvent } from "./metrics";
 import { deriveSignals } from "./signals";
 import { dedupUsage, usageKey } from "./usage";
@@ -544,6 +545,7 @@ async function upsertContextItems(
           itemRef: d.itemRef,
           score: d.score ?? null,
           declaredC1: d.declaredC1 ?? null,
+          sourceKey: sourceKeyOf(d.declaredC1),
           contentHash: d.contentHash ?? null,
           ...provColumns(d.prov),
         })),
@@ -555,6 +557,7 @@ async function upsertContextItems(
           itemRef: excluded(contextItem.itemRef),
           score: excluded(contextItem.score),
           declaredC1: excluded(contextItem.declaredC1),
+          sourceKey: excluded(contextItem.sourceKey),
           contentHash: excluded(contextItem.contentHash),
           ...prov.set,
         },
@@ -563,6 +566,7 @@ async function upsertContextItems(
           contextItem.itemRef,
           contextItem.score,
           contextItem.declaredC1,
+          contextItem.sourceKey,
           contextItem.contentHash,
           ...prov.columns,
         ),

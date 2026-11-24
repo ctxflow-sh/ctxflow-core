@@ -7,7 +7,12 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import {
+  seedEnvironment,
+  seedSession,
+  seedTenant,
+  type Tenant,
+} from "./seed.ts";
 import type {
   ConversationSummary,
   Page,
@@ -411,5 +416,92 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
       "&source=doc%3A%2F%2Fa",
     );
     expect(paged.map((c) => c.itemRef)).toEqual(["a1", "a2"]);
+  });
+});
+
+describe("lineage tenant isolation (HTTP): observer events of another environment or tenant are never used", () => {
+  let a: Tenant;
+  let cookieA: string;
+  let turnId: number;
+  let item: { ref: string; sourceId: string };
+
+  /** Inserts an index event and a source event of the given environment (as the superuser). */
+  async function observe(
+    t: Tenant,
+    sourceOp: "insert" | "delete",
+    chunk: string,
+    sourceId: string,
+  ) {
+    const key = `${t.tenantId}/${t.environmentId}/${sourceOp}`;
+    await admin`insert into index_event (tenant_id, project_id, environment_id, index_name, chunk_id,
+        op, level, observed_at, event_id, confidence, method, adapter, adapter_version)
+      values (${t.tenantId}, ${t.projectId}, ${t.environmentId}, 'idx', ${chunk}, 'insert', 'N2',
+        '2000-01-01T00:00:00Z', ${`i-${key}`}, 'observed', 'span', 'it', '1')`;
+    await admin`insert into source_event (tenant_id, project_id, environment_id, source_name, source_id,
+        op, level, observed_at, source_hash, event_id, confidence, method, adapter, adapter_version)
+      values (${t.tenantId}, ${t.projectId}, ${t.environmentId}, 'corpus', ${sourceId}, ${sourceOp}, 'N2',
+        '2000-01-01T00:00:00Z', ${sourceOp === "delete" ? null : "ab".repeat(32)}, ${`s-${key}`},
+        'observed', 'span', 'it', '1')`;
+  }
+
+  async function lineage() {
+    const result = await getJson<TurnDetail>(
+      server,
+      cookieA,
+      `/api/environments/${a.environmentId}/turns/${turnId}`,
+    );
+    const found = result.toolCalls
+      .flatMap((c) => c.contextItems)
+      .find((i) => i.ref === item.ref);
+    if (found === undefined) throw new Error("item not in the turn detail");
+    return found.lineage;
+  }
+
+  beforeAll(async () => {
+    a = await ingestFixture(admin, server, "ctxobs");
+    cookieA = await seedSession(admin, a);
+    const rows = await admin<
+      { turn_id: number; item_ref: string; source_id: string }[]
+    >`select tc.turn_id::int as turn_id, ci.item_ref, ci.declared_c1 ->> 'ctxflow.source_id' as source_id
+      from context_item ci join tool_call tc on tc.id = ci.tool_call_id
+      where ci.environment_id = ${a.environmentId} and ci.kind = 'chunk'
+        and nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') is not null
+      order by ci.id limit 1`;
+    const row = rows[0];
+    if (row === undefined) throw new Error("no chunk with a source id");
+    turnId = row.turn_id;
+    item = { ref: row.item_ref, sourceId: row.source_id };
+    // S9 and S10 present in A: without them the answer would be "no signal", which proves nothing.
+    for (const signal of ["S9", "S10"]) {
+      await admin`insert into environment_signal (tenant_id, project_id, environment_id, signal,
+          confidence, method, adapter, adapter_version, first_seq, last_seq, evidence_count)
+        values (${a.tenantId}, ${a.projectId}, ${a.environmentId}, ${signal}, 'observed', 'span',
+          'it', '1', 1, 1, 1)`;
+    }
+  }, 300_000);
+
+  it("ignores events of another environment of the same project and of another tenant", async () => {
+    const otherEnvironment = await seedEnvironment(admin, a, "lineage-other");
+    const otherTenant = await seedTenant(admin, "lineage-foreign");
+    await observe(otherEnvironment, "delete", item.ref, item.sourceId);
+    await observe(otherTenant, "delete", item.ref, item.sourceId);
+    expect(await lineage()).toMatchObject({
+      validity: "unknown",
+      validityReasonCode: "never_observed",
+      sourceState: "unknown",
+      sourceReasonCode: "source_not_observed",
+      indexEventIds: [],
+      sourceEventIds: [],
+    });
+  });
+
+  it("uses the events of its own environment (control: the same events, in A, are seen)", async () => {
+    await observe(a, "delete", item.ref, item.sourceId);
+    expect(await lineage()).toMatchObject({
+      validity: "valid",
+      validityReasonCode: "in_interval",
+      sourceState: "stale",
+      sourceReasonCode: "source_deleted",
+    });
   });
 });

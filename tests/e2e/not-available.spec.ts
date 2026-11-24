@@ -198,8 +198,9 @@ test("views say what is not available and which integration unlocks it, never a 
 
   await test.step("an environment that lost usage and item metadata keeps what it has and names the rest", async () => {
     const tenant = await seed.ingestedTenant("ctxobs");
+    // S9 and S10 are deleted too: the seed has no observer events, and this makes "no S10" explicit.
     await admin`delete from environment_signal
-      where environment_id = ${tenant.environmentId} and signal in ('S5', 'S7')`;
+      where environment_id = ${tenant.environmentId} and signal in ('S5', 'S7', 'S9', 'S10')`;
     await seed.signIn(context, tenant);
     await page.goto("/");
     const unlockedBy = await unlockedByApi(page, tenant);
@@ -224,6 +225,22 @@ test("views say what is not available and which integration unlocks it, never a 
     );
     await expect(m8.getByTestId("metric-ratio")).toHaveCount(0);
 
+    // C6 (needs S10): "n/a" with the integration that unlocks it, never a 0 %, no coverage to show.
+    const c6 = page.getByTestId("metric-C6");
+    await expect(c6).toHaveAttribute("data-status", "unavailable");
+    await expect(c6.getByTestId("metric-na")).toHaveText("n/a");
+    await expect(c6.getByTestId("c6-unlocked-by")).toContainText(
+      unlockedBy("S10"),
+    );
+    await expect(c6.getByTestId("metric-ratio")).toHaveCount(0);
+    await expect(c6.getByTestId("metric-fraction")).toHaveCount(0);
+    await expect(c6).not.toContainText(/\b0 ?%/);
+    const staleKind = page
+      .getByTestId("omission-kind")
+      .and(page.locator('[data-kind="stale_context"]'));
+    await expect(staleKind).toHaveAttribute("data-status", "unavailable");
+    await expect(staleKind.getByTestId("omission-count")).toHaveCount(0);
+
     // Catalog: documents stay, the used and assessed columns and the document names are flagged.
     await page.goto(viewPath(tenant, "catalog"));
     await expect(page.getByTestId("catalog-table")).toBeVisible();
@@ -239,6 +256,20 @@ test("views say what is not available and which integration unlocks it, never a 
     // Turn: the chunks stay, with no usage badge, and the timeline names S7 and S5.
     await page.goto(viewPath(tenant, `turns/${turn?.id}`));
     await expect(page.getByTestId("chunk-row").first()).toBeVisible();
+    // Lineage: every chunk mark is unknown (no source observer), with S10 and S9 as what unlocks it.
+    const rows = await page.getByTestId("chunk-row").all();
+    for (const row of rows) {
+      const mark = row.getByTestId("lineage-badge");
+      await expect(mark).toHaveAttribute("data-state", "unknown");
+      await expect(mark).toHaveAttribute("data-reason", "no_source_signal");
+      await expect(row.getByTestId("lineage-unlocked-by")).toContainText(
+        unlockedBy("S10"),
+      );
+      await expect(row.getByTestId("lineage-c4-unlocked-by")).toContainText(
+        unlockedBy("S9"),
+      );
+      await expect(row.getByTestId("lineage")).not.toContainText(/\b0 ?%/);
+    }
     await expect(page.getByTestId("usage-used")).toHaveCount(0);
     await expect(page.getByTestId("usage-no-overlap")).toHaveCount(0);
     await expect(page.getByTestId("usage-not-scored")).toHaveCount(0);

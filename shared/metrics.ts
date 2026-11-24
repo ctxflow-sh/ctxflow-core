@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
+import type { C6Coverage } from "./lineage";
 
 /** Metrics of the usage analytics (M07, core-architecture P8). Single source of the wire contract. */
 export const METRIC_IDS = [
@@ -9,6 +10,7 @@ export const METRIC_IDS = [
   "M8",
   "M8_SCORED",
   "M8_COMPLETE",
+  "C6",
 ] as const;
 export type MetricId = (typeof METRIC_IDS)[number];
 
@@ -72,6 +74,13 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
       "Turns whose usage assessment reports all the retrievals, over turns with a usage assessment. A turn that does not say it is complete counts as incomplete and is left out of M8.",
     requires: ["S7"],
   },
+  C6: {
+    label: "Retrieved context whose source was no longer the published one",
+    unit: "retrieved items",
+    definition:
+      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index and source observers.",
+    requires: ["S4", "S10"],
+  },
 };
 
 /** Query of `GET /api/environments/:environmentId/metrics`: `from` inclusive, `to` exclusive. */
@@ -97,14 +106,22 @@ export interface MetricResult {
   label: string;
   unit: string;
   definition: string;
-  /** `unavailable`: a signal it needs is missing (see `reason`); the figures are then null, never 0. */
-  status: "available" | "unavailable";
+  /**
+   * `available`: every counted unit has a known state. `partial`: the figures cover the known
+   * units only (see `coverage`). `unavailable`: a signal it needs is missing, or no unit is known
+   * (see `reason`); the figures are then null, never 0.
+   */
+  status: "available" | "partial" | "unavailable";
   numerator: number | null;
   denominator: number | null;
   /** Null when the denominator is 0 or the metric is unavailable. */
   ratio: number | null;
-  /** Why the metric is unavailable, or why a ratio is missing; null otherwise. */
+  /** Why the metric is unavailable or partial, or why a ratio is missing; null otherwise. */
   reason: string | null;
+  /** The integration that unlocks the metric (or its missing part); null when none helps or nothing is missing. */
+  unlockedBy: string | null;
+  /** What is known and what is not (C6 only); null for the metrics that count every unit. */
+  coverage: C6Coverage | null;
 }
 
 /** Response of `GET /api/environments/:environmentId/metrics`. */
@@ -124,6 +141,21 @@ export interface EnvironmentMetrics {
 /** Reason of a metric that needs retrieval calls the environment has not recorded. */
 export const NO_RETRIEVAL_REASON =
   "Needs retrieval calls: none recorded in this environment";
+
+/** Why something cannot be computed and the integration that unlocks it. */
+export interface Unavailable {
+  reason: string;
+  unlockedBy: string | null;
+}
+
+/** The integrations that unlock the signals in `missing`, one per line of text. */
+export function missingSignalsUnlockedBy(missing: readonly SignalId[]): string {
+  return missing
+    .map(
+      (s) => `${s} ${SIGNAL_CATALOG[s].name}: ${SIGNAL_CATALOG[s].unlockedBy}`,
+    )
+    .join("; ");
+}
 
 /** Reason text of a metric that needs signals the environment lacks. */
 export function missingSignalsReason(missing: readonly SignalId[]): string {

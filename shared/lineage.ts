@@ -1,0 +1,230 @@
+import { SIGNAL_CATALOG } from "./capabilities";
+
+/**
+ * Lineage of a retrieved context item (M12, core-architecture §4.3): was the chunk in the index
+ * at the time of the retrieval (C4) and was its source still the published one (C6). Computed at
+ * read time from the observer events; every verdict that is not certain says so with a reason,
+ * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the SQL view
+ * `context_item_lineage` returns these codes and the API returns this shape.
+ */
+
+/** C4: validity of the chunk in the index at t. */
+export const C4_VALIDITIES = [
+  "valid",
+  "not_valid",
+  "unknown",
+  "ambiguous",
+] as const;
+
+/** C6: state of the source of the item at t (`SourceState` of the semconv registry). */
+export const C6_STATES = ["current", "stale", "unknown", "ambiguous"] as const;
+export type C6State = (typeof C6_STATES)[number];
+
+/** Why the validity of C4 is what it is (`validityReasonCode`). */
+export const C4_REASON_CODES = [
+  "in_interval",
+  "deleted_before_t",
+  "not_indexed_yet",
+  "never_observed",
+  "no_index_signal",
+  "not_a_chunk",
+  "no_retrieval_time",
+  "within_poll_window",
+  "resync_gap",
+  "multiple_indexes",
+] as const;
+export type C4ReasonCode = (typeof C4_REASON_CODES)[number];
+
+/** Why the state of C6 is what it is (`sourceReasonCode`). */
+export const C6_REASON_CODES = [
+  "source_deleted",
+  "hash_mismatch",
+  "hash_match",
+  "within_poll_window",
+  "resync_gap",
+  "multiple_sources",
+  "multiple_indexes",
+  "no_source_id",
+  "no_item_hash",
+  "source_not_observed",
+  "source_level_n1",
+  "no_published_hash",
+  "no_source_signal",
+  "no_retrieval_time",
+] as const;
+export type C6ReasonCode = (typeof C6_REASON_CODES)[number];
+
+/** The state each C6 reason implies; a pair outside this table is a bug. */
+export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
+  source_deleted: "stale",
+  hash_mismatch: "stale",
+  hash_match: "current",
+  within_poll_window: "ambiguous",
+  resync_gap: "ambiguous",
+  multiple_sources: "ambiguous",
+  multiple_indexes: "ambiguous",
+  no_source_id: "unknown",
+  no_item_hash: "unknown",
+  source_not_observed: "unknown",
+  source_level_n1: "unknown",
+  no_published_hash: "unknown",
+  no_source_signal: "unknown",
+  no_retrieval_time: "unknown",
+};
+
+/** One sentence per reason code, in the words the UI and the omissions show. */
+export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
+  {
+    in_interval: "The chunk was in the index when it was retrieved",
+    deleted_before_t:
+      "The chunk had been deleted from the index when it was retrieved",
+    not_indexed_yet: "The chunk was not in the index yet when it was retrieved",
+    never_observed:
+      "The index observer has no event of this chunk before the retrieval",
+    no_index_signal: "The environment has no index observer (S9)",
+    not_a_chunk: "The item is not a chunk, so it has no index entry",
+    no_retrieval_time: "The retrieval has no start time",
+    within_poll_window:
+      "The retrieval happened inside the poll window of the change: it may have come before or after",
+    resync_gap:
+      "The retrieval falls in the gap that a resync baseline closes, and the baseline changes the state",
+    multiple_indexes:
+      "Two indexes disagree about the chunk, or about its source hash, at that time",
+    source_deleted: "The source was deleted when the chunk was retrieved",
+    hash_mismatch:
+      "The hash of the chunk differs from the source hash published at that time",
+    hash_match:
+      "The hash of the chunk equals the source hash published at that time",
+    multiple_sources:
+      "Two sources publish the same source id with different hashes at that time",
+    no_source_id: "The item does not declare ctxflow.source_id",
+    no_item_hash:
+      "Neither the span nor the index interval gives ctxflow.source_hash for the item",
+    source_not_observed:
+      "The source has no observer event before the retrieval",
+    source_level_n1:
+      "The source is observed at level N1 (no hash of the original): needs N2",
+    no_published_hash:
+      "The source event is level N2 but carries no source hash to compare",
+    no_source_signal: "The environment has no source observer (S10)",
+  };
+
+/** What the reader can do to turn an `unknown` verdict into a known one, by reason code. */
+export const LINEAGE_UNLOCKED_BY: Partial<
+  Record<C4ReasonCode | C6ReasonCode, string>
+> = {
+  no_index_signal: `S9 ${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
+  no_source_signal: `S10 ${SIGNAL_CATALOG.S10.name}: ${SIGNAL_CATALOG.S10.unlockedBy}`,
+  never_observed:
+    "Start the index observer (S9) before the retrievals you want to judge",
+  no_retrieval_time: "A start time on the tool call or turn span",
+  no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
+  no_item_hash:
+    "ctxflow.source_hash in document.metadata of the retriever spans, or an index observer (S9) that declares it",
+  source_not_observed:
+    "Start the source observer (S10) before the retrievals you want to judge",
+  source_level_n1: "Observe the source at level N2 (hash of the original)",
+  no_published_hash:
+    "Source observer events (S10) of level N2 that carry source_hash",
+};
+
+/** Who decided: `span` = the hash the agent saw, `index-c1` = the C1 of the index interval. */
+export const HASH_ORIGINS = ["span", "index-c1"] as const;
+
+/** `verified`: the C1 of the span equals the C1 of the index interval; `unresolved`: unknown. */
+export const LINEAGE_CONFIDENCES = [
+  "verified",
+  "observed",
+  "unresolved",
+] as const;
+
+/** Level of an observer event: N1 (no hash of the original) or N2. */
+export const OBSERVER_LEVELS = ["N1", "N2"] as const;
+export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
+
+/**
+ * Lineage of one retrieved context item (`ContextItemView.lineage`): the state of the chunk in
+ * the index (C4) and of its source (C6) at the time of the retrieval, each with a reason. An
+ * `unknown` verdict carries the integration that unlocks it, never a default value.
+ */
+export interface ItemLineage {
+  /** Instant of the retrieval: the tool call start, else the turn start; null when neither exists. */
+  t: string | null;
+  tOrigin: "tool_call" | "turn" | null;
+  validity: (typeof C4_VALIDITIES)[number];
+  validityReasonCode: C4ReasonCode;
+  validityReason: string;
+  /** Set when `validity` is `unknown` and an integration unlocks it. */
+  validityUnlockedBy: string | null;
+  sourceState: C6State;
+  sourceReasonCode: C6ReasonCode;
+  sourceReason: string;
+  /** Set when `sourceState` is `unknown` and an integration unlocks it. */
+  sourceUnlockedBy: string | null;
+  /** Source hash, version and level published at t by the source that decides (null when none). */
+  published: {
+    sourceName: string | null;
+    hash: string | null;
+    version: string | null;
+    level: ObserverLevel | null;
+  };
+  hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  confidence: (typeof LINEAGE_CONFIDENCES)[number];
+  /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
+  indexNames: string[];
+  indexEventIds: number[];
+  sourceEventIds: number[];
+  evidenceIds: number[];
+}
+
+/**
+ * How much of C6 is known in a slice, apart from the rate (core-architecture P8): the rate counts
+ * `current` and `stale` only, so the reader needs this to know what it leaves out.
+ */
+export interface C6Coverage {
+  /** Retrieved items in the slice, one per (turn, item_ref). */
+  total: number;
+  /** Items whose state is `current` or `stale`. */
+  known: number;
+  /** Items in doubt (poll window, resync gap, several sources or indexes). */
+  ambiguous: number;
+  /** Items with no state, by reason, most frequent first. */
+  unknown: {
+    reasonCode: C6ReasonCode;
+    reason: string;
+    count: number;
+    unlockedBy: string | null;
+  }[];
+  /** Known items by the level of the source observation that decided. */
+  knownByLevel: Record<ObserverLevel, number>;
+  /** Sources with at least one known item, over the sources the retrieved items name. */
+  sources: { known: number; retrieved: number };
+}
+
+/** Why C6 cannot be shown (no known item) and what unlocks it; null when it can. */
+export function c6Unavailable(
+  coverage: C6Coverage,
+): { reason: string; unlockedBy: string | null } | null {
+  if (coverage.known > 0) return null;
+  if (coverage.total === 0) {
+    return {
+      reason: "Nothing to count: no retrieved item in this slice",
+      unlockedBy: null,
+    };
+  }
+  const top = coverage.unknown[0];
+  const detail = coverage.unknown
+    .map((u) => `${u.count} ${u.reasonCode}`)
+    .join(", ");
+  const doubt =
+    coverage.ambiguous > 0 ? `${coverage.ambiguous} ambiguous` : null;
+  return {
+    reason: `No retrieved item has a known source state (0 of ${coverage.total}): ${[
+      detail === "" ? null : detail,
+      doubt,
+    ]
+      .filter((x) => x !== null)
+      .join(", ")}`,
+    unlockedBy: top?.unlockedBy ?? null,
+  };
+}

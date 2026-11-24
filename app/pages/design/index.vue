@@ -34,6 +34,11 @@ const PAGES = [
     note: "M3, M4, M5 and M8 as numerator, denominator and ratio; omissions by kind.",
   },
   {
+    path: "/design/lineage",
+    title: "Lineage and staleness",
+    note: "M12: the source state of each chunk in the turn (current, stale, ambiguous, unknown, with reason and evidence), the C6 card, and stale_context in the omission lists.",
+  },
+  {
     path: "/design/states",
     title: "Partial states",
     note: "Every not-available banner, the empty-project instructions and the waiting-for-first-data state, side by side.",

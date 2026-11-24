@@ -27,28 +27,64 @@ import {
   type UnavailableOmissionKind,
 } from "#shared/omissions";
 import type { SignalId } from "#shared/capabilities";
-import type { MetricsQuery } from "#shared/metrics";
-import { anyRetrievalCall, presentSignals, unavailableReason } from "./metrics";
+import {
+  C6_REASON_CODES,
+  LINEAGE_REASON_TEXT,
+  c6Unavailable,
+} from "#shared/lineage";
+import type { MetricsQuery, Unavailable } from "#shared/metrics";
+import {
+  c6Aggregate,
+  c6Availability,
+  type C6Scope,
+  withoutJit,
+} from "./lineage";
+import { anyRetrievalCall, presentSignals, unavailableWhy } from "./metrics";
 import { sliceFilters } from "./slice";
 import { omission } from "./views";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 
-/** Why each kind is unavailable in the environment, null when it is available. */
+/** The reason of each kind, null when it is available. */
+type KindReasons = Map<OmissionKind, Unavailable | null>;
+
+/**
+ * Why each kind is unavailable, null when it is available. `c6` says whether C6 has a known item
+ * in the scope of the call: `undefined` when the scope was not checked (the kind is then judged
+ * by its signals alone), a reason when no item is known, null when some is.
+ */
 async function kindReasons(
   tx: TenantTx,
   chain: LedgerContext,
   known?: ReadonlySet<SignalId>,
-): Promise<Map<OmissionKind, string | null>> {
+  c6?: Unavailable | null,
+): Promise<KindReasons> {
   const present = known ?? (await presentSignals(tx, chain));
   const hasRetrieval = await anyRetrievalCall(tx, chain);
   return new Map(
-    OMISSION_KINDS.map((kind) => [
-      kind,
-      unavailableReason(OMISSION_CATALOG[kind], present, hasRetrieval),
-    ]),
+    OMISSION_KINDS.map((kind) => {
+      const spec = OMISSION_CATALOG[kind];
+      const base = unavailableWhy(spec, present, hasRetrieval);
+      return [kind, base ?? (spec.needsKnownC6 === true ? (c6 ?? null) : null)];
+    }),
   );
+}
+
+/**
+ * Whether C6 can be shown for `stale_context` in the scope: undefined when the kind is not wanted
+ * or lacks its signals (judged by the signals alone), null when some item is known, else why not.
+ */
+async function scopeC6(
+  tx: TenantTx,
+  chain: LedgerContext,
+  scope: C6Scope,
+  present: ReadonlySet<SignalId>,
+  wanted = true,
+): Promise<Unavailable | null | undefined> {
+  const spec = OMISSION_CATALOG.stale_context;
+  if (!wanted || spec.requires.some((s) => !present.has(s))) return undefined;
+  return c6Availability(tx, chain, scope);
 }
 
 /** md5 of the subject: the last tie-break of the order and of the cursor, so the cursor stays small. */
@@ -76,6 +112,13 @@ function selectRows(tx: TenantTx, where: SQL[], limit?: number) {
 
 type OmissionRow = Awaited<ReturnType<typeof selectRows>>[number];
 
+/** The text of a row: the C6 sentence for `stale_context`, the view's text for the other kinds. */
+function staleReason(kind: OmissionKind, row: OmissionRow): string {
+  if (kind !== "stale_context") return row.reason;
+  const code = C6_REASON_CODES.find((c) => c === row.reasonCode);
+  return code === undefined ? row.reason : LINEAGE_REASON_TEXT[code];
+}
+
 /** Wire form of a row of the view; the kind is checked against the catalog. */
 function toOmission(row: OmissionRow): Omission {
   const kind = OMISSION_KINDS.find((k) => k === row.kind);
@@ -88,7 +131,8 @@ function toOmission(row: OmissionRow): Omission {
     kind,
     subject: row.subject,
     reasonCode: row.reasonCode,
-    reason: row.reason,
+    // The reason of a stale item is the sentence of its C6 code, as the lineage shows it.
+    reason: staleReason(kind, row),
     evidence: {
       toolCallIds: row.toolCallIds,
       contextItemIds: row.contextItemIds,
@@ -132,13 +176,22 @@ export async function listOmissions(
   chain: LedgerContext,
   query: OmissionsQuery,
 ): Promise<OmissionPage> {
-  const reasons = await kindReasons(tx, chain);
+  await withoutJit(tx);
+  const present = await presentSignals(tx, chain);
+  const c6 = await scopeC6(
+    tx,
+    chain,
+    query,
+    present,
+    query.kind === undefined || query.kind === "stale_context",
+  );
+  const reasons = await kindReasons(tx, chain, present, c6);
   const unavailable: UnavailableOmissionKind[] = [];
   const available: OmissionKind[] = [];
-  for (const [kind, reason] of reasons) {
+  for (const [kind, why] of reasons) {
     if (query.kind !== undefined && query.kind !== kind) continue;
-    if (reason === null) available.push(kind);
-    else unavailable.push({ kind, reason });
+    if (why === null) available.push(kind);
+    else unavailable.push({ kind, ...why });
   }
   if (available.length === 0) {
     return { items: [], nextCursor: null, unavailable };
@@ -162,57 +215,73 @@ export async function listOmissions(
 }
 
 /** The kinds left out, each with its reason. */
-function unavailableKinds(
-  reasons: ReadonlyMap<OmissionKind, string | null>,
-): UnavailableOmissionKind[] {
+function unavailableKinds(reasons: KindReasons): UnavailableOmissionKind[] {
   return OMISSION_KINDS.flatMap((kind) => {
-    const reason = reasons.get(kind) ?? null;
-    return reason === null ? [] : [{ kind, reason }];
+    const why = reasons.get(kind) ?? null;
+    return why === null ? [] : [{ kind, ...why }];
   });
 }
 
 /** The kinds with no reason against them. */
-function availableKinds(
-  reasons: ReadonlyMap<OmissionKind, string | null>,
-): OmissionKind[] {
+function availableKinds(reasons: KindReasons): OmissionKind[] {
   return OMISSION_KINDS.filter((k) => reasons.get(k) === null);
 }
 
-/** Count per kind in the slice; every kind is listed, an unavailable one with its reason and no count. */
+/**
+ * Count per kind in the slice; every kind is listed, an unavailable one with its reason and no
+ * count. `stale_context` is counted by the aggregate path (each distinct item evaluated once),
+ * the other kinds from the view.
+ */
 export async function omissionSummary(
   tx: TenantTx,
   chain: LedgerContext,
   query: MetricsQuery,
 ): Promise<OmissionSummary> {
-  const reasons = await kindReasons(tx, chain);
-  const counts = new Map(
-    (
-      await tx
-        .select({ kind: omission.kind, n: count() })
-        .from(omission)
-        .where(
-          and(
-            ...sliceFilters(omission, chain, query),
-            inArray(omission.kind, availableKinds(reasons)),
-          ),
-        )
-        .groupBy(omission.kind)
-    ).map((r) => [r.kind, r.n]),
+  await withoutJit(tx);
+  const present = await presentSignals(tx, chain);
+  const stale = OMISSION_CATALOG.stale_context.requires.every((s) =>
+    present.has(s),
+  )
+    ? await c6Aggregate(tx, chain, query)
+    : null;
+  const c6 = stale === null ? undefined : c6Unavailable(stale.coverage);
+  const reasons = await kindReasons(tx, chain, present, c6);
+  const fromView = availableKinds(reasons).filter((k) => k !== "stale_context");
+  const counts = new Map<OmissionKind, number>(
+    fromView.length === 0
+      ? []
+      : (
+          await tx
+            .select({ kind: omission.kind, n: count() })
+            .from(omission)
+            .where(
+              and(
+                ...sliceFilters(omission, chain, query),
+                inArray(omission.kind, fromView),
+              ),
+            )
+            .groupBy(omission.kind)
+        ).flatMap((r) => {
+          const kind = OMISSION_KINDS.find((k) => k === r.kind);
+          return kind === undefined ? [] : [[kind, r.n] as const];
+        }),
   );
+  if (stale !== null) counts.set("stale_context", stale.stale);
   return {
     environmentId: chain.environmentId,
     range: { from: query.from ?? null, to: query.to ?? null },
     agentId: query.agent ?? null,
     kinds: OMISSION_KINDS.map((kind): OmissionKindSummary => {
       const spec = OMISSION_CATALOG[kind];
-      const reason = reasons.get(kind) ?? null;
+      const why = reasons.get(kind) ?? null;
       return {
         kind,
         label: spec.label,
         definition: spec.definition,
-        status: reason === null ? "available" : "unavailable",
-        count: reason === null ? (counts.get(kind) ?? 0) : null,
-        reason,
+        status: why === null ? "available" : "unavailable",
+        count: why === null ? (counts.get(kind) ?? 0) : null,
+        reason: why?.reason ?? null,
+        unlockedBy: why?.unlockedBy ?? null,
       };
     }),
   };
@@ -224,7 +293,10 @@ export async function turnOmissions(
   chain: LedgerContext,
   turnId: number,
 ): Promise<{ omissions: Omission[]; unavailable: UnavailableOmissionKind[] }> {
-  const reasons = await kindReasons(tx, chain);
+  await withoutJit(tx);
+  const present = await presentSignals(tx, chain);
+  const c6 = await scopeC6(tx, chain, { turnId }, present);
+  const reasons = await kindReasons(tx, chain, present, c6);
   const available = availableKinds(reasons);
   const unavailable = unavailableKinds(reasons);
   if (available.length === 0) return { omissions: [], unavailable };
@@ -251,7 +323,10 @@ export async function conversationOmissionCounts(
   total: Map<number, number> | null;
   unavailable: UnavailableOmissionKind[];
 }> {
-  const reasons = await kindReasons(tx, chain, present);
+  await withoutJit(tx);
+  // `stale_context` is unavailable (never a 0) when no item of the environment has a known C6.
+  const c6 = await scopeC6(tx, chain, {}, present);
+  const reasons = await kindReasons(tx, chain, present, c6);
   const available = availableKinds(reasons);
   const unavailable = unavailableKinds(reasons);
   if (available.length === 0) return { total: null, unavailable };
