@@ -48,6 +48,7 @@ import {
   type Entities,
   type ResourcePayload,
   type ScopePayload,
+  type UnevaluatedDraft,
   type UsageDraft,
 } from "./types";
 
@@ -363,15 +364,25 @@ async function processEvents(
   }
   const trace = emptyEntities();
   const usage: UsageDraft[] = [];
+  const unevaluated: UnevaluatedDraft[] = [];
   for (const [traceId, drafts] of drafted.perTrace) {
     usage.push(...drafts.flatMap((d) => d.usage));
+    unevaluated.push(...drafts.flatMap((d) => d.unevaluated));
     const merged = dedup(drafts, spansByTrace.get(traceId) ?? []);
     trace.turns.push(...merged.turns);
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
   }
   const { aggregate } = drafted;
-  await writeEntities(tx, chain, traceIds, trace, aggregate, usage);
+  await writeEntities(
+    tx,
+    chain,
+    traceIds,
+    trace,
+    aggregate,
+    usage,
+    unevaluated,
+  );
 }
 
 /**

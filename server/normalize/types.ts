@@ -5,6 +5,7 @@
 import { z } from "zod";
 import type { JsonValue } from "../ledger";
 import type { DeclaredC1 } from "../semconv";
+import type { UsageNotEvaluated } from "../semconv/generated";
 
 // --- Ledger payloads, read back from jsonb with zod (no casts) ---
 
@@ -284,6 +285,20 @@ export interface UsageDraft {
   prov: Provenance;
 }
 /**
+ * A `ctxflow.usage` span that says the turn was not evaluated (M09 T3b). Not a usage draft: no
+ * item is scored. `turnTraceId` as in `UsageDraft`. Natural key: `turnTraceId`, `reason`.
+ */
+export interface UnevaluatedDraft {
+  traceId: string;
+  spanRef: string;
+  startedAt: Date;
+  turnTraceId: string;
+  reason: UsageNotEvaluated;
+  skippedItems: number;
+  prov: Provenance;
+}
+
+/**
  * An `index.change` or `source.version` span the core cannot use: a required attribute is missing
  * or one is invalid. `message` is the attribute key only, never a value (the runner logs it).
  */
@@ -351,6 +366,7 @@ export interface Entities {
   contextItems: ContextItemDraft[];
   llmCalls: LlmCallDraft[];
   usage: UsageDraft[];
+  unevaluated: UnevaluatedDraft[];
   indexEvents: IndexEventDraft[];
   sourceEvents: SourceEventDraft[];
   signals: SignalDraft[];
@@ -367,6 +383,7 @@ export function emptyEntities(): Entities {
     contextItems: [],
     llmCalls: [],
     usage: [],
+    unevaluated: [],
     indexEvents: [],
     sourceEvents: [],
     signals: [],
