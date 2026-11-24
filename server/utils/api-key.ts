@@ -151,14 +151,16 @@ export async function recordApiKeyRejection(
   );
 }
 
-/** Sets `last_used_at` of the key, at most once per minute. Callers treat a failure as best effort. */
+/** Sets `last_used_at` of the key, at most once per minute, but at once after a rejection (so a recovered key clears its "Rejected" chip). Callers treat a failure as best effort. */
 export async function touchApiKey(key: ApiKeyContext): Promise<void> {
   await withTenant(
     { tenantId: key.tenantId },
     async (tx) => {
       await tx.execute(
         sql`update api_key set last_used_at = now()
-          where id = ${key.keyId} and (last_used_at is null or last_used_at < now() - interval '1 minute')`,
+          where id = ${key.keyId} and (
+            last_used_at is null or last_used_at < now() - interval '1 minute'
+            or last_rejected_at > last_used_at)`,
       );
     },
     { projectId: key.projectId },
