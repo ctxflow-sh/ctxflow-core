@@ -1,0 +1,303 @@
+/**
+ * The "data side" views of an environment (M13): the contract of their endpoints, one definition
+ * for the server and the web. Sections: base (figures, range, catalog), index health, sources.
+ * Every figure is a `Figure<T>` with a `status`: a missing signal is `unavailable` with
+ * `value: null`, never 0. Ratios are computed by the API (no arithmetic in the UI).
+ */
+import { z } from "zod";
+import { pageQuerySchema } from "./agent-read";
+import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
+
+// ---------------------------------------------------------------------------------------------
+// Base
+// ---------------------------------------------------------------------------------------------
+
+export type DataStatus = "available" | "partial" | "unavailable";
+
+/** A figure of a data view: the value only when it is known, the cause and the unlock when not. */
+export type Figure<T> =
+  | {
+      status: "available";
+      value: T;
+      reason: null;
+      unlockedBy: null;
+      docsPath: null;
+    }
+  | {
+      status: "partial";
+      value: T;
+      reason: string;
+      unlockedBy: string | null;
+      docsPath: string | null;
+    }
+  | {
+      status: "unavailable";
+      value: null;
+      reason: string;
+      /** Null when nothing unlocks it (e.g. no live chunks yet): the figure is empty, not missing. */
+      unlockedBy: string | null;
+      docsPath: string | null;
+    };
+
+/** Numerator, denominator and ratio, all computed by the API (no arithmetic in the UI). */
+export interface Ratio {
+  numerator: number;
+  denominator: number;
+  ratio: number;
+}
+
+/** The range the API applied, echoed back. `defaulted` is true when the server chose it. */
+export interface AppliedRange {
+  from: string | null;
+  to: string | null;
+  defaulted: boolean;
+  label: string;
+}
+
+/** Level of an observer: N1 sees versions only, N2 also sees content hashes. */
+export type ObserverLevel = "N1" | "N2";
+
+/** An `available` figure: the value, no reason. */
+export function available<T>(value: T): Figure<T> {
+  return {
+    status: "available",
+    value,
+    reason: null,
+    unlockedBy: null,
+    docsPath: null,
+  };
+}
+
+/** A `partial` figure: the value, and why it may be off. */
+export function partial<T>(
+  value: T,
+  reason: string,
+  unlockedBy: string | null = null,
+  docsPath: string | null = null,
+): Figure<T> {
+  return { status: "partial", value, reason, unlockedBy, docsPath };
+}
+
+/** An `unavailable` figure: no value, the reason and what unlocks it. */
+export function unavailable<T>(
+  reason: string,
+  unlockedBy: string | null,
+  docsPath: string | null = null,
+): Figure<T> {
+  return { status: "unavailable", value: null, reason, unlockedBy, docsPath };
+}
+
+/** Numerator over denominator with the ratio; the denominator must be above 0. */
+export function ratioOf(numerator: number, denominator: number): Ratio {
+  if (denominator <= 0) {
+    throw new Error("ratioOf: the denominator must be above 0");
+  }
+  return { numerator, denominator, ratio: numerator / denominator };
+}
+
+/** Guide section of each observer signal (the `docsPath` of its unlock). */
+export const OBSERVER_DOCS = {
+  S9: "/docs/quickstart#observer-index",
+  S10: "/docs/quickstart#observer-source",
+} as const;
+
+const unlock = (id: SignalId): string =>
+  `${id} ${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
+export const S9_UNLOCK = unlock("S9");
+export const S10_UNLOCK = unlock("S10");
+export const S4_UNLOCK = unlock("S4");
+export const N2_UNLOCK =
+  "Source observer at level N2 (content hash) and an index adapter that declares ctxflow.source_hash";
+
+/** Wording of a data view in the catalog; `requires` feeds the "unlocks" of the signals page. */
+interface DataViewSpec {
+  label: string;
+  definition: string;
+  requires: readonly SignalId[];
+}
+
+export const DATA_VIEW_IDS = [
+  "index-health",
+  "sources",
+  "never-retrieved",
+] as const;
+export type DataViewId = (typeof DATA_VIEW_IDS)[number];
+
+/** Catalog of the data views, the twin of `METRIC_CATALOG`. */
+export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
+  "index-health": {
+    label: "Index health",
+    definition:
+      "Source coverage of the live chunks, ID stability, adds and deletes per day, lag source to index.",
+    requires: ["S9"],
+  },
+  sources: {
+    label: "Source freshness",
+    definition:
+      "Per source: the last version, when it changed, and whether the index has it.",
+    requires: ["S10"],
+  },
+  "never-retrieved": {
+    label: "Never retrieved",
+    definition:
+      "Live chunks and documents that no agent retrieved in the range.",
+    requires: ["S4", "S9"],
+  },
+};
+
+/** Query of the data views: `from` inclusive, `to` exclusive, ISO 8601 (as `metricsQuerySchema`). */
+export const dataViewQuerySchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+  })
+  .refine(
+    (q) =>
+      q.from === undefined ||
+      q.to === undefined ||
+      new Date(q.from) < new Date(q.to),
+    { message: "`from` must be before `to`", path: ["from"] },
+  );
+export type DataViewQuery = z.infer<typeof dataViewQuerySchema>;
+
+/** `2026-11-17` for a midnight UTC, else `2026-11-17 09:30 UTC`. */
+function boundLabel(iso: string): string {
+  const d = new Date(iso).toISOString();
+  return d.endsWith("T00:00:00.000Z")
+    ? d.slice(0, 10)
+    : `${d.slice(0, 10)} ${d.slice(11, 16)} UTC`;
+}
+
+/** The applied range of a query: the bounds as ISO 8601 and the label the page shows. */
+export function appliedRange(
+  from: string | null,
+  to: string | null,
+  defaulted = false,
+  label?: string,
+): AppliedRange {
+  const text =
+    from === null && to === null
+      ? "All time"
+      : `${from === null ? "start" : boundLabel(from)} to ${to === null ? "now" : boundLabel(to)}`;
+  return {
+    from: from === null ? null : new Date(from).toISOString(),
+    to: to === null ? null : new Date(to).toISOString(),
+    defaulted,
+    label: label ?? text,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Index health: GET /api/environments/:environmentId/data/index-health?from&to
+// ---------------------------------------------------------------------------------------------
+
+export const indexHealthQuerySchema = dataViewQuerySchema;
+export type IndexHealthQuery = DataViewQuery;
+
+/** C1 coverage of one index: live chunks with `source_id` and `source_version`, over live chunks. */
+export interface IndexCoverage {
+  indexName: string;
+  level: ObserverLevel;
+  liveChunks: number;
+  coverage: Figure<Ratio>;
+}
+
+/** `id_mode` of an index event; any other value is `unknown`. */
+export type IdMode = "default" | "deterministic" | "unknown";
+
+/** M2 for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
+export interface IdStabilityRow {
+  idMode: IdMode;
+  stability: Figure<Ratio>;
+}
+
+export interface DailyChange {
+  /** UTC day, `YYYY-MM-DD`. */
+  day: string;
+  inserts: number;
+  updates: number;
+  deletes: number;
+  /** `inserts + updates + deletes`, computed by the API. */
+  total: number;
+  /** `resync` baselines: not changes, counted apart. */
+  baselines: number;
+}
+
+export interface DailyChanges {
+  /** The range of the series: the last 30 days when the query has none (`defaulted`). */
+  range: AppliedRange;
+  /** Changes of the whole series. */
+  total: number;
+  /** Largest `total` of a day, to scale the bars. */
+  peak: number;
+  days: DailyChange[];
+}
+
+export interface LagStats {
+  /** Null when no change was measured yet (all are pending). */
+  medianS: number | null;
+  p95S: number | null;
+  maxS: number | null;
+  /** Changes whose lag was measured. */
+  measured: number;
+  /** Changes with no matching index event yet, and the age of the oldest. */
+  pending: { count: number; oldestAgeS: number | null };
+  /** Largest sum of the two polling windows of a measured change: how far a lag can be off. */
+  uncertaintyS: number;
+}
+
+export interface IndexHealth {
+  environmentId: string;
+  /** Instant the "now" figures are computed at (`to`, or the query time). */
+  asOf: string;
+  range: AppliedRange;
+  coverage: { indexes: IndexCoverage[]; total: Figure<Ratio> };
+  idStability: Figure<IdStabilityRow[]>;
+  daily: Figure<DailyChanges>;
+  lag: Figure<LagStats>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sources: GET /api/environments/:environmentId/data/sources?from&to&cursor&limit
+// ---------------------------------------------------------------------------------------------
+
+export const sourcesQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
+export type SourcesQuery = z.infer<typeof sourcesQuerySchema>;
+
+export interface SourceRow {
+  sourceName: string;
+  sourceId: string;
+  /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1. */
+  version: string;
+  /** Null at N1. */
+  hash: string | null;
+  level: ObserverLevel;
+  op: "insert" | "update" | "delete";
+  /** Last event that is not a `resync`; null when only baselines exist. */
+  lastChangedAt: string | null;
+  /** When the observer first saw the source: the label of a baseline row. */
+  firstObservedAt: string;
+  /** From the index (S9). */
+  liveChunks: Figure<number>;
+  /** The index holds the current `source_hash`; at N1 it is unknown. */
+  indexUpToDate: Figure<boolean>;
+  /** Last source event is a delete and live chunks > 0. */
+  deletedStillIndexed: Figure<boolean>;
+}
+
+export interface SourcesTotals {
+  observed: Figure<number>;
+  changedInRange: Figure<number>;
+  deletedStillIndexed: Figure<number>;
+  indexBehind: Figure<number>;
+}
+
+export interface SourceFreshness {
+  environmentId: string;
+  range: AppliedRange;
+  /** Order applied: deleted-with-chunks first, index-behind second, then `lastChangedAt` desc. */
+  sort: "deleted_indexed_first";
+  totals: SourcesTotals;
+  items: SourceRow[];
+  nextCursor: string | null;
+}

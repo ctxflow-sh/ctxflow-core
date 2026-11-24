@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** Mockup of the Signals page: S1 to S11 with their state, coverage and what each one unlocks. */
 import { Hourglass, Unlock } from "@lucide/vue";
-import InfoPopover from "@/components/design/InfoPopover.vue";
-import StatusChip, { type ChipKind } from "@/components/design/StatusChip.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import StatusChip, { type ChipKind } from "@/components/views/StatusChip.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
 import type { SignalState, SignalsView } from "@/design/signals";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Mockup-only: an (i) button that opens the "why" and "how to fix" of an item. The explanation
+ * An (i) button that opens the "why" and "how to fix" of an item. The explanation
  * and the guide link live here, never inline. `unlockedBy` gets its S9/S10 mentions linked.
  */
 import { BookOpen, Info } from "@lucide/vue";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Mockup-only: the environment navigation as proposed (M13 proposal 16), new entries marked. */
-import { Activity, Radio, RefreshCw } from "@lucide/vue";
+import { Radio } from "@lucide/vue";
 import type { Component } from "vue";
 import { ENVIRONMENT_NAV } from "@/lib/nav";
 
@@ -11,22 +11,22 @@ interface Entry {
   isNew: boolean;
 }
 
-const existing: Entry[] = ENVIRONMENT_NAV.map((n) => ({ ...n, isNew: false }));
+/** Entries a later task adds to `ENVIRONMENT_NAV`: shown as new until they are there. */
+const PROPOSED = ["index-health", "sources", "signals"];
+const entries: Entry[] = ENVIRONMENT_NAV.map((n) => ({
+  ...n,
+  isNew: PROPOSED.includes(n.segment),
+}));
 const at = (list: Entry[], segment: string): number =>
   list.findIndex((e) => e.segment === segment);
-const entries: Entry[] = [...existing];
-entries.splice(
-  at(existing, "usage") + 1,
-  0,
-  { segment: "index", label: "Index", icon: Activity, isNew: true },
-  { segment: "sources", label: "Sources", icon: RefreshCw, isNew: true },
-);
-entries.splice(at(entries, "adapters"), 0, {
-  segment: "signals",
-  label: "Signals",
-  icon: Radio,
-  isNew: true,
-});
+if (at(entries, "signals") < 0) {
+  entries.splice(at(entries, "adapters"), 0, {
+    segment: "signals",
+    label: "Signals",
+    icon: Radio,
+    isNew: true,
+  });
+}
 </script>
 
 <template>

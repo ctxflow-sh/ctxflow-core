@@ -12,65 +12,11 @@ import {
   ratioOf,
   unavailable,
   type AppliedRange,
-  type Figure,
-  type ObserverLevel,
-  type Ratio,
+  type DailyChange,
+  type DailyChanges,
+  type IdStabilityRow,
+  type IndexHealth,
 } from "@/design/data-views";
-
-/** C1 coverage of one index: live chunks with `source_id` and `source_version`, over live chunks. */
-export interface IndexCoverage {
-  indexName: string;
-  level: ObserverLevel;
-  liveChunks: number;
-  coverage: Figure<Ratio>;
-}
-
-/** M2 for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
-export interface IdStabilityRow {
-  idMode: "default" | "deterministic";
-  stability: Figure<Ratio>;
-}
-
-export interface DailyChange {
-  /** UTC day, `YYYY-MM-DD`. */
-  day: string;
-  inserts: number;
-  updates: number;
-  deletes: number;
-  /** `resync` baselines: not changes, counted apart. */
-  baselines: number;
-}
-
-export interface DailyChanges {
-  /** The range of the series: the last 30 days when the query has none (`defaulted`). */
-  range: AppliedRange;
-  /** Largest `inserts + updates + deletes` of a day, to scale the bars. */
-  peak: number;
-  days: DailyChange[];
-}
-
-export interface LagStats {
-  medianS: number;
-  p95S: number;
-  maxS: number;
-  /** Changes whose lag was measured. */
-  measured: number;
-  /** Changes with no matching index event yet, and the age of the oldest. */
-  pending: { count: number; oldestAgeS: number | null };
-  /** Sum of the two polling windows: how far each lag can be off. Shown apart. */
-  uncertaintyS: number;
-}
-
-export interface IndexHealth {
-  environmentId: string;
-  /** Instant the "now" figures are computed at (`to`, or the query time). */
-  asOf: string;
-  range: AppliedRange;
-  coverage: { indexes: IndexCoverage[]; total: Figure<Ratio> };
-  idStability: Figure<IdStabilityRow[]>;
-  daily: Figure<DailyChanges>;
-  lag: Figure<LagStats>;
-}
 
 const ALL_TIME: AppliedRange = {
   from: null,
@@ -95,16 +41,24 @@ function series(): DailyChanges {
     const weekend = d.getUTCDay() === 0 || d.getUTCDay() === 6;
     const base = weekend ? 3 : 14 + ((i * 7) % 11);
     const bulk = i === 12 ? 120 : 0;
+    const inserts = base + bulk;
+    const updates = Math.round(base / 3) + (bulk > 0 ? 40 : 0);
+    const deletes = i === 21 ? 38 : ((i * 3) % 5) * Number(!weekend);
     days.push({
       day: d.toISOString().slice(0, 10),
-      inserts: base + bulk,
-      updates: Math.round(base / 3) + (bulk > 0 ? 40 : 0),
-      deletes: i === 21 ? 38 : ((i * 3) % 5) * Number(!weekend),
+      inserts,
+      updates,
+      deletes,
+      total: inserts + updates + deletes,
       baselines: i === 0 ? 1842 : 0,
     });
   }
-  const peak = Math.max(...days.map((d) => d.inserts + d.updates + d.deletes));
-  return { range: LAST_30, peak, days };
+  return {
+    range: LAST_30,
+    total: days.reduce((n, d) => n + d.total, 0),
+    peak: Math.max(...days.map((d) => d.total)),
+    days,
+  };
 }
 
 const NO_REINGEST =
@@ -236,14 +190,3 @@ export const EMPTY: IndexHealth = {
   daily: unavailable("No index events in this range.", null),
   lag: unavailable("No source change in this range.", null),
 };
-
-export type ViewState = "unavailable" | "empty" | "ready";
-
-/** Which of the three whole-page states a response is in. */
-export function viewStateOf(data: IndexHealth): ViewState {
-  if (data.coverage.indexes.length > 0) return "ready";
-  return data.coverage.total.status === "unavailable" &&
-    data.coverage.total.unlockedBy !== null
-    ? "unavailable"
-    : "empty";
-}

@@ -2,7 +2,7 @@
 /** Mockup (M13 T1): Sources view, the freshness of each source against the index. */
 import DataViewPage from "@/components/design/DataViewPage.vue";
 import Scenario from "@/components/design/Scenario.vue";
-import SourcesMock from "@/components/design/SourcesMock.vue";
+import SourceFreshnessView from "@/components/views/SourceFreshness.vue";
 import { EMPTY, FULL, NO_S10, NO_S9 } from "@/design/sources";
 
 useHead({ title: "Sources · design · ctxflow" });
@@ -49,16 +49,16 @@ const SCENARIOS = [
       </ul>
     </template>
     <Scenario id="full" title="Available" note="Page 1: N2 and N1 rows.">
-      <SourcesMock :data="FULL" />
+      <SourceFreshnessView :data="FULL" />
     </Scenario>
     <Scenario id="no-s9" title="Source observer only" note="No index observer.">
-      <SourcesMock :data="NO_S9" />
+      <SourceFreshnessView :data="NO_S9" />
     </Scenario>
     <Scenario id="no-s10" title="Not available" note="No source observer.">
-      <SourcesMock :data="NO_S10" />
+      <SourceFreshnessView :data="NO_S10" />
     </Scenario>
     <Scenario id="empty" title="Empty" note="No source reported.">
-      <SourcesMock :data="EMPTY" />
+      <SourceFreshnessView :data="EMPTY" />
     </Scenario>
   </DataViewPage>
 </template>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** Mockup of the "Never retrieved" tab of Catalog: renders one `NeverRetrieved` response. */
 import { CircleHelp, PartyPopper } from "@lucide/vue";
-import DataFigure from "@/components/design/DataFigure.vue";
-import InfoPopover from "@/components/design/InfoPopover.vue";
+import DataFigure from "@/components/views/DataFigure.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,

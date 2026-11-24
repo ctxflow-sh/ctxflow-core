@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Mockup-only: a coloured state chip (icon + one word) for the states every data view repeats. */
+/** A coloured state chip (icon + one word) for the states every data view repeats. */
 import {
   CircleCheck,
   CircleSlash,

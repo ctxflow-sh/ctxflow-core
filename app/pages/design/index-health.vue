@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** Mockup (M13 T1): Index view, the health of the index the agents retrieve from. */
 import DataViewPage from "@/components/design/DataViewPage.vue";
-import IndexHealthMock from "@/components/design/IndexHealthMock.vue";
 import Scenario from "@/components/design/Scenario.vue";
+import IndexHealthView from "@/components/views/IndexHealth.vue";
 import { EMPTY, FULL, N1, NO_S9 } from "@/design/index-health";
 
 useHead({ title: "Index health · design · ctxflow" });
@@ -51,16 +51,16 @@ const SCENARIOS = [
       </ul>
     </template>
     <Scenario id="full" title="Available" note="S9 and S10 at N2.">
-      <IndexHealthMock :data="FULL" />
+      <IndexHealthView :data="FULL" />
     </Scenario>
     <Scenario id="n1" title="N1 index" note="Version only: partial and n/a.">
-      <IndexHealthMock :data="N1" />
+      <IndexHealthView :data="N1" />
     </Scenario>
     <Scenario id="no-s9" title="Not available" note="No index observer.">
-      <IndexHealthMock :data="NO_S9" />
+      <IndexHealthView :data="NO_S9" />
     </Scenario>
     <Scenario id="empty" title="Empty" note="No event in range.">
-      <IndexHealthMock :data="EMPTY" />
+      <IndexHealthView :data="EMPTY" />
     </Scenario>
   </DataViewPage>
 </template>

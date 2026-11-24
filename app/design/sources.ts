@@ -11,47 +11,9 @@ import {
   available,
   unavailable,
   type AppliedRange,
-  type Figure,
-  type ObserverLevel,
+  type SourceFreshness,
+  type SourceRow,
 } from "@/design/data-views";
-
-export interface SourceRow {
-  sourceName: string;
-  sourceId: string;
-  /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1. */
-  version: string;
-  /** Null at N1. */
-  hash: string | null;
-  level: ObserverLevel;
-  op: "insert" | "update" | "delete";
-  /** Last event that is not a `resync`; null when only baselines exist. */
-  lastChangedAt: string | null;
-  /** When the observer first saw the source: the label of a baseline row. */
-  firstObservedAt: string;
-  /** From the index (S9). */
-  liveChunks: Figure<number>;
-  /** The index holds the current `source_hash`; at N1 it is unknown. */
-  indexUpToDate: Figure<boolean>;
-  /** Last source event is a delete and live chunks > 0. */
-  deletedStillIndexed: Figure<boolean>;
-}
-
-export interface SourcesTotals {
-  observed: Figure<number>;
-  changedInRange: Figure<number>;
-  deletedStillIndexed: Figure<number>;
-  indexBehind: Figure<number>;
-}
-
-export interface SourceFreshness {
-  environmentId: string;
-  range: AppliedRange;
-  /** Order applied: deleted-with-chunks first, index-behind second, then `lastChangedAt` desc. */
-  sort: "deleted_indexed_first";
-  totals: SourcesTotals;
-  items: SourceRow[];
-  nextCursor: string | null;
-}
 
 const ENV = "env_prod_8c1f";
 const RANGE: AppliedRange = {

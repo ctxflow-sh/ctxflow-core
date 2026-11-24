@@ -5,7 +5,15 @@
  * `app/pages/projects/[id]/environments/[environmentId]/`).
  */
 import type { Component } from "vue";
-import { Gauge, Library, MessagesSquare, Plug, Wrench } from "@lucide/vue";
+import {
+  Activity,
+  Gauge,
+  Library,
+  MessagesSquare,
+  Plug,
+  RefreshCw,
+  Wrench,
+} from "@lucide/vue";
 
 export interface EnvironmentNavItem {
   /** Last path segment of the view. */
@@ -19,6 +27,9 @@ export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] = [
   { segment: "actions", label: "Actions", icon: Wrench },
   { segment: "catalog", label: "Catalog", icon: Library },
   { segment: "usage", label: "Usage", icon: Gauge },
+  // Segment `index-health`, not `index`: a Nuxt page named `index` is the route of the parent.
+  { segment: "index-health", label: "Index", icon: Activity },
+  { segment: "sources", label: "Sources", icon: RefreshCw },
   { segment: "adapters", label: "Adapters", icon: Plug },
 ];
 
