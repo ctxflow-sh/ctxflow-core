@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Review of a draft before publishing: digest, diff against the latest published version, notes. */
-import { ShieldCheck } from "@lucide/vue";
+import { Download, ShieldCheck } from "@lucide/vue";
 import type { AdapterVersion } from "#shared/adapters";
 import CodeBlock from "@/components/views/CodeBlock.vue";
 import { Alert } from "@/components/ui/alert";
@@ -18,11 +18,26 @@ const props = defineProps<{
 }>();
 defineEmits<{ back: []; publish: [] }>();
 
-const VIEW_CMD = "observe index --print-view";
-
 const name = computed(() => String(props.draft.document.name));
 const version = computed(() => String(props.draft.document.version));
 const kind = computed(() => String(props.draft.document.kind));
+const viewCmd = computed(
+  () =>
+    `docker run --rm -v "$PWD/adapters:/adapters:ro" -e CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR=/adapters \\\n  ctxflow-edge-worker observe index --print-view --adapter ${name.value}`,
+);
+
+/** Downloads the reviewed document as the `<name>.yaml` file the worker reads in local mode. */
+function download(): void {
+  const url = URL.createObjectURL(
+    new Blob([pretty(props.draft.document)], { type: "text/yaml" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${name.value}.yaml`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 const view = computed(() => {
   const v = props.draft.document.view;
   return typeof v === "string" ? v : null;
@@ -116,11 +131,39 @@ const SIGN: Record<DiffKind, string> = { add: "+", del: "-", same: " " };
             exist before the worker applies version {{ version }}. The customer
             reviews and creates it in their own database. Generate the SQL with:
           </p>
+          <ol class="mt-2 list-decimal pl-5 text-muted-foreground">
+            <li>
+              Save the reviewed document as
+              <code class="font-mono text-foreground"
+                >adapters/{{ name }}.yaml</code
+              >
+              (JSON is valid YAML).
+              <Button
+                variant="outline"
+                size="xs"
+                type="button"
+                class="ml-1"
+                data-testid="review-download-document"
+                @click="download"
+                ><Download /> Download</Button
+              >
+            </li>
+            <li>The worker reads local files for this command; run:</li>
+          </ol>
           <CodeBlock
-            :code="VIEW_CMD"
+            :code="viewCmd"
             testid="review-print-view"
             class="mt-2 rounded-md"
           />
+          <p class="mt-2 text-xs text-muted-foreground">
+            Details in the
+            <NuxtLink
+              to="/docs/quickstart#observer-index"
+              class="underline underline-offset-2"
+              data-testid="review-view-guide"
+              >index observer guide</NuxtLink
+            >.
+          </p>
           <p class="mt-2 text-xs text-muted-foreground">
             At level N2 the view also exposes
             <code class="font-mono">text_hash</code>. Source adapters need no

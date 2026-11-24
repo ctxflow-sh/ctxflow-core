@@ -13,7 +13,7 @@ import type {
 export const ENV_NAME = "prod";
 export const KEY_ID = "9f2c41e07ab3d518";
 /** Sample public key of the worker panel (a throwaway key; the real page reads the deployment's). */
-export const SIGNING_KEY: SigningKeyResponse = {
+export const SIGNING_KEY: SigningKeyResponse["signingKey"] = {
   algorithm: "Ed25519",
   keyId: KEY_ID,
   publicKeyPem:

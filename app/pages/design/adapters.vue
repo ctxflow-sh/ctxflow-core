@@ -96,9 +96,10 @@ const current = ADAPTERS[0]?.published ?? null;
           <code>GET /v1/adapters</code>). The operator derives the PEM by hand
           with <code>openssl pkey -pubout</code> from the private key. Proposed:
           <code>GET /api/adapters/signing-key</code> returning
-          <code>{ algorithm: "Ed25519", keyId, publicKeyPem } | null</code>
-          (permission <code>adapter:read</code>; null = no key configured). Both
-          the Worker setup panel and the no-key warning use it.
+          <code>{ signingKey: { algorithm, keyId, publicKeyPem } | null }</code>
+          (permission <code>adapter:read</code>; signingKey null = no key
+          configured). Both the Worker setup panel and the no-key warning use
+          it.
         </li>
         <li>
           The 503 "no signing key" only shows when publishing. With the same

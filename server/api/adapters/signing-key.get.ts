@@ -11,6 +11,8 @@ import { loadPublicSigningKey } from "../../control/signing";
 export default defineEventHandler(
   async (event): Promise<SigningKeyResponse> => {
     await requirePermission(event, { adapter: ["read"] });
-    return signingKeyResponseSchema.parse(loadPublicSigningKey());
+    return signingKeyResponseSchema.parse({
+      signingKey: loadPublicSigningKey(),
+    });
   },
 );

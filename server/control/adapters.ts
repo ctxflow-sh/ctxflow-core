@@ -5,6 +5,7 @@ import {
   adapterVersionSchema,
   type AdapterDocument,
   type AdapterVersion,
+  type UnavailableReason,
 } from "#shared/adapters";
 import { canonicalJson, jsonValueSchema, sha256Hex } from "../ledger/canonical";
 import { ADAPTER_SCHEMA } from "../semconv";
@@ -143,6 +144,7 @@ export function guardSchema<T>(run: () => T): T {
       throw createError({
         statusCode: 503,
         statusMessage: "Adapter schema is not usable",
+        data: { reason: "schema" satisfies UnavailableReason },
       });
     }
     throw error;

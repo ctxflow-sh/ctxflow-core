@@ -115,7 +115,7 @@ const errorLines = computed(
             {{ errors.length === 1 ? "error" : "errors" }}
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            Nothing was signed. The draft is saved as you typed it.
+            Nothing was signed. Fix the lines and check again.
           </p>
           <ul class="mt-3 flex flex-col gap-3">
             <li

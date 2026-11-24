@@ -209,13 +209,13 @@ describe("adapters in the control plane (M11 T5)", () => {
         await listPublished(tenant.secret)
       ).json()) as PublishedAdaptersResponse
     ).adapters.find((a) => a.name === "validated");
-    expect(served?.signature).toBeTruthy();
+    expect(served?.document).toEqual(document);
 
     const keyRes = await fetch(`${server.baseUrl}/api/adapters/signing-key`, {
       headers: { cookie },
     });
     expect(keyRes.status).toBe(200);
-    const key = (await keyRes.json()) as SigningKeyResponse;
+    const key = ((await keyRes.json()) as SigningKeyResponse).signingKey;
     expect(key?.algorithm).toBe("Ed25519");
     expect(key?.keyId).toBe(served?.keyId);
     expect(key?.keyId).toBe(version.keyId);
@@ -223,7 +223,7 @@ describe("adapters in the control plane (M11 T5)", () => {
     expect(
       verify(
         null,
-        Buffer.from(canonicalJson(document), "utf8"),
+        Buffer.from(canonicalJson(served?.document ?? {}), "utf8"),
         createPublicKey(key?.publicKeyPem ?? ""),
         Buffer.from(served?.signature ?? "", "base64"),
       ),

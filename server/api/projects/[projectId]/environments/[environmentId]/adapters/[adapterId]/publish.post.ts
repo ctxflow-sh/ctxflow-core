@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import {
   publishAdapterBodySchema,
+  type UnavailableReason,
   type AdapterVersion,
 } from "#shared/adapters";
 import {
@@ -104,6 +105,7 @@ function signOrFail(
       throw createError({
         statusCode: 503,
         statusMessage: "Adapter signing key is not configured",
+        data: { reason: "no-key" satisfies UnavailableReason },
       });
     }
     throw error;

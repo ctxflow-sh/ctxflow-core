@@ -24,6 +24,7 @@ import {
   parseDocument,
   parseErrors,
   pretty,
+  unavailableReason,
   validationErrors,
   type PathError,
 } from "@/lib/adapters";
@@ -64,9 +65,13 @@ const {
   error: listError,
   refresh: refreshList,
 } = await useFetch<AdapterSummary[]>(base);
-const { data: signingKey } = await useFetch<SigningKeyResponse>(
+const { data: signingKeyResponse } = await useFetch<SigningKeyResponse>(
   "/api/adapters/signing-key",
 );
+/** Public signing key of the deployment; null when it has no usable key (or the request failed). */
+const signingKey = computed(() => signingKeyResponse.value?.signingKey ?? null);
+/** The key is known to be missing: the request worked and said so. */
+const noKey = computed(() => signingKeyResponse.value?.signingKey === null);
 
 /** Owner or admin: the server refuses everyone else, this hides what it would refuse. */
 const canManage = computed(() => can({ adapter: ["update"] }));
@@ -101,13 +106,14 @@ const editorAdapter = computed(() =>
 );
 /** Connections the adapters name, to list their variables in the worker setup. */
 const connections = computed(() => {
-  const seen = new Map<string, string>();
+  const seen = new Map<string, { name: string; kind: string }>();
   for (const a of adapters.value ?? []) {
     const doc = a.published?.document ?? a.draft?.document;
     const name = doc?.connection;
-    if (typeof name === "string") seen.set(name, a.kind);
+    if (typeof name === "string")
+      seen.set(`${a.kind}/${name}`, { name, kind: a.kind });
   }
-  return [...seen].map(([name, kind]) => ({ name, kind }));
+  return [...seen.values()];
 });
 
 const STARTER = {
@@ -190,6 +196,7 @@ function documentOfText(): AdapterDocument | null {
 async function save(): Promise<boolean> {
   const document = documentOfText();
   if (document === null) return false;
+  const submitted = text.value;
   busy.value = true;
   try {
     const saved = creating.value
@@ -202,7 +209,8 @@ async function save(): Promise<boolean> {
           { method: "PUT", body: { document } },
         );
     draft.value = saved;
-    dirty.value = false;
+    // Keystrokes typed while the request was pending are not saved: keep them dirty.
+    dirty.value = text.value !== submitted;
     validVersion.value = null;
     errors.value = [];
     if (creating.value) {
@@ -226,6 +234,7 @@ async function validate(): Promise<boolean> {
   const document = documentOfText();
   if (document === null) return false;
   if (selectedId.value === null) return false;
+  const submitted = text.value;
   busy.value = true;
   try {
     const ok = await $fetch<ValidateAdapterResponse>(
@@ -233,7 +242,7 @@ async function validate(): Promise<boolean> {
       { method: "POST", body: { document } },
     );
     errors.value = [];
-    validVersion.value = ok.configVersion;
+    validVersion.value = text.value === submitted ? ok.configVersion : null;
     return true;
   } catch (e) {
     validVersion.value = null;
@@ -257,6 +266,7 @@ function showSchemaOrFailure(
 async function review(): Promise<void> {
   resetChecks();
   if ((dirty.value || draft.value === null) && !(await save())) return;
+  if (dirty.value) return; // typed while saving: the review would show an older text
   if (await validate()) mode.value = "review";
 }
 
@@ -280,9 +290,7 @@ async function publish(): Promise<void> {
     const status = errorStatus(e);
     if (status === 409) notice.value = "conflict";
     else if (status === 503) {
-      notice.value = errorMessage(e, "").includes("schema")
-        ? "schema"
-        : "no-key";
+      notice.value = unavailableReason(e) === "schema" ? "schema" : "no-key";
     } else if (status === 422) {
       mode.value = "editor";
       showFailure(e, "Publish refused (422)", "Could not publish.");
@@ -340,10 +348,7 @@ function onInput(value: string): void {
     />
     <template v-else-if="adapters">
       <div class="mb-6 flex flex-col gap-3">
-        <AdapterStateAlert
-          v-if="canManage && signingKey === null"
-          kind="no-key"
-        />
+        <AdapterStateAlert v-if="canManage && noKey" kind="no-key" />
         <AdapterStateAlert
           v-if="!canManage"
           kind="denied"
@@ -427,10 +432,7 @@ function onInput(value: string): void {
       </KitSection>
 
       <KitSection title="Worker setup · where the worker gets them">
-        <WorkerSetup
-          :signing-key="signingKey ?? null"
-          :connections="connections"
-        />
+        <WorkerSetup :signing-key="signingKey" :connections="connections" />
       </KitSection>
     </template>
   </div>

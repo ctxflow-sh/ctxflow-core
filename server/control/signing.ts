@@ -109,7 +109,13 @@ export function loadPublicSigningKey(
         .toString(),
     };
   } catch (error) {
-    if (error instanceof SigningKeyError) return null;
+    if (error instanceof SigningKeyError) {
+      // Unset is the normal "no key" state; a set but unreadable key is a deployment error.
+      if ((env[SIGNING_KEY_ENV] ?? "").trim() !== "") {
+        console.error(`adapters: ${error.message}`);
+      }
+      return null;
+    }
     throw error;
   }
 }

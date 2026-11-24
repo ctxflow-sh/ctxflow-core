@@ -6,7 +6,7 @@ import { rawPublicKeyBase64 } from "@/lib/adapters";
 
 const props = defineProps<{
   /** Public signing key of the deployment; null when it has none. */
-  signingKey: SigningKeyResponse;
+  signingKey: SigningKeyResponse["signingKey"];
   /** Connection names the adapters of the environment use (`kind` decides the variable). */
   connections: { name: string; kind: string }[];
 }>();

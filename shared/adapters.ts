@@ -62,20 +62,27 @@ export type ValidateAdapterResponse = z.infer<
   typeof validateAdapterResponseSchema
 >;
 
+/** Public half of the deployment signing key, which a worker pins. */
+const publicSigningKeySchema = z.object({
+  algorithm: z.literal(ADAPTER_SIGNATURE_ALGORITHM),
+  /** Same id as `keyId` in the versions signed with this key. */
+  keyId: z.string(),
+  /** SPKI PEM of the Ed25519 public key. */
+  publicKeyPem: z.string(),
+});
+
 /**
- * Response of `GET /api/adapters/signing-key`: the public half of the deployment signing key,
- * which a worker pins. `null` when the deployment has no usable key (unset or malformed).
+ * Response of `GET /api/adapters/signing-key`. `signingKey` is `null` when the deployment has no
+ * usable key (unset or malformed); a wrapper, because a bare `null` body would be a 204.
  */
-export const signingKeyResponseSchema = z
-  .object({
-    algorithm: z.literal(ADAPTER_SIGNATURE_ALGORITHM),
-    /** Same id as `keyId` in the versions signed with this key. */
-    keyId: z.string(),
-    /** SPKI PEM of the Ed25519 public key. */
-    publicKeyPem: z.string(),
-  })
-  .nullable();
+export const signingKeyResponseSchema = z.object({
+  signingKey: publicSigningKeySchema.nullable(),
+});
 export type SigningKeyResponse = z.infer<typeof signingKeyResponseSchema>;
+
+/** Why a 503 of the adapters API happened: the schema cannot be used, or the deployment has no usable key. */
+export const unavailableReasonSchema = z.enum(["schema", "no-key"]);
+export type UnavailableReason = z.infer<typeof unavailableReasonSchema>;
 
 /** One version of an adapter as the management API lists it. */
 export const adapterVersionSchema = z.object({

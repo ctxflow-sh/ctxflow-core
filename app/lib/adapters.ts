@@ -1,6 +1,11 @@
 /** Pure helpers of the adapters page: editor text, line diff and 422 errors with their lines. */
 import { z } from "zod";
-import { adapterDocumentSchema, type AdapterDocument } from "#shared/adapters";
+import {
+  adapterDocumentSchema,
+  unavailableReasonSchema,
+  type AdapterDocument,
+  type UnavailableReason,
+} from "#shared/adapters";
 
 /** Pretty JSON, the text the editor shows. */
 export function pretty(doc: AdapterDocument): string {
@@ -137,6 +142,16 @@ export function rawPublicKeyBase64(pem: string): string | null {
 const errorBodySchema = z.object({
   data: z.object({ data: z.object({ errors: z.array(z.string()) }) }),
 });
+
+/** Reason of a 503 (`data.reason`): the adapter schema is unusable, or the deployment has no key; null otherwise. */
+export function unavailableReason(error: unknown): UnavailableReason | null {
+  const parsed = z
+    .object({
+      data: z.object({ data: z.object({ reason: unavailableReasonSchema }) }),
+    })
+    .safeParse(error);
+  return parsed.success ? parsed.data.data.data.reason : null;
+}
 
 /** The `data.errors` strings (`<json pointer> <message>`) of a 422 from validate, save or publish. */
 export function validationErrors(error: unknown): string[] {
