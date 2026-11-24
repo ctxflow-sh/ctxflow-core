@@ -1,32 +1,11 @@
 /**
  * Sample data of the R4 H9 mockup: a stale mark that shows the CURRENT version of the source.
- * `ItemLineage` has `published` (the source state at the retrieval time t). This page designs
- * for a new field, `latest` (the state now), so `ItemLineageWithLatest` is the PROPOSED type.
+ * `ItemLineage.published` is the source state at the retrieval time t and `ItemLineage.latest`
+ * the state now; the real `ChunkList` renders both.
  */
 import type { ContextItemView } from "#shared/agent-read";
-import type { ItemLineage, ObserverLevel } from "#shared/lineage";
+import type { LatestSource } from "#shared/lineage";
 import { LINEAGE_CHUNKS } from "@/design/lineage";
-
-/** Proposed: the state of the source at read time, from its newest observer event. */
-export interface LatestSource {
-  /** Version of the source now; null when the observer does not see versions. */
-  version: string | null;
-  /** Source hash now (level N2); null at N1 or when deleted. */
-  hash: string | null;
-  /** When the source observer saw this state (ISO 8601). */
-  observedAt: string;
-  /** The newest event is a deletion; `version` and `hash` are then null. */
-  deleted: boolean;
-  level: ObserverLevel;
-}
-
-/** `ItemLineage` plus the proposed field; null = the source has no observation at all. */
-export type ItemLineageWithLatest = ItemLineage & {
-  latest: LatestSource | null;
-};
-export type ChunkWithLatest = Omit<ContextItemView, "lineage"> & {
-  lineage: ItemLineageWithLatest;
-};
 
 const HASH_V3 = "7be2a95d10c8f4a36e9d02b1c57f8a40";
 
@@ -81,7 +60,7 @@ const LATEST: Record<string, LatestSource | null> = {
 };
 
 /** The retrieval of the featured turn of the lineage mockup, with `latest` on every item. */
-export const CHUNKS_WITH_LATEST: ChunkWithLatest[] = LINEAGE_CHUNKS.map(
+export const CHUNKS_WITH_LATEST: ContextItemView[] = LINEAGE_CHUNKS.map(
   (c) => ({
     ...c,
     lineage: { ...c.lineage, latest: LATEST[c.ref] ?? null },

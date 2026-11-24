@@ -16,7 +16,7 @@ import {
 } from "#shared/omissions";
 import type { TurnDetail } from "#shared/agent-read";
 import { C6_METRIC } from "@/design/lineage";
-import type { HiddenItem } from "@/components/views/MissingSignalGroup.vue";
+import type { HiddenItem } from "@/lib/signals";
 import {
   capabilitiesFor,
   metricsFor,
@@ -105,11 +105,6 @@ export const HIDDEN_METRICS: HiddenItem[] = RAG_METRICS.metrics
   .filter((m) => m.status === "unavailable")
   .map((m) => ({ code: m.id, label: m.label }));
 
-/** Omission kinds hidden by the missing S3. */
-export const HIDDEN_KINDS: HiddenItem[] = RAG_OMISSIONS.kinds
-  .filter((k) => k.status === "unavailable")
-  .map((k) => ({ code: k.kind, label: k.label }));
-
 /** The turn of a RAG agent: the retrieval and the answer, no tool call; one omission kind left. */
 export const RAG_TURN: TurnDetail = (() => {
   const t = turnFor("full");
@@ -119,8 +114,3 @@ export const RAG_TURN: TurnDetail = (() => {
     omissions: t.omissions.filter((o) => o.kind === "context_ignored"),
   };
 })();
-
-/** Steps of the turn hidden by the missing S3 (the "Tool calls" step of the timeline). */
-export const HIDDEN_STEPS: HiddenItem[] = [
-  { code: "tools", label: "Tool calls of the turn" },
-];

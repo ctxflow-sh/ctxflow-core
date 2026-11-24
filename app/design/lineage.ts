@@ -66,6 +66,7 @@ function lineage(v: VerdictInput): ItemLineage {
       ...v.published,
     },
     hashOrigin: v.hashOrigin ?? null,
+    latest: null,
     confidence: v.confidence ?? "unresolved",
     indexNames: v.indexNames ?? ["kb-prod"],
     indexEventIds: [],

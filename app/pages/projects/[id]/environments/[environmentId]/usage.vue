@@ -71,6 +71,7 @@ const rangeLabel = computed(() => {
         v-else-if="metrics && omissions"
         :metrics="metrics"
         :omissions="omissions"
+        :caps="env.caps.value"
       />
     </EnvironmentGate>
   </div>

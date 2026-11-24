@@ -9,26 +9,35 @@ import {
   DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_VERSION,
 } from "#shared/agent-read";
-import type { ChunkWithLatest } from "@/design/stale-now";
+import type { ContextItemView } from "#shared/agent-read";
 import { formatDateTime, shortHash } from "@/lib/format";
 
-const props = defineProps<{ item: ChunkWithLatest }>();
+const props = defineProps<{ item: ContextItemView }>();
 
 const served = computed(() => ({
   version: props.item.declaredC1?.[DECLARED_SOURCE_VERSION] || null,
-  hash: props.item.declaredC1?.[DECLARED_SOURCE_HASH] ?? null,
+  hash: props.item.declaredC1?.[DECLARED_SOURCE_HASH] || null,
 }));
 const l = computed(() => props.item.lineage);
 const latest = computed(() => l.value.latest);
 
-/** The source now is not what the agent was served (by hash when both are known, else by version). */
+/**
+ * The source now is not what the agent was served: by hash when both are known, else by version.
+ * When the span declares neither, the state at t (`published`) is the reference; when nothing is
+ * comparable, movement is not inferred. A stale item always shows the line.
+ */
 const moved = computed(() => {
   const now = latest.value;
   if (now === null) return false;
-  if (now.deleted) return true;
-  if (now.hash !== null && served.value.hash !== null)
-    return now.hash !== served.value.hash;
-  return now.version !== null && now.version !== served.value.version;
+  if (now.deleted || l.value.sourceState === "stale") return true;
+  const ref =
+    served.value.hash === null && served.value.version === null
+      ? l.value.published
+      : served.value;
+  if (now.hash !== null && ref.hash !== null) return now.hash !== ref.hash;
+  return (
+    now.version !== null && ref.version !== null && now.version !== ref.version
+  );
 });
 
 /** The state at t is a third state, different from both the served one and the current one. */
@@ -39,6 +48,16 @@ const atT = computed(() => {
   const sameAsServed = p.hash === served.value.hash;
   const sameAsNow = p.hash === now.hash;
   return sameAsServed || sameAsNow ? null : p;
+});
+
+/** The newest observation is after the retrieval: only then is "changed after" a known fact. */
+const laterThanT = computed(() => {
+  const now = latest.value;
+  return (
+    now !== null &&
+    l.value.t !== null &&
+    Date.parse(now.observedAt) > Date.parse(l.value.t)
+  );
 });
 
 const stale = computed(() => l.value.sourceState === "stale");
@@ -63,7 +82,11 @@ function label(
 
 <template>
   <p
-    v-if="!known && l.sourceReasonCode !== 'no_source_id'"
+    v-if="
+      !known &&
+      l.sourceReasonCode !== 'no_source_id' &&
+      l.sourceReasonCode !== 'no_source_signal'
+    "
     class="mt-1.5 text-xs text-muted-foreground"
     data-testid="latest-unknown"
   >
@@ -106,7 +129,7 @@ function label(
       {{ formatDateTime(latest.observedAt) }} UTC</span
     >
     <span
-      v-if="l.sourceState === 'current'"
+      v-if="l.sourceState === 'current' && laterThanT"
       class="font-sans text-muted-foreground"
       data-testid="latest-not-stale-note"
       >· changed after the retrieval, so not stale at that time</span

@@ -1,4 +1,11 @@
-import { bigint, integer, pgView, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  boolean,
+  integer,
+  pgView,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 import {
   C4_REASON_CODES,
   C4_VALIDITIES,
@@ -6,6 +13,7 @@ import {
   C6_STATES,
   HASH_ORIGINS,
   LINEAGE_CONFIDENCES,
+  OBSERVER_LEVELS,
 } from "#shared/lineage";
 
 /**
@@ -101,4 +109,13 @@ export const contextItemLineage = pgView("context_item_lineage", {
   sourceEvidenceIds: bigint("source_evidence_ids", { mode: "number" })
     .array()
     .notNull(),
+  /** Newest source event of the item's source (no filter on t); all null = never observed. */
+  latestObservedAt: timestamp("latest_observed_at", {
+    withTimezone: true,
+    mode: "string",
+  }),
+  latestVersion: text("latest_version"),
+  latestHash: text("latest_hash"),
+  latestDeleted: boolean("latest_deleted"),
+  latestLevel: text("latest_level", { enum: OBSERVER_LEVELS }),
 }).existing();
