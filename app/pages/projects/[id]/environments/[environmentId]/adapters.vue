@@ -131,17 +131,48 @@ function resetChecks(): void {
   notice.value = null;
 }
 
+/** Counts editor openings: a response of an earlier one must not touch the current one. */
+let session = 0;
+
+/** What a request depended on when it started: editor session, selected adapter and editor text. */
+interface Stamp {
+  session: number;
+  adapterId: string | null;
+  text: string;
+}
+
+function stamp(): Stamp {
+  return {
+    session,
+    adapterId: selectedId.value,
+    text: text.value,
+  };
+}
+
+/**
+ * The one guard of every async call of this page: true while the request still describes what is
+ * on screen (same session and adapter, and with `sameText` the same editor text). Responses are
+ * applied only when it holds.
+ */
+function fresh(at: Stamp, sameText = false): boolean {
+  return (
+    at.session === session &&
+    at.adapterId === selectedId.value &&
+    (!sameText || at.text === text.value)
+  );
+}
+
 async function loadVersions(id: string): Promise<void> {
+  const at = stamp();
   try {
-    versions.value = await $fetch<AdapterVersion[]>(`${base}/${id}/versions`);
+    const loaded = await $fetch<AdapterVersion[]>(`${base}/${id}/versions`);
+    if (fresh(at) && selectedId.value === id) versions.value = loaded;
   } catch (e) {
+    if (!fresh(at)) return;
     versions.value = [];
     toast.error(errorMessage(e, "Could not load the versions."));
   }
 }
-
-/** Counts editor openings: a response of an earlier one must not touch the current one. */
-let session = 0;
 
 function startNew(): void {
   session++;
@@ -158,6 +189,7 @@ function startNew(): void {
 async function showVersions(id: string): Promise<void> {
   session++;
   selectedId.value = id;
+  versions.value = [];
   creating.value = false;
   mode.value = "none";
   await loadVersions(id);
@@ -168,6 +200,7 @@ async function startEdit(id: string): Promise<void> {
   const a = adapters.value?.find((x) => x.id === id);
   if (a === undefined) return;
   selectedId.value = id;
+  versions.value = [];
   creating.value = false;
   draft.value = a.draft;
   const doc = a.draft?.document ?? a.published?.document ?? STARTER;
@@ -202,8 +235,7 @@ function documentOfText(): AdapterDocument | null {
 async function save(): Promise<boolean> {
   const document = documentOfText();
   if (document === null) return false;
-  const submitted = text.value;
-  const mine = session;
+  const at = stamp();
   busy.value = true;
   try {
     const saved = creating.value
@@ -215,13 +247,13 @@ async function save(): Promise<boolean> {
           `${base}/${selectedId.value ?? ""}/draft`,
           { method: "PUT", body: { document } },
         );
-    if (mine !== session) {
+    if (!fresh(at)) {
       await refreshList(); // the editor moved on: only the list learns of the save
       return false;
     }
     draft.value = saved;
     // Keystrokes typed while the request was pending are not saved: keep them dirty.
-    dirty.value = text.value !== submitted;
+    dirty.value = text.value !== at.text;
     validVersion.value = null;
     errors.value = [];
     if (creating.value) {
@@ -233,7 +265,7 @@ async function save(): Promise<boolean> {
     toast.success("Draft saved.");
     return true;
   } catch (e) {
-    if (mine === session) {
+    if (fresh(at, true)) {
       showFailure(e, "Draft refused (422)", "Could not save the draft.");
     }
     return false;
@@ -247,20 +279,20 @@ async function validate(): Promise<boolean> {
   const document = documentOfText();
   if (document === null) return false;
   if (selectedId.value === null) return false;
-  const submitted = text.value;
-  const mine = session;
+  const at = stamp();
   busy.value = true;
   try {
     const ok = await $fetch<ValidateAdapterResponse>(
       `${base}/${selectedId.value}/validate`,
       { method: "POST", body: { document } },
     );
-    if (mine !== session) return false;
+    // A result for text that is no longer in the editor says nothing about it.
+    if (!fresh(at, true)) return false;
     errors.value = [];
-    validVersion.value = text.value === submitted ? ok.configVersion : null;
+    validVersion.value = ok.configVersion;
     return true;
   } catch (e) {
-    if (mine !== session) return false;
+    if (!fresh(at, true)) return false;
     validVersion.value = null;
     showSchemaOrFailure(e, "Validation failed (422)", "Could not validate.");
     return false;
@@ -283,13 +315,14 @@ async function review(): Promise<void> {
   resetChecks();
   if ((dirty.value || draft.value === null) && !(await save())) return;
   if (dirty.value) return; // typed while saving: the review would show an older text
-  if (await validate()) mode.value = "review";
+  if ((await validate()) && !dirty.value) mode.value = "review";
 }
 
 async function publish(): Promise<void> {
   const open = draft.value;
   if (open === null || open.digest === null || selectedId.value === null)
     return;
+  const at = stamp();
   busy.value = true;
   notice.value = null;
   try {
@@ -298,12 +331,17 @@ async function publish(): Promise<void> {
       { method: "POST", body: { draftId: open.id, digest: open.digest } },
     );
     toast.success(`Published ${published.configVersion ?? ""}.`);
+    await refreshList();
+    if (!fresh(at)) return;
     mode.value = "none";
     draft.value = null;
-    await refreshList();
-    await loadVersions(selectedId.value);
+    await loadVersions(at.adapterId ?? "");
   } catch (e) {
     const status = errorStatus(e);
+    if (!fresh(at)) {
+      toast.error(errorMessage(e, "Could not publish."));
+      return;
+    }
     if (status === 409) notice.value = "conflict";
     else if (status === 503) {
       notice.value = unavailableReason(e) === "schema" ? "schema" : "no-key";
