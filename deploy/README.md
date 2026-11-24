@@ -1,0 +1,228 @@
+# Deploy ctxflow
+
+A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443).
+
+```
+internet -> caddy :80/:443 -> core :3000 -> postgres :5432   (internal network only)
+                                 backup (cron loop) -> S3
+one-shot, before core: bootstrap-roles -> migrate
+```
+
+## Requirements
+
+- **Server**: Linux with Docker Engine 24+ and the compose plugin 2.20+ (`docker compose version`). amd64 or arm64 (the image is multi-arch). Start with 2 vCPU, 4 GB RAM and 40 GB of disk; the database grows with the traces.
+- **Ports**: 80 and 443 (TCP, and 443 UDP for HTTP/3) open to the internet. Port 80 is needed for the certificate challenge and the redirect to HTTPS. Nothing else is published.
+- **DNS**: an `A` (and `AAAA` if you have IPv6) record of `CTXFLOW_DOMAIN` (default `app.ctxflow.sh`) pointing to the server, before the first start. In `direct` mode (the default) Caddy needs it to get a certificate (without it Caddy retries and logs the error). The zone is on Cloudflare: see "DNS and TLS on Cloudflare".
+- **SMTP**: sign-in links and invitations go by email. The server refuses to start without `CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM` (or `CTXFLOW_MAIL_TRANSPORT=log`, for a trial only: anyone with log access can sign in).
+- **Backup storage**: an S3-compatible bucket and an access key that can read, write and delete in it. Prefer a different provider or region than the server.
+- **External Postgres only**: PostgreSQL 15+ (17 recommended) and an admin user that is a superuser, or has `CREATEROLE` and `BYPASSRLS` (as on Neon; see below).
+
+## First deploy
+
+```sh
+git clone <the ctxflow-core repository> && cd ctxflow-core
+git checkout v0.1.0        # the release tag you deploy: the kit and the image must be the same version
+cd deploy && cp .env.example .env && chmod 600 .env
+```
+
+1. Edit `.env`. Set `CTXFLOW_VERSION` (the tag without the `v`, for example `0.1.0`) and the SMTP settings. Generate each secret and paste it:
+
+   ```sh
+   openssl rand -hex 24      # CTXFLOW_DB_ADMIN_PASSWORD, CTXFLOW_OWNER_PASSWORD, CTXFLOW_APP_PASSWORD (URL-safe)
+   openssl rand -base64 32   # BETTER_AUTH_SECRET
+   ```
+
+   For encrypted backups make a key pair on **your own machine** (not on the server): `age-keygen -o backup.key`. Put the public key (`age1...`) in `CTXFLOW_BACKUP_AGE_RECIPIENT`. Keep `backup.key` in a password manager and **never copy it to the server**; you pipe it into `restore` from your own machine when you need it.
+   Set `CTXFLOW_INGEST_STALE_HOURS` (24 in the example) so that the ingest monitor works (see Logs and monitoring).
+
+2. Start it:
+
+   ```sh
+   docker compose build backup && docker compose up -d --wait
+   ```
+
+   If the image package on GHCR is private, run `docker login ghcr.io` first (a token with `read:packages`).
+
+   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the four roles, once and safe to repeat), `migrate` (as the owner role), then `core` (healthy when `/api/health` answers), then Caddy. Both one-shot services must exit with code 0.
+
+3. Check: `curl https://app.ctxflow.sh/api/health` gives `{"status":"ok","db":"ok",...}`. Open the site, sign in with your email, create the organization, a project and an API key (see the core `docs/onboarding.md`).
+4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
+
+To build the image from this checkout instead of pulling it (a local trial, or before the first release exists), add the build file: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
+
+For a trial without a public domain, set `CTXFLOW_DOMAIN=localhost` (or a LAN name): Caddy then uses its own internal CA (browsers warn). Magic links use `https://$CTXFLOW_DOMAIN` (no port): use the standard ports 80/443 for such a trial.
+
+## External (managed) Postgres
+
+1. Create an empty database (`ctxflow`) on the managed server.
+2. In `.env`: remove `internal-db` from `COMPOSE_PROFILES` (keep `backup`), set `CTXFLOW_DB_HOST`, `CTXFLOW_DB_PORT`, `CTXFLOW_DB_NAME`, `CTXFLOW_DB_SSLMODE=require` (see "TLS to the database"), `CTXFLOW_DB_ADMIN_USER` and `CTXFLOW_DB_ADMIN_PASSWORD`.
+3. `docker compose up -d --wait`. The stack skips the `postgres` service and uses your server.
+
+**Why the admin needs more than a normal user.** The database has four roles (see the core README, "Database roles"). Two of them, `ctxflow_key_resolver` and `ctxflow_chain_scanner`, are `NOLOGIN BYPASSRLS` and own one SQL function each (the API key lookup before the tenant is known, and the normalizer sweep). Only a superuser, or a role that has `CREATEROLE` **and** `BYPASSRLS` itself (PostgreSQL 16+), can create a `BYPASSRLS` role. `bootstrap-roles` runs as the admin and stops with a message if it cannot. For a non-superuser admin it also grants itself `SET` (and `INHERIT` on the owner role `ctxflow`) so it can hand the database over and read every table for the backup. The same admin takes the backups: a dump must read every row, and the owner role is subject to row-level security. Tested on PostgreSQL 18 with a non-superuser `CREATEROLE BYPASSRLS` admin: `bootstrap-roles` twice, `migrate`, backup and restore all work.
+
+**TLS to the database.** `require` encrypts the link but does not check the server certificate. `verify-full` checks it and needs the CA, and the two client libraries find it in different ways (tested): the Node driver of the core and `migrate` uses the system CA store of the container (a provider with a public CA works as is; a private CA needs `NODE_EXTRA_CA_CERTS=<file>`), and `psql`/`pg_dump` (libpq) need `PGSSLROOTCERT=system` (libpq 16+, which the images have) or `PGSSLROOTCERT=<file>`; without it libpq refuses to connect. So with `CTXFLOW_DB_SSLMODE=verify-full` add a `docker-compose.override.yml` (compose loads it by itself):
+
+```yaml
+x-ca: &ca
+  PGSSLROOTCERT: system # public CA. Private CA: /certs/db-ca.pem, plus the volume and NODE_EXTRA_CA_CERTS below
+services:
+  bootstrap-roles: { environment: *ca }
+  backup: { environment: *ca }
+  restore: { environment: *ca }
+  migrate: { environment: *ca } # private CA only: also NODE_EXTRA_CA_CERTS: /certs/db-ca.pem and
+  core: { environment: *ca } #   volumes: ["./db-ca.pem:/certs/db-ca.pem:ro"] on migrate, core, bootstrap-roles, backup and restore
+```
+
+If you do not need `verify-full`, use `require`.
+
+### Neon (managed PostgreSQL 18)
+
+Settings that differ from the generic case:
+
+- Create the database `ctxflow` in the Neon project (owner `neondb_owner`). In `.env`: `CTXFLOW_DB_NAME=ctxflow`, `CTXFLOW_DB_ADMIN_USER=neondb_owner`, `CTXFLOW_DB_ADMIN_PASSWORD=<its password>`, `CTXFLOW_DB_HOST=<the endpoint host>`, `CTXFLOW_DB_SSLMODE=require`, remove `internal-db` from `COMPOSE_PROFILES`.
+- **Use the direct endpoint** (the host **without** `-pooler`) for `bootstrap-roles`, `migrate` and the backup: they run DDL and `pg_dump`, which need a session connection. That is `CTXFLOW_DB_HOST`. The core uses the same host by default, and that is the recommended setup.
+- The core may use the pooled endpoint (`CTXFLOW_DB_APP_HOST=<host with -pooler>`) if you need many connections. Checked in the code: the core only uses transaction-scoped state (`set_config(..., true)`, `pg_advisory_xact_lock`), which is fine behind a transaction pooler, but its driver (postgres.js) sends named prepared statements and the URL cannot turn that off. Whether that works depends on the pooler version; this was **not** tested against Neon, so leave `CTXFLOW_DB_APP_HOST` empty unless you test it.
+- The admin `neondb_owner` is not a superuser but has `CREATEROLE` and `BYPASSRLS`, which is enough (see above). `sslmode=require` works with libpq and with postgres.js. postgres.js also accepts `channel_binding=require` in a URL (it enforces it and fails when the server does not offer it), but the kit does not need it.
+- Neon is PostgreSQL 18, and `pg_dump` must be at least the server's major: set `CTXFLOW_PG_VERSION=18` in `.env` and run `docker compose build backup`. (The setting is also a build argument of `backup/Dockerfile`.)
+- Neon keeps its own history for point-in-time restore: that is the **primary** safety net (restore a branch to a time before a bad upgrade). The daily dumps to S3 are the second copy that does not depend on Neon, and they are how you move to another provider.
+- The compute can scale to zero: the first request after idle can take a second. Set Neon's "suspend after" to a value you accept, or disable it for production.
+
+If your provider gives no superuser (many managed services), ask the provider whether a role can get `CREATEROLE` and `BYPASSRLS`. If it cannot, the product does not run on that service: pick another provider or the internal Postgres. Passwords in the database settings must be URL-safe (hex), because they are put into connection URLs.
+
+## DNS and TLS on Cloudflare
+
+One variable, `CTXFLOW_EDGE_MODE` in `.env`, picks how the public name reaches the server. Both modes use the same stack; only the Caddyfile changes (`Caddyfile.direct` or `Caddyfile.cloudflare`). After you change the mode, run `docker compose up -d caddy`.
+
+### `direct` (grey cloud, DNS only)
+
+1. Cloudflare dashboard, the zone `ctxflow.sh`, **DNS > Records**: add an `A` record, name `app`, the server IPv4, **Proxy status: DNS only** (grey cloud). Add an `AAAA` record the same way if the server has IPv6.
+2. `CTXFLOW_EDGE_MODE=direct`. Caddy gets a Let's Encrypt certificate for `CTXFLOW_DOMAIN` by itself (ports 80 and 443 must be open to the internet) and sets the client address from the TCP connection (`X-Real-IP`).
+
+### `cloudflare` (orange cloud, proxied)
+
+Cloudflare terminates the public TLS (and gives DDoS protection and HTTP/3 to the clients); it connects to the server over HTTPS, which Caddy serves with a **Cloudflare Origin Certificate** (valid only for Cloudflare, so browsers never see it).
+
+1. **DNS > Records**: the `A`/`AAAA` record of `app`, with **Proxy status: Proxied** (orange cloud).
+2. **SSL/TLS > Overview**: encryption mode **Full (strict)**. Never "Flexible": Cloudflare would talk plain HTTP to the server and Caddy would redirect without end. **SSL/TLS > Edge Certificates**: turn on **Always Use HTTPS**.
+3. **SSL/TLS > Origin Server > Create Certificate**: let Cloudflare generate the key (RSA or ECDSA), hostname `app.ctxflow.sh`, validity as you wish. Save the certificate as `deploy/origin/origin.pem` and the private key as `deploy/origin/origin.key` on the server (`chmod 600 origin/origin.key`). The folder `origin/` is git-ignored: **never commit the key**. Cloudflare shows the key once.
+4. `CTXFLOW_EDGE_MODE=cloudflare`, then `docker compose up -d --wait`.
+
+How the client address stays safe. Caddy trusts a client-address header only when the TCP peer is a Cloudflare address (`trusted_proxies static <ranges>`, in `cloudflare-ips.caddy`). From such a peer it takes `CF-Connecting-IP` (Cloudflare always sets it and replaces any client value). From any other peer it ignores that header and uses the TCP address, so a direct hit to the server cannot spoof an address. Both cases were tested: a request with `CF-Connecting-IP` from an untrusted peer is not believed. The core gets the address in `X-Real-IP` for its rate limits.
+
+The list of ranges is `cloudflare-ips.caddy`, generated from <https://www.cloudflare.com/ips-v4> and <https://www.cloudflare.com/ips-v6>. Cloudflare changes it rarely. To refresh: `sh cloudflare-ips.sh && docker compose restart caddy` (check the diff in git). If a range is missing, the safe failure is that requests from it count as direct: they share the rate-limit bucket of that Cloudflare address.
+
+Recommended: close the origin to everyone but Cloudflare. In your provider firewall or security group, allow TCP 443 (and 80 for the HTTP redirect) **only from the Cloudflare ranges**, plus SSH from your address. Do not rely on `ufw` alone: Docker publishes ports around it (use the provider firewall or the `DOCKER-USER` chain). UDP 443 can stay closed in this mode: Cloudflare does not use HTTP/3 to the origin.
+
+Limits to know in `cloudflare` mode:
+
+- Request body: Cloudflare allows 100 MB on the Free and Pro plans; the stack allows 8 MB at Caddy and 5 MB in the core (OTLP batches are far smaller), so Cloudflare is not the limit. A body over 8 MB gets `413` from Caddy.
+- Timeout: Cloudflare cuts a request after 100 seconds without a response (`524`). Ingest answers in milliseconds.
+- OTLP over HTTP works through the proxy (tested through Caddy in this mode: `POST /v1/traces` with a key gives `200` over HTTP/2, and HTTP/3 answers). The collectors need no change: they use `https://app.ctxflow.sh/v1/traces` in both modes.
+- Keep any "cache everything" rule of Cloudflare away from this host: the API must not be cached.
+- The Caddy access log shows the Cloudflare address as `remote_ip` and the real client as `client_ip`.
+
+## Upgrade
+
+1. Read the release notes (`CHANGELOG.md`). Take a backup: `docker compose run --rm --no-deps backup now`. Note the current version (to roll back).
+2. Move the kit to the new release, so the kit and the image are the same version: `git fetch --tags && git checkout v<new version>`. Compare `.env.example` with your `.env` for new variables.
+3. Set the new `CTXFLOW_VERSION` in `.env`, then:
+
+   ```sh
+   docker compose pull --ignore-buildable && docker compose build backup && docker compose up -d --wait
+   ```
+
+   (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
+
+`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/health`. Downtime is the time of the core restart (seconds) plus any slow migration.
+
+## Backups
+
+The `backup` service (profile `backup`, on by default in `.env.example`) runs `pg_dump` once a day at `CTXFLOW_BACKUP_HOUR_UTC` and uploads it to `s3://<bucket>/<prefix>/ctxflow-<db>-<UTC timestamp>.dump[.age]`. A dump that does not read back (`pg_restore --list`) is not uploaded. Dumps older than `CTXFLOW_BACKUP_RETENTION_DAYS` (default 14) are deleted after each backup; the newest one is never deleted. Only the dumps of the configured database (`CTXFLOW_DB_NAME`) are listed, restored with `latest` or deleted by retention; another database under the same prefix is never touched. A failed upload, listing or deletion counts as a failed backup: the log says `ERROR`, the success ping is not sent, and it retries every hour (a retry after a failed cleanup uploads a new dump again). Set `CTXFLOW_BACKUP_PING_URL` to a dead-man's-switch monitor (it is called after each success) to learn when backups stop.
+
+**Which role dumps.** The tables use `FORCE ROW LEVEL SECURITY` and the owner role is not `BYPASSRLS`. Measured: `pg_dump` as the owner fails (`query would be affected by row-level security policy`), and with `--enable-row-security` it succeeds but writes tables such as `api_key` **empty**, with no error. So the backup connects as the admin (`CTXFLOW_DB_ADMIN_USER`, a superuser or `BYPASSRLS`), which reads every row. The connection is given with the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, ...), so no password is in a command line (`ps` on the host shows none). The backup service holds only the admin connection, not the owner and app passwords. The script refuses to run with a role that is neither. Format: custom (`-Fc`, compressed), restored with `pg_restore`.
+
+**Encryption.** If `CTXFLOW_BACKUP_AGE_RECIPIENT` is set the dump is encrypted with [age](https://age-encryption.org) before it leaves the server (a public key: the server cannot decrypt old backups). Without it, the dump is stored unencrypted and the log warns. Trace content is not sent to ctxflow by default (custody), but the database holds API key hashes, emails and metadata: encrypt.
+
+```sh
+docker compose run --rm --no-deps backup list        # backups in the bucket
+docker compose run --rm --no-deps backup now         # one backup now
+docker compose logs -f backup
+```
+
+### Restore
+
+`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), and loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing). It refuses a database that already has tables, so always pass `--no-deps`: without it compose runs `migrate` first and the database is no longer empty.
+
+The `restore` service (profile `tools`, never started by `up`) holds the role passwords. The age private key goes in on stdin from **your machine**; it is never stored on the server:
+
+```sh
+# from your machine, over ssh:
+ssh server 'cd ctxflow-core/deploy && docker compose run --rm --no-deps -T restore latest' < backup.key
+# or an object name from `backup list` instead of `latest`; unencrypted backups need no stdin (omit -T and the redirect)
+```
+
+Drill (do it once before you need it, and after each major change). It restores next to production, in the database `ctxflow_restore`. The count queries run through the same container, so they work with an external Postgres and any admin user (run them on the server, in `deploy/`):
+
+```sh
+for db in ctxflow ctxflow_restore; do
+  docker compose run --rm --no-deps --entrypoint psql restore -d $db -Atc \
+    "select 'org',count(*) from organization union all select 'api_key',count(*) from api_key
+     union all select 'evidence_event',count(*) from evidence_event union all select 'turn',count(*) from turn"
+done
+docker compose run --rm --no-deps --entrypoint psql restore -d template1 -c 'drop database ctxflow_restore'   # clean up
+```
+
+### Roll back
+
+Use it when an upgrade went wrong (a migration cannot be undone). You lose the data written since the backup you restore.
+
+```sh
+cd ctxflow-core/deploy
+docker compose stop core caddy backup                    # nothing may write
+git checkout v<old version>                              # the old kit; set CTXFLOW_VERSION=<old version> in .env
+docker compose run --rm --no-deps --entrypoint psql restore -d template1 \
+  -c 'drop database ctxflow with (force)' -c 'create database ctxflow'    # an empty database (CTXFLOW_DB_NAME)
+docker compose pull --ignore-buildable && docker compose build backup
+CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore <backup made before the upgrade> < backup.key   # stdin from your machine, as above
+docker compose up -d --wait
+```
+
+The backup of upgrade step 1 is the newest one before the upgrade (`backup list` shows the times).
+
+### Disaster recovery on a new server
+
+Do First deploy up to the `.env` (same passwords and secrets, same kit version as the backup). Start only the database (`docker compose up -d --wait postgres`; for an external Postgres create the empty `ctxflow` database), restore with `CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore latest < backup.key` (stdin from your machine, as above), then `docker compose up -d --wait`. The empty `ctxflow` database that the Postgres container creates is accepted. Restored data keeps working only with the same `BETTER_AUTH_SECRET` (else users sign in again) and the same `CTXFLOW_ADAPTER_SIGNING_KEY`.
+
+## Rotate secrets
+
+| Secret                                           | Effect of changing it                                                                                                                                                                                                                                        | How                                                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`                             | Every session and pending magic link is invalid: all users sign in again. Nothing else breaks.                                                                                                                                                               | Edit `.env`, `docker compose up -d core`.                                                                |
+| `CTXFLOW_ADAPTER_SIGNING_KEY`                    | New adapter versions are signed with the new key; workers that pinned the old public key reject them until they trust the new one. Keep one key for the life of the deployment unless it leaked.                                                             | Edit `.env`, `docker compose up -d core`, then update the workers.                                       |
+| `CTXFLOW_APP_PASSWORD`, `CTXFLOW_OWNER_PASSWORD` | `bootstrap-roles` sets the new passwords in the database; `core` restarts with the new URL. Short outage.                                                                                                                                                    | Edit `.env`, `docker compose up -d --wait` (it runs `bootstrap-roles`, `migrate`, then restarts `core`). |
+| `CTXFLOW_DB_ADMIN_PASSWORD`                      | Internal Postgres: the container only reads it on the first start, so change it in the database first (`ALTER ROLE postgres PASSWORD '...'`), then in `.env`. External: change it at the provider, then in `.env`. Used by `bootstrap-roles` and the backup. | `docker compose up -d --wait`.                                                                           |
+| S3 keys                                          | Backups fail until `.env` has the new key.                                                                                                                                                                                                                   | Edit `.env`, `docker compose up -d backup`, run `docker compose run --rm --no-deps backup now`.          |
+| API keys (ingestion)                             | Revoke in the UI (project page) and create a new one; the collectors need the new key.                                                                                                                                                                       | UI.                                                                                                      |
+| `age` key pair                                   | Old backups need the old private key. Keep it until they expire.                                                                                                                                                                                             | New recipient in `.env`, `docker compose up -d backup`.                                                  |
+
+## Logs and monitoring
+
+- Logs: `docker compose logs -f core` (the app; magic links appear here only with `CTXFLOW_MAIL_TRANSPORT=log`), `caddy` (JSON access log and certificate events), `backup`, `postgres`. Docker keeps 5 files of 10 MB per service (`json-file` driver); ship them to a log service if you need more history.
+- Uptime monitor, two probes: `https://<domain>/api/health` (liveness: 200 while the process and the database answer, else 503) and `https://<domain>/api/health/ingest` (**503 means ingest stopped**: no trace for `CTXFLOW_INGEST_STALE_HOURS` hours; 200 `fresh`, or `empty` when no trace arrived yet). Alert on any non-200. Without `CTXFLOW_INGEST_STALE_HOURS` the ingest probe always answers 200 `off`.
+- Client IP and IPv6: Caddy gives the core the client address for rate limits. Docker publishes IPv4 only by default; an IPv6 client then reaches Caddy through the Docker proxy and all IPv6 clients share one rate-limit bucket. Enable Docker IPv6 (`ipv6` and `ip6tables` in `/etc/docker/daemon.json`) or accept it.
+- Magic-link tokens are removed from the Caddy access log (the `token` query parameter).
+- Disk: watch the free space of the Docker volume (`pgdata`), and the backup bucket size.
+- Containers: `docker compose ps` shows the health of `core` and `postgres`; `restart: unless-stopped` brings them back after a reboot (Docker must start at boot: `systemctl enable docker`).
+
+## Files
+
+| File                                        | Purpose                                                                                                                                                |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `docker-compose.yml`                        | The stack (profiles `internal-db` and `backup`)                                                                                                        |
+| `Caddyfile.direct`, `Caddyfile.cloudflare`  | The two edge modes: TLS, HTTP to HTTPS, headers, 8 MB body limit (OTLP is capped at 5 MB by the core), client IP header. Chosen by `CTXFLOW_EDGE_MODE` |
+| `cloudflare-ips.caddy`, `cloudflare-ips.sh` | Cloudflare ranges trusted in `cloudflare` mode, and the script that refreshes them                                                                     |
+| `origin/`                                   | Cloudflare Origin Certificate (`origin.pem`, `origin.key`), git-ignored                                                                                |
+| `.env.example`                              | Every variable, with comments                                                                                                                          |
+| `backup/`                                   | Image (`postgres:17-alpine` + aws-cli + age) and `backup.sh` (`daemon`, `now`, `list`, `restore`)                                                      |
+
+Another Postgres major than 17 in an external server: build the backup image with the same or a newer version (`PG_VERSION` build argument in `backup/Dockerfile`). Third-party images are pinned to a minor (`postgres:17.11`, `caddy:2.11`); update the pins on purpose, with a backup first.

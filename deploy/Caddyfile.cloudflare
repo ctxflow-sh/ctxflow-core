@@ -1,0 +1,49 @@
+# Cloudflare mode (orange cloud): Cloudflare terminates the public TLS and proxies to this server.
+# Caddy serves a Cloudflare Origin Certificate from ./origin/ (SSL mode "Full (strict)") and trusts the
+# client address header only when the request comes from a Cloudflare range (cloudflare-ips.caddy).
+{
+	servers {
+		import /etc/caddy/cloudflare-ips.caddy
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+{$CTXFLOW_DOMAIN:app.ctxflow.sh} {
+	tls /certs/origin.pem /certs/origin.key
+	encode zstd gzip
+
+	# OTLP bodies are capped at 5 MB by the core; Cloudflare's own limit is 100 MB (free plan).
+	request_body {
+		max_size 8MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	reverse_proxy core:3000 {
+		# {client_ip} is CF-Connecting-IP when the TCP peer is a Cloudflare range, else the TCP peer itself,
+		# so a direct request cannot spoof it. The core reads it through CTXFLOW_TRUSTED_IP_HEADER=x-real-ip.
+		header_up X-Real-IP {client_ip}
+		# While the core restarts (an upgrade), wait for it up to 30 s instead of answering 503.
+		lb_try_duration 30s
+		lb_try_interval 500ms
+		health_uri /api/health
+		health_interval 5s
+	}
+
+	log {
+		output stdout
+		# Magic links and invitations carry a one-time token in the query: keep it out of the log.
+		format filter {
+			wrap json
+			request>uri query {
+				delete token
+			}
+		}
+	}
+}
