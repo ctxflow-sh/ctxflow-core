@@ -224,7 +224,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
       </p>
     </div>
 
-    <p
+    <div
       v-if="naNotes.length > 0"
       class="flex items-center gap-1.5 text-xs text-muted-foreground"
       data-testid="sources-na-columns"
@@ -233,6 +233,6 @@ function fig(k: keyof SourcesTotals): Figure<number> {
       <InfoPopover label="the n/a columns" testid="sources-n1-note">
         <p v-for="n in naNotes" :key="n">{{ n }}</p>
       </InfoPopover>
-    </p>
+    </div>
   </div>
 </template>

@@ -179,7 +179,7 @@ const baselineDays = computed(
         testid="figure-daily"
       >
         <template v-if="data.daily.value">
-          <p class="flex items-baseline gap-2">
+          <div class="flex items-baseline gap-2">
             <span
               class="text-3xl font-semibold tabular-nums"
               data-testid="daily-total"
@@ -190,7 +190,7 @@ const baselineDays = computed(
             <Badge variant="soft" data-testid="daily-range">{{
               data.daily.value.range.label
             }}</Badge>
-          </p>
+          </div>
           <div
             class="mt-3 flex h-24 items-end gap-0.5 border-b border-border"
             role="img"
