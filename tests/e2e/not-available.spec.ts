@@ -407,7 +407,7 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
     (body: { coverage: { total: { unlockedBy: string | null } } }) =>
       body.coverage.total.unlockedBy,
   );
-  await page.goto(viewPath(tenant, "index"));
+  await page.goto(viewPath(tenant, "index-health"));
   const coverage = page.getByTestId("figure-coverage");
   await expect(coverage).toHaveAttribute("data-status", "unavailable");
   await expect(coverage.getByTestId("figure-na")).toBeVisible();

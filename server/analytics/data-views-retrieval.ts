@@ -9,10 +9,10 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import {
   S4_UNLOCK,
+  appliedRange,
   available,
   partial,
   unavailable,
-  type AppliedRange,
   type Figure,
   type MatchGuard,
   type NeverChunkRow,
@@ -37,34 +37,6 @@ import { presentSignals } from "./metrics";
 
 /** Signals the view needs: S4 (what was retrieved, by id) and S9 (what the index holds). */
 const NEEDS: readonly SignalId[] = ["S4", "S9"];
-
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-
-/** Short label of a range for the badge: "All time", "17 Nov to 24 Nov", "From 17 Nov", "Until 24 Nov". */
-function rangeLabel(from: Date | null, to: Date | null): string {
-  if (from !== null && to !== null) {
-    return `${DAY.format(from)} to ${DAY.format(to)}`;
-  }
-  if (from !== null) return `From ${DAY.format(from)}`;
-  if (to !== null) return `Until ${DAY.format(to)}`;
-  return "All time";
-}
-
-/** The range the API applied, echoed back, with the label the UI shows. */
-function appliedRange(query: { from?: string; to?: string }): AppliedRange {
-  const from = query.from === undefined ? null : new Date(query.from);
-  const to = query.to === undefined ? null : new Date(query.to);
-  return {
-    from: from?.toISOString() ?? null,
-    to: to?.toISOString() ?? null,
-    defaulted: false,
-    label: rangeLabel(from, to),
-  };
-}
 
 function ratio(numerator: number, denominator: number): Ratio {
   return { numerator, denominator, ratio: numerator / denominator };
@@ -265,7 +237,7 @@ export async function readNeverRetrieved(
 ): Promise<NeverRetrieved> {
   const base = {
     environmentId: chain.environmentId,
-    range: appliedRange(query),
+    range: appliedRange(query.from ?? null, query.to ?? null),
   };
   const present = await presentSignals(tx, chain);
   const missing = NEEDS.filter((s) => !present.has(s));

@@ -6,11 +6,13 @@
  */
 import type { Component } from "vue";
 import {
+  Activity,
   Gauge,
   Library,
   MessagesSquare,
   Plug,
   Radio,
+  RefreshCw,
   Wrench,
 } from "@lucide/vue";
 
@@ -26,6 +28,9 @@ export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] = [
   { segment: "actions", label: "Actions", icon: Wrench },
   { segment: "catalog", label: "Catalog", icon: Library },
   { segment: "usage", label: "Usage", icon: Gauge },
+  // Segment `index-health`, not `index`: a Nuxt page named `index` is the route of the parent.
+  { segment: "index-health", label: "Index", icon: Activity },
+  { segment: "sources", label: "Sources", icon: RefreshCw },
   { segment: "signals", label: "Signals", icon: Radio },
   { segment: "adapters", label: "Adapters", icon: Plug },
 ];

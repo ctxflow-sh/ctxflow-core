@@ -1,22 +1,20 @@
 <script setup lang="ts">
-/** Mockup of the Index view: renders one `IndexHealth` response. */
+/** Index view: renders one `IndexHealth` response (health of the index the agents retrieve from). */
 import { Database, RefreshCw } from "@lucide/vue";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatRatio, formatSeconds } from "@/lib/format";
-import { viewStateOf, type IndexHealth } from "@/design/index-health";
+import type { IndexHealth } from "#shared/data-views";
+import { viewStateOf } from "@/lib/data-views";
 
 const props = defineProps<{ data: IndexHealth }>();
+/** A lag in words; "n/a" while no change was measured (never a 0). */
+const lagText = (seconds: number | null): string =>
+  seconds === null ? "n/a" : formatSeconds(seconds);
 const state = computed(() => viewStateOf(props.data));
 
-/** Total changes of a day: the chart shows one bar per day, not the split. */
-const dayTotal = (d: {
-  inserts: number;
-  updates: number;
-  deletes: number;
-}): number => d.inserts + d.updates + d.deletes;
 const baselineDays = computed(
   () => props.data.daily.value?.days.filter((d) => d.baselines > 0) ?? [],
 );
@@ -183,9 +181,7 @@ const baselineDays = computed(
             <span
               class="text-3xl font-semibold tabular-nums"
               data-testid="daily-total"
-              >{{
-                data.daily.value.days.reduce((n, d) => n + dayTotal(d), 0)
-              }}</span
+              >{{ data.daily.value.total }}</span
             >
             <Badge variant="soft" data-testid="daily-range">{{
               data.daily.value.range.label
@@ -201,14 +197,14 @@ const baselineDays = computed(
               v-for="d in data.daily.value.days"
               :key="d.day"
               class="flex h-full flex-1 items-end"
-              :title="`${d.day}: ${dayTotal(d)}`"
+              :title="`${d.day}: ${d.total}`"
               data-testid="daily-bar"
               :data-day="d.day"
             >
               <div
                 class="w-full bg-primary"
                 :style="{
-                  height: `${(dayTotal(d) / data.daily.value.peak) * 100}%`,
+                  height: `${(d.total / data.daily.value.peak) * 100}%`,
                 }"
               />
             </div>
@@ -252,7 +248,7 @@ const baselineDays = computed(
                 class="text-2xl font-semibold tabular-nums"
                 data-testid="lag-median"
               >
-                {{ formatSeconds(data.lag.value.medianS) }}
+                {{ lagText(data.lag.value.medianS) }}
               </dd>
               <dt class="text-xs text-muted-foreground">median</dt>
             </div>
@@ -261,7 +257,7 @@ const baselineDays = computed(
                 class="text-2xl font-semibold tabular-nums"
                 data-testid="lag-p95"
               >
-                {{ formatSeconds(data.lag.value.p95S) }}
+                {{ lagText(data.lag.value.p95S) }}
               </dd>
               <dt class="text-xs text-muted-foreground">p95</dt>
             </div>
@@ -270,7 +266,7 @@ const baselineDays = computed(
                 class="text-2xl font-semibold tabular-nums"
                 data-testid="lag-max"
               >
-                {{ formatSeconds(data.lag.value.maxS) }}
+                {{ lagText(data.lag.value.maxS) }}
               </dd>
               <dt class="text-xs text-muted-foreground">max</dt>
             </div>

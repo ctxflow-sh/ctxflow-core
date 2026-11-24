@@ -1,9 +1,10 @@
 <script setup lang="ts">
-/** Mockup of the Sources view: renders one `SourceFreshness` response. */
+/** Sources view: renders one `SourceFreshness` response (each source against the index). */
 import { FolderSync } from "@lucide/vue";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
+import PaginationBar from "@/components/views/PaginationBar.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -14,10 +15,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime, shortHash } from "@/lib/format";
-import type { Figure } from "@/design/data-views";
-import type { SourceFreshness, SourcesTotals } from "@/design/sources";
+import type {
+  Figure,
+  SourceFreshness,
+  SourcesTotals,
+} from "#shared/data-views";
 
-const props = defineProps<{ data: SourceFreshness }>();
+const props = defineProps<{
+  data: SourceFreshness;
+  /** Page above the current one exists (the cursor trail is the page's). */
+  hasNewer?: boolean;
+}>();
+defineEmits<{ newer: []; older: [] }>();
 
 const TOTALS: { key: keyof SourcesTotals; label: string; hint: string }[] = [
   { key: "observed", label: "Observed", hint: "Sources seen at any time." },
@@ -214,14 +223,17 @@ function fig(k: keyof SourcesTotals): Figure<number> {
           </TableRow>
         </TableBody>
       </Table>
-      <p
-        v-if="data.nextCursor"
-        class="border-t border-border px-4 py-2 text-xs text-muted-foreground"
-        data-testid="sources-more"
-      >
-        1 of {{ data.totals.observed.value }} ·
-        <span class="text-primary">Next page</span>
-      </p>
+      <PaginationBar
+        v-if="data.nextCursor !== null || hasNewer"
+        class="border-t border-border px-4 pb-3"
+        :shown="data.items.length"
+        :has-newer="hasNewer"
+        :has-older="data.nextCursor !== null"
+        noun="sources"
+        order="attention first"
+        @newer="$emit('newer')"
+        @older="$emit('older')"
+      />
     </div>
 
     <div

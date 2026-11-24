@@ -1,14 +1,23 @@
 /**
- * Contract of the "data side" views (M13): the types they share, the `DATA_VIEW_CATALOG` and the
- * response of each view. Every figure is a `Figure<T>` with a `status`, so a missing signal is
- * `unavailable` with `value: null`, never 0. One definition for the server and the web.
+ * The "data side" views of an environment (M13): the contract of their endpoints, one definition
+ * for the server and the web. Sections: base (figures, range, catalog), index health, sources.
+ * Every figure is a `Figure<T>` with a `status`: a missing signal is `unavailable` with
+ * `value: null`, never 0. Ratios are computed by the API (no arithmetic in the UI).
  */
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
-import { signalGuidePath } from "./docs";
-import { METRIC_CATALOG, rangeFields, rangeIsOrdered } from "./metrics";
+import {
+  METRIC_CATALOG,
+  RANGE_ORDER_ISSUE,
+  rangeFields,
+  rangeOrdered,
+} from "./metrics";
 import { OMISSION_CATALOG } from "./omissions";
+
+// ---------------------------------------------------------------------------------------------
+// Base
+// ---------------------------------------------------------------------------------------------
 
 export type DataStatus = "available" | "partial" | "unavailable";
 
@@ -85,15 +94,18 @@ export function unavailable<T>(
   return { status: "unavailable", value: null, reason, unlockedBy, docsPath };
 }
 
-/** Sample-data helper: what the API would return for a ratio. */
+/** Numerator over denominator with the ratio; the denominator must be above 0. */
 export function ratioOf(numerator: number, denominator: number): Ratio {
+  if (denominator <= 0) {
+    throw new Error("ratioOf: the denominator must be above 0");
+  }
   return { numerator, denominator, ratio: numerator / denominator };
 }
 
-/** Docs section of an observer signal (`docsPath` of the unlock). */
+/** Guide section of each observer signal (the `docsPath` of its unlock). */
 export const OBSERVER_DOCS = {
-  S9: signalGuidePath("S9"),
-  S10: signalGuidePath("S10"),
+  S9: "/docs/quickstart#observer-index",
+  S10: "/docs/quickstart#observer-source",
 } as const;
 
 const unlock = (id: SignalId): string =>
@@ -118,7 +130,7 @@ export const DATA_VIEW_IDS = [
 ] as const;
 export type DataViewId = (typeof DATA_VIEW_IDS)[number];
 
-/** Proposed `DATA_VIEW_CATALOG`, the twin of `METRIC_CATALOG`. */
+/** Catalog of the data views, the twin of `METRIC_CATALOG`. */
 export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
   "index-health": {
     label: "Index health",
@@ -139,6 +151,38 @@ export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
     requires: ["S4", "S9"],
   },
 };
+
+/** Query of the data views: `from` inclusive, `to` exclusive, ISO 8601 (as `metricsQuerySchema`). */
+export const dataViewQuerySchema = z
+  .object(rangeFields)
+  .refine(rangeOrdered, RANGE_ORDER_ISSUE);
+export type DataViewQuery = z.infer<typeof dataViewQuerySchema>;
+
+/** `2026-11-17` for a midnight UTC, else `2026-11-17 09:30 UTC`. */
+function boundLabel(iso: string): string {
+  const d = new Date(iso).toISOString();
+  return d.endsWith("T00:00:00.000Z")
+    ? d.slice(0, 10)
+    : `${d.slice(0, 10)} ${d.slice(11, 16)} UTC`;
+}
+
+/** The applied range of a query: the bounds as ISO 8601 and the label the page shows. */
+export function appliedRange(
+  from: string | null,
+  to: string | null,
+  defaulted = false,
+  label?: string,
+): AppliedRange {
+  const start = from === null ? "start" : boundLabel(from);
+  const end = to === null ? "now" : boundLabel(to);
+  const text = from === null && to === null ? "All time" : `${start} to ${end}`;
+  return {
+    from: from === null ? null : new Date(from).toISOString(),
+    to: to === null ? null : new Date(to).toISOString(),
+    defaulted,
+    label: label ?? text,
+  };
+}
 
 /** What a signal enables, derived from the three catalogs (one source, nothing written by hand). */
 export interface SignalUnlock {
@@ -162,6 +206,118 @@ export function unlocksOf(signal: SignalId): SignalUnlock[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Index health: GET /api/environments/:environmentId/data/index-health?from&to
+// ---------------------------------------------------------------------------------------------
+
+/** C1 coverage of one index: live chunks with `source_id` and `source_version`, over live chunks. */
+export interface IndexCoverage {
+  indexName: string;
+  level: ObserverLevel;
+  liveChunks: number;
+  coverage: Figure<Ratio>;
+}
+
+/** `id_mode` of an index event; any other value is `unknown`. */
+export type IdMode = "default" | "deterministic" | "unknown";
+
+/** M2 for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
+export interface IdStabilityRow {
+  idMode: IdMode;
+  stability: Figure<Ratio>;
+}
+
+export interface DailyChange {
+  /** UTC day, `YYYY-MM-DD`. */
+  day: string;
+  inserts: number;
+  updates: number;
+  deletes: number;
+  /** `inserts + updates + deletes`, computed by the API. */
+  total: number;
+  /** `resync` baselines: not changes, counted apart. */
+  baselines: number;
+}
+
+export interface DailyChanges {
+  /** The range of the series: the last 30 days when the query has none (`defaulted`). */
+  range: AppliedRange;
+  /** Changes of the whole series. */
+  total: number;
+  /** Largest `total` of a day, to scale the bars. */
+  peak: number;
+  days: DailyChange[];
+}
+
+export interface LagStats {
+  /** Null when no change was measured yet (all are pending). */
+  medianS: number | null;
+  p95S: number | null;
+  maxS: number | null;
+  /** Changes whose lag was measured. */
+  measured: number;
+  /** Changes with no matching index event yet, and the age of the oldest. */
+  pending: { count: number; oldestAgeS: number | null };
+  /** Largest sum of the two polling windows of a measured change: how far a lag can be off. */
+  uncertaintyS: number;
+}
+
+export interface IndexHealth {
+  environmentId: string;
+  /** Instant the "now" figures are computed at (`to`, or the query time). */
+  asOf: string;
+  range: AppliedRange;
+  coverage: { indexes: IndexCoverage[]; total: Figure<Ratio> };
+  idStability: Figure<IdStabilityRow[]>;
+  daily: Figure<DailyChanges>;
+  lag: Figure<LagStats>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sources: GET /api/environments/:environmentId/data/sources?from&to&cursor&limit
+// ---------------------------------------------------------------------------------------------
+
+export const sourcesQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
+export type SourcesQuery = z.infer<typeof sourcesQuerySchema>;
+
+export interface SourceRow {
+  sourceName: string;
+  sourceId: string;
+  /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1. */
+  version: string;
+  /** Null at N1. */
+  hash: string | null;
+  level: ObserverLevel;
+  op: "insert" | "update" | "delete";
+  /** Last event that is not a `resync`; null when only baselines exist. */
+  lastChangedAt: string | null;
+  /** When the observer first saw the source: the label of a baseline row. */
+  firstObservedAt: string;
+  /** From the index (S9). */
+  liveChunks: Figure<number>;
+  /** The index holds the current `source_hash`; at N1 it is unknown. */
+  indexUpToDate: Figure<boolean>;
+  /** Last source event is a delete and live chunks > 0. */
+  deletedStillIndexed: Figure<boolean>;
+}
+
+export interface SourcesTotals {
+  observed: Figure<number>;
+  changedInRange: Figure<number>;
+  deletedStillIndexed: Figure<number>;
+  indexBehind: Figure<number>;
+}
+
+export interface SourceFreshness {
+  environmentId: string;
+  range: AppliedRange;
+  /** Order applied: deleted-with-chunks first, index-behind second, then `lastChangedAt` desc. */
+  sort: "deleted_indexed_first";
+  totals: SourcesTotals;
+  items: SourceRow[];
+  nextCursor: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved` (M13 T3)
 // ---------------------------------------------------------------------------------------------
 
@@ -174,7 +330,7 @@ export const neverRetrievedQuerySchema = pageQuerySchema
     ...rangeFields,
     level: z.enum(NEVER_RETRIEVED_LEVELS).default("documents"),
   })
-  .refine(...rangeIsOrdered);
+  .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type NeverRetrievedQuery = z.infer<typeof neverRetrievedQuerySchema>;
 
 /** The guard against a false 0: do the retrieved ids exist in the index? Null: nothing to measure. */
