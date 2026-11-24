@@ -19,6 +19,8 @@ defineProps<{
   /** Owner or admin: the row offers to edit. Others only see the versions. */
   canManage: boolean;
   selectedId: string | null;
+  /** A request is pending: the actions that switch adapter wait for it. */
+  busy?: boolean;
 }>();
 defineEmits<{ edit: [id: string]; versions: [id: string] }>();
 </script>
@@ -92,6 +94,7 @@ defineEmits<{ edit: [id: string]; versions: [id: string] }>();
                 size="sm"
                 type="button"
                 data-testid="show-versions"
+                :disabled="busy"
                 @click="$emit('versions', a.id)"
                 >Versions</Button
               >
@@ -101,6 +104,7 @@ defineEmits<{ edit: [id: string]; versions: [id: string] }>();
                 size="sm"
                 type="button"
                 data-testid="edit-draft"
+                :disabled="busy"
                 @click="$emit('edit', a.id)"
                 >{{ a.draft ? "Edit draft" : "New draft" }}</Button
               >

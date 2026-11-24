@@ -140,7 +140,11 @@ async function loadVersions(id: string): Promise<void> {
   }
 }
 
+/** Counts editor openings: a response of an earlier one must not touch the current one. */
+let session = 0;
+
 function startNew(): void {
+  session++;
   selectedId.value = null;
   creating.value = true;
   versions.value = [];
@@ -152,6 +156,7 @@ function startNew(): void {
 }
 
 async function showVersions(id: string): Promise<void> {
+  session++;
   selectedId.value = id;
   creating.value = false;
   mode.value = "none";
@@ -159,6 +164,7 @@ async function showVersions(id: string): Promise<void> {
 }
 
 async function startEdit(id: string): Promise<void> {
+  session++;
   const a = adapters.value?.find((x) => x.id === id);
   if (a === undefined) return;
   selectedId.value = id;
@@ -197,6 +203,7 @@ async function save(): Promise<boolean> {
   const document = documentOfText();
   if (document === null) return false;
   const submitted = text.value;
+  const mine = session;
   busy.value = true;
   try {
     const saved = creating.value
@@ -208,6 +215,10 @@ async function save(): Promise<boolean> {
           `${base}/${selectedId.value ?? ""}/draft`,
           { method: "PUT", body: { document } },
         );
+    if (mine !== session) {
+      await refreshList(); // the editor moved on: only the list learns of the save
+      return false;
+    }
     draft.value = saved;
     // Keystrokes typed while the request was pending are not saved: keep them dirty.
     dirty.value = text.value !== submitted;
@@ -222,7 +233,9 @@ async function save(): Promise<boolean> {
     toast.success("Draft saved.");
     return true;
   } catch (e) {
-    showFailure(e, "Draft refused (422)", "Could not save the draft.");
+    if (mine === session) {
+      showFailure(e, "Draft refused (422)", "Could not save the draft.");
+    }
     return false;
   } finally {
     busy.value = false;
@@ -235,16 +248,19 @@ async function validate(): Promise<boolean> {
   if (document === null) return false;
   if (selectedId.value === null) return false;
   const submitted = text.value;
+  const mine = session;
   busy.value = true;
   try {
     const ok = await $fetch<ValidateAdapterResponse>(
       `${base}/${selectedId.value}/validate`,
       { method: "POST", body: { document } },
     );
+    if (mine !== session) return false;
     errors.value = [];
     validVersion.value = text.value === submitted ? ok.configVersion : null;
     return true;
   } catch (e) {
+    if (mine !== session) return false;
     validVersion.value = null;
     showSchemaOrFailure(e, "Validation failed (422)", "Could not validate.");
     return false;
@@ -330,6 +346,7 @@ function onInput(value: string): void {
         v-if="canManage && !denied"
         type="button"
         data-testid="new-adapter"
+        :disabled="busy"
         @click="startNew"
         ><Plus /> New adapter</Button
       >
@@ -362,12 +379,14 @@ function onInput(value: string): void {
           :adapters="adapters"
           :can-manage="canManage"
           :selected-id="selectedId"
+          :busy="busy"
           @edit="startEdit"
           @versions="showVersions"
         />
         <AdapterEmpty
           v-else-if="!creating"
           :can-manage="canManage"
+          :busy="busy"
           @create="startNew"
         />
       </KitSection>

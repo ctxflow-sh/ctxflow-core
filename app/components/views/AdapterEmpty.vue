@@ -3,7 +3,7 @@
 import { ArrowUpRight, Plus, Unplug } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 
-defineProps<{ canManage: boolean }>();
+defineProps<{ canManage: boolean; busy?: boolean }>();
 defineEmits<{ create: [] }>();
 </script>
 
@@ -29,6 +29,7 @@ defineEmits<{ create: [] }>();
         size="sm"
         type="button"
         data-testid="empty-new-adapter"
+        :disabled="busy"
         @click="$emit('create')"
         ><Plus /> New adapter</Button
       >
