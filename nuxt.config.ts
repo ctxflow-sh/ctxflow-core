@@ -42,6 +42,8 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
+    // Structured error logging (JSON in production), see `server/log.ts`.
+    errorHandler: "~~/server/error-handler",
     // The customer guides (`docs/*.md`) are read at runtime by `/api/docs/:slug`.
     serverAssets: [{ baseName: "docs", dir: "./docs" }],
     // Sweep for chains the post-append hook missed (restart, failure).

@@ -214,16 +214,20 @@ function reportAdapterFailure(
   drafted.adapterFailures += 1;
   count(`adapter_failures.${adapter.name}@${adapter.version}`);
   if (drafted.adapterFailures > ADAPTER_LOG_CAP) return;
-  logEvent("normalize.adapter_failed", {
-    adapter: adapter.name,
-    version: adapter.version,
-    seq,
-    error: describeError(error),
-    // Attribute key only, never a value.
-    ...(error instanceof MalformedObserverSpan
-      ? { reason: error.attribute }
-      : {}),
-  });
+  logEvent(
+    "normalize.adapter_failed",
+    {
+      adapter: adapter.name,
+      version: adapter.version,
+      seq,
+      error: describeError(error),
+      // Attribute key only, never a value.
+      ...(error instanceof MalformedObserverSpan
+        ? { reason: error.attribute }
+        : {}),
+    },
+    error,
+  );
 }
 
 /** Runs the adapters selected for one span and adds their drafts (new spans also feed the aggregates). */
@@ -623,13 +627,17 @@ async function recordFailure(
       { projectId: chain.projectId },
     );
     count("chain_failures");
-    logEvent("normalize.chain_failed", {
-      tenantId: chain.tenantId,
-      projectId: chain.projectId,
-      environmentId: chain.environmentId,
-      error: name,
-      attempts: row?.attempts ?? null,
-    });
+    logEvent(
+      "normalize.chain_failed",
+      {
+        tenantId: chain.tenantId,
+        projectId: chain.projectId,
+        environmentId: chain.environmentId,
+        error: name,
+        attempts: row?.attempts ?? null,
+      },
+      error,
+    );
   } catch (inner) {
     logEvent("normalize.record_failure_failed", {
       tenantId: chain.tenantId,

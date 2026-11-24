@@ -137,12 +137,16 @@ export async function sweepPending(): Promise<{
     } catch (error) {
       failed += 1;
       count("sweep_failures");
-      logEvent("normalize.sweep_chain_failed", {
-        tenantId: chain.tenantId,
-        projectId: chain.projectId,
-        environmentId: chain.environmentId,
-        error: describeError(error),
-      });
+      logEvent(
+        "normalize.sweep_chain_failed",
+        {
+          tenantId: chain.tenantId,
+          projectId: chain.projectId,
+          environmentId: chain.environmentId,
+          error: describeError(error),
+        },
+        error,
+      );
     }
   }
   return { chains, failed };
