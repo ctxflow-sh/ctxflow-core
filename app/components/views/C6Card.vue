@@ -33,7 +33,11 @@ const segments = computed(() => {
     { id: "unknown", n: unknownTotal.value, cls: "bg-muted-foreground/40" },
   ].filter((s) => s.n > 0);
 });
-const level = computed(() => (cov.value?.knownByLevel.N2 ? "N2" : "N1"));
+const level = computed(() => {
+  const by = cov.value?.knownByLevel;
+  if (by?.N1 && by.N2) return "N1 and N2";
+  return by?.N2 ? "N2" : "N1";
+});
 </script>
 
 <template>
@@ -167,7 +171,11 @@ const level = computed(() => (cov.value?.knownByLevel.N2 ? "N2" : "N1"));
             {{ REASON_LABEL[u.reasonCode] ?? u.reasonCode }}
             <span class="font-mono text-[10px]">{{ u.reasonCode }}</span>
           </dt>
-          <dd class="text-muted-foreground" data-testid="c6-unknown-reason">
+          <dd
+            class="text-muted-foreground"
+            data-testid="c6-unknown-reason"
+            :data-reason="u.reasonCode"
+          >
             {{ u.count }}
           </dd>
         </template>

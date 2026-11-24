@@ -198,6 +198,7 @@ test("views say what is not available and which integration unlocks it, never a 
 
   await test.step("an environment that lost usage and item metadata keeps what it has and names the rest", async () => {
     const tenant = await seed.ingestedTenant("ctxobs");
+    // S9 and S10 are deleted too: the seed has no observer events, and this makes "no S10" explicit.
     await admin`delete from environment_signal
       where environment_id = ${tenant.environmentId} and signal in ('S5', 'S7', 'S9', 'S10')`;
     await seed.signIn(context, tenant);

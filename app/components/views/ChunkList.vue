@@ -43,9 +43,15 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
   const pub = l.published;
   let published: string | null = null;
   if (l.sourceReasonCode === "source_deleted") published = "deleted";
-  else if (pub.version !== null)
-    published = `${pub.version} · hash ${shortHash(pub.hash)}`;
-  else if (pub.level === "N1") published = "version not visible at level N1";
+  else if (pub.hash !== null)
+    published = `${pub.version ?? "no version"} · hash ${shortHash(pub.hash)}`;
+  else if (pub.level === "N1") published = "not visible at level N1";
+  else if (pub.level !== null) published = "no hash published";
+  const spanHash = c.declaredC1?.[DECLARED_SOURCE_HASH];
+  const servedHash =
+    spanHash === undefined && l.hashOrigin === "index-c1"
+      ? "not declared (decided by index C1)"
+      : `hash ${shortHash(spanHash)}`;
   const ids = (label: string, list: number[]): EvidenceRow => ({
     label,
     value: list.length > 0 ? list.join(", ") : null,
@@ -59,7 +65,7 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
     },
     {
       label: "Served by the agent",
-      value: `${c.declaredC1?.[DECLARED_SOURCE_VERSION] || "version not declared"} · hash ${shortHash(c.declaredC1?.[DECLARED_SOURCE_HASH])}`,
+      value: `${c.declaredC1?.[DECLARED_SOURCE_VERSION] || "version not declared"} · ${servedHash}`,
       empty: "",
     },
     {
@@ -226,7 +232,7 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
 
         <details class="group mt-1.5" data-testid="lineage-evidence">
           <summary
-            class="flex w-fit cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden"
           >
             <ChevronRight
               class="size-3.5 transition-transform group-open:rotate-90"

@@ -5,5 +5,5 @@ export const C4_LABEL: Record<(typeof C4_VALIDITIES)[number], string> = {
   valid: "in index",
   not_valid: "not in index",
   unknown: "index unknown",
-  ambiguous: "indexes disagree",
+  ambiguous: "index ambiguous",
 };
