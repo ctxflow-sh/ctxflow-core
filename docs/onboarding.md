@@ -69,17 +69,17 @@ The views:
 
 **"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow-edge usage evaluator". Send that data and the figure appears; nothing else to configure. The signals:
 
-| Signal | Name               | Unlocked by                                                                                      |
-| ------ | ------------------ | ------------------------------------------------------------------------------------------------ |
-| S1     | Turn               | Agent spans (`agent.turn` of ctxflow-otel, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN) |
-| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Actions)        |
-| S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow-otel tool calls)                         |
-| S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                     |
-| S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)       |
-| S6     | Item content hash  | ctxflow-edge `CustodyProcessor`                                                                  |
-| S7     | Usage              | ctxflow-edge usage evaluator (needs the edge worker and spans that carry text)                   |
-| S9     | Index observer     | [Index observer](edge-quickstart.md#observer-index) (`observe index`)                            |
-| S10    | Source observer    | [Source observer](edge-quickstart.md#observer-source) (`observe source`)                         |
+| Signal | Name               | Unlocked by                                                                                                            |
+| ------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| S1     | Turn               | Agent spans (`agent.turn` of ctxflow-otel, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN)                       |
+| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Actions)                              |
+| S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow-otel tool calls)                                               |
+| S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                           |
+| S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                             |
+| S6     | Item content hash  | ctxflow-edge `CustodyProcessor`                                                                                        |
+| S7     | Usage              | ctxflow-edge usage evaluator (needs the edge worker and spans that carry text: `CTXFLOW_CUSTODY=collector` in the app) |
+| S9     | Index observer     | [Index observer](edge-quickstart.md#observer-index) (`observe index`)                                                  |
+| S10    | Source observer    | [Source observer](edge-quickstart.md#observer-source) (`observe source`)                                               |
 
 S8 (Ingestion) and S11 (Target system) are **not collected by this version**: the Signals page shows them as such, not as "n/a". Observers N1 and N2 are explained in [Observer levels](edge-quickstart.md#observer-levels).
 

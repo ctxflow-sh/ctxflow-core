@@ -25,6 +25,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import CodeBlock from "@/components/views/CodeBlock.vue";
+import KeyRejection from "@/components/views/KeyRejection.vue";
+import { pendingRejection } from "@/lib/api-keys";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import {
@@ -51,6 +53,9 @@ const base = computed(
 const { data: keys, refresh } = await useFetch<ApiKeySummary[]>(base, {
   key: `api-keys-${props.environmentId}`,
 });
+
+// Rejections older than an hour hide once the client clock runs.
+const now = useClientNow();
 
 const origin = useRequestURL().origin;
 const endpoint = otlpEndpoint(origin);
@@ -164,6 +169,11 @@ async function revoke(): Promise<void> {
             >
               {{ key.revokedAt === null ? "Active" : "Revoked" }}
             </Badge>
+            <KeyRejection
+              :rejection="pendingRejection(key, now ?? undefined)"
+              :testid="`key-rejected-${key.id}`"
+              class="mt-1 flex"
+            />
           </TableCell>
           <TableCell class="text-right">
             <Button

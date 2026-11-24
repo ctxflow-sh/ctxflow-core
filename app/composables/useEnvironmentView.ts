@@ -142,6 +142,8 @@ export async function useEnvironmentView() {
     environmentName: environment.name,
     caps: capabilities,
     state,
+    /** API keys of the environment (empty without `apiKey:read`): the gate reads their last 401. */
+    keys,
     range,
     rangeKey,
     /** True when every signal in `needs` is present. */

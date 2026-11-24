@@ -127,6 +127,7 @@ const missing = computed(() => ({
       :state="view.state.value"
       :caps="view.caps.value"
       :keys-href="view.keysHref"
+      :keys="view.keys.value"
       @check="view.recheck"
     >
       <ViewError v-if="failed" what="the turn" @retry="refresh()" />

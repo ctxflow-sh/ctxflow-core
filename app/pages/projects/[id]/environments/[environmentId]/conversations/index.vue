@@ -165,6 +165,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       :state="view.state.value"
       :caps="view.caps.value"
       :keys-href="view.keysHref"
+      :keys="view.keys.value"
       @check="recheck"
     >
       <UnavailableBanner

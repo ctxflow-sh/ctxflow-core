@@ -23,14 +23,7 @@ export default defineEventHandler(async (event): Promise<ApiKeySummary> => {
             isNull(apiKey.revokedAt),
           ),
         )
-        .returning({
-          id: apiKey.id,
-          name: apiKey.name,
-          prefix: apiKey.prefix,
-          createdAt: apiKey.createdAt,
-          lastUsedAt: apiKey.lastUsedAt,
-          revokedAt: apiKey.revokedAt,
-        }),
+        .returning(apiKeySummaryColumns),
     { projectId },
   );
   if (!revoked) {

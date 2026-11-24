@@ -80,9 +80,10 @@ const rows = computed(() =>
       >
         <RefreshCw /> Check again
       </Button>
-      <p class="text-xs text-muted-foreground">
-        Still empty after a minute? Check the key, the endpoint and the
-        collector log, or read the
+      <p class="text-xs text-muted-foreground" data-testid="waiting-hint">
+        Still empty after a minute? Look for 401 in the collector log (a key
+        ctxflow does not know leaves no trace here), check the endpoint, or read
+        the
         <a
           :href="DOCS_HREF"
           target="_blank"
