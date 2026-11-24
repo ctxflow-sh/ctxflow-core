@@ -102,6 +102,15 @@ export const indexEvent = pgTable(
       t.observedAt,
       t.id,
     ),
+    /** By C1 source id in every index (freshness and lag of a source: the chunks it feeds). */
+    index("index_event_source_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.sourceId,
+      t.observedAt,
+      t.id,
+    ),
   ],
 );
 

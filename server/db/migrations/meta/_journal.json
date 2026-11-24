@@ -239,6 +239,13 @@
       "when": 1795511158055,
       "tag": "0033_lineage_latest",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795536221956,
+      "tag": "0034_data_views",
+      "breakpoints": true
     }
   ]
 }

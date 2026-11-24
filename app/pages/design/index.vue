@@ -54,6 +54,26 @@ const PAGES = [
     note: "R4: not-available items that share one missing signal collapse into one quiet line, in usage, omissions and the turn.",
   },
   {
+    path: "/design/index-health",
+    title: "Index health",
+    note: "M13: source coverage per index, ID stability by id_mode, adds and deletes per day, lag source to index. Partial, n/a and empty states.",
+  },
+  {
+    path: "/design/sources",
+    title: "Sources",
+    note: "M13: per source, the last version, when it changed, whether the index has it, and the deleted-in-source flag.",
+  },
+  {
+    path: "/design/never-retrieved",
+    title: "Never retrieved",
+    note: "M13: tab of Catalog. Documents and chunks of the index that no agent retrieved, with the match-rate guard.",
+  },
+  {
+    path: "/design/signals",
+    title: "Signals",
+    note: "M13: S1 to S11 with first and last seen, coverage, what each signal unlocks, stopped and not-collected states.",
+  },
+  {
     path: "/design/states",
     title: "Partial states",
     note: "Every not-available banner, the empty-project instructions and the waiting-for-first-data state, side by side.",
