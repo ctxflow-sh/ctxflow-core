@@ -7,10 +7,18 @@ import type {
   AdapterDocument,
   AdapterSummary,
   AdapterVersion,
+  SigningKeyResponse,
 } from "#shared/adapters";
 
 export const ENV_NAME = "prod";
 export const KEY_ID = "9f2c41e07ab3d518";
+/** Sample public key of the worker panel (a throwaway key; the real page reads the deployment's). */
+export const SIGNING_KEY: SigningKeyResponse["signingKey"] = {
+  algorithm: "Ed25519",
+  keyId: KEY_ID,
+  publicKeyPem:
+    "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----",
+};
 export const SCHEMA_ID = "urn:ctxflow:semconv:0.1.0:adapter";
 
 /** Index adapter v1 (published). */
@@ -35,6 +43,7 @@ export const DOC_INDEX_V2: AdapterDocument = {
   ...DOC_INDEX_V1,
   version: "2",
   level: "N2",
+  text_column: "chunk_text",
   c1: {
     "ctxflow.source_id": { column: "doc_path" },
     "ctxflow.source_version": { column: "meta", path: ["doc", "version"] },
@@ -209,96 +218,3 @@ export const VERSIONS: AdapterVersion[] = [
 ];
 
 export const SOURCE_VERSIONS: AdapterVersion[] = [SRC_V3, SRC_V2];
-
-/** Pretty JSON, the text the editor shows. */
-export function pretty(doc: AdapterDocument): string {
-  return JSON.stringify(doc, null, 2);
-}
-
-export type DiffKind = "same" | "add" | "del";
-export interface DiffLine {
-  kind: DiffKind;
-  text: string;
-}
-
-/** Table of the longest common subsequence lengths of the suffixes of two line lists. */
-function lcsTable(a: string[], b: string[]): (i: number, j: number) => number {
-  const rows = Array.from({ length: a.length + 1 }, () =>
-    new Array<number>(b.length + 1).fill(0),
-  );
-  const at = (i: number, j: number): number => rows[i]?.[j] ?? 0;
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      const row = rows[i];
-      if (row === undefined) continue;
-      row[j] =
-        a[i] === b[j]
-          ? at(i + 1, j + 1) + 1
-          : Math.max(at(i + 1, j), at(i, j + 1));
-    }
-  }
-  return at;
-}
-
-/** Line diff (longest common subsequence) between two texts. */
-export function diffLines(before: string, after: string): DiffLine[] {
-  const a = before.split("\n");
-  const b = after.split("\n");
-  const at = lcsTable(a, b);
-  const out: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    const equal = i < a.length && j < b.length && a[i] === b[j];
-    const take =
-      j < b.length && (i === a.length || at(i, j + 1) >= at(i + 1, j));
-    if (equal) {
-      out.push({ kind: "same", text: a[i] ?? "" });
-      i++;
-      j++;
-    } else if (take) {
-      out.push({ kind: "add", text: b[j] ?? "" });
-      j++;
-    } else {
-      out.push({ kind: "del", text: a[i] ?? "" });
-      i++;
-    }
-  }
-  return out;
-}
-
-/**
- * Line (1-based) of a 422 error in the editor text: the line of the deepest key of its path that
- * the text holds. The server gives the path only (`/c1/ctxflow.source_id/regex`), no line.
- */
-export function lineOfPath(text: string, path: string): number | null {
-  const keys = path.split("/").filter((k) => k !== "");
-  const lines = text.split("\n");
-  let found: number | null = null;
-  let from = 0;
-  for (const key of keys) {
-    const idx = lines.findIndex(
-      (l, n) => n >= from && l.trimStart().startsWith(`"${key}"`),
-    );
-    if (idx === -1) break;
-    found = idx + 1;
-    from = idx;
-  }
-  return found;
-}
-
-export interface PathError {
-  path: string;
-  message: string;
-  line: number | null;
-}
-
-/** Splits `/a/b message` into path and message and finds its line in `text`. */
-export function parseErrors(errors: string[], text: string): PathError[] {
-  return errors.map((e) => {
-    const space = e.indexOf(" ");
-    const path = e.startsWith("/") && space > 0 ? e.slice(0, space) : "/";
-    const message = space > 0 && path !== "/" ? e.slice(space + 1) : e;
-    return { path, message, line: lineOfPath(text, path) };
-  });
-}
