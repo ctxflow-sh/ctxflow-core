@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+# ctxflow-core image. Commands: (default) server, `migrate`, `bootstrap-roles` (see docker/entrypoint.sh).
+ARG NODE_VERSION=24
+
+FROM node:${NODE_VERSION}-alpine AS build
+WORKDIR /src
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# postinstall runs `nuxt prepare`, which needs the sources; skip it here.
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --ignore-scripts
+COPY . .
+RUN pnpm exec nuxt prepare && pnpm build
+# The migrate command: one file with drizzle-orm and postgres inside, so the image needs no node_modules.
+RUN pnpm exec esbuild scripts/db-migrate.ts --bundle --platform=node --format=esm --target=node24 \
+      --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
+      --outfile=/tools/db-migrate.mjs \
+ && cp -r server/db/migrations /tools/migrations \
+ && cp docker/initdb/01-roles.sh /tools/01-roles.sh
+
+FROM node:${NODE_VERSION}-alpine
+# psql runs the roles script.
+RUN apk add --no-cache postgresql-client
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+WORKDIR /app
+COPY --from=build /src/.output .output
+COPY --from=build /tools tools
+COPY docker/entrypoint.sh /usr/local/bin/ctxflow-entrypoint
+USER node
+EXPOSE 3000
+ENTRYPOINT ["ctxflow-entrypoint"]
