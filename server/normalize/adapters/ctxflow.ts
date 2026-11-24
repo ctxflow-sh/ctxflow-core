@@ -412,10 +412,10 @@ function addUsage(ctx: Ctx): void {
   });
 }
 
-/** Reasons a usage span may give for not evaluating a turn (the registry enum). */
 /** Largest value of a Postgres `integer` column (`usage_unevaluated.skipped_items`). */
 const MAX_INT4 = 2_147_483_647;
 
+/** Whether `value` is a reason the registry enum gives for not evaluating a turn. */
 function isNotEvaluatedReason(value: string): value is UsageNotEvaluated {
   return Object.values<string>(UsageNotEvaluated).includes(value);
 }
