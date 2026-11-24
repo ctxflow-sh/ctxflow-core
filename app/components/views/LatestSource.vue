@@ -1,0 +1,115 @@
+<script setup lang="ts">
+/**
+ * "served -> now" line of a chunk (R4 H9): the version and hash the agent was served, the state
+ * the source had at the retrieval when it differs, and the state it has now (or "deleted").
+ * Staleness is judged at the retrieval time; this line only tells how far the source moved on.
+ */
+import { ArrowRight, Trash2 } from "@lucide/vue";
+import {
+  DECLARED_SOURCE_HASH,
+  DECLARED_SOURCE_VERSION,
+} from "#shared/agent-read";
+import type { ChunkWithLatest } from "@/design/stale-now";
+import { formatDateTime, shortHash } from "@/lib/format";
+
+const props = defineProps<{ item: ChunkWithLatest }>();
+
+const served = computed(() => ({
+  version: props.item.declaredC1?.[DECLARED_SOURCE_VERSION] || null,
+  hash: props.item.declaredC1?.[DECLARED_SOURCE_HASH] ?? null,
+}));
+const l = computed(() => props.item.lineage);
+const latest = computed(() => l.value.latest);
+
+/** The source now is not what the agent was served (by hash when both are known, else by version). */
+const moved = computed(() => {
+  const now = latest.value;
+  if (now === null) return false;
+  if (now.deleted) return true;
+  if (now.hash !== null && served.value.hash !== null)
+    return now.hash !== served.value.hash;
+  return now.version !== null && now.version !== served.value.version;
+});
+
+/** The state at t is a third state, different from both the served one and the current one. */
+const atT = computed(() => {
+  const p = l.value.published;
+  const now = latest.value;
+  if (now === null || now.deleted || p.hash === null) return null;
+  const sameAsServed = p.hash === served.value.hash;
+  const sameAsNow = p.hash === now.hash;
+  return sameAsServed || sameAsNow ? null : p;
+});
+
+const stale = computed(() => l.value.sourceState === "stale");
+const known = computed(() => latest.value !== null);
+const tone = computed(() =>
+  stale.value
+    ? "border-destructive/40 bg-destructive/5"
+    : "border-border bg-muted/30",
+);
+
+/** `v1 · 8a1f03c9`, `v3 · hash not visible at N1`, or `no version`. */
+function label(
+  version: string | null,
+  hash: string | null,
+  level?: string,
+): string {
+  const v = version ?? "no version";
+  if (hash !== null) return `${v} · ${shortHash(hash)}`;
+  return level === "N1" ? `${v} · no hash at N1` : `${v} · no hash`;
+}
+</script>
+
+<template>
+  <p
+    v-if="!known && l.sourceReasonCode !== 'no_source_id'"
+    class="mt-1.5 text-xs text-muted-foreground"
+    data-testid="latest-unknown"
+  >
+    Current version: not known, the source has no observation.
+  </p>
+  <div
+    v-else-if="known && moved && latest"
+    :class="[
+      'mt-1.5 flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1.5 font-mono text-xs',
+      tone,
+    ]"
+    data-testid="latest-line"
+    :data-stale="stale"
+    :data-deleted="latest.deleted"
+  >
+    <span class="text-muted-foreground">served</span>
+    <span data-testid="latest-served">{{
+      label(served.version, served.hash)
+    }}</span>
+    <ArrowRight class="size-3.5 text-muted-foreground" aria-hidden="true" />
+    <template v-if="atT">
+      <span class="text-muted-foreground">at retrieval</span>
+      <span data-testid="latest-at-t">{{
+        label(atT.version, atT.hash, atT.level ?? undefined)
+      }}</span>
+      <ArrowRight class="size-3.5 text-muted-foreground" aria-hidden="true" />
+    </template>
+    <span class="text-muted-foreground">now</span>
+    <span
+      v-if="latest.deleted"
+      class="inline-flex items-center gap-1 font-medium text-destructive"
+      data-testid="latest-now"
+      ><Trash2 class="size-3" aria-hidden="true" /> deleted</span
+    >
+    <span v-else class="font-medium" data-testid="latest-now">{{
+      label(latest.version, latest.hash, latest.level)
+    }}</span>
+    <span class="text-muted-foreground" data-testid="latest-observed"
+      >· {{ latest.deleted ? "deleted" : "seen" }}
+      {{ formatDateTime(latest.observedAt) }} UTC</span
+    >
+    <span
+      v-if="l.sourceState === 'current'"
+      class="font-sans text-muted-foreground"
+      data-testid="latest-not-stale-note"
+      >· changed after the retrieval, so not stale at that time</span
+    >
+  </div>
+</template>
