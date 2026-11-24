@@ -43,17 +43,38 @@ pnpm dev
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
 
+### Run in production
+
+Build once, then run the output with Node (Node ≥ 24 on the host, no `pnpm` needed at run time):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build                             # .output/; no environment variable is read at build time
+DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow pnpm db:migrate
+PORT=3000 HOST=0.0.0.0 NODE_ENV=production \
+NUXT_DATABASE_URL=postgres://ctxflow_app:<app password>@<host>:5432/ctxflow \
+BETTER_AUTH_SECRET=<openssl rand -base64 32> BETTER_AUTH_URL=https://ctxflow.example.com \
+CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465 CTXFLOW_MAIL_FROM=ctxflow@example.com \
+node .output/server/index.mjs
+```
+
+- **Build time.** Nothing is read from the environment. The build bundles `docs/` (the customer guides), so rebuild after changing a guide. The font stylesheets are fetched from Google Fonts during the build.
+- **Run time.** `NUXT_DATABASE_URL` (as `ctxflow_app`), `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` (the public base URL, the origin users open), and a mail transport (`CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM`, or `CTXFLOW_MAIL_TRANSPORT=log` for a trial): the server refuses to start without the mail transport. `PORT` and `HOST` (Nitro, defaults 3000 and all interfaces) set the listener. Optional: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `CTXFLOW_TRUSTED_IP_HEADER` (behind a proxy), `CTXFLOW_SMTP_ALLOW_PLAINTEXT`, and `CTXFLOW_ADAPTER_SIGNING_KEY` (only to publish adapters; see Adapters).
+- **Migrations.** The server never migrates. Run `pnpm db:migrate` as the owner role from a checkout, before the first start and after each upgrade; the roles must exist first (see Database roles).
+- **Check.** `curl <url>/api/health` answers `{"status":"ok","db":"ok"}`. The customer guides are at `/docs`.
+
 ### Auth
 
 [Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google OAuth and the organization plugin (see Tenancy). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
 
-| Variable                                   | Purpose                                                                                                        |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `NUXT_DATABASE_URL`                        | Postgres connection of the app, as the `ctxflow_app` role (see Database roles)                                 |
-| `DATABASE_MIGRATION_URL`                   | Postgres connection of the owner role, used only by `drizzle-kit` (`pnpm db:generate`, `pnpm db:migrate`)      |
-| `BETTER_AUTH_SECRET`                       | Required, 32+ characters, `openssl rand -base64 32` (checked at startup)                                       |
-| `BETTER_AUTH_URL`                          | Public base URL of the app, e.g. `http://localhost:3000`                                                       |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google` |
+| Variable                                   | Purpose                                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NUXT_DATABASE_URL`                        | Postgres connection of the app, as the `ctxflow_app` role (see Database roles)                                                                         |
+| `DATABASE_MIGRATION_URL`                   | Postgres connection of the owner role, used only by `drizzle-kit` (`pnpm db:generate`, `pnpm db:migrate`)                                              |
+| `BETTER_AUTH_SECRET`                       | Required, 32+ characters, `openssl rand -base64 32` (checked at startup)                                                                               |
+| `BETTER_AUTH_URL`                          | Public base URL of the app, e.g. `http://localhost:3000`                                                                                               |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google`                                         |
+| `CTXFLOW_ADAPTER_SIGNING_KEY`              | Optional. Ed25519 private key (PKCS#8 PEM or base64 of the 32-byte seed) that signs adapters on publish; without it publish answers 503 (see Adapters) |
 
 Mail: `sendMail` (`server/mail/index.ts`, nodemailer) sends magic links and invitations by SMTP (`CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM`). `CTXFLOW_MAIL_TRANSPORT=log` writes them to the server log instead (startup warning). Production refuses to start with neither; outside production the log is the default. A failed send is logged and the client gets a generic error. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
 

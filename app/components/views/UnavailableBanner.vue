@@ -5,6 +5,7 @@
  */
 import { PlugZap } from "@lucide/vue";
 import type { SignalId } from "#shared/capabilities";
+import DocLinkedText from "@/components/views/DocLinkedText.vue";
 
 export interface MissingSignal {
   signal: SignalId;
@@ -63,8 +64,9 @@ withDefaults(
         >
         <span class="text-muted-foreground"
           >unlocked by
-          <span class="text-foreground">{{ m.unlockedBy }}</span></span
-        >
+          <span class="text-foreground"
+            ><DocLinkedText :text="m.unlockedBy" :code="m.signal" /></span
+        ></span>
       </li>
     </ul>
     <p
@@ -72,7 +74,7 @@ withDefaults(
       class="text-sm text-muted-foreground"
       data-testid="unavailable-reason"
     >
-      {{ reason }}
+      <DocLinkedText :text="reason" />
     </p>
   </div>
 </template>

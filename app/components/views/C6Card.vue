@@ -7,6 +7,7 @@ import { PlugZap } from "@lucide/vue";
 import type { C6ReasonCode } from "#shared/lineage";
 import type { MetricResult } from "#shared/metrics";
 import { Badge } from "@/components/ui/badge";
+import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { formatRatio } from "@/lib/format";
 
 const props = defineProps<{ metric: MetricResult }>();
@@ -15,12 +16,18 @@ const props = defineProps<{ metric: MetricResult }>();
 const REASON_LABEL: Partial<Record<C6ReasonCode, string>> = {
   no_source_id: "no source id declared",
   no_item_hash: "no item hash declared",
-  source_not_observed: "before first observation",
+  source_not_observed: "before the first observation",
   source_level_n1: "observer at level N1",
   no_source_signal: "no source observer",
 };
 
+/** Why an item is ambiguous (C6 `within_poll_window`, `resync_gap`, `multiple_*`). */
+const AMBIGUOUS_HELP =
+  "Ambiguous: the retrieval fell inside an observer poll window or a resync gap, or several sources or indexes disagree, so the source state cannot be told.";
+
 const cov = computed(() => props.metric.coverage);
+/** Reason code behind `metric.unlockedBy`: the most frequent unknown reason. */
+const topUnknown = computed(() => cov.value?.unknown[0]?.reasonCode ?? null);
 const unknownTotal = computed(() =>
   (cov.value?.unknown ?? []).reduce((n, u) => n + u.count, 0),
 );
@@ -110,7 +117,7 @@ const level = computed(() => {
         class="mt-1 text-sm text-muted-foreground"
         data-testid="unavailable-reason"
       >
-        {{ metric.reason }}
+        <DocLinkedText :text="metric.reason ?? ''" :code="topUnknown" />
       </p>
     </template>
 
@@ -118,7 +125,7 @@ const level = computed(() => {
       v-if="metric.status === 'partial' && metric.reason"
       class="mt-2 text-xs text-muted-foreground"
     >
-      {{ metric.reason }}
+      <DocLinkedText :text="metric.reason" :code="topUnknown" />
     </p>
 
     <div
@@ -132,8 +139,9 @@ const level = computed(() => {
       />
       <span class="text-muted-foreground"
         >Needs
-        <span class="text-foreground">{{ metric.unlockedBy }}</span></span
-      >
+        <span class="text-foreground"
+          ><DocLinkedText :text="metric.unlockedBy" :code="topUnknown" /></span
+      ></span>
     </div>
 
     <section
@@ -162,7 +170,13 @@ const level = computed(() => {
       >
         <dt class="text-muted-foreground">Known (current or stale)</dt>
         <dd data-testid="c6-known">{{ cov.known }} of {{ cov.total }} items</dd>
-        <dt class="text-muted-foreground">Ambiguous</dt>
+        <dt
+          class="text-muted-foreground"
+          :title="AMBIGUOUS_HELP"
+          data-testid="c6-ambiguous-label"
+        >
+          Ambiguous
+        </dt>
         <dd data-testid="c6-ambiguous">{{ cov.ambiguous }}</dd>
         <dt class="text-muted-foreground">Unknown</dt>
         <dd data-testid="c6-unknown">{{ unknownTotal }}</dd>
@@ -192,7 +206,9 @@ const level = computed(() => {
 
     <p class="mt-4 text-xs leading-relaxed text-muted-foreground">
       Stale items over items whose source state is known. Ambiguous and unknown
-      items are shown apart and never counted as current or stale.
+      items are shown apart and never counted as current or stale. Ambiguous
+      means the retrieval fell inside a poll window or a resync gap, or several
+      sources or indexes disagree.
     </p>
   </article>
 </template>

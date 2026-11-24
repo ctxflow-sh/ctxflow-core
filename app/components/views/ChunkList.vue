@@ -15,6 +15,7 @@ import LineageBadge from "@/components/views/LineageBadge.vue";
 import UsageBadge from "@/components/views/UsageBadge.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatClock, formatScore, shortHash } from "@/lib/format";
+import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { C4_LABEL } from "@/lib/lineage";
 
 const props = defineProps<{
@@ -178,11 +179,11 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
                   ? 'border-destructive/50 text-destructive'
                   : 'border-dashed text-muted-foreground',
             ]"
-            title="C4: was this chunk in the index at the retrieval time? Separate from the source state."
+            :title="`C4: was this chunk in the index at the retrieval time? Separate from the source state. Reason: ${c.lineage.validityReasonCode}`"
             data-testid="lineage-c4"
             :data-validity="c.lineage.validity"
-            >{{ C4_LABEL[c.lineage.validity] }} ·
-            {{ c.lineage.validityReasonCode }}</Badge
+            :data-reason="c.lineage.validityReasonCode"
+            >{{ C4_LABEL[c.lineage.validityReasonCode] }}</Badge
           >
         </div>
         <p
@@ -208,10 +209,11 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
           />
           <span
             >Needs
-            <span class="text-foreground">{{
-              c.lineage.sourceUnlockedBy
-            }}</span></span
-          >
+            <span class="text-foreground"
+              ><DocLinkedText
+                :text="c.lineage.sourceUnlockedBy"
+                :code="c.lineage.sourceReasonCode" /></span
+          ></span>
         </p>
         <p
           v-if="c.lineage.validityUnlockedBy"
@@ -224,10 +226,11 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
           />
           <span
             >Index needs
-            <span class="text-foreground">{{
-              c.lineage.validityUnlockedBy
-            }}</span></span
-          >
+            <span class="text-foreground"
+              ><DocLinkedText
+                :text="c.lineage.validityUnlockedBy"
+                :code="c.lineage.validityReasonCode" /></span
+          ></span>
         </p>
 
         <details class="group mt-1.5" data-testid="lineage-evidence">

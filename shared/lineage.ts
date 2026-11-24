@@ -116,13 +116,13 @@ export const LINEAGE_UNLOCKED_BY: Partial<
   no_index_signal: `S9 ${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
   no_source_signal: `S10 ${SIGNAL_CATALOG.S10.name}: ${SIGNAL_CATALOG.S10.unlockedBy}`,
   never_observed:
-    "Start the index observer (S9) before the retrievals you want to judge",
+    "An index observer (S9) already running at the retrieval: only retrievals after its first event for the chunk can be judged",
   no_retrieval_time: "A start time on the tool call or turn span",
   no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
   no_item_hash:
     "ctxflow.source_hash in document.metadata of the retriever spans, or an index observer (S9) that declares it",
   source_not_observed:
-    "Start the source observer (S10) before the retrievals you want to judge",
+    "A source observer (S10) already running at the retrieval: only retrievals after its first observation can be judged",
   source_level_n1: "Observe the source at level N2 (hash of the original)",
   no_published_hash:
     "Source observer events (S10) of level N2 that carry source_hash",
