@@ -61,8 +61,11 @@ The views:
 | Conversations | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                               |
 | Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side), tokens and usage. |
 | Actions       | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                        |
-| Catalog       | The documents your agent retrieved (by `source_id`): times retrieved, turns, how many times the answer overlapped them, versions seen. Open one to see its chunks.                                                                                                                   |
+| Catalog       | The documents your agent retrieved (by `source_id`): times retrieved, turns, how many times the answer overlapped them, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                         |
 | Usage         | The metrics M3, M4, M5, M8 and C6 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                                                                                                |
+| Index         | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs S9.                                                                                                                       |
+| Sources       | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs S10.                                                                                                                                 |
+| Signals       | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                       |
 
 **"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow-edge usage evaluator". Send that data and the figure appears; nothing else to configure. The signals:
 
@@ -77,6 +80,8 @@ The views:
 | S7     | Usage              | ctxflow-edge usage evaluator (needs the edge worker and spans that carry text)                   |
 | S9     | Index observer     | [Index observer](edge-quickstart.md#observer-index) (`observe index`)                            |
 | S10    | Source observer    | [Source observer](edge-quickstart.md#observer-source) (`observe source`)                         |
+
+S8 (Ingestion) and S11 (Target system) are **not collected by this version**: the Signals page shows them as such, not as "n/a". Observers N1 and N2 are explained in [Observer levels](edge-quickstart.md#observer-levels).
 
 ## 7. Read the results through the API
 
@@ -104,12 +109,25 @@ curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
 
 Data is not instant. The collector and the edge worker send spans after the turn ends (the worker waits about 8 seconds for the last spans of a turn to arrive, the "settle" time). Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete, and the usage data (`used`, `assessed`, `no overlap detected`) comes last because it needs the worker.
 
-To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11 with `present`, `firstSeen`, `lastSeen` and `coverage`. An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`):
+To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11. An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
+
+| Field                                          | Meaning                                                                                                                                              |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `present`, `firstSeen`, `lastSeen`, `coverage` | Whether the signal arrived, when, and over how many units (null when it has no denominator)                                                          |
+| `collected`                                    | `false` for S8 and S11: this version never records them                                                                                              |
+| `state`                                        | `active`, `stopped` (S2-S7 seen, then silent while turns keep arriving: last seen over 7 days before the last turn), `never_seen` or `not_collected` |
+| `stoppedDaysAgo`                               | Days between the signal's `lastSeen` and the last turn; only when `stopped`                                                                          |
+| `emitsOnChange`                                | `true` for S9 and S10: observers send events only on changes, so a quiet observer is not a stopped one                                               |
+| `unlockedBy`, `docsPath`                       | What unlocks an absent signal, and the guide section (`/docs/quickstart#...`); null while the signal is present                                      |
+| `unlocks`                                      | Metrics, omission kinds and views that need the signal: `{ kind, id, label }`                                                                        |
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities"
-# {"environmentId":"...","signals":[{"signal":"S1","name":"Turn","present":true,"firstSeen":"...",
-#   "lastSeen":"...","coverage":{"numerator":4,"denominator":4},"unlockedBy":null}, ...]}
+# {"environmentId":"...","signals":[{"signal":"S10","name":"Source observer","present":false,
+#   "firstSeen":null,"lastSeen":null,"coverage":null,"unlockedBy":"source.version events",
+#   "collected":true,"state":"never_seen","stoppedDaysAgo":null,"emitsOnChange":true,
+#   "docsPath":"/docs/quickstart#observer-source",
+#   "unlocks":[{"kind":"metric","id":"C6","label":"..."},{"kind":"view","id":"sources","label":"Source freshness"}]}, ...]}
 ```
 
 If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the edge worker is missing or the SDK sent no text to it.
@@ -279,6 +297,59 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/call
 ```
 
 When the tool calls were not received, `unavailable` carries the reason and no number is a 0.
+
+### Data views
+
+Four views read the index and source observers (S9, S10) and what the agent retrieved (S4). They are per environment, like `/metrics`, with the optional range `from` (inclusive) and `to` (exclusive), ISO 8601. Without a range they cover all time (the daily series covers the last 30 days). Every response echoes the range it applied (`range: { from, to, defaulted, label }`).
+
+Every figure is `{ status, value, reason, unlockedBy, docsPath }`. `status` is `available`, `partial` (the value may be off: `reason` says why) or `unavailable` (`value: null`; `unlockedBy` and `docsPath` say what to add). A missing signal is never a 0. Ratios come as `{ numerator, denominator, ratio }`.
+
+| View            | Endpoint                                                            | Needs                           | Figures                                                                                                                                            |
+| --------------- | ------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Index health    | `GET /api/environments/<environmentId>/data/index-health`           | S9 (lag also S10 at N2)         | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
+| Sources         | `GET .../data/sources?cursor&limit`                                 | S10 (the index columns also S9) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`            |
+| Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | S4 and S9                       | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                              |
+| Signals         | `GET .../capabilities`                                              | none                            | see "When data appears"                                                                                                                            |
+
+```sh
+curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z"
+# {"environmentId":"...","asOf":"...","range":{"from":"2027-01-01T00:00:00.000Z","to":null,"defaulted":false,"label":"..."},
+#  "coverage":{"indexes":[{"indexName":"kb_chunks","level":"N2","liveChunks":120,
+#     "coverage":{"status":"available","value":{"numerator":114,"denominator":120,"ratio":0.95},"reason":null,"unlockedBy":null,"docsPath":null}}],
+#    "total":{...}},
+#  "idStability":{"status":"available","value":[{"idMode":"deterministic","stability":{...}}],...},
+#  "daily":{"status":"available","value":{"range":{...},"total":42,"peak":15,
+#     "days":[{"day":"2027-01-15","inserts":10,"updates":3,"deletes":2,"total":15,"baselines":0}]},...},
+#  "lag":{"status":"available","value":{"medianS":42,"p95S":180,"maxS":300,"measured":12,
+#     "pending":{"count":1,"oldestAgeS":3600},"uncertaintyS":120},...}}
+```
+
+Without N2 the lag is `unavailable` ("needs N2": the source observer at N2 and an index adapter that declares `ctxflow.source_hash`, see [Observer levels](edge-quickstart.md#observer-levels)). ID stability is `partial` at N1. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
+
+```sh
+curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/sources?limit=20"
+# {"environmentId":"...","range":{...},"sort":"deleted_indexed_first",
+#  "totals":{"observed":{"status":"available","value":50,...},"changedInRange":{...},
+#            "deletedStillIndexed":{...},"indexBehind":{...}},
+#  "items":[{"sourceName":"policies","sourceId":"politicas/vacaciones","version":"9f2c...","hash":"9f2c...",
+#            "level":"N2","op":"delete","lastChangedAt":"...","firstObservedAt":"...",
+#            "liveChunks":{"status":"available","value":3,...},
+#            "indexUpToDate":{...},"deletedStillIndexed":{"status":"available","value":true,...}}],
+#  "nextCursor":null}
+```
+
+The order is: deleted in the source but still indexed, then index behind the source, then the latest change. `lastChangedAt` ignores baselines (`resync`); it is `null` when only baselines exist, and `firstObservedAt` is shown instead. `hash` is `null` at N1, and `indexUpToDate` is then `unknown`.
+
+```sh
+curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/never-retrieved?level=documents"
+# {"environmentId":"...","range":{...},"result":{"status":"partial","reason":"...","value":{
+#   "guard":{"matchRate":{"numerator":9,"denominator":10,"ratio":0.9},"s4Coverage":{...},"complete":false},
+#   "total":{"numerator":30,"denominator":120,"ratio":0.25},
+#   "page":{"level":"documents","items":[{"sourceId":"kb/old-faq","indexName":"kb_chunks","liveChunks":4,
+#       "neverRetrievedChunks":4,"fullyNeverRetrieved":true,"inIndexSince":"..."}],"nextCursor":null}}, ...}}
+```
+
+A document is listed when at least one of its live chunks was never retrieved in the range. `level=chunks` lists chunks (`chunkId`, `indexName`, `sourceId`, `version`, `inIndexSince`). `sourceId: null` is the "unknown source" row: live chunks that declare no `source_id`. **The guard**: if the ids the agent retrieved do not match the chunk ids of the index (`guard.matchRate`), the list would be wrong, so with a rate of 0 the figure is `unavailable` ("the retriever does not return the `chunk_id`") and below 100 % it is `partial`.
 
 ### Consulted catalog
 
