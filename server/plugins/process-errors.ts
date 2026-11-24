@@ -1,4 +1,5 @@
 import { log } from "../log";
+import { isWorkers } from "../utils/request-scope";
 
 /**
  * Logs what escapes every `catch` (background work, timers) as a structured error line, and
@@ -37,7 +38,10 @@ export default defineNitroPlugin((nitroApp) => {
       return;
     }
     consoleError(...args);
-  }; // the dev server reloads plugins: listeners would pile up
+  };
+  // Workers has no process events (the runtime reports them) and no process to exit.
+  if (isWorkers()) return;
+  // the dev server reloads plugins: listeners would pile up
   const onRejection = (reason: unknown) => {
     log.error("unhandled rejection", {}, reason);
   };

@@ -1,5 +1,6 @@
 import { log } from "../../log";
 import { counterSnapshot, sweepPending } from "../../normalize";
+import { runInScope } from "../../utils/request-scope";
 
 /** Scheduled sweep (see `nitro.scheduledTasks`): normalizes chains with pending ledger events. */
 export default defineTask({
@@ -10,7 +11,11 @@ export default defineTask({
   async run() {
     try {
       return {
-        result: { ...(await sweepPending()), counters: counterSnapshot() },
+        // Own DB client on Workers (a cron invocation has no request scope).
+        result: {
+          ...(await runInScope(sweepPending)),
+          counters: counterSnapshot(),
+        },
       };
     } catch (error) {
       log.error("normalize.sweep_failed", {}, error);

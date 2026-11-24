@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import type { LedgerContext } from "../ledger";
 import { describeError } from "../utils/db-errors";
 import { useDb } from "../utils/db";
+import { background } from "../utils/request-scope";
 import { Semaphore } from "./limit";
 import { count, logEvent } from "./metrics";
 import { defaultRegistry, normalizeChain } from "./runner";
@@ -56,7 +57,7 @@ function schedule(chain: LedgerContext): Promise<void> {
   }
   running.set(id, false);
   return new Promise<void>((resolve, reject) => {
-    void (async () => {
+    const run = (async () => {
       let first = true;
       try {
         let more = false;
@@ -77,6 +78,8 @@ function schedule(chain: LedgerContext): Promise<void> {
         running.delete(id);
       }
     })();
+    // On Workers the whole run, not only its first batch, must outlive the response.
+    background(run);
   });
 }
 
