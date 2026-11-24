@@ -6,8 +6,9 @@
 .quality
 node_modules
 dist
-.env
-.env.*
+**/.env
+**/.env.*
+!**/.env.example
 test-results
 playwright-report
 tests

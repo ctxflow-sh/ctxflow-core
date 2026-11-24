@@ -7,8 +7,9 @@
 # ctxflow_app: used by the app; owns nothing; its grants come from the migrations.
 # ctxflow_key_resolver: NOLOGIN BYPASSRLS, owns the API key lookup function only.
 # ctxflow_chain_scanner: NOLOGIN BYPASSRLS, owns the pending-chains function of the normalizer only.
-# Connection: CTXFLOW_ADMIN_URL (a postgres:// URL, passwords %-encoded) when set, else POSTGRES_USER and
-# POSTGRES_DB plus the libpq variables. The database must exist and be the one the connection points at.
+# Connection: the libpq environment (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE; preferred,
+# nothing in argv), or CTXFLOW_ADMIN_URL (a postgres:// URL, passwords %-encoded; visible in argv), or
+# POSTGRES_USER and POSTGRES_DB plus the libpq variables (compose initdb). The database must exist and be the one the connection points at.
 # Variables: CTXFLOW_DB (target database, default POSTGRES_DB or ctxflow), CTXFLOW_OWNER_PASSWORD and
 # CTXFLOW_APP_PASSWORD (required with CTXFLOW_ADMIN_URL; dev defaults otherwise). Needs psql 15+ (\getenv):
 # secrets go through the environment, never argv.
@@ -22,12 +23,15 @@ fail() {
 run_psql() {
   if [ -n "${CTXFLOW_ADMIN_URL:-}" ]; then
     psql "$CTXFLOW_ADMIN_URL" "$@"
+  elif [ -n "${POSTGRES_USER:-}" ]; then
+    psql --username "$POSTGRES_USER" --dbname "${POSTGRES_DB:-$POSTGRES_USER}" "$@"
   else
-    psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" "$@"
+    # libpq environment (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE): no secret in argv.
+    psql "$@"
   fi
 }
 
-if [ -n "${CTXFLOW_ADMIN_URL:-}" ]; then
+if [ -n "${CTXFLOW_ADMIN_URL:-}" ] || [ -z "${POSTGRES_USER:-}" ]; then
   # Production path: never fall back to a guessable password.
   : "${CTXFLOW_OWNER_PASSWORD:?bootstrap-roles: CTXFLOW_OWNER_PASSWORD is required}"
   : "${CTXFLOW_APP_PASSWORD:?bootstrap-roles: CTXFLOW_APP_PASSWORD is required}"
@@ -66,6 +70,8 @@ GRANT ctxflow_key_resolver TO ctxflow WITH INHERIT FALSE, SET TRUE;
 SELECT 'CREATE ROLE ctxflow_chain_scanner' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ctxflow_chain_scanner') \gexec
 ALTER ROLE ctxflow_chain_scanner NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT ctxflow_chain_scanner TO ctxflow WITH INHERIT FALSE, SET TRUE;
+-- PUBLIC has TEMPORARY on every database (migration 0002 revokes it; a restored database needs it again).
+SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', :'target_db') \gexec
 SQL
 ); then
   echo "$out" >&2
