@@ -215,13 +215,16 @@ const HG1 = h("91");
 const HH1 = h("81");
 
 /**
- * The main scenario, every time at 2026-10-20 (UTC) unless a `day` is set, polls every 10 s.
+ * The main scenario, every time at 2026-10-20 (UTC) unless a `day` is set, polls every 10 s. The
+ * observer diffs snapshots: a chunk that keeps its id through a re-ingestion emits no event, only
+ * a chunk whose id changes shows up (a delete and an insert).
  *
  * Index (S9), `kb-main` and `faq`:
- *   08:00:00 inserts c1, c2 (doc/a), c3 (doc/b, a resync baseline), c4 (no C1), c5 (doc/c,
- *     id_mode deterministic), c7 (doc/e), c9 (doc/g), c10 (doc/h); `faq`: c6 (doc/d)
- *   09:00:00 deletes c1, c2, c5 (no C1: it comes from their previous event)
- *   09:00:10 inserts c1x (same text as c1: a new id), c2 and c5 again (same ids)
+ *   08:00:00 inserts c1, c2, c14 (doc/a), c3 (doc/b), c4 (no C1), c5, c11 (doc/c, id_mode
+ *     deterministic), c7 (doc/e), c9 (doc/g), c10 (doc/h, a resync baseline); `faq`: c6 (doc/d)
+ *   09:00:00 re-ingestion of doc/a and doc/c: deletes c1 and c5 (no C1: it comes from their
+ *     previous event); 09:00:10 inserts c1x and c5b (same text, new ids). c2, c14 and c11 keep
+ *     their ids and emit nothing.
  *   10:00:00 update c4; 11:00:40 delete c7; next day 08:00:00 update c3 (doc/b, version 2)
  * Source (S10), `kb-git` (and `wiki` for the N1 one), all N2 unless said:
  *   a insert 07:59:00; b insert 07:59:30, update next day 07:58:00; c insert 07:59:50, update
@@ -232,25 +235,25 @@ const HH1 = h("81");
 const INDEX_EVENTS: Observed[] = [
   idx("c1", "insert", "08:00:00", c1("doc/a", HA1, "t1")),
   idx("c2", "insert", "08:00:00", c1("doc/a", HA1, "t2")),
-  idx("c3", "insert", "08:00:00", {
-    ...c1("doc/b", HB1, "t3"),
-    resync: true,
-  }),
+  idx("c14", "insert", "08:00:00", c1("doc/a", HA1, "t14")),
+  idx("c3", "insert", "08:00:00", c1("doc/b", HB1, "t3")),
   idx("c4", "insert", "08:00:00", { textHash: "t4" }),
   idx("c5", "insert", "08:00:00", c1("doc/c", HC1, "t5", "deterministic")),
+  idx("c11", "insert", "08:00:00", c1("doc/c", HC1, "t11", "deterministic")),
   idx("c7", "insert", "08:00:00", c1("doc/e", HE1, "t7")),
   idx("c9", "insert", "08:00:00", c1("doc/g", HG1, "t9")),
-  idx("c10", "insert", "08:00:00", c1("doc/h", HH1, "t10")),
+  idx("c10", "insert", "08:00:00", {
+    ...c1("doc/h", HH1, "t10"),
+    resync: true,
+  }),
   idx("c6", "insert", "08:00:00", {
     name: "faq",
     ...c1("doc/d", HD1, "t6"),
   }),
   idx("c1", "delete", "09:00:00"),
-  idx("c2", "delete", "09:00:00"),
   idx("c5", "delete", "09:00:00"),
   idx("c1x", "insert", "09:00:10", c1("doc/a", HA1, "t1")),
-  idx("c2", "insert", "09:00:10", c1("doc/a", HA1, "t2")),
-  idx("c5", "insert", "09:00:10", c1("doc/c", HC1, "t5", "deterministic")),
+  idx("c5b", "insert", "09:00:10", c1("doc/c", HC1, "t5", "deterministic")),
   idx("c4", "update", "10:00:00", { textHash: "t4b" }),
   idx("c7", "delete", "11:00:40"),
   idx("c3", "update", "08:00:00", {
@@ -302,11 +305,17 @@ const readSources = (a: Account, query?: string) =>
 let main: Account;
 let otherEnv: Account;
 let otherTenant: Account;
+/** The figures of `main` read before any event of another scope was ingested. */
+let beforeNoise: { health: IndexHealth; sources: SourceFreshness };
 
 beforeAll(async () => {
   main = await account("dv-main");
   await ingestObserved(main.tenant, INDEX_EVENTS);
   await ingestObserved(main.tenant, SOURCE_EVENTS);
+  beforeNoise = {
+    health: await readIndexHealth(main),
+    sources: await readSources(main),
+  };
   // Events of another environment of the same project and of another tenant, on the same ids:
   // they must not change one figure of `main`.
   const env2 = await seedEnvironment(admin, main.tenant, "dv-env2");
@@ -342,7 +351,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     // M1: live chunks at `to` that declare source_id and source_version.
     expect(view.coverage.total).toEqual({
       status: "available",
-      value: { numerator: 7, denominator: 8, ratio: 7 / 8 },
+      value: { numerator: 9, denominator: 10, ratio: 0.9 },
       reason: null,
       unlockedBy: null,
       docsPath: null,
@@ -356,10 +365,11 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ]),
     ).toEqual([
       ["faq", "N2", 1, { numerator: 1, denominator: 1, ratio: 1 }],
-      ["kb-main", "N2", 7, { numerator: 6, denominator: 7, ratio: 6 / 7 }],
+      ["kb-main", "N2", 9, { numerator: 8, denominator: 9, ratio: 8 / 9 }],
     ]);
 
-    // M2: c1 came back as c1x (a new id), c2 and c5 with the same id.
+    // M2: doc/a was re-ingested (c1 became c1x; c2 and c14 kept their ids and emitted nothing):
+    // 2 of its 3 chunks kept their id. doc/c (deterministic): c5 became c5b, c11 kept: 1 of 2.
     expect(view.idStability.status).toBe("available");
     expect(
       view.idStability.value?.map((r) => [
@@ -368,15 +378,15 @@ describe("GET /api/environments/:id/data/index-health", () => {
         r.stability.value,
       ]),
     ).toEqual([
-      ["default", "available", { numerator: 1, denominator: 2, ratio: 0.5 }],
+      ["default", "available", { numerator: 2, denominator: 3, ratio: 2 / 3 }],
       [
         "deterministic",
         "available",
-        { numerator: 1, denominator: 1, ratio: 1 },
+        { numerator: 1, denominator: 2, ratio: 0.5 },
       ],
     ]);
 
-    // Changes per day: the resync baseline (c3) is apart, not a change.
+    // Changes per day: the resync baseline (c10) is apart, not a change.
     expect(view.daily.status).toBe("available");
     expect(view.daily.value).toEqual({
       range: {
@@ -390,9 +400,9 @@ describe("GET /api/environments/:id/data/index-health", () => {
       days: [
         {
           day: "2026-10-20",
-          inserts: 11,
+          inserts: 12,
           updates: 1,
-          deletes: 4,
+          deletes: 3,
           total: 16,
           baselines: 1,
         },
@@ -421,9 +431,8 @@ describe("GET /api/environments/:id/data/index-health", () => {
   });
 
   it("is not changed by another environment or another tenant", async () => {
-    const before = await readIndexHealth(main);
-    // The same events of `main` read again, and the other scopes read their own figures.
-    expect(await readIndexHealth(main)).toEqual(before);
+    // `beforeNoise` was read before the events of the other scopes were ingested.
+    expect(await readIndexHealth(main)).toEqual(beforeNoise.health);
     const env2 = await readIndexHealth(otherEnv);
     const tenant2 = await readIndexHealth(otherTenant);
     expect(env2.coverage.total.value).toEqual({
@@ -520,7 +529,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     // Deleted with live chunks (g), index behind (c), then the newest change first.
     expect(view.items.map(brief)).toEqual([
       ["doc/g", "kb-git", "delete", "N2", 1, false, true],
-      ["doc/c", "kb-git", "update", "N2", 1, false, false],
+      ["doc/c", "kb-git", "update", "N2", 2, false, false],
       ["doc/b", "kb-git", "update", "N2", 1, true, false],
       ["doc/e", "kb-git", "delete", "N2", 0, true, false],
       ["doc/d", "kb-git", "insert", "N2", 1, true, false],
@@ -537,7 +546,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     expect(page2.items.map(brief)).toEqual([
       // N1: the version has no hash, so "index up to date" is unknown (null), not false.
       ["doc/f", "wiki", "insert", "N1", 0, null, false],
-      ["doc/a", "kb-git", "insert", "N2", 2, true, false],
+      ["doc/a", "kb-git", "insert", "N2", 3, true, false],
       // Only a baseline was seen: no change time.
       ["doc/h", "kb-git", "insert", "N2", 1, true, false],
     ]);
@@ -562,6 +571,7 @@ describe("GET /api/environments/:id/data/sources", () => {
 
   it("is not changed by another environment or another tenant", async () => {
     const view = await readSources(main);
+    expect(view).toEqual(beforeNoise.sources);
     expect(view.totals.observed.value).toBe(8);
     expect(view.items.map((r) => r.sourceId)).not.toContain("doc/z");
     const env2 = await readSources(otherEnv);
@@ -617,5 +627,31 @@ describe("GET /api/environments/:id/data/sources", () => {
       expect(total.value).toBeNull();
       expect(total.unlockedBy).toContain("S10");
     }
+  });
+
+  it("is n/a, never behind or pending, when the index declares no source_hash", async () => {
+    const a = await account("dv-no-index-hash");
+    await ingestObserved(a.tenant, [
+      idx("c1", "insert", "08:00:00", {
+        sourceId: "doc/a",
+        sourceVersion: "v1",
+        textHash: "t1",
+      }),
+      src("doc/a", "insert", "07:59:00", { hash: HA1 }),
+    ]);
+    const sources = await readSources(a);
+    expect(sources.totals.indexBehind).toMatchObject({
+      status: "available",
+      value: 0,
+    });
+    const [row] = sources.items;
+    expect(row?.liveChunks.value).toBe(1);
+    expect(row?.indexUpToDate.status).toBe("unavailable");
+    expect(row?.indexUpToDate.value).toBeNull();
+    expect(row?.indexUpToDate.unlockedBy).toContain("N2");
+    const health = await readIndexHealth(a);
+    expect(health.lag.status).toBe("unavailable");
+    expect(health.lag.value).toBeNull();
+    expect(health.lag.unlockedBy).toContain("N2");
   });
 });

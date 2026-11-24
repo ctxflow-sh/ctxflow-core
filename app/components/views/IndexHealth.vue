@@ -204,7 +204,7 @@ const baselineDays = computed(
               <div
                 class="w-full bg-primary"
                 :style="{
-                  height: `${(d.total / data.daily.value.peak) * 100}%`,
+                  height: `${data.daily.value.peak > 0 ? (d.total / data.daily.value.peak) * 100 : 0}%`,
                 }"
               />
             </div>

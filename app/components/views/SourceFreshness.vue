@@ -51,17 +51,15 @@ const hasRows = computed(() => props.data.items.length > 0);
 const sourceMissing = computed(
   () => props.data.totals.observed.status === "unavailable",
 );
-/** The unavailable columns of the list, one folded line for all of them. */
+/** Why the columns of the list are n/a: the distinct reasons the API gave, in order of appearance. */
 const naNotes = computed(() => {
-  const notes: string[] = [];
-  if (props.data.items.some((r) => r.level === "N1" && r.indexUpToDate.reason))
-    notes.push(
-      "N1 sources have a version but no hash: whether the index has the current content is not known.",
-    );
-  const first = props.data.items[0];
-  if (first?.liveChunks.status === "unavailable")
-    notes.push("Index columns need the index observer (S9).");
-  return notes;
+  const reasons = new Set<string>();
+  for (const r of props.data.items) {
+    for (const f of [r.liveChunks, r.indexUpToDate, r.deletedStillIndexed]) {
+      if (f.status === "unavailable") reasons.add(f.reason);
+    }
+  }
+  return [...reasons];
 });
 
 function fig(k: keyof SourcesTotals): Figure<number> {
@@ -166,10 +164,12 @@ function fig(k: keyof SourcesTotals): Figure<number> {
             <TableCell>
               <span
                 class="font-mono text-xs"
-                :title="r.version"
+                :title="r.version ?? undefined"
                 data-testid="cell-version"
                 >{{
-                  r.hash !== null ? shortHash(r.hash) : r.version.slice(0, 14)
+                  r.hash !== null
+                    ? shortHash(r.hash)
+                    : (r.version?.slice(0, 14) ?? "n/a")
                 }}</span
               >
             </TableCell>

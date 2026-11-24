@@ -5,7 +5,13 @@ export type ViewState = "unavailable" | "empty" | "ready";
 
 /** Which of the three whole-page states an index health response is in. */
 export function viewStateOf(data: IndexHealth): ViewState {
-  if (data.coverage.indexes.length > 0 || data.daily.status !== "unavailable") {
+  const figures = [data.daily.status, data.lag.status];
+  const stability = data.idStability.value ?? [];
+  if (
+    data.coverage.indexes.length > 0 ||
+    figures.some((status) => status !== "unavailable") ||
+    stability.some((r) => r.stability.status !== "unavailable")
+  ) {
     return "ready";
   }
   return data.coverage.total.status === "unavailable" &&
