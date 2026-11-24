@@ -31,12 +31,15 @@ import {
   USAGE_CHUNK_IDS,
   USAGE_COMPLETE,
   USAGE_METHOD,
+  USAGE_NOT_EVALUATED,
   USAGE_RECORD_IDS,
   USAGE_SCORES,
+  USAGE_SKIPPED_ITEMS,
   USAGE_SPAN_NAME,
   USAGE_THRESHOLD,
   USAGE_USED_CHUNK_IDS,
   USAGE_USED_RECORD_IDS,
+  UsageNotEvaluated,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
 import {
@@ -80,7 +83,7 @@ import {
  */
 const NAME = "ctxflow";
 // 11: context items carry `source_key` (M12); the new version replays the ledger.
-const VERSION = "11";
+const VERSION = "12";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -382,13 +385,7 @@ function addUsage(ctx: Ctx): void {
   ]);
   const threshold = unitNumber(a.json(USAGE_THRESHOLD));
   const complete = a.bool(USAGE_COMPLETE);
-  // The turn a usage span scores: the turn of its own trace when the span has a parent there;
-  // a root usage span (the worker's own trace) names it by its first span link.
-  const link = span.links[0];
-  const useLink = span.parentSpanId === "" || link?.traceId === span.traceId;
-  const turnTraceId =
-    span.parentSpanId === "" ? (link?.traceId ?? span.traceId) : span.traceId;
-  const turnSpanRef = useLink ? link?.spanId : undefined;
+  const { turnTraceId, turnSpanRef } = usageTurn(ctx);
   const seen = new Set<string>();
   ids.forEach((itemRef, i) => {
     if (typeof itemRef !== "string" || itemRef === "" || seen.has(itemRef))
@@ -413,6 +410,55 @@ function addUsage(ctx: Ctx): void {
       prov: ctx.prov,
     });
   });
+}
+
+/** Reasons a usage span may give for not evaluating a turn (the registry enum). */
+function isNotEvaluatedReason(value: string): value is UsageNotEvaluated {
+  return Object.values<string>(UsageNotEvaluated).includes(value);
+}
+
+/**
+ * The turn a usage span refers to: the turn of its own trace when the span has a parent there;
+ * a root usage span (the worker's own trace) names it by its first span link.
+ */
+function usageTurn(ctx: Ctx): {
+  turnTraceId: string;
+  turnSpanRef: string | undefined;
+} {
+  const { span } = ctx.input;
+  const link = span.links[0];
+  const useLink = span.parentSpanId === "" || link?.traceId === span.traceId;
+  const turnTraceId =
+    span.parentSpanId === "" ? (link?.traceId ?? span.traceId) : span.traceId;
+  const turnSpanRef = useLink ? link?.spanId : undefined;
+  return { turnTraceId, turnSpanRef };
+}
+
+/**
+ * A `ctxflow.usage` span that reports the turn as not evaluated (`ctxflow.usage.not_evaluated`):
+ * one draft with the reason and the count of items skipped. A reason the registry does not know
+ * is ignored. Returns whether the span declares the attribute, so the caller does not read it as
+ * an evaluation (no assessment and no S7 signal: nothing was scored).
+ */
+function addUnevaluated(ctx: Ctx): boolean {
+  const { span, spanAttributes: a } = ctx.input;
+  const reason = nonEmpty(a.string(USAGE_NOT_EVALUATED));
+  if (reason === undefined) return false;
+  if (!isNotEvaluatedReason(reason)) return true;
+  const skipped = a.number(USAGE_SKIPPED_ITEMS);
+  ctx.out.unevaluated.push({
+    traceId: span.traceId,
+    spanRef: span.spanId,
+    startedAt: ctx.startedAt,
+    turnTraceId: usageTurn(ctx).turnTraceId,
+    reason,
+    skippedItems:
+      skipped !== undefined && Number.isInteger(skipped) && skipped >= 0
+        ? skipped
+        : 0,
+    prov: ctx.prov,
+  });
+  return true;
 }
 
 /** Calendar date and time with an explicit offset (`Z` or `+hh:mm`), as the edge writes them. */
@@ -630,7 +676,8 @@ export const ctxflowAdapter: Adapter = {
     addItems(ctx, docs);
     // S7 is the only signal read from a span: usage spans are not entities (S1-S6 are derived
     // from the canonical rows, see `signals.ts`).
-    if (shape.isUsage) {
+    // A usage span that reports the turn as not evaluated scored nothing: no S7 either.
+    if (shape.isUsage && !addUnevaluated(ctx)) {
       addUsage(ctx);
       ctx.out.signals.push({
         signal: "S7",

@@ -123,6 +123,24 @@ export const STOPPABLE_SIGNALS: readonly SignalId[] = [
 /** A signal is `stopped` when its last event is more than this many days before the last turn. */
 export const STOPPED_AFTER_DAYS = 7;
 
+/** Why the edge worker did not evaluate a turn (`ctxflow.usage.not_evaluated` of the semconv registry). */
+export type NotEvaluatedReason = "no_text";
+
+/**
+ * Turns the edge worker reported as not evaluated for `reason` (S7). They are not assessments: no
+ * metric counts them, so `used` and `assessed` do not move. Only on S7, and only when there is at
+ * least one.
+ */
+interface SignalUnevaluated {
+  reason: NotEvaluatedReason;
+  /** Turns reported, all time (the count stops growing once the cause is fixed). */
+  turns: number;
+  /** ISO 8601, start time of the latest span that reported one. */
+  lastSeen: string;
+  /** Section of the guide that explains the fix (`CTXFLOW_CUSTODY=collector`). */
+  docsPath: string;
+}
+
 export interface SignalCapability {
   signal: SignalId;
   name: string;
@@ -145,6 +163,8 @@ export interface SignalCapability {
   docsPath: string | null;
   /** Metrics, omission kinds and views that need this signal, derived from the catalogs. */
   unlocks: SignalUnlock[];
+  /** Turns the worker could not evaluate; null when there are none and for every signal but S7. */
+  unevaluated: SignalUnevaluated | null;
 }
 
 /** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */

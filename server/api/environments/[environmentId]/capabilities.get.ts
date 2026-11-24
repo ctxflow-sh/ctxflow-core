@@ -1,10 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, max } from "drizzle-orm";
 import {
   capabilitiesParamsSchema,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
 import { buildCapabilities } from "#shared/signal-capabilities";
-import { environmentSignal } from "../../../db/schema";
+import { environmentSignal, usageUnevaluated } from "../../../db/schema";
 
 /**
  * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, their
@@ -19,10 +19,10 @@ export default defineEventHandler(
       capabilitiesParamsSchema.parse,
     );
     const projectId = await requireEnvironmentProject(ctx, environmentId);
-    const rows = await withTenant(
+    const { rows, noText } = await withTenant(
       ctx,
-      (tx) =>
-        tx
+      async (tx) => ({
+        rows: await tx
           .select({
             signal: environmentSignal.signal,
             firstSeen: environmentSignal.firstSeen,
@@ -38,8 +38,37 @@ export default defineEventHandler(
               eq(environmentSignal.environmentId, environmentId),
             ),
           ),
+        // Turns the worker could not evaluate for lack of text (M09 T3b): kept apart from S7.
+        noText: await tx
+          .select({
+            turns: count(),
+            lastSeen: max(usageUnevaluated.sourceStartedAt),
+          })
+          .from(usageUnevaluated)
+          .where(
+            and(
+              eq(usageUnevaluated.tenantId, ctx.tenantId),
+              eq(usageUnevaluated.projectId, projectId),
+              eq(usageUnevaluated.environmentId, environmentId),
+              eq(usageUnevaluated.reason, "no_text"),
+            ),
+          ),
+      }),
       { projectId: projectId },
     );
-    return buildCapabilities(environmentId, rows);
+    const skipped = noText[0];
+    return buildCapabilities(
+      environmentId,
+      rows,
+      skipped?.lastSeen == null
+        ? []
+        : [
+            {
+              reason: "no_text",
+              turns: skipped.turns,
+              lastSeen: skipped.lastSeen,
+            },
+          ],
+    );
   },
 );

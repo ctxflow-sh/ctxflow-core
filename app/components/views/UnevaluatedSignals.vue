@@ -1,0 +1,39 @@
+<script setup lang="ts">
+/**
+ * One line when the edge worker received turns it could not evaluate because their text was
+ * removed before it (S7). State first; the cause and the fix are behind the (i), with the link to
+ * the guide. The count is outside every metric: `used` and `assessed` do not move.
+ */
+import { TriangleAlert } from "@lucide/vue";
+import type { EnvironmentCapabilities } from "#shared/capabilities";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import { formatDay } from "@/lib/format";
+
+const props = defineProps<{ caps?: EnvironmentCapabilities }>();
+
+const unevaluated = computed(
+  () => props.caps?.signals.find((c) => c.signal === "S7")?.unevaluated ?? null,
+);
+</script>
+
+<template>
+  <p
+    v-if="unevaluated !== null"
+    class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-warning/60 bg-warning/5 px-3 py-1.5 text-[13px] text-warning"
+    data-testid="unevaluated-signal"
+    :data-reason="unevaluated.reason"
+  >
+    <TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+    <span data-testid="unevaluated-count"
+      >{{ unevaluated.turns }}
+      {{ unevaluated.turns === 1 ? "turn" : "turns" }} not evaluated: no text ·
+      last {{ formatDay(unevaluated.lastSeen) }}</span
+    >
+    <InfoPopover
+      label="turns not evaluated"
+      text="The text was removed before it reached the worker, so these turns count in neither used nor assessed. Set CTXFLOW_CUSTODY=collector in the app when it exports to your collector with the worker route."
+      :docs-path="unevaluated.docsPath"
+      testid="unevaluated-info"
+    />
+  </p>
+</template>

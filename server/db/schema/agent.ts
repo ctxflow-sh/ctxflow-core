@@ -389,6 +389,15 @@ export const contextItem = pgTable(
   ],
 );
 
+/** The usage span a usage row was read from (the winner among spans that report the same key). */
+const usageSource = {
+  sourceTraceId: text("source_trace_id").notNull(),
+  sourceSpanRef: text("source_span_ref").notNull(),
+  sourceStartedAt: timestamp("source_started_at", {
+    withTimezone: true,
+  }).notNull(),
+};
+
 /**
  * What the usage evaluator scored (M07, core-architecture §4.2): one row per context item of a
  * turn and scoring method. It comes from `ctxflow.usage` spans, which may sit in the turn's own
@@ -418,11 +427,7 @@ export const usageAssessment = pgTable(
     used: boolean("used").notNull(),
     /** All the retrievals the agent reported were found; null when the span does not say. */
     complete: boolean("complete"),
-    sourceTraceId: text("source_trace_id").notNull(),
-    sourceSpanRef: text("source_span_ref").notNull(),
-    sourceStartedAt: timestamp("source_started_at", {
-      withTimezone: true,
-    }).notNull(),
+    ...usageSource,
     ...derived,
     ...perTraceEvidence,
   },
@@ -454,6 +459,45 @@ export const usageAssessment = pgTable(
     index("usage_assessment_turn_idx").on(t.turnId),
     index("usage_assessment_item_idx").on(t.contextItemId),
     index("usage_assessment_source_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.sourceTraceId,
+    ),
+  ],
+);
+
+/**
+ * A turn the edge worker could not evaluate (M09 T3b): a `ctxflow.usage` span that says
+ * `ctxflow.usage.not_evaluated` (today only `no_text`: the text was removed before the worker).
+ * It is not a usage assessment: no item is scored, so the turn never counts as assessed or used.
+ * One row per (turn trace, reason); `source_*` identify the span that reported it (latest wins).
+ */
+export const usageUnevaluated = pgTable(
+  "usage_unevaluated",
+  {
+    id: id(),
+    ...chainKey,
+    /** Trace of the turn the span refers to (the span's own trace unless it names another). */
+    turnTraceId: text("turn_trace_id").notNull(),
+    reason: text("reason").notNull(),
+    /** Retrieved items the worker saw in the turn and did not score. */
+    skippedItems: integer("skipped_items").notNull(),
+    ...usageSource,
+    ...derived,
+    ...perTraceEvidence,
+  },
+  (t) => [
+    environmentFk("usage_unevaluated_environment_fk", t),
+    check("usage_unevaluated_items_ck", sql`${t.skippedItems} >= 0`),
+    uniqueIndex("usage_unevaluated_key_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.turnTraceId,
+      t.reason,
+    ),
+    index("usage_unevaluated_source_idx").on(
       t.tenantId,
       t.projectId,
       t.environmentId,

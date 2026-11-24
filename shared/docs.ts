@@ -60,3 +60,6 @@ export function signalGuidePath(signal: SignalId): string | null {
   const anchor = SIGNAL_GUIDE_ANCHOR[signal];
   return anchor === undefined ? null : `/docs/quickstart#${anchor}`;
 }
+
+/** Section of the quickstart that explains `CTXFLOW_CUSTODY=collector` (text removed before the worker). */
+export const CUSTODY_GUIDE_PATH = "/docs/quickstart#custody";
