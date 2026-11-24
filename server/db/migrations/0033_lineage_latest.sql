@@ -46,7 +46,7 @@ CROSS JOIN LATERAL lineage_verdict(i.tenant_id, i.project_id, i.environment_id, 
 LEFT JOIN LATERAL (
   SELECT e.observed_at, e.op = 'delete' AS deleted, e.level,
          CASE WHEN e.op = 'delete' THEN NULL ELSE e.version END AS version,
-         CASE WHEN e.op = 'delete' THEN NULL ELSE e.source_hash END AS source_hash
+         CASE WHEN e.op = 'delete' OR e.level = 'N1' THEN NULL ELSE e.source_hash END AS source_hash
   FROM source_event e
   WHERE i.source_key IS NOT NULL AND i.has_s10
     AND e.tenant_id = i.tenant_id AND e.project_id = i.project_id
