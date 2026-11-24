@@ -1,28 +1,17 @@
-import type { ValidateFunction } from "ajv";
 import { z } from "zod";
 import {
   adapterDocumentSchema,
   adapterVersionSchema,
   type AdapterDocument,
   type AdapterVersion,
-  type UnavailableReason,
 } from "#shared/adapters";
 import { canonicalJson, jsonValueSchema, sha256Hex } from "../ledger/canonical";
 import { ADAPTER_SCHEMA } from "../semconv";
 import validateAdapter from "../semconv/adapter.validator.generated.mjs";
 import { loadSigningKey, signBytes } from "./signing";
-import { log } from "../log";
 
 /** Length of the digest in `config_version`: hex chars of the sha256. */
 const DIGEST_LENGTH = 16;
-
-/** The adapter schema cannot be compiled: a deployment error, not a client error. */
-class AdapterSchemaError extends Error {}
-
-/** The adapter schema validator, precompiled by `scripts/compile-validators.ts` (no runtime codegen). */
-function validator(): ValidateFunction {
-  return validateAdapter;
-}
 
 /** `$id` of the adapter schema that validates documents (its semconv version). */
 export const ADAPTER_SCHEMA_ID: string = z
@@ -88,10 +77,10 @@ function regexFields(
 /**
  * Messages of the schema errors of a document, plus every `regex` field that JS `RegExp` cannot
  * compile (a compatibility pre-check: the edge matches with Python `regex` and a timeout). Empty
- * when the document is valid. Throws {@link AdapterSchemaError} when the schema cannot compile.
+ * when the document is valid.
  */
 function adapterDocumentErrors(document: AdapterDocument): string[] {
-  const validate = validator();
+  const validate = validateAdapter;
   const errors = validate(document)
     ? []
     : (validate.errors ?? []).map(
@@ -126,34 +115,17 @@ export function configVersionOf(
   return `${name}@${version}+${digest}`;
 }
 
-/** Maps an uncompilable adapter schema to 503 (a deployment error). */
-export function guardSchema<T>(run: () => T): T {
-  try {
-    return run();
-  } catch (error) {
-    if (error instanceof AdapterSchemaError) {
-      log.error(`adapters: ${error.message}`);
-      throw createError({
-        statusCode: 503,
-        statusMessage: "Adapter schema is not usable",
-        data: { reason: "schema" satisfies UnavailableReason },
-      });
-    }
-    throw error;
-  }
-}
-
 /**
  * The checks of a publish, without signing: the schema and regex errors, a string `version`, and
  * the fixed `name` and `kind` of the adapter. Throws 422 (`data.errors`, each `<json pointer>
- * <message>`) when any fails, 503 for an uncompilable schema; returns the `version` otherwise.
+ * <message>`) when any fails; returns the `version` otherwise.
  * Shared by publish and validate, so the two can never disagree.
  */
 export function assertPublishable(
   document: AdapterDocument,
   adapter: { name: string; kind: string },
 ): { version: string } {
-  const errors = guardSchema(() => adapterDocumentErrors(document));
+  const errors = adapterDocumentErrors(document);
   const version = document.version;
   if (typeof version !== "string") {
     errors.push("/version must be a string");

@@ -4,13 +4,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import ucs2length from "ajv/dist/runtime/ucs2length.js";
 import standalone from "ajv/dist/standalone/index.js";
-
-const ucs2length: (value: string) => number = createRequire(import.meta.url)(
-  "ajv/dist/runtime/ucs2length",
-).default;
 
 const DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -39,7 +35,7 @@ for (const { schema, name, allErrors } of VALIDATORS) {
       (_match, helper: string) => {
         if (helper !== "ucs2length")
           throw new Error(`unexpected helper ${helper}`);
-        return `(${ucs2length.toString()})`;
+        return `(${ucs2length.default.toString()})`;
       },
     );
   const out = `${name}.validator.generated.mjs`;
