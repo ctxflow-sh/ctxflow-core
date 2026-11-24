@@ -1,9 +1,15 @@
 <script setup lang="ts">
-/** Mockup of the "Never retrieved" tab of Catalog: renders one `NeverRetrieved` response. */
+/**
+ * The "Never retrieved" tab of Catalog: live chunks of the index that no agent retrieved in the
+ * range, by document or by chunk. Renders one `NeverRetrieved` response; every figure, ratio and
+ * status comes from the API. The tab links go in the `tabs` slot.
+ */
 import { CircleHelp, PartyPopper } from "@lucide/vue";
+import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
-import { Badge } from "@/components/ui/badge";
+import PaginationBar from "@/components/views/PaginationBar.vue";
+import StatusChip from "@/components/views/StatusChip.vue";
 import {
   Table,
   TableBody,
@@ -12,50 +18,46 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatRatio } from "@/lib/format";
-import type { NeverRetrieved } from "@/design/never-retrieved";
 
-const props = defineProps<{ data: NeverRetrieved }>();
+const props = defineProps<{
+  data: NeverRetrieved;
+  /** Level asked for: it selects the switch, whatever the data holds while it loads. */
+  level: NeverRetrievedLevel;
+  hasNewer?: boolean;
+}>();
+defineEmits<{
+  "update:level": [level: NeverRetrievedLevel];
+  newer: [];
+  older: [];
+}>();
 const content = computed(() => props.data.result.value);
 const page = computed(() => content.value?.page ?? null);
-const tab = computed(() => page.value?.level ?? "documents");
+const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
 </script>
 
 <template>
   <div class="flex flex-col gap-4" data-testid="never-retrieved">
     <div class="flex flex-wrap items-center gap-3">
-      <div class="flex gap-1.5" data-testid="catalog-tabs">
-        <span
-          class="rounded-md border border-border px-2.5 py-1 font-mono text-xs text-muted-foreground"
-          data-testid="tab-consulted"
-          >Consulted</span
-        >
-        <span
-          class="rounded-md border border-primary bg-accent px-2.5 py-1 font-mono text-xs text-accent-foreground"
-          aria-current="page"
-          data-testid="tab-never-retrieved"
-          >Never retrieved</span
-        >
-      </div>
+      <slot name="tabs" />
       <div class="flex gap-1.5" data-testid="level-switch">
-        <span
+        <button
+          v-for="l in LEVELS"
+          :key="l"
+          type="button"
           :class="[
-            'rounded-md px-2.5 py-1 font-mono text-xs',
-            tab === 'documents'
+            'rounded-md px-2.5 py-1 font-mono text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            level === l
               ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground',
+              : 'text-muted-foreground hover:text-foreground',
           ]"
-          >documents</span
+          :aria-pressed="level === l"
+          :data-testid="`level-${l}`"
+          @click="$emit('update:level', l)"
         >
-        <span
-          :class="[
-            'rounded-md px-2.5 py-1 font-mono text-xs',
-            tab === 'chunks'
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground',
-          ]"
-          >chunks</span
-        >
+          {{ l }}
+        </button>
       </div>
       <Badge variant="outline" data-testid="range-badge">{{
         data.range.label
@@ -92,11 +94,15 @@ const tab = computed(() => page.value?.level ?? "documents");
             <dd
               :class="[
                 'tabular-nums',
-                content.guard.matchRate.ratio < 1 ? 'text-warning' : '',
+                content.guard.complete ? '' : 'text-warning',
               ]"
               data-testid="guard-match"
             >
-              <strong>{{ formatRatio(content.guard.matchRate.ratio) }}</strong>
+              <strong>{{
+                content.guard.matchRate === null
+                  ? "none retrieved"
+                  : formatRatio(content.guard.matchRate.ratio)
+              }}</strong>
             </dd>
           </div>
           <div class="flex items-center gap-1.5">
@@ -104,16 +110,24 @@ const tab = computed(() => page.value?.level ?? "documents");
             <dd
               :class="[
                 'tabular-nums',
-                content.guard.s4Coverage.ratio < 1 ? 'text-warning' : '',
+                content.guard.complete ? '' : 'text-warning',
               ]"
               data-testid="guard-s4"
             >
-              <strong>{{ formatRatio(content.guard.s4Coverage.ratio) }}</strong>
+              <strong>{{
+                content.guard.s4Coverage === null
+                  ? "unknown"
+                  : formatRatio(content.guard.s4Coverage.ratio)
+              }}</strong>
             </dd>
           </div>
           <InfoPopover
             label="the guard"
-            :text="`${content.guard.matchRate.numerator} of ${content.guard.matchRate.denominator} retrieved ids exist in the index; ${content.guard.s4Coverage.numerator} of ${content.guard.s4Coverage.denominator} retrievals carry ids. Below 100 % the list may be too long.`"
+            :text="
+              content.guard.matchRate === null
+                ? 'No chunk was retrieved in the range. Retrievals with ids (S4) is the rate of the whole environment, not of the range.'
+                : `${content.guard.matchRate.numerator} of ${content.guard.matchRate.denominator} retrieved ids exist in the index. Retrievals with ids (S4) is the rate of the whole environment, not of the range. Below 100 % the list may be too long.`
+            "
           />
         </dl>
       </div>
@@ -162,7 +176,13 @@ const tab = computed(() => page.value?.level ?? "documents");
             </TableCell>
             <TableCell class="font-mono text-xs">{{ d.indexName }}</TableCell>
             <TableCell class="text-right tabular-nums"
-              ><strong>{{ d.neverRetrievedChunks }}</strong></TableCell
+              ><StatusChip
+                v-if="d.fullyNeverRetrieved"
+                kind="never"
+                label="all"
+                class="mr-2"
+                data-testid="never-fully"
+              /><strong>{{ d.neverRetrievedChunks }}</strong></TableCell
             >
             <TableCell class="text-right tabular-nums text-muted-foreground">{{
               d.liveChunks
@@ -206,12 +226,20 @@ const tab = computed(() => page.value?.level ?? "documents");
           </TableRow>
         </TableBody>
       </Table>
-      <p
-        v-if="page.nextCursor"
-        class="border-t border-border px-4 py-2 text-xs text-muted-foreground"
-      >
-        <span class="text-primary">Next page</span>
-      </p>
     </div>
+    <PaginationBar
+      v-if="page && (hasNewer || page.nextCursor !== null)"
+      :shown="page.items.length"
+      :noun="page.level"
+      :order="
+        page.level === 'documents'
+          ? 'most never retrieved first'
+          : 'longest in the index first'
+      "
+      :has-newer="hasNewer === true"
+      :has-older="page.nextCursor !== null"
+      @newer="$emit('newer')"
+      @older="$emit('older')"
+    />
   </div>
 </template>

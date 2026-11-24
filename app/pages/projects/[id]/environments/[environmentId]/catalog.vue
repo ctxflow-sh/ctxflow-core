@@ -2,14 +2,19 @@
 /** What the agent consulted: the project catalog filtered by this environment. */
 import type { CatalogChunk, CatalogPage, DocumentsPage } from "#shared/catalog";
 import CatalogTable from "@/components/views/CatalogTable.vue";
+import CatalogTabs from "@/components/views/CatalogTabs.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import NeverRetrievedPanel from "@/components/views/NeverRetrievedPanel.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { catalogTabOf } from "@/lib/catalog-tabs";
 import { errorMessage } from "@/lib/errors";
 
 const env = await useEnvironmentView();
+const route = useRoute();
+const tab = computed(() => catalogTabOf(route.query.tab));
 useHead({ title: () => `Catalog · ${env.environmentName} · ctxflow` });
 
 const pid = encodeURIComponent(env.projectId);
@@ -25,6 +30,12 @@ const {
   refresh,
 } = await useFetch<DocumentsPage>(`/api/projects/${pid}/catalog/documents`, {
   query: computed(() => ({ ...slice.value, cursor: pager.cursor.value })),
+  // The documents load only while their tab is open (the other tab has its own request).
+  immediate: tab.value === "consulted",
+  watch: false,
+});
+watch([tab, () => JSON.stringify([slice.value, pager.cursor.value])], () => {
+  if (tab.value === "consulted") void refresh();
 });
 
 const available = computed(() => env.missing(["S4"]).length === 0);
@@ -124,54 +135,67 @@ function changePage(move: () => void): void {
       :keys-href="env.keysHref"
       @check="env.recheck"
     >
-      <UnavailableBanner
-        v-if="!available"
-        what="The consulted catalog"
-        :missing="env.missing(['S4'])"
-        testid="unavailable-catalog"
-      />
-      <ViewError v-else-if="error" what="the catalog" @retry="refresh()" />
-      <template v-else-if="page">
-        <p
-          v-if="page.items.length === 0"
-          class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-          data-testid="catalog-empty"
-        >
-          No retrievals in this environment for the range.
-        </p>
-        <template v-else>
-          <UnavailableBanner
-            v-if="env.missing(['S5']).length > 0"
-            class="mb-4"
-            what="Document names and versions"
-            :missing="env.missing(['S5'])"
-            testid="unavailable-catalog-metadata"
-          />
-          <CatalogTable
-            :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
-            :page="page"
-            :chunks="chunks"
-            :loading-more="loadingChunks"
-            :missing-usage="env.missing(['S7'])"
-            @expand="expand"
-            @more-chunks="moreChunks"
-          />
+      <NeverRetrievedPanel
+        v-if="tab === 'never-retrieved'"
+        :environment-id="env.environmentId"
+        :range="env.range.value"
+        :range-key="env.rangeKey.value"
+      >
+        <template #tabs
+          ><CatalogTabs :current="tab" :query="route.query"
+        /></template>
+      </NeverRetrievedPanel>
+      <template v-else>
+        <CatalogTabs class="mb-4" :current="tab" :query="route.query" />
+        <UnavailableBanner
+          v-if="!available"
+          what="The consulted catalog"
+          :missing="env.missing(['S4'])"
+          testid="unavailable-catalog"
+        />
+        <ViewError v-else-if="error" what="the catalog" @retry="refresh()" />
+        <template v-else-if="page">
           <p
-            v-if="chunksError"
-            class="pt-2 text-sm text-destructive"
-            data-testid="catalog-chunks-error"
+            v-if="page.items.length === 0"
+            class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+            data-testid="catalog-empty"
           >
-            {{ chunksError }}
+            No retrievals in this environment for the range.
           </p>
-          <PaginationBar
-            :shown="page.items.length"
-            noun="documents"
-            order="most retrieved first"
-            :has-newer="pager.hasNewer.value"
-            :has-older="page.nextCursor !== null"
-            @newer="changePage(pager.newer)"
-            @older="older"
-          />
+          <template v-else>
+            <UnavailableBanner
+              v-if="env.missing(['S5']).length > 0"
+              class="mb-4"
+              what="Document names and versions"
+              :missing="env.missing(['S5'])"
+              testid="unavailable-catalog-metadata"
+            />
+            <CatalogTable
+              :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
+              :page="page"
+              :chunks="chunks"
+              :loading-more="loadingChunks"
+              :missing-usage="env.missing(['S7'])"
+              @expand="expand"
+              @more-chunks="moreChunks"
+            />
+            <p
+              v-if="chunksError"
+              class="pt-2 text-sm text-destructive"
+              data-testid="catalog-chunks-error"
+            >
+              {{ chunksError }}
+            </p>
+            <PaginationBar
+              :shown="page.items.length"
+              noun="documents"
+              order="most retrieved first"
+              :has-newer="pager.hasNewer.value"
+              :has-older="page.nextCursor !== null"
+              @newer="changePage(pager.newer)"
+              @older="older"
+            />
+          </template>
         </template>
       </template>
     </EnvironmentGate>

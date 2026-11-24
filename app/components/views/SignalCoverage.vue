@@ -1,13 +1,25 @@
 <script setup lang="ts">
-/** Mockup of the Signals page: S1 to S11 with their state, coverage and what each one unlocks. */
+/**
+ * Signals S1 to S11 of an environment: state, last seen, coverage and what each one unlocks. The
+ * state, the "stopped" days and the unlocks come from the API; the UI only shows them.
+ */
 import { Hourglass, Unlock } from "@lucide/vue";
+import {
+  SIGNAL_CATALOG,
+  type EnvironmentCapabilities,
+  type SignalState,
+} from "#shared/capabilities";
+import type { SignalUnlock } from "#shared/data-views";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip, { type ChipKind } from "@/components/views/StatusChip.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
-import type { SignalState, SignalsView } from "@/design/signals";
 
-defineProps<{ data: SignalsView }>();
+const props = defineProps<{ caps: EnvironmentCapabilities }>();
+/** No turn ever reached the core: the whole list is "never seen". */
+const noSpans = computed(
+  () => props.caps.signals.find((s) => s.signal === "S1")?.present !== true,
+);
 
 const CHIP: Record<SignalState, ChipKind> = {
   active: "ok",
@@ -21,13 +33,17 @@ const ROW: Record<SignalState, string> = {
   never_seen: "border-dashed border-border bg-muted/20",
   not_collected: "border-dashed border-border bg-muted/20",
 };
-const KIND_LABEL = { metric: "metric", omission: "omission", view: "view" };
+const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
+  metric: "metric",
+  omission: "omission",
+  view: "view",
+};
 </script>
 
 <template>
   <div class="flex flex-col gap-3" data-testid="signals-view">
     <p
-      v-if="data.turnsLastSeen === null"
+      v-if="noSpans"
       class="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground"
       data-testid="signals-empty"
     >
@@ -35,7 +51,7 @@ const KIND_LABEL = { metric: "metric", omission: "omission", view: "view" };
     </p>
     <ul class="flex flex-col gap-1.5">
       <li
-        v-for="s in data.signals"
+        v-for="s in caps.signals"
         :key="s.signal"
         :class="[
           'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-1 rounded-lg border px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_9rem_8rem_5rem_6.5rem_1.5rem]',
@@ -96,7 +112,11 @@ const KIND_LABEL = { metric: "metric", omission: "omission", view: "view" };
 
         <InfoPopover
           :label="`${s.signal} ${s.name}`"
-          :unlocked-by="s.collected ? s.unlockedBy : null"
+          :unlocked-by="
+            s.collected && s.state !== 'active'
+              ? SIGNAL_CATALOG[s.signal].unlockedBy
+              : null
+          "
           :docs-path="s.docsPath"
           :code="s.signal"
           :testid="`signal-info-${s.signal}`"
@@ -106,7 +126,11 @@ const KIND_LABEL = { metric: "metric", omission: "omission", view: "view" };
             Last seen {{ s.lastSeen ? formatDateTime(s.lastSeen) : "" }} UTC.
             Check the instrumentation of the agent.
           </p>
-          <p v-if="!s.collected" class="text-muted-foreground">
+          <p
+            v-if="!s.collected"
+            class="text-muted-foreground"
+            data-testid="signal-not-collected"
+          >
             {{ s.unlockedBy }}
           </p>
           <p

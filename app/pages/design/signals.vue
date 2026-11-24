@@ -2,7 +2,7 @@
 /** Mockup (M13 T1): Signals page, what each signal is, whether it arrives and what it unlocks. */
 import DataViewPage from "@/components/design/DataViewPage.vue";
 import Scenario from "@/components/design/Scenario.vue";
-import SignalsMock from "@/components/design/SignalsMock.vue";
+import SignalCoverage from "@/components/views/SignalCoverage.vue";
 import { NOTHING_YET, ONLY_S1, TYPICAL } from "@/design/signals";
 
 useHead({ title: "Signals · design · ctxflow" });
@@ -17,7 +17,7 @@ const SCENARIOS = [
 <template>
   <DataViewPage
     title="Signals"
-    notes-title="Proposed contract for shared/data-views.ts · signals (capabilities)"
+    notes-title="Contract · signals (capabilities)"
     :scenarios="SCENARIOS"
   >
     <template #notes>
@@ -25,7 +25,8 @@ const SCENARIOS = [
         <li>
           <code>GET /api/environments/:environmentId/capabilities</code>
           extended (proposal 1, no new route). Types:
-          <code>app/design/signals.ts</code>.
+          <code>shared/capabilities.ts</code>; the sample data is built with
+          <code>buildCapabilities</code>.
         </li>
         <li>
           New per signal: <code>collected</code> (false in S8, S11),
@@ -51,13 +52,13 @@ const SCENARIOS = [
       title="Typical"
       note="S3 stopped; S8, S11 not collected."
     >
-      <SignalsMock :data="TYPICAL" />
+      <SignalCoverage :caps="TYPICAL" />
     </Scenario>
     <Scenario id="only-s1" title="Only agent spans" note="Others never seen.">
-      <SignalsMock :data="ONLY_S1" />
+      <SignalCoverage :caps="ONLY_S1" />
     </Scenario>
     <Scenario id="empty" title="Empty" note="No span yet.">
-      <SignalsMock :data="NOTHING_YET" />
+      <SignalCoverage :caps="NOTHING_YET" />
     </Scenario>
   </DataViewPage>
 </template>

@@ -10,12 +10,7 @@ import {
   type TurnDetail,
   type TurnUsage,
 } from "#shared/agent-read";
-import {
-  SIGNALS,
-  SIGNAL_CATALOG,
-  type EnvironmentCapabilities,
-  type SignalId,
-} from "#shared/capabilities";
+import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
 import type { CatalogChunk, CatalogPage, DocumentsPage } from "#shared/catalog";
 import {
   METRIC_CATALOG,
@@ -33,6 +28,7 @@ import {
   type OmissionSummary,
 } from "#shared/omissions";
 import { LINEAGE_REASON_TEXT, LINEAGE_UNLOCKED_BY } from "#shared/lineage";
+import { buildCapabilities } from "#shared/signal-capabilities";
 import { hasSignals, missingSignals } from "@/lib/signals";
 import type {
   ActionCall,
@@ -89,30 +85,21 @@ function unlockedBy(missing: readonly SignalId[]): string | null {
   return missing.length > 0 ? missingSignalsUnlockedBy(missing) : null;
 }
 
-/** `GET /capabilities` of a scenario. */
+/** `GET /capabilities` of a scenario, built with the function the server uses. */
 export function capabilitiesFor(state: DesignState): EnvironmentCapabilities {
-  const present = PRESENT[state];
-  return {
-    environmentId: ENVIRONMENT_ID,
-    signals: SIGNALS.map((signal) => {
-      const on = present.includes(signal);
+  return buildCapabilities(
+    ENVIRONMENT_ID,
+    PRESENT[state].map((signal) => {
       const denominator = signal === "S7" ? 41 : 48;
       return {
         signal,
-        name: SIGNAL_CATALOG[signal].name,
-        present: on,
-        firstSeen: on ? "2026-11-15T08:12:00Z" : null,
-        lastSeen: on ? "2026-11-22T09:47:00Z" : null,
-        coverage: on
-          ? {
-              numerator: COVERED[signal] ?? denominator,
-              denominator,
-            }
-          : null,
-        unlockedBy: on ? null : SIGNAL_CATALOG[signal].unlockedBy,
+        firstSeen: new Date("2026-11-15T08:12:00Z"),
+        lastSeen: new Date("2026-11-22T09:47:00Z"),
+        num: COVERED[signal] ?? denominator,
+        den: denominator,
       };
     }),
-  };
+  );
 }
 
 export { hasSignals, missingSignals };

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SignalUnlock } from "./data-views";
 
 /** Signals of core-architecture §2.5, in order. Single source: the `signal_kind` DB enum is built from it. */
 export const SIGNALS = [
@@ -22,44 +23,72 @@ export const DERIVED_SIGNALS = ["S1", "S2", "S3", "S4", "S5", "S6"] as const;
 /** What each signal is and the integration that unlocks it (core-architecture §2.5). */
 export const SIGNAL_CATALOG: Record<
   SignalId,
-  { name: string; unlockedBy: string }
+  {
+    name: string;
+    /** The integration that unlocks it; for a signal this version does not collect, the release that brings it. */
+    unlockedBy: string;
+    /** False when this version of the core never records the signal (S8, S11). */
+    collected: boolean;
+  }
 > = {
   S1: {
+    collected: true,
     name: "Turn",
     unlockedBy:
       "Agent spans (OTel GenAI invoke_agent, OpenInference AGENT/CHAIN, ctxflow-otel agent.turn)",
   },
   S2: {
+    collected: true,
     name: "Identity",
     unlockedBy: "session.id / gen_ai.conversation.id and user.id on the spans",
   },
   S3: {
+    collected: true,
     name: "Tools",
     unlockedBy:
       "Tool spans (execute_tool, OpenInference TOOL, ctxflow-otel tool calls)",
   },
   S4: {
+    collected: true,
     name: "Retrieval with ids",
     unlockedBy: "Retriever spans with document.id and score",
   },
   S5: {
+    collected: true,
     name: "Item metadata",
     unlockedBy: "document.metadata on the retriever spans (C1 keys)",
   },
   S6: {
+    collected: true,
     name: "Item content hash",
     unlockedBy: "ctxflow-edge CustodyProcessor (hashes document.content)",
   },
   S7: {
+    collected: true,
     name: "Usage",
     unlockedBy: "ctxflow-edge usage evaluator (ctxflow.usage spans)",
   },
-  S8: { name: "Ingestion", unlockedBy: "ingest.* spans with C1 metadata" },
-  S9: { name: "Index observer", unlockedBy: "index.change events (N1-N4)" },
-  S10: { name: "Source observer", unlockedBy: "source.version events" },
+  S8: {
+    collected: false,
+    name: "Ingestion",
+    unlockedBy:
+      "Not collected by this version: ingest.* spans arrive in a later release (the index views use S9)",
+  },
+  S9: {
+    collected: true,
+    name: "Index observer",
+    unlockedBy: "index.change events (N1-N4)",
+  },
+  S10: {
+    collected: true,
+    name: "Source observer",
+    unlockedBy: "source.version events",
+  },
   S11: {
+    collected: false,
     name: "Target system",
-    unlockedBy: "An audit connector that writes sink_record",
+    unlockedBy:
+      "Not collected by this version: the target-system audit connector arrives with M16",
   },
 };
 
@@ -74,7 +103,27 @@ interface SignalCoverage {
   denominator: number;
 }
 
-interface SignalCapability {
+/**
+ * `active`: arriving. `stopped`: S2-S7 seen, then silent while turns (S1) keep arriving (the last
+ * time it was seen is over 7 days before the last turn). `never_seen`: collected, never arrived.
+ * `not_collected`: this version of the core never records it (S8, S11).
+ */
+export type SignalState = "active" | "stopped" | "never_seen" | "not_collected";
+
+/** Signals that can be `stopped`: the agent-side ones, which arrive with every turn they cover. */
+export const STOPPABLE_SIGNALS: readonly SignalId[] = [
+  "S2",
+  "S3",
+  "S4",
+  "S5",
+  "S6",
+  "S7",
+];
+
+/** A signal is `stopped` when its last event is more than this many days before the last turn. */
+export const STOPPED_AFTER_DAYS = 7;
+
+export interface SignalCapability {
   signal: SignalId;
   name: string;
   present: boolean;
@@ -83,8 +132,19 @@ interface SignalCapability {
   lastSeen: string | null;
   /** Null when the signal has no denominator or is absent (the reader must not show 0 %). */
   coverage: SignalCoverage | null;
-  /** The integration that unlocks the signal; null when it is present. */
+  /** The integration that unlocks the signal; null whenever it is present (also when `stopped`). */
   unlockedBy: string | null;
+  /** False in S8 and S11: this version of the core never records them. */
+  collected: boolean;
+  state: SignalState;
+  /** Whole days between this signal's `lastSeen` and the last turn; only when `stopped`. */
+  stoppedDaysAgo: number | null;
+  /** S9 and S10 send events only on changes: a quiet observer is not a stopped one. */
+  emitsOnChange: boolean;
+  /** Section of the guide that explains the integration; null when it is active or has none. */
+  docsPath: string | null;
+  /** Metrics, omission kinds and views that need this signal, derived from the catalogs. */
+  unlocks: SignalUnlock[];
 }
 
 /** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */

@@ -1,7 +1,7 @@
 /**
- * Sample data of `/design/never-retrieved`, typed with the PROPOSED response of
+ * Sample data of `/design/never-retrieved`, typed with the response of
  * `GET /api/environments/:environmentId/data/never-retrieved?level=documents|chunks`
- * (proposal 8). Ids, versions and counts only: never content.
+ * (shared/data-views.ts). Ids, versions and counts only: never content.
  */
 import {
   OBSERVER_DOCS,
@@ -12,52 +12,9 @@ import {
   ratioOf,
   unavailable,
   type AppliedRange,
-  type Figure,
-  type Ratio,
-} from "@/design/data-views";
-
-/** The guard against a false 0: do the retrieved ids exist in the index? */
-export interface MatchGuard {
-  /** Retrieved `item_ref`s in the range that exist in the index, over all retrieved. */
-  matchRate: Ratio;
-  /** S4 coverage: retrievals with ids, over retrievals. */
-  s4Coverage: Ratio;
-}
-
-export interface NeverDocumentRow {
-  /** Null is the "unknown source" row: live chunks that declare no `source_id`. */
-  sourceId: string | null;
-  indexName: string;
-  liveChunks: number;
-  neverRetrievedChunks: number;
-  /** Oldest "in the index since" of its chunks. */
-  inIndexSince: string;
-}
-
-export interface NeverChunkRow {
-  chunkId: string;
-  indexName: string;
-  sourceId: string | null;
-  version: string | null;
-  inIndexSince: string;
-}
-
-export type NeverRetrievedItems =
-  | { level: "documents"; items: NeverDocumentRow[]; nextCursor: string | null }
-  | { level: "chunks"; items: NeverChunkRow[]; nextCursor: string | null };
-
-export interface NeverRetrievedContent {
-  guard: MatchGuard;
-  /** Never retrieved live chunks over live chunks in the range. */
-  total: Ratio;
-  page: NeverRetrievedItems;
-}
-
-export interface NeverRetrieved {
-  environmentId: string;
-  range: AppliedRange;
-  result: Figure<NeverRetrievedContent>;
-}
+  type NeverRetrieved,
+  type NeverRetrievedItems,
+} from "#shared/data-views";
 
 const ENV = "env_prod_8c1f";
 const RANGE: AppliedRange = {
@@ -76,6 +33,7 @@ const DOCS: NeverRetrievedItems = {
       indexName: "kb-main",
       liveChunks: 41,
       neverRetrievedChunks: 41,
+      fullyNeverRetrieved: true,
       inIndexSince: "2026-11-15T08:12:00Z",
     },
     {
@@ -83,6 +41,7 @@ const DOCS: NeverRetrievedItems = {
       indexName: "kb-main",
       liveChunks: 3,
       neverRetrievedChunks: 3,
+      fullyNeverRetrieved: true,
       inIndexSince: "2026-11-15T08:12:00Z",
     },
     {
@@ -90,6 +49,7 @@ const DOCS: NeverRetrievedItems = {
       indexName: "kb-main",
       liveChunks: 18,
       neverRetrievedChunks: 11,
+      fullyNeverRetrieved: false,
       inIndexSince: "2026-11-16T10:03:00Z",
     },
     {
@@ -97,6 +57,7 @@ const DOCS: NeverRetrievedItems = {
       indexName: "faq-v2",
       liveChunks: 57,
       neverRetrievedChunks: 57,
+      fullyNeverRetrieved: true,
       inIndexSince: "2026-11-15T08:12:00Z",
     },
   ],
@@ -144,7 +105,11 @@ export const AVAILABLE_DOCS: NeverRetrieved = {
   environmentId: ENV,
   range: RANGE,
   result: available({
-    guard: { matchRate: ratioOf(310, 310), s4Coverage: ratioOf(48, 48) },
+    guard: {
+      matchRate: ratioOf(310, 310),
+      s4Coverage: ratioOf(48, 48),
+      complete: true,
+    },
     total: TOTAL,
     page: DOCS,
   }),
@@ -154,7 +119,11 @@ export const AVAILABLE_DOCS: NeverRetrieved = {
 export const AVAILABLE_CHUNKS: NeverRetrieved = {
   ...AVAILABLE_DOCS,
   result: available({
-    guard: { matchRate: ratioOf(310, 310), s4Coverage: ratioOf(48, 48) },
+    guard: {
+      matchRate: ratioOf(310, 310),
+      s4Coverage: ratioOf(48, 48),
+      complete: true,
+    },
     total: TOTAL,
     page: CHUNKS,
   }),
@@ -166,7 +135,11 @@ export const PARTIAL: NeverRetrieved = {
   range: RANGE,
   result: partial(
     {
-      guard: { matchRate: ratioOf(290, 310), s4Coverage: ratioOf(41, 48) },
+      guard: {
+        matchRate: ratioOf(290, 310),
+        s4Coverage: ratioOf(41, 48),
+        complete: false,
+      },
       total: TOTAL,
       page: DOCS,
     },
@@ -203,7 +176,11 @@ export const ALL_RETRIEVED: NeverRetrieved = {
   environmentId: ENV,
   range: RANGE,
   result: available({
-    guard: { matchRate: ratioOf(310, 310), s4Coverage: ratioOf(48, 48) },
+    guard: {
+      matchRate: ratioOf(310, 310),
+      s4Coverage: ratioOf(48, 48),
+      complete: true,
+    },
     total: ratioOf(0, 1856),
     page: { level: "documents", items: [], nextCursor: null },
   }),

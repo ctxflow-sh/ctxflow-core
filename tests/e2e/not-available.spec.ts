@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 import { waitNormalized } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
 import { expect, test } from "./fixtures.ts";
@@ -46,6 +47,29 @@ const AGENT_ONLY_TRACE = {
   ],
 };
 
+/** What a figure of the API says unlocks it (`unlockedBy`), read from the route, never written in the test. */
+async function figureUnlockedBy<T>(
+  page: Page,
+  url: string,
+  schema: z.ZodType<T>,
+  pick: (body: T) => string | null,
+): Promise<string> {
+  const res = await page.request.get(url);
+  expect(res.status()).toBe(200);
+  const text = pick(schema.parse(await res.json()));
+  if (text === null || text === "") {
+    throw new Error(`${url} gives no unlockedBy`);
+  }
+  return text;
+}
+
+const figure = z.object({ unlockedBy: z.string().nullable() });
+const capabilitiesBody = z.object({
+  signals: z.array(
+    z.object({ signal: z.string(), unlockedBy: z.string().nullable() }),
+  ),
+});
+
 /** Integration that unlocks each signal of the environment, as the API says it (never written in the test). */
 async function unlockedByApi(
   page: Page,
@@ -55,9 +79,7 @@ async function unlockedByApi(
     `/api/environments/${tenant.environmentId}/capabilities`,
   );
   expect(res.status()).toBe(200);
-  const body = (await res.json()) as {
-    signals: { signal: string; unlockedBy: string | null }[];
-  };
+  const body = capabilitiesBody.parse(await res.json());
   const byId = new Map(body.signals.map((s) => [s.signal, s.unlockedBy]));
   return (signal) => {
     const text = byId.get(signal);
@@ -288,4 +310,138 @@ test("views say what is not available and which integration unlocks it, never a 
       page.getByTestId("metadata-unavailable-note").first(),
     ).toContainText(unlockedBy("S5"));
   });
+});
+
+test("Signals and Never retrieved show n/a with what unlocks them, never a 0", async ({
+  page,
+  context,
+  seed,
+  admin,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-data-views");
+  const res = await fetch(`${baseURL}/v1/traces`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${tenant.secret}`,
+    },
+    body: JSON.stringify(AGENT_ONLY_TRACE),
+  });
+  expect(res.status).toBe(200);
+  await waitNormalized(admin, tenant);
+  await seed.signIn(context, tenant);
+  await page.goto("/");
+  const unlockedBy = await unlockedByApi(page, tenant);
+  const api = `/api/environments/${tenant.environmentId}`;
+
+  // Never retrieved (tab of Catalog): n/a, and the popover says what unlocks it.
+  const neverUnlock = await figureUnlockedBy(
+    page,
+    `${api}/data/never-retrieved`,
+    z.object({ result: figure }),
+    (body) => body.result.unlockedBy,
+  );
+  await page.goto(`${viewPath(tenant, "catalog")}?tab=never-retrieved`);
+  const never = page.getByTestId("figure-never");
+  await expect(never).toHaveAttribute("data-status", "unavailable");
+  await expect(never.getByTestId("figure-na")).toBeVisible();
+  await expect(never.getByTestId("never-ratio")).toHaveCount(0);
+  await expect(page.getByTestId("never-documents")).toHaveCount(0);
+  await expect(page.getByTestId("never-empty")).toHaveCount(0);
+  await expect(never).not.toContainText(/\b0 ?%/);
+  await never.getByTestId("info").click();
+  await expect(page.getByTestId("figure-unlocked-by")).toContainText(
+    neverUnlock,
+  );
+  await page.keyboard.press("Escape");
+
+  // Signals: S1 active, the others never seen, S8 and S11 not collected by this version.
+  await page.goto(viewPath(tenant, "signals"));
+  await expect(page.getByTestId("signal-S1")).toHaveAttribute(
+    "data-state",
+    "active",
+  );
+  for (const id of ["S2", "S3", "S4", "S5", "S6", "S7", "S9", "S10"]) {
+    const row = page.getByTestId(`signal-${id}`);
+    await expect(row).toHaveAttribute("data-state", "never_seen");
+    await expect(row.getByTestId("signal-coverage")).toHaveText("");
+    await row.getByTestId(`signal-info-${id}`).click();
+    await expect(page.getByTestId("figure-unlocked-by")).toContainText(
+      unlockedBy(id),
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("figure-unlocked-by")).toHaveCount(0);
+  }
+  for (const id of ["S8", "S11"]) {
+    const row = page.getByTestId(`signal-${id}`);
+    await expect(row).toHaveAttribute("data-state", "not_collected");
+    await row.getByTestId(`signal-info-${id}`).click();
+    await expect(page.getByTestId("signal-not-collected")).toContainText(
+      unlockedBy(id),
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("signal-not-collected")).toHaveCount(0);
+  }
+  await expect(page.getByTestId("signals-view")).not.toContainText(/\b0 ?%/);
+});
+
+test("Index and Sources show n/a with what unlocks them, never a 0", async ({
+  page,
+  context,
+  seed,
+  admin,
+  baseURL,
+}) => {
+  const tenant = await seed.emptyTenant("e2e-index-sources");
+  const res = await fetch(`${baseURL}/v1/traces`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${tenant.secret}`,
+    },
+    body: JSON.stringify(AGENT_ONLY_TRACE),
+  });
+  expect(res.status).toBe(200);
+  await waitNormalized(admin, tenant);
+  await seed.signIn(context, tenant);
+  await page.goto("/");
+  const api = `/api/environments/${tenant.environmentId}`;
+
+  const indexUnlock = await figureUnlockedBy(
+    page,
+    `${api}/data/index-health`,
+    z.object({ coverage: z.object({ total: figure }) }),
+    (body) => body.coverage.total.unlockedBy,
+  );
+  await page.goto(viewPath(tenant, "index-health"));
+  const coverage = page.getByTestId("figure-coverage");
+  await expect(coverage).toHaveAttribute("data-status", "unavailable");
+  await expect(coverage.getByTestId("figure-na")).toBeVisible();
+  await expect(page.getByTestId("coverage-total-ratio")).toHaveCount(0);
+  await expect(page.getByTestId("daily-bar")).toHaveCount(0);
+  await expect(page.getByTestId("lag-median")).toHaveCount(0);
+  await expect(page.getByTestId("index-health")).not.toContainText(/\b0 ?%/);
+  await coverage.getByTestId("info").click();
+  await expect(page.getByTestId("figure-unlocked-by")).toContainText(
+    indexUnlock,
+  );
+  await page.keyboard.press("Escape");
+
+  const sourcesUnlock = await figureUnlockedBy(
+    page,
+    `${api}/data/sources`,
+    z.object({ totals: z.object({ observed: figure }) }),
+    (body) => body.totals.observed.unlockedBy,
+  );
+  await page.goto(viewPath(tenant, "sources"));
+  const sourcesNa = page.getByTestId("sources-na");
+  await expect(sourcesNa).toBeVisible();
+  await expect(page.getByTestId("source-row")).toHaveCount(0);
+  await expect(page.getByTestId("sources-empty")).toHaveCount(0);
+  await expect(page.getByTestId("total-value")).toHaveCount(0);
+  await sourcesNa.getByTestId("info").click();
+  await expect(page.getByTestId("figure-unlocked-by")).toContainText(
+    sourcesUnlock,
+  );
 });

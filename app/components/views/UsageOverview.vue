@@ -12,7 +12,8 @@ import RatioStat from "@/components/views/RatioStat.vue";
 import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import { Badge } from "@/components/ui/badge";
-import { groupBySignal, groupedCodes } from "@/lib/signals";
+import StoppedSignals from "@/components/views/StoppedSignals.vue";
+import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
 
 const props = defineProps<{
   metrics: EnvironmentMetrics;
@@ -70,6 +71,21 @@ const omissionGroups = computed(() => {
       })),
   );
 });
+/** Stopped signals the shown metrics and omission kinds need: one warning, the figures stay. */
+const stopped = computed(() =>
+  props.caps === undefined
+    ? []
+    : stoppedSignals(props.caps, [
+        ...new Set([
+          ...[...HEADLINE, ...SUPPORT, "C6" as const].flatMap(
+            (id) => METRIC_CATALOG[id].requires,
+          ),
+          ...props.omissions.kinds.flatMap(
+            (k) => OMISSION_CATALOG[k.kind].requires,
+          ),
+        ]),
+      ]),
+);
 const hiddenMetrics = computed(() => groupedCodes(metricGroups.value));
 const hiddenKinds = computed(() => groupedCodes(omissionGroups.value));
 
@@ -96,6 +112,7 @@ const peak = computed(() =>
 
 <template>
   <div class="flex flex-col gap-8">
+    <StoppedSignals :signals="stopped" />
     <section>
       <div
         class="grid gap-4 md:grid-cols-2 xl:grid-cols-4"

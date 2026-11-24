@@ -14,6 +14,17 @@ export function formatDateTime(iso: string): string {
   return DATE_TIME.format(new Date(iso));
 }
 
+const DAY = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+});
+
+/** `15 Nov` (UTC) from an ISO 8601 string. */
+export function formatDay(iso: string): string {
+  return DAY.format(new Date(iso));
+}
+
 /** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing. */
 export function formatDuration(
   from: string | null,

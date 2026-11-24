@@ -6,8 +6,15 @@
  */
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
+import { signalGuidePath } from "./docs";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
-import { RANGE_ORDER_ISSUE, rangeFields, rangeOrdered } from "./metrics";
+import {
+  METRIC_CATALOG,
+  RANGE_ORDER_ISSUE,
+  rangeFields,
+  rangeOrdered,
+} from "./metrics";
+import { OMISSION_CATALOG } from "./omissions";
 
 // ---------------------------------------------------------------------------------------------
 // Base
@@ -98,8 +105,8 @@ export function ratioOf(numerator: number, denominator: number): Ratio {
 
 /** Guide section of each observer signal (the `docsPath` of its unlock). */
 export const OBSERVER_DOCS = {
-  S9: "/docs/quickstart#observer-index",
-  S10: "/docs/quickstart#observer-source",
+  S9: signalGuidePath("S9"),
+  S10: signalGuidePath("S10"),
 } as const;
 
 const unlock = (id: SignalId): string =>
@@ -176,6 +183,27 @@ export function appliedRange(
     defaulted,
     label: label ?? text,
   };
+}
+
+/** What a signal enables, derived from the three catalogs (one source, nothing written by hand). */
+export interface SignalUnlock {
+  kind: "metric" | "omission" | "view";
+  id: string;
+  label: string;
+}
+
+/** Metrics, omission kinds and views whose catalog `requires` the signal. */
+export function unlocksOf(signal: SignalId): SignalUnlock[] {
+  const metrics = Object.entries(METRIC_CATALOG)
+    .filter(([, m]) => m.requires.includes(signal))
+    .map(([id, m]) => ({ kind: "metric" as const, id, label: m.label }));
+  const omissions = Object.entries(OMISSION_CATALOG)
+    .filter(([, o]) => o.requires.includes(signal))
+    .map(([id, o]) => ({ kind: "omission" as const, id, label: o.label }));
+  const views = Object.entries(DATA_VIEW_CATALOG)
+    .filter(([, v]) => v.requires.includes(signal))
+    .map(([id, v]) => ({ kind: "view" as const, id, label: v.label }));
+  return [...metrics, ...omissions, ...views];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -288,4 +316,75 @@ export interface SourceFreshness {
   totals: SourcesTotals;
   items: SourceRow[];
   nextCursor: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved` (M13 T3)
+// ---------------------------------------------------------------------------------------------
+
+export const NEVER_RETRIEVED_LEVELS = ["documents", "chunks"] as const;
+export type NeverRetrievedLevel = (typeof NEVER_RETRIEVED_LEVELS)[number];
+
+/** Query of `GET .../data/never-retrieved`: `from` inclusive, `to` exclusive, keyset pagination. */
+export const neverRetrievedQuerySchema = pageQuerySchema
+  .extend({
+    ...rangeFields,
+    level: z.enum(NEVER_RETRIEVED_LEVELS).default("documents"),
+  })
+  .refine(rangeOrdered, RANGE_ORDER_ISSUE);
+export type NeverRetrievedQuery = z.infer<typeof neverRetrievedQuerySchema>;
+
+/** The guard against a false 0: do the retrieved ids exist in the index? Null: nothing to measure. */
+export interface MatchGuard {
+  /** Distinct retrieved `item_ref`s in the range that are chunk ids of the index, over all of them. Null when nothing was retrieved. */
+  matchRate: Ratio | null;
+  /**
+   * S4 coverage of the whole environment, NOT of the range: retrievals with ids, over retrievals.
+   * Null when it has no denominator.
+   */
+  s4Coverage: Ratio | null;
+  /** Both rates are 100 % (or null): the list is exact. The figure is `partial` otherwise. */
+  complete: boolean;
+}
+
+/**
+ * A document (`source_id` of the index C1) with live chunks nobody retrieved. A document that a
+ * retrieved item declares by `source_id` is retrieved and is not listed.
+ */
+export interface NeverDocumentRow {
+  /** Null is the "unknown source" row: live chunks that declare no `source_id`. */
+  sourceId: string | null;
+  indexName: string;
+  liveChunks: number;
+  neverRetrievedChunks: number;
+  /** Every live chunk of the document was never retrieved (`neverRetrievedChunks` = `liveChunks`). */
+  fullyNeverRetrieved: boolean;
+  /** Oldest "in the index since" of its chunks (first event seen). */
+  inIndexSince: string;
+}
+
+export interface NeverChunkRow {
+  chunkId: string;
+  indexName: string;
+  sourceId: string | null;
+  version: string | null;
+  inIndexSince: string;
+}
+
+export type NeverRetrievedItems =
+  | { level: "documents"; items: NeverDocumentRow[]; nextCursor: string | null }
+  | { level: "chunks"; items: NeverChunkRow[]; nextCursor: string | null };
+
+export interface NeverRetrievedContent {
+  guard: MatchGuard;
+  /** Never retrieved live chunks over live chunks in the range. */
+  total: Ratio;
+  page: NeverRetrievedItems;
+}
+
+/** Response of `GET .../data/never-retrieved`. */
+export interface NeverRetrieved {
+  environmentId: string;
+  range: AppliedRange;
+  result: Figure<NeverRetrievedContent>;
 }
