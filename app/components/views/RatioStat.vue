@@ -4,6 +4,7 @@
  * no figure: a ratio is never invented from a missing signal.
  */
 import type { MetricResult } from "#shared/metrics";
+import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import { formatRatio } from "@/lib/format";
 
@@ -64,7 +65,7 @@ defineProps<{ metric: MetricResult }>();
         />
       </div>
       <p v-if="metric.reason" class="mt-2 text-xs text-muted-foreground">
-        {{ metric.reason }}
+        <DocLinkedText :text="metric.reason" />
       </p>
     </template>
     <div v-else class="mt-4">

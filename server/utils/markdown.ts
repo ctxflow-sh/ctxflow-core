@@ -17,6 +17,30 @@ md.renderer.rules.heading_open = (tokens, i, options, _env, self) => {
   return self.renderToken(tokens, i, options);
 };
 
+/**
+ * `<a id="name"></a>` alone in a paragraph is an explicit anchor (guides use it for stable link
+ * targets). It is the only HTML let through, and only in this exact shape with a plain id.
+ */
+const ANCHOR = /^<a id="([a-z0-9-]+)"><\/a>$/;
+
+md.core.ruler.push("explicit_anchor", (state) => {
+  const tokens = state.tokens;
+  for (let i = 0; i + 2 < tokens.length; i++) {
+    const [open, inline, close] = [tokens[i], tokens[i + 1], tokens[i + 2]];
+    const id = ANCHOR.exec(inline?.content ?? "")?.[1];
+    if (
+      open?.type !== "paragraph_open" ||
+      close?.type !== "paragraph_close" ||
+      id === undefined
+    ) {
+      continue;
+    }
+    const html = new state.Token("html_block", "", 0);
+    html.content = `<a id="${id}"></a>\n`;
+    tokens.splice(i, 3, html);
+  }
+});
+
 md.renderer.rules.link_open = (tokens, i, options, _env, self) => {
   const token = tokens[i];
   const href = String(token?.attrGet("href") ?? "");
