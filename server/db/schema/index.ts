@@ -5,3 +5,4 @@ export * from "./ledger";
 export * from "./agent";
 export * from "./observe";
 export * from "./control";
+export * from "./text";

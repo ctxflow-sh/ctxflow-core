@@ -1,6 +1,10 @@
+import { sql } from "drizzle-orm";
 import {
+  boolean,
+  check,
   foreignKey,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -30,11 +34,22 @@ export const project = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
+    /**
+     * «Store text» (ADR-014): content attributes are accepted and kept in `span_text`. When off,
+     * ingestion rejects content as the custody guard of ADR-006 did.
+     */
+    storeText: boolean("store_text").notNull().default(true),
+    /** Days the text is kept, from its arrival; the sweep deletes it after. */
+    textRetentionDays: integer("text_retention_days").notNull().default(30),
   },
   (table) => [
     uniqueIndex("project_tenant_slug_uq").on(table.tenantId, table.slug),
     // Target of the composite FK from environment: keeps tenant_id consistent.
     unique("project_tenant_id_id_uq").on(table.tenantId, table.id),
+    check(
+      "project_text_retention_ck",
+      sql`${table.textRetentionDays} between 1 and 3650`,
+    ),
   ],
 );
 
@@ -51,8 +66,17 @@ export const environment = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
+    /**
+     * Custody mode the SDK last declared (`ctxflow.custody.mode` resource attribute: `off`, `on`
+     * or `collector`); null until a producer declares it.
+     */
+    custodyMode: text("custody_mode"),
   },
   (table) => [
+    check(
+      "environment_custody_mode_ck",
+      sql`${table.custodyMode} in ('off', 'on', 'collector')`,
+    ),
     // Composite FK: an environment can never point at a project of another tenant.
     foreignKey({
       columns: [table.tenantId, table.projectId],
