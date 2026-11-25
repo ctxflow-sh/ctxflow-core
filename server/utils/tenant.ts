@@ -93,22 +93,23 @@ export function withEnvironment<T>(
       options.snapshot ? start(tx.execute(TX_SNAPSHOT)) : undefined,
       tenantSettings(tx, ctx.tenantId),
     ]);
-    prelude.catch(() => {});
-    const [env] = await start(
-      tx
-        .select({
-          projectId: schema.environment.projectId,
-          set: sql<string>`set_config('app.project_id', ${schema.environment.projectId}, true)`,
-        })
-        .from(schema.environment)
-        .where(
-          and(
-            eq(schema.environment.tenantId, ctx.tenantId),
-            eq(schema.environment.id, environmentId),
+    // The lookup is queued behind the settings; if they fail, their error is the one reported.
+    const [env] = await afterPrelude(prelude, () =>
+      start(
+        tx
+          .select({
+            projectId: schema.environment.projectId,
+            set: sql<string>`set_config('app.project_id', ${schema.environment.projectId}, true)`,
+          })
+          .from(schema.environment)
+          .where(
+            and(
+              eq(schema.environment.tenantId, ctx.tenantId),
+              eq(schema.environment.id, environmentId),
+            ),
           ),
-        ),
+      ),
     );
-    await prelude;
     if (!env) {
       throw createError({
         statusCode: 404,

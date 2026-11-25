@@ -39,7 +39,7 @@
     "markdown-it": "^15.0.3",
     "nodemailer": "^10.6.1",
     "nuxt": "^4.6.4",
-    "postgres": "^4.1.1",
+    "postgres": "4.1.1",
     "protobufjs": "^8.8.1",
     "reka-ui": "^2.11.0",
     "tailwind-merge": "^3.7.1",

@@ -24,7 +24,7 @@ import { environmentSignal } from "../db/schema";
 import { sliceFilters } from "./slice";
 import { metricTurn } from "./views";
 import type { LedgerContext } from "../ledger";
-import { memoPerTx } from "../utils/tx-memo";
+import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
 
 interface Sum {
@@ -198,6 +198,9 @@ export async function environmentMetrics(
   };
 }
 
+const signalsMemo = new MemoKey<SignalId[]>();
+const retrievalMemo = new MemoKey<boolean>();
+
 /**
  * The signals (S1-S11) present in the environment. Read once per transaction (the many helpers
  * of a request ask for it); each call gets its own set.
@@ -206,22 +209,19 @@ export async function presentSignals(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<Set<SignalId>> {
-  const signals = await memoPerTx(
-    tx,
-    `present-signals:${chain.environmentId}`,
-    async () =>
-      (
-        await tx
-          .select({ signal: environmentSignal.signal })
-          .from(environmentSignal)
-          .where(
-            and(
-              eq(environmentSignal.tenantId, chain.tenantId),
-              eq(environmentSignal.projectId, chain.projectId),
-              eq(environmentSignal.environmentId, chain.environmentId),
-            ),
-          )
-      ).map((r) => r.signal),
+  const signals = await signalsMemo.run(tx, chain.environmentId, async () =>
+    (
+      await tx
+        .select({ signal: environmentSignal.signal })
+        .from(environmentSignal)
+        .where(
+          and(
+            eq(environmentSignal.tenantId, chain.tenantId),
+            eq(environmentSignal.projectId, chain.projectId),
+            eq(environmentSignal.environmentId, chain.environmentId),
+          ),
+        )
+    ).map((r) => r.signal),
   );
   return new Set(signals);
 }
@@ -231,7 +231,7 @@ export function anyRetrievalCall(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<boolean> {
-  return memoPerTx(tx, `any-retrieval:${chain.environmentId}`, async () => {
+  return retrievalMemo.run(tx, chain.environmentId, async () => {
     const rows = await tx
       .select({ turnId: metricTurn.turnId })
       .from(metricTurn)

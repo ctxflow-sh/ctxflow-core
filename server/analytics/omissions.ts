@@ -47,7 +47,7 @@ import { sliceFilters } from "./slice";
 import { omission } from "./views";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
-import { memoPerTx } from "../utils/tx-memo";
+import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
 
 /** The reason of each kind, null when it is available. */
@@ -318,6 +318,11 @@ export async function turnOmissions(
   return { omissions: rows.map(toOmission), unavailable };
 }
 
+const kindsMemo = new MemoKey<{
+  available: OmissionKind[];
+  unavailable: UnavailableOmissionKind[];
+}>();
+
 /**
  * The omission kinds the environment can compute for conversations (signals present; stale needs
  * a known C6 somewhere) and those it cannot, with their reason. A kind that is not available is
@@ -330,24 +335,21 @@ export function conversationOmissionKinds(
   available: OmissionKind[];
   unavailable: UnavailableOmissionKind[];
 }> {
-  // Read once per transaction: the signals and the kinds cannot change inside a snapshot.
-  return memoPerTx(
-    tx,
-    `conversation-omission-kinds:${chain.environmentId}`,
-    async () => {
-      const [, present, hasRetrieval] = await Promise.all([
-        withoutJit(tx),
-        presentSignals(tx, chain),
-        anyRetrievalCall(tx, chain),
-      ]);
-      const c6 = await scopeC6(tx, chain, {}, present);
-      const reasons = await kindReasons(tx, chain, present, c6, hasRetrieval);
-      return {
-        available: availableKinds(reasons),
-        unavailable: unavailableKinds(reasons),
-      };
-    },
-  );
+  // Read once per transaction. Exact in a snapshot; the call sites that are READ COMMITTED
+  // (conversation turns) accept that the signals are those of the first read of the request.
+  return kindsMemo.run(tx, chain.environmentId, async () => {
+    const [, present, hasRetrieval] = await Promise.all([
+      withoutJit(tx),
+      presentSignals(tx, chain),
+      anyRetrievalCall(tx, chain),
+    ]);
+    const c6 = await scopeC6(tx, chain, {}, present);
+    const reasons = await kindReasons(tx, chain, present, c6, hasRetrieval);
+    return {
+      available: availableKinds(reasons),
+      unavailable: unavailableKinds(reasons),
+    };
+  });
 }
 
 /** `column in (conversations with an omission of kinds)`; the view runs once, see `withOmissionConversations`. */
