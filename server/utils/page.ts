@@ -1,7 +1,5 @@
-import { and, eq } from "drizzle-orm";
 import type { OmissionCounts, TurnSummary } from "#shared/agent-read";
-import { environment, type turn } from "../db/schema";
-import type { TenantContext } from "./require-permission";
+import type { turn } from "../db/schema";
 
 /** Encodes the keyset position (time, id) of the last row of a page. */
 export function encodeCursor(time: Date | null, id: number): string {
@@ -86,31 +84,6 @@ export function validCursorTime(time: string): boolean {
     !Number.isNaN(wall.getTime()) &&
     wall.toISOString().slice(0, 19) === time.slice(0, 19).replace(" ", "T")
   );
-}
-
-/** The project of an environment of the caller's tenant; throws 404 for any other environment. */
-export async function requireEnvironmentProject(
-  ctx: TenantContext,
-  environmentId: string,
-): Promise<string> {
-  const [env] = await withTenant(ctx, (tx) =>
-    tx
-      .select({ projectId: environment.projectId })
-      .from(environment)
-      .where(
-        and(
-          eq(environment.tenantId, ctx.tenantId),
-          eq(environment.id, environmentId),
-        ),
-      ),
-  );
-  if (!env) {
-    throw createError({
-      statusCode: 404,
-      statusMessage: "Environment not found",
-    });
-  }
-  return env.projectId;
 }
 
 /** Wire form of a `turn` row. */

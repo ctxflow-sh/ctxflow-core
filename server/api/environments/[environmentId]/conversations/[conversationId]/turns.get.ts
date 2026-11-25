@@ -11,7 +11,6 @@ import {
   omissionCountsOf,
   turnOmissionCounts,
 } from "../../../../../analytics/omissions";
-import { presentSignals } from "../../../../../analytics/metrics";
 
 const EPOCH = new Date(0);
 const startedKey = sql`coalesce(${turn.startedAt}, ${EPOCH.toISOString()}::timestamptz)`;
@@ -27,65 +26,60 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
     event,
     pageQuerySchema.parse,
   );
-  const projectId = await requireEnvironmentProject(ctx, environmentId);
   const after = cursor === undefined ? null : decodeCursor(cursor, false);
-  const scope = and(
-    eq(turn.tenantId, ctx.tenantId),
-    eq(turn.projectId, projectId),
-    eq(turn.environmentId, environmentId),
-    eq(turn.conversationId, conversationId),
-  );
-  const found = await withTenant(
-    ctx,
-    async (tx) => {
-      const [conv] = await tx
-        .select({ id: conversation.id })
-        .from(conversation)
-        .where(
-          and(
-            eq(conversation.tenantId, ctx.tenantId),
-            eq(conversation.projectId, projectId),
-            eq(conversation.environmentId, environmentId),
-            eq(conversation.id, conversationId),
-          ),
-        );
-      if (!conv) return null;
-      const rows = await tx
-        .select()
-        .from(turn)
-        .where(
-          and(
-            scope,
-            after
-              ? or(
-                  sql`${startedKey} > ${(after.time ?? EPOCH).toISOString()}::timestamptz`,
-                  and(
-                    sql`${startedKey} = ${(after.time ?? EPOCH).toISOString()}::timestamptz`,
-                    gt(turn.id, after.id),
-                  ),
-                )
-              : sql`true`,
-          ),
-        )
-        .orderBy(asc(startedKey), asc(turn.id))
-        .limit(limit + 1);
-      // Same kinds as the conversation list, so the icons of a conversation add up to its tabs.
-      const chain = { tenantId: ctx.tenantId, projectId, environmentId };
-      const { available } = await conversationOmissionKinds(
-        tx,
-        chain,
-        await presentSignals(tx, chain),
+  const found = await withEnvironment(ctx, environmentId, async (tx, chain) => {
+    const scope = and(
+      eq(turn.tenantId, chain.tenantId),
+      eq(turn.projectId, chain.projectId),
+      eq(turn.environmentId, chain.environmentId),
+      eq(turn.conversationId, conversationId),
+    );
+    // The existence check, the page and the signals are independent reads: queued together.
+    const convQuery = tx
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.tenantId, chain.tenantId),
+          eq(conversation.projectId, chain.projectId),
+          eq(conversation.environmentId, chain.environmentId),
+          eq(conversation.id, conversationId),
+        ),
       );
-      const counts = await turnOmissionCounts(
-        tx,
-        chain,
-        rows.slice(0, limit).map((r) => r.id),
-        available,
-      );
-      return { rows, counts, available: new Set(available) };
-    },
-    { projectId },
-  );
+    const rowsQuery = tx
+      .select()
+      .from(turn)
+      .where(
+        and(
+          scope,
+          after
+            ? or(
+                sql`${startedKey} > ${(after.time ?? EPOCH).toISOString()}::timestamptz`,
+                and(
+                  sql`${startedKey} = ${(after.time ?? EPOCH).toISOString()}::timestamptz`,
+                  gt(turn.id, after.id),
+                ),
+              )
+            : sql`true`,
+        ),
+      )
+      .orderBy(asc(startedKey), asc(turn.id))
+      .limit(limit + 1);
+    const [[conv], rows, { available }] = await Promise.all([
+      convQuery,
+      rowsQuery,
+      conversationOmissionKinds(tx, chain),
+    ]);
+    if (!conv) return null;
+    // Same kinds as the conversation list, so the icons of a conversation add up to its tabs.
+    const counts = await turnOmissionCounts(
+      tx,
+      chain,
+      rows.slice(0, limit).map((r) => r.id),
+      available,
+    );
+    return { rows, counts, available: new Set(available) };
+  });
   if (found === null) {
     throw createError({
       statusCode: 404,

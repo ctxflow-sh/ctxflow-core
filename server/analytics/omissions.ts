@@ -47,6 +47,7 @@ import { sliceFilters } from "./slice";
 import { omission } from "./views";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
+import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
 
 /** The reason of each kind, null when it is available. */
@@ -62,9 +63,12 @@ async function kindReasons(
   chain: LedgerContext,
   known?: ReadonlySet<SignalId>,
   c6?: Unavailable | null,
+  retrieval?: boolean,
 ): Promise<KindReasons> {
-  const present = known ?? (await presentSignals(tx, chain));
-  const hasRetrieval = await anyRetrievalCall(tx, chain);
+  const [present, hasRetrieval] = await Promise.all([
+    known ?? presentSignals(tx, chain),
+    retrieval ?? anyRetrievalCall(tx, chain),
+  ]);
   return new Map(
     OMISSION_KINDS.map((kind) => {
       const spec = OMISSION_CATALOG[kind];
@@ -296,10 +300,13 @@ export async function turnOmissions(
   chain: LedgerContext,
   turnId: number,
 ): Promise<{ omissions: Omission[]; unavailable: UnavailableOmissionKind[] }> {
-  await withoutJit(tx);
-  const present = await presentSignals(tx, chain);
+  const [, present, hasRetrieval] = await Promise.all([
+    withoutJit(tx),
+    presentSignals(tx, chain),
+    anyRetrievalCall(tx, chain),
+  ]);
   const c6 = await scopeC6(tx, chain, { turnId }, present);
-  const reasons = await kindReasons(tx, chain, present, c6);
+  const reasons = await kindReasons(tx, chain, present, c6, hasRetrieval);
   const available = availableKinds(reasons);
   const unavailable = unavailableKinds(reasons);
   if (available.length === 0) return { omissions: [], unavailable };
@@ -311,26 +318,38 @@ export async function turnOmissions(
   return { omissions: rows.map(toOmission), unavailable };
 }
 
+const kindsMemo = new MemoKey<{
+  available: OmissionKind[];
+  unavailable: UnavailableOmissionKind[];
+}>();
+
 /**
  * The omission kinds the environment can compute for conversations (signals present; stale needs
  * a known C6 somewhere) and those it cannot, with their reason. A kind that is not available is
- * "n/a", never a count of 0. `present` are the signals already read by the caller.
+ * "n/a", never a count of 0.
  */
-export async function conversationOmissionKinds(
+export function conversationOmissionKinds(
   tx: TenantTx,
   chain: LedgerContext,
-  present: ReadonlySet<SignalId>,
 ): Promise<{
   available: OmissionKind[];
   unavailable: UnavailableOmissionKind[];
 }> {
-  await withoutJit(tx);
-  const c6 = await scopeC6(tx, chain, {}, present);
-  const reasons = await kindReasons(tx, chain, present, c6);
-  return {
-    available: availableKinds(reasons),
-    unavailable: unavailableKinds(reasons),
-  };
+  // Read once per transaction. Exact in a snapshot; the call sites that are READ COMMITTED
+  // (conversation turns) accept that the signals are those of the first read of the request.
+  return kindsMemo.run(tx, chain.environmentId, async () => {
+    const [, present, hasRetrieval] = await Promise.all([
+      withoutJit(tx),
+      presentSignals(tx, chain),
+      anyRetrievalCall(tx, chain),
+    ]);
+    const c6 = await scopeC6(tx, chain, {}, present);
+    const reasons = await kindReasons(tx, chain, present, c6, hasRetrieval);
+    return {
+      available: availableKinds(reasons),
+      unavailable: unavailableKinds(reasons),
+    };
+  });
 }
 
 /** `column in (conversations with an omission of kinds)`; the view runs once, see `withOmissionConversations`. */

@@ -23,7 +23,6 @@ import {
 import type { LedgerContext } from "../ledger";
 import { decodeCursor, encodeCursor } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
-import { presentSignals } from "./metrics";
 import {
   conversationHasOmission,
   conversationOmissionCounts,
@@ -99,11 +98,9 @@ export async function listConversations(
   chain: LedgerContext,
   query: ConversationsQuery,
 ): Promise<ConversationPage> {
-  const present = await presentSignals(tx, chain);
   const { available: kinds, unavailable } = await conversationOmissionKinds(
     tx,
     chain,
-    present,
   );
   const filters = await conversationFilters(tx, chain, query);
   const empty: ConversationPage = {
@@ -192,11 +189,9 @@ export async function conversationIssueCounts(
   query: ConversationListFilters,
 ): Promise<IssueCounts> {
   const filters = await conversationFilters(tx, chain, query);
-  const present = await presentSignals(tx, chain);
   const { available: kinds, unavailable } = await conversationOmissionKinds(
     tx,
     chain,
-    present,
   );
   const empty: IssueCounts = {
     conversations: 0,
