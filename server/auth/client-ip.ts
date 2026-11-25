@@ -5,6 +5,8 @@ declare module "h3" {
   interface H3EventContext {
     /** Client address resolved by `server/middleware/client-ip.ts`; shared with in-process fetches. */
     clientIp?: string;
+    /** Nitro's per-runtime context; its entries are copied into the inner event of in-process fetches. */
+    _platform?: Record<string, unknown>;
   }
 }
 
