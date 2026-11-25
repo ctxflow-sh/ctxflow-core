@@ -5,12 +5,7 @@ import {
 } from "#shared/capabilities";
 import { UsageNotEvaluated } from "../../../semconv/generated";
 import { buildCapabilities } from "#shared/signal-capabilities";
-import {
-  environmentSignal,
-  turn,
-  usageAssessment,
-  usageUnevaluated,
-} from "../../../db/schema";
+import { turn, usageAssessment, usageUnevaluated } from "../../../db/schema";
 
 /**
  * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, their
@@ -28,22 +23,11 @@ export default defineEventHandler(
     const { rows, noText } = await withTenant(
       ctx,
       async (tx) => ({
-        rows: await tx
-          .select({
-            signal: environmentSignal.signal,
-            firstSeen: environmentSignal.firstSeen,
-            lastSeen: environmentSignal.lastSeen,
-            num: environmentSignal.coverageNum,
-            den: environmentSignal.coverageDen,
-          })
-          .from(environmentSignal)
-          .where(
-            and(
-              eq(environmentSignal.tenantId, ctx.tenantId),
-              eq(environmentSignal.projectId, projectId),
-              eq(environmentSignal.environmentId, environmentId),
-            ),
-          ),
+        rows: await readSignalSeen(tx, {
+          tenantId: ctx.tenantId,
+          projectId,
+          environmentId,
+        }),
         // Turns the worker could not evaluate for lack of text (M09 T3b): kept apart from S7.
         noText: await tx
           .select({
