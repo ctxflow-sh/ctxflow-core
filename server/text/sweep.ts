@@ -7,8 +7,8 @@
  * No cross-tenant function (no SECURITY DEFINER): the sweep lists the organizations (not under
  * RLS); per organization one short read-only transaction finds the projects with due text (one
  * probe on the partial index per project, pipelined); then each due project is expired in
- * batches, one short transaction per batch, until it is done or the deadline of the run
- * (Workers) is reached. The run starts at an organization that rotates every minute, so a cut
+ * batches, one short transaction per batch, until it is done, the organization has used its
+ * batches of the run, or the deadline of the run (Workers) is reached. The run starts at an organization that rotates every minute, so a cut
  * run never starves the organizations at the end of the list. Run by the scheduled task
  * `text:sweep` (Node and Workers).
  */
@@ -21,6 +21,11 @@ import { withTenant, type TenantTx } from "../utils/tenant";
 
 /** Rows one transaction expires. */
 const SWEEP_BATCH = 1000;
+/**
+ * Batches one organization may run per run: a heavy backlog goes on at the next runs, so it does
+ * not hold back the other organizations (the start also rotates).
+ */
+const MAX_BATCHES_PER_TENANT = 20;
 
 /** What one run did. */
 export interface TextSweepResult {
@@ -133,9 +138,11 @@ export async function sweepExpiredText(): Promise<TextSweepResult> {
     try {
       const projects = await dueProjects(tenantId);
       result.tenants += 1;
+      let batches = 0;
       for (const p of projects) {
         result.projects += 1;
-        while (!deadlineReached()) {
+        while (!deadlineReached() && batches < MAX_BATCHES_PER_TENANT) {
+          batches += 1;
           const n = await expireBatch(tenantId, p);
           result.expired += n;
           if (n < SWEEP_BATCH) break;
