@@ -12,7 +12,11 @@ import {
   FolderKanban,
   Plus,
 } from "@lucide/vue";
-import type { EnvironmentRow } from "#shared/environment-status";
+import {
+  glyphOf,
+  type EnvironmentRow,
+  type EnvironmentStatus,
+} from "#shared/environment-status";
 import IngestStatus from "@/components/app/IngestStatus.vue";
 import StatusDot from "@/components/app/StatusDot.vue";
 import {
@@ -31,13 +35,28 @@ const props = defineProps<{
   projects: readonly { id: string; name: string }[];
   environments: readonly EnvironmentRow[];
   currentId: string;
+  /** Live status of the current environment: the list row is older than the polling. */
+  liveStatus: EnvironmentStatus | null;
   now: number | null;
   variant: "sidebar" | "bar";
 }>();
+/** The menu opened: the other rows refresh (they are only as new as the last list load). */
+const emit = defineEmits<{ open: [] }>();
 
 const current = computed(
   () => props.environments.find((e) => e.id === props.currentId) ?? null,
 );
+/** Status of a row: the live one for the current environment. */
+function statusOf(row: EnvironmentRow): EnvironmentStatus {
+  return row.id === props.currentId && props.liveStatus !== null
+    ? props.liveStatus
+    : row.status;
+}
+const glyph = computed(() => {
+  const status =
+    current.value === null ? props.liveStatus : statusOf(current.value);
+  return status === null ? null : glyphOf(status);
+});
 const others = computed(() =>
   props.projects.filter((p) => p.id !== props.project.id),
 );
@@ -46,7 +65,7 @@ const keysTo = computed(() => `/projects/${props.project.id}`);
 </script>
 
 <template>
-  <DropdownMenu>
+  <DropdownMenu @update:open="(open: boolean) => open && emit('open')">
     <DropdownMenuTrigger as-child>
       <SidebarMenuButton
         v-if="variant === 'sidebar'"
@@ -62,11 +81,7 @@ const keysTo = computed(() => `/projects/${props.project.id}`);
             >{{ project.name }}</span
           >
           <span class="flex items-center gap-1.5 truncate font-medium">
-            <StatusDot
-              v-if="current"
-              :state="current.status.state"
-              :kind="current.status.kind"
-            />
+            <StatusDot v-if="glyph" :state="glyph.state" :tone="glyph.tone" />
             <span data-testid="env-switcher-name">{{ current?.name }}</span>
           </span>
         </span>
@@ -96,6 +111,7 @@ const keysTo = computed(() => `/projects/${props.project.id}`);
         <NuxtLink
           :to="environmentPath(project.id, e.id)"
           class="flex items-center gap-2"
+          :aria-current="e.id === currentId ? 'true' : undefined"
         >
           <Check
             :class="[
@@ -105,7 +121,7 @@ const keysTo = computed(() => `/projects/${props.project.id}`);
           />
           <span class="flex-1">{{ e.name }}</span>
           <IngestStatus
-            :status="e.status"
+            :status="statusOf(e)"
             :now="now"
             :keys-to="keysTo"
             compact

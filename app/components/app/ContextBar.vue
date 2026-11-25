@@ -26,6 +26,7 @@ defineProps<{
   now: number | null;
   keysTo: string;
 }>();
+defineEmits<{ "refresh-environments": [] }>();
 </script>
 
 <template>
@@ -63,13 +64,15 @@ defineProps<{
           :projects="projects"
           :environments="environments"
           :current-id="environmentId"
+          :live-status="status"
           :now="now"
           variant="bar"
+          @open="$emit('refresh-environments')"
         />
         <template v-if="status">
           <span class="text-muted-foreground/60" aria-hidden="true">·</span>
           <span class="hidden sm:contents">
-            <IngestStatus :status="status" :now="now" :keys-to="keysTo" />
+            <IngestStatus :status="status" :now="now" :keys-to="keysTo" live />
           </span>
           <span class="contents sm:hidden">
             <IngestStatus
@@ -77,6 +80,7 @@ defineProps<{
               :now="now"
               :keys-to="keysTo"
               compact
+              live
             />
           </span>
         </template>

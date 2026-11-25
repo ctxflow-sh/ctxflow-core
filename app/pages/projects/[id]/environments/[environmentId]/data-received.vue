@@ -9,7 +9,10 @@ import { formatDateTime } from "@/lib/format";
 const env = await useEnvironmentView();
 useHead({ title: () => `Data received · ${env.environmentName} · ctxflow` });
 
-const { data: status } = await useEnvironmentStatus(env.environmentId);
+const { status } = useEnvironmentStatus(
+  env.environmentId,
+  () => env.environment.status,
+);
 /** Silence is an alert unless the environment is Development, where it is the normal state. */
 const silent = computed(() => {
   const s = status.value;
@@ -32,7 +35,7 @@ const rejection = computed(() => status.value?.rejection ?? null);
       :info="`What the environment sends, what stopped and what each signal unlocks. An environment with no data for over ${SILENT_AFTER_MS / 3_600_000} hours is silent.`"
       class="!mb-0"
     />
-    <!-- One alert per screen: a rejected key outranks silence, silence outranks a stopped signal. -->
+    <!-- One alert per screen: a rejected key outranks a silent agent, which outranks a stopped signal. Quiet observers are not an alert: they send on changes only. -->
     <AlertLine
       v-if="rejection"
       tone="failed"
@@ -48,7 +51,7 @@ const rejection = computed(() => status.value?.rejection ?? null);
       }}.
     </AlertLine>
     <AlertLine v-else-if="silent" tone="attention">
-      No data since {{ formatDateTime(silent) }}.
+      No agent data since {{ formatDateTime(silent) }}.
     </AlertLine>
     <AlertLine v-else-if="stopped" tone="attention">
       {{ stopped.name }} stopped {{ stopped.daysAgo }} days ago; turns keep

@@ -1,8 +1,11 @@
-import { useIntervalFn } from "@vueuse/core";
+import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
 import { activeNavId } from "@/lib/nav";
 
 /** How often the status line looks again (the page itself polls faster until the first data). */
 const STATUS_POLL_MS = 30_000;
+
+/** Key of the project list of the switcher: refresh it after creating a project. */
+export const SHELL_PROJECTS_KEY = "shell-projects";
 
 /**
  * Context of the app shell: where the user is (organization, project, environment), the status of
@@ -30,7 +33,8 @@ export function useShell() {
   const projectId = computed(() => target.value?.projectId ?? null);
   const environmentId = computed(() => target.value?.environmentId ?? null);
 
-  const { data: environments } = useProjectEnvironments(projectId);
+  const { data: environments, refresh: refreshEnvironments } =
+    useProjectEnvironments(projectId);
   const { data: project } = useAsyncData(
     () => `project:${projectId.value ?? "none"}`,
     async () =>
@@ -41,22 +45,30 @@ export function useShell() {
           ),
     { watch: [projectId] },
   );
-  const { data: projects } = useAsyncData("shell-projects", () =>
+  const { data: projects } = useAsyncData(SHELL_PROJECTS_KEY, () =>
     fetcher<{ id: string; name: string; slug: string }[]>("/api/projects"),
   );
-  const { data: liveStatus, refresh: refreshStatus } =
-    useEnvironmentStatus(environmentId);
-  if (import.meta.client) {
-    useIntervalFn(() => void refreshStatus(), STATUS_POLL_MS);
-  }
-
   const environment = computed(
     () => environments.value?.find((e) => e.id === environmentId.value) ?? null,
   );
-  /** The live status of the current environment; the list row until it arrives. */
-  const status = computed(
-    () => liveStatus.value ?? environment.value?.status ?? null,
+  /** The live status of the current environment; the list row until the first poll. */
+  const { status, refresh: refreshStatus } = useEnvironmentStatus(
+    environmentId,
+    () => environment.value?.status ?? null,
   );
+  // Poll while the tab is visible; coming back to it refreshes at once.
+  if (import.meta.client) {
+    const visibility = useDocumentVisibility();
+    const poll = useIntervalFn(() => void refreshStatus(), STATUS_POLL_MS);
+    watch(visibility, (now) => {
+      if (now === "visible") {
+        void refreshStatus();
+        poll.resume();
+      } else {
+        poll.pause();
+      }
+    });
+  }
   const now = useClientNow();
 
   return {
@@ -65,6 +77,7 @@ export function useShell() {
     projects,
     environments,
     environment,
+    refreshEnvironments,
     environmentId,
     projectId,
     onEnvironment,

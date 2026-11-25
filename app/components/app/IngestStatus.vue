@@ -1,12 +1,21 @@
 <script setup lang="ts">
 /**
- * The ingest status line of an environment, one phrase with the state glyph: "receiving · 2 min
- * ago", "silent 7 days", "rejected: key revoked → Keys", "waiting for data", "no key → Keys".
- * `compact` drops the words the mobile bar has no room for. `now` is null until the page has
- * mounted, so the server render and the first client render agree.
+ * The ingest status line of an environment. Agent and observers apart: "Agent ● 2 min ago ·
+ * Observers ● 5 min ago", "Agent ◌ silent 7 days · Observers ● 5 min ago"; the observers part is
+ * left out when they never sent anything. `rejected` and `no key` come from the keys and replace
+ * both: "rejected: key revoked → Keys". `compact` (mobile bar, menus) shows the worst of the two
+ * dots and the short word of that side; both states stay in the text for screen readers. `now` is
+ * null until the page has mounted, so the server render and the first client render agree.
  */
 import type { RouteLocationRaw } from "vue-router";
-import { ingestTone, type EnvironmentStatus } from "#shared/environment-status";
+import {
+  ingestTone,
+  sideTone,
+  type EnvironmentStatus,
+  type IngestState,
+  type SideState,
+  type SideStatus,
+} from "#shared/environment-status";
 import StatusDot from "@/components/app/StatusDot.vue";
 import { REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
 import { formatDateTime } from "@/lib/format";
@@ -19,57 +28,80 @@ const props = defineProps<{
   compact?: boolean;
   /** No "→ Keys" link: the line sits inside another link. */
   linkless?: boolean;
+  /** Announce changes to assistive technology (the bar; not the menu rows). */
+  live?: boolean;
 }>();
 
 const DAY_MS = 86_400_000;
-/** Words of the line per state; `compact` is the short form of the mobile bar. */
-function wordOf(s: EnvironmentStatus, compact: boolean): string {
-  switch (s.state) {
-    case "receiving":
-      return "receiving";
-    case "silent":
-      return "silent";
-    case "rejected": {
-      if (compact) return "rejected";
-      const why =
-        s.rejection === null ? "" : REJECTION_LABEL[s.rejection.reason];
-      return `rejected: key ${why}`;
-    }
-    case "waiting":
-      return compact ? "waiting" : "waiting for data";
-    default:
-      return "no key";
-  }
+type SideName = "agent" | "observers";
+const LABEL: Record<SideName, string> = {
+  agent: "Agent",
+  observers: "Observers",
+};
+
+/** What one side says: "2 min ago", "silent 7 days" (short: "7 d"), "waiting". */
+function sayOf(side: SideStatus, short: boolean): string {
+  if (side.state === "waiting") return "waiting";
+  if (side.lastEventAt === null || props.now === null)
+    return side.state === "silent" ? "silent" : "receiving";
+  if (side.state === "receiving") return formatAgo(side.lastEventAt, props.now);
+  const days = Math.floor((props.now - Date.parse(side.lastEventAt)) / DAY_MS);
+  return short ? `silent ${days} d` : `silent ${days} days`;
 }
-/** The time part: "2 min ago" for receiving, "7 days" for silent; null until the clock exists. */
-function timePart(
-  s: EnvironmentStatus,
-  now: number | null,
-  compact: boolean,
-): string | null {
-  if (s.lastEventAt === null || now === null) return null;
-  if (s.state === "receiving") return formatAgo(s.lastEventAt, now);
-  if (s.state !== "silent") return null;
-  const days = Math.floor((now - Date.parse(s.lastEventAt)) / DAY_MS);
-  return compact ? `${days} d` : `${days} days`;
-}
-const text = computed(() => {
+
+/** The sides that exist, in line order. */
+const sides = computed(() => {
   const s = props.status;
-  const time = timePart(s, props.now, props.compact === true);
-  const word = wordOf(s, props.compact === true);
-  if (s.state === "receiving") {
-    if (time === null) return props.compact ? "" : word;
-    return props.compact ? time : `${word} · ${time}`;
-  }
-  return time === null ? word : `${word} ${time}`;
+  const list: { name: SideName; side: SideStatus }[] = [
+    { name: "agent", side: s.agent },
+  ];
+  if (s.observers !== null) list.push({ name: "observers", side: s.observers });
+  return list.map(({ name, side }) => ({
+    name,
+    side,
+    tone: sideTone(side.state, s.kind, name),
+    say: sayOf(side, props.compact === true),
+  }));
 });
-const linksKeys = computed(
+
+const RANK: Record<SideState, number> = { silent: 3, waiting: 2, receiving: 1 };
+/** The side that reads worst (agent on a tie): the one dot of the compact form. */
+const worst = computed(() =>
+  sides.value.reduce((a, b) =>
+    RANK[b.side.state] > RANK[a.side.state] ? b : a,
+  ),
+);
+
+/** The keys decide: the line is one phrase for both sides. */
+const blocked = computed(
   () => props.status.state === "rejected" || props.status.state === "no_key",
+);
+const blockedText = computed(() => {
+  const s = props.status;
+  if (s.state === "no_key") return "no key";
+  if (props.compact === true) return "rejected";
+  return `rejected: key ${s.rejection === null ? "" : REJECTION_LABEL[s.rejection.reason]}`;
+});
+const tone = computed(() => ingestTone(props.status.state, props.status.kind));
+const dotState = computed<IngestState>(() =>
+  blocked.value ? props.status.state : worst.value.side.state,
+);
+const dotTone = computed(() => (blocked.value ? tone.value : worst.value.tone));
+/** Full text of both sides, for screen readers and the title. */
+const spoken = computed(() =>
+  blocked.value
+    ? blockedText.value
+    : sides.value
+        .map((s) => `${LABEL[s.name]} ${sayOf(s.side, false)}`)
+        .join(", "),
+);
+const linksKeys = computed(
+  () => blocked.value && props.compact !== true && props.linkless !== true,
 );
 const title = computed(() =>
   props.status.lastEventAt === null
     ? undefined
-    : `Last data ${formatDateTime(props.status.lastEventAt)}`,
+    : `Last agent data ${formatDateTime(props.status.lastEventAt)}`,
 );
 </script>
 
@@ -77,22 +109,61 @@ const title = computed(() =>
   <span
     class="inline-flex items-center gap-1.5 text-sm whitespace-nowrap tabular-nums"
     :title="title"
+    :role="live ? 'status' : undefined"
+    :aria-live="live ? 'polite' : undefined"
     data-testid="ingest-status"
     :data-state="status.state"
-    :data-tone="ingestTone(status.state, status.kind)"
+    :data-tone="tone"
   >
-    <StatusDot :state="status.state" :kind="status.kind" />
-    <span
-      :class="
-        status.state === 'receiving'
-          ? 'text-muted-foreground'
-          : TONE_TEXT[ingestTone(status.state, status.kind)]
-      "
-      data-testid="ingest-status-text"
-      >{{ text }}</span
-    >
+    <span class="sr-only">{{ spoken }}</span>
+    <template v-if="blocked">
+      <StatusDot :state="dotState" :tone="dotTone" />
+      <span
+        :class="TONE_TEXT[tone]"
+        aria-hidden="true"
+        data-testid="ingest-status-text"
+        >{{ blockedText }}</span
+      >
+    </template>
+    <template v-else-if="compact">
+      <StatusDot :state="dotState" :tone="dotTone" />
+      <span
+        :class="
+          worst.side.state === 'receiving'
+            ? 'text-muted-foreground'
+            : TONE_TEXT[worst.tone]
+        "
+        aria-hidden="true"
+        data-testid="ingest-status-text"
+        >{{ worst.say }}</span
+      >
+    </template>
+    <template v-else>
+      <template v-for="(s, i) in sides" :key="s.name">
+        <span v-if="i > 0" class="text-muted-foreground/60" aria-hidden="true"
+          >·</span
+        >
+        <span
+          class="inline-flex items-center gap-1.5"
+          aria-hidden="true"
+          :data-testid="`ingest-${s.name}`"
+          :data-state="s.side.state"
+        >
+          <span class="text-muted-foreground">{{ LABEL[s.name] }}</span>
+          <StatusDot :state="s.side.state" :tone="s.tone" />
+          <span
+            :class="
+              s.side.state === 'receiving'
+                ? 'text-muted-foreground'
+                : TONE_TEXT[s.tone]
+            "
+            >{{ s.say }}</span
+          >
+        </span>
+      </template>
+    </template>
     <NuxtLink
-      v-if="linksKeys && !compact && !linkless"
+      v-if="linksKeys"
       :to="keysTo"
       class="text-primary underline-offset-2 hover:underline"
       data-testid="ingest-status-keys"

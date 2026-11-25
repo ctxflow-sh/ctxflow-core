@@ -35,6 +35,7 @@ const barEnvironmentId = computed(() =>
         :status="shell.status.value"
         :now="shell.now.value"
         :keys-to="keysTo"
+        @refresh-environments="shell.refreshEnvironments()"
       />
       <div data-testid="app-shell" class="min-w-0 flex-1 p-4 sm:p-8">
         <slot />

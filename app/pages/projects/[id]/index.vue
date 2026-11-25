@@ -42,9 +42,8 @@ if (error.value) {
     fatal: true,
   });
 }
-const { data: environments, refresh } = await useFetch(
-  `/api/projects/${eid}/environments`,
-);
+// The key the shell reads too: a new environment shows in the switcher at once.
+const { data: environments, refresh } = await useProjectEnvironments(id);
 useHead({ title: () => `${project.value?.name ?? "Project"} · ctxflow` });
 
 const name = ref("");

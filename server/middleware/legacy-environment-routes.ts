@@ -14,7 +14,11 @@ export default defineEventHandler((event) => {
   const url = getRequestURL(event);
   const match = LEGACY_VIEW.exec(url.pathname);
   const base = match?.[1];
-  const renamed = LEGACY_SEGMENTS[match?.[2] ?? ""];
+  const old = match?.[2] ?? "";
+  // Own keys only: `/constructor` must not resolve to `Object.prototype.constructor`.
+  const renamed = Object.hasOwn(LEGACY_SEGMENTS, old)
+    ? LEGACY_SEGMENTS[old]
+    : undefined;
   if (base === undefined || renamed === undefined) return;
   return sendRedirect(
     event,

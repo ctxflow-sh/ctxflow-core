@@ -4,8 +4,9 @@ import type { EnvironmentCapabilities, SignalId } from "./capabilities";
 import type { ApiKeySummary } from "./tenancy";
 
 /**
- * Ingest state of one environment, in priority order: a pending key rejection, then no data yet
- * (with or without a live key), then silence, else receiving.
+ * Overall ingest state of one environment, in priority order: a pending key rejection, no live key
+ * and no data, then the state of the agent (waiting, silent or receiving). Observers never change
+ * it: they are reported on their own (`observers`).
  */
 export type IngestState =
   "rejected" | "waiting" | "no_key" | "silent" | "receiving";
@@ -52,6 +53,18 @@ export function ingestTone(
   }
 }
 
+/** Tone of one side of the ingest: observers send on changes only, so their silence is never an alert. */
+export function sideTone(
+  state: SideState,
+  kind: EnvironmentKind,
+  side: "agent" | "observers",
+): IngestTone {
+  if (state === "receiving") return "ok";
+  if (state === "silent" && side === "agent" && kind !== "development")
+    return "attention";
+  return "neutral";
+}
+
 /** The newest pending rejection plus the key it hit, so the line can name it. */
 interface StatusRejection extends KeyRejection {
   keyId: string;
@@ -63,6 +76,15 @@ export const environmentStatusParamsSchema = z.object({
   environmentId: z.string().min(1),
 });
 
+/** State of one side (agent or observers): no data yet, silent for over a day, or receiving. */
+export type SideState = "waiting" | "silent" | "receiving";
+
+/** One side of the ingest: its state and the newest event of its signals (ISO 8601; null before the first). */
+export interface SideStatus {
+  state: SideState;
+  lastEventAt: string | null;
+}
+
 /**
  * Response of `GET /api/environments/:environmentId/status`, and the `status` of every row of
  * `GET /api/projects/:projectId/environments`.
@@ -70,10 +92,15 @@ export const environmentStatusParamsSchema = z.object({
 export interface EnvironmentStatus {
   environmentId: string;
   kind: EnvironmentKind;
+  /** Overall state: `rejected` and `no_key` come from the keys and cover both sides, else the agent's. */
   state: IngestState;
-  /** ISO 8601: newest event of any signal; null before the first one. */
+  /** The agent's traces (S1). Never `silent` before its first trace. */
+  agent: SideStatus;
+  /** The observers (S9, S10); null when they never sent anything. */
+  observers: SideStatus | null;
+  /** Same as `agent.lastEventAt`. */
   lastEventAt: string | null;
-  /** Set only in `rejected`: the newest pending 401. */
+  /** Set only in `rejected`: the newest pending 401. Null for callers without `apiKey:read`. */
   rejection: StatusRejection | null;
   /** Agent-side signals in state `stopped` while turns keep arriving. */
   stopped: { signal: SignalId; name: string; daysAgo: number }[];
@@ -92,17 +119,29 @@ export interface EnvironmentRow {
   status: EnvironmentStatus;
 }
 
-/** Newest `lastSeen` over all signals, ISO 8601; null when none was ever seen. */
-function newestEvent(caps: EnvironmentCapabilities): string | null {
+const OBSERVER_SIGNALS: readonly SignalId[] = ["S9", "S10"];
+
+/** Newest `lastSeen` among `signals` of the capabilities, ISO 8601; null when none was ever seen. */
+function newestEvent(
+  caps: EnvironmentCapabilities,
+  signals: readonly SignalId[],
+): string | null {
   let newest: string | null = null;
   for (const s of caps.signals) {
     if (
+      signals.includes(s.signal) &&
       s.lastSeen !== null &&
       (newest === null || Date.parse(s.lastSeen) > Date.parse(newest))
     )
       newest = s.lastSeen;
   }
   return newest;
+}
+
+function sideOf(lastEventAt: string | null, now: number): SideStatus {
+  if (lastEventAt === null) return { state: "waiting", lastEventAt };
+  const silent = now - Date.parse(lastEventAt) > SILENT_AFTER_MS;
+  return { state: silent ? "silent" : "receiving", lastEventAt };
 }
 
 /** The ingest status of an environment from its keys and signals at `now` (ms since epoch). */
@@ -112,7 +151,9 @@ export function deriveStatus(
   environmentKind: EnvironmentKind,
   now: number,
 ): EnvironmentStatus {
-  const lastEventAt = newestEvent(capabilities);
+  const agent = sideOf(newestEvent(capabilities, ["S1"]), now);
+  const observerLast = newestEvent(capabilities, OBSERVER_SIGNALS);
+  const observers = observerLast === null ? null : sideOf(observerLast, now);
   const activeKeys = keys.filter((k) => k.revokedAt === null).length;
   const stopped = capabilities.signals.flatMap((s) =>
     s.state === "stopped" && s.stoppedDaysAgo !== null
@@ -128,19 +169,43 @@ export function deriveStatus(
     )
       rejection = { ...r, keyId: k.id, keyName: k.name };
   }
-  let state: IngestState;
+  let state: IngestState = agent.state;
   if (rejection !== null) state = "rejected";
-  else if (lastEventAt === null)
-    state = activeKeys === 0 ? "no_key" : "waiting";
-  else if (now - Date.parse(lastEventAt) > SILENT_AFTER_MS) state = "silent";
-  else state = "receiving";
+  else if (activeKeys === 0 && agent.lastEventAt === null && observers === null)
+    state = "no_key";
   return {
     environmentId: capabilities.environmentId,
     kind: environmentKind,
     state,
-    lastEventAt,
+    agent,
+    observers,
+    lastEventAt: agent.lastEventAt,
     rejection,
     stopped,
     activeKeys,
+  };
+}
+
+const SIDE_RANK: Record<SideState, number> = {
+  silent: 3,
+  waiting: 2,
+  receiving: 1,
+};
+
+/** The one glyph of an environment: the keys' state, else the worse of the agent and the observers. */
+export function glyphOf(status: EnvironmentStatus): {
+  state: IngestState;
+  tone: IngestTone;
+} {
+  if (status.state === "rejected" || status.state === "no_key")
+    return { state: status.state, tone: ingestTone(status.state, status.kind) };
+  const obs = status.observers;
+  const side =
+    obs !== null && SIDE_RANK[obs.state] > SIDE_RANK[status.agent.state]
+      ? { side: obs, name: "observers" as const }
+      : { side: status.agent, name: "agent" as const };
+  return {
+    state: side.side.state,
+    tone: sideTone(side.side.state, status.kind, side.name),
   };
 }

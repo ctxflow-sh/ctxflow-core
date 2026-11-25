@@ -5,14 +5,17 @@ export const environmentStatusKey = (environmentId: string): string =>
   `environment-status:${environmentId}`;
 
 /**
- * Ingest status of an environment (`GET /api/environments/:id/status`). The shell and the views
- * read the same key, so one request serves both. A null id makes no request.
+ * Ingest status of an environment. It starts from `seed` (the environment's row of the project
+ * list, which already carries its status), so no request is made on load; `refresh` asks
+ * `GET /api/environments/:id/status` and the answer replaces the seed. The shell and the views
+ * share one key. A null id makes no request.
  */
 export function useEnvironmentStatus(
   environmentId: MaybeRefOrGetter<string | null>,
+  seed: MaybeRefOrGetter<EnvironmentStatus | null>,
 ) {
   const fetcher = useRequestFetch();
-  return useAsyncData<EnvironmentStatus | null>(
+  const { data, refresh } = useAsyncData<EnvironmentStatus | null>(
     () => environmentStatusKey(toValue(environmentId) ?? "none"),
     async () => {
       const id = toValue(environmentId);
@@ -22,6 +25,9 @@ export function useEnvironmentStatus(
             `/api/environments/${encodeURIComponent(id)}/status`,
           );
     },
-    { watch: [() => toValue(environmentId)] },
+    { watch: [() => toValue(environmentId)], immediate: false },
   );
+  /** The live answer once there is one, else the seed. */
+  const status = computed(() => data.value ?? toValue(seed));
+  return { status, refresh };
 }

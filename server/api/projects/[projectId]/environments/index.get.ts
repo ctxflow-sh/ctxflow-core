@@ -23,28 +23,11 @@ export default defineEventHandler(async (event): Promise<EnvironmentRow[]> => {
           statusMessage: "Project not found",
         });
       }
-      const now = Date.now();
-      const rows: EnvironmentRow[] = [];
-      for (const env of await readEnvironments(tx, ctx.tenantId, projectId)) {
-        rows.push({
-          id: env.id,
-          projectId: env.projectId,
-          name: env.name,
-          slug: env.slug,
-          createdAt: env.createdAt.toISOString(),
-          status: await readEnvironmentStatus(
-            tx,
-            {
-              tenantId: ctx.tenantId,
-              projectId,
-              environmentId: env.id,
-            },
-            env.slug,
-            now,
-          ),
-        });
-      }
-      return rows;
+      const rows = await readEnvironmentStatuses(tx, ctx, projectId);
+      return rows.map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+      }));
     },
     { projectId, snapshot: true },
   );

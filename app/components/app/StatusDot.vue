@@ -1,15 +1,13 @@
 <script setup lang="ts">
 /**
- * The ingest state as one glyph in the fixed palette: filled green dot (receiving), hollow ring
- * (silent: amber, grey in Development), red cross (rejected), pulsing grey dot (waiting), hollow
- * grey ring (no key).
+ * An ingest state as one glyph in the fixed palette: filled green dot (receiving), hollow ring
+ * (silent: amber for `attention`, grey for `neutral`), red cross (rejected), pulsing grey dot
+ * (waiting), hollow grey ring (no key).
  */
 import { X } from "@lucide/vue";
-import type { EnvironmentKind, IngestState } from "#shared/environment-status";
-import { ingestTone } from "#shared/environment-status";
+import type { IngestState, IngestTone } from "#shared/environment-status";
 
-const props = defineProps<{ state: IngestState; kind: EnvironmentKind }>();
-const tone = computed(() => ingestTone(props.state, props.kind));
+defineProps<{ state: IngestState; tone: IngestTone }>();
 </script>
 
 <template>

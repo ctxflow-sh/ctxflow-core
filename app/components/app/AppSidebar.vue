@@ -108,8 +108,10 @@ async function signOut(): Promise<void> {
               :projects="shell.projects.value ?? []"
               :environments="shell.environments.value ?? []"
               :current-id="environmentId"
+              :live-status="shell.status.value"
               :now="shell.now.value"
               variant="sidebar"
+              @open="shell.refreshEnvironments()"
             />
           </SidebarMenuItem>
         </SidebarMenu>
@@ -162,7 +164,9 @@ async function signOut(): Promise<void> {
             <NuxtLink
               :to="item.href"
               :aria-current="
-                item.id === shell.activeId.value ? 'page' : undefined
+                item.id === shell.activeId.value && route.path !== '/'
+                  ? 'page'
+                  : undefined
               "
               :data-testid="`nav-${item.id}`"
             >
