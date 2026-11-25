@@ -58,7 +58,7 @@ const rangeLabel = computed(() => {
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader :eyebrow="`Observe · ${env.environmentName}`" title="Usage">
+    <ViewHeader title="Usage">
       <Badge variant="outline" data-testid="usage-range">{{
         rangeLabel
       }}</Badge>
@@ -85,7 +85,7 @@ const rangeLabel = computed(() => {
         :counts-failed="countsError !== undefined && countsError !== null"
         :range="env.range.value"
         :conversations-path="env.pathOf('conversations')"
-        :documents-path="env.pathOf('catalog')"
+        :documents-path="env.pathOf('documents')"
         @retry-counts="refreshCounts()"
       />
     </EnvironmentGate>

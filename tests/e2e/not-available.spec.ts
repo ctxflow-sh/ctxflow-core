@@ -5,7 +5,7 @@ import { waitNormalized } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
 import { expect, test } from "./fixtures.ts";
 
-const VIEWS = ["conversations", "actions", "catalog", "usage"] as const;
+const VIEWS = ["conversations", "tools", "documents", "usage"] as const;
 
 /** Path of a view of the environment of `tenant`. */
 function viewPath(tenant: Tenant, segment: string): string {
@@ -121,7 +121,10 @@ test("views say what is not available and which integration unlocks it, never a 
       await page.goto(viewPath(base, view));
       await expect(page.getByTestId("waiting-for-data")).toBeVisible();
       await expect(page.getByTestId("waiting-S1")).toContainText("waiting");
+      // The how-to and the "check again" action sit behind the (i).
+      await page.getByTestId("waiting-info").click();
       await expect(page.getByTestId("waiting-check")).toBeVisible();
+      await page.keyboard.press("Escape");
       await expect(page.getByTestId("card-m3")).toHaveCount(0);
     }
   });
@@ -156,7 +159,7 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(page.getByTestId("conversation-row")).toHaveCount(0);
 
     // Actions: S3 is missing, so no totals and no empty list.
-    await page.goto(viewPath(tenant, "actions"));
+    await page.goto(viewPath(tenant, "tools"));
     const actions = page.getByTestId("unavailable-actions");
     await expect(actions).toBeVisible();
     await expect(actions.getByTestId("unlock-S3")).toContainText(
@@ -166,7 +169,7 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(page.getByTestId("actions-empty")).toHaveCount(0);
 
     // Catalog: S4 is missing, so no "No retrievals" fact.
-    await page.goto(viewPath(tenant, "catalog"));
+    await page.goto(viewPath(tenant, "documents"));
     const catalog = page.getByTestId("unavailable-catalog");
     await expect(catalog).toBeVisible();
     await expect(catalog.getByTestId("unlock-S4")).toContainText(
@@ -279,7 +282,7 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(page.getByTestId("issue-row-stale")).toHaveCount(0);
 
     // Catalog: documents stay, the used and assessed columns and the document names are flagged.
-    await page.goto(viewPath(tenant, "catalog"));
+    await page.goto(viewPath(tenant, "documents"));
     await expect(page.getByTestId("catalog-table")).toBeVisible();
     await expect(page.getByTestId("unavailable-catalog-usage")).toContainText(
       unlockedBy("S7"),
@@ -366,7 +369,7 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
     z.object({ result: figure }),
     (body) => body.result.unlockedBy,
   );
-  await page.goto(`${viewPath(tenant, "catalog")}?tab=never-retrieved`);
+  await page.goto(`${viewPath(tenant, "documents")}?tab=never-retrieved`);
   const never = page.getByTestId("figure-never");
   await expect(never).toHaveAttribute("data-status", "unavailable");
   await expect(never.getByTestId("figure-na")).toBeVisible();
@@ -380,33 +383,32 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   );
   await page.keyboard.press("Escape");
 
-  // Signals: S1 active, the others never seen, S8 and S11 not collected by this version.
-  await page.goto(viewPath(tenant, "signals"));
-  await expect(page.getByTestId("signal-S1")).toHaveAttribute(
+  // Data received: S1 active, the others never seen, S8 and S11 not collected by this version.
+  await page.goto(viewPath(tenant, "data-received"));
+  await expect(page.getByTestId("received-row-S1")).toHaveAttribute(
     "data-state",
     "active",
   );
   for (const id of ["S2", "S3", "S4", "S5", "S6", "S7", "S9", "S10"]) {
-    const row = page.getByTestId(`signal-${id}`);
+    const row = page.getByTestId(`received-row-${id}`);
     await expect(row).toHaveAttribute("data-state", "never_seen");
-    await expect(row.getByTestId("signal-coverage")).toHaveText("");
-    await row.getByTestId(`signal-info-${id}`).click();
+    await row.getByTestId(`received-info-${id}`).click();
+    await expect(page.getByTestId("received-coverage")).toHaveCount(0);
     await expect(page.getByTestId("figure-unlocked-by")).toContainText(
       unlockedBy(id),
     );
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("figure-unlocked-by")).toHaveCount(0);
   }
+  // S8 and S11 are one line under the groups, with each reason behind its (i).
+  await page.getByTestId("not-collected-info").click();
   for (const id of ["S8", "S11"]) {
-    const row = page.getByTestId(`signal-${id}`);
-    await expect(row).toHaveAttribute("data-state", "not_collected");
-    await row.getByTestId(`signal-info-${id}`).click();
-    await expect(page.getByTestId("signal-not-collected")).toContainText(
-      unlockedBy(id),
-    );
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("signal-not-collected")).toHaveCount(0);
+    await expect(
+      page.locator(`[data-testid="signal-not-collected"][data-signal="${id}"]`),
+    ).toContainText(unlockedBy(id));
   }
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("signal-not-collected")).toHaveCount(0);
   await expect(page.getByTestId("signals-view")).not.toContainText(/\b0 ?%/);
 });
 

@@ -79,9 +79,8 @@ const PAGES = [
 <template>
   <div class="mx-auto max-w-4xl">
     <ViewHeader
-      eyebrow="M08 · design"
       title="Design mockups"
-      description="Static mockups of the data views with sample data of a RAG support agent. Each page has a state switch: full, unavailable, empty, waiting."
+      info="Static mockups of the data views with sample data of a RAG support agent. Each page has a state switch: full, unavailable, empty, waiting."
     />
     <StateSwitcher :state="state" />
     <ul class="grid gap-4 sm:grid-cols-2" data-testid="design-index">

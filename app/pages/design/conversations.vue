@@ -51,7 +51,7 @@ const missing = computed(() =>
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader eyebrow="Observe · prod" title="Conversations" />
+    <ViewHeader title="Conversations" />
     <StateSwitcher :state="state" />
     <EnvironmentGate :state="state" :caps="caps" keys-href="/projects">
       <UnavailableBanner

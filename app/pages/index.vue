@@ -29,13 +29,7 @@ const { active } = useActiveEnvironment();
     <div v-if="active !== null">
       <Button as-child size="lg"
         ><NuxtLink
-          :to="
-            environmentPath(
-              active.projectId,
-              active.environmentId,
-              'conversations',
-            )
-          "
+          :to="environmentPath(active.projectId, active.environmentId)"
           data-testid="home-last-environment"
           >Continue where you left off</NuxtLink
         ></Button

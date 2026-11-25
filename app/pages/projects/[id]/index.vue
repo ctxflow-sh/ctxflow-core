@@ -18,6 +18,9 @@ import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
 import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
 
+/** Views linked from each row. Keys is left out until its page exists (phase 3b). */
+const VIEWS = ENVIRONMENT_NAV.filter((item) => item.id !== "keys");
+
 const route = useRoute();
 const id = String(route.params.id);
 if (!z.uuid().safeParse(id).success) {
@@ -39,9 +42,8 @@ if (error.value) {
     fatal: true,
   });
 }
-const { data: environments, refresh } = await useFetch(
-  `/api/projects/${eid}/environments`,
-);
+// The key the shell reads too: a new environment shows in the switcher at once.
+const { data: environments, refresh } = await useProjectEnvironments(id);
 useHead({ title: () => `${project.value?.name ?? "Project"} · ctxflow` });
 
 const name = ref("");
@@ -103,7 +105,7 @@ async function create(): Promise<void> {
     >
       To see data: create an API key in an environment below, send traces to the
       endpoint above with that key, then open the environment views
-      (Conversations, Actions, Catalog, Usage). The first data shows up within
+      (Conversations, Tools, Documents, Usage). The first data shows up within
       about a minute.
     </p>
 
@@ -151,11 +153,11 @@ async function create(): Promise<void> {
             <TableCell>
               <span class="flex flex-wrap gap-x-3 gap-y-1 text-sm">
                 <NuxtLink
-                  v-for="item in ENVIRONMENT_NAV"
-                  :key="item.segment"
+                  v-for="item in VIEWS"
+                  :key="item.id"
                   :to="environmentPath(id, env.id, item.segment)"
                   class="text-primary underline-offset-4 hover:underline"
-                  :data-testid="`env-view-${env.slug}-${item.segment}`"
+                  :data-testid="`env-view-${env.slug}-${item.id}`"
                   >{{ item.label }}</NuxtLink
                 >
               </span>

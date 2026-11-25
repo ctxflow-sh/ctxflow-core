@@ -329,7 +329,7 @@ What each view of the core needs:
 
 C6 can also be `ambiguous` when the polling window leaves the order of a change and a retrieval open, at either level.
 
-Rule of thumb: run the **source observer at N2** (it unlocks C6 for live sources, the lag of changes and "index up to date"), and the index observer at N1 or N2 according to whether you need the ID stability check. In the core, the Signals page shows which signals arrive and what each one unlocks.
+Rule of thumb: run the **source observer at N2** (it unlocks C6 for live sources, the lag of changes and "index up to date"), and the index observer at N1 or N2 according to whether you need the ID stability check. In the core, the Data received page shows which signals arrive and what each one unlocks.
 
 <a id="observer-compose"></a>
 

@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/table";
 import CodeBlock from "@/components/views/CodeBlock.vue";
 import KeyRejection from "@/components/views/KeyRejection.vue";
-import { pendingRejection } from "@/lib/api-keys";
+import { pendingRejection } from "#shared/api-keys";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import {

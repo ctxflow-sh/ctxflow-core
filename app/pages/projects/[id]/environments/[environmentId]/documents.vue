@@ -15,7 +15,7 @@ import { errorMessage } from "@/lib/errors";
 const env = await useEnvironmentView();
 const route = useRoute();
 const tab = computed(() => catalogTabOf(route.query.tab));
-useHead({ title: () => `Catalog · ${env.environmentName} · ctxflow` });
+useHead({ title: () => `Documents · ${env.environmentName} · ctxflow` });
 
 const pid = encodeURIComponent(env.projectId);
 const slice = computed(() => ({
@@ -125,9 +125,8 @@ function changePage(move: () => void): void {
 <template>
   <div class="mx-auto max-w-6xl">
     <ViewHeader
-      :eyebrow="`Observe · ${env.environmentName}`"
-      title="Consulted catalog"
-      description="Which documents and chunks the agent was handed, and how often the answer overlapped them."
+      title="Documents"
+      info="Which documents and chunks the agent was handed, and how often the answer overlapped them."
     />
     <EnvironmentGate
       :state="env.state.value"
@@ -150,11 +149,11 @@ function changePage(move: () => void): void {
         <CatalogTabs class="mb-4" :current="tab" :query="route.query" />
         <UnavailableBanner
           v-if="!available"
-          what="The consulted catalog"
+          what="Documents"
           :missing="env.missing(['S4'])"
           testid="unavailable-catalog"
         />
-        <ViewError v-else-if="error" what="the catalog" @retry="refresh()" />
+        <ViewError v-else-if="error" what="the documents" @retry="refresh()" />
         <template v-else-if="page">
           <p
             v-if="page.items.length === 0"

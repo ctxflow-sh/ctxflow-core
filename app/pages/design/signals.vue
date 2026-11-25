@@ -2,7 +2,7 @@
 /** Mockup (M13 T1): Signals page, what each signal is, whether it arrives and what it unlocks. */
 import DataViewPage from "@/components/design/DataViewPage.vue";
 import Scenario from "@/components/design/Scenario.vue";
-import SignalCoverage from "@/components/views/SignalCoverage.vue";
+import DataReceived from "@/components/views/DataReceived.vue";
 import { NOTHING_YET, ONLY_S1, TYPICAL } from "@/design/signals";
 
 useHead({ title: "Signals · design · ctxflow" });
@@ -52,13 +52,13 @@ const SCENARIOS = [
       title="Typical"
       note="S3 stopped; S8, S11 not collected."
     >
-      <SignalCoverage :caps="TYPICAL" />
+      <DataReceived :caps="TYPICAL" />
     </Scenario>
     <Scenario id="only-s1" title="Only agent spans" note="Others never seen.">
-      <SignalCoverage :caps="ONLY_S1" />
+      <DataReceived :caps="ONLY_S1" />
     </Scenario>
     <Scenario id="empty" title="Empty" note="No span yet.">
-      <SignalCoverage :caps="NOTHING_YET" />
+      <DataReceived :caps="NOTHING_YET" />
     </Scenario>
   </DataViewPage>
 </template>

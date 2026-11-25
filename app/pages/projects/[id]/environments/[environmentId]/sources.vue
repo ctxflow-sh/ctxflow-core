@@ -32,7 +32,7 @@ function older(): void {
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader :eyebrow="`Observe · ${env.environmentName}`" title="Sources" />
+    <ViewHeader title="Sources" />
     <EnvironmentGate
       :state="env.state.value"
       :caps="env.caps.value"

@@ -3,8 +3,8 @@
 import type { EnvironmentCapabilities } from "#shared/capabilities";
 import EmptyProject from "@/components/views/EmptyProject.vue";
 import KeyRejection from "@/components/views/KeyRejection.vue";
-import WaitingForData from "@/components/views/WaitingForData.vue";
-import { latestRejection } from "@/lib/api-keys";
+import WaitingLine from "@/components/views/WaitingLine.vue";
+import { latestRejection } from "#shared/api-keys";
 import type { ApiKeySummary } from "~~/shared/tenancy";
 
 const props = defineProps<{
@@ -35,7 +35,7 @@ const rejection = computed(() =>
     <KeyRejection :rejection="rejection" testid="key-rejected-chip" />
   </div>
   <EmptyProject v-if="state === 'empty'" :keys-href="keysHref" />
-  <WaitingForData
+  <WaitingLine
     v-else-if="state === 'waiting'"
     :caps="caps"
     @check="$emit('check')"

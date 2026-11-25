@@ -1,4 +1,4 @@
-import { useIntervalFn } from "@vueuse/core";
+import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
 import { toast } from "vue-sonner";
 import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
 import { errorStatus, isNotFound } from "@/lib/errors";
@@ -34,7 +34,7 @@ export async function useEnvironmentView() {
     { data: caps, error: capsError, refresh: refreshCaps },
     { data: keys, refresh: refreshKeys },
   ] = await Promise.all([
-    useFetch(`/api/projects/${pid}/environments`),
+    useProjectEnvironments(projectId),
     useFetch<EnvironmentCapabilities>(`/api/environments/${eid}/capabilities`),
     // Needs `apiKey:read`; a role without it gets no keys, which reads as "no key".
     useFetch(`/api/projects/${pid}/environments/${eid}/api-keys`, {
@@ -82,7 +82,7 @@ export async function useEnvironmentView() {
     return keys.value.some((k) => k.revokedAt === null) ? "waiting" : "empty";
   });
 
-  /** Reloads the signals and the keys: the "check again" action. */
+  /** Reloads the signals and the keys: the "check again" action. The status line has its own poller (the shell). */
   async function recheck(): Promise<void> {
     await Promise.all([refreshCaps(), refreshKeys()]);
   }
@@ -94,13 +94,21 @@ export async function useEnvironmentView() {
       const poll = useIntervalFn(() => void recheck(), POLL_MS, {
         immediate: false,
       });
-      if (state.value !== "ready") poll.resume();
-      watch(state, (now, before) => {
-        if (now === "ready") {
-          poll.pause();
-          if (before !== "ready") toast.success("The first data has arrived.");
-        } else {
+      const visibility = useDocumentVisibility();
+      /** Polls only while there is no data and the tab is visible. */
+      const sync = (): void => {
+        if (state.value !== "ready" && visibility.value === "visible")
           poll.resume();
+        else poll.pause();
+      };
+      sync();
+      watch(visibility, sync);
+      watch(state, (now, before) => {
+        sync();
+        if (now === "ready" && before !== "ready") {
+          // The status line moves on with the data without waiting for its own poll.
+          void refreshNuxtData(environmentStatusKey(environmentId));
+          toast.success("The first data has arrived.");
         }
       });
     });
@@ -156,7 +164,7 @@ export async function useEnvironmentView() {
     /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
-    /** Project page, where the API keys are created. */
+    /** Where the API keys are managed: the project page until the Keys view exists (phase 3b). */
     keysHref: `/projects/${pid}`,
   };
 }

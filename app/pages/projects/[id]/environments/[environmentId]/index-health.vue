@@ -22,10 +22,7 @@ env.refreshWhenReady(refresh);
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader
-      :eyebrow="`Observe · ${env.environmentName}`"
-      title="Index health"
-    />
+    <ViewHeader title="Index" />
     <EnvironmentGate
       :state="env.state.value"
       :caps="env.caps.value"

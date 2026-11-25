@@ -11,7 +11,7 @@ defineProps<{
 </script>
 
 <template>
-  <nav class="flex gap-1.5" data-testid="catalog-tabs" aria-label="Catalog">
+  <nav class="flex gap-1.5" data-testid="catalog-tabs" aria-label="Documents">
     <NuxtLink
       v-for="t in CATALOG_TABS"
       :key="t.id"

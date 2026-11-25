@@ -15,7 +15,7 @@ const omissions = computed(() => omissionSummaryFor(state.value));
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader eyebrow="Observe · prod" title="Usage">
+    <ViewHeader title="Usage">
       <Badge variant="outline" data-testid="usage-range">15 to 22 Nov</Badge>
       <Badge variant="outline">All agents</Badge>
     </ViewHeader>

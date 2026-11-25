@@ -214,10 +214,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader
-      :eyebrow="`Observe · ${view.environment.slug}`"
-      title="Conversations"
-    />
+    <ViewHeader title="Conversations" />
     <EnvironmentGate
       :state="view.state.value"
       :caps="view.caps.value"

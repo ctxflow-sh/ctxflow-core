@@ -1,38 +1,102 @@
 /**
  * Navigation of the environment-scoped views. Every view lives at
- * `/projects/:projectId/environments/:environmentId/<segment>`. This list feeds the sidebar and the
- * project page: a new environment view adds its entry here (and its page under
- * `app/pages/projects/[id]/environments/[environmentId]/`).
+ * `/projects/:projectId/environments/:environmentId/<segment>` (Health is the environment root,
+ * with no segment). This list feeds the sidebar and the project page: a new environment view adds
+ * its entry here (and its page under `app/pages/projects/[id]/environments/[environmentId]/`).
  */
 import type { Component } from "vue";
 import {
   Activity,
+  BookOpen,
+  FileText,
+  FolderKanban,
   Gauge,
-  Library,
+  HeartPulse,
+  KeyRound,
   MessagesSquare,
   Plug,
   Radio,
   RefreshCw,
+  Users,
   Wrench,
 } from "@lucide/vue";
 
 export interface EnvironmentNavItem {
-  /** Last path segment of the view. */
+  /** Stable id: the sidebar marks exactly one item active, by id. */
+  id: string;
+  /** Last path segment of the view; empty for Health, the environment root. */
   segment: string;
   label: string;
   icon: Component;
 }
 
-export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] = [
-  { segment: "conversations", label: "Conversations", icon: MessagesSquare },
-  { segment: "actions", label: "Actions", icon: Wrench },
-  { segment: "catalog", label: "Catalog", icon: Library },
-  { segment: "usage", label: "Usage", icon: Gauge },
-  // Segment `index-health`, not `index`: a Nuxt page named `index` is the route of the parent.
-  { segment: "index-health", label: "Index", icon: Activity },
-  { segment: "sources", label: "Sources", icon: RefreshCw },
-  { segment: "signals", label: "Signals", icon: Radio },
-  { segment: "adapters", label: "Adapters", icon: Plug },
+export interface EnvironmentNavGroup {
+  /** Null for the first group, which has no heading. */
+  label: string | null;
+  items: readonly EnvironmentNavItem[];
+}
+
+export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
+  {
+    label: null,
+    items: [
+      { id: "health", segment: "", label: "Health", icon: HeartPulse },
+      {
+        id: "conversations",
+        segment: "conversations",
+        label: "Conversations",
+        icon: MessagesSquare,
+      },
+      { id: "tools", segment: "tools", label: "Tools", icon: Wrench },
+      { id: "usage", segment: "usage", label: "Usage", icon: Gauge },
+    ],
+  },
+  {
+    label: "Knowledge",
+    items: [
+      {
+        id: "documents",
+        segment: "documents",
+        label: "Documents",
+        icon: FileText,
+      },
+      { id: "sources", segment: "sources", label: "Sources", icon: RefreshCw },
+      // Segment `index-health`, not `index`: a Nuxt page named `index` is the route of the parent.
+      { id: "index", segment: "index-health", label: "Index", icon: Activity },
+    ],
+  },
+  {
+    label: "Setup",
+    items: [
+      {
+        id: "data-received",
+        segment: "data-received",
+        label: "Data received",
+        icon: Radio,
+      },
+      // The Keys page arrives with phase 3b: until then its link is the project page (`keysHref`).
+      { id: "keys", segment: "keys", label: "Keys", icon: KeyRound },
+      { id: "adapters", segment: "adapters", label: "Adapters", icon: Plug },
+    ],
+  },
+];
+
+/** Every view of an environment, flat (project page links, active-item lookup). */
+export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
+  ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items);
+
+export interface OrganizationNavItem {
+  id: string;
+  href: string;
+  label: string;
+  icon: Component;
+}
+
+/** Organization links of the sidebar footer. */
+export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
+  { id: "members", href: "/members", label: "Members", icon: Users },
+  { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
+  { id: "docs", href: "/docs", label: "Docs", icon: BookOpen },
 ];
 
 /** Path of an environment (or of one of its views, with `segment`). */
@@ -42,5 +106,25 @@ export function environmentPath(
   segment?: string,
 ): string {
   const base = `/projects/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(environmentId)}`;
-  return segment === undefined ? base : `${base}/${segment}`;
+  return segment === undefined || segment === "" ? base : `${base}/${segment}`;
+}
+
+/**
+ * The one active item of the sidebar for `path`: the environment view whose segment it is under,
+ * else the organization page, else null. Turns belong to Conversations.
+ */
+export function activeNavId(path: string): string | null {
+  const match = /^\/projects\/[^/]+\/environments\/[^/]+(?:\/([^/]+))?/.exec(
+    path,
+  );
+  if (match !== null) {
+    const segment = match[1] ?? "";
+    if (segment === "turns") return "conversations";
+    return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
+  }
+  if (path === "/members" || path.startsWith("/members/")) return "members";
+  if (path === "/" || path === "/projects" || path.startsWith("/projects/"))
+    return "projects";
+  if (path === "/ui-kit") return "ui-kit";
+  return null;
 }

@@ -48,10 +48,7 @@ useHead({ title: "Conversation · ctxflow" });
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader
-      :eyebrow="`Observe · ${view.environment.slug}`"
-      title="Conversation"
-    />
+    <ViewHeader title="Conversation" />
     <ViewError
       v-if="error && !isAbort(error)"
       what="the conversation"

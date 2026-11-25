@@ -1,9 +1,18 @@
 <script setup lang="ts">
-/** App navigation sidebar. Collapses to an icon rail. */
-import type { Component } from "vue";
+/**
+ * App navigation: organization switcher, one project and environment switcher with its status
+ * glyph, the views of that environment in three groups, and the organization links with the user
+ * in the footer. Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is
+ * a sheet opened from the context bar.
+ */
 import { toast } from "vue-sonner";
-import { FolderKanban, House, LogOut, Palette, Users } from "lucide-vue-next";
-import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
+import { LogOut, Palette } from "@lucide/vue";
+import {
+  ENVIRONMENT_NAV_GROUPS,
+  ORGANIZATION_NAV,
+  environmentPath,
+} from "@/lib/nav";
+import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
 import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
@@ -19,64 +28,37 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
 
-interface NavItem {
-  to: string;
-  label: string;
-  icon: Component;
-}
+const props = defineProps<{
+  shell: ReturnType<typeof useShell>;
+  /** Where Keys goes until the Keys view exists. */
+  keysTo: string;
+}>();
 
-const NAV: { label: string; items: NavItem[] }[] = [
-  { label: "Observe", items: [{ to: "/", label: "Overview", icon: House }] },
-  {
-    label: "Organization",
-    items: [
-      { to: "/projects", label: "Projects", icon: FolderKanban },
-      { to: "/members", label: "Members", icon: Users },
-    ],
-  },
-  // The internal pages are not routed in production builds (see nuxt.config.ts).
-  ...(import.meta.dev
-    ? [
-        {
-          label: "System",
-          items: [{ to: "/ui-kit", label: "UI kit", icon: Palette }],
-        },
-      ]
-    : []),
-];
-
-const route = useRoute();
 const session = useSession();
-const { active: activeEnvironment, clear: forgetEnvironment } =
-  useActiveEnvironment();
-/** Views of the environment on screen, else the one looked at last; none until one is opened. */
-const environmentGroup = computed(() => {
-  const { id, environmentId } = route.params;
-  const env =
-    typeof id === "string" && typeof environmentId === "string"
-      ? { projectId: id, environmentId }
-      : activeEnvironment.value;
-  if (env === null) return null;
-  return {
-    label: "Environment",
-    items: ENVIRONMENT_NAV.map((item) => ({
-      to: environmentPath(env.projectId, env.environmentId, item.segment),
-      label: item.label,
-      icon: item.icon,
-    })),
-  };
-});
-/** Groups of the sidebar: the environment views follow "Observe". */
-const groups = computed(() => {
-  const [observe = { label: "Observe", items: [] }, ...rest] = NAV;
-  return [
-    observe,
-    ...(environmentGroup.value === null ? [] : [environmentGroup.value]),
-    ...rest,
-  ];
-});
+const { clear: forgetEnvironment } = useActiveEnvironment();
+const { isMobile, setOpenMobile } = useSidebar();
+const route = useRoute();
+// The sheet closes when a link is followed.
+watch(
+  () => route.fullPath,
+  () => {
+    if (isMobile.value) setOpenMobile(false);
+  },
+);
+
+const environmentId = computed(() => props.shell.environmentId.value);
+const projectId = computed(() => props.shell.projectId.value);
+/** Link of an environment view; Keys stays on the project page for now. */
+function hrefOf(id: string, segment: string): string | null {
+  if (projectId.value === null || environmentId.value === null) return null;
+  return id === "keys"
+    ? props.keysTo
+    : environmentPath(projectId.value, environmentId.value, segment);
+}
+const showUiKit = import.meta.dev;
 
 async function signOut(): Promise<void> {
   const { error } = await useAuthClient().signOut();
@@ -91,7 +73,7 @@ async function signOut(): Promise<void> {
 </script>
 
 <template>
-  <Sidebar collapsible="icon">
+  <Sidebar collapsible="icon" data-testid="sidebar">
     <SidebarHeader class="border-b border-sidebar-border">
       <NuxtLink
         to="/"
@@ -111,42 +93,104 @@ async function signOut(): Promise<void> {
       </NuxtLink>
     </SidebarHeader>
     <SidebarContent>
-      <SidebarGroup>
+      <SidebarGroup class="gap-1.5">
         <SidebarMenu>
           <SidebarMenuItem><OrgSwitcher /></SidebarMenuItem>
+          <SidebarMenuItem
+            v-if="
+              shell.project.value &&
+              environmentId !== null &&
+              shell.environment.value
+            "
+          >
+            <EnvSwitcher
+              :project="shell.project.value"
+              :projects="shell.projects.value ?? []"
+              :environments="shell.environments.value ?? []"
+              :current-id="environmentId"
+              :live-status="shell.status.value"
+              :now="shell.now.value"
+              variant="sidebar"
+              @open="shell.refreshEnvironments()"
+            />
+          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      <SidebarGroup v-for="group in groups" :key="group.label">
-        <SidebarGroupLabel
-          class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
+      <template v-if="projectId !== null && environmentId !== null">
+        <SidebarGroup
+          v-for="group in ENVIRONMENT_NAV_GROUPS"
+          :key="group.label ?? 'observe'"
+          class="py-1"
         >
-          {{ group.label }}
-        </SidebarGroupLabel>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SidebarMenuItem v-for="item in group.items" :key="item.to">
-              <SidebarMenuButton
-                as-child
-                :is-active="
-                  route.path === item.to ||
-                  (item.to !== '/' && route.path.startsWith(item.to + '/'))
-                "
-                :tooltip="item.label"
-              >
-                <NuxtLink :to="item.to" :data-testid="`nav-${item.to}`">
-                  <component :is="item.icon" />
-                  <span>{{ item.label }}</span>
-                </NuxtLink>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
+          <SidebarGroupLabel
+            v-if="group.label"
+            class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
+            >{{ group.label }}</SidebarGroupLabel
+          >
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem v-for="item in group.items" :key="item.id">
+                <SidebarMenuButton
+                  as-child
+                  :is-active="item.id === shell.activeId.value"
+                  :tooltip="item.label"
+                >
+                  <NuxtLink
+                    :to="hrefOf(item.id, item.segment) ?? '/'"
+                    :aria-current="
+                      item.id === shell.activeId.value ? 'page' : undefined
+                    "
+                    :data-testid="`nav-${item.id}`"
+                  >
+                    <component :is="item.icon" />
+                    <span>{{ item.label }}</span>
+                  </NuxtLink>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </template>
     </SidebarContent>
-    <SidebarFooter>
+    <SidebarFooter class="border-t border-sidebar-border">
       <SidebarMenu>
+        <SidebarMenuItem v-for="item in ORGANIZATION_NAV" :key="item.id">
+          <SidebarMenuButton
+            as-child
+            size="sm"
+            :is-active="item.id === shell.activeId.value"
+            :tooltip="item.label"
+          >
+            <NuxtLink
+              :to="item.href"
+              :aria-current="
+                item.id === shell.activeId.value && route.path !== '/'
+                  ? 'page'
+                  : undefined
+              "
+              :data-testid="`nav-${item.id}`"
+            >
+              <component :is="item.icon" />
+              <span>{{ item.label }}</span>
+            </NuxtLink>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        <!-- The internal pages are not routed in production builds (see nuxt.config.ts). -->
+        <SidebarMenuItem v-if="showUiKit">
+          <SidebarMenuButton
+            as-child
+            size="sm"
+            :is-active="shell.activeId.value === 'ui-kit'"
+            tooltip="UI kit"
+          >
+            <NuxtLink to="/ui-kit" data-testid="nav-ui-kit"
+              ><Palette /><span>UI kit</span></NuxtLink
+            >
+          </SidebarMenuButton>
+        </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton
+            size="sm"
             tooltip="Sign out"
             data-testid="sign-out"
             @click="signOut"
