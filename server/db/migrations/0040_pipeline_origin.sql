@@ -38,6 +38,32 @@ SELECT CASE
                  ORDER BY h.observed_at DESC, h.id DESC LIMIT 1), p_item_ref)
 END
 $ref$;
+--> statement-breakpoint
+-- `source_key` of an id: the id itself, or `sha256:<hex>` of a long one (`boundKey` in
+-- `server/normalize/keys.ts`, as `source_event.source_id` stores it).
+CREATE FUNCTION "bound_key"(p_value text)
+RETURNS text
+LANGUAGE sql IMMUTABLE AS $bk$
+SELECT CASE WHEN p_value IS NULL THEN NULL
+            WHEN length(p_value) <= 256 AND p_value NOT LIKE 'sha256:%' THEN p_value
+            ELSE 'sha256:' || encode(sha256(convert_to(p_value, 'UTF8')), 'hex') END
+$bk$;
+--> statement-breakpoint
+-- The `source_id` the pipeline wrote for the chunk an item is, as of t (its newest write that is
+-- not a delete); NULL when none, or when the item has no time.
+CREATE FUNCTION "chunk_source_at"(
+  p_tenant text, p_project text, p_environment text, p_item_ref text, p_text_hash text,
+  p_t timestamptz)
+RETURNS text
+LANGUAGE sql STABLE AS $cs$
+SELECT e.source_id FROM index_event e
+WHERE p_t IS NOT NULL AND e.tenant_id = p_tenant AND e.project_id = p_project
+  AND e.environment_id = p_environment
+  AND e.chunk_id = chunk_ref_of(p_tenant, p_project, p_environment, p_item_ref, p_text_hash)
+  AND e.observed_at <= p_t AND e.op <> 'delete' AND e.source_id IS NOT NULL
+ORDER BY e.observed_at DESC, e.id DESC LIMIT 1
+$cs$;
+--> statement-breakpoint
 
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION "lineage_verdict"(
@@ -70,7 +96,16 @@ SELECT
 FROM (SELECT p_tenant AS tenant_id, p_project AS project_id, p_environment AS environment_id,
              p_kind AS kind, p_item_ref AS item_ref, p_source_id AS source_id,
              p_source_key AS source_key, p_span_hash AS span_hash,
-             p_span_version AS span_version, p_t AS t, p_has_s9 AS has_s9,
+             p_span_version AS span_version,
+             -- The version the item stands for: the one it declares, else the one of the chunk the
+             -- index (the pipeline) says was written under its id at t.
+             coalesce(p_span_version,
+                      (SELECT e.source_version FROM index_event e
+                       WHERE e.tenant_id = p_tenant AND e.project_id = p_project
+                         AND e.environment_id = p_environment AND e.chunk_id = p_item_ref
+                         AND e.observed_at <= p_t AND e.op <> 'delete'
+                       ORDER BY e.observed_at DESC, e.id DESC LIMIT 1)) AS eff_version,
+             p_t AS t, p_has_s9 AS has_s9,
              p_has_s10 AS has_s10) i
 CROSS JOIN LATERAL (
   SELECT
@@ -319,8 +354,8 @@ CROSS JOIN LATERAL (
                    WHEN cur.deleted THEN 'source_deleted'
                    WHEN cur.origin = 'pipeline' AND (cur.source_hash IS NULL OR v.h IS NULL)
                         AND cur.version IS NOT NULL AND cur.version <> 'unversioned'
-                        AND i.span_version IS NOT NULL AND i.span_version <> 'unversioned'
-                     THEN CASE WHEN cur.version = i.span_version THEN 'version_match'
+                        AND i.eff_version IS NOT NULL AND i.eff_version <> 'unversioned'
+                     THEN CASE WHEN cur.version = i.eff_version THEN 'version_match'
                                ELSE 'version_mismatch' END
                    WHEN cur.level = 'N1' AND cur.origin = 'observer' THEN 'source_level_n1'
                    WHEN cur.source_hash IS NULL THEN 'no_published_hash'
@@ -331,8 +366,8 @@ CROSS JOIN LATERAL (
                    WHEN nxt.deleted THEN 'source_deleted'
                    WHEN nxt.origin = 'pipeline' AND (nxt.source_hash IS NULL OR v.h IS NULL)
                         AND nxt.version IS NOT NULL AND nxt.version <> 'unversioned'
-                        AND i.span_version IS NOT NULL AND i.span_version <> 'unversioned'
-                     THEN CASE WHEN nxt.version = i.span_version THEN 'version_match'
+                        AND i.eff_version IS NOT NULL AND i.eff_version <> 'unversioned'
+                     THEN CASE WHEN nxt.version = i.eff_version THEN 'version_match'
                                ELSE 'version_mismatch' END
                    WHEN nxt.level = 'N1' AND nxt.origin = 'observer' THEN 'source_level_n1'
                    WHEN nxt.source_hash IS NULL THEN 'no_published_hash'
@@ -452,7 +487,16 @@ FROM (
          chunk_ref_of(ci.tenant_id, ci.project_id, ci.environment_id, ci.item_ref,
                       ci.text_hash) AS item_ref,
          CASE WHEN ci.verifiable THEN ci.kind ELSE 'unverifiable' END AS kind,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') AS source_id, ci.source_key,
+         -- The source of the item: the one it declares, else the one the pipeline wrote for the chunk
+         -- (the read side of ADR-013 carries ids and hashes, not C1).
+         coalesce(nullif(ci.declared_c1 ->> 'ctxflow.source_id', ''),
+                  chunk_source_at(ci.tenant_id, ci.project_id, ci.environment_id,
+                                  ci.item_ref, ci.text_hash,
+                                  coalesce(tc.started_at, tu.started_at))) AS source_id,
+         coalesce(ci.source_key,
+                  bound_key(chunk_source_at(ci.tenant_id, ci.project_id, ci.environment_id,
+                                            ci.item_ref, ci.text_hash,
+                                            coalesce(tc.started_at, tu.started_at)))) AS source_key,
          nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
          nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
          coalesce(tc.started_at, tu.started_at) AS t,
@@ -486,8 +530,14 @@ FROM (
          coalesce(tc.started_at, tu.started_at) AS t,
          CASE WHEN tc.started_at IS NOT NULL THEN 'tool_call'
               WHEN tu.started_at IS NOT NULL THEN 'turn' END AS t_origin,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') AS source_id,
-         ci.source_key,
+         coalesce(nullif(ci.declared_c1 ->> 'ctxflow.source_id', ''),
+                  chunk_source_at(ci.tenant_id, ci.project_id, ci.environment_id, ci.item_ref,
+                                  ci.text_hash, coalesce(tc.started_at, tu.started_at)))
+           AS source_id,
+         coalesce(ci.source_key,
+                  bound_key(chunk_source_at(ci.tenant_id, ci.project_id, ci.environment_id,
+                                            ci.item_ref, ci.text_hash,
+                                            coalesce(tc.started_at, tu.started_at)))) AS source_key,
          nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
          nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
          s.has_s9, s.has_s10
@@ -757,3 +807,12 @@ WHERE u.n_rows > 0 AND m.emit;
 REVOKE ALL ON FUNCTION "chunk_ref_of"(text, text, text, text, text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION "chunk_ref_of"(text, text, text, text, text) TO ctxflow_app;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION "bound_key"(text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION "bound_key"(text) TO ctxflow_app;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION "chunk_source_at"(text, text, text, text, text, timestamptz) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION "chunk_source_at"(text, text, text, text, text, timestamptz)
+  TO ctxflow_app;
