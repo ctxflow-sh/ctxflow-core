@@ -184,12 +184,26 @@ export function conversationsFor(state: DesignState): ConversationSummary[] {
   const caps = capabilitiesFor(state);
   const s2 = hasSignals(caps, ["S2"]);
   const s3 = hasSignals(caps, ["S3"]);
+  const kinds = omissionSummaryFor(state).kinds;
+  /** Count of a kind in a conversation, null when the scenario cannot compute the kind. */
+  const availableCount = (
+    kind: (typeof OMISSION_KINDS)[number],
+    c: ConversationSummary,
+  ): number | null =>
+    kinds.find((k) => k.kind === kind)?.status === "available"
+      ? (c.omissionsByKind[kind] ?? 0)
+      : null;
   return CONVERSATIONS.map((c) => ({
     ...c,
     principalRef: s2 ? c.principalRef : null,
     toolCalls: s3 ? c.toolCalls : null,
     failedToolCalls: s3 ? c.failedToolCalls : null,
-    omissions: state === "full" ? c.omissions : null,
+    omissionsByKind: {
+      context_ignored: availableCount("context_ignored", c),
+      no_retrieval: availableCount("no_retrieval", c),
+      tool_failed: availableCount("tool_failed", c),
+      stale_context: availableCount("stale_context", c),
+    },
     omissionKindsUnavailable: omissionSummaryFor(state).kinds.flatMap((k) =>
       k.reason === null
         ? []
@@ -222,7 +236,13 @@ function conv(
     turnCount: turns,
     toolCalls: tools,
     failedToolCalls: failed,
-    omissions,
+    // Sample split: the tool failures as given, the rest half stale and half with no overlap.
+    omissionsByKind: {
+      context_ignored: Math.floor(omissions / 2),
+      no_retrieval: 0,
+      tool_failed: failed,
+      stale_context: Math.ceil(omissions / 2),
+    },
     omissionKindsUnavailable: [],
   };
 }

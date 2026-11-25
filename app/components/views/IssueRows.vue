@@ -1,42 +1,47 @@
 <script setup lang="ts">
 /**
  * Omissions as compact linked rows: icon · name · count · bar, each opening Conversations filtered
- * by that issue. "Unused context" comes last, grey, and stays out of the issue total.
+ * by that issue. "Unused context" comes last, grey, and stays out of the issue total. A kind the
+ * environment cannot compute is a row with "n/a" and its reason, never a 0.
  */
 import { ChevronRight } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
-import type { OmissionSummary } from "#shared/omissions";
-import {
-  ISSUE_LIST,
-  TONE_BAR,
-  TONE_TEXT,
-  type IssueCounts,
-  type IssueSlug,
-} from "@/design/ux-p1";
+import type { OmissionCounts } from "#shared/agent-read";
+import type { OmissionKindSummary } from "#shared/omissions";
+import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
+import { TONE_BAR, TONE_TEXT } from "@/lib/state-tone";
 
 const props = defineProps<{
-  summary: OmissionSummary;
-  /** Conversations with each issue, drawn as the bar over `conversations`. */
-  affected: IssueCounts;
+  /** The kinds to show (the summary of the environment, minus those folded into a missing-signal line). */
+  kinds: OmissionKindSummary[];
+  /** Conversations with each issue, drawn as the bar over `conversations`; null while unknown. */
+  affected: OmissionCounts | null;
   conversations: number;
   linkTo: (slug: IssueSlug) => RouteLocationRaw;
 }>();
 
 const rows = computed(() =>
-  ISSUE_LIST.map((spec) => ({
-    spec,
-    count: props.summary.kinds.find((k) => k.kind === spec.kind)?.count ?? null,
-    share:
-      props.conversations === 0
-        ? 0
-        : (props.affected[spec.kind] ?? 0) / props.conversations,
-  })),
+  ISSUE_LIST.flatMap((spec) => {
+    const kind = props.kinds.find((k) => k.kind === spec.kind);
+    if (kind === undefined) return [];
+    const affected = props.affected?.[spec.kind] ?? 0;
+    return [
+      {
+        spec,
+        kind,
+        share: props.conversations === 0 ? 0 : affected / props.conversations,
+      },
+    ];
+  }),
 );
 const total = computed(() =>
   rows.value
     .filter((r) => r.spec.actionable)
-    .reduce((n, r) => n + (r.count ?? 0), 0),
+    .reduce((n, r) => n + (r.kind.count ?? 0), 0),
+);
+const measured = computed(() =>
+  rows.value.some((r) => r.spec.actionable && r.kind.status === "available"),
 );
 </script>
 
@@ -46,10 +51,11 @@ const total = computed(() =>
     data-testid="issue-rows"
   >
     <h3
-      class="flex items-center gap-1.5 px-4 pt-4 pb-2 sm:px-5 text-sm font-medium"
+      class="flex items-center gap-1.5 px-4 pt-4 pb-2 text-sm font-medium sm:px-5"
     >
       Issues
       <span
+        v-if="measured"
         class="text-muted-foreground tabular-nums"
         data-testid="issue-total"
         >{{ total }}</span
@@ -70,11 +76,14 @@ const total = computed(() =>
         v-for="r in rows"
         :key="r.spec.slug"
         :class="!r.spec.actionable ? 'border-t border-border' : ''"
+        :data-testid="`issue-row-${r.spec.slug}`"
+        :data-status="r.kind.status"
       >
         <NuxtLink
+          v-if="r.kind.status === 'available'"
           :to="linkTo(r.spec.slug)"
-          class="group grid grid-cols-[1.25rem_minmax(0,1fr)_2rem_2.5rem_1rem] items-center gap-3 px-4 sm:grid-cols-[1.25rem_minmax(0,1fr)_3rem_minmax(0,6rem)_1rem] sm:px-5 py-2.5 transition-colors hover:bg-accent/30"
-          :data-testid="`issue-row-${r.spec.slug}`"
+          class="group grid grid-cols-[1.25rem_minmax(0,1fr)_2rem_2.5rem_1rem] items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/30 sm:grid-cols-[1.25rem_minmax(0,1fr)_3rem_minmax(0,6rem)_1rem] sm:px-5"
+          data-testid="issue-row-link"
         >
           <component
             :is="r.spec.icon"
@@ -89,11 +98,12 @@ const total = computed(() =>
           <span
             class="text-right text-sm font-semibold tabular-nums"
             :class="
-              r.spec.actionable && (r.count ?? 0) > 0
+              r.spec.actionable && (r.kind.count ?? 0) > 0
                 ? TONE_TEXT[r.spec.tone]
                 : 'text-muted-foreground'
             "
-            >{{ r.count ?? "n/a" }}</span
+            data-testid="issue-count"
+            >{{ r.kind.count }}</span
           >
           <span class="h-1 overflow-hidden rounded-full bg-muted">
             <span
@@ -107,6 +117,26 @@ const total = computed(() =>
             aria-hidden="true"
           />
         </NuxtLink>
+        <div v-else class="flex flex-col gap-0.5 px-4 py-2.5 sm:px-5">
+          <div class="flex items-center gap-3">
+            <component
+              :is="r.spec.icon"
+              class="size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span
+              class="min-w-0 flex-1 truncate text-sm text-muted-foreground"
+              >{{ r.spec.label }}</span
+            >
+            <span class="text-sm text-muted-foreground">n/a</span>
+          </div>
+          <p
+            class="pl-7 text-xs text-muted-foreground"
+            data-testid="issue-row-reason"
+          >
+            {{ r.kind.reason }}
+          </p>
+        </div>
       </li>
     </ul>
   </section>

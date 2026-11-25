@@ -5,22 +5,24 @@
  */
 import type { LocationQuery } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
-import {
-  ISSUE_LIST,
-  TONE_TEXT,
-  type IssueCounts,
-  type IssueSlug,
-} from "@/design/ux-p1";
+import type { OmissionCounts } from "#shared/agent-read";
+import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
+import { TONE_TEXT } from "@/lib/state-tone";
 
 const props = defineProps<{
   active: IssueSlug | null;
-  counts: IssueCounts;
+  counts: OmissionCounts;
   /** Current query; the chips change `issue` only and keep the other filters. */
   query: LocationQuery;
 }>();
 
 function withIssue(slug: IssueSlug | null): LocationQuery {
-  const { issue: _drop, ...rest } = props.query;
+  // A new issue starts at the newest page: the cursor of the old list does not apply.
+  const rest = Object.fromEntries(
+    Object.entries(props.query).filter(
+      ([k]) => k !== "issue" && k !== "cursor",
+    ),
+  );
   return slug === null ? rest : { ...rest, issue: slug };
 }
 

@@ -35,7 +35,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await page.getByTestId("env-view-prod-conversations").click();
 
   // The 12 conversations of the fixture, newest first; open the one with a retrieval and a tool.
-  await expect(page.getByTestId("conversations-table")).toBeVisible();
+  await expect(page.getByTestId("conversation-list")).toBeVisible();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
   await page
     .locator(

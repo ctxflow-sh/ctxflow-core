@@ -1,9 +1,10 @@
 <script setup lang="ts">
-/** Conversations of an environment: filters (user, agent, dates), keyset pagination and per-row facts. */
-import type { ConversationSummary } from "#shared/agent-read";
+/** Conversations of an environment: filters (issue, user, agent, document, dates), keyset pagination and per-row issues. */
+import type { ConversationSummary, IssueCounts } from "#shared/agent-read";
+import { ISSUES, issueSlugOf } from "@/lib/issues";
 import { isDay } from "@/lib/range";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
-import ConversationsTable from "@/components/views/ConversationsTable.vue";
+import ConversationList from "@/components/views/ConversationList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
@@ -36,6 +37,8 @@ function fromQuery(): Filters {
     from: param("from"),
     to: param("to"),
     dateMode: param("dateMode") === "active" ? "active" : "started",
+    issue: issueSlugOf(param("issue")),
+    document: param("document"),
   };
 }
 /** The URL query of a filter set (empty values left out); no cursor: a filter change starts at the newest page. */
@@ -46,6 +49,8 @@ function toQuery(f: Filters): Record<string, string> {
   if (f.from !== "") q.from = f.from;
   if (f.to !== "") q.to = f.to;
   if (f.dateMode !== "started") q.dateMode = f.dateMode;
+  if (f.issue !== null) q.issue = f.issue;
+  if (f.document !== "") q.document = f.document;
   return q;
 }
 /** The string params of the URL query: what the way back from a turn restores. */
@@ -112,9 +117,8 @@ const range = computed(() => {
 const pager = useUrlCursor("cursor");
 const cursor = pager.cursor;
 listQuery.value = stringParams();
-const query = computed(() => ({
-  limit: PAGE_SIZE,
-  cursor: cursor.value,
+/** The filters the list and the issue counts share (the URL's `issue` is the API's `kind`, so not here). */
+const sliceQuery = computed(() => ({
   user:
     userDisabled.value || filters.value.principalRef.trim() === ""
       ? undefined
@@ -123,13 +127,26 @@ const query = computed(() => ({
   from: range.value.invalid ? undefined : range.value.from,
   to: range.value.invalid ? undefined : range.value.to,
   dateMode: filters.value.dateMode,
+  document: filters.value.document === "" ? undefined : filters.value.document,
+}));
+const query = computed(() => ({
+  ...sliceQuery.value,
+  limit: PAGE_SIZE,
+  cursor: cursor.value,
+  kind:
+    filters.value.issue === null ? undefined : ISSUES[filters.value.issue].kind,
 }));
 const {
   data: page,
   error,
   refresh,
 } = await useFetch(`/api/environments/${eid}/conversations`, { query });
-view.refreshWhenReady(refresh);
+const { data: issueCounts, refresh: refreshCounts } =
+  await useFetch<IssueCounts>(
+    `/api/environments/${eid}/conversations/issue-counts`,
+    { query: sliceQuery },
+  );
+view.refreshWhenReady(refresh, refreshCounts);
 const rows = computed<ConversationSummary[]>(() => page.value?.items ?? []);
 const nextCursor = computed(() => page.value?.nextCursor ?? null);
 
@@ -143,12 +160,20 @@ async function recheck(): Promise<void> {
   await view.recheck();
 }
 
-const filtered = computed(
+/** The filters other than the issue chip: what "Only <issue>" drops. */
+const otherFilters = computed(
   () =>
     filters.value.principalRef !== "" ||
     filters.value.agentId !== null ||
     filters.value.from !== "" ||
-    filters.value.to !== "",
+    filters.value.to !== "" ||
+    filters.value.document !== "",
+);
+const filtered = computed(
+  () => otherFilters.value || filters.value.issue !== null,
+);
+const issueSpec = computed(() =>
+  filters.value.issue === null ? null : ISSUES[filters.value.issue],
 );
 const missing = computed(() => view.missing(["S2", "S3", "S4", "S7"]));
 const missingIdentity = computed(() => view.missing(["S2"]));
@@ -159,7 +184,6 @@ const missingIdentity = computed(() => view.missing(["S2"]));
     <ViewHeader
       :eyebrow="`Observe · ${view.environment.slug}`"
       title="Conversations"
-      description="Newest first. Open a conversation to see the timeline of its turns."
     />
     <EnvironmentGate
       :state="view.state.value"
@@ -177,6 +201,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       />
       <ConversationFilters
         v-model="filters"
+        :issue-counts="issueCounts?.byKind ?? null"
         :agents="agents"
         :disabled="{ user: userDisabled }"
       />
@@ -189,10 +214,11 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         applied.
       </p>
       <ViewError v-if="error" what="the conversations" @retry="refresh()" />
-      <ConversationsTable
+      <ConversationList
         v-else-if="rows.length > 0"
         :rows="rows"
         :row-to="(r) => view.pathOf(`conversations/${r.id}`)"
+        :show-unused="filters.issue === 'unused'"
       />
       <UnavailableBanner
         v-else-if="!filtered && missingIdentity.length > 0"
@@ -207,13 +233,35 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       >
         No conversations yet in this environment.
       </p>
-      <p
+      <div
         v-else
-        class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
+        class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
         data-testid="conversations-no-match"
       >
-        No conversation matches these filters.
-      </p>
+        <p class="text-sm">
+          No conversation
+          {{
+            issueSpec === null
+              ? "matches these filters"
+              : `with ${issueSpec.label.toLowerCase()} for these filters`
+          }}.
+        </p>
+        <div class="flex flex-wrap justify-center gap-4 text-sm">
+          <NuxtLink
+            v-if="otherFilters && filters.issue !== null"
+            :to="{ query: { issue: filters.issue } }"
+            class="text-primary underline-offset-2 hover:underline"
+            data-testid="no-match-widen"
+            >Only {{ issueSpec?.label.toLowerCase() }}</NuxtLink
+          >
+          <NuxtLink
+            :to="{ query: {} }"
+            class="text-primary underline-offset-2 hover:underline"
+            data-testid="no-match-clear"
+            >Clear filters</NuxtLink
+          >
+        </div>
+      </div>
       <PaginationBar
         noun="conversations"
         :shown="rows.length"

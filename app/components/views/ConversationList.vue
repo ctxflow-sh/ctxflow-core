@@ -6,19 +6,19 @@
 import { Check, Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
 import type { RouteLocationRaw } from "vue-router";
-import IssueIcons from "@/components/design/ux/IssueIcons.vue";
-import type { ConversationRow } from "@/design/ux-p1";
+import IssueIcons from "@/components/views/IssueIcons.vue";
+import type { ConversationSummary } from "#shared/agent-read";
 import { formatDateTime } from "@/lib/format";
 
 defineProps<{
-  rows: ConversationRow[];
-  rowTo: (row: ConversationRow) => RouteLocationRaw;
+  rows: ConversationSummary[];
+  rowTo: (row: ConversationSummary) => RouteLocationRaw;
   /** Show "Unused context" icons (only while that filter is on). */
   showUnused: boolean;
 }>();
 
 const { copy, copied, text } = useClipboard({ copiedDuring: 1500 });
-const agentName = (r: ConversationRow): string =>
+const agentName = (r: ConversationSummary): string =>
   r.agent?.name ?? r.agent?.serviceName ?? "Unknown agent";
 </script>
 
@@ -38,7 +38,7 @@ const agentName = (r: ConversationRow): string =>
       <li
         v-for="r in rows"
         :key="r.id"
-        class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition md:py-2-colors hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] md:items-center md:gap-4"
+        class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors md:py-2 hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] md:items-center md:gap-4"
         data-testid="conversation-row"
         :data-conversation-id="r.id"
       >

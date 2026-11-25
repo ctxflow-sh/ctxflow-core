@@ -105,7 +105,13 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
             class="rounded-lg border border-border p-4"
             data-testid="usage-today"
           >
-            <UsageOverview :metrics="RAG_METRICS" :omissions="RAG_OMISSIONS" />
+            <UsageOverview
+              :metrics="RAG_METRICS"
+              :omissions="RAG_OMISSIONS"
+              :issue-counts="null"
+              conversations-path="/design/conversations"
+              documents-path="/design/catalog"
+            />
           </div>
         </div>
         <div>
@@ -118,6 +124,9 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
               :metrics="RAG_METRICS"
               :omissions="RAG_OMISSIONS"
               :caps="RAG_CAPS"
+              :issue-counts="null"
+              conversations-path="/design/conversations"
+              documents-path="/design/catalog"
             />
           </div>
         </div>
@@ -150,6 +159,9 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
               :omissions="RAG_TURN.omissions"
               :unavailable="turnUnavailable"
               :caps="RAG_CAPS"
+              :issue-counts="null"
+              conversations-path="/design/conversations"
+              documents-path="/design/catalog"
             />
           </div>
         </div>

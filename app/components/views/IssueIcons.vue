@@ -3,9 +3,16 @@
  * The issues of one conversation as icon + count, in the fixed state palette. "Unused context" is
  * left out unless `showUnused` (the Unused filter is on): it is a hint, not an issue.
  */
-import { ISSUE_LIST, TONE_TEXT, type OmissionCounts } from "@/design/ux-p1";
+import type { OmissionCounts } from "#shared/agent-read";
+import { ISSUE_LIST } from "@/lib/issues";
+import { TONE_TEXT } from "@/lib/state-tone";
 
 const props = defineProps<{ counts: OmissionCounts; showUnused?: boolean }>();
+
+/** Every issue kind is null: the environment cannot compute them, which is not "no issues". */
+const unmeasured = computed(() =>
+  ISSUE_LIST.every((i) => props.counts[i.kind] === null),
+);
 
 const shown = computed(() =>
   ISSUE_LIST.filter(
@@ -32,7 +39,14 @@ const shown = computed(() =>
       <span class="sr-only">{{ i.label }}:</span>{{ counts[i.kind] }}
     </li>
     <li
-      v-if="shown.length === 0"
+      v-if="shown.length === 0 && unmeasured"
+      class="text-sm text-muted-foreground"
+      data-testid="issues-na"
+    >
+      n/a
+    </li>
+    <li
+      v-else-if="shown.length === 0"
       class="text-muted-foreground"
       data-testid="no-issues"
     >

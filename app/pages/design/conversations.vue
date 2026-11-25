@@ -2,7 +2,7 @@
 /** Mockup: conversations list with filters and pagination. */
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
-import ConversationsTable from "@/components/views/ConversationsTable.vue";
+import ConversationList from "@/components/views/ConversationList.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
@@ -20,6 +20,8 @@ const filters = ref<Filters>({
   from: "",
   to: "",
   dateMode: "started",
+  issue: null,
+  document: "",
 });
 const pageIndex = ref(0);
 watch(filters, () => (pageIndex.value = 0), { deep: true });
@@ -49,11 +51,7 @@ const missing = computed(() =>
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader
-      eyebrow="Observe · prod"
-      title="Conversations"
-      description="Newest first. Open a conversation to see the timeline of its turns."
-    />
+    <ViewHeader eyebrow="Observe · prod" title="Conversations" />
     <StateSwitcher :state="state" />
     <EnvironmentGate :state="state" :caps="caps" keys-href="/projects">
       <UnavailableBanner
@@ -65,13 +63,15 @@ const missing = computed(() =>
       />
       <ConversationFilters
         v-model="filters"
+        :issue-counts="null"
         :agents="AGENTS"
         :disabled="{ user: missingSignals(caps, ['S2']).length > 0 }"
       />
-      <ConversationsTable
+      <ConversationList
         v-if="rows.length > 0"
         :rows="rows"
         :row-to="() => to('/design/turn')"
+        :show-unused="false"
       />
       <p
         v-else

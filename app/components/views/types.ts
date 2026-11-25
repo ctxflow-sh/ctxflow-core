@@ -3,6 +3,8 @@
  * wire types of `shared/`.
  */
 
+import type { IssueSlug } from "@/lib/issues";
+
 /** Filters of the conversations list (the query of `GET .../conversations`, as the inputs hold them). */
 export interface ConversationFilters {
   principalRef: string;
@@ -13,4 +15,8 @@ export interface ConversationFilters {
   to: string;
   /** Whether the dates bound the first time the conversation was seen or any activity in it. */
   dateMode: "started" | "active";
+  /** The Issues chip on (`?issue=`); null for all conversations. */
+  issue: IssueSlug | null;
+  /** Document (C1 `source_id`) the conversations retrieved, from Documents (`?document=`); empty for any. */
+  document: string;
 }
