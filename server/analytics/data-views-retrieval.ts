@@ -128,7 +128,9 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
     idx as (
       select distinct e.chunk_id from index_event e
       where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
-        and e.environment_id = ${chain.environmentId}),
+        and e.environment_id = ${chain.environmentId}
+        and (e.origin = 'pipeline'
+             or not env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}))),
     live as (
       select l.*,
         exists (select 1 from seen s where s.item_ref = l.chunk_id) as retrieved,

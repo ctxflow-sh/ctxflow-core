@@ -98,6 +98,9 @@ const NAME = "ctxflow";
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
 const VERSION = "13";
 
+/** OTLP status code ERROR. */
+const SPAN_STATUS_ERROR = 2;
+
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
 const SPAN_KIND_CLIENT = 3;
@@ -722,6 +725,13 @@ function writerName(ctx: Ctx): string {
  */
 function addIngestSpan(ctx: Ctx): void {
   const { span } = ctx.input;
+  // A parse, write or delete that failed changed nothing: it is no event.
+  if (
+    span.name !== INGEST_CHUNK_SPAN &&
+    span.status.code === SPAN_STATUS_ERROR
+  ) {
+    return;
+  }
   const keys = ingestKeys(ctx.input.spanAttributes);
   const prov: Provenance = {
     ...ctx.prov,
@@ -735,7 +745,9 @@ function addIngestSpan(ctx: Ctx): void {
   const kind = CHUNK_SPAN_KINDS[span.name];
   if (kind === undefined) return;
   // The pipeline removed a document from the index because the source no longer has it.
-  if (kind === "delete") addSourceEvent(ctx, keys, prov, "delete");
+  if (kind === "delete" && !namesChunks(ctx)) {
+    addSourceEvent(ctx, keys, prov, "delete");
+  }
   addPipelineSpan(ctx, kind, keys, prov);
 }
 
@@ -747,6 +759,13 @@ const CHUNK_SPAN_KINDS: Readonly<
   [INGEST_UPSERT_SPAN]: "upsert",
   [INGEST_DELETE_SPAN]: "delete",
 };
+
+/** The span lists chunk ids (a delete of chunks, not of a whole document). */
+function namesChunks(ctx: Ctx): boolean {
+  return rawList(ctx.input.spanAttributes, CHUNKS_IDS).some(
+    (v) => typeof v === "string" && v !== "",
+  );
+}
 
 /** A source event (and S10) from the C1 of an `ingest.parse` or `ingest.delete` span. */
 function addSourceEvent(
@@ -770,7 +789,7 @@ function addSourceEvent(
     eventId: `pipeline:${span.traceId}:${span.spanId}${op === "delete" ? ":delete" : ""}`,
     op,
     level: withHash ? "N2" : "N1",
-    observedAt: nanoToTimestamp(span.endTimeUnixNano),
+    observedAt: nanoToTimestamp(span.endTimeUnixNano, 1),
     resync: false,
     origin: "pipeline",
     sourceName: writerName(ctx),
@@ -793,17 +812,13 @@ function addPipelineSpan(
   const text = (key: string): string[] =>
     rawList(a, key).map((v) => (typeof v === "string" ? v : ""));
   const ids = text(CHUNKS_IDS);
-  // A delete may name a document instead of chunks (the store removes all of its chunks).
-  const named =
-    ids.some((id) => id !== "") ||
-    (kind === "delete" && keys.sourceId !== undefined);
-  if (!named) return;
+  if (ids.every((id) => id === "")) return;
   ctx.out.pipelineSpans.push({
     kind,
     traceId: span.traceId,
     spanId: span.spanId,
     seq: ctx.input.seq,
-    at: nanoToTimestamp(span.endTimeUnixNano),
+    at: nanoToTimestamp(span.endTimeUnixNano, 1),
     indexName: writerName(ctx),
     ids,
     textHashes: text(CHUNKS_TEXT_HASHES),

@@ -33,6 +33,7 @@ export const C4_REASON_CODES = [
   "resync_gap",
   "multiple_indexes",
   "not_verifiable",
+  "content_mismatch",
 ] as const;
 export type C4ReasonCode = (typeof C4_REASON_CODES)[number];
 
@@ -44,6 +45,7 @@ export const C6_REASON_CODES = [
   "version_mismatch",
   "version_match",
   "not_verifiable",
+  "content_mismatch",
   "within_poll_window",
   "resync_gap",
   "multiple_sources",
@@ -66,6 +68,7 @@ export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
   version_mismatch: "stale",
   version_match: "current",
   not_verifiable: "unknown",
+  content_mismatch: "ambiguous",
   within_poll_window: "ambiguous",
   resync_gap: "ambiguous",
   multiple_sources: "ambiguous",
@@ -106,7 +109,9 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     version_match:
       "The version of the chunk was the one the pipeline had read from the source when it was retrieved",
     not_verifiable:
-      "The item has no id and no text to check: it is neither up to date nor stale",
+      "The item cannot be checked against the index: it has neither an id nor a text. It counts as neither up to date nor stale",
+    content_mismatch:
+      "The text the store returned is not the text the pipeline wrote under that id: neither current nor stale",
     multiple_sources:
       "Two sources publish the same source id with different hashes at that time",
     no_source_id: "The item does not declare ctxflow.source_id",

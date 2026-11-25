@@ -16,12 +16,12 @@ const SIGNAL_ANCHOR: Partial<Record<SignalId, string>> = {
 
 /** Anchor of the guide section by lineage reason code. */
 const REASON_ANCHOR: Partial<Record<C4ReasonCode | C6ReasonCode, string>> = {
-  no_index_signal: "observer-index",
-  never_observed: "observer-index",
-  no_source_signal: "observer-source",
-  source_not_observed: "observer-source",
+  no_index_signal: "source-hash",
+  never_observed: "source-hash",
+  no_source_signal: "source-hash",
+  source_not_observed: "source-hash",
   source_level_n1: "observer-source",
-  no_published_hash: "observer-source",
+  no_published_hash: "source-hash",
   no_item_hash: "source-hash",
 };
 

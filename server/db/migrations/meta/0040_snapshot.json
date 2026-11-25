@@ -1,5 +1,5 @@
 {
-  "id": "74feedc3-0651-4bd0-9563-7a6c086f5003",
+  "id": "aeff8f63-1881-40c2-9dad-ef1859aec69d",
   "prevId": "05e3b460-3192-48f6-8cfd-aea3e7ec4ac5",
   "version": "7",
   "dialect": "postgresql",
@@ -4910,6 +4910,34 @@
           "method": "btree",
           "with": {}
         },
+        "index_event_pipeline_idx": {
+          "name": "index_event_pipeline_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"index_event\".\"origin\" = 'pipeline'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "index_event_text_hash_idx": {
           "name": "index_event_text_hash_idx",
           "columns": [
@@ -5286,6 +5314,34 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "source_event_pipeline_idx": {
+          "name": "source_event_pipeline_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"source_event\".\"origin\" = 'pipeline'",
           "concurrently": false,
           "method": "btree",
           "with": {}

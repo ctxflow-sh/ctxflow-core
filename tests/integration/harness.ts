@@ -131,9 +131,10 @@ export async function ingestFixture(
   }
   for (const file of files) {
     for (const body of fixtureRequests(file)) {
-      // Unless `pipeline` is set, the scenario has no pipeline instrumentation: the `ingest.*` spans of the spike
-      // would add the pipeline's own view of the same index (ADR-013) and double the events; they
-      // stay in the ledger under another name.
+      // Unless `pipeline` is set, the scenario is an environment whose ingestion is not
+      // instrumented. The `ingest.*` spans of the spike would be the pipeline's own view of the
+      // same index and, as pipeline events win over the observer's (ADR-013), they would replace
+      // the observer figures under test. They stay in the ledger, renamed.
       if (options.pipeline !== true) hideIngestSpans(body);
       const res = await postTraces(server, tenant.secret, body);
       if (res.status !== 200) {

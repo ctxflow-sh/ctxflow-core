@@ -38,26 +38,6 @@ function chunkKeysById(
   return keys;
 }
 
-/** The delete of a whole document: `chunkId` is empty, the store expands it to the live chunks. */
-function documentDelete(s: PipelineSpanDraft): IndexEventDraft | undefined {
-  if (s.sourceId === undefined) return undefined;
-  return {
-    indexName: boundKey(s.indexName),
-    chunkId: "",
-    eventId: boundKey(`pipeline:${s.traceId}:${s.spanId}:delete:`),
-    op: "delete",
-    level: "N1",
-    observedAt: s.at,
-    resync: false,
-    origin: "pipeline",
-    sourceId: s.sourceId,
-    ...(s.sourceVersion === undefined
-      ? {}
-      : { sourceVersion: s.sourceVersion }),
-    prov: s.prov,
-  };
-}
-
 /** The event of one chunk of a write or delete span, with the keys the join found for it. */
 function chunkEvent(
   s: PipelineSpanDraft,
@@ -66,8 +46,16 @@ function chunkEvent(
   known: ChunkKeys | undefined,
 ): IndexEventDraft {
   const textHash = s.textHashes[i] || known?.textHash;
+  // The write span may declare only the source id (Unstructured uploads): the rest of C1 comes
+  // from the chunk span of the same source.
   const own = c1Of(s);
-  const c1 = own.sourceId === undefined ? (known ?? {}) : own;
+  const sameSource = known?.sourceId === own.sourceId;
+  const c1 =
+    own.sourceId === undefined
+      ? (known ?? {})
+      : sameSource
+        ? { ...known, ...own }
+        : own;
   const joined =
     known !== undefined && s.kind === "upsert" && known.seq !== s.seq;
   const seqs = joined ? [s.seq, known.seq].sort((a, b) => a - b) : [s.seq];
@@ -90,7 +78,9 @@ function chunkEvent(
  * Index events of the `ingest.upsert` and `ingest.delete` spans of one trace. Only the spans that
  * are new in the batch (`seq > after`) write events, plus the writes whose C1 comes from a chunk
  * span that is new (a chunk span that arrives after its write): the store enriches the row by its
- * event id. A write span that declares C1 itself keeps it. The op of a write is `insert`; the
+ * event id. A write span that declares C1 itself keeps it, completed by the chunk span of the same
+ * source. A delete of a whole document has no chunk ids: it is a source event, and the store
+ * expands it to the chunks live at that time. The op of a write is `insert`; the
  * store turns it into `update` when the chunk already has an event.
  */
 export function pipelineIndexEvents(
@@ -101,11 +91,6 @@ export function pipelineIndexEvents(
   const out: IndexEventDraft[] = [];
   for (const s of spans) {
     if (s.kind === "chunk") continue;
-    if (s.kind === "delete" && s.ids.every((id) => id === "")) {
-      const doc = s.seq > after ? documentDelete(s) : undefined;
-      if (doc !== undefined) out.push(doc);
-      continue;
-    }
     s.ids.forEach((id, i) => {
       if (id === "") return;
       const known = keys.get(id);
@@ -138,7 +123,8 @@ function c1Keys(k: Partial<ChunkKeys>): Omit<ChunkKeys, "seq" | "textHash"> {
     embedModel,
   } = k;
   return {
-    ...(sourceId === undefined ? {} : { sourceId }),
+    // The bounded key, as `source_event.source_id` stores it: the two tables join on it.
+    ...(sourceId === undefined ? {} : { sourceId: boundKey(sourceId) }),
     ...(sourceVersion === undefined ? {} : { sourceVersion }),
     ...(sourceHash === undefined ? {} : { sourceHash }),
     ...(idMode === undefined ? {} : { idMode }),

@@ -65,13 +65,15 @@ export const nanoToDate = (nano: string): Date =>
 
 /**
  * A nanosecond epoch as an RFC 3339 UTC string with microseconds (what `timestamptz` keeps; a
- * JS `Date` would cut them to milliseconds).
+ * JS `Date` would cut them to milliseconds). `plusMicros` shifts it: an event is dated one
+ * microsecond after the end of its span, so a retrieval that starts at the very instant a write
+ * or a read ended is judged before it (ties count as "after the read").
  */
-export function nanoToTimestamp(nano: string): string {
-  const n = BigInt(nano);
-  const micros = (n / 1_000n) % 1_000_000n;
-  const seconds = new Date(Number(n / 1_000_000_000n) * 1000).toISOString();
-  return `${seconds.slice(0, 19)}.${micros.toString().padStart(6, "0")}Z`;
+export function nanoToTimestamp(nano: string, plusMicros = 0): string {
+  const micros = BigInt(nano) / 1_000n + BigInt(plusMicros);
+  const seconds = new Date(Number(micros / 1_000_000n) * 1000).toISOString();
+  const fraction = (micros % 1_000_000n).toString().padStart(6, "0");
+  return `${seconds.slice(0, 19)}.${fraction}Z`;
 }
 
 /** `ok`, `error` or `unset` from an OTLP status code (1 OK, 2 ERROR). */

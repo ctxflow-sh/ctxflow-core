@@ -114,6 +114,10 @@ export const indexEvent = pgTable(
       t.observedAt,
       t.id,
     ),
+    /** Does the environment have pipeline events (they win over the observer's, ADR-013). */
+    index("index_event_pipeline_idx")
+      .on(t.tenantId, t.projectId, t.environmentId)
+      .where(sql`${t.origin} = 'pipeline'`),
     /** By the HMAC text hash (join of a read item that carries no id, ADR-013). */
     index("index_event_text_hash_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.textHash, t.observedAt)
@@ -173,6 +177,9 @@ export const sourceEvent = pgTable(
       t.sourceId,
       t.observedAt,
     ),
+    index("source_event_pipeline_idx")
+      .on(t.tenantId, t.projectId, t.environmentId)
+      .where(sql`${t.origin} = 'pipeline'`),
     /** By source id in every source (the C6 lookup of a context item has no source name). */
     index("source_event_source_only_idx").on(
       t.tenantId,
