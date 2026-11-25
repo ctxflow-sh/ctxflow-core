@@ -77,13 +77,15 @@ export const SIGNAL_CATALOG: Record<
   },
   S9: {
     collected: true,
-    name: "Index observer",
-    unlockedBy: "index.change events (N1-N4)",
+    name: "Index writes",
+    unlockedBy:
+      "ingest.upsert spans of ctxflow-otel (chunk ids, C1, text hashes), or index.change events",
   },
   S10: {
     collected: true,
-    name: "Source observer",
-    unlockedBy: "source.version events",
+    name: "Source reads",
+    unlockedBy:
+      "ingest.parse spans of ctxflow-otel (source id, version, hash), or source.version events",
   },
   S11: {
     collected: false,

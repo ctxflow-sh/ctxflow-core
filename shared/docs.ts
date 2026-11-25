@@ -51,8 +51,8 @@ export const SIGNAL_GUIDE_ANCHOR: Partial<Record<SignalId, string>> = {
   S5: "source-hash",
   S6: "source-hash",
   S7: "usage",
-  S9: "observer-index",
-  S10: "observer-source",
+  S9: "source-hash",
+  S10: "source-hash",
 };
 
 /** Guide path (`/docs/quickstart#...`) of a signal; null when the guide has no section for it. */

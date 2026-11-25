@@ -63,6 +63,14 @@ export function stringifyScalars(
 export const nanoToDate = (nano: string): Date =>
   new Date(Number(BigInt(nano) / 1_000_000n));
 
+/** A nanosecond epoch as RFC 3339 UTC with microseconds, shifted by `plusMicros` (see the README). */
+export function nanoToTimestamp(nano: string, plusMicros = 0): string {
+  const micros = BigInt(nano) / 1_000n + BigInt(plusMicros);
+  const seconds = new Date(Number(micros / 1_000_000n) * 1000).toISOString();
+  const fraction = (micros % 1_000_000n).toString().padStart(6, "0");
+  return `${seconds.slice(0, 19)}.${fraction}Z`;
+}
+
 /** `ok`, `error` or `unset` from an OTLP status code (1 OK, 2 ERROR). */
 export function statusOfCode(code: number): "ok" | "error" | "unset" {
   if (code === 1) return "ok";

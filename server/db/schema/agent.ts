@@ -359,6 +359,22 @@ export const contextItem = pgTable(
     /** Hash of the content made at the edge (S6). */
     contentHash: text("content_hash"),
     /**
+     * HMAC text hash of the item as the vector store returned it (`ctxflow.retrieval.item_hashes`,
+     * ADR-013): the backup join to a written chunk (`index_event.text_hash`) when the id does not match.
+     */
+    textHash: text("text_hash"),
+    /**
+     * False for an item with neither an id nor a text (`ctxflow.retrieval.item_verifiable`): it can
+     * be checked against neither the index nor the source, so its lineage is `not_verifiable`.
+     */
+    verifiable: boolean("verifiable").notNull().default(true),
+    /**
+     * False when the item declared no id: its `item_ref` is then made from its text hash
+     * (`hmac:<hash>`) or from its position (`unverifiable:<span>:<rank>`). The catalog and the
+     * metrics of identified items (M3, M8 coverage) leave it out.
+     */
+    identified: boolean("identified").notNull().default(true),
+    /**
      * Bounded key of the declared `ctxflow.source_id` (`sourceKeyOf`): joins `source_event.source_id`
      * (M12 lineage). Null when the item declares no source id.
      */

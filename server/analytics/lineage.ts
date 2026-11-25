@@ -157,9 +157,12 @@ export async function c6Availability(
       select l.source_state as state, l.source_reason_code as reason
       from turn tu
       cross join lateral c6_turn_items(tu.id) x
-      join context_item_lineage l on l.context_item_id = x.context_item_id
-        and l.turn_id = tu.id and l.tenant_id = tu.tenant_id
-        and l.project_id = tu.project_id and l.environment_id = tu.environment_id
+      -- One lookup per item, in order, so the probe stops at the first known state (offset 0 keeps
+      -- the planner from evaluating the whole view on one side of a hash join).
+      cross join lateral (
+        select il.source_state, il.source_reason_code from context_item_lineage il
+        where il.context_item_id = x.context_item_id and il.turn_id = tu.id
+        offset 0) l
       where tu.tenant_id = ${chain.tenantId} and tu.project_id = ${chain.projectId}
         and tu.environment_id = ${chain.environmentId}
         and (${scope.turnId ?? null}::bigint is null or tu.id = ${scope.turnId ?? null}::bigint)

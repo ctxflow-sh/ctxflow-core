@@ -56,6 +56,12 @@ function chainFilter(alias: string, chain: LedgerContext): SQL {
   return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
 }
 
+/** The chain key of an event table or view; the pipeline's events win over the observer's (ADR-013). */
+function eventFilter(alias: string, chain: LedgerContext): SQL {
+  const a = sql.raw(alias);
+  return sql`${chainFilter(alias, chain)} and (${a}.origin = 'pipeline' or not (select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})))`;
+}
+
 /** `timestamptz` column as an ISO 8601 UTC string (microseconds kept). */
 function iso(column: string): SQL {
   return sql`to_char(${sql.raw(column)} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
@@ -113,7 +119,7 @@ async function readCoverage(
            (count(*) filter (where nullif(ci.source_id, '') is not null
                                and nullif(ci.source_version, '') is not null))::int as covered
     from chunk_interval ci
-    where ${chainFilter("ci", chain)} and not ci.deleted
+    where ${eventFilter("ci", chain)} and not ci.deleted
       and ci.valid_from < ${at}::timestamptz
       and (ci.valid_to is null or ci.valid_to >= ${at}::timestamptz)
     group by ci.index_name order by ci.index_name`);
@@ -174,10 +180,10 @@ async function readIdStability(
       from index_event d
       left join lateral (
         select q.source_id, q.source_version, q.text_hash from index_event q
-        where ${chainFilter("q", chain)} and q.index_name = d.index_name
+        where ${eventFilter("q", chain)} and q.index_name = d.index_name
           and q.chunk_id = d.chunk_id and (q.observed_at, q.id) < (d.observed_at, d.id)
         order by q.observed_at desc, q.id desc limit 1) p on true
-      where ${chainFilter("d", chain)} and d.op = 'delete' and not d.resync
+      where ${eventFilter("d", chain)} and d.op = 'delete' and not d.resync
         and d.observed_at < ${to}::timestamptz
         and (${from}::timestamptz is null or d.observed_at >= ${from}::timestamptz)),
     grp as (
@@ -189,7 +195,7 @@ async function readIdStability(
       from dels d
       join lateral (
         select e.observed_at, e.level, e.id_mode from index_event e
-        where ${chainFilter("e", chain)} and e.op = 'insert' and not e.resync
+        where ${eventFilter("e", chain)} and e.op = 'insert' and not e.resync
           and e.source_id = d.sid and e.source_version = d.sver
           and e.index_name = d.index_name and e.text_hash is not distinct from d.thash
           and e.observed_at >= d.observed_at
@@ -204,17 +210,17 @@ async function readIdStability(
       from grp g
       cross join lateral (
         select distinct e.chunk_id from index_event e
-        where ${chainFilter("e", chain)} and e.index_name = g.index_name
+        where ${eventFilter("e", chain)} and e.index_name = g.index_name
           and e.source_id = g.sid and e.source_version = g.sver
           and e.observed_at < g.t0) c
       cross join lateral (
         select q.op, q.source_id, q.source_version, q.text_hash, q.id_mode from index_event q
-        where ${chainFilter("q", chain)} and q.index_name = g.index_name
+        where ${eventFilter("q", chain)} and q.index_name = g.index_name
           and q.chunk_id = c.chunk_id and q.observed_at < g.t0
         order by q.observed_at desc, q.id desc limit 1) b
       cross join lateral (
         select q.op, q.source_id, q.source_version, q.text_hash from index_event q
-        where ${chainFilter("q", chain)} and q.index_name = g.index_name
+        where ${eventFilter("q", chain)} and q.index_name = g.index_name
           and q.chunk_id = c.chunk_id and q.observed_at <= g.t1
         order by q.observed_at desc, q.id desc limit 1) a
       where b.op <> 'delete' and b.source_id = g.sid and b.source_version = g.sver
@@ -282,15 +288,25 @@ async function readDaily(
 ): Promise<Figure<DailyChanges>> {
   const win = seriesWindow(query, now);
   const rows = await tx.execute(sql`
+    -- A pipeline write is stored as an insert: it is an update when the chunk had an event before.
+    with d as (
+      select e.observed_at,
+             case when e.origin = 'pipeline' and e.op = 'insert' and exists (
+                    select 1 from index_event p
+                    where ${eventFilter("p", chain)} and p.index_name = e.index_name
+                      and p.chunk_id = e.chunk_id and (p.observed_at, p.id) < (e.observed_at, e.id))
+                  then 'update' else e.op end as op,
+             e.resync
+      from index_event e
+      where ${eventFilter("e", chain)}
+        and e.observed_at >= ${win.from.toISOString()}::timestamptz
+        and e.observed_at < ${win.to.toISOString()}::timestamptz)
     select to_char(e.observed_at at time zone 'UTC', 'YYYY-MM-DD') as day,
            (count(*) filter (where e.op = 'insert' and not e.resync))::int as inserts,
            (count(*) filter (where e.op = 'update' and not e.resync))::int as updates,
            (count(*) filter (where e.op = 'delete' and not e.resync))::int as deletes,
            (count(*) filter (where e.resync))::int as baselines
-    from index_event e
-    where ${chainFilter("e", chain)}
-      and e.observed_at >= ${win.from.toISOString()}::timestamptz
-      and e.observed_at < ${win.to.toISOString()}::timestamptz
+    from d e
     group by 1`);
   if (rows.length === 0) {
     return unavailable("No index events in this range.", null);
@@ -347,6 +363,20 @@ const lagRow = z.object({
   uncertainty_s: z.number().nullable(),
 });
 
+const PIPELINE_LAG =
+  "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated.";
+
+/** True when the environment has pipeline events: they win over the observer's (ADR-013). */
+async function pipelineWins(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<boolean> {
+  const [row] = await tx.execute<{ wins: boolean }>(
+    sql`select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}) as wins`,
+  );
+  return row?.wins === true;
+}
+
 /**
  * Lag source to index of the source changes in the range (view `source_change_lag`): median, p95
  * (linear interpolation between the measured lags), max, how many were measured, how many are
@@ -359,6 +389,7 @@ async function readLag(
   from: string | null,
   to: string,
 ): Promise<Figure<LagStats>> {
+  if (await pipelineWins(tx, chain)) return unavailable(PIPELINE_LAG, null);
   const [row] = (
     await tx.execute(sql`
     -- Materialized: inlined, the view would run its probes again for every aggregate.
@@ -479,7 +510,9 @@ const sourceRow = z.object({
   chunks: count,
   /** True/false at N2 (and for a deleted source); null when unknown (N1). */
   up_to_date: z.boolean().nullable(),
-  unknown_why: z.enum(["source_n1", "index_no_hash"]).nullable(),
+  unknown_why: z
+    .enum(["source_n1", "index_no_hash", "pipeline_no_key"])
+    .nullable(),
   deleted_indexed: z.boolean(),
 });
 
@@ -518,25 +551,39 @@ function sourcesQuery(
 ): SQL {
   return sql`
     with ev as (
-      select * from source_event e
-      where ${chainFilter("e", chain)} and e.observed_at < ${at}::timestamptz),
+      -- chg: the event changed something. An observer event always did; a pipeline read does
+      -- when its version or hash differs from the read before it (it reads on every run).
+      select e.*,
+             (e.origin <> 'pipeline'
+              or (e.version, e.source_hash, e.op = 'delete') is distinct from
+                 (lag(e.version) over w, lag(e.source_hash) over w, lag(e.op = 'delete') over w)) as chg
+      from source_event e
+      where ${eventFilter("e", chain)} and e.observed_at < ${at}::timestamptz
+      window w as (partition by e.source_name, e.source_id order by e.observed_at, e.id)),
     last as (
       select distinct on (source_name, source_id) source_name, source_id, op, version,
-             source_hash, level
+             source_hash, level, origin
       from ev order by source_name, source_id, observed_at desc, id desc),
     agg as (
       select source_name, source_id, min(observed_at) as first_obs,
-             max(observed_at) filter (where not resync) as last_changed,
-             coalesce(bool_or(not resync and (${from}::timestamptz is null
+             max(observed_at) filter (where not resync and chg) as last_changed,
+             coalesce(bool_or(not resync and chg and (${from}::timestamptz is null
                                               or observed_at >= ${from}::timestamptz)), false)
                as changed
       from ev group by source_name, source_id),
     live as (
       select ci.source_id, count(*)::int as chunks,
              array_agg(distinct ci.source_hash) filter (where ci.source_hash is not null) as hashes,
-             coalesce(bool_or(ci.source_hash is null), false) as any_null
+             coalesce(bool_or(ci.source_hash is null), false) as any_null,
+             -- Chunks only the pipeline wrote: it emits no delete for a chunk a re-ingestion
+             -- replaced, so "up to date" is the newest write against the version read.
+             bool_and(ci.origin = 'pipeline') as all_pipeline,
+             (array_agg(ci.source_hash order by ci.valid_from desc, ci.event_id desc))[1]
+               as newest_hash,
+             (array_agg(ci.source_version order by ci.valid_from desc, ci.event_id desc))[1]
+               as newest_version
       from chunk_interval ci
-      where ${hasIndex}::boolean and ${chainFilter("ci", chain)} and not ci.deleted
+      where ${hasIndex}::boolean and ${eventFilter("ci", chain)} and not ci.deleted
         and ci.source_id is not null
         and ci.valid_from < ${at}::timestamptz
         and (ci.valid_to is null or ci.valid_to >= ${at}::timestamptz)
@@ -547,11 +594,28 @@ function sourcesQuery(
              coalesce(v.chunks, 0) as chunks,
              (l.op = 'delete' and coalesce(v.chunks, 0) > 0) as deleted_indexed,
              case when l.op = 'delete' then coalesce(v.chunks, 0) = 0
-                  when not ${hasIndex}::boolean or l.source_hash is null then null
+                  when not ${hasIndex}::boolean then null
+                  when l.origin = 'pipeline' and coalesce(v.all_pipeline, false) then
+                    case when coalesce(v.chunks, 0) = 0 then false
+                         when l.source_hash is not null and v.newest_hash is not null
+                           then v.newest_hash = l.source_hash
+                         when l.version is not null and l.version <> 'unversioned'
+                              and v.newest_version is not null
+                              and v.newest_version <> 'unversioned'
+                           then v.newest_version = l.version
+                         else null end
+                  when l.source_hash is null then null
                   when coalesce(v.chunks, 0) = 0 then false
                   when v.any_null then null
                   else v.hashes = array[l.source_hash] end as up_to_date,
              case when l.op = 'delete' or not ${hasIndex}::boolean then null
+                  when l.origin = 'pipeline' and coalesce(v.all_pipeline, false) then
+                    case when coalesce(v.chunks, 0) = 0 then null
+                         when (l.source_hash is not null and v.newest_hash is not null)
+                              or (l.version is not null and l.version <> 'unversioned'
+                                  and v.newest_version is not null
+                                  and v.newest_version <> 'unversioned') then null
+                         else 'pipeline_no_key' end
                   when l.source_hash is null then 'source_n1'
                   when v.any_null then 'index_no_hash' end as unknown_why
       from last l
@@ -569,17 +633,29 @@ function sourcesQuery(
 const NEEDS_N2_UP_TO_DATE =
   "Needs the source observer at N2: at N1 the version is an ETag or mtime and cannot be compared with the content the index has.";
 
+const NO_KEY_UP_TO_DATE =
+  "The ingestion sent neither a customer key hash nor an explicit source version: the chunks and the source carry nothing to compare.";
+const KEY_UNLOCK =
+  "CTXFLOW_HMAC_KEY in the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)";
+
 const INDEX_NO_HASH =
   "Needs an index adapter that declares ctxflow.source_hash: the chunks of this source carry no hash to compare with the source.";
 
 /** "Index up to date" of a row: n/a without S9, n/a when a hash is missing on either side, else the answer. */
 function upToDateFigure(
   upToDate: boolean | null,
-  why: "source_n1" | "index_no_hash" | null,
+  why: "source_n1" | "index_no_hash" | "pipeline_no_key" | null,
   noIndex: Why | null,
 ): Figure<boolean> {
   if (noIndex !== null) return na<boolean>(noIndex);
   if (upToDate !== null) return available(upToDate);
+  if (why === "pipeline_no_key") {
+    return unavailable<boolean>(
+      NO_KEY_UP_TO_DATE,
+      KEY_UNLOCK,
+      OBSERVER_DOCS.S10,
+    );
+  }
   if (why === "index_no_hash") {
     return unavailable<boolean>(INDEX_NO_HASH, N2_UNLOCK, OBSERVER_DOCS.S9);
   }

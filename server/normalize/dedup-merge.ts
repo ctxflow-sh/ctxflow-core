@@ -219,6 +219,12 @@ function mergeItems(ranked: readonly ContextItemDraft[]): ContextItemDraft {
   const score = pick(ranked, (d) => d.score);
   const declaredC1 = pick(ranked, (d) => d.declaredC1);
   const contentHash = pick(ranked, (d) => d.contentHash);
+  const textHash = pick(ranked, (d) => d.textHash);
+  const verifiable = pick(ranked, (d) => d.verifiable);
+  const identified = pick(ranked, (d) => d.identified);
+  if (textHash !== undefined) out.textHash = textHash;
+  if (verifiable !== undefined) out.verifiable = verifiable;
+  if (identified !== undefined) out.identified = identified;
   if (score !== undefined) out.score = score;
   if (declaredC1 !== undefined) out.declaredC1 = declaredC1;
   if (contentHash !== undefined) out.contentHash = contentHash;

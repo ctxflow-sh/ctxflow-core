@@ -113,11 +113,24 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
     live0 as materialized (select * from live_chunk_in_range(${fnArgs(chain, query)})),
     seen0 as materialized (select * from retrieved_chunk_ref(${fnArgs(chain, query)})),
     seen as (select distinct item_ref from seen0),
-    seen_src as (select distinct source_id from seen0 where source_id is not null),
+    -- A document is retrieved when a retrieved item declares it, or, for chunks the pipeline wrote,
+    -- when a retrieved chunk of it carries that source (the read side has ids, not C1).
+    seen_src as (
+      select source_id from seen0 where source_id is not null
+      union
+      select l.source_id from live0 l
+      where l.source_id is not null
+        and exists (select 1 from seen s where s.item_ref = l.chunk_id)
+        and exists (select 1 from index_event p
+                    where p.tenant_id = ${chain.tenantId} and p.project_id = ${chain.projectId}
+                      and p.environment_id = ${chain.environmentId}
+                      and p.chunk_id = l.chunk_id and p.origin = 'pipeline')),
     idx as (
       select distinct e.chunk_id from index_event e
       where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
-        and e.environment_id = ${chain.environmentId}),
+        and e.environment_id = ${chain.environmentId}
+        and (e.origin = 'pipeline'
+             or not (select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})))),
     live as (
       select l.*,
         exists (select 1 from seen s where s.item_ref = l.chunk_id) as retrieved,
