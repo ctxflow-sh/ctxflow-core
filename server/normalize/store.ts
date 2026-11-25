@@ -1050,6 +1050,7 @@ async function expandDocumentDeletes(
           select p.op from index_event p
           where p.tenant_id = sd.tenant_id and p.project_id = sd.project_id
             and p.environment_id = sd.environment_id and p.index_name = sd.source_name
+            and p.origin = 'pipeline'
             and p.chunk_id = k.chunk_id and p.observed_at <= sd.observed_at
           order by p.observed_at desc, p.id desc limit 1) l on true
         where l.op <> 'delete') c

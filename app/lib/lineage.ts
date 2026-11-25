@@ -17,4 +17,5 @@ export const C4_LABEL: Record<C4ReasonCode, string> = {
   multiple_indexes: "index state ambiguous (indexes disagree)",
   not_verifiable: "not verifiable (no id, no text)",
   content_mismatch: "content differs from what was written",
+  hash_ambiguous: "several chunks share its text",
 };

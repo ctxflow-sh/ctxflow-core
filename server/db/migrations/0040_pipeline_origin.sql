@@ -116,6 +116,31 @@ JOIN LATERAL (
   ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) x ON true
 $ck$;
 --> statement-breakpoint
+-- The id matches no event and the HMAC text hash matches two or more chunks live at t: the item
+-- cannot be tied to one chunk (`chunk_ref_of` does not pick).
+CREATE FUNCTION "chunk_hash_ambiguous"(
+  p_tenant text, p_project text, p_environment text, p_item_ref text, p_text_hash text,
+  p_t timestamptz)
+RETURNS boolean
+LANGUAGE sql STABLE AS $ha$
+SELECT p_text_hash IS NOT NULL AND p_t IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM index_event e
+                  WHERE e.tenant_id = p_tenant AND e.project_id = p_project
+                    AND e.environment_id = p_environment AND e.chunk_id = p_item_ref
+                    AND (e.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment)))
+  AND (SELECT count(*) FROM (
+         SELECT DISTINCT h.chunk_id FROM index_event h
+         WHERE h.tenant_id = p_tenant AND h.project_id = p_project
+           AND h.environment_id = p_environment AND h.text_hash = p_text_hash
+           AND h.observed_at <= p_t AND (h.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+           AND (SELECT l.op FROM index_event l
+                WHERE l.tenant_id = p_tenant AND l.project_id = p_project
+                  AND l.environment_id = p_environment AND l.index_name = h.index_name
+                  AND l.chunk_id = h.chunk_id AND l.observed_at <= p_t
+                  AND (l.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+                ORDER BY l.observed_at DESC, l.id DESC LIMIT 1) <> 'delete') c) > 1
+$ha$;
+--> statement-breakpoint
 -- Integrity check of ADR-013: the item has the id of a chunk the pipeline wrote, and the HMAC text
 -- hash of what the store returned differs from the one written (both known) at t.
 CREATE FUNCTION "chunk_content_differs"(
@@ -180,7 +205,7 @@ CROSS JOIN LATERAL (
   SELECT
     CASE
       WHEN i.kind = 'unverifiable' THEN 'unknown'
-      WHEN i.kind = 'content_mismatch' THEN 'ambiguous'
+      WHEN i.kind IN ('content_mismatch', 'hash_ambiguous') THEN 'ambiguous'
       WHEN i.kind <> 'chunk' THEN 'unknown'
       WHEN i.t IS NULL THEN 'unknown'
       WHEN NOT i.has_s9 THEN 'unknown'
@@ -194,7 +219,7 @@ CROSS JOIN LATERAL (
     END AS validity,
     CASE
       WHEN i.kind = 'unverifiable' THEN 'not_verifiable'
-      WHEN i.kind = 'content_mismatch' THEN 'content_mismatch'
+      WHEN i.kind IN ('content_mismatch', 'hash_ambiguous') THEN i.kind
       WHEN i.kind <> 'chunk' THEN 'not_a_chunk'
       WHEN i.t IS NULL THEN 'no_retrieval_time'
       WHEN NOT i.has_s9 THEN 'no_index_signal'
@@ -402,7 +427,7 @@ CROSS JOIN LATERAL (
                  nxt.level AS nxt_pub_level
           FROM (SELECT DISTINCT e.source_name FROM source_event e
                 WHERE i.source_id IS NOT NULL AND i.t IS NOT NULL AND i.has_s10
-                  AND i.kind NOT IN ('unverifiable', 'content_mismatch')
+                  AND i.kind NOT IN ('unverifiable', 'content_mismatch', 'hash_ambiguous')
                   AND e.tenant_id = i.tenant_id AND e.project_id = i.project_id
                   AND e.environment_id = i.environment_id
         AND (e.origin = 'pipeline' OR NOT i.pipe) AND e.source_id = i.source_key) n
@@ -467,7 +492,7 @@ CROSS JOIN LATERAL (
             sc.flip AS flip,
             CASE
               WHEN i.kind = 'unverifiable' THEN 'unknown'
-              WHEN i.kind = 'content_mismatch' THEN 'ambiguous'
+              WHEN i.kind IN ('content_mismatch', 'hash_ambiguous') THEN 'ambiguous'
               WHEN i.source_id IS NULL THEN 'unknown'
               WHEN i.t IS NULL THEN 'unknown'
               WHEN NOT i.has_s10 THEN 'unknown'
@@ -482,7 +507,7 @@ CROSS JOIN LATERAL (
             END AS source_state,
             CASE
               WHEN i.kind = 'unverifiable' THEN 'not_verifiable'
-              WHEN i.kind = 'content_mismatch' THEN 'content_mismatch'
+              WHEN i.kind IN ('content_mismatch', 'hash_ambiguous') THEN i.kind
               WHEN i.source_id IS NULL THEN 'no_source_id'
               WHEN i.t IS NULL THEN 'no_retrieval_time'
               WHEN NOT i.has_s10 THEN 'no_source_signal'
@@ -570,6 +595,8 @@ FROM (
          CASE WHEN NOT ci.verifiable THEN 'unverifiable'
               WHEN chunk_content_differs(ci.tenant_id, ci.project_id, ci.environment_id,
                                          ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at)) THEN 'content_mismatch'
+              WHEN chunk_hash_ambiguous(ci.tenant_id, ci.project_id, ci.environment_id,
+                                        ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at)) THEN 'hash_ambiguous'
               ELSE ci.kind END AS kind,
          -- The source of the item: the one it declares, else the one the pipeline wrote for the chunk
          -- (the read side of ADR-013 carries ids and hashes, not C1).
@@ -611,6 +638,8 @@ FROM (
          CASE WHEN NOT ci.verifiable THEN 'unverifiable'
               WHEN chunk_content_differs(ci.tenant_id, ci.project_id, ci.environment_id,
                                          ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at)) THEN 'content_mismatch'
+              WHEN chunk_hash_ambiguous(ci.tenant_id, ci.project_id, ci.environment_id,
+                                        ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at)) THEN 'hash_ambiguous'
               ELSE ci.kind END AS verdict_kind,
          coalesce(tc.started_at, tu.started_at) AS t,
          CASE WHEN tc.started_at IS NOT NULL THEN 'tool_call'
@@ -646,6 +675,8 @@ LEFT JOIN LATERAL (
   WHERE i.source_key IS NOT NULL AND i.has_s10
     AND e.tenant_id = i.tenant_id AND e.project_id = i.project_id
     AND e.environment_id = i.environment_id AND e.source_id = i.source_key
+    AND (e.origin = 'pipeline'
+         OR NOT env_has_pipeline(i.tenant_id, i.project_id, i.environment_id))
   ORDER BY e.observed_at DESC, e.id DESC LIMIT 1
 ) n ON true;
 --> statement-breakpoint
@@ -975,6 +1006,10 @@ REVOKE ALL ON FUNCTION "chunk_content_differs"(text, text, text, text, text, tim
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION "chunk_content_differs"(text, text, text, text, text, timestamptz) TO ctxflow_app;
 --> statement-breakpoint
+REVOKE ALL ON FUNCTION "chunk_hash_ambiguous"(text, text, text, text, text, timestamptz) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION "chunk_hash_ambiguous"(text, text, text, text, text, timestamptz) TO ctxflow_app;
+--> statement-breakpoint
 -- Guard: the new functions are SECURITY INVOKER (RLS applies) and only the app role may run them;
 -- the views keep `security_invoker` and are read only.
 DO $$
@@ -982,7 +1017,7 @@ DECLARE
   f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['env_has_pipeline', 'bound_key', 'chunk_ref_of', 'chunk_source_at',
-                           'chunk_source_key_at', 'chunk_content_differs', 'lineage_verdict',
+                           'chunk_source_key_at', 'chunk_content_differs', 'chunk_hash_ambiguous', 'lineage_verdict',
                            'c6_turn_items', 'retrieved_chunk_ref', 'live_chunk_in_range'] LOOP
     IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                WHERE n.nspname = 'public' AND p.proname = f AND p.prosecdef) THEN

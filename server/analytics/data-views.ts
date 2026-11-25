@@ -293,7 +293,7 @@ async function readDaily(
       select e.observed_at,
              case when e.origin = 'pipeline' and e.op = 'insert' and exists (
                     select 1 from index_event p
-                    where ${chainFilter("p", chain)} and p.index_name = e.index_name
+                    where ${eventFilter("p", chain)} and p.index_name = e.index_name
                       and p.chunk_id = e.chunk_id and (p.observed_at, p.id) < (e.observed_at, e.id))
                   then 'update' else e.op end as op,
              e.resync

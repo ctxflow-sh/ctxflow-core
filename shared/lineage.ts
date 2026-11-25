@@ -34,6 +34,7 @@ export const C4_REASON_CODES = [
   "multiple_indexes",
   "not_verifiable",
   "content_mismatch",
+  "hash_ambiguous",
 ] as const;
 export type C4ReasonCode = (typeof C4_REASON_CODES)[number];
 
@@ -46,6 +47,7 @@ export const C6_REASON_CODES = [
   "version_match",
   "not_verifiable",
   "content_mismatch",
+  "hash_ambiguous",
   "within_poll_window",
   "resync_gap",
   "multiple_sources",
@@ -69,6 +71,7 @@ export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
   version_match: "current",
   not_verifiable: "unknown",
   content_mismatch: "ambiguous",
+  hash_ambiguous: "ambiguous",
   within_poll_window: "ambiguous",
   resync_gap: "ambiguous",
   multiple_sources: "ambiguous",
@@ -110,6 +113,8 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
       "The version of the chunk was the one the pipeline had read from the source when it was retrieved",
     not_verifiable:
       "The item cannot be checked against the index: it has neither an id nor a text. It counts as neither up to date nor stale",
+    hash_ambiguous:
+      "The item has no known id and its text hash matches two or more chunks written to the index: it cannot be tied to one",
     content_mismatch:
       "The text the store returned is not the text the pipeline wrote under that id: neither current nor stale",
     multiple_sources:
