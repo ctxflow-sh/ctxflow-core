@@ -4,6 +4,7 @@ import { ChevronLeft } from "@lucide/vue";
 import { z } from "zod";
 import { isAbort, isNotFound } from "@/lib/errors";
 import type { TurnSummary } from "#shared/agent-read";
+import type { TurnText } from "#shared/turn-text";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import ConversationHeader from "@/components/views/ConversationHeader.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
@@ -45,6 +46,17 @@ if (isNotFound(error.value)) {
   });
 }
 const turn = computed(() => detail.value ?? null);
+/** The texts of the turn (ADR-014), loaded after the page: they never delay the turn. */
+const { data: textData, error: textError } = useLazyFetch<TurnText>(
+  `/api/environments/${eid}/turns/${parsed.data}/text`,
+  { server: false },
+);
+const text = computed(() => ({
+  value:
+    textError.value !== undefined && textError.value !== null
+      ? null
+      : (textData.value ?? undefined),
+}));
 const failed = computed(
   () =>
     error.value !== undefined && error.value !== null && !isAbort(error.value),
@@ -188,6 +200,7 @@ function queryString(v: unknown): string | null {
             :missing="missing"
             :open-chunk="openChunk"
             :open-call="openCall"
+            :text="text"
           />
         </div>
       </template>

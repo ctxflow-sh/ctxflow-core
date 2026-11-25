@@ -86,3 +86,24 @@ export function formatSeconds(seconds: number): string {
   const d = Math.floor(h / 24);
   return h % 24 === 0 ? `${d} d` : `${d} d ${h % 24} h`;
 }
+
+/** `812 B`, `64 KiB`, `1.5 MiB` from a number of bytes (binary units, one decimal at most). */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KiB", "MiB", "GiB"] as const;
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const shown = Number.isInteger(Math.round(value * 10) / 10)
+    ? Math.round(value).toString()
+    : value.toFixed(1);
+  return `${shown} ${units[unit]}`;
+}
+
+/** Size of a string in UTF-8 bytes. */
+export function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}

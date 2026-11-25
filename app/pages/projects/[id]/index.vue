@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { MAX_TEXT_RETENTION_DAYS, type ProjectSettings } from "#shared/tenancy";
 import {
   Table,
   TableBody,
@@ -48,6 +50,42 @@ useHead({ title: () => `${project.value?.name ?? "Project"} · ctxflow` });
 
 const name = ref("");
 const pending = ref(false);
+
+/** Text settings (ADR-014): «Store text» and how many days the text is kept. */
+const settings = ref<ProjectSettings | null>(
+  project.value
+    ? {
+        storeText: project.value.storeText,
+        textRetentionDays: project.value.textRetentionDays,
+      }
+    : null,
+);
+const days = ref<number>(settings.value?.textRetentionDays ?? 30);
+const saving = ref(false);
+const canEditSettings = computed(() => can({ project: ["update"] }));
+const daysValid = computed(
+  () =>
+    Number.isInteger(days.value) &&
+    days.value >= 1 &&
+    days.value <= MAX_TEXT_RETENTION_DAYS,
+);
+
+async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    settings.value = await $fetch<ProjectSettings>(
+      `/api/projects/${eid}/settings`,
+      { method: "PATCH", body: patch },
+    );
+    days.value = settings.value.textRetentionDays;
+    toast.success("Settings saved.");
+  } catch (e) {
+    toast.error(errorMessage(e, "Could not save the settings."));
+  } finally {
+    saving.value = false;
+  }
+}
 
 async function create(): Promise<void> {
   if (name.value.trim() === "" || pending.value) return;
@@ -108,6 +146,72 @@ async function create(): Promise<void> {
       (Conversations, Tools, Documents, Usage). The first data shows up within
       about a minute.
     </p>
+
+    <section
+      v-if="settings"
+      class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+      aria-labelledby="text-settings"
+      data-testid="text-settings"
+    >
+      <h2 id="text-settings" class="text-lg font-semibold tracking-[-0.01em]">
+        Text
+      </h2>
+      <div class="flex items-start justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <Label for="store-text">Store text</Label>
+          <p
+            class="text-sm text-muted-foreground"
+            data-testid="store-text-help"
+          >
+            <template v-if="settings.storeText"
+              >Prompts, answers, chunks and tool results are kept for
+              {{ settings.textRetentionDays }} days, then deleted. Metrics,
+              hashes and lineage stay.</template
+            ><template v-else
+              >Off: ingestion rejects spans that carry text. Text already stored
+              is deleted after {{ settings.textRetentionDays }} days.</template
+            >
+          </p>
+        </div>
+        <Switch
+          id="store-text"
+          :model-value="settings.storeText"
+          :disabled="!canEditSettings || saving"
+          data-testid="store-text"
+          @update:model-value="(v: boolean) => saveSettings({ storeText: v })"
+        />
+      </div>
+      <form
+        class="flex items-end gap-3"
+        @submit.prevent="saveSettings({ textRetentionDays: days })"
+      >
+        <div class="flex flex-col gap-1.75">
+          <Label for="text-retention">Keep text (days)</Label>
+          <Input
+            id="text-retention"
+            :model-value="days"
+            type="number"
+            min="1"
+            :max="MAX_TEXT_RETENTION_DAYS"
+            class="w-28 tabular-nums"
+            data-testid="text-retention"
+            :disabled="!canEditSettings || saving"
+            @update:model-value="(v: string | number) => (days = Number(v))"
+          />
+        </div>
+        <Button
+          v-if="canEditSettings"
+          type="submit"
+          variant="outline"
+          data-testid="text-retention-save"
+          :disabled="
+            saving || !daysValid || days === settings.textRetentionDays
+          "
+        >
+          Save
+        </Button>
+      </form>
+    </section>
 
     <form
       v-if="can({ environment: ['create'] })"

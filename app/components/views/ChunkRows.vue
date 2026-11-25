@@ -10,6 +10,9 @@ import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
 import type { ChunkRow } from "@/lib/turn-view";
+import type { TextValue } from "#shared/turn-text";
+import TextBlock from "@/components/views/TextBlock.vue";
+import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
 import { formatDateTime, formatScore, shortHash } from "@/lib/format";
 
 const props = defineProps<{
@@ -18,7 +21,16 @@ const props = defineProps<{
   defaultOpen?: string | null;
   /** The usage assessment is incomplete: verdicts are muted. */
   provisional?: boolean;
+  /** Text of each chunk by rank (ADR-014), shown in the detail; absent where text is not shown. */
+  texts?: TextsOf<Map<number, TextValue>>;
 }>();
+
+/** Text of a chunk: undefined while loading, null when it failed, else its value (or "not received"). */
+function textOf(r: ChunkRow): TextValue | null | undefined {
+  const values = props.texts?.values;
+  if (values === undefined || values === null) return values;
+  return values.get(r.item.rank) ?? NOT_RECEIVED;
+}
 
 const open = ref(new Set<string>(props.defaultOpen ? [props.defaultOpen] : []));
 function toggle(ref: string): void {
@@ -167,6 +179,14 @@ watch(
         class="flex flex-col gap-2 border-t border-dashed border-border bg-muted/30 px-3 py-3 text-sm sm:pr-4 sm:pl-12"
         data-testid="chunk-detail"
       >
+        <TextBlock
+          v-if="texts"
+          label="Chunk text"
+          :value="textOf(r)"
+          :store-text="texts.settings.storeText"
+          :retention-days="texts.settings.retentionDays"
+          testid="chunk-text"
+        />
         <p
           :class="
             r.item.lineage.sourceState === 'stale'
