@@ -130,7 +130,7 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
       where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
         and e.environment_id = ${chain.environmentId}
         and (e.origin = 'pipeline'
-             or not env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}))),
+             or not (select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})))),
     live as (
       select l.*,
         exists (select 1 from seen s where s.item_ref = l.chunk_id) as retrieved,

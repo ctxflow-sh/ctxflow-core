@@ -63,18 +63,18 @@ SELECT CASE
   WHEN EXISTS (SELECT 1 FROM index_event e
                WHERE e.tenant_id = p_tenant AND e.project_id = p_project
                  AND e.environment_id = p_environment AND e.chunk_id = p_item_ref
-                 AND (e.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))) THEN p_item_ref
+                 AND (e.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))) THEN p_item_ref
   ELSE coalesce((
     SELECT CASE WHEN count(*) = 1 THEN min(c.chunk_id) END
     FROM (SELECT DISTINCT h.chunk_id FROM index_event h
           WHERE h.tenant_id = p_tenant AND h.project_id = p_project
             AND h.environment_id = p_environment AND h.text_hash = p_text_hash
-            AND h.observed_at <= p_t AND (h.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+            AND h.observed_at <= p_t AND (h.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
             AND (SELECT l.op <> 'delete' AND l.text_hash = p_text_hash FROM index_event l
                  WHERE l.tenant_id = p_tenant AND l.project_id = p_project
                    AND l.environment_id = p_environment AND l.index_name = h.index_name
                    AND l.chunk_id = h.chunk_id AND l.observed_at <= p_t
-                   AND (l.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+                   AND (l.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
                  ORDER BY l.observed_at DESC, l.id DESC LIMIT 1)) c),
     p_item_ref)
 END
@@ -87,15 +87,19 @@ CREATE FUNCTION "chunk_source_at"(
   p_t timestamptz)
 RETURNS text
 LANGUAGE sql STABLE AS $cs$
+-- The chunk is resolved once (a CTE is a fence; the function is then not inlined into the caller,
+-- where the resolution would be repeated for every event row).
+WITH r AS MATERIALIZED (
+  SELECT chunk_ref_of(p_tenant, p_project, p_environment, p_item_ref, p_text_hash, p_t) AS ref
+  WHERE p_t IS NOT NULL)
 SELECT x.source_id
-FROM (SELECT chunk_ref_of(p_tenant, p_project, p_environment, p_item_ref, p_text_hash, p_t) AS ref
-      WHERE p_t IS NOT NULL) r
+FROM r
 JOIN LATERAL (
   SELECT e.source_id FROM index_event e
   WHERE e.tenant_id = p_tenant AND e.project_id = p_project
     AND e.environment_id = p_environment AND e.chunk_id = r.ref
     AND e.observed_at <= p_t AND e.op <> 'delete' AND e.source_id IS NOT NULL
-    AND (e.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+    AND (e.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
   ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) x ON true
 $cs$;
 --> statement-breakpoint
@@ -104,16 +108,20 @@ CREATE FUNCTION "chunk_source_key_at"(
   p_t timestamptz)
 RETURNS text
 LANGUAGE sql STABLE AS $ck$
+-- The chunk is resolved once (a CTE is a fence; the function is then not inlined into the caller,
+-- where the resolution would be repeated for every event row).
+WITH r AS MATERIALIZED (
+  SELECT chunk_ref_of(p_tenant, p_project, p_environment, p_item_ref, p_text_hash, p_t) AS ref
+  WHERE p_t IS NOT NULL)
 SELECT x.key
-FROM (SELECT chunk_ref_of(p_tenant, p_project, p_environment, p_item_ref, p_text_hash, p_t) AS ref
-      WHERE p_t IS NOT NULL) r
+FROM r
 JOIN LATERAL (
   SELECT CASE WHEN e.origin = 'pipeline' THEN e.source_id ELSE bound_key(e.source_id) END AS key
   FROM index_event e
   WHERE e.tenant_id = p_tenant AND e.project_id = p_project
     AND e.environment_id = p_environment AND e.chunk_id = r.ref
     AND e.observed_at <= p_t AND e.op <> 'delete' AND e.source_id IS NOT NULL
-    AND (e.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+    AND (e.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
   ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) x ON true
 $ck$;
 --> statement-breakpoint
@@ -128,17 +136,17 @@ SELECT p_text_hash IS NOT NULL AND p_t IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM index_event e
                   WHERE e.tenant_id = p_tenant AND e.project_id = p_project
                     AND e.environment_id = p_environment AND e.chunk_id = p_item_ref
-                    AND (e.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment)))
+                    AND (e.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment))))
   AND (SELECT count(*) FROM (
          SELECT DISTINCT h.chunk_id FROM index_event h
          WHERE h.tenant_id = p_tenant AND h.project_id = p_project
            AND h.environment_id = p_environment AND h.text_hash = p_text_hash
-           AND h.observed_at <= p_t AND (h.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+           AND h.observed_at <= p_t AND (h.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
            AND (SELECT l.op <> 'delete' AND l.text_hash = p_text_hash FROM index_event l
                 WHERE l.tenant_id = p_tenant AND l.project_id = p_project
                   AND l.environment_id = p_environment AND l.index_name = h.index_name
                   AND l.chunk_id = h.chunk_id AND l.observed_at <= p_t
-                  AND (l.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+                  AND (l.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
                 ORDER BY l.observed_at DESC, l.id DESC LIMIT 1)) c) > 1
 $ha$;
 --> statement-breakpoint
@@ -185,23 +193,25 @@ SELECT
         WHERE ie.id = ANY (c6.index_event_ids) ORDER BY ev) AS index_evidence_ids,
   ARRAY(SELECT DISTINCT ev FROM source_event se, unnest(se.evidence_ids) ev
         WHERE se.id = ANY (c6.source_event_ids) ORDER BY ev) AS source_evidence_ids
-FROM (SELECT p_tenant AS tenant_id, p_project AS project_id, p_environment AS environment_id,
+FROM (SELECT i0.*,
+             -- The version the item stands for: the one it declares, else the one of the chunk the
+             -- pipeline says was written under its id at t (read from the fenced columns, so the
+             -- resolved chunk is not recomputed for every event row).
+             coalesce(i0.span_version,
+                      (SELECT e.source_version FROM index_event e
+                       WHERE e.tenant_id = i0.tenant_id AND e.project_id = i0.project_id
+                         AND e.environment_id = i0.environment_id AND e.chunk_id = i0.item_ref
+                         AND e.observed_at <= i0.t AND e.op <> 'delete'
+                         AND (e.origin = 'pipeline' OR NOT i0.pipe)
+                       ORDER BY e.observed_at DESC, e.id DESC LIMIT 1)) AS eff_version
+      FROM (SELECT p_tenant AS tenant_id, p_project AS project_id, p_environment AS environment_id,
              p_kind AS kind, p_item_ref AS item_ref, p_source_id AS source_id,
              p_source_key AS source_key, p_span_hash AS span_hash,
              p_span_version AS span_version,
-             -- The version the item stands for: the one it declares, else the one of the chunk the
-             -- pipeline says was written under its id at t.
-             coalesce(p_span_version,
-                      (SELECT e.source_version FROM index_event e
-                       WHERE e.tenant_id = p_tenant AND e.project_id = p_project
-                         AND e.environment_id = p_environment AND e.chunk_id = p_item_ref
-                         AND e.observed_at <= p_t AND e.op <> 'delete'
-                         AND (e.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
-                       ORDER BY e.observed_at DESC, e.id DESC LIMIT 1)) AS eff_version,
              env_has_pipeline(p_tenant, p_project, p_environment) AS pipe,
              p_t AS t, p_has_s9 AS has_s9,
              p_has_s10 AS has_s10
-      OFFSET 0 /* planner fence: the arguments are computed once, not at every use of them */) i
+      OFFSET 0 /* planner fence: the arguments are computed once, not at every use of them */) i0) i
 CROSS JOIN LATERAL (
   SELECT
     CASE
@@ -677,7 +687,7 @@ LEFT JOIN LATERAL (
     AND e.tenant_id = i.tenant_id AND e.project_id = i.project_id
     AND e.environment_id = i.environment_id AND e.source_id = i.source_key
     AND (e.origin = 'pipeline'
-         OR NOT env_has_pipeline(i.tenant_id, i.project_id, i.environment_id))
+         OR NOT (SELECT env_has_pipeline(i.tenant_id, i.project_id, i.environment_id)))
   ORDER BY e.observed_at DESC, e.id DESC LIMIT 1
 ) n ON true;
 --> statement-breakpoint
@@ -942,7 +952,7 @@ WITH ev0 AS (
   FROM chunk_interval ci
   WHERE ci.tenant_id = p_tenant AND ci.project_id = p_project
     AND ci.environment_id = p_environment
-    AND (ci.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
+    AND (ci.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
   WINDOW w AS (PARTITION BY ci.index_name, ci.chunk_id ORDER BY ci.valid_from, ci.event_id)
 ), ev AS (
   -- The newest qualifying interval of a chunk is the one with no qualifying interval after it.

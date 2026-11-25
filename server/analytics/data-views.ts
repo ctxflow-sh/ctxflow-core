@@ -59,7 +59,7 @@ function chainFilter(alias: string, chain: LedgerContext): SQL {
 /** The chain key of an event table or view; the pipeline's events win over the observer's (ADR-013). */
 function eventFilter(alias: string, chain: LedgerContext): SQL {
   const a = sql.raw(alias);
-  return sql`${chainFilter(alias, chain)} and (${a}.origin = 'pipeline' or not env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}))`;
+  return sql`${chainFilter(alias, chain)} and (${a}.origin = 'pipeline' or not (select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})))`;
 }
 
 /** `timestamptz` column as an ISO 8601 UTC string (microseconds kept). */
