@@ -1,5 +1,6 @@
 import { and, count, eq, max, sql } from "drizzle-orm";
 import {
+  CUSTODY_MODES,
   capabilitiesParamsSchema,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
@@ -7,6 +8,7 @@ import { inChain } from "../../../analytics/slice";
 import { UsageNotEvaluated } from "../../../semconv/generated";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import {
+  environment,
   environmentSignal,
   turn,
   usageAssessment,
@@ -25,10 +27,10 @@ export default defineEventHandler(
       event,
       capabilitiesParamsSchema.parse,
     );
-    const { rows, noText } = await withEnvironment(
+    const { rows, noText, custody } = await withEnvironment(
       ctx,
       environmentId,
-      // Both reads are queued together on the transaction's connection (one round trip).
+      // The reads are queued together on the transaction's connection (one round trip).
       async (tx, chain) => {
         const rowsQuery = tx
           .select({
@@ -63,8 +65,21 @@ export default defineEventHandler(
                 and a.turn_trace_id = ${usageUnevaluated.turnTraceId})`,
             ),
           );
-        const [rows, noText] = await Promise.all([rowsQuery, noTextQuery]);
-        return { rows, noText };
+        const custodyQuery = tx
+          .select({ mode: environment.custodyMode })
+          .from(environment)
+          .where(
+            and(
+              eq(environment.tenantId, chain.tenantId),
+              eq(environment.id, chain.environmentId),
+            ),
+          );
+        const [rows, noText, custody] = await Promise.all([
+          rowsQuery,
+          noTextQuery,
+          custodyQuery,
+        ]);
+        return { rows, noText, custody };
       },
     );
     const skipped = noText[0];
@@ -80,6 +95,7 @@ export default defineEventHandler(
               lastSeen: skipped.lastSeen,
             },
           ],
+      CUSTODY_MODES.find((m) => m === custody[0]?.mode) ?? null,
     );
   },
 );

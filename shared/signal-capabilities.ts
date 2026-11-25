@@ -10,6 +10,7 @@ import {
   SIGNAL_CATALOG,
   STOPPABLE_SIGNALS,
   STOPPED_AFTER_DAYS,
+  type CustodyMode,
   type EnvironmentCapabilities,
   type NotEvaluatedReason,
   type SignalCapability,
@@ -79,12 +80,14 @@ export function buildCapabilities(
   environmentId: string,
   rows: readonly SignalSeen[],
   unevaluated: readonly UnevaluatedSeen[] = [],
+  custodyMode: CustodyMode | null = null,
 ): EnvironmentCapabilities {
   const seen = new Map(rows.map((r) => [r.signal, r]));
   const turnsLastSeen = seen.get("S1")?.lastSeen ?? null;
   const skipped = unevaluated.find((u) => u.turns > 0);
   return {
     environmentId,
+    custodyMode,
     signals: SIGNALS.map((signal): SignalCapability => {
       const { name, unlockedBy, collected } = SIGNAL_CATALOG[signal];
       const row = seen.get(signal);

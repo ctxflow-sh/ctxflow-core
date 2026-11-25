@@ -170,8 +170,18 @@ export interface SignalCapability {
   unevaluated: SignalUnevaluated | null;
 }
 
+/**
+ * Custody mode a producer declares (`ctxflow.custody.mode` resource attribute, ADR-014): `off`
+ * (the SDK sends text), `on` (text removed in the SDK) or `collector` (removed by the customer's
+ * collector).
+ */
+export const CUSTODY_MODES = ["off", "on", "collector"] as const;
+export type CustodyMode = (typeof CUSTODY_MODES)[number];
+
 /** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */
 export interface EnvironmentCapabilities {
   environmentId: string;
   signals: SignalCapability[];
+  /** Custody mode the SDK last declared; null when no producer declared one. */
+  custodyMode: CustodyMode | null;
 }
