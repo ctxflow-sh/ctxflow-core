@@ -1034,6 +1034,20 @@ async function writeIndexEvents(
   }
 }
 
+/** Orders events by the text of their time (RFC 3339 UTC with microseconds sorts as time). */
+function byObservedAt(
+  a: { observedAt: string },
+  b: { observedAt: string },
+): number {
+  return a.observedAt.localeCompare(b.observedAt);
+}
+
+/** `update` for a write of a chunk that already has an event, else `insert`; a delete stays. */
+function pipelineOp(op: "insert" | "update" | "delete", known: boolean) {
+  if (op === "delete") return op;
+  return known ? "update" : "insert";
+}
+
 /**
  * The pipeline writes with their op: `update` when the chunk already has an event (in the table
  * or earlier in this batch), else `insert`; a delete stays a delete. Returns the observer events
@@ -1065,13 +1079,10 @@ async function withPipelineOps(
       for (const r of rows) seen.add(`${r.indexName}\0${r.chunkId}`);
     },
   );
-  const ordered = [...pipeline].sort((a, b) =>
-    a.observedAt < b.observedAt ? -1 : a.observedAt > b.observedAt ? 1 : 0,
-  );
+  const ordered = [...pipeline].sort(byObservedAt);
   const resolved = ordered.map((d): IndexEventDraft => {
     const key = `${d.indexName}\0${d.chunkId}`;
-    const op =
-      d.op === "delete" ? "delete" : seen.has(key) ? "update" : "insert";
+    const op = pipelineOp(d.op, seen.has(key));
     seen.add(key);
     return { ...d, op };
   });
@@ -1170,9 +1181,7 @@ async function changedPipelineSources(
     },
   );
   const out: SourceEventDraft[] = [];
-  const ordered = [...drafts].sort((a, b) =>
-    a.observedAt < b.observedAt ? -1 : a.observedAt > b.observedAt ? 1 : 0,
-  );
+  const ordered = [...drafts].sort(byObservedAt);
   for (const d of ordered) {
     const key = `${d.sourceName}\0${d.sourceId}`;
     const prev = last.get(key);

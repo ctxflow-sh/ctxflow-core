@@ -376,54 +376,70 @@ function itemIdentityOf(
   };
 }
 
-/** Context items of the documents of the span, on the span's own tool call. */
-function addItems(ctx: Ctx, docs: DocumentKeys): void {
+/** The key of an item: its id, else its HMAC text hash, else its place in the span. */
+function itemRefOf(
+  id: string | undefined,
+  textHash: string | undefined,
+  spanId: string,
+  position: number,
+): string {
+  if (id !== undefined) return id;
+  if (textHash !== undefined) return `hmac:${textHash}`;
+  return `unverifiable:${spanId}:${position}`;
+}
+
+/** The item at position `j` of the span, or undefined when it declares no id and there is no identity list. */
+function itemAt(
+  ctx: Ctx,
+  docs: DocumentKeys,
+  identity: ItemIdentity | undefined,
+  j: number,
+  aligned: boolean,
+): ContextItemDraft | undefined {
   const { span, spanAttributes: a } = ctx.input;
-  const items: ContextItemDraft[] = [];
-  const identity = itemIdentityOf(a);
-  // With the identity lists, every member is an item: the ones with no id too. The document
-  // keys give the rank, score and C1 when they list the same documents (same count).
+  const i = aligned ? docs.indexes[j] : undefined;
+  const base =
+    i === undefined ? undefined : `retrieval.documents.${i}.document`;
+  const id = nonEmpty(identity?.ids[j] ?? a.string(`${base}.id`));
+  if (identity === undefined && id === undefined) return undefined;
+  const textHash = nonEmpty(identity?.hashes[j]);
+  const score = base === undefined ? undefined : a.number(`${base}.score`);
+  const metadata =
+    base === undefined ? undefined : metadataObject(a.json(`${base}.metadata`));
+  const c1 = pickC1(metadata);
+  const contentHash = i === undefined ? undefined : docs.hashes.get(i);
+  const verifiable =
+    (id !== undefined || textHash !== undefined) &&
+    identity?.verifiable[j] !== false;
+  return {
+    traceId: span.traceId,
+    toolSpanRef: span.spanId,
+    rank: i ?? j,
+    kind: "chunk",
+    itemRef: itemRefOf(id, textHash, span.spanId, j),
+    ...(score === undefined ? {} : { score }),
+    ...(c1 === undefined ? {} : { declaredC1: c1 }),
+    ...(contentHash === undefined ? {} : { contentHash }),
+    ...(textHash === undefined ? {} : { textHash }),
+    ...(verifiable ? {} : { verifiable: false }),
+    ...(id === undefined ? { identified: false } : {}),
+    prov: ctx.prov,
+  };
+}
+
+/**
+ * Context items of the documents of the span, on the span's own tool call. With the identity
+ * lists every member is an item (the ones with no id too); the document keys give the rank,
+ * score and C1 when they list the same documents (same count).
+ */
+function addItems(ctx: Ctx, docs: DocumentKeys): void {
+  const identity = itemIdentityOf(ctx.input.spanAttributes);
   const count = identity?.ids.length ?? docs.indexes.length;
   const aligned = identity === undefined || docs.indexes.length === count;
   for (let j = 0; j < count; j += 1) {
-    const i = aligned ? docs.indexes[j] : undefined;
-    const base =
-      i === undefined ? undefined : `retrieval.documents.${i}.document`;
-    const declaredId = identity?.ids[j] ?? nonEmpty(a.string(`${base}.id`));
-    const textHash = nonEmpty(identity?.hashes[j]);
-    if (identity === undefined && declaredId === undefined) continue;
-    const id = nonEmpty(declaredId);
-    let itemRef: string;
-    if (id !== undefined) itemRef = id;
-    else if (textHash !== undefined) itemRef = `hmac:${textHash}`;
-    else itemRef = `unverifiable:${span.spanId}:${j}`;
-    const score = base === undefined ? undefined : a.number(`${base}.score`);
-    const metadata =
-      base === undefined
-        ? undefined
-        : metadataObject(a.json(`${base}.metadata`));
-    const c1 = pickC1(metadata);
-    const contentHash = i === undefined ? undefined : docs.hashes.get(i);
-    const declaredVerifiable = identity?.verifiable[j];
-    const verifiable =
-      (id !== undefined || textHash !== undefined) &&
-      declaredVerifiable !== false;
-    items.push({
-      traceId: span.traceId,
-      toolSpanRef: span.spanId,
-      rank: i ?? j,
-      kind: "chunk",
-      itemRef,
-      ...(score === undefined ? {} : { score }),
-      ...(c1 === undefined ? {} : { declaredC1: c1 }),
-      ...(contentHash === undefined ? {} : { contentHash }),
-      ...(textHash === undefined ? {} : { textHash }),
-      ...(verifiable ? {} : { verifiable: false }),
-      ...(id === undefined ? { identified: false } : {}),
-      prov: ctx.prov,
-    });
+    const item = itemAt(ctx, docs, identity, j, aligned);
+    if (item !== undefined) ctx.out.contextItems.push(item);
   }
-  ctx.out.contextItems.push(...items);
 }
 
 /**
@@ -705,74 +721,89 @@ function writerName(ctx: Ctx): string {
  * span (the read or the write was done).
  */
 function addIngestSpan(ctx: Ctx): void {
-  const { span, spanAttributes: a } = ctx.input;
-  const at = nanoToTimestamp(span.endTimeUnixNano);
-  const keys = ingestKeys(a);
+  const { span } = ctx.input;
+  const keys = ingestKeys(ctx.input.spanAttributes);
   const prov: Provenance = {
     ...ctx.prov,
     confidence: "observed",
     method: "ingest-span",
   };
   if (span.name === INGEST_PARSE_SPAN) {
-    const { sourceId, sourceVersion, sourceHash } = keys;
-    if (sourceId === undefined) return;
-    if (sourceVersion === undefined && sourceHash === undefined) return;
-    ctx.out.sourceEvents.push({
-      eventId: `pipeline:${span.traceId}:${span.spanId}`,
-      op: "update",
-      level: sourceHash === undefined ? "N1" : "N2",
-      observedAt: at,
-      resync: false,
-      origin: "pipeline",
-      sourceName: writerName(ctx),
-      sourceId,
-      ...(sourceVersion === undefined ? {} : { version: sourceVersion }),
-      ...(sourceHash === undefined ? {} : { sourceHash }),
-      prov,
-    });
-    ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+    addSourceEvent(ctx, keys, prov, "update");
     return;
   }
-  const kind =
-    span.name === INGEST_CHUNK_SPAN
-      ? "chunk"
-      : span.name === INGEST_UPSERT_SPAN
-        ? "upsert"
-        : "delete";
+  const kind = CHUNK_SPAN_KINDS[span.name];
+  if (kind === undefined) return;
   // The pipeline removed a document from the index because the source no longer has it.
-  if (kind === "delete" && keys.sourceId !== undefined) {
-    ctx.out.sourceEvents.push({
-      eventId: `pipeline:${span.traceId}:${span.spanId}:delete`,
-      op: "delete",
-      level: "N1",
-      observedAt: at,
-      resync: false,
-      origin: "pipeline",
-      sourceName: writerName(ctx),
-      sourceId: keys.sourceId,
-      ...(keys.sourceVersion === undefined
-        ? {}
-        : { version: keys.sourceVersion }),
-      prov,
-    });
-    ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+  if (kind === "delete") addSourceEvent(ctx, keys, prov, "delete");
+  addPipelineSpan(ctx, kind, keys, prov);
+}
+
+/** Kind of the spans that name chunks. */
+const CHUNK_SPAN_KINDS: Readonly<
+  Record<string, PipelineSpanDraft["kind"] | undefined>
+> = {
+  [INGEST_CHUNK_SPAN]: "chunk",
+  [INGEST_UPSERT_SPAN]: "upsert",
+  [INGEST_DELETE_SPAN]: "delete",
+};
+
+/** A source event (and S10) from the C1 of an `ingest.parse` or `ingest.delete` span. */
+function addSourceEvent(
+  ctx: Ctx,
+  keys: ReturnType<typeof ingestKeys>,
+  prov: Provenance,
+  op: "update" | "delete",
+): void {
+  const { span } = ctx.input;
+  const { sourceId, sourceVersion, sourceHash } = keys;
+  if (sourceId === undefined) return;
+  if (
+    op === "update" &&
+    sourceVersion === undefined &&
+    sourceHash === undefined
+  ) {
+    return;
   }
+  const withHash = op === "update" && sourceHash !== undefined;
+  ctx.out.sourceEvents.push({
+    eventId: `pipeline:${span.traceId}:${span.spanId}${op === "delete" ? ":delete" : ""}`,
+    op,
+    level: withHash ? "N2" : "N1",
+    observedAt: nanoToTimestamp(span.endTimeUnixNano),
+    resync: false,
+    origin: "pipeline",
+    sourceName: writerName(ctx),
+    sourceId,
+    ...(sourceVersion === undefined ? {} : { version: sourceVersion }),
+    ...(withHash ? { sourceHash } : {}),
+    prov,
+  });
+  ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+}
+
+/** The ids (and text hashes) a chunk, upsert or delete span names, for the per-trace join. */
+function addPipelineSpan(
+  ctx: Ctx,
+  kind: PipelineSpanDraft["kind"],
+  keys: ReturnType<typeof ingestKeys>,
+  prov: Provenance,
+): void {
+  const { span, spanAttributes: a } = ctx.input;
   const text = (key: string): string[] =>
     rawList(a, key).map((v) => (typeof v === "string" ? v : ""));
   const ids = text(CHUNKS_IDS);
   // A delete may name a document instead of chunks (the store removes all of its chunks).
-  if (
-    ids.every((id) => id === "") &&
-    !(kind === "delete" && keys.sourceId !== undefined)
-  ) {
-    return;
-  }
-  const draft: PipelineSpanDraft = {
+  const named =
+    ids.some((id) => id !== "") ||
+    (kind === "delete" && keys.sourceId !== undefined);
+  if (!named) return;
+  ctx.out.pipelineSpans.push({
     kind,
     traceId: span.traceId,
     spanId: span.spanId,
     seq: ctx.input.seq,
-    at,
+    at: nanoToTimestamp(span.endTimeUnixNano),
     indexName: writerName(ctx),
     ids,
     textHashes: text(CHUNKS_TEXT_HASHES),
@@ -780,8 +811,7 @@ function addIngestSpan(ctx: Ctx): void {
       Object.entries(keys).filter(([, v]) => v !== undefined),
     ),
     prov,
-  };
-  ctx.out.pipelineSpans.push(draft);
+  });
   if (kind !== "chunk") {
     ctx.out.signals.push({ signal: "S9", seenAt: ctx.endedAt, prov });
   }
