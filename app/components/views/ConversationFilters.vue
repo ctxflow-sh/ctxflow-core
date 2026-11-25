@@ -5,6 +5,12 @@
  */
 import { CalendarDays, ChevronDown, X } from "@lucide/vue";
 import type { IssueCounts } from "#shared/agent-read";
+import {
+  fromLocalInput,
+  isTimeBound,
+  rangeText,
+  toLocalInput,
+} from "@/lib/range";
 import IssueFilter from "@/components/views/IssueFilter.vue";
 import type { ConversationFilters } from "@/components/views/types";
 import { Input } from "@/components/ui/input";
@@ -45,12 +51,13 @@ const agentName = computed(() => {
   const a = props.agents.find((x) => x.id === filters.value.agentId);
   return a === undefined ? null : (a.name ?? a.serviceName);
 });
-/** The range as text: the days of its bounds (they may come as full times from Usage). */
-const rangeLabel = computed(() => {
-  const { from, to } = filters.value;
-  if (from === "" && to === "") return null;
-  return `${from.slice(0, 10) || "…"} – ${to.slice(0, 10) || "…"}`;
-});
+const rangeLabel = computed(() =>
+  rangeText(filters.value.from, filters.value.to),
+);
+/** A bound is a full time (a link from Usage): the inputs then take times (UTC), never a day mixed with a time. */
+const timed = computed(
+  () => isTimeBound(filters.value.from) || isTimeBound(filters.value.to),
+);
 const datesActive = computed(
   () => rangeLabel.value !== null || filters.value.dateMode !== "started",
 );
@@ -170,6 +177,18 @@ const BUTTON =
               >From</Label
             >
             <Input
+              v-if="timed"
+              id="f-from"
+              :model-value="toLocalInput(filters.from)"
+              type="datetime-local"
+              class="h-9"
+              data-testid="filter-from"
+              @update:model-value="
+                (v) => (filters.from = fromLocalInput(String(v)))
+              "
+            />
+            <Input
+              v-else
               id="f-from"
               v-model="filters.from"
               type="date"
@@ -180,12 +199,27 @@ const BUTTON =
           <div class="flex flex-col gap-1.5">
             <Label for="f-to" class="text-xs text-muted-foreground">To</Label>
             <Input
+              v-if="timed"
+              id="f-to"
+              :model-value="toLocalInput(filters.to)"
+              type="datetime-local"
+              class="h-9"
+              data-testid="filter-to"
+              @update:model-value="
+                (v) => (filters.to = fromLocalInput(String(v)))
+              "
+            />
+            <Input
+              v-else
               id="f-to"
               v-model="filters.to"
               type="date"
               class="h-9"
               data-testid="filter-to"
             />
+            <p v-if="timed" class="text-xs text-muted-foreground">
+              Times are UTC.
+            </p>
           </div>
           <div class="flex flex-col gap-0.5" role="group" aria-label="Dates">
             <button
