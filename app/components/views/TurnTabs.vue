@@ -73,9 +73,12 @@ const TARGET: Record<
 function inOverlay(target: EventTarget | null): boolean {
   const sel =
     "[role=menu],[role=dialog],[role=listbox],[role=combobox],[data-reka-popper-content-wrapper]";
+  const active = document.activeElement;
   return (
     (target instanceof Element && target.closest(sel) !== null) ||
-    document.activeElement?.closest(sel) != null
+    active?.closest(sel) != null ||
+    active?.getAttribute("aria-expanded") === "true" ||
+    document.querySelector("[data-reka-popper-content-wrapper]") !== null
   );
 }
 

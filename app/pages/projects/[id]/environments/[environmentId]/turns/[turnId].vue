@@ -62,9 +62,9 @@ interface Siblings {
 
 /**
  * Turns of the conversation, followed page by page; the open turn is always among them. Keyed by
- * conversation: moving between its turns reuses the list while it holds the open turn.
+ * conversation; see the watch below for when it is fetched again.
  */
-const { data: siblings } = await useAsyncData(
+const { data: siblings, refresh: refreshTabs } = await useAsyncData(
   `turn-tabs-${view.environmentId}-${detail.value?.conversationId ?? "none"}`,
   async (): Promise<Siblings> => {
     const open = detail.value;
@@ -90,32 +90,50 @@ const { data: siblings } = await useAsyncData(
     } catch {
       // The tabs are a convenience: without them the turn still shows.
     }
+    const hasOpen = all.some((t) => t.id === open.id);
     return {
-      turns: all.some((t) => t.id === open.id) ? all : [...all, open],
-      complete,
+      turns: hasOpen ? all : [...all, open],
+      // A list that lacks the open turn (a read that lags) is not the conversation.
+      complete: complete && hasOpen,
     };
   },
-  {
-    getCachedData: (key, nuxtApp) => {
-      const cached: Siblings | undefined = nuxtApp.payload.data[key];
-      const open = detail.value;
-      return cached?.complete === true &&
-        open !== null &&
-        open !== undefined &&
-        cached.turns.some((t) => t.id === open.id)
-        ? cached
-        : undefined;
-    },
+);
+
+/** The tab list is the conversation's only if it holds the open turn (it can predate a new one). */
+const listHasOpen = computed(
+  () =>
+    turn.value !== null &&
+    (siblings.value?.turns.some((t) => t.id === turn.value?.id) ?? false),
+);
+/**
+ * Moving to another turn reuses the entry of the conversation (Nuxt does not run the handler
+ * again): refetch whenever the list lacks the open turn or was partial or failed. Client only:
+ * the server just fetched it.
+ */
+watch(
+  () => turn.value?.id,
+  () => {
+    if (
+      import.meta.client &&
+      turn.value?.conversationId !== null &&
+      (!listHasOpen.value || siblings.value?.complete !== true)
+    ) {
+      void refreshTabs();
+    }
   },
+  { immediate: true },
 );
 /** The turns of the conversation; a turn outside any conversation is its own list. */
 const turns = computed<TurnSummary[]>(() => {
-  const list = siblings.value?.turns ?? [];
-  if (list.length > 0 || turn.value === null) return list;
-  return [turn.value];
+  if (listHasOpen.value) return siblings.value?.turns ?? [];
+  return turn.value === null ? [] : [turn.value];
 });
 /** The list holds every turn of the conversation: only then are the header totals the total. */
-const turnsComplete = computed(() => siblings.value?.complete ?? false);
+const turnsComplete = computed(
+  () =>
+    turn.value?.conversationId === null ||
+    (listHasOpen.value && siblings.value?.complete === true),
+);
 
 const title = computed(() => {
   const t = turn.value;

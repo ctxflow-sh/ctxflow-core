@@ -40,9 +40,14 @@ const fmt = new Intl.NumberFormat("en-GB");
       >{{ fmt.format(turn.tokensOut) }} tokens</span
     >
     <span
-      v-if="items.length > 0"
+      v-if="items.length > 0 && provisional"
+      class="text-sm text-muted-foreground"
+      data-testid="answer-usage-incomplete"
+      >Usage scoring incomplete</span
+    >
+    <span
+      v-else-if="items.length > 0"
       class="inline-flex items-center gap-2 text-sm tabular-nums"
-      :class="provisional ? 'opacity-60' : ''"
       data-testid="answer-usage"
     >
       <span class="flex w-16 gap-0.5" aria-hidden="true">
