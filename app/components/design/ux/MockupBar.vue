@@ -3,9 +3,18 @@
 import { ChevronLeft } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
 
-defineProps<{
-  states: readonly { label: string; to: RouteLocationRaw; current: boolean }[];
-}>();
+withDefaults(
+  defineProps<{
+    states: readonly {
+      label: string;
+      to: RouteLocationRaw;
+      current: boolean;
+    }[];
+    /** UX pass phase shown in the strip. */
+    phase?: number;
+  }>(),
+  { phase: 1 },
+);
 </script>
 
 <template>
@@ -21,7 +30,7 @@ defineProps<{
     >
     <span
       class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
-      >UX pass · phase 1</span
+      >UX pass · phase {{ phase }}</span
     >
     <div class="flex flex-wrap gap-1">
       <NuxtLink

@@ -9,6 +9,11 @@ const { state, to } = useDesignState();
 
 const PAGES = [
   {
+    path: "/design/ux-turn",
+    title: "UX pass 2 · Turn",
+    note: "One row per chunk and per tool call, detail in expandable rows, no omission column, one-line summary, conversation header and turn tabs with state dots.",
+  },
+  {
     path: "/design/ux-conversations",
     title: "UX pass 1 · Conversations",
     note: "Issues filter in ?issue= (stale, missing retrieval, failed tool, unused), readable rows with issue icons, empty result, drill-down from Documents.",
