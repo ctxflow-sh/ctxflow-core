@@ -1,0 +1,109 @@
+<script setup lang="ts">
+/**
+ * Issues filter of Conversations: one chip per issue, single choice, kept in `?issue=`. Each chip
+ * shows how many conversations have the issue. What each issue means lives in the (i) only.
+ */
+import type { LocationQuery } from "vue-router";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import {
+  ISSUE_LIST,
+  TONE_TEXT,
+  type IssueCounts,
+  type IssueSlug,
+} from "@/design/ux-p1";
+
+const props = defineProps<{
+  active: IssueSlug | null;
+  counts: IssueCounts;
+  /** Current query; the chips change `issue` only and keep the other filters. */
+  query: LocationQuery;
+}>();
+
+function withIssue(slug: IssueSlug | null): LocationQuery {
+  const { issue: _drop, ...rest } = props.query;
+  return slug === null ? rest : { ...rest, issue: slug };
+}
+
+const ACTIVE_RING: Record<string, string> = {
+  attention: "border-warning/70 bg-warning/10",
+  failed: "border-destructive/70 bg-destructive/10",
+  neutral: "border-muted-foreground/60 bg-muted",
+};
+</script>
+
+<template>
+  <nav
+    aria-label="Filter by issue"
+    class="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+    data-testid="issue-filter"
+  >
+    <NuxtLink
+      :to="{ query: withIssue(null) }"
+      :aria-current="active === null ? 'true' : undefined"
+      :class="[
+        'shrink-0 rounded-full border px-3 py-1 text-sm transition-colors',
+        active === null
+          ? 'border-foreground/40 bg-secondary text-foreground'
+          : 'border-border text-muted-foreground hover:text-foreground',
+      ]"
+      data-testid="issue-chip-all"
+      >All</NuxtLink
+    >
+    <template v-for="i in ISSUE_LIST" :key="i.slug">
+      <span
+        v-if="!i.actionable"
+        class="mx-1 h-4 w-px shrink-0 bg-border"
+        aria-hidden="true"
+      />
+      <NuxtLink
+        :to="{ query: withIssue(active === i.slug ? null : i.slug) }"
+        :aria-current="active === i.slug ? 'true' : undefined"
+        :class="[
+          'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors',
+          active === i.slug
+            ? `${ACTIVE_RING[i.tone]} text-foreground`
+            : 'border-border text-muted-foreground hover:text-foreground',
+        ]"
+        :data-testid="`issue-chip-${i.slug}`"
+      >
+        <component
+          :is="i.icon"
+          :class="['size-3.5', TONE_TEXT[i.tone]]"
+          aria-hidden="true"
+        />
+        {{ i.label }}
+        <span
+          v-if="counts[i.kind] !== null"
+          class="tabular-nums"
+          :class="
+            (counts[i.kind] ?? 0) > 0 && i.actionable
+              ? TONE_TEXT[i.tone]
+              : 'text-muted-foreground'
+          "
+          >{{ counts[i.kind] }}</span
+        >
+      </NuxtLink>
+    </template>
+    <InfoPopover label="Issues" class="shrink-0" testid="issue-filter-info">
+      <dl class="flex flex-col gap-2">
+        <div v-for="i in ISSUE_LIST" :key="i.slug">
+          <dt :class="['flex items-center gap-1.5 font-medium']">
+            <component
+              :is="i.icon"
+              :class="['size-3.5', TONE_TEXT[i.tone]]"
+              aria-hidden="true"
+            />{{ i.label }}
+          </dt>
+          <dd class="text-muted-foreground">{{ i.info }}</dd>
+        </div>
+      </dl>
+      <p class="text-muted-foreground">
+        The number on a chip counts conversations. Codes:
+        <code class="font-mono text-xs">stale_context</code>,
+        <code class="font-mono text-xs">no_retrieval</code>,
+        <code class="font-mono text-xs">tool_failed</code>,
+        <code class="font-mono text-xs">context_ignored</code>.
+      </p>
+    </InfoPopover>
+  </nav>
+</template>
