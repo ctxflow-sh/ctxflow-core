@@ -24,6 +24,7 @@ import { formatRatio } from "@/lib/format";
 import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
 import type { StateTone } from "@/lib/state-tone";
 
+const emit = defineEmits<{ retryCounts: [] }>();
 const props = defineProps<{
   metrics: EnvironmentMetrics;
   omissions: OmissionSummary;
@@ -34,6 +35,8 @@ const props = defineProps<{
   caps?: EnvironmentCapabilities;
   /** Conversations with each issue, for the bars; null while it is not known. */
   issueCounts: IssueCounts | null;
+  /** The issue counts could not be loaded: the issue rows say so where the bars would be. */
+  countsFailed?: boolean;
   /** Conversations list of the environment: the issues link to it as `?issue=`. */
   conversationsPath: string;
   /** The applied range (ISO 8601 bounds, either may be absent): the links carry it, so the list is the slice the figure counts. */
@@ -275,7 +278,9 @@ const toDocuments = computed<RouteLocationRaw>(() => ({
           :affected="issueCounts?.byKind ?? null"
           :conversations="issueCounts?.conversations ?? 0"
           :partial="partialIssues"
+          :counts-failed="countsFailed === true"
           :link-to="toConversations"
+          @retry="emit('retryCounts')"
         />
         <MissingSignalGroups
           :groups="omissionGroups"

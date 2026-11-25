@@ -10,15 +10,15 @@ import { TONE_TEXT } from "@/lib/state-tone";
 const props = defineProps<{ counts: OmissionCounts; showUnused?: boolean }>();
 
 /** The issues (not the hint) the environment cannot compute: "—" would be a false "no issues". */
-const missing = computed(
+const missingCount = computed(
   () =>
     ISSUE_LIST.filter((i) => i.actionable && props.counts[i.kind] === null)
       .length,
 );
 const unmeasured = computed(
-  () => missing.value === ISSUE_LIST.filter((i) => i.actionable).length,
+  () => missingCount.value === ISSUE_LIST.filter((i) => i.actionable).length,
 );
-const partial = computed(() => missing.value > 0 && !unmeasured.value);
+const partial = computed(() => missingCount.value > 0 && !unmeasured.value);
 
 const shown = computed(() =>
   ISSUE_LIST.filter(
@@ -60,7 +60,7 @@ const shown = computed(() =>
       partial
     </li>
     <li
-      v-if="shown.length === 0 && !unmeasured"
+      v-if="shown.length === 0 && missingCount === 0"
       class="text-muted-foreground"
       data-testid="no-issues"
     >

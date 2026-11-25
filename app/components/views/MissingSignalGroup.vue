@@ -58,8 +58,7 @@ const regression = computed(() => props.lastSeen != null);
       />
       <PlugZap v-else class="size-3.5" aria-hidden="true" />
       <span :class="regression ? 'text-foreground' : ''"
-        >{{ title }}: {{ cause }}
-        <span class="font-mono text-xs">({{ signal.signal }})</span></span
+        >{{ title }}: {{ cause }}</span
       >
       <span class="text-muted-foreground" data-testid="signal-group-count"
         >· {{ items.length }} {{ noun }} hidden</span

@@ -12,12 +12,15 @@ import type { OmissionKindSummary } from "#shared/omissions";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
 import { TONE_BAR, TONE_TEXT } from "@/lib/state-tone";
 
+defineEmits<{ retry: [] }>();
 const props = defineProps<{
   /** The kinds to show (the summary of the environment, minus those folded into a missing-signal line). */
   kinds: OmissionKindSummary[];
   /** Conversations with each issue, drawn as the bar over `conversations`; null while unknown. */
   affected: OmissionCounts | null;
   conversations: number;
+  /** The counts behind the bars could not be loaded. */
+  countsFailed: boolean;
   /** An issue kind is n/a (or folded into a missing-signal line): the total does not cover it. */
   partial: boolean;
   linkTo: (slug: IssueSlug) => RouteLocationRaw;
@@ -80,6 +83,21 @@ const measured = computed(() =>
         </p>
       </InfoPopover>
     </h3>
+    <p
+      v-if="countsFailed"
+      class="flex items-center gap-2 px-4 pb-2 text-xs text-destructive sm:px-5"
+      role="alert"
+      data-testid="issue-counts-error"
+    >
+      The bars could not be loaded.
+      <button
+        type="button"
+        class="text-primary underline-offset-2 hover:underline"
+        @click="$emit('retry')"
+      >
+        Retry
+      </button>
+    </p>
     <ul>
       <li
         v-for="r in rows"

@@ -27,6 +27,8 @@ export interface IssueSpec {
   actionable: boolean;
   /** One sentence for the (i) popover. */
   info: string;
+  /** What the environment must report to measure it, in plain words (no signal codes). */
+  needs: string;
 }
 
 export const ISSUES: Record<IssueSlug, IssueSpec> = {
@@ -38,6 +40,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     tone: "attention",
     actionable: true,
     info: "The agent got a chunk whose source had changed or was deleted when it was retrieved.",
+    needs: "the source observer",
   },
   "missing-retrieval": {
     slug: "missing-retrieval",
@@ -47,6 +50,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     tone: "attention",
     actionable: true,
     info: "The agent answered a turn without retrieving any context.",
+    needs: "retrieval and tool spans",
   },
   "failed-tool": {
     slug: "failed-tool",
@@ -56,6 +60,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     tone: "failed",
     actionable: true,
     info: "A tool call of the turn ended with an error.",
+    needs: "tool spans",
   },
   unused: {
     slug: "unused",
@@ -65,6 +70,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     tone: "neutral",
     actionable: false,
     info: "Retrieved text with no overlap in the answer. A hint, not proof that the agent ignored it.",
+    needs: "usage scoring of the answers",
   },
 };
 

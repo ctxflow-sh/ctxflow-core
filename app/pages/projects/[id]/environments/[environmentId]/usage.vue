@@ -72,7 +72,7 @@ const rangeLabel = computed(() => {
       @check="env.recheck"
     >
       <ViewError
-        v-if="metricsError || omissionsError || countsError"
+        v-if="metricsError || omissionsError"
         what="the usage figures"
         @retry="retry"
       />
@@ -82,9 +82,11 @@ const rangeLabel = computed(() => {
         :omissions="omissions"
         :caps="env.caps.value"
         :issue-counts="issueCounts ?? null"
+        :counts-failed="countsError !== undefined && countsError !== null"
         :range="env.range.value"
         :conversations-path="env.pathOf('conversations')"
         :documents-path="env.pathOf('catalog')"
+        @retry-counts="refreshCounts()"
       />
     </EnvironmentGate>
   </div>

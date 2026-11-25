@@ -6,6 +6,7 @@ import { isDay, isoBound } from "@/lib/range";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewError from "@/components/views/ViewError.vue";
@@ -93,15 +94,6 @@ if (userDisabled.value && param("user") !== "") {
     ),
   });
 }
-
-/** Why the chosen issue is not available, and what unlocks it. */
-const issueUnavailableText = computed(() => {
-  const u = issueUnavailable.value;
-  if (u === null) return null;
-  return u.unlockedBy === null
-    ? u.reason
-    : `${u.reason} Unlocked by ${u.unlockedBy}.`;
-});
 
 /** The exclusive upper bound of an inclusive day: the start of the next. */
 function endOfDay(day: string): string {
@@ -199,10 +191,20 @@ const issueSpec = computed(() =>
 /** The chosen issue when the environment cannot compute it: says why instead of "no conversation". */
 const issueUnavailable = computed(() => {
   const spec = issueSpec.value;
-  return spec === null
-    ? null
-    : (issueCounts.value?.unavailable.find((u) => u.kind === spec.kind) ??
-        null);
+  if (spec === null) return null;
+  const kinds =
+    page.value?.omissionKindsUnavailable ??
+    issueCounts.value?.unavailable ??
+    [];
+  return kinds.find((u) => u.kind === spec.kind) ?? null;
+});
+/** What the columns banner says is missing, in words: the user, the issues. */
+const missingParts = computed(() => {
+  const signals = missing.value.map((m) => m.signal);
+  return [
+    signals.includes("S2") ? "user" : null,
+    signals.some((s) => s !== "S2") ? "some issues" : null,
+  ].filter((p) => p !== null);
 });
 const missing = computed(() => view.missing(["S2", "S3", "S4", "S7"]));
 const missingIdentity = computed(() => view.missing(["S2"]));
@@ -221,13 +223,21 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       :keys="view.keys.value"
       @check="recheck"
     >
-      <UnavailableBanner
+      <PlainUnavailable
         v-if="missing.length > 0"
         class="mb-4"
-        what="User and issue columns"
-        :missing="missing"
+        :text="`Not measured here: ${missingParts.join(' and ')}.`"
+        label="what is not measured"
         testid="unavailable-conversation-columns"
-      />
+      >
+        <ul class="flex flex-col gap-1">
+          <li v-for="m in missing" :key="m.signal">
+            <span class="font-mono text-xs">{{ m.signal }}</span>
+            {{ m.name }}:
+            <span class="text-muted-foreground">{{ m.unlockedBy }}</span>
+          </li>
+        </ul>
+      </PlainUnavailable>
       <ConversationFilters
         v-model="filters"
         :issue-counts="issueCounts ?? null"
@@ -249,10 +259,12 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         @retry="refreshCounts()"
       />
       <ViewError v-if="error" what="the conversations" @retry="refresh()" />
-      <UnavailableBanner
+      <PlainUnavailable
         v-else-if="issueSpec && issueUnavailable"
-        :what="issueSpec.label"
-        :reason="issueUnavailableText"
+        :text="`${issueSpec.label} is not measured here. It needs ${issueSpec.needs}.`"
+        :label="issueSpec.label"
+        :reason="issueUnavailable.reason"
+        :unlocked-by="issueUnavailable.unlockedBy"
         testid="unavailable-issue"
       />
       <ConversationList
@@ -304,6 +316,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         </div>
       </div>
       <PaginationBar
+        v-if="!(issueSpec && issueUnavailable)"
         noun="conversations"
         :shown="rows.length"
         :has-newer="pager.hasNewer.value"
