@@ -4,7 +4,9 @@ Release notes for the product (v0.2) are in the docs repository: `docs/changelog
 
 ## [Unreleased]
 
-- Text leaves the customer by default (ADR-014): with the project's «Store text» on (default, also for existing projects) content attributes are stored apart from the ledger in `span_text` (migration `0041_span_text`, RLS), capped at 64 KiB per attribute and 512 KiB per span; off, ingestion rejects content as before. Retention per project (30 days by default) with the scheduled `text:sweep` (Node and Workers); metrics, hashes, ids and lineage stay. Settings on the project page (`PATCH /api/projects/:id/settings`).
+- **Upgrade note:** «Store text» is on by default, also for every existing project. After this deploy, projects whose producers send text (an SDK without custody) start storing it, kept 30 days. Switch it off per project on the project page to keep rejecting content as before.
+
+- Text leaves the customer by default (ADR-014): with the project's «Store text» on (default, also for existing projects) content attributes are stored apart from the ledger in `span_text` (migration `0041_span_text`, RLS), capped at 64 KiB per attribute, 512 KiB and 256 rows per span and 10,000 rows per request; off, ingestion rejects content as before, before any write. Retention per project (30 days by default) with the scheduled `text:sweep` (Node and Workers); metrics, hashes, ids and lineage stay. Settings on the project page (`PATCH /api/projects/:id/settings`).
 - Turn text: `GET .../turns/:id/text` and the turn page show the prompt, the answer, each tool call's input, result and error, and each retrieved chunk's text, with a state when there is none (expired, over the cap, not received, Store text off).
 - `ctxflow.custody.mode` (resource attribute) accepted and shown on Data received (`custodyMode` in capabilities). LOCAL SYNC in `server/semconv` until the edge registry declares it.
 
