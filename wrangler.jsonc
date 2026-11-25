@@ -25,5 +25,6 @@
     "CTXFLOW_TRUSTED_IP_HEADER": "cf-connecting-ip",
     "CTXFLOW_MAIL_TRANSPORT": "cloudflare",
     "CTXFLOW_MAIL_FROM": "ctxflow <no-reply@ctxflow.sh>",
+    "CTXFLOW_INGEST_STALE_HOURS": "24",
   },
 }

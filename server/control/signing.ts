@@ -7,6 +7,7 @@ import {
 } from "node:crypto";
 import { ADAPTER_SIGNATURE_ALGORITHM } from "#shared/adapters";
 import { log } from "../log";
+import { runtimeEnv } from "../utils/cloudflare-env";
 
 /** Environment variable that holds the private signing key of the deployment. */
 const SIGNING_KEY_ENV = "CTXFLOW_ADAPTER_SIGNING_KEY";
@@ -69,7 +70,7 @@ function parseSigningKey(value: string): SigningKey {
 
 /** The deployment signing key from the environment; throws {@link SigningKeyError} when unset. */
 export function loadSigningKey(
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = runtimeEnv(),
 ): SigningKey {
   const value = env[SIGNING_KEY_ENV];
   if (value === undefined || value.trim() === "") {
@@ -98,7 +99,7 @@ export interface PublicSigningKey {
  * The private key never leaves this module.
  */
 export function loadPublicSigningKey(
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = runtimeEnv(),
 ): PublicSigningKey | null {
   try {
     const key = loadSigningKey(env);

@@ -8,22 +8,22 @@ import * as schema from "../db/schema";
 import { ac, roles } from "#shared/access";
 import { organizationNameSchema } from "#shared/tenancy";
 import { logLine } from "../log";
+import { runtimeEnv } from "../utils/cloudflare-env";
 import { CLIENT_IP_HEADER } from "./client-ip";
 import { sendInvitation } from "./send-invitation";
 import { sendMagicLink } from "./send-magic-link";
 
 /** True when Google OAuth credentials are configured in the environment. */
 export function isGoogleEnabled(): boolean {
-  return Boolean(
-    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
-  );
+  const env = runtimeEnv();
+  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 }
 
 const MIN_SECRET_LENGTH = 32;
 
 /** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder. */
 export function assertAuthEnv(): void {
-  const secret = process.env.BETTER_AUTH_SECRET ?? "";
+  const secret = runtimeEnv().BETTER_AUTH_SECRET ?? "";
   if (secret.length < MIN_SECRET_LENGTH || secret === "change-me") {
     throw new Error(
       `BETTER_AUTH_SECRET must be set to at least ${MIN_SECRET_LENGTH} characters (openssl rand -base64 32)`,
@@ -37,7 +37,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  * In a built server, BETTER_AUTH_URL must be an absolute URL (https unless localhost): without
  * it Better Auth builds emailed links from the request Host header, which a caller controls.
  */
-export function assertBaseUrl(env: NodeJS.ProcessEnv = process.env): void {
+export function assertBaseUrl(env: NodeJS.ProcessEnv = runtimeEnv()): void {
   if (import.meta.dev) return;
   let url: URL;
   try {
@@ -71,8 +71,9 @@ function checkOrganizationName(name: string | undefined): string | undefined {
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
  */
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
-  const googleId = process.env.GOOGLE_CLIENT_ID;
-  const googleSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const env = runtimeEnv();
+  const googleId = env.GOOGLE_CLIENT_ID;
+  const googleSecret = env.GOOGLE_CLIENT_SECRET;
   return betterAuth({
     // Same JSON lines as the rest of the server in production; the dev console keeps the default.
     logger: import.meta.dev
@@ -149,7 +150,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
             email,
             role,
             organizationName: organization.name,
-            url: `${(process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "")}/accept-invitation/${id}`,
+            url: `${(env.BETTER_AUTH_URL ?? "").replace(/\/$/, "")}/accept-invitation/${id}`,
           }),
       }),
     ],

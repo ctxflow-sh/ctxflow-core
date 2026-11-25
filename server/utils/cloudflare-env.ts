@@ -42,3 +42,17 @@ export function cloudflareBinding<T>(
   }
   return value;
 }
+
+/**
+ * The runtime configuration variables: `process.env`, plus on Workers the string vars and
+ * secrets of the Worker `env` (`globalThis.__env__`), which win. Use it instead of reading
+ * `process.env` in request-time code: Workers does not always expose its vars there.
+ */
+export function runtimeEnv(): NodeJS.ProcessEnv {
+  const env: unknown = Reflect.get(globalThis, "__env__");
+  if (!isRecord(env)) return process.env;
+  const strings = Object.entries(env).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string",
+  );
+  return { ...process.env, ...Object.fromEntries(strings) };
+}
