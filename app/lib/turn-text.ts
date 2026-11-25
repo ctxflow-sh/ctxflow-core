@@ -44,6 +44,9 @@ export const NOT_RECEIVED: TextValue = {
   receivedAt: null,
 };
 
+/** A text left out of the response. */
+const NOT_SHOWN: TextValue = { ...NOT_RECEIVED, state: "not_shown" };
+
 /** Texts of each call row, by row id. */
 export function callTexts(
   text: TurnText,
@@ -52,6 +55,8 @@ export function callTexts(
   const byCall = new Map<number, ToolCallText>(
     text.toolCalls.map((c) => [c.toolCallId, c]),
   );
+  // A call past the cap of the response is "not shown", never "not received".
+  const missing = text.toolCallsTruncated ? NOT_SHOWN : NOT_RECEIVED;
   return new Map(
     rows.map((row) => {
       const spans = row.spans
@@ -69,9 +74,9 @@ export function callTexts(
       return [
         row.id,
         {
-          input: firstHeld(spans.map((s) => s.input)) ?? NOT_RECEIVED,
-          output: firstHeld(spans.map((s) => s.output)) ?? NOT_RECEIVED,
-          error: firstHeld(spans.map((s) => s.error)) ?? NOT_RECEIVED,
+          input: firstHeld(spans.map((s) => s.input)) ?? missing,
+          output: firstHeld(spans.map((s) => s.output)) ?? missing,
+          error: firstHeld(spans.map((s) => s.error)) ?? missing,
           items,
         },
       ];

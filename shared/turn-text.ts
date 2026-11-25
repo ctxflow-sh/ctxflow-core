@@ -11,9 +11,15 @@
  * - `over_cap`: not kept, the span had more text than the per-span cap.
  * - `not_received`: no text arrived for it (custody on, «Store text» off when it was sent, or the
  *   instrumentation does not record it).
+ * - `not_shown`: stored, but left out of this response (it was full, or the call is past the cap).
  */
 type TextState =
-  "stored" | "truncated" | "expired" | "over_cap" | "not_received";
+  | "stored"
+  | "truncated"
+  | "expired"
+  | "over_cap"
+  | "not_received"
+  | "not_shown";
 
 export interface TextValue {
   state: TextState;
@@ -49,5 +55,8 @@ export interface TurnText {
   retentionDays: number;
   prompt: TextValue;
   answer: TextValue;
+  /** In the order of the turn detail; at most the first 100 (`toolCallsTruncated`). */
   toolCalls: ToolCallText[];
+  /** True when the turn has more tool calls than the response covers. */
+  toolCallsTruncated: boolean;
 }

@@ -29,6 +29,8 @@ const reason = computed((): string | null => {
       return `Text expired: the project keeps text ${props.retentionDays} days.`;
     case "over_cap":
       return `Not stored: this step sent more text than the size cap (${formatBytes(v.bytes ?? 0)} here).`;
+    case "not_shown":
+      return "Not shown: this turn has more text than one page holds.";
     case "not_received":
       return props.storeText
         ? "No text received. The SDK may run with custody on."
