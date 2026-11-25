@@ -35,7 +35,7 @@ import {
   type SignalAggregate,
 } from "./aggregate";
 import { unionSeqs } from "./evidence";
-import { sourceKeyOf } from "./keys";
+import { boundKey, sourceKeyOf } from "./keys";
 import { count, logEvent } from "./metrics";
 import { deriveSignals } from "./signals";
 import {
@@ -939,11 +939,57 @@ async function insertObserverEvents(
   indexEvents: readonly IndexEventDraft[],
   sourceEvents: readonly SourceEventDraft[],
 ): Promise<void> {
+  // Deletes of a document go last: they expand to the chunks the same batch just wrote.
+  const pipeline = indexEvents.filter((d) => d.origin === "pipeline");
+  const observer = indexEvents.filter((d) => d.origin === "observer");
+  await writeIndexEvents(
+    tx,
+    chain,
+    observer,
+    pipeline.filter((d) => d.chunkId !== ""),
+  );
+  await writeIndexEvents(
+    tx,
+    chain,
+    [],
+    pipeline.filter((d) => d.chunkId === ""),
+  );
+  const sourceRows = await changedPipelineSources(
+    tx,
+    chain,
+    sourceEvents.filter((d) => d.origin === "pipeline"),
+  );
+  await insertIgnoringDuplicates(
+    tx,
+    sourceEvent,
+    [...sourceEvents.filter((d) => d.origin === "observer"), ...sourceRows].map(
+      (d) => ({
+        ...keyOf(chain),
+        sourceName: d.sourceName,
+        sourceId: d.sourceId,
+        ...observedColumns(d),
+        sourceHash: d.sourceHash,
+        etag: d.etag,
+        lastModified: d.lastModified,
+        size: d.size,
+        ...provColumns(d.prov),
+      }),
+    ),
+  );
+}
+
+/** Writes observer events and pipeline events (with their op, completing rows that exist). */
+async function writeIndexEvents(
+  tx: TenantTx,
+  chain: LedgerContext,
+  observerDrafts: readonly IndexEventDraft[],
+  pipelineDrafts: readonly IndexEventDraft[],
+): Promise<void> {
   const indexRows = await withPipelineOps(
     tx,
     chain,
-    indexEvents.filter((d) => d.origin === "observer"),
-    indexEvents.filter((d) => d.origin === "pipeline"),
+    observerDrafts,
+    pipelineDrafts,
   );
   const indexRow = (d: IndexEventDraft) => ({
     ...keyOf(chain),
@@ -986,28 +1032,6 @@ async function insertObserverEvents(
           or (${indexEvent.textHash} is null and excluded.text_hash is not null)`,
       });
   }
-  const sourceRows = await changedPipelineSources(
-    tx,
-    chain,
-    sourceEvents.filter((d) => d.origin === "pipeline"),
-  );
-  await insertIgnoringDuplicates(
-    tx,
-    sourceEvent,
-    [...sourceEvents.filter((d) => d.origin === "observer"), ...sourceRows].map(
-      (d) => ({
-        ...keyOf(chain),
-        sourceName: d.sourceName,
-        sourceId: d.sourceId,
-        ...observedColumns(d),
-        sourceHash: d.sourceHash,
-        etag: d.etag,
-        lastModified: d.lastModified,
-        size: d.size,
-        ...provColumns(d.prov),
-      }),
-    ),
-  );
 }
 
 /**
@@ -1019,9 +1043,11 @@ async function withPipelineOps(
   tx: TenantTx,
   chain: LedgerContext,
   observer: readonly IndexEventDraft[],
-  pipeline: readonly IndexEventDraft[],
+  pipelineDrafts: readonly IndexEventDraft[],
 ): Promise<IndexEventDraft[]> {
+  let pipeline = pipelineDrafts;
   const seen = new Set<string>();
+  pipeline = await expandSourceDeletes(tx, chain, pipeline);
   const wanted = [...new Set(pipeline.map((d) => d.chunkId))];
   await inSlices(
     wanted.map((_, i) => i),
@@ -1053,6 +1079,45 @@ async function withPipelineOps(
 }
 
 /**
+ * A delete that names a document (`chunkId` empty) becomes one delete per chunk of that source
+ * that is live in the index at that time. A document with no live chunk gives none.
+ */
+async function expandSourceDeletes(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly IndexEventDraft[],
+): Promise<IndexEventDraft[]> {
+  const out: IndexEventDraft[] = [];
+  for (const d of drafts) {
+    if (d.chunkId !== "" || d.sourceId === undefined) {
+      out.push(d);
+      continue;
+    }
+    const rows = await tx.execute<{ chunk_id: string }>(sql`
+      select c.chunk_id from (
+        select distinct e.chunk_id from index_event e
+        where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
+          and e.environment_id = ${chain.environmentId} and e.index_name = ${d.indexName}
+          and e.source_id = ${d.sourceId} and e.observed_at <= ${d.observedAt}::timestamptz) c
+      join lateral (
+        select p.op from index_event p
+        where p.tenant_id = ${chain.tenantId} and p.project_id = ${chain.projectId}
+          and p.environment_id = ${chain.environmentId} and p.index_name = ${d.indexName}
+          and p.chunk_id = c.chunk_id and p.observed_at <= ${d.observedAt}::timestamptz
+        order by p.observed_at desc, p.id desc limit 1) l on true
+      where l.op <> 'delete'`);
+    for (const r of rows) {
+      out.push({
+        ...d,
+        chunkId: r.chunk_id,
+        eventId: boundKey(`${d.eventId}${r.chunk_id}`),
+      });
+    }
+  }
+  return out;
+}
+
+/**
  * The reads of a source by the pipeline that changed something. The pipeline reads every source on
  * every run, changed or not; only a new version or hash is an event (the signal S10 keeps the
  * last read). Compared with the newest earlier event of the source, or the previous read of this
@@ -1066,7 +1131,7 @@ async function changedPipelineSources(
   if (drafts.length === 0) return [];
   const last = new Map<
     string,
-    { version: string | null; hash: string | null }
+    { version: string | null; hash: string | null; deleted: boolean }
   >();
   const ids = [...new Set(drafts.map((d) => d.sourceId))];
   await inSlices(
@@ -1099,6 +1164,7 @@ async function changedPipelineSources(
         last.set(`${r.sourceName}\0${r.sourceId}`, {
           version: r.op === "delete" ? null : r.version,
           hash: r.op === "delete" ? null : r.hash,
+          deleted: r.op === "delete",
         });
       }
     },
@@ -1110,12 +1176,30 @@ async function changedPipelineSources(
   for (const d of ordered) {
     const key = `${d.sourceName}\0${d.sourceId}`;
     const prev = last.get(key);
+    if (d.op === "delete") {
+      // A deletion is an event unless the source is already deleted.
+      if (
+        prev !== undefined &&
+        prev.version === null &&
+        prev.hash === null &&
+        prev.deleted
+      )
+        continue;
+      last.set(key, { version: null, hash: null, deleted: true });
+      out.push(d);
+      continue;
+    }
     const same =
       prev !== undefined &&
+      !prev.deleted &&
       prev.version === (d.version ?? null) &&
       prev.hash === (d.sourceHash ?? null);
     if (same) continue;
-    last.set(key, { version: d.version ?? null, hash: d.sourceHash ?? null });
+    last.set(key, {
+      version: d.version ?? null,
+      hash: d.sourceHash ?? null,
+      deleted: false,
+    });
     out.push({ ...d, op: prev === undefined ? "insert" : "update" });
   }
   return out;

@@ -45,6 +45,28 @@ export function pipelineIndexEvents(
   const out: IndexEventDraft[] = [];
   for (const s of spans) {
     if (s.kind === "chunk") continue;
+    if (s.kind === "delete" && s.ids.every((id) => id === "")) {
+      // A delete of a document: `chunkId` is empty and the store expands it to the chunks of the
+      // source that are live at that time.
+      if (s.seq > after && s.sourceId !== undefined) {
+        out.push({
+          indexName: boundKey(s.indexName),
+          chunkId: "",
+          eventId: boundKey(`pipeline:${s.traceId}:${s.spanId}:delete:`),
+          op: "delete",
+          level: "N1",
+          observedAt: s.at,
+          resync: false,
+          origin: "pipeline",
+          sourceId: s.sourceId,
+          ...(s.sourceVersion === undefined
+            ? {}
+            : { sourceVersion: s.sourceVersion }),
+          prov: s.prov,
+        });
+      }
+      continue;
+    }
     s.ids.forEach((id, i) => {
       if (id === "") return;
       const known = keys.get(id);

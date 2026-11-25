@@ -739,10 +739,34 @@ function addIngestSpan(ctx: Ctx): void {
       : span.name === INGEST_UPSERT_SPAN
         ? "upsert"
         : "delete";
+  // The pipeline removed a document from the index because the source no longer has it.
+  if (kind === "delete" && keys.sourceId !== undefined) {
+    ctx.out.sourceEvents.push({
+      eventId: `pipeline:${span.traceId}:${span.spanId}:delete`,
+      op: "delete",
+      level: "N1",
+      observedAt: at,
+      resync: false,
+      origin: "pipeline",
+      sourceName: writerName(ctx),
+      sourceId: keys.sourceId,
+      ...(keys.sourceVersion === undefined
+        ? {}
+        : { version: keys.sourceVersion }),
+      prov,
+    });
+    ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+  }
   const text = (key: string): string[] =>
     rawList(a, key).map((v) => (typeof v === "string" ? v : ""));
   const ids = text(CHUNKS_IDS);
-  if (ids.every((id) => id === "")) return;
+  // A delete may name a document instead of chunks (the store removes all of its chunks).
+  if (
+    ids.every((id) => id === "") &&
+    !(kind === "delete" && keys.sourceId !== undefined)
+  ) {
+    return;
+  }
   const draft: PipelineSpanDraft = {
     kind,
     traceId: span.traceId,
