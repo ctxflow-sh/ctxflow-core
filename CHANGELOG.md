@@ -11,4 +11,5 @@ Release notes for the product (v0.2) are in the docs repository: `docs/changelog
 - Not-available items grouped by the missing signal.
 - Semantic conventions synced with ctxflow-edge 0.2.0 (`server/semconv`).
 - Turns the edge worker could not evaluate for lack of text (`ctxflow.usage.not_evaluated=no_text`): table `usage_unevaluated` (migration `0038`), `unevaluated` on the S7 capability, one line on the usage page with the link to `CTXFLOW_CUSTODY=collector`. They never count as assessed or used. Adapter `ctxflow` version 12.
+- Index and source from the pipeline (ADR-013): `ingest.*` spans become `index_event` and `source_event` rows (`origin = pipeline`, migration `0040`), joined to the retrieved items by id with the HMAC text hash as backup; C6 compares versions when there is no hash; items with no id are stored and `not_verifiable`; GenAI retrieval spans carrying `ctxflow.retrieval.item_*` give context items. Adapter `ctxflow` version 13.
 - `package.json` version 0.2.0. No container image: the core runs from this repository until M09/M19.
