@@ -179,7 +179,7 @@ const BUTTON =
             <Input
               v-if="timed"
               id="f-from"
-              :model-value="toLocalInput(filters.from)"
+              :model-value="toLocalInput(filters.from, 'from')"
               type="datetime-local"
               class="h-9"
               data-testid="filter-from"
@@ -201,7 +201,7 @@ const BUTTON =
             <Input
               v-if="timed"
               id="f-to"
-              :model-value="toLocalInput(filters.to)"
+              :model-value="toLocalInput(filters.to, 'to')"
               type="datetime-local"
               class="h-9"
               data-testid="filter-to"
