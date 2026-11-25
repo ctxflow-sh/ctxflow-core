@@ -24,11 +24,12 @@ export default defineEventHandler(
       event,
       capabilitiesParamsSchema.parse,
     );
-    const projectId = await requireEnvironmentProject(ctx, environmentId);
-    const { rows, noText } = await withTenant(
+    const { rows, noText } = await withEnvironment(
       ctx,
-      async (tx) => ({
-        rows: await tx
+      environmentId,
+      // Both reads are queued together on the transaction's connection (one round trip).
+      async (tx, chain) => {
+        const rowsQuery = tx
           .select({
             signal: environmentSignal.signal,
             firstSeen: environmentSignal.firstSeen,
@@ -39,13 +40,13 @@ export default defineEventHandler(
           .from(environmentSignal)
           .where(
             and(
-              eq(environmentSignal.tenantId, ctx.tenantId),
-              eq(environmentSignal.projectId, projectId),
-              eq(environmentSignal.environmentId, environmentId),
+              eq(environmentSignal.tenantId, chain.tenantId),
+              eq(environmentSignal.projectId, chain.projectId),
+              eq(environmentSignal.environmentId, chain.environmentId),
             ),
-          ),
+          );
         // Turns the worker could not evaluate for lack of text (M09 T3b): kept apart from S7.
-        noText: await tx
+        const noTextQuery = tx
           .select({
             turns: count(),
             lastSeen: max(usageUnevaluated.sourceStartedAt),
@@ -53,9 +54,9 @@ export default defineEventHandler(
           .from(usageUnevaluated)
           .where(
             and(
-              eq(usageUnevaluated.tenantId, ctx.tenantId),
-              eq(usageUnevaluated.projectId, projectId),
-              eq(usageUnevaluated.environmentId, environmentId),
+              eq(usageUnevaluated.tenantId, chain.tenantId),
+              eq(usageUnevaluated.projectId, chain.projectId),
+              eq(usageUnevaluated.environmentId, chain.environmentId),
               eq(usageUnevaluated.reason, UsageNotEvaluated.NO_TEXT),
               // Only real turns, and a turn that also has an assessment counts as assessed.
               sql`exists (select 1 from ${turn} t where t.tenant_id = ${usageUnevaluated.tenantId}
@@ -68,9 +69,10 @@ export default defineEventHandler(
                 and a.environment_id = ${usageUnevaluated.environmentId}
                 and a.turn_trace_id = ${usageUnevaluated.turnTraceId})`,
             ),
-          ),
-      }),
-      { projectId: projectId },
+          );
+        const [rows, noText] = await Promise.all([rowsQuery, noTextQuery]);
+        return { rows, noText };
+      },
     );
     const skipped = noText[0];
     return buildCapabilities(

@@ -11,7 +11,6 @@ import { turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { toTurnSummary } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
-import { presentSignals } from "./metrics";
 import {
   conversationOmissionCounts,
   conversationOmissionKinds,
@@ -99,33 +98,31 @@ export async function conversationContext(
   open: OpenTurn,
 ): Promise<ConversationContext> {
   const scope = inConversation(chain, open);
-  const [totals] = await tx
-    .select({
-      turnCount: sql<number>`count(*)::int`,
-      before: sql<number>`(count(*) filter (where ${relativeTo(open, "before")}))::int`,
-      startedAt: sql<Date | null>`min(${turn.startedAt})`,
-      endedAt: sql<Date | null>`max(${turn.endedAt})`,
-    })
-    .from(turn)
-    .where(scope);
-  const { available } = await conversationOmissionKinds(
-    tx,
-    chain,
-    await presentSignals(tx, chain),
-  );
-  const counts = await conversationOmissionCounts(
-    tx,
-    chain,
-    [open.conversationId],
-    available,
-  );
+  // Independent reads, queued together on the transaction's connection.
+  const [[totals], counts, before, after] = await Promise.all([
+    tx
+      .select({
+        turnCount: sql<number>`count(*)::int`,
+        before: sql<number>`(count(*) filter (where ${relativeTo(open, "before")}))::int`,
+        startedAt: sql<Date | null>`min(${turn.startedAt})`,
+        endedAt: sql<Date | null>`max(${turn.endedAt})`,
+      })
+      .from(turn)
+      .where(scope),
+    conversationOmissionKinds(tx, chain).then(({ available }) =>
+      conversationOmissionCounts(tx, chain, [open.conversationId], available),
+    ),
+    around(tx, scope, open, "before", 1),
+    around(tx, scope, open, "after", 1),
+  ]);
+  const { available } = await conversationOmissionKinds(tx, chain);
   const times = (d: Date | string | null): string | null =>
     d === null ? null : new Date(d).toISOString();
   return {
     turnCount: totals?.turnCount ?? 1,
     position: (totals?.before ?? 0) + 1,
-    prevTurnId: (await around(tx, scope, open, "before", 1))[0]?.id ?? null,
-    nextTurnId: (await around(tx, scope, open, "after", 1))[0]?.id ?? null,
+    prevTurnId: before[0]?.id ?? null,
+    nextTurnId: after[0]?.id ?? null,
     startedAt: times(totals?.startedAt ?? null),
     endedAt: times(totals?.endedAt ?? null),
     omissionsByKind: omissionCountsOf(
@@ -143,20 +140,16 @@ export async function turnNeighbours(
   radius: number,
 ): Promise<TurnSummary[]> {
   const scope = inConversation(chain, open);
-  const [self] = await tx
-    .select()
-    .from(turn)
-    .where(and(scope, eq(turn.id, open.id)));
-  const rows = [
-    ...(await around(tx, scope, open, "before", radius)).reverse(),
-    ...(self ? [self] : []),
-    ...(await around(tx, scope, open, "after", radius)),
-  ];
-  const { available } = await conversationOmissionKinds(
-    tx,
-    chain,
-    await presentSignals(tx, chain),
-  );
+  const [[self], beforeRows, afterRows, { available }] = await Promise.all([
+    tx
+      .select()
+      .from(turn)
+      .where(and(scope, eq(turn.id, open.id))),
+    around(tx, scope, open, "before", radius),
+    around(tx, scope, open, "after", radius),
+    conversationOmissionKinds(tx, chain),
+  ]);
+  const rows = [...beforeRows.reverse(), ...(self ? [self] : []), ...afterRows];
   const counts = await turnOmissionCounts(
     tx,
     chain,

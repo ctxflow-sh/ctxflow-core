@@ -24,6 +24,7 @@ import { environmentSignal } from "../db/schema";
 import { sliceFilters } from "./slice";
 import { metricTurn } from "./views";
 import type { LedgerContext } from "../ledger";
+import { memoPerTx } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
 
 interface Sum {
@@ -197,42 +198,54 @@ export async function environmentMetrics(
   };
 }
 
-/** The signals (S1-S11) present in the environment. */
+/**
+ * The signals (S1-S11) present in the environment. Read once per transaction (the many helpers
+ * of a request ask for it); each call gets its own set.
+ */
 export async function presentSignals(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<Set<SignalId>> {
-  const rows = await tx
-    .select({ signal: environmentSignal.signal })
-    .from(environmentSignal)
-    .where(
-      and(
-        eq(environmentSignal.tenantId, chain.tenantId),
-        eq(environmentSignal.projectId, chain.projectId),
-        eq(environmentSignal.environmentId, chain.environmentId),
-      ),
-    );
-  return new Set(rows.map((r) => r.signal));
+  const signals = await memoPerTx(
+    tx,
+    `present-signals:${chain.environmentId}`,
+    async () =>
+      (
+        await tx
+          .select({ signal: environmentSignal.signal })
+          .from(environmentSignal)
+          .where(
+            and(
+              eq(environmentSignal.tenantId, chain.tenantId),
+              eq(environmentSignal.projectId, chain.projectId),
+              eq(environmentSignal.environmentId, chain.environmentId),
+            ),
+          )
+      ).map((r) => r.signal),
+  );
+  return new Set(signals);
 }
 
 /** True when the environment has at least one retrieval call (any time, any agent). */
-export async function anyRetrievalCall(
+export function anyRetrievalCall(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<boolean> {
-  const rows = await tx
-    .select({ turnId: metricTurn.turnId })
-    .from(metricTurn)
-    .where(
-      and(
-        eq(metricTurn.tenantId, chain.tenantId),
-        eq(metricTurn.projectId, chain.projectId),
-        eq(metricTurn.environmentId, chain.environmentId),
-        eq(metricTurn.metric, "M3"),
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
+  return memoPerTx(tx, `any-retrieval:${chain.environmentId}`, async () => {
+    const rows = await tx
+      .select({ turnId: metricTurn.turnId })
+      .from(metricTurn)
+      .where(
+        and(
+          eq(metricTurn.tenantId, chain.tenantId),
+          eq(metricTurn.projectId, chain.projectId),
+          eq(metricTurn.environmentId, chain.environmentId),
+          eq(metricTurn.metric, "M3"),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  });
 }
 
 /**

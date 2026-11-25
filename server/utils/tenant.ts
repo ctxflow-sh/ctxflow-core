@@ -1,18 +1,59 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type * as schema from "../db/schema";
+import * as schema from "../db/schema";
+import type { LedgerContext } from "../ledger";
 import type { TenantContext } from "./require-permission";
 
 type Db = PostgresJsDatabase<typeof schema>;
 /** Transaction handle on which the RLS settings of `withTenant` are active. */
 export type TenantTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
+const TX_SNAPSHOT = sql`set transaction isolation level repeatable read read only`;
+
+/** Starts a drizzle query now (they are lazy) so postgres.js pipelines it with what follows. */
+function start<T>(query: PromiseLike<T>): Promise<T> {
+  return Promise.resolve(query.then((value) => value));
+}
+
+/**
+ * Runs `fn` after `prelude` queries that were started first on the same connection: postgres.js
+ * pipelines them with the first queries of `fn`, so the transaction settings cost no round trip of
+ * their own. A failed prelude is reported instead of the errors it causes in `fn`.
+ */
+async function afterPrelude<T>(
+  prelude: Promise<unknown>,
+  fn: () => Promise<T>,
+): Promise<T> {
+  prelude.catch(() => {});
+  let result: T;
+  try {
+    result = await fn();
+  } catch (error) {
+    await prelude;
+    throw error;
+  }
+  await prelude;
+  return result;
+}
+
+/** The settings that make RLS apply: one statement, `app.project_id` only when given. */
+function tenantSettings(tx: TenantTx, tenantId: string, projectId?: string) {
+  return start(
+    projectId === undefined
+      ? tx.execute(sql`select set_config('app.tenant_id', ${tenantId}, true)`)
+      : tx.execute(
+          sql`select set_config('app.tenant_id', ${tenantId}, true), set_config('app.project_id', ${projectId}, true)`,
+        ),
+  );
+}
+
 /**
  * The only way to touch tenant tables (project, environment, and every future table with
  * `tenant_id`). Runs `fn` in a transaction where `app.tenant_id` (and `app.project_id`
  * when given) are set, so the row-level security policies apply. Settings are
  * transaction-local: they cannot leak to another request on the same pooled connection.
- * Never use `useDb()` directly for tenant tables.
+ * Never use `useDb()` directly for tenant tables. The settings are sent pipelined with the first
+ * queries of `fn` (same connection, same order), not as a round trip of their own.
  */
 export function withTenant<T>(
   ctx: Pick<TenantContext, "tenantId">,
@@ -25,18 +66,59 @@ export function withTenant<T>(
 ): Promise<T> {
   if (ctx.tenantId === "") throw new Error("withTenant: empty tenantId");
   if (options.projectId === "") throw new Error("withTenant: empty projectId");
-  const config = options.snapshot
-    ? ({ isolationLevel: "repeatable read", accessMode: "read only" } as const)
-    : undefined;
   return useDb().transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('app.tenant_id', ${ctx.tenantId}, true)`,
+    const prelude = Promise.all([
+      options.snapshot ? start(tx.execute(TX_SNAPSHOT)) : undefined,
+      tenantSettings(tx, ctx.tenantId, options.projectId),
+    ]);
+    return afterPrelude(prelude, () => fn(tx));
+  });
+}
+
+/**
+ * `withTenant` for a read of one environment of the caller's tenant: in one transaction it finds
+ * the environment's project (404 when the tenant has no such environment), sets `app.project_id`
+ * to it and runs `fn`. Replaces `requireEnvironmentProject` + `withTenant`, which used two
+ * transactions.
+ */
+export function withEnvironment<T>(
+  ctx: Pick<TenantContext, "tenantId">,
+  environmentId: string,
+  fn: (tx: TenantTx, chain: LedgerContext) => Promise<T>,
+  options: { snapshot?: boolean } = {},
+): Promise<T> {
+  if (ctx.tenantId === "") throw new Error("withTenant: empty tenantId");
+  return useDb().transaction(async (tx) => {
+    const prelude = Promise.all([
+      options.snapshot ? start(tx.execute(TX_SNAPSHOT)) : undefined,
+      tenantSettings(tx, ctx.tenantId),
+    ]);
+    prelude.catch(() => {});
+    const [env] = await start(
+      tx
+        .select({
+          projectId: schema.environment.projectId,
+          set: sql<string>`set_config('app.project_id', ${schema.environment.projectId}, true)`,
+        })
+        .from(schema.environment)
+        .where(
+          and(
+            eq(schema.environment.tenantId, ctx.tenantId),
+            eq(schema.environment.id, environmentId),
+          ),
+        ),
     );
-    if (options.projectId !== undefined) {
-      await tx.execute(
-        sql`select set_config('app.project_id', ${options.projectId}, true)`,
-      );
+    await prelude;
+    if (!env) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: "Environment not found",
+      });
     }
-    return fn(tx);
-  }, config);
+    return fn(tx, {
+      tenantId: ctx.tenantId,
+      projectId: env.projectId,
+      environmentId,
+    });
+  });
 }

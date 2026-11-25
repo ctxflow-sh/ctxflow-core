@@ -19,11 +19,10 @@ export default defineEventHandler(async (event): Promise<TurnSummary[]> => {
     event,
     neighboursQuerySchema.parse,
   );
-  const projectId = await requireEnvironmentProject(ctx, environmentId);
-  const found = await withTenant(
+  const found = await withEnvironment(
     ctx,
-    async (tx) => {
-      const chain = { tenantId: ctx.tenantId, projectId, environmentId };
+    environmentId,
+    async (tx, chain) => {
       const open = await findOpenTurn(tx, chain, turnId);
       if (!open) return null;
       if (open.conversationId === null) return [];
@@ -34,7 +33,7 @@ export default defineEventHandler(async (event): Promise<TurnSummary[]> => {
         radius,
       );
     },
-    { projectId, snapshot: true },
+    { snapshot: true },
   );
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });

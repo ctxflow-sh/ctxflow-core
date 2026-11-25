@@ -25,12 +25,15 @@ import {
 } from "#shared/lineage";
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import type { LedgerContext } from "../ledger";
+import { memoPerTx } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
 import { contextItemLineage as view } from "./views";
 
 /** Turns the JIT off for the transaction: compiling the lineage queries costs more than running them. */
 export async function withoutJit(tx: TenantTx): Promise<void> {
-  await tx.execute(sql`select set_config('jit', 'off', true)`);
+  await memoPerTx(tx, "jit-off", async () => {
+    await tx.execute(sql`select set_config('jit', 'off', true)`);
+  });
 }
 
 /** The unlock text of an `unknown` verdict; null for any other state. */
