@@ -406,6 +406,11 @@ export type DataOmissionKind = (typeof DataOmissionKind)[keyof typeof DataOmissi
 /** Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker. */
 export const CUSTODY_IDS = "ctxflow.custody.ids";
 
+// LOCAL SYNC (ctxflow-core M13 T13): not in the registry of ctxflow-edge yet; replace with
+// `pnpm semconv:sync` once the edge declares it.
+/** Custody mode of the producer (resource attribute): `off`, `on` or `collector`. */
+export const CUSTODY_MODE = "ctxflow.custody.mode";
+
 /** Length in bytes (UTF-8) of the span status description that the custody removed. */
 export const CUSTODY_STATUS_DESCRIPTION_LEN = "ctxflow.custody.len.status.description";
 
