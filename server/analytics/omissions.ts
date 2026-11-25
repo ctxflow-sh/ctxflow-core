@@ -28,6 +28,7 @@ import {
   type OmissionSummary,
   type UnavailableOmissionKind,
 } from "#shared/omissions";
+import type { OmissionCounts } from "#shared/agent-read";
 import type { SignalId } from "#shared/capabilities";
 import {
   C6_REASON_CODES,
@@ -366,6 +367,57 @@ export function withOmissionConversations(
       ),
     );
   return sql`with m as materialized (${rows})`;
+}
+
+/**
+ * Omissions per turn and kind among `turnIds`, for the `available` kinds only. A turn or kind
+ * missing from the result has none.
+ */
+export async function turnOmissionCounts(
+  tx: TenantTx,
+  chain: LedgerContext,
+  turnIds: number[],
+  available: readonly OmissionKind[],
+): Promise<Map<number, Map<OmissionKind, number>>> {
+  const byTurn = new Map<number, Map<OmissionKind, number>>();
+  if (turnIds.length === 0 || available.length === 0) return byTurn;
+  const rows = await tx
+    .select({ turnId: omission.turnId, kind: omission.kind, n: count() })
+    .from(omission)
+    .where(
+      and(
+        ...sliceFilters(omission, chain, {}),
+        inArray(omission.turnId, turnIds),
+        inArray(omission.kind, [...available]),
+      ),
+    )
+    .groupBy(omission.turnId, omission.kind);
+  for (const r of rows) {
+    const kind = OMISSION_KINDS.find((k) => k === r.kind);
+    if (r.turnId === null || kind === undefined) continue;
+    const kinds = byTurn.get(r.turnId) ?? new Map();
+    kinds.set(kind, r.n);
+    byTurn.set(r.turnId, kinds);
+  }
+  return byTurn;
+}
+
+/**
+ * `kind` counts of one subject as the read API returns them: null for a kind that is not
+ * available (its signals are missing), never 0.
+ */
+export function omissionCountsOf(
+  available: ReadonlySet<OmissionKind>,
+  counts: ReadonlyMap<OmissionKind, number> | undefined,
+): OmissionCounts {
+  const of = (kind: OmissionKind): number | null =>
+    available.has(kind) ? (counts?.get(kind) ?? 0) : null;
+  return {
+    context_ignored: of("context_ignored"),
+    no_retrieval: of("no_retrieval"),
+    tool_failed: of("tool_failed"),
+    stale_context: of("stale_context"),
+  };
 }
 
 /**

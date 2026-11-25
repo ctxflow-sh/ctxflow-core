@@ -10,7 +10,6 @@ import type {
   ConversationsQuery,
   ConversationPage,
   IssueCounts,
-  OmissionCounts,
 } from "#shared/agent-read";
 import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
 import {
@@ -29,6 +28,7 @@ import {
   conversationHasOmission,
   conversationOmissionCounts,
   conversationOmissionKinds,
+  omissionCountsOf,
   withOmissionConversations,
 } from "./omissions";
 import { findPrincipal } from "./slice";
@@ -91,21 +91,6 @@ async function conversationFilters(
     );
   }
   return filters;
-}
-
-/** `kind` of each omission of a conversation as counts: null for a kind that is not available. */
-function omissionCountsOf(
-  available: ReadonlySet<OmissionKind>,
-  counts: ReadonlyMap<OmissionKind, number> | undefined,
-): OmissionCounts {
-  const of = (kind: OmissionKind): number | null =>
-    available.has(kind) ? (counts?.get(kind) ?? 0) : null;
-  return {
-    context_ignored: of("context_ignored"),
-    no_retrieval: of("no_retrieval"),
-    tool_failed: of("tool_failed"),
-    stale_context: of("stale_context"),
-  };
 }
 
 /** Conversations of the environment `chain` that match `query`. An unknown user gives an empty page. */

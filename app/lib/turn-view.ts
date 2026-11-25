@@ -1,0 +1,239 @@
+/**
+ * View model of a turn: its calls become retrieval rows (one row per chunk) and tool rows (one
+ * row per call), a one-line summary and the state of each tab. Pure functions over the read
+ * contracts; a state the API does not know stays unknown, never a default.
+ */
+import type { Component } from "vue";
+import { CircleHelp, FileClock, Split, Trash2 } from "@lucide/vue";
+import {
+  DECLARED_SOURCE_ID,
+  DECLARED_SOURCE_VERSION,
+  type ContextItemView,
+  type ItemUsage,
+  type OmissionCounts,
+  type ToolCallView,
+  type TurnDetail,
+} from "#shared/agent-read";
+import type { StateTone } from "@/lib/state-tone";
+
+/** The one state mark of a chunk row; null when the source is current. */
+export interface ChunkFlag {
+  tone: StateTone;
+  icon: Component;
+  /** 2-4 words: "Source changed · now v2". */
+  label: string;
+  /** Icon only (an unknown state): the label stays for screen readers and the tooltip. */
+  iconOnly?: boolean;
+}
+
+export interface ChunkRow {
+  item: ContextItemView;
+  /** `ctxflow.source_id`, the document people know; null when the retriever declared none. */
+  document: string | null;
+  version: string | null;
+  /** Verdict; null when not scored or usage is not measured (then the row shows nothing). */
+  usage: ItemUsage | null;
+  flag: ChunkFlag | null;
+}
+
+export type CallStatus = "ok" | "failed" | "unknown";
+
+/** One logical call: the client and server spans of a remote call are one row. */
+export interface CallRow {
+  id: number;
+  name: string;
+  status: CallStatus;
+  /** Milliseconds; null when a span has no times. */
+  durationMs: number | null;
+  remote: boolean;
+  /** Every span of the call (one, or client + server). */
+  spans: ToolCallView[];
+  retrieval: boolean;
+  chunks: ChunkRow[];
+  truncated: boolean;
+}
+
+/** One part of the summary line: a figure and its state colour. */
+export interface SummaryPart {
+  text: string;
+  tone: StateTone;
+}
+
+/** The mark of a chunk row: stale or unclear sources are marked, an unknown one says so quietly. */
+function flagOf(item: ContextItemView): ChunkFlag | null {
+  const l = item.lineage;
+  if (l.sourceState === "stale") {
+    if (l.sourceReasonCode === "source_deleted" || l.latest?.deleted === true) {
+      return { tone: "attention", icon: Trash2, label: "Source deleted" };
+    }
+    const now = l.latest?.version ?? l.published.version;
+    return {
+      tone: "attention",
+      icon: FileClock,
+      label: now === null ? "Source changed" : `Source changed · now ${now}`,
+    };
+  }
+  if (l.sourceState === "ambiguous") {
+    return { tone: "neutral", icon: Split, label: "Source unclear" };
+  }
+  if (l.sourceState === "unknown") {
+    return {
+      tone: "neutral",
+      icon: CircleHelp,
+      label: "Source state not known",
+      iconOnly: true,
+    };
+  }
+  return null;
+}
+
+/** First start to last end of the spans of a call; null when no span has both times. */
+function durationOf(spans: ToolCallView[]): number | null {
+  const timed = spans.filter((s) => s.startedAt !== null && s.endedAt !== null);
+  if (timed.length === 0) return null;
+  const start = Math.min(...timed.map((s) => Date.parse(s.startedAt ?? "")));
+  const end = Math.max(...timed.map((s) => Date.parse(s.endedAt ?? "")));
+  return Number.isNaN(start) || Number.isNaN(end) ? null : end - start;
+}
+
+/** Failed when any span ended in error; unknown when no span reports a status. */
+function statusOf(spans: ToolCallView[]): CallStatus {
+  if (spans.some((s) => s.status === "error")) return "failed";
+  return spans.some((s) => s.status !== null) ? "ok" : "unknown";
+}
+
+/** The calls of a turn in order, pairs merged, with their chunk rows. */
+export function callRows(turn: TurnDetail): CallRow[] {
+  const groups: ToolCallView[][] = [];
+  for (const c of turn.toolCalls) {
+    const pair =
+      c.pairId === null
+        ? undefined
+        : groups.find((g) => g[0]?.pairId === c.pairId);
+    if (pair) pair.push(c);
+    else groups.push([c]);
+  }
+  const verdicts = turn.usage?.items ?? [];
+  return groups.flatMap((spans): CallRow[] => {
+    const first = spans[0];
+    if (first === undefined) return [];
+    const withItems = spans.find((s) => s.contextItems.length > 0) ?? first;
+    const status = statusOf(spans);
+    return [
+      {
+        id: first.id,
+        name: first.toolName,
+        status,
+        durationMs: durationOf(spans),
+        remote: first.pairId !== null,
+        spans,
+        retrieval:
+          withItems.contextItems.length > 0 ||
+          spans.some((s) => s.kind === "retrieval"),
+        chunks: withItems.contextItems.map((item) => ({
+          item,
+          document: item.declaredC1?.[DECLARED_SOURCE_ID] || null,
+          version: item.declaredC1?.[DECLARED_SOURCE_VERSION] || null,
+          usage: verdicts.find((v) => v.ref === item.ref) ?? null,
+          flag: flagOf(item),
+        })),
+        truncated: withItems.contextItemsTruncated,
+      },
+    ];
+  });
+}
+
+/** What the environment measures for a turn: a part it does not measure is left out of the summary. */
+export interface Measured {
+  retrieval: boolean;
+  tools: boolean;
+  /** The server's `no_retrieval` omission is on this turn. */
+  noRetrieval: boolean;
+  /** The usage assessment of the turn is incomplete: its verdicts may change. */
+  usageProvisional: boolean;
+}
+
+/** The figures of the retrieval: chunks, how many used, how many stale. */
+function retrievalParts(
+  retrievals: CallRow[],
+  measured: Measured,
+): SummaryPart[] {
+  if (retrievals.length === 0) {
+    // Amber only on the server verdict: it leaves out agents that never retrieve and calls
+    // without a server twin, so a turn with no retrieval call is not always an omission.
+    return measured.noRetrieval
+      ? [{ text: "No retrieval", tone: "attention" }]
+      : [{ text: "No retrieval call", tone: "neutral" }];
+  }
+  const chunks = retrievals.flatMap((c) => c.chunks);
+  const parts: SummaryPart[] = [
+    {
+      text: `${chunks.length} ${chunks.length === 1 ? "chunk" : "chunks"}`,
+      tone: "neutral",
+    },
+  ];
+  const scored = chunks.filter((c) => c.usage !== null);
+  // Verdicts of an incomplete assessment are provisional: no final figure.
+  if (scored.length > 0 && !measured.usageProvisional) {
+    parts.push({
+      text: `${scored.filter((c) => c.usage?.used === true).length} used`,
+      tone: "neutral",
+    });
+  }
+  const stale = chunks.filter((c) => c.item.lineage.sourceState === "stale");
+  if (stale.length > 0) {
+    parts.push({ text: `${stale.length} stale`, tone: "attention" });
+  }
+  return parts;
+}
+
+/** "3 chunks · 0 used · 3 stale · 1 tool failed": figures first, colour only where it matters. */
+export function summaryOf(
+  turn: TurnDetail,
+  calls: CallRow[],
+  measured: Measured,
+): SummaryPart[] {
+  const parts = measured.retrieval
+    ? retrievalParts(
+        calls.filter((c) => c.retrieval),
+        measured,
+      )
+    : [];
+  const tools = calls.filter((c) => !c.retrieval);
+  const failed = calls.filter((c) => c.status === "failed").length;
+  if (failed > 0) {
+    parts.push({
+      text: `${failed} ${failed === 1 ? "tool" : "tools"} failed`,
+      tone: "failed",
+    });
+  } else if (turn.status === "error") {
+    parts.push({ text: "Turn failed", tone: "failed" });
+  } else if (measured.tools && tools.length > 0) {
+    parts.push({
+      text: `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
+      tone: "neutral",
+    });
+  }
+  return parts;
+}
+
+/**
+ * State of a turn tab: red failed tool, amber stale or missing retrieval, grey unused context
+ * only; null when the turn has nothing to show or the kinds are not measured (never a dot from
+ * a null).
+ */
+export function tabTone(
+  counts: OmissionCounts,
+): Exclude<StateTone, "ok"> | null {
+  if ((counts.tool_failed ?? 0) > 0) return "failed";
+  if ((counts.stale_context ?? 0) > 0 || (counts.no_retrieval ?? 0) > 0) {
+    return "attention";
+  }
+  if ((counts.context_ignored ?? 0) > 0) return "neutral";
+  return null;
+}
+
+/** `420 ms`, `2.1 s`. */
+export function formatMs(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+}

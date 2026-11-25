@@ -6,6 +6,12 @@ import {
   type TurnSummary,
 } from "#shared/agent-read";
 import { conversation, turn } from "../../../../../db/schema";
+import {
+  conversationOmissionKinds,
+  omissionCountsOf,
+  turnOmissionCounts,
+} from "../../../../../analytics/omissions";
+import { presentSignals } from "../../../../../analytics/metrics";
 
 const EPOCH = new Date(0);
 const startedKey = sql`coalesce(${turn.startedAt}, ${EPOCH.toISOString()}::timestamptz)`;
@@ -44,7 +50,7 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
           ),
         );
       if (!conv) return null;
-      return tx
+      const rows = await tx
         .select()
         .from(turn)
         .where(
@@ -63,6 +69,20 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
         )
         .orderBy(asc(startedKey), asc(turn.id))
         .limit(limit + 1);
+      // Same kinds as the conversation list, so the icons of a conversation add up to its tabs.
+      const chain = { tenantId: ctx.tenantId, projectId, environmentId };
+      const { available } = await conversationOmissionKinds(
+        tx,
+        chain,
+        await presentSignals(tx, chain),
+      );
+      const counts = await turnOmissionCounts(
+        tx,
+        chain,
+        rows.slice(0, limit).map((r) => r.id),
+        available,
+      );
+      return { rows, counts, available: new Set(available) };
     },
     { projectId },
   );
@@ -72,12 +92,17 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
       statusMessage: "Conversation not found",
     });
   }
-  const page = found.slice(0, limit);
+  const page = found.rows.slice(0, limit);
   const last = page.at(-1);
   return {
-    items: page.map(toTurnSummary),
+    items: page.map((r) =>
+      toTurnSummary(
+        r,
+        omissionCountsOf(found.available, found.counts.get(r.id)),
+      ),
+    ),
     nextCursor:
-      found.length > limit && last
+      found.rows.length > limit && last
         ? encodeCursor(last.startedAt, last.id)
         : null,
   };
