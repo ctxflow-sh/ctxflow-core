@@ -38,6 +38,15 @@ function chunkKeysById(
   return keys;
 }
 
+/** The write span may declare only the source id (Unstructured uploads): the chunk span completes it. */
+function mergedC1(
+  own: Omit<ChunkKeys, "seq" | "textHash">,
+  known: ChunkKeys | undefined,
+): Partial<ChunkKeys> {
+  if (own.sourceId === undefined) return known ?? {};
+  return known?.sourceId === own.sourceId ? { ...known, ...own } : own;
+}
+
 /** The event of one chunk of a write or delete span, with the keys the join found for it. */
 function chunkEvent(
   s: PipelineSpanDraft,
@@ -46,16 +55,7 @@ function chunkEvent(
   known: ChunkKeys | undefined,
 ): IndexEventDraft {
   const textHash = s.textHashes[i] || known?.textHash;
-  // The write span may declare only the source id (Unstructured uploads): the rest of C1 comes
-  // from the chunk span of the same source.
-  const own = c1Of(s);
-  const sameSource = known?.sourceId === own.sourceId;
-  const c1 =
-    own.sourceId === undefined
-      ? (known ?? {})
-      : sameSource
-        ? { ...known, ...own }
-        : own;
+  const c1 = mergedC1(c1Of(s), known);
   const joined =
     known !== undefined && s.kind === "upsert" && known.seq !== s.seq;
   const seqs = joined ? [s.seq, known.seq].sort((a, b) => a - b) : [s.seq];

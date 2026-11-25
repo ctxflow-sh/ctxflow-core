@@ -56,11 +56,7 @@ function chainFilter(alias: string, chain: LedgerContext): SQL {
   return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
 }
 
-/**
- * The chain key of an event table or view (`index_event`, `source_event`, `chunk_interval`) as a
- * filter on `alias`, with the rule of ADR-013: when the environment has pipeline events, they win
- * and the observer's are ignored.
- */
+/** The chain key of an event table or view; the pipeline's events win over the observer's (ADR-013). */
 function eventFilter(alias: string, chain: LedgerContext): SQL {
   const a = sql.raw(alias);
   return sql`${chainFilter(alias, chain)} and (${a}.origin = 'pipeline' or not env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}))`;

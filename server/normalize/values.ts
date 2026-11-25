@@ -63,12 +63,7 @@ export function stringifyScalars(
 export const nanoToDate = (nano: string): Date =>
   new Date(Number(BigInt(nano) / 1_000_000n));
 
-/**
- * A nanosecond epoch as an RFC 3339 UTC string with microseconds (what `timestamptz` keeps; a
- * JS `Date` would cut them to milliseconds). `plusMicros` shifts it: an event is dated one
- * microsecond after the end of its span, so a retrieval that starts at the very instant a write
- * or a read ended is judged before it (ties count as "after the read").
- */
+/** A nanosecond epoch as RFC 3339 UTC with microseconds, shifted by `plusMicros` (see the README). */
 export function nanoToTimestamp(nano: string, plusMicros = 0): string {
   const micros = BigInt(nano) / 1_000n + BigInt(plusMicros);
   const seconds = new Date(Number(micros / 1_000_000n) * 1000).toISOString();
