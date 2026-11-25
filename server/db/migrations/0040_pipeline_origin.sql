@@ -5,6 +5,7 @@ ALTER TABLE "index_event" ADD COLUMN "origin" text DEFAULT 'observer' NOT NULL;-
 ALTER TABLE "source_event" ADD COLUMN "origin" text DEFAULT 'observer' NOT NULL;--> statement-breakpoint
 CREATE INDEX "index_event_pipeline_idx" ON "index_event" USING btree ("tenant_id","project_id","environment_id") WHERE "index_event"."origin" = 'pipeline';--> statement-breakpoint
 CREATE INDEX "index_event_text_hash_idx" ON "index_event" USING btree ("tenant_id","project_id","environment_id","text_hash","observed_at") WHERE "index_event"."text_hash" is not null;--> statement-breakpoint
+CREATE INDEX "index_event_chunk_first_idx" ON "index_event" USING btree ("chunk_id","environment_id","observed_at","id");--> statement-breakpoint
 CREATE INDEX "source_event_pipeline_idx" ON "source_event" USING btree ("tenant_id","project_id","environment_id") WHERE "source_event"."origin" = 'pipeline';--> statement-breakpoint
 ALTER TABLE "index_event" ADD CONSTRAINT "index_event_origin_ck" CHECK ("index_event"."origin" in ('observer', 'pipeline'));--> statement-breakpoint
 ALTER TABLE "source_event" ADD CONSTRAINT "source_event_origin_ck" CHECK ("source_event"."origin" in ('observer', 'pipeline'));
@@ -79,92 +80,6 @@ SELECT CASE
     p_item_ref)
 END
 $ref$;
---> statement-breakpoint
--- The source the pipeline wrote for the chunk an item is, as of t (its newest write that is not a
--- delete): the id and the key the `source_event` rows use (pipeline ids are stored bounded).
-CREATE FUNCTION "chunk_source_at"(
-  p_tenant text, p_project text, p_environment text, p_item_ref text, p_text_hash text,
-  p_t timestamptz)
-RETURNS text
-LANGUAGE sql STABLE AS $cs$
--- The chunk is resolved once (a CTE is a fence; the function is then not inlined into the caller,
--- where the resolution would be repeated for every event row).
-WITH r AS MATERIALIZED (
-  SELECT chunk_ref_of(p_tenant, p_project, p_environment, p_item_ref, p_text_hash, p_t) AS ref
-  WHERE p_t IS NOT NULL)
-SELECT x.source_id
-FROM r
-JOIN LATERAL (
-  SELECT e.source_id FROM index_event e
-  WHERE e.tenant_id = p_tenant AND e.project_id = p_project
-    AND e.environment_id = p_environment AND e.chunk_id = r.ref
-    AND e.observed_at <= p_t AND e.op <> 'delete' AND e.source_id IS NOT NULL
-    AND (e.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
-  ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) x ON true
-$cs$;
---> statement-breakpoint
-CREATE FUNCTION "chunk_source_key_at"(
-  p_tenant text, p_project text, p_environment text, p_item_ref text, p_text_hash text,
-  p_t timestamptz)
-RETURNS text
-LANGUAGE sql STABLE AS $ck$
--- The chunk is resolved once (a CTE is a fence; the function is then not inlined into the caller,
--- where the resolution would be repeated for every event row).
-WITH r AS MATERIALIZED (
-  SELECT chunk_ref_of(p_tenant, p_project, p_environment, p_item_ref, p_text_hash, p_t) AS ref
-  WHERE p_t IS NOT NULL)
-SELECT x.key
-FROM r
-JOIN LATERAL (
-  SELECT CASE WHEN e.origin = 'pipeline' THEN e.source_id ELSE bound_key(e.source_id) END AS key
-  FROM index_event e
-  WHERE e.tenant_id = p_tenant AND e.project_id = p_project
-    AND e.environment_id = p_environment AND e.chunk_id = r.ref
-    AND e.observed_at <= p_t AND e.op <> 'delete' AND e.source_id IS NOT NULL
-    AND (e.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
-  ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) x ON true
-$ck$;
---> statement-breakpoint
--- The id matches no event and the HMAC text hash matches two or more chunks live at t: the item
--- cannot be tied to one chunk (`chunk_ref_of` does not pick).
-CREATE FUNCTION "chunk_hash_ambiguous"(
-  p_tenant text, p_project text, p_environment text, p_item_ref text, p_text_hash text,
-  p_t timestamptz)
-RETURNS boolean
-LANGUAGE sql STABLE AS $ha$
-SELECT p_text_hash IS NOT NULL AND p_t IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM index_event e
-                  WHERE e.tenant_id = p_tenant AND e.project_id = p_project
-                    AND e.environment_id = p_environment AND e.chunk_id = p_item_ref
-                    AND (e.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment))))
-  AND (SELECT count(*) FROM (
-         SELECT DISTINCT h.chunk_id FROM index_event h
-         WHERE h.tenant_id = p_tenant AND h.project_id = p_project
-           AND h.environment_id = p_environment AND h.text_hash = p_text_hash
-           AND h.observed_at <= p_t AND (h.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
-           AND (SELECT l.op <> 'delete' AND l.text_hash = p_text_hash FROM index_event l
-                WHERE l.tenant_id = p_tenant AND l.project_id = p_project
-                  AND l.environment_id = p_environment AND l.index_name = h.index_name
-                  AND l.chunk_id = h.chunk_id AND l.observed_at <= p_t
-                  AND (l.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
-                ORDER BY l.observed_at DESC, l.id DESC LIMIT 1)) c) > 1
-$ha$;
---> statement-breakpoint
--- Integrity check of ADR-013: the item has the id of a chunk the pipeline wrote, and the HMAC text
--- hash of what the store returned differs from the one written (both known) at t.
-CREATE FUNCTION "chunk_content_differs"(
-  p_tenant text, p_project text, p_environment text, p_item_ref text, p_text_hash text,
-  p_t timestamptz)
-RETURNS boolean
-LANGUAGE sql STABLE AS $cd$
-SELECT p_text_hash IS NOT NULL AND p_t IS NOT NULL AND coalesce((
-  SELECT w.text_hash IS NOT NULL AND w.text_hash <> p_text_hash
-  FROM index_event w
-  WHERE w.tenant_id = p_tenant AND w.project_id = p_project AND w.environment_id = p_environment
-    AND w.chunk_id = p_item_ref AND w.origin = 'pipeline' AND w.observed_at <= p_t
-    AND w.op <> 'delete'
-  ORDER BY w.observed_at DESC, w.id DESC LIMIT 1), false)
-$cd$;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION "lineage_verdict"(
   p_tenant text, p_project text, p_environment text, p_kind text, p_item_ref text,
@@ -295,11 +210,12 @@ CROSS JOIN LATERAL (
            -- proves the chunk was not there yet.
            CASE WHEN q.validity = 'ambiguous' OR q.reason = 'not_indexed_yet'
                 THEN nxt.event_id END AS nxt_decides_event
-    FROM (SELECT DISTINCT e.index_name FROM index_event e
+    FROM (SELECT DISTINCT x.index_name FROM (SELECT e.index_name FROM index_event e
           WHERE i.kind = 'chunk' AND i.t IS NOT NULL AND i.has_s9
             AND e.tenant_id = i.tenant_id AND e.project_id = i.project_id
             AND e.environment_id = i.environment_id
-        AND (e.origin = 'pipeline' OR NOT i.pipe) AND e.chunk_id = i.item_ref) n
+        AND (e.origin = 'pipeline' OR NOT i.pipe) AND e.chunk_id = i.item_ref
+          OFFSET 0 /* planner fence: look the chunk up by id; do not walk the index by name */) x) n
     LEFT JOIN LATERAL (
       SELECT e.id AS event_id, e.op = 'delete' AS deleted, e.resync, e.source_hash, e.op,
              e.source_id, e.source_version,
@@ -584,49 +500,99 @@ CROSS JOIN LATERAL (
 ) c6
 $lineage$;
 --> statement-breakpoint
+-- Set-based resolution of what a retrieved item stands for (ADR-013), one row per context item,
+-- with plain index probes (LATERAL, LIMIT 1) and no function in a join or filter predicate:
+--   chunk_ref     its id when some event has it; else the ONE chunk live at t whose latest write has
+--                 the item's HMAC text hash (two or more: no match, never picked)
+--   verdict_kind  `unverifiable` (no id, no text), `content_mismatch` (the id matches a pipeline
+--                 write whose text hash differs), `hash_ambiguous` (see above), else the kind
+--   source_id/key the one the item declares, else the one the pipeline wrote for the chunk at t
+--   pipe          the environment has pipeline events, so the observer's are ignored
+CREATE VIEW "context_item_resolved" WITH (security_invoker = on) AS
+SELECT ci.tenant_id, ci.project_id, ci.environment_id, tc.turn_id, tc.id AS tool_call_id,
+       ci.id AS context_item_id, ci.rank, ci.kind, ci.item_ref, ci.verifiable,
+       tt.t,
+       CASE WHEN tc.started_at IS NOT NULL THEN 'tool_call'
+            WHEN tu.started_at IS NOT NULL THEN 'turn' END AS t_origin,
+       tt.pipe,
+       rc.chunk_ref,
+       CASE WHEN NOT ci.verifiable THEN 'unverifiable'
+            WHEN coalesce(cd.differs, false) THEN 'content_mismatch'
+            WHEN rc.ambiguous THEN 'hash_ambiguous'
+            ELSE ci.kind END AS verdict_kind,
+       coalesce(nullif(ci.declared_c1 ->> 'ctxflow.source_id', ''), cs.source_id) AS source_id,
+       coalesce(ci.source_key, cs.source_key) AS source_key,
+       nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
+       nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
+       ci.evidence_ids AS item_evidence_ids, tc.evidence_ids AS call_evidence_ids,
+       tu.method AS turn_method
+FROM context_item ci
+JOIN tool_call tc ON tc.id = ci.tool_call_id
+JOIN turn tu ON tu.id = tc.turn_id
+CROSS JOIN LATERAL (
+  SELECT coalesce(tc.started_at, tu.started_at) AS t,
+         env_has_pipeline(ci.tenant_id, ci.project_id, ci.environment_id) AS pipe
+  OFFSET 0 /* planner fence: computed once per item, not repeated in every probe below */) tt
+LEFT JOIN LATERAL (
+  SELECT true AS found FROM index_event e
+  WHERE ci.text_hash IS NOT NULL AND tt.t IS NOT NULL AND e.tenant_id = ci.tenant_id AND e.project_id = ci.project_id AND e.environment_id = ci.environment_id
+    AND e.chunk_id = ci.item_ref AND (e.origin = 'pipeline' OR NOT tt.pipe)
+  ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) idm ON true
+LEFT JOIN LATERAL (
+  SELECT count(*)::int AS n, min(c.chunk_id) AS ref
+  FROM (SELECT DISTINCT hh.chunk_id
+        FROM (SELECT h.chunk_id, h.index_name FROM index_event h
+              WHERE ci.text_hash IS NOT NULL AND tt.t IS NOT NULL AND idm.found IS NULL
+                AND h.tenant_id = ci.tenant_id AND h.project_id = ci.project_id AND h.environment_id = ci.environment_id AND h.text_hash = ci.text_hash AND h.observed_at <= tt.t
+                AND (h.origin = 'pipeline' OR NOT tt.pipe)
+              OFFSET 0 /* planner fence: look the hash up, do not walk the chunk index */) hh
+        WHERE (SELECT l.op <> 'delete' AND l.text_hash = ci.text_hash FROM index_event l
+               WHERE l.tenant_id = ci.tenant_id AND l.project_id = ci.project_id AND l.environment_id = ci.environment_id AND l.index_name = hh.index_name AND l.chunk_id = hh.chunk_id
+                 AND l.observed_at <= tt.t AND (l.origin = 'pipeline' OR NOT tt.pipe)
+               ORDER BY l.observed_at DESC, l.id DESC LIMIT 1)) c) hr ON true
+LEFT JOIN LATERAL (
+  SELECT w.text_hash IS NOT NULL AND w.text_hash <> ci.text_hash AS differs
+  FROM index_event w
+  WHERE ci.text_hash IS NOT NULL AND tt.t IS NOT NULL AND w.tenant_id = ci.tenant_id AND w.project_id = ci.project_id AND w.environment_id = ci.environment_id
+    AND w.chunk_id = ci.item_ref AND w.origin <> 'observer' AND w.observed_at <= tt.t
+    AND w.op <> 'delete'
+  ORDER BY w.observed_at DESC, w.id DESC LIMIT 1) cd ON true
+CROSS JOIN LATERAL (
+  SELECT CASE WHEN ci.text_hash IS NULL OR tt.t IS NULL OR idm.found THEN ci.item_ref
+              WHEN hr.n = 1 THEN hr.ref ELSE ci.item_ref END AS chunk_ref,
+         (ci.text_hash IS NOT NULL AND tt.t IS NOT NULL AND idm.found IS NULL
+          AND hr.n > 1) AS ambiguous) rc
+LEFT JOIN LATERAL (
+  SELECT e.source_id,
+         CASE WHEN e.origin = 'pipeline' THEN e.source_id ELSE bound_key(e.source_id) END
+           AS source_key
+  FROM index_event e
+  WHERE tt.t IS NOT NULL
+    AND (nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') IS NULL OR ci.source_key IS NULL)
+    AND e.tenant_id = ci.tenant_id AND e.project_id = ci.project_id AND e.environment_id = ci.environment_id AND e.chunk_id = rc.chunk_ref AND e.observed_at <= tt.t
+    AND e.op <> 'delete' AND e.source_id IS NOT NULL AND (e.origin = 'pipeline' OR NOT tt.pipe)
+  ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) cs ON true;
+--> statement-breakpoint
 CREATE OR REPLACE FUNCTION "c6_turn_items"(p_turn bigint)
 RETURNS TABLE (
   context_item_id bigint, tool_call_id bigint, item_ref text, kind text, source_id text,
   source_key text, span_hash text, span_version text, t timestamptz,
   item_evidence_ids bigint[], call_evidence_ids bigint[])
 LANGUAGE sql STABLE AS $items$
--- The items C6 judges in a turn: ONE per item_ref (the twin items of a client and a server call
--- count once): the one that declares the most (source id, then source hash), else the lowest id.
--- A synthesized turn (`trace-root`) with no client call has none.
--- The single place of this rule: c6_slice, the omission branch and the availability checks use it.
+-- The items C6 judges in a turn: ONE per chunk (twin items of a client and a server call count
+-- once): the one that declares the most (source id, then source hash), else the lowest id. Read
+-- from `context_item_resolved`: `item_ref` is the chunk the item stands for, `kind` can be
+-- `unverifiable`, `content_mismatch` or `hash_ambiguous` (ADR-013). A synthesized turn
+-- (`trace-root`) with no client call has none.
 SELECT DISTINCT ON (y.item_ref) y.*
 FROM (
-  -- `item_ref` is the chunk the item is at t: its id, or the one chunk written with the same HMAC
-  -- text hash (`chunk_ref_of`). `kind` is `unverifiable` for an item that cannot be checked and
-  -- `content_mismatch` for one whose text hash differs from the written chunk's (ADR-013): C4 and C6
-  -- are never `current` or `stale` for them.
-  SELECT ci.id AS context_item_id, ci.tool_call_id,
-         chunk_ref_of(ci.tenant_id, ci.project_id, ci.environment_id, ci.item_ref,
-                      ci.text_hash, coalesce(tc.started_at, tu.started_at)) AS item_ref,
-         CASE WHEN NOT ci.verifiable THEN 'unverifiable'
-              WHEN chunk_content_differs(ci.tenant_id, ci.project_id, ci.environment_id,
-                                         ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at)) THEN 'content_mismatch'
-              WHEN chunk_hash_ambiguous(ci.tenant_id, ci.project_id, ci.environment_id,
-                                        ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at)) THEN 'hash_ambiguous'
-              ELSE ci.kind END AS kind,
-         -- The source of the item: the one it declares, else the one the pipeline wrote for the chunk
-         -- (the read side of ADR-013 carries ids and hashes, not C1).
-         coalesce(nullif(ci.declared_c1 ->> 'ctxflow.source_id', ''),
-                  chunk_source_at(ci.tenant_id, ci.project_id, ci.environment_id, ci.item_ref,
-                                  ci.text_hash, coalesce(tc.started_at, tu.started_at))) AS source_id,
-         coalesce(ci.source_key,
-                  chunk_source_key_at(ci.tenant_id, ci.project_id, ci.environment_id,
-                                      ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at))) AS source_key,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
-         coalesce(tc.started_at, tu.started_at) AS t,
-         ci.evidence_ids AS item_evidence_ids, tc.evidence_ids AS call_evidence_ids
-  FROM turn tu
-  JOIN tool_call tc ON tc.turn_id = tu.id
-  JOIN context_item ci ON ci.tool_call_id = tc.id
-  WHERE tu.id = p_turn
-    AND (tu.method <> 'trace-root'
-         OR EXISTS (SELECT 1 FROM tool_call k WHERE k.turn_id = tu.id AND k.side = 'client'))
+  SELECT r.context_item_id, r.tool_call_id, r.chunk_ref AS item_ref, r.verdict_kind AS kind,
+         r.source_id, r.source_key, r.span_hash, r.span_version, r.t,
+         r.item_evidence_ids, r.call_evidence_ids
+  FROM context_item_resolved r
+  WHERE r.turn_id = p_turn
+    AND (r.turn_method <> 'trace-root'
+         OR EXISTS (SELECT 1 FROM tool_call k WHERE k.turn_id = r.turn_id AND k.side = 'client'))
 ) y
 ORDER BY y.item_ref, (y.source_id IS NULL), (y.span_hash IS NULL), y.context_item_id
 $items$;
@@ -642,37 +608,17 @@ SELECT
   n.observed_at AS latest_observed_at, n.version AS latest_version,
   n.source_hash AS latest_hash, n.deleted AS latest_deleted, n.level AS latest_level
 FROM (
-  SELECT ci.tenant_id, ci.project_id, ci.environment_id, tc.turn_id, tc.id AS tool_call_id,
-         ci.id AS context_item_id, ci.rank, ci.kind, ci.item_ref,
-         chunk_ref_of(ci.tenant_id, ci.project_id, ci.environment_id, ci.item_ref,
-                      ci.text_hash, coalesce(tc.started_at, tu.started_at)) AS chunk_ref,
-         CASE WHEN NOT ci.verifiable THEN 'unverifiable'
-              WHEN chunk_content_differs(ci.tenant_id, ci.project_id, ci.environment_id,
-                                         ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at)) THEN 'content_mismatch'
-              WHEN chunk_hash_ambiguous(ci.tenant_id, ci.project_id, ci.environment_id,
-                                        ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at)) THEN 'hash_ambiguous'
-              ELSE ci.kind END AS verdict_kind,
-         coalesce(tc.started_at, tu.started_at) AS t,
-         CASE WHEN tc.started_at IS NOT NULL THEN 'tool_call'
-              WHEN tu.started_at IS NOT NULL THEN 'turn' END AS t_origin,
-         coalesce(nullif(ci.declared_c1 ->> 'ctxflow.source_id', ''),
-                  chunk_source_at(ci.tenant_id, ci.project_id, ci.environment_id, ci.item_ref,
-                                  ci.text_hash, coalesce(tc.started_at, tu.started_at))) AS source_id,
-         coalesce(ci.source_key,
-                  chunk_source_key_at(ci.tenant_id, ci.project_id, ci.environment_id,
-                                      ci.item_ref, ci.text_hash, coalesce(tc.started_at, tu.started_at))) AS source_key,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_hash', '') AS span_hash,
-         nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') AS span_version,
+  SELECT r.tenant_id, r.project_id, r.environment_id, r.turn_id, r.tool_call_id,
+         r.context_item_id, r.rank, r.kind, r.item_ref, r.t, r.t_origin, r.chunk_ref,
+         r.verdict_kind, r.source_id, r.source_key, r.span_hash, r.span_version, r.pipe,
          s.has_s9, s.has_s10
-  FROM context_item ci
-  JOIN tool_call tc ON tc.id = ci.tool_call_id
-  JOIN turn tu ON tu.id = tc.turn_id
+  FROM context_item_resolved r
   CROSS JOIN LATERAL (
     SELECT coalesce(bool_or(es.signal = 'S9'), false) AS has_s9,
            coalesce(bool_or(es.signal = 'S10'), false) AS has_s10
     FROM environment_signal es
-    WHERE es.tenant_id = ci.tenant_id AND es.project_id = ci.project_id
-      AND es.environment_id = ci.environment_id AND es.signal IN ('S9', 'S10')
+    WHERE es.tenant_id = r.tenant_id AND es.project_id = r.project_id
+      AND es.environment_id = r.environment_id AND es.signal IN ('S9', 'S10')
   ) s
 ) i
 CROSS JOIN LATERAL lineage_verdict(i.tenant_id, i.project_id, i.environment_id, i.verdict_kind,
@@ -686,8 +632,7 @@ LEFT JOIN LATERAL (
   WHERE i.source_key IS NOT NULL AND i.has_s10
     AND e.tenant_id = i.tenant_id AND e.project_id = i.project_id
     AND e.environment_id = i.environment_id AND e.source_id = i.source_key
-    AND (e.origin = 'pipeline'
-         OR NOT (SELECT env_has_pipeline(i.tenant_id, i.project_id, i.environment_id)))
+    AND (e.origin = 'pipeline' OR NOT i.pipe)
   ORDER BY e.observed_at DESC, e.id DESC LIMIT 1
 ) n ON true;
 --> statement-breakpoint
@@ -1008,21 +953,9 @@ REVOKE ALL ON FUNCTION "chunk_ref_of"(text, text, text, text, text, timestamptz)
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION "chunk_ref_of"(text, text, text, text, text, timestamptz) TO ctxflow_app;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION "chunk_source_at"(text, text, text, text, text, timestamptz) FROM PUBLIC;
+REVOKE ALL ON "context_item_resolved" FROM PUBLIC, ctxflow_app;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION "chunk_source_at"(text, text, text, text, text, timestamptz) TO ctxflow_app;
---> statement-breakpoint
-REVOKE ALL ON FUNCTION "chunk_source_key_at"(text, text, text, text, text, timestamptz) FROM PUBLIC;
---> statement-breakpoint
-GRANT EXECUTE ON FUNCTION "chunk_source_key_at"(text, text, text, text, text, timestamptz) TO ctxflow_app;
---> statement-breakpoint
-REVOKE ALL ON FUNCTION "chunk_content_differs"(text, text, text, text, text, timestamptz) FROM PUBLIC;
---> statement-breakpoint
-GRANT EXECUTE ON FUNCTION "chunk_content_differs"(text, text, text, text, text, timestamptz) TO ctxflow_app;
---> statement-breakpoint
-REVOKE ALL ON FUNCTION "chunk_hash_ambiguous"(text, text, text, text, text, timestamptz) FROM PUBLIC;
---> statement-breakpoint
-GRANT EXECUTE ON FUNCTION "chunk_hash_ambiguous"(text, text, text, text, text, timestamptz) TO ctxflow_app;
+GRANT SELECT ON "context_item_resolved" TO ctxflow_app;
 --> statement-breakpoint
 -- Guard: the new functions are SECURITY INVOKER (RLS applies) and only the app role may run them;
 -- the views keep `security_invoker` and are read only.
@@ -1030,8 +963,7 @@ DO $$
 DECLARE
   f text;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['env_has_pipeline', 'bound_key', 'chunk_ref_of', 'chunk_source_at',
-                           'chunk_source_key_at', 'chunk_content_differs', 'chunk_hash_ambiguous', 'lineage_verdict',
+  FOREACH f IN ARRAY ARRAY['env_has_pipeline', 'bound_key', 'chunk_ref_of', 'lineage_verdict',
                            'c6_turn_items', 'retrieved_chunk_ref', 'live_chunk_in_range'] LOOP
     IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                WHERE n.nspname = 'public' AND p.proname = f AND p.prosecdef) THEN
@@ -1046,7 +978,7 @@ BEGIN
       RAISE EXCEPTION '%: only the app role may execute the function', f;
     END IF;
   END LOOP;
-  FOREACH f IN ARRAY ARRAY['context_item_lineage', 'chunk_interval', 'source_change_lag',
+  FOREACH f IN ARRAY ARRAY['context_item_lineage', 'context_item_resolved', 'chunk_interval', 'source_change_lag',
                            'consulted_item', 'metric_m3', 'metric_m8'] LOOP
     IF NOT EXISTS (
       SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

@@ -1,5 +1,5 @@
 {
-  "id": "aeff8f63-1881-40c2-9dad-ef1859aec69d",
+  "id": "a9adf6d4-db7f-48d3-bae5-9a7398e3cbeb",
   "prevId": "05e3b460-3192-48f6-8cfd-aea3e7ec4ac5",
   "version": "7",
   "dialect": "postgresql",
@@ -4974,6 +4974,39 @@
           ],
           "isUnique": false,
           "where": "\"index_event\".\"text_hash\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "index_event_chunk_first_idx": {
+          "name": "index_event_chunk_first_idx",
+          "columns": [
+            {
+              "expression": "chunk_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "observed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

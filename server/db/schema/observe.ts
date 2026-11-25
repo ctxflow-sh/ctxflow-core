@@ -122,6 +122,17 @@ export const indexEvent = pgTable(
     index("index_event_text_hash_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.textHash, t.observedAt)
       .where(sql`${t.textHash} is not null`),
+    /**
+     * By chunk id first, for the lookups of a retrieved item (`context_item_resolved`, C4): the
+     * chunk id is what the planner can tell apart; led by the tenant, project and environment it
+     * looks as selective as the by-index indexes and the planner walks the wrong one.
+     */
+    index("index_event_chunk_first_idx").on(
+      t.chunkId,
+      t.environmentId,
+      t.observedAt,
+      t.id,
+    ),
     /** By C1 source id in every index (freshness and lag of a source: the chunks it feeds). */
     index("index_event_source_idx").on(
       t.tenantId,
