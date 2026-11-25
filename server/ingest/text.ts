@@ -1,0 +1,89 @@
+/**
+ * Text of a span as it is stored apart from the ledger (ADR-014): the content attributes that
+ * `splitContent` took off the span, its events and links, and the status message, each as one
+ * text with its size, under the caps below. Pure functions, no state.
+ */
+import { anyValueToJson } from "./custody";
+import type { AnyValue, KeyValue } from "./otlp-schema";
+
+/** Most UTF-8 bytes kept of one attribute value; the rest is cut (`truncated`). */
+export const MAX_TEXT_BYTES_PER_ATTRIBUTE = 64 * 1024;
+/**
+ * Most UTF-8 bytes kept per span (all its texts). Past it, a text is not kept: its row says so
+ * (`truncated`, no value). The request itself is at most 5 MiB.
+ */
+export const MAX_TEXT_BYTES_PER_SPAN = 512 * 1024;
+
+/** Where a text sat in the span. */
+export type TextLocation = "span" | "event" | "link" | "status";
+
+/** Key of the status message in the text store. */
+export const STATUS_MESSAGE_KEY = "status.message";
+
+/** One text, ready to be stored. `value` is null when the span cap left no room for it. */
+export interface TextDraft {
+  location: TextLocation;
+  /** Index of the event or link; 0 for the span and the status. */
+  position: number;
+  key: string;
+  value: string | null;
+  /** Size of the whole value as received, in UTF-8 bytes. */
+  bytes: number;
+  truncated: boolean;
+}
+
+/** The texts of one span of a batch (`span` is its index in `LedgerBatch.spans`). */
+export interface SpanTexts {
+  span: number;
+  traceId: string;
+  spanId: string;
+  texts: TextDraft[];
+}
+
+/** A string value as is; any other value as JSON (bytes as base64). */
+function asText(value: AnyValue | undefined): string {
+  if (value?.stringValue !== undefined) return value.stringValue;
+  return JSON.stringify(anyValueToJson(value));
+}
+
+/** The first `max` UTF-8 bytes of `text`, cut at a code point boundary. */
+export function cutUtf8(text: string, max: number): string {
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.length <= max) return text;
+  let end = max;
+  // Back off continuation bytes (10xxxxxx) so the cut never splits a code point.
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return bytes.subarray(0, end).toString("utf8");
+}
+
+/** Raw texts of a span before the caps: one per content attribute, plus the status message. */
+export interface RawText {
+  location: TextLocation;
+  position: number;
+  attribute: KeyValue;
+}
+
+/**
+ * Applies the caps to the texts of one span, in order: each value is cut to
+ * {@link MAX_TEXT_BYTES_PER_ATTRIBUTE}; once {@link MAX_TEXT_BYTES_PER_SPAN} is spent, later
+ * values are not kept (their row keeps the key and size).
+ */
+export function draftTexts(raw: readonly RawText[]): TextDraft[] {
+  let budget = MAX_TEXT_BYTES_PER_SPAN;
+  return raw.map(({ location, position, attribute }) => {
+    const full = asText(attribute.value);
+    const bytes = Buffer.byteLength(full, "utf8");
+    const room = Math.min(MAX_TEXT_BYTES_PER_ATTRIBUTE, budget);
+    const value = bytes === 0 ? "" : room <= 0 ? null : cutUtf8(full, room);
+    const kept = value === null ? 0 : Buffer.byteLength(value, "utf8");
+    budget -= kept;
+    return {
+      location,
+      position,
+      key: attribute.key,
+      value,
+      bytes,
+      truncated: kept < bytes,
+    };
+  });
+}

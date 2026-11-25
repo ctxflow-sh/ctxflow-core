@@ -158,15 +158,25 @@ function prepare(batch: LedgerBatch): {
 }
 
 /**
+ * Work that must commit with an append (or roll it back by throwing), on the same transaction:
+ * `spanSeqs[i]` is the `seq` given to `batch.spans[i]`. It must not write evidence.
+ */
+export type AppendHook = (
+  tx: TenantTx,
+  spanSeqs: readonly number[],
+) => Promise<void>;
+
+/**
  * Appends a batch to the chain in one transaction: the resource and scope events that the chain
  * does not hold yet (looked up by content hash), then the spans. Serialization and hashing of
  * payloads happen before the chain lock; under the lock only seq, time and the chain hash are
- * added. Returns the number of events appended and the new head seq. A failed call appends
- * nothing.
+ * added. `onAppend` runs last, in the same transaction. Returns the number of events appended
+ * and the new head seq. A failed call appends nothing.
  */
 export function appendSpans(
   ctx: LedgerContext,
   batch: LedgerBatch,
+  onAppend?: AppendHook,
 ): Promise<{ appended: number; headSeq: number }> {
   const prepared = prepare(batch);
   return withTenant(
@@ -220,6 +230,14 @@ export function appendSpans(
           .update(evidenceChainHead)
           .set({ seq, hash: prevHash })
           .where(chainFilter(ctx));
+      }
+      if (onAppend !== undefined) {
+        // Spans are the last events of the batch, in batch order.
+        const first = seq - prepared.spans.length + 1;
+        await onAppend(
+          tx,
+          prepared.spans.map((_, i) => first + i),
+        );
       }
       return { appended: rows.length, headSeq: seq };
     },

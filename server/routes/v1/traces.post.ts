@@ -13,6 +13,7 @@ import {
 import { LedgerLimitError, appendSpans } from "../../ledger";
 import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
+import { TextNotStored, textHook } from "../../text/store";
 import { background, isWorkers } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
@@ -128,14 +129,26 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
         throw new Rejection("malformed gzip body");
       }
     }
-    const batch = toLedgerBatch(decodeTraceRequest(body, format));
-    if (batch.spans.length > 0) {
+    const request = decodeTraceRequest(body, format);
+    // Text is split off as if the project stores it (the default); «Store text» is read in the
+    // append's transaction, so this costs no round trip of its own.
+    const ingest = toLedgerBatch(request, { storeText: true });
+    if (ingest.batch.spans.length > 0) {
       const chain = {
         tenantId: key.tenantId,
         projectId: key.projectId,
         environmentId: key.environmentId,
       };
-      await appendSpans(chain, batch);
+      try {
+        await appendSpans(chain, ingest.batch, textHook(chain, ingest));
+      } catch (error) {
+        if (!(error instanceof TextNotStored)) throw error;
+        // «Store text» is off: the custody guard decides, with the same answer as before ADR-014.
+        toLedgerBatch(request, { storeText: false });
+        throw new Error("ingest: text refused but the custody guard passed", {
+          cause: error,
+        });
+      }
       // Not awaited: normalization never delays or fails the OTLP response.
       requestNormalize(chain);
     }

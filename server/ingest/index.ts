@@ -15,8 +15,17 @@ import {
   assertStorable,
   attributesToJson,
   attributesToPayload,
+  splitContent,
   type AttributeCounter,
 } from "./custody";
+import { CUSTODY_MODE } from "../semconv";
+import { CUSTODY_MODES, type CustodyMode } from "../../shared/capabilities";
+import {
+  STATUS_MESSAGE_KEY,
+  draftTexts,
+  type RawText,
+  type SpanTexts,
+} from "./text";
 import { decodeTraceRequestProto } from "./otlp-proto";
 import {
   traceRequestSchema,
@@ -26,6 +35,12 @@ import {
 } from "./otlp-schema";
 
 export { MAX_SPANS, Rejection, TooLarge } from "./custody";
+export {
+  MAX_TEXT_BYTES_PER_ATTRIBUTE,
+  MAX_TEXT_BYTES_PER_SPAN,
+  type SpanTexts,
+  type TextDraft,
+} from "./text";
 export {
   OTLP_PROTO_VERSION,
   encodeRpcStatusProto,
@@ -80,11 +95,43 @@ function checkAttributes(
   validateList(where, list);
 }
 
+/**
+ * The attributes the ledger keeps. Without text storage, content rejects the request; with it,
+ * content goes to `content` (`location` and `position` say where it sat) and is left out.
+ */
+function keptAttributes(
+  where: string,
+  list: readonly KeyValue[],
+  counter: AttributeCounter,
+  content: RawText[] | null,
+  location: RawText["location"],
+  position: number,
+): KeyValue[] {
+  if (content === null) {
+    checkAttributes(where, list, counter);
+    return [...list];
+  }
+  const split = splitContent(list, counter);
+  validateList(where, split.kept);
+  for (const attribute of split.content) {
+    content.push({ location, position, attribute });
+  }
+  return split.kept;
+}
+
 function validId(id: string, bytes: number): boolean {
   return id.length === bytes * 2 && /^[0-9a-f]+$/.test(id) && !/^0+$/.test(id);
 }
 
-function spanBody(span: OtlpSpan, where: string): JsonValue {
+/** Attribute lists of a span as the ledger keeps them (content taken off when text is stored). */
+interface KeptLists {
+  span: KeyValue[];
+  events: KeyValue[][];
+  links: KeyValue[][];
+  statusMessage: string;
+}
+
+function spanBody(span: OtlpSpan, where: string, kept: KeptLists): JsonValue {
   const traceId = span.traceId.toLowerCase();
   const spanId = span.spanId.toLowerCase();
   const parentSpanId = span.parentSpanId.toLowerCase();
@@ -103,12 +150,12 @@ function spanBody(span: OtlpSpan, where: string): JsonValue {
     kind: span.kind,
     startTimeUnixNano: span.startTimeUnixNano,
     endTimeUnixNano: span.endTimeUnixNano,
-    attributes: attributesToPayload(span.attributes),
+    attributes: attributesToPayload(kept.span),
     droppedAttributesCount: span.droppedAttributesCount,
-    events: span.events.map((e) => ({
+    events: span.events.map((e, i) => ({
       timeUnixNano: e.timeUnixNano,
       name: e.name,
-      attributes: attributesToPayload(e.attributes),
+      attributes: attributesToPayload(kept.events[i] ?? []),
       droppedAttributesCount: e.droppedAttributesCount,
     })),
     droppedEventsCount: span.droppedEventsCount,
@@ -122,13 +169,13 @@ function spanBody(span: OtlpSpan, where: string): JsonValue {
         traceId: linkTrace,
         spanId: linkSpan,
         traceState: l.traceState,
-        attributes: attributesToPayload(l.attributes),
+        attributes: attributesToPayload(kept.links[i] ?? []),
         droppedAttributesCount: l.droppedAttributesCount,
         flags: l.flags,
       };
     }),
     droppedLinksCount: span.droppedLinksCount,
-    status: { code: span.status.code, message: span.status.message },
+    status: { code: span.status.code, message: kept.statusMessage },
   };
 }
 
@@ -151,21 +198,45 @@ function assertCounts(request: TraceRequest): void {
   }
 }
 
+/** What one request appends: the ledger batch, the texts stored apart and the declared custody mode. */
+export interface IngestBatch {
+  batch: LedgerBatch;
+  /** Texts per span; empty without text storage. */
+  texts: SpanTexts[];
+  /** The custody mode of the last resource that declares one; null when none does. */
+  custodyMode: CustodyMode | null;
+}
+
+function custodyModeOf(list: readonly KeyValue[]): CustodyMode | null {
+  const value = list.find((a) => a.key === CUSTODY_MODE)?.value?.stringValue;
+  return CUSTODY_MODES.find((m) => m === value) ?? null;
+}
+
 /**
  * Checks the whole request and returns what to append, or throws {@link Rejection} (400) or
- * {@link TooLarge} (413). Any content key at any depth of any attribute (span, events, links,
- * resource, scope), a disallowed `filter` value, a non-empty status message, attributes outside
- * the semantic conventions, a bad id or timestamp, or an unstorable string rejects everything,
- * so nothing is written. Counts (spans, events, links) are capped first. Equal resources and scopes are deduplicated by the ledger (by content hash).
+ * {@link TooLarge} (413). Without `storeText`, any content key at any depth of any attribute
+ * (span, events, links, resource, scope), a disallowed `filter` value or a non-empty status
+ * message rejects everything (the custody guard of ADR-006). With `storeText` (ADR-014), the
+ * content of spans, events and links and the status message are taken off the span and returned
+ * as `texts`; content in a resource or scope is still rejected (they are shared by many spans and
+ * stored once). In both modes, attributes outside the semantic conventions, a bad id or timestamp,
+ * or an unstorable string reject everything, so nothing is written. Counts (spans, events, links)
+ * are capped first. Equal resources and scopes are deduplicated by the ledger (by content hash).
  */
-export function toLedgerBatch(request: TraceRequest): LedgerBatch {
+export function toLedgerBatch(
+  request: TraceRequest,
+  options: { storeText: boolean },
+): IngestBatch {
   assertCounts(request);
   const resources: JsonValue[] = [];
   const scopes: JsonValue[] = [];
   const spans: LedgerBatch["spans"][number][] = [];
+  const texts: SpanTexts[] = [];
+  let custodyMode: CustodyMode | null = null;
   const counter: AttributeCounter = { count: 0 };
   for (const resource of request.resourceSpans) {
     checkAttributes("resource", resource.resource.attributes, counter);
+    custodyMode = custodyModeOf(resource.resource.attributes) ?? custodyMode;
     const resourcePayload: JsonValue = {
       attributes: attributesToPayload(resource.resource.attributes),
       droppedAttributesCount: resource.resource.droppedAttributesCount,
@@ -187,29 +258,76 @@ export function toLedgerBatch(request: TraceRequest): LedgerBatch {
       for (const span of scope.spans) {
         const where = `span ${spans.length}`;
         if (spans.length >= MAX_SPANS) throw new TooLarge("too many spans");
-        checkAttributes(where, span.attributes, counter);
-        span.events.forEach((e, i) =>
-          checkAttributes(`${where} event ${i}`, e.attributes, counter),
-        );
-        span.links.forEach((l, i) =>
-          checkAttributes(`${where} link ${i}`, l.attributes, counter),
-        );
+        const content: RawText[] | null = options.storeText ? [] : null;
+        const kept: KeptLists = {
+          span: keptAttributes(
+            where,
+            span.attributes,
+            counter,
+            content,
+            "span",
+            0,
+          ),
+          events: span.events.map((e, i) =>
+            keptAttributes(
+              `${where} event ${i}`,
+              e.attributes,
+              counter,
+              content,
+              "event",
+              i,
+            ),
+          ),
+          links: span.links.map((l, i) =>
+            keptAttributes(
+              `${where} link ${i}`,
+              l.attributes,
+              counter,
+              content,
+              "link",
+              i,
+            ),
+          ),
+          statusMessage: "",
+        };
         if (span.status.message !== "") {
-          throw new Rejection(
-            `${where}: status message is content and is not accepted`,
-          );
+          if (content === null) {
+            throw new Rejection(
+              `${where}: status message is content and is not accepted`,
+            );
+          }
+          content.push({
+            location: "status",
+            position: 0,
+            attribute: {
+              key: STATUS_MESSAGE_KEY,
+              value: { stringValue: span.status.message },
+            },
+          });
         }
-        const body = spanBody(span, where);
+        const body = spanBody(span, where, kept);
         assertStorable(body);
         spans.push({
           resource: resourceRef,
           scope: scopeRef,
           span: body,
         });
+        if (content !== null && content.length > 0) {
+          const drafts = draftTexts(content);
+          drafts.forEach((d) => {
+            if (d.value !== null) assertStorable(d.value);
+          });
+          texts.push({
+            span: spans.length - 1,
+            traceId: span.traceId.toLowerCase(),
+            spanId: span.spanId.toLowerCase(),
+            texts: drafts,
+          });
+        }
       }
     }
   }
   resources.forEach(assertStorable);
   scopes.forEach(assertStorable);
-  return { resources, scopes, spans };
+  return { batch: { resources, scopes, spans }, texts, custodyMode };
 }

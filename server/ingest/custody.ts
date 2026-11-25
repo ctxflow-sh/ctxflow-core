@@ -8,8 +8,10 @@ import type { AnyValue, KeyValue } from "./otlp-schema";
 import type { JsonValue } from "../ledger";
 
 /**
- * Custody guard (ADR-006, defence in depth): the collector replaces content upstream; the core
- * rejects whatever still looks like content. Pure functions, no state.
+ * Custody guard (ADR-006, defence in depth) and text split (ADR-014). When the project stores
+ * text («Store text», the default) content attributes are split off the span and kept apart
+ * (`splitContent`); when it does not, the core rejects whatever looks like content
+ * (`assertNoContent`), as before ADR-014. Pure functions, no state.
  */
 
 /** Why a request is refused (HTTP 400). Messages name keys, never values. */
@@ -108,9 +110,32 @@ function assertPlainKey(key: string): void {
 
 /**
  * A `filter` key may only carry a JSON object whose keys are on the allow-list and whose values
- * are scalars (string, number or boolean). Values are checked by type only.
+ * are scalars (string, number or boolean). Values are checked by type only. Returns why the
+ * value is refused, or null when it is accepted.
  */
-function checkFilterValue(path: string, value: AnyValue | undefined): void {
+function filterProblem(
+  path: string,
+  value: AnyValue | undefined,
+): string | null {
+  const parsed = parseObject(value);
+  if (parsed === null) {
+    return `attribute ${show(path)} must be a JSON object of allowed keys`;
+  }
+  for (const [member, memberValue] of Object.entries(parsed)) {
+    if (!filterKeyAllowed(member)) {
+      return `attribute ${show(path)} holds a key that is not allowed: ${show(member)}`;
+    }
+    if (!isScalar(memberValue)) {
+      return `attribute ${show(path)} holds a non-scalar value at ${show(member)}`;
+    }
+  }
+  return null;
+}
+
+/** The JSON object a string value holds, or null. */
+function parseObject(
+  value: AnyValue | undefined,
+): Record<string, unknown> | null {
   const text = value?.stringValue;
   let parsed: unknown;
   try {
@@ -119,23 +144,28 @@ function checkFilterValue(path: string, value: AnyValue | undefined): void {
     parsed = undefined;
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Rejection(
-      `attribute ${show(path)} must be a JSON object of allowed keys`,
-    );
+    return null;
   }
-  for (const [member, memberValue] of Object.entries(parsed)) {
-    if (!filterKeyAllowed(member)) {
-      throw new Rejection(
-        `attribute ${show(path)} holds a key that is not allowed: ${show(member)}`,
-      );
-    }
-    const t = typeof memberValue;
-    if (t !== "string" && t !== "number" && t !== "boolean") {
-      throw new Rejection(
-        `attribute ${show(path)} holds a non-scalar value at ${show(member)}`,
-      );
-    }
-  }
+  return Object.fromEntries(Object.entries(parsed));
+}
+
+function isScalar(value: unknown): boolean {
+  const t = typeof value;
+  return t === "string" || t === "number" || t === "boolean";
+}
+
+/**
+ * The allowed part of a `filter` value: its allow-listed members with scalar values, as JSON
+ * text; null when nothing is left (or the value is not a JSON object).
+ */
+function filteredValue(value: AnyValue | undefined): string | null {
+  const parsed = parseObject(value);
+  if (parsed === null) return null;
+  const kept = Object.entries(parsed).filter(
+    ([member, memberValue]) =>
+      filterKeyAllowed(member) && isScalar(memberValue),
+  );
+  return kept.length === 0 ? null : JSON.stringify(Object.fromEntries(kept));
 }
 
 /** Running count of attribute entries in a request. */
@@ -160,12 +190,20 @@ function checkList(list: readonly KeyValue[], nested: boolean): void {
   }
 }
 
+/** What the walk does with content: throw (no text stored) or note it (text stored apart). */
+type OnContent = (message: string) => void;
+
+const reject: OnContent = (message) => {
+  throw new Rejection(message);
+};
+
 function visit(
   key: string,
   value: AnyValue | undefined,
   parents: readonly string[],
   depth: number,
   counter: AttributeCounter,
+  onContent: OnContent,
 ): void {
   if (depth > MAX_VALUE_DEPTH)
     throw new Rejection("attribute value is nested too deeply");
@@ -174,21 +212,22 @@ function visit(
   const keys = [...parents, key];
   const kind = kindOf(keys);
   if (kind === "drop") {
-    throw new Rejection(
+    onContent(
       `attribute ${show(keys.join("."))} carries content and is not accepted`,
     );
-  }
-  if (kind === "filter") {
-    checkFilterValue(keys.join("."), value);
+    // Stored apart: its structure is still checked like any other value.
+  } else if (kind === "filter") {
+    const problem = filterProblem(keys.join("."), value);
+    if (problem !== null) onContent(problem);
     return;
   }
   if (value?.kvlistValue !== undefined)
     checkList(value.kvlistValue.values ?? [], true);
   for (const child of value?.kvlistValue?.values ?? []) {
-    visit(child.key, child.value, keys, depth + 1, counter);
+    visit(child.key, child.value, keys, depth + 1, counter, onContent);
   }
   (value?.arrayValue?.values ?? []).forEach((item, i) => {
-    visit(String(i), item, keys, depth + 1, counter);
+    visit(String(i), item, keys, depth + 1, counter, onContent);
   });
 }
 
@@ -203,7 +242,47 @@ export function assertNoContent(
   counter: AttributeCounter,
 ): void {
   checkList(list, false);
-  for (const { key, value } of list) visit(key, value, [], 1, counter);
+  for (const { key, value } of list) visit(key, value, [], 1, counter, reject);
+}
+
+/** An attribute list split in what the ledger keeps and the content that is stored apart. */
+export interface ContentSplit {
+  kept: KeyValue[];
+  /** Top-level attributes that carry content, as received. */
+  content: KeyValue[];
+}
+
+/**
+ * Splits content off an attribute list (the project stores text, ADR-014). The same walk as
+ * {@link assertNoContent}: a top-level attribute with content at any depth (or a `filter` value
+ * that is not allowed) goes to `content` whole. A top-level `filter` key keeps its allowed
+ * members in the ledger. Every other check (duplicates, keys, depth, counts) still rejects.
+ */
+export function splitContent(
+  list: readonly KeyValue[],
+  counter: AttributeCounter,
+): ContentSplit {
+  checkList(list, false);
+  const kept: KeyValue[] = [];
+  const content: KeyValue[] = [];
+  for (const attribute of list) {
+    let found = false;
+    visit(attribute.key, attribute.value, [], 1, counter, () => {
+      found = true;
+    });
+    if (!found) {
+      kept.push(attribute);
+      continue;
+    }
+    content.push(attribute);
+    if (kindOf([attribute.key]) === "filter") {
+      const allowed = filteredValue(attribute.value);
+      if (allowed !== null) {
+        kept.push({ key: attribute.key, value: { stringValue: allowed } });
+      }
+    }
+  }
+  return { kept, content };
 }
 
 function oneMember(value: AnyValue): void {
