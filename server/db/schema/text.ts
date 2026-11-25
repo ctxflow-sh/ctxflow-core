@@ -50,6 +50,11 @@ export const spanText = pgTable(
     bytes: integer("bytes").notNull(),
     /** True when `value` holds only the first bytes (attribute cap) or nothing (span cap). */
     truncated: boolean("truncated").notNull().default(false),
+    /**
+     * On the `ctxflow.text.omitted` row of a span (texts left out by the row caps): the keys a turn
+     * would show among them (role keys, item texts, the status message). Null on other rows.
+     */
+    omittedKeys: text("omitted_keys").array(),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

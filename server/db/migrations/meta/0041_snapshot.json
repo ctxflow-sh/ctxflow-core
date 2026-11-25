@@ -1,5 +1,5 @@
 {
-  "id": "9b89cb5d-1c31-426e-812a-4b76e7c115ad",
+  "id": "3e586571-d16b-41ff-a140-cbb9c947d3db",
   "prevId": "a9adf6d4-db7f-48d3-bae5-9a7398e3cbeb",
   "version": "7",
   "dialect": "postgresql",
@@ -5592,6 +5592,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "omitted_keys": {
+          "name": "omitted_keys",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "received_at": {
           "name": "received_at",

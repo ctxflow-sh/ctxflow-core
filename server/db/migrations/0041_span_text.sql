@@ -13,6 +13,7 @@ CREATE TABLE "span_text" (
 	"value" text,
 	"bytes" integer NOT NULL,
 	"truncated" boolean DEFAULT false NOT NULL,
+	"omitted_keys" text[],
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"expired_at" timestamp with time zone,
 	CONSTRAINT "span_text_location_ck" CHECK ("span_text"."location" in ('span', 'event', 'link', 'status')),
