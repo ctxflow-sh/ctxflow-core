@@ -15,8 +15,8 @@ export async function loadSession(): Promise<AuthSession | null> {
   if (import.meta.server) {
     const event = useRequestEvent();
     state.value = null;
-    // `useRequestFetch` shares `event.context`, which carries the resolved client address into
-    // the in-process call.
+    // In-process call; the client address reaches it through `event.context._platform`
+    // (see server/middleware/client-ip.ts).
     await useRequestFetch()<AuthSession | null>("/api/auth/get-session", {
       headers: useRequestHeaders(["cookie", "user-agent"]),
       onResponse: ({ response }) => {
