@@ -9,6 +9,21 @@ const { state, to } = useDesignState();
 
 const PAGES = [
   {
+    path: "/design/ux-health",
+    title: "UX pass 3 · Health",
+    note: "Environment landing: 4 state tiles with drill-down, secondary row, Needs attention (max 5), folded Not measured. Issues, healthy, waiting, rejected, silent, partial.",
+  },
+  {
+    path: "/design/ux-shell",
+    title: "UX pass 3 · Shell",
+    note: "New IA sidebar, project and environment switcher with status, context bar with the ingest status line, mobile sheet; shown on Data received.",
+  },
+  {
+    path: "/design/ux-keys",
+    title: "UX pass 3 · Keys",
+    note: "Keys in the environment with Rotate (new, copy once, revoke now or later), project page as environments with status, first run in two screens.",
+  },
+  {
     path: "/design/ux-turn",
     title: "UX pass 2 · Turn",
     note: "One row per chunk and per tool call, detail in expandable rows, no omission column, one-line summary, conversation header and turn tabs with state dots.",
