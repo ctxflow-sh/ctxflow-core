@@ -7,6 +7,7 @@ import {
   and,
   desc,
   eq,
+  exists,
   gte,
   inArray,
   lt,
@@ -14,17 +15,34 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
+import { z } from "zod";
 import type {
+  ConversationListFilters,
   ConversationsQuery,
   ConversationSummary,
+  IssueCounts,
+  OmissionCounts,
   Page,
 } from "#shared/agent-read";
-import { agent, conversation, principal, toolCall, turn } from "../db/schema";
+import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
+import {
+  agent,
+  contextItem,
+  conversation,
+  principal,
+  toolCall,
+  turn,
+} from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { decodeCursor, encodeCursor } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals } from "./metrics";
-import { conversationOmissionCounts } from "./omissions";
+import {
+  conversationHasOmission,
+  conversationOmissionCounts,
+  conversationOmissionKinds,
+  withOmissionConversations,
+} from "./omissions";
 import { findPrincipal, logicalCallKey } from "./slice";
 
 /** Tool calls of a conversation: calls of kind `tool` (as Actions counts them) and those that failed. */
@@ -79,12 +97,17 @@ async function toolCallCounts(
   );
 }
 
-/** Conversations of the environment `chain` that match `query`. An unknown user gives an empty page. */
-export async function listConversations(
+/**
+ * WHERE conditions of the conversations that match the list filters; null when none can match (an
+ * unknown user). `document` keeps the conversations with a retrieved item whose C1 `source_id` is
+ * that document: the hash column of the item answers the index, the exact comparison rules out
+ * collisions.
+ */
+async function conversationFilters(
   tx: TenantTx,
   chain: LedgerContext,
-  query: ConversationsQuery,
-): Promise<Page<ConversationSummary>> {
+  query: ConversationListFilters,
+): Promise<SQL[] | null> {
   const filters: SQL[] = [
     eq(conversation.tenantId, chain.tenantId),
     eq(conversation.projectId, chain.projectId),
@@ -107,8 +130,68 @@ export async function listConversations(
     filters.push(eq(conversation.agentId, query.agent));
   if (query.user !== undefined) {
     const principalId = await findPrincipal(tx, chain, query.user);
-    if (principalId === null) return { items: [], nextCursor: null };
+    if (principalId === null) return null;
     filters.push(eq(conversation.principalId, principalId));
+  }
+  if (query.document !== undefined) {
+    filters.push(
+      exists(
+        tx
+          .select({ one: sql`1` })
+          .from(contextItem)
+          .innerJoin(toolCall, eq(toolCall.id, contextItem.toolCallId))
+          .innerJoin(turn, eq(turn.id, toolCall.turnId))
+          .where(
+            and(
+              eq(contextItem.tenantId, chain.tenantId),
+              eq(contextItem.projectId, chain.projectId),
+              eq(contextItem.environmentId, chain.environmentId),
+              sql`${contextItem.sourceMd5} = md5(${query.document})`,
+              sql`${contextItem.declaredC1} ->> 'ctxflow.source_id' = ${query.document}`,
+              eq(turn.conversationId, conversation.id),
+            ),
+          ),
+      ),
+    );
+  }
+  return filters;
+}
+
+/** `kind` of each omission of a conversation as counts: null for a kind that is not available. */
+function omissionCountsOf(
+  available: ReadonlySet<OmissionKind>,
+  counts: ReadonlyMap<OmissionKind, number> | undefined,
+): OmissionCounts {
+  const of = (kind: OmissionKind): number | null =>
+    available.has(kind) ? (counts?.get(kind) ?? 0) : null;
+  return {
+    context_ignored: of("context_ignored"),
+    no_retrieval: of("no_retrieval"),
+    tool_failed: of("tool_failed"),
+    stale_context: of("stale_context"),
+  };
+}
+
+/** Conversations of the environment `chain` that match `query`. An unknown user gives an empty page. */
+export async function listConversations(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: ConversationsQuery,
+): Promise<Page<ConversationSummary>> {
+  const filters = await conversationFilters(tx, chain, query);
+  if (filters === null) return { items: [], nextCursor: null };
+  const present = await presentSignals(tx, chain);
+  const { available: kinds, unavailable } = await conversationOmissionKinds(
+    tx,
+    chain,
+    present,
+  );
+  if (query.kind !== undefined) {
+    // A kind the environment cannot compute lists nothing: its rows would be false.
+    if (!kinds.includes(query.kind)) return { items: [], nextCursor: null };
+    filters.push(
+      conversationHasOmission(tx, chain, [query.kind], conversation.id),
+    );
   }
   const after =
     query.cursor === undefined ? null : decodeCursor(query.cursor, true);
@@ -145,9 +228,9 @@ export async function listConversations(
   const last = page.at(-1);
   // Facts of the page only: bounded by `limit` conversations, by turn and tool call indexes.
   const ids = page.map((r) => r.id);
-  const present = await presentSignals(tx, chain);
   const tools = present.has("S3") ? await toolCallCounts(tx, chain, ids) : null;
-  const omissions = await conversationOmissionCounts(tx, chain, ids, present);
+  const omissions = await conversationOmissionCounts(tx, chain, ids, kinds);
+  const available = new Set(kinds);
   return {
     items: page.map((r) => ({
       id: r.id,
@@ -162,13 +245,59 @@ export async function listConversations(
       turnCount: r.turnCount,
       toolCalls: tools === null ? null : (tools.get(r.id)?.calls ?? 0),
       failedToolCalls: tools === null ? null : (tools.get(r.id)?.failed ?? 0),
-      omissions:
-        omissions.total === null ? null : (omissions.total.get(r.id) ?? 0),
-      omissionKindsUnavailable: omissions.unavailable,
+      omissionsByKind: omissionCountsOf(available, omissions.get(r.id)),
+      omissionKindsUnavailable: unavailable,
     })),
     nextCursor:
       rows.length > query.limit && last
         ? encodeCursor(last.firstSeen, last.id)
         : null,
+  };
+}
+
+/** Row of the issue counts query. */
+const issueCountRow = z.object({ kind: z.string(), n: z.number().int() });
+
+/**
+ * Of the conversations that match `query` (the list filters, no page, no kind), how many have at
+ * least one omission of each kind. A kind the environment cannot compute is null, never 0.
+ */
+export async function conversationIssueCounts(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: ConversationListFilters,
+): Promise<IssueCounts> {
+  const filters = await conversationFilters(tx, chain, query);
+  const present = await presentSignals(tx, chain);
+  const { available: kinds } = await conversationOmissionKinds(
+    tx,
+    chain,
+    present,
+  );
+  const empty: IssueCounts = {
+    conversations: 0,
+    byKind: omissionCountsOf(new Set(kinds), undefined),
+  };
+  if (filters === null) return empty;
+  const [totalRow] = await tx
+    .select({ total: sql<number>`count(*)::int` })
+    .from(conversation)
+    .where(and(...filters));
+  const counts = new Map<OmissionKind, number>();
+  if (kinds.length > 0) {
+    const rows = await tx.execute(sql`
+      ${withOmissionConversations(tx, chain, kinds)}
+      select m.kind as kind, count(distinct m.conversation_id)::int as n
+      from m join ${conversation} on ${conversation.id} = m.conversation_id
+      where ${sql.join(filters, sql` and `)}
+      group by m.kind`);
+    for (const r of rows.map((row) => issueCountRow.parse(row))) {
+      const kind = OMISSION_KINDS.find((k) => k === r.kind);
+      if (kind !== undefined) counts.set(kind, r.n);
+    }
+  }
+  return {
+    conversations: totalRow?.total ?? 0,
+    byKind: omissionCountsOf(new Set(kinds), counts),
   };
 }

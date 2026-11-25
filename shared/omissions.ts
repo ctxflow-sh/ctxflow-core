@@ -2,15 +2,9 @@ import { z } from "zod";
 import type { SignalId } from "./capabilities";
 import { pageQuerySchema, type Page } from "./agent-read";
 import { metricsQuerySchema } from "./metrics";
+import { OMISSION_KINDS, type OmissionKind } from "./omission-kinds";
 
-/** Omission kinds this version computes (core-architecture §4, one taxonomy). */
-export const OMISSION_KINDS = [
-  "context_ignored",
-  "no_retrieval",
-  "tool_failed",
-  "stale_context",
-] as const;
-export type OmissionKind = (typeof OMISSION_KINDS)[number];
+export { OMISSION_KINDS, type OmissionKind };
 
 /** What an omission kind is and what the environment must have for it to be computed. */
 interface OmissionSpec {
