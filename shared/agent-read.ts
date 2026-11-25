@@ -133,6 +133,11 @@ export interface TurnSummary {
   tokensOut: number | null;
   model: string | null;
   status: string | null;
+  /**
+   * Omissions of the turn by kind, for the state dot of a turn tab. Null for a kind the environment
+   * cannot compute, never 0 (`context_ignored` is "no overlap detected": a hint, not an issue).
+   */
+  omissionsByKind: OmissionCounts;
 }
 
 /** Keys of `ContextItemView.declaredC1` the UI shows (the C1 semconv keys, namespaced as sent). */
@@ -164,6 +169,9 @@ export interface ToolCallView {
   status: string | null;
   /** Links the client and server side of the same call. */
   pairId: string | null;
+  /** ISO 8601 start and end of the call's span; null when the span did not report it (or predates it). */
+  startedAt: string | null;
+  endedAt: string | null;
   contextItems: ContextItemView[];
   /** True when the call returned more than `MAX_ITEMS_PER_CALL` items (the first are shown). */
   contextItemsTruncated: boolean;

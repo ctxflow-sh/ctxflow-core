@@ -15,7 +15,11 @@ import {
   turn,
 } from "../../../../db/schema";
 import { itemLineages } from "../../../../analytics/lineage";
-import { turnOmissions } from "../../../../analytics/omissions";
+import {
+  omissionCountsOf,
+  turnOmissions,
+} from "../../../../analytics/omissions";
+import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
 import { turnUsage } from "../../../../analytics/usage";
 
 /** One turn with its tool calls and the context items they returned. */
@@ -131,6 +135,14 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     });
     byCall.set(item.toolCallId, list);
   }
+  const unavailableKinds = new Set(unavailable.map((u) => u.kind));
+  const counts = omissionCountsOf(
+    new Set(OMISSION_KINDS.filter((k) => !unavailableKinds.has(k))),
+    omissions.reduce(
+      (m, o) => m.set(o.kind, (m.get(o.kind) ?? 0) + 1),
+      new Map<OmissionKind, number>(),
+    ),
+  );
   const toolCalls: ToolCallView[] = calls.map((c) => ({
     id: c.id,
     toolName: c.toolName,
@@ -138,11 +150,13 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     kind: c.kind,
     status: c.status,
     pairId: c.pairId,
+    startedAt: c.startedAt?.toISOString() ?? null,
+    endedAt: c.endedAt?.toISOString() ?? null,
     contextItems: byCall.get(c.id) ?? [],
     contextItemsTruncated: truncated.has(c.id),
   }));
   return {
-    ...toTurnSummary(row.turn),
+    ...toTurnSummary(row.turn, counts),
     conversationKey: row.conversationKey,
     agent:
       row.agentId === null || row.serviceName === null

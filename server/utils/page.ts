@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import type { TurnSummary } from "#shared/agent-read";
+import type { OmissionCounts, TurnSummary } from "#shared/agent-read";
 import { environment, type turn } from "../db/schema";
 import type { TenantContext } from "./require-permission";
 
@@ -114,7 +114,10 @@ export async function requireEnvironmentProject(
 }
 
 /** Wire form of a `turn` row. */
-export function toTurnSummary(row: typeof turn.$inferSelect): TurnSummary {
+export function toTurnSummary(
+  row: typeof turn.$inferSelect,
+  omissionsByKind: OmissionCounts,
+): TurnSummary {
   return {
     id: row.id,
     conversationId: row.conversationId,
@@ -126,5 +129,6 @@ export function toTurnSummary(row: typeof turn.$inferSelect): TurnSummary {
     tokensOut: row.tokensOut,
     model: row.model,
     status: row.status,
+    omissionsByKind,
   };
 }

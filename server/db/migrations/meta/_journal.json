@@ -274,6 +274,13 @@
       "when": 1795900000000,
       "tag": "0038_usage_unevaluated",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796000000000,
+      "tag": "0039_tool_call_ended_at",
+      "breakpoints": true
     }
   ]
 }
