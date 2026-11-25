@@ -44,6 +44,8 @@ pnpm dev
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
 
+The internal pages `/ui-kit` and `/design/*` (component showcase, design mockups) exist in `pnpm dev` only: production builds (Node and Workers) do not route them, so they give the 404 page.
+
 ### Run in production
 
 For a server, use the deployment kit in [`deploy/`](deploy/README.md): a compose stack (core, Postgres, Caddy with automatic TLS), external Postgres mode, daily S3 backups with `restore`, a Cloudflare mode, and the runbook (first deploy, upgrade, secret rotation). The rest of this section explains the image commands that the kit uses.
