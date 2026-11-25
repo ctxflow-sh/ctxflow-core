@@ -14,11 +14,6 @@ const PAGES = [
     note: "List with an Issues filter, filters (end user, agent, dates), keyset pagination and per-row issue icons.",
   },
   {
-    path: "/design/turn",
-    title: "Turn timeline",
-    note: "Ordered steps: retrieval with chunks (score, source, version, usage), tool calls (status, remote or local), the answer, and the omissions with their evidence.",
-  },
-  {
     path: "/design/actions",
     title: "Actions per user",
     note: "Tool calls by end user with status, conversation and turn, and aggregate counts on top.",

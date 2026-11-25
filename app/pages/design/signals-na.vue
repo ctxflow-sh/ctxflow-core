@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Mockup (R4 H10): signals that do not apply. One quiet line per missing signal. */
+import { callRows } from "@/lib/turn-view";
 import { ChevronLeft } from "@lucide/vue";
 import DesignNotes from "@/components/design/DesignNotes.vue";
 import KitSection from "@/components/app/KitSection.vue";
@@ -21,6 +22,7 @@ import {
 
 useHead({ title: "Signals n/a · design · ctxflow" });
 
+const ragCalls = callRows(RAG_TURN);
 const todayMissing = {
   tools: S3_MISSING,
   retrieval: [],
@@ -143,7 +145,11 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
             class="grid gap-8 rounded-lg border border-border p-4 lg:grid-cols-[minmax(0,1fr)_20rem]"
             data-testid="turn-today"
           >
-            <TurnTimeline :turn="RAG_TURN" :missing="todayMissing" />
+            <TurnTimeline
+              :turn="RAG_TURN"
+              :calls="ragCalls"
+              :missing="todayMissing"
+            />
             <OmissionList
               :omissions="RAG_TURN.omissions"
               :unavailable="turnUnavailable"
@@ -156,7 +162,11 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
             class="grid gap-8 rounded-lg border border-primary/40 p-4 lg:grid-cols-[minmax(0,1fr)_20rem]"
             data-testid="turn-proposed"
           >
-            <TurnTimeline :turn="RAG_TURN" :missing="todayMissing" grouped />
+            <TurnTimeline
+              :turn="RAG_TURN"
+              :calls="ragCalls"
+              :missing="todayMissing"
+            />
             <OmissionList
               :omissions="RAG_TURN.omissions"
               :unavailable="turnUnavailable"

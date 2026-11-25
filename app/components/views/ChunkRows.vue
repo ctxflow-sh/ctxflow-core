@@ -1,0 +1,256 @@
+<script setup lang="ts">
+/**
+ * One row per retrieved chunk (M2): `# · document vN · score · used / not used · source mark`.
+ * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
+ * expandable detail. Unknown states show nothing in the row: only the detail says why.
+ */
+import { ArrowRight, Check, ChevronRight, Minus } from "@lucide/vue";
+import { DECLARED_SOURCE_HASH } from "#shared/agent-read";
+import CopyId from "@/components/app/CopyId.vue";
+import DocLinkedText from "@/components/views/DocLinkedText.vue";
+import { TONE_TEXT } from "@/lib/state-tone";
+import type { ChunkRow } from "@/lib/turn-view";
+import { formatDateTime, formatScore, shortHash } from "@/lib/format";
+
+const props = defineProps<{
+  rows: ChunkRow[];
+  /** Ref of a row open on load (deep link from an issue). */
+  defaultOpen?: string | null;
+  /** The usage assessment is incomplete: verdicts are muted. */
+  provisional?: boolean;
+}>();
+
+const open = ref(new Set<string>(props.defaultOpen ? [props.defaultOpen] : []));
+function toggle(ref: string): void {
+  const next = new Set(open.value);
+  if (next.has(ref)) next.delete(ref);
+  else next.add(ref);
+  open.value = next;
+}
+
+/** The detail shows the served → now line when the source moved or the chunk is stale. */
+function moved(r: ChunkRow): boolean {
+  const l = r.item.lineage;
+  if (l.latest === null) return false;
+  return (
+    l.sourceState === "stale" ||
+    l.latest.deleted ||
+    (l.latest.version !== null && l.latest.version !== r.version)
+  );
+}
+const detailId = (ref: string): string => `chunk-detail-${ref}`;
+</script>
+
+<template>
+  <ol
+    class="divide-y divide-border rounded-lg border border-border bg-card"
+    data-testid="chunk-rows"
+  >
+    <li
+      v-for="r in rows"
+      :key="r.item.ref"
+      data-testid="chunk-row"
+      :data-ref="r.item.ref"
+      :data-state="r.item.lineage.sourceState"
+    >
+      <button
+        type="button"
+        class="grid w-full grid-cols-[1.25rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1.5 px-3 py-2.5 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40 sm:grid-cols-[1.25rem_minmax(0,1fr)_7.5rem_5.75rem_minmax(0,12.5rem)_1rem] sm:px-4"
+        :aria-expanded="open.has(r.item.ref)"
+        :aria-controls="detailId(r.item.ref)"
+        data-testid="chunk-toggle"
+        @click="toggle(r.item.ref)"
+      >
+        <span class="text-sm text-muted-foreground tabular-nums">{{
+          r.item.rank
+        }}</span>
+        <span class="min-w-0 truncate" data-testid="chunk-document">
+          <template v-if="r.document">{{ r.document }}</template>
+          <span v-else class="text-muted-foreground italic"
+            >Unknown document</span
+          >
+          <span
+            v-if="r.version"
+            class="ml-1.5 text-sm text-muted-foreground"
+            data-testid="chunk-version"
+            >{{ r.version }}</span
+          >
+        </span>
+        <span
+          class="col-start-2 row-start-2 flex flex-wrap items-center gap-x-4 gap-y-1 sm:contents"
+        >
+          <span
+            class="flex w-28 items-center gap-2 sm:w-auto"
+            data-testid="chunk-score"
+            :title="`Retrieval score ${formatScore(r.item.score)}`"
+          >
+            <span
+              class="h-1 flex-1 overflow-hidden rounded-full bg-muted"
+              aria-hidden="true"
+            >
+              <span
+                v-if="r.item.score !== null"
+                class="block h-full rounded-full bg-foreground/55"
+                :style="{ width: `${Math.round(r.item.score * 100)}%` }"
+              />
+            </span>
+            <span class="w-8 text-right text-sm tabular-nums">{{
+              formatScore(r.item.score)
+            }}</span>
+          </span>
+          <span
+            :class="['text-sm', provisional ? 'opacity-60' : '']"
+            data-testid="chunk-usage"
+            :data-usage="
+              r.usage === null ? 'unknown' : r.usage.used ? 'used' : 'unused'
+            "
+          >
+            <span
+              v-if="r.usage?.used === true"
+              class="inline-flex items-center gap-1 text-success"
+              ><Check class="size-3.5" aria-hidden="true" />Used</span
+            >
+            <span
+              v-else-if="r.usage !== null"
+              class="inline-flex items-center gap-1 text-muted-foreground"
+              ><Minus class="size-3.5" aria-hidden="true" />Not used</span
+            >
+          </span>
+          <span
+            v-if="r.flag"
+            :class="[
+              'inline-flex min-w-0 items-center gap-1 text-sm',
+              TONE_TEXT[r.flag.tone],
+            ]"
+            :title="r.flag.iconOnly ? r.flag.label : undefined"
+            data-testid="chunk-flag"
+            :data-tone="r.flag.tone"
+          >
+            <component
+              :is="r.flag.icon"
+              class="size-3.5 shrink-0"
+              aria-hidden="true"
+            /><span :class="r.flag.iconOnly ? 'sr-only' : 'truncate'">{{
+              r.flag.label
+            }}</span>
+          </span>
+          <span v-else class="hidden sm:block" />
+        </span>
+        <ChevronRight
+          :class="[
+            'col-start-3 row-start-1 size-4 text-muted-foreground transition-transform sm:col-start-auto sm:row-start-auto',
+            open.has(r.item.ref) ? 'rotate-90' : '',
+          ]"
+          aria-hidden="true"
+        />
+      </button>
+
+      <div
+        v-if="open.has(r.item.ref)"
+        :id="detailId(r.item.ref)"
+        class="flex flex-col gap-2 border-t border-dashed border-border bg-muted/30 px-3 py-3 text-sm sm:pr-4 sm:pl-12"
+        data-testid="chunk-detail"
+      >
+        <p
+          :class="
+            r.item.lineage.sourceState === 'stale'
+              ? 'text-foreground'
+              : 'text-muted-foreground'
+          "
+          data-testid="chunk-reason"
+        >
+          <template v-if="r.item.lineage.sourceState === 'unknown'"
+            >Source state not known.
+          </template>
+          {{ r.item.lineage.sourceReason }}.
+        </p>
+        <p
+          v-if="r.item.lineage.sourceUnlockedBy"
+          class="text-muted-foreground"
+          data-testid="chunk-unlocked-by"
+        >
+          Needs
+          <DocLinkedText
+            class="text-foreground"
+            :text="r.item.lineage.sourceUnlockedBy"
+            :code="r.item.lineage.sourceReasonCode"
+          />
+        </p>
+        <p
+          v-if="moved(r) && r.item.lineage.latest"
+          class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+          data-testid="chunk-served-now"
+        >
+          <span class="text-muted-foreground">Served</span>
+          <span class="font-medium">{{ r.version ?? "no version" }}</span>
+          <code class="font-mono text-xs text-muted-foreground">{{
+            shortHash(r.item.declaredC1?.[DECLARED_SOURCE_HASH])
+          }}</code>
+          <ArrowRight
+            class="size-3.5 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span class="text-muted-foreground">now</span>
+          <template v-if="r.item.lineage.latest.deleted">
+            <span class="font-medium text-warning">deleted</span>
+          </template>
+          <template v-else>
+            <span class="font-medium text-warning">{{
+              r.item.lineage.latest.version ?? "no version"
+            }}</span>
+            <code class="font-mono text-xs text-muted-foreground">{{
+              shortHash(r.item.lineage.latest.hash)
+            }}</code>
+          </template>
+          <span class="text-muted-foreground"
+            >· seen {{ formatDateTime(r.item.lineage.latest.observedAt) }}</span
+          >
+        </p>
+        <p
+          v-if="r.item.lineage.validity !== 'valid'"
+          class="text-muted-foreground"
+          data-testid="chunk-index-state"
+        >
+          Index: {{ r.item.lineage.validityReason }}.
+        </p>
+        <p
+          v-if="r.item.lineage.validityUnlockedBy"
+          class="text-muted-foreground"
+          data-testid="chunk-index-unlocked-by"
+        >
+          Index needs
+          <DocLinkedText
+            class="text-foreground"
+            :text="r.item.lineage.validityUnlockedBy"
+            :code="r.item.lineage.validityReasonCode"
+          />
+        </p>
+        <dl
+          class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground"
+        >
+          <div v-if="r.usage" class="flex gap-1.5">
+            <dt>Overlap</dt>
+            <dd class="text-foreground tabular-nums">
+              {{ formatScore(r.usage.overlap) }}
+            </dd>
+          </div>
+          <div
+            v-if="r.item.lineage.evidenceIds.length > 0"
+            class="flex gap-1.5"
+          >
+            <dt>Evidence</dt>
+            <dd class="font-mono text-foreground">
+              {{ r.item.lineage.evidenceIds.join(", ") }}
+            </dd>
+          </div>
+          <div class="flex min-w-0 items-center gap-1.5">
+            <dt>Chunk</dt>
+            <dd class="min-w-0 [&_code]:text-xs [&_code]:break-all">
+              <CopyId :value="r.item.ref" label="chunk id" testid="chunk-id" />
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </li>
+  </ol>
+</template>

@@ -218,17 +218,19 @@ test("views say what is not available and which integration unlocks it, never a 
       ["unavailable-retrieval", "S4"],
       ["unavailable-usage", "S7"],
     ] as const) {
-      const banner = page.getByTestId(testid);
-      await expect(banner).toBeVisible();
-      await expect(banner.getByTestId(`unlock-${signal}`)).toContainText(
+      const line = page.getByTestId(testid);
+      await expect(line).toBeVisible();
+      await line.getByTestId(`${testid}-info`).click();
+      await expect(page.getByTestId(`unlock-${signal}`)).toContainText(
         unlockedBy(signal),
       );
+      await page.keyboard.press("Escape");
     }
     await expect(page.getByTestId("chunk-row")).toHaveCount(0);
     await expect(page.getByTestId("answer-usage")).toHaveCount(0);
-    await expect(page.getByTestId("turn-user-missing")).toBeVisible();
-    await expect(page.getByTestId("omission-none")).toHaveCount(0);
-    await expect(page.getByTestId("omission-item")).toHaveCount(0);
+    await expect(page.getByTestId("conversation-user-missing")).toBeVisible();
+    // No summary line: it would read "no retrieval" about a part nobody measures.
+    await expect(page.getByTestId("turn-summary")).toHaveCount(0);
   });
 
   await test.step("an environment that lost usage and item metadata keeps what it has and names the rest", async () => {
@@ -287,38 +289,42 @@ test("views say what is not available and which integration unlocks it, never a 
       page.getByTestId("unavailable-catalog-metadata").getByTestId("unlock-S5"),
     ).toContainText(unlockedBy("S5"));
 
-    // Turn: the chunks stay, with no usage badge, and the timeline names S7 and S5.
+    // Turn: the chunks stay, with no verdict, and the page names S7 and S5.
     await page.goto(viewPath(tenant, `turns/${turn?.id}`));
     await expect(page.getByTestId("chunk-row").first()).toBeVisible();
-    // Lineage: every chunk mark is unknown (no source observer), with S10 and S9 as what unlocks it.
+    // Lineage: every chunk is unknown (no source observer), with S10 and S9 as what unlocks it.
     const rows = await page.getByTestId("chunk-row").all();
     for (const row of rows) {
-      const mark = row.getByTestId("lineage-badge");
-      await expect(mark).toHaveAttribute("data-state", "unknown");
-      await expect(mark).toHaveAttribute("data-reason", "no_source_signal");
-      await expect(row.getByTestId("lineage-unlocked-by")).toContainText(
+      await expect(row).toHaveAttribute("data-state", "unknown");
+      await expect(row.getByTestId("chunk-flag")).toHaveAttribute(
+        "data-tone",
+        "neutral",
+      );
+      await expect(row.getByTestId("chunk-usage")).toHaveAttribute(
+        "data-usage",
+        "unknown",
+      );
+      await row.getByTestId("chunk-toggle").click();
+      await expect(row.getByTestId("chunk-unlocked-by")).toContainText(
         unlockedBy("S10"),
       );
-      await expect(row.getByTestId("lineage-c4-unlocked-by")).toContainText(
+      await expect(row.getByTestId("chunk-index-unlocked-by")).toContainText(
         unlockedBy("S9"),
       );
-      await expect(row.getByTestId("lineage")).not.toContainText(/\b0 ?%/);
+      await expect(row.getByTestId("chunk-detail")).not.toContainText(/\b0 ?%/);
     }
-    await expect(page.getByTestId("usage-used")).toHaveCount(0);
-    await expect(page.getByTestId("usage-no-overlap")).toHaveCount(0);
-    await expect(page.getByTestId("usage-not-scored")).toHaveCount(0);
     await expect(page.getByTestId("answer-usage")).toHaveCount(0);
-    // The usage step is not a banner: it folds into the S7 line of the timeline (collapsed).
-    await expect(page.getByTestId("unavailable-usage")).toHaveCount(0);
-    const usageStep = page.getByTestId("group-turn-steps-S7");
-    await expect(usageStep.locator('[data-code="usage"]')).toContainText("n/a");
-    await expect(usageStep).toContainText(unlockedBy("S7"));
-    await expect(
-      page.getByTestId("usage-unavailable-note").first(),
-    ).toContainText(unlockedBy("S7"));
-    await expect(
-      page.getByTestId("metadata-unavailable-note").first(),
-    ).toContainText(unlockedBy("S5"));
+    // Usage and metadata are plain lines that name what unlocks them.
+    for (const [testid, signal] of [
+      ["unavailable-usage", "S7"],
+      ["unavailable-metadata", "S5"],
+    ] as const) {
+      await page.getByTestId(`${testid}-info`).click();
+      await expect(page.getByTestId(`unlock-${signal}`)).toContainText(
+        unlockedBy(signal),
+      );
+      await page.keyboard.press("Escape");
+    }
   });
 });
 
