@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/format";
 const env = await useEnvironmentView();
 useHead({ title: () => `Data received · ${env.environmentName} · ctxflow` });
 
+const now = useClientNow();
 const { status } = useEnvironmentStatus(
   env.environmentId,
   () => env.environment.status,
@@ -57,6 +58,6 @@ const rejection = computed(() => status.value?.rejection ?? null);
       {{ stopped.name }} stopped {{ stopped.daysAgo }} days ago; turns keep
       arriving.
     </AlertLine>
-    <DataReceived :caps="env.caps.value" />
+    <DataReceived :caps="env.caps.value" :now="now" :kind="status?.kind" />
   </div>
 </template>

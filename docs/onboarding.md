@@ -309,7 +309,7 @@ Every figure is `{ status, value, reason, unlockedBy, docsPath }`. `status` is `
 | Index health    | `GET /api/environments/<environmentId>/data/index-health`           | S9 (lag also S10 at N2)         | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
 | Sources         | `GET .../data/sources?cursor&limit`                                 | S10 (the index columns also S9) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`            |
 | Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | S4 and S9                       | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                              |
-| Signals         | `GET .../capabilities`                                              | none                            | see "When data appears"                                                                                                                            |
+| Data received   | `GET .../capabilities`                                              | none                            | see "When data appears"                                                                                                                            |
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z"

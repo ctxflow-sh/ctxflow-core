@@ -87,13 +87,14 @@ const dotState = computed<IngestState>(() =>
   blocked.value ? props.status.state : worst.value.side.state,
 );
 const dotTone = computed(() => (blocked.value ? tone.value : worst.value.tone));
-/** Full text of both sides, for screen readers and the title. */
+/**
+ * Text for screen readers and the live region: states only, never relative times, so it changes
+ * when a state changes and not at every clock tick.
+ */
 const spoken = computed(() =>
   blocked.value
     ? blockedText.value
-    : sides.value
-        .map((s) => `${LABEL[s.name]} ${sayOf(s.side, false)}`)
-        .join(", "),
+    : sides.value.map((s) => `${LABEL[s.name]} ${s.side.state}`).join(", "),
 );
 const linksKeys = computed(
   () => blocked.value && props.compact !== true && props.linkless !== true,

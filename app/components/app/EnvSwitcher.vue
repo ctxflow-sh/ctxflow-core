@@ -93,7 +93,7 @@ const keysTo = computed(() => `/projects/${props.project.id}`);
         class="inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-medium hover:bg-accent"
         data-testid="env-switcher-bar"
       >
-        <span data-testid="env-name">{{ current?.name }}</span><ChevronDown
+        <span data-testid="env-bar-name">{{ current?.name }}</span><ChevronDown
           class="size-3.5 text-muted-foreground"
         />
       </button>

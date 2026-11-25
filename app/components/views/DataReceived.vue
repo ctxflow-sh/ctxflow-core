@@ -9,23 +9,42 @@ import type {
   EnvironmentCapabilities,
   SignalCapability,
   SignalId,
-  SignalState,
 } from "#shared/capabilities";
 import type { SignalUnlock } from "#shared/data-views";
+import {
+  SILENT_AFTER_MS,
+  sideTone,
+  type EnvironmentKind,
+} from "#shared/environment-status";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 
-const props = defineProps<{ caps: EnvironmentCapabilities }>();
+const props = defineProps<{
+  caps: EnvironmentCapabilities;
+  /** Clock in ms; null until the page has mounted (rows then follow the capability state). */
+  now?: number | null;
+  kind?: EnvironmentKind;
+}>();
 
 const AGENT: readonly SignalId[] = ["S1", "S2", "S3", "S4", "S5", "S6", "S7"];
 const OBSERVERS: readonly SignalId[] = ["S9", "S10"];
 
 const groups = computed(() =>
   [
-    { id: "agent", label: "From the agent", signals: AGENT },
-    { id: "observers", label: "From the observers", signals: OBSERVERS },
+    {
+      id: "agent",
+      side: "agent" as const,
+      label: "From the agent",
+      signals: AGENT,
+    },
+    {
+      id: "observers",
+      side: "observers" as const,
+      label: "From the observers",
+      signals: OBSERVERS,
+    },
   ].map((g) => ({
     ...g,
     rows: props.caps.signals.filter((s) => g.signals.includes(s.signal)),
@@ -35,18 +54,33 @@ const notCollected = computed(() =>
   props.caps.signals.filter((s) => s.state === "not_collected"),
 );
 
-const WORD: Record<SignalState, { text: string; tone: StateTone }> = {
-  active: { text: "receiving", tone: "ok" },
-  stopped: { text: "stopped", tone: "attention" },
-  never_seen: { text: "never received", tone: "neutral" },
-  not_collected: { text: "not collected", tone: "neutral" },
-};
-/** The one state word of a row and its tone. */
-function stateOf(s: SignalCapability): { text: string; tone: StateTone } {
-  const word = WORD[s.state];
-  return s.state === "stopped"
-    ? { ...word, text: `stopped ${s.stoppedDaysAgo ?? "?"} d` }
-    : word;
+const DAY_MS = 86_400_000;
+/**
+ * The one state word of a row and its tone. The age rule is the one of the status line: a signal
+ * whose last event is over `SILENT_AFTER_MS` old is silent (amber for the agent outside
+ * Development, grey otherwise; an observer is never an alert). A signal that stopped while turns
+ * keep arriving keeps its own word.
+ */
+function stateOf(
+  s: SignalCapability,
+  side: "agent" | "observers",
+): { text: string; tone: StateTone } {
+  if (s.state === "not_collected")
+    return { text: "not collected", tone: "neutral" };
+  if (s.state === "never_seen")
+    return { text: "never received", tone: "neutral" };
+  if (s.state === "stopped")
+    return { text: `stopped ${s.stoppedDaysAgo ?? "?"} d`, tone: "attention" };
+  const age =
+    s.lastSeen === null || props.now == null
+      ? 0
+      : props.now - Date.parse(s.lastSeen);
+  if (age <= SILENT_AFTER_MS || s.lastSeen === null)
+    return { text: "receiving", tone: "ok" };
+  return {
+    text: `silent ${Math.floor(age / DAY_MS)} d`,
+    tone: sideTone("silent", props.kind ?? "other", side),
+  };
 }
 const DOT: Record<StateTone, string> = {
   ok: "bg-success",
@@ -81,14 +115,14 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           :data-state="s.state"
         >
           <span
-            :class="['size-2 rounded-full', DOT[stateOf(s).tone]]"
+            :class="['size-2 rounded-full', DOT[stateOf(s, g.side).tone]]"
             aria-hidden="true"
           />
           <span class="truncate">{{ s.name }}</span>
           <span
-            :class="['tabular-nums', TONE_TEXT[stateOf(s).tone]]"
+            :class="['tabular-nums', TONE_TEXT[stateOf(s, g.side).tone]]"
             data-testid="received-state"
-            >{{ stateOf(s).text }}</span
+            >{{ stateOf(s, g.side).text }}</span
           >
           <span
             class="hidden text-muted-foreground tabular-nums sm:inline"
