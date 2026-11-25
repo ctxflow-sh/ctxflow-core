@@ -3,6 +3,7 @@ import {
   capabilitiesParamsSchema,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
+import { inChain } from "../../../analytics/slice";
 import { UsageNotEvaluated } from "../../../semconv/generated";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import {
@@ -38,13 +39,7 @@ export default defineEventHandler(
             den: environmentSignal.coverageDen,
           })
           .from(environmentSignal)
-          .where(
-            and(
-              eq(environmentSignal.tenantId, chain.tenantId),
-              eq(environmentSignal.projectId, chain.projectId),
-              eq(environmentSignal.environmentId, chain.environmentId),
-            ),
-          );
+          .where(and(...inChain(environmentSignal, chain)));
         // Turns the worker could not evaluate for lack of text (M09 T3b): kept apart from S7.
         const noTextQuery = tx
           .select({
@@ -54,9 +49,7 @@ export default defineEventHandler(
           .from(usageUnevaluated)
           .where(
             and(
-              eq(usageUnevaluated.tenantId, chain.tenantId),
-              eq(usageUnevaluated.projectId, chain.projectId),
-              eq(usageUnevaluated.environmentId, chain.environmentId),
+              ...inChain(usageUnevaluated, chain),
               eq(usageUnevaluated.reason, UsageNotEvaluated.NO_TEXT),
               // Only real turns, and a turn that also has an assessment counts as assessed.
               sql`exists (select 1 from ${turn} t where t.tenant_id = ${usageUnevaluated.tenantId}

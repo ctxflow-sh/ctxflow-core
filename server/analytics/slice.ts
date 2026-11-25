@@ -5,6 +5,18 @@ import { agent, principal, toolCall } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 
+/** Filters that pin a table with the chain-key columns to the environment `chain`. */
+export function inChain(
+  table: Pick<SliceColumns, "tenantId" | "projectId" | "environmentId">,
+  chain: LedgerContext,
+): SQL[] {
+  return [
+    eq(table.tenantId, chain.tenantId),
+    eq(table.projectId, chain.projectId),
+    eq(table.environmentId, chain.environmentId),
+  ];
+}
+
 /** The columns every analytics view has for slicing: chain key, time of the turn and agent. */
 interface SliceColumns {
   tenantId: PgColumn;

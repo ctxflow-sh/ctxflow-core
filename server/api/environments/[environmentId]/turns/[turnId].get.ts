@@ -14,6 +14,7 @@ import {
   toolCall,
   turn,
 } from "../../../../db/schema";
+import { inChain } from "../../../../analytics/slice";
 import { itemLineages } from "../../../../analytics/lineage";
 import {
   conversationOmissionKinds,
@@ -51,14 +52,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         .leftJoin(conversation, eq(conversation.id, turn.conversationId))
         .leftJoin(agent, eq(agent.id, turn.agentId))
         .leftJoin(principal, eq(principal.id, turn.principalId))
-        .where(
-          and(
-            eq(turn.tenantId, chain.tenantId),
-            eq(turn.projectId, chain.projectId),
-            eq(turn.environmentId, chain.environmentId),
-            eq(turn.id, turnId),
-          ),
-        );
+        .where(and(...inChain(turn, chain), eq(turn.id, turnId)));
       const callsQuery = tx
         .select()
         .from(toolCall)

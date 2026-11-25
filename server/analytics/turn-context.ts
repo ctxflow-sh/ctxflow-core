@@ -8,6 +8,7 @@
 import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { ConversationContext, TurnSummary } from "#shared/agent-read";
 import { turn } from "../db/schema";
+import { inChain } from "./slice";
 import type { LedgerContext } from "../ledger";
 import { toTurnSummary } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
@@ -80,14 +81,7 @@ export async function findOpenTurn(
       startedAt: turn.startedAt,
     })
     .from(turn)
-    .where(
-      and(
-        eq(turn.tenantId, chain.tenantId),
-        eq(turn.projectId, chain.projectId),
-        eq(turn.environmentId, chain.environmentId),
-        eq(turn.id, turnId),
-      ),
-    );
+    .where(and(...inChain(turn, chain), eq(turn.id, turnId)));
   return row ?? null;
 }
 

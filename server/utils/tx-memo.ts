@@ -1,5 +1,5 @@
-/** Per-transaction memo: `compute` runs once per `(tx, key)`; later calls share its promise. */
 const txMemo = new WeakMap<object, Map<string, Promise<unknown>>>();
+/** Per-transaction memo: `compute` runs once per `(tx, key)`; later calls share its promise. */
 export function memoPerTx<T>(
   tx: object,
   key: string,
