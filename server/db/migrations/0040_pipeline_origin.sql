@@ -50,7 +50,8 @@ $bk$;
 --> statement-breakpoint
 -- The chunk id a retrieved item stands for at t (ADR-013): its own id when some event of the
 -- environment has it; else the ONE chunk that was live at t and was written with the same HMAC
--- text hash (newest write at or before t that is not a delete). Two chunks with that hash at t
+-- text hash IN ITS CONTENT AT t (the newest event of the chunk at or before t is a write with that
+-- hash). Two chunks with that hash at t
 -- is no match (never pick one): the item keeps its own id and stays unknown.
 CREATE FUNCTION "chunk_ref_of"(
   p_tenant text, p_project text, p_environment text, p_item_ref text, p_text_hash text,
@@ -69,12 +70,12 @@ SELECT CASE
           WHERE h.tenant_id = p_tenant AND h.project_id = p_project
             AND h.environment_id = p_environment AND h.text_hash = p_text_hash
             AND h.observed_at <= p_t AND (h.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
-            AND (SELECT l.op FROM index_event l
+            AND (SELECT l.op <> 'delete' AND l.text_hash = p_text_hash FROM index_event l
                  WHERE l.tenant_id = p_tenant AND l.project_id = p_project
                    AND l.environment_id = p_environment AND l.index_name = h.index_name
                    AND l.chunk_id = h.chunk_id AND l.observed_at <= p_t
                    AND (l.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
-                 ORDER BY l.observed_at DESC, l.id DESC LIMIT 1) <> 'delete') c),
+                 ORDER BY l.observed_at DESC, l.id DESC LIMIT 1)) c),
     p_item_ref)
 END
 $ref$;
@@ -133,12 +134,12 @@ SELECT p_text_hash IS NOT NULL AND p_t IS NOT NULL
          WHERE h.tenant_id = p_tenant AND h.project_id = p_project
            AND h.environment_id = p_environment AND h.text_hash = p_text_hash
            AND h.observed_at <= p_t AND (h.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
-           AND (SELECT l.op FROM index_event l
+           AND (SELECT l.op <> 'delete' AND l.text_hash = p_text_hash FROM index_event l
                 WHERE l.tenant_id = p_tenant AND l.project_id = p_project
                   AND l.environment_id = p_environment AND l.index_name = h.index_name
                   AND l.chunk_id = h.chunk_id AND l.observed_at <= p_t
                   AND (l.origin = 'pipeline' OR NOT env_has_pipeline(p_tenant, p_project, p_environment))
-                ORDER BY l.observed_at DESC, l.id DESC LIMIT 1) <> 'delete') c) > 1
+                ORDER BY l.observed_at DESC, l.id DESC LIMIT 1)) c) > 1
 $ha$;
 --> statement-breakpoint
 -- Integrity check of ADR-013: the item has the id of a chunk the pipeline wrote, and the HMAC text
@@ -682,6 +683,8 @@ LEFT JOIN LATERAL (
 --> statement-breakpoint
 -- The data views read both origins; `chunk_interval` exposes it. The lag from source to index is
 -- measured from observers only.
+-- The interval of an event closes with the next event of the SAME origin: an observer event
+-- never closes a pipeline interval (the readers keep the winning origin of the environment).
 CREATE OR REPLACE VIEW "chunk_interval" WITH (security_invoker = on) AS
 SELECT e.tenant_id, e.project_id, e.environment_id, e.index_name, e.chunk_id,
        e.id AS event_id,
@@ -700,7 +703,8 @@ SELECT e.tenant_id, e.project_id, e.environment_id, e.index_name, e.chunk_id,
        e.source_id, e.source_version, e.source_hash, e.id_mode, e.chunker_version, e.embed_model,
        e.resync, e.level, e.evidence_ids, e.origin
 FROM index_event e
-WINDOW w AS (PARTITION BY e.tenant_id, e.project_id, e.environment_id, e.index_name, e.chunk_id
+WINDOW w AS (PARTITION BY e.tenant_id, e.project_id, e.environment_id, e.index_name, e.chunk_id,
+                          e.origin
              ORDER BY e.observed_at, e.id);
 --> statement-breakpoint
 CREATE OR REPLACE VIEW "source_change_lag" WITH (security_invoker = on) AS
