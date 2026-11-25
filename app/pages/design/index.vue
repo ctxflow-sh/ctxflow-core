@@ -9,6 +9,16 @@ const { state, to } = useDesignState();
 
 const PAGES = [
   {
+    path: "/design/ux-conversations",
+    title: "UX pass 1 · Conversations",
+    note: "Issues filter in ?issue= (stale, missing retrieval, failed tool, unused), readable rows with issue icons, empty result, drill-down from Documents.",
+  },
+  {
+    path: "/design/ux-usage",
+    title: "UX pass 1 · Usage",
+    note: "M13 card pattern: stale context first, trust figures behind (i), issues as linked rows, no codes on labels.",
+  },
+  {
     path: "/design/conversations",
     title: "Conversations",
     note: "List with filters (end user, agent, dates), keyset pagination and per-row facts: turns, tools, failures, omissions.",
