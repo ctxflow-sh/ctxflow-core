@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/** Usage overview of an environment: metrics M3, M4, M5, M8 and omissions by kind. */
+/** Usage overview of an environment: stale and used context, issues by kind and trace quality. */
+import type { IssueCounts } from "#shared/agent-read";
 import type { EnvironmentMetrics } from "#shared/metrics";
 import type { OmissionSummary } from "#shared/omissions";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -29,9 +30,20 @@ const {
   { query: env.range },
 );
 
-env.refreshWhenReady(refreshMetrics, refreshOmissions);
+// Conversations with each issue: the bars of the issue rows. A conversation counts when it has
+// activity in the range, the same slice the issue rows open in Conversations.
+const {
+  data: issueCounts,
+  error: countsError,
+  refresh: refreshCounts,
+} = await useFetch<IssueCounts>(
+  `/api/environments/${eid}/conversations/issue-counts`,
+  { query: computed(() => ({ ...env.range.value, dateMode: "active" })) },
+);
+
+env.refreshWhenReady(refreshMetrics, refreshOmissions, refreshCounts);
 async function retry(): Promise<void> {
-  await Promise.all([refreshMetrics(), refreshOmissions()]);
+  await Promise.all([refreshMetrics(), refreshOmissions(), refreshCounts()]);
 }
 
 /** The applied range: the bounds the query gave, else "All time". */
@@ -46,11 +58,7 @@ const rangeLabel = computed(() => {
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader
-      :eyebrow="`Observe · ${env.environmentName}`"
-      title="Usage"
-      description="How much of what the agent did and retrieved is accounted for. Every figure is a count over a count."
-    >
+    <ViewHeader :eyebrow="`Observe · ${env.environmentName}`" title="Usage">
       <Badge variant="outline" data-testid="usage-range">{{
         rangeLabel
       }}</Badge>
@@ -73,6 +81,12 @@ const rangeLabel = computed(() => {
         :metrics="metrics"
         :omissions="omissions"
         :caps="env.caps.value"
+        :issue-counts="issueCounts ?? null"
+        :counts-failed="countsError !== undefined && countsError !== null"
+        :range="env.range.value"
+        :conversations-path="env.pathOf('conversations')"
+        :documents-path="env.pathOf('catalog')"
+        @retry-counts="refreshCounts()"
       />
     </EnvironmentGate>
   </div>

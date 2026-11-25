@@ -1,34 +1,62 @@
 <script setup lang="ts">
-/** Usage overview: M3, M4, M5 and M8 with their fractions, the M8 support figures, C6 with its coverage, and omissions by kind. */
+/**
+ * Usage overview on the card pattern: stale context and context used first, the issues as linked
+ * rows, and the trace quality figures. Every count with a list behind it opens Conversations (or
+ * Documents) filtered; codes and the "how far to trust it" figures live behind the (i).
+ */
+import type { RouteLocationRaw } from "vue-router";
+import type { IssueCounts } from "#shared/agent-read";
 import type { EnvironmentCapabilities } from "#shared/capabilities";
 import {
   METRIC_CATALOG,
   type EnvironmentMetrics,
   type MetricId,
+  type MetricResult,
 } from "#shared/metrics";
 import { OMISSION_CATALOG, type OmissionSummary } from "#shared/omissions";
-import C6Card from "@/components/views/C6Card.vue";
-import RatioStat from "@/components/views/RatioStat.vue";
+import IssueRows from "@/components/views/IssueRows.vue";
 import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
-import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
-import { Badge } from "@/components/ui/badge";
+import StateCard from "@/components/views/StateCard.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
 import UnevaluatedSignals from "@/components/views/UnevaluatedSignals.vue";
+import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
+import { formatRatio } from "@/lib/format";
 import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
+import type { StateTone } from "@/lib/state-tone";
 
+const emit = defineEmits<{ retryCounts: [] }>();
 const props = defineProps<{
   metrics: EnvironmentMetrics;
   omissions: OmissionSummary;
   /**
    * Signals of the environment. With it, the items that miss a signal fold into one line per
-   * signal (unless the whole part is unavailable, which keeps the full banners).
+   * signal (unless the whole part is unavailable, which keeps the full cards).
    */
   caps?: EnvironmentCapabilities;
+  /** Conversations with each issue, for the bars; null while it is not known. */
+  issueCounts: IssueCounts | null;
+  /** The issue counts could not be loaded: the issue rows say so where the bars would be. */
+  countsFailed?: boolean;
+  /** Conversations list of the environment: the issues link to it as `?issue=`. */
+  conversationsPath: string;
+  /** The applied range (ISO 8601 bounds, either may be absent): the links carry it, so the list is the slice the figure counts. */
+  range: { from?: string; to?: string };
+  /** Documents of the environment: "Context used" links to it. */
+  documentsPath: string;
 }>();
 
-const HEADLINE: MetricId[] = ["M3", "M4", "M5", "M8"];
-const SUPPORT: MetricId[] = ["M8_SCORED", "M8_COMPLETE"];
+/** At or above this share a trace-quality figure is ok (green); below it needs attention (amber). */
+const OK_FROM = 0.95;
 
+const SHOWN: MetricId[] = [
+  "M3",
+  "M4",
+  "M5",
+  "M8",
+  "M8_SCORED",
+  "M8_COMPLETE",
+  "C6",
+];
 const byId = computed(
   () => new Map(props.metrics.metrics.map((m) => [m.id, m])),
 );
@@ -36,9 +64,7 @@ const byId = computed(
 /** Metrics and omission kinds that miss a signal, one group per signal; empty when none is available. */
 const metricGroups = computed(() => {
   const { caps } = props;
-  const shown = [...HEADLINE, ...SUPPORT, "C6" as const].flatMap(
-    (id) => byId.value.get(id) ?? [],
-  );
+  const shown = SHOWN.flatMap((id) => byId.value.get(id) ?? []);
   if (caps === undefined || shown.every((m) => m.status === "unavailable")) {
     return [];
   }
@@ -78,9 +104,7 @@ const stopped = computed(() =>
     ? []
     : stoppedSignals(props.caps, [
         ...new Set([
-          ...[...HEADLINE, ...SUPPORT, "C6" as const].flatMap(
-            (id) => METRIC_CATALOG[id].requires,
-          ),
+          ...SHOWN.flatMap((id) => METRIC_CATALOG[id].requires),
           ...props.omissions.kinds.flatMap(
             (k) => OMISSION_CATALOG[k.kind].requires,
           ),
@@ -90,163 +114,213 @@ const stopped = computed(() =>
 const hiddenMetrics = computed(() => groupedCodes(metricGroups.value));
 const hiddenKinds = computed(() => groupedCodes(omissionGroups.value));
 
-const headline = computed(() =>
-  HEADLINE.filter((id) => !hiddenMetrics.value.has(id)).flatMap(
-    (id) => byId.value.get(id) ?? [],
-  ),
-);
-const support = computed(() =>
-  SUPPORT.filter((id) => !hiddenMetrics.value.has(id)).flatMap(
-    (id) => byId.value.get(id) ?? [],
-  ),
-);
-const c6 = computed(() =>
-  hiddenMetrics.value.has("C6") ? null : (byId.value.get("C6") ?? null),
+/** A metric to show as a card: present and not folded into a missing-signal line. */
+function cardOf(id: MetricId): MetricResult | null {
+  return hiddenMetrics.value.has(id) ? null : (byId.value.get(id) ?? null);
+}
+const stale = computed(() => cardOf("C6"));
+const used = computed(() => cardOf("M8"));
+const scored = computed(() => byId.value.get("M8_SCORED") ?? null);
+const complete = computed(() => byId.value.get("M8_COMPLETE") ?? null);
+const QUALITY = [
+  { id: "M3", title: "Retrievals with IDs", unit: "calls" },
+  { id: "M4", title: "Tool calls linked", unit: "calls" },
+  { id: "M5", title: "Turns rebuilt", unit: "turns" },
+] as const;
+const quality = computed(() =>
+  QUALITY.flatMap((q) => {
+    const metric = cardOf(q.id);
+    return metric === null ? [] : [{ ...q, metric }];
+  }),
 );
 const kinds = computed(() =>
   props.omissions.kinds.filter((k) => !hiddenKinds.value.has(k.kind)),
 );
-const peak = computed(() =>
-  Math.max(1, ...props.omissions.kinds.map((k) => k.count ?? 0)),
+/** An issue kind is not available, shown or folded into a line: the issue total is partial. */
+const partialIssues = computed(() =>
+  ISSUE_LIST.some(
+    (i) =>
+      i.actionable &&
+      props.omissions.kinds.some(
+        (k) => k.kind === i.kind && k.status === "unavailable",
+      ),
+  ),
 );
+
+const measured = (m: MetricResult): boolean =>
+  m.status !== "unavailable" && m.numerator !== null && m.denominator !== null;
+const unavailableOf = (
+  m: MetricResult,
+): { reason: string | null } | undefined =>
+  measured(m) ? undefined : { reason: m.reason };
+const pct = (m: MetricResult): string => formatRatio(m.ratio) ?? "n/a";
+/** "12 of 61 chunks": the figure behind a ratio, "n/a" when it was not measured. */
+function of(m: MetricResult | null, unit: string): string {
+  if (m === null || !measured(m)) return "n/a";
+  const counts = `${m.numerator} of ${m.denominator}`;
+  return unit === "" ? counts : `${counts} ${unit}`;
+}
+/** Trace quality is ok from `OK_FROM`, needs attention below it, and is grey when it has no ratio. */
+function qualityTone(m: MetricResult): StateTone {
+  if (m.ratio === null) return "neutral";
+  return m.ratio >= OK_FROM ? "ok" : "attention";
+}
+
+/** The range as link query; Conversations reads the full times, and `active` counts any activity in it. */
+const rangeQuery = computed(() => ({
+  ...(props.range.from === undefined ? {} : { from: props.range.from }),
+  ...(props.range.to === undefined ? {} : { to: props.range.to }),
+}));
+const toConversations = (issue: IssueSlug): RouteLocationRaw => ({
+  path: props.conversationsPath,
+  query: { issue, ...rangeQuery.value, dateMode: "active" },
+});
+const toDocuments = computed<RouteLocationRaw>(() => ({
+  path: props.documentsPath,
+  query: rangeQuery.value,
+}));
 </script>
 
 <template>
-  <div class="flex flex-col gap-8">
+  <div class="flex flex-col gap-4">
     <StoppedSignals :signals="stopped" />
     <UnevaluatedSignals :caps="caps" />
-    <section>
-      <div
-        class="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
-        data-testid="usage-metrics"
-      >
-        <RatioStat v-for="m in headline" :key="m.id" :metric="m" />
-      </div>
-      <MissingSignalGroups
-        class="mt-3"
-        :groups="metricGroups"
-        noun="metrics"
-        part="metrics"
-        testid="group-usage-metrics"
-      />
-    </section>
-
-    <section v-if="c6" data-testid="usage-c6">
-      <h2 class="mb-1 text-sm font-medium">
-        Was the retrieved context current?
-      </h2>
-      <p class="mb-3 text-sm text-muted-foreground">
-        C6 compares each retrieved chunk with the version its source had
-        published at that moment.
-      </p>
-      <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <C6Card :metric="c6" />
-      </div>
-    </section>
-
-    <section
-      v-if="support.length > 0 || !hiddenMetrics.has('M8')"
-      data-testid="usage-m8-support"
-    >
-      <h2 class="mb-1 text-sm font-medium">
-        How far to trust "retrieved context with overlap detected" (M8)
-      </h2>
-      <p class="mb-3 text-sm text-muted-foreground">
-        M8 counts only turns whose usage assessment is complete, and only scored
-        items linked to a retrieved chunk.
-      </p>
-      <div class="grid gap-4 md:grid-cols-3">
-        <RatioStat v-for="m in support" :key="m.id" :metric="m" />
+    <div class="grid gap-4 lg:grid-cols-3" data-testid="usage-grid">
+      <div class="flex flex-col gap-4 lg:col-span-2">
         <div
-          v-if="!hiddenMetrics.has('M8')"
-          class="rounded-lg border border-border bg-card p-4"
-          data-testid="usage-unlinked"
+          v-if="stale || used"
+          class="grid grid-cols-2 gap-3 sm:gap-4"
+          data-testid="usage-cards"
         >
-          <h3 class="text-sm leading-snug font-medium">
-            Scored assessments with no retrieved chunk
-            <span
-              class="ml-1 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
-              >left out of M8</span
-            >
-          </h3>
-          <template v-if="metrics.unlinkedAssessments">
-            <p class="mt-4 text-sm text-muted-foreground tabular-nums">
-              <strong class="text-xl text-foreground">{{
-                metrics.unlinkedAssessments.numerator
-              }}</strong>
-              of {{ metrics.unlinkedAssessments.denominator }} scored
-              assessments
+          <StateCard
+            v-if="stale"
+            title="Stale context"
+            :value="pct(stale)"
+            :tone="(stale.numerator ?? 0) > 0 ? 'attention' : 'ok'"
+            :sub="of(stale, 'chunks')"
+            :to="measured(stale) ? toConversations('stale') : undefined"
+            :ratio="stale.ratio ?? 0"
+            :unavailable="unavailableOf(stale)"
+            testid="card-stale"
+          >
+            <template #info>
+              <p>
+                Chunks whose source had changed or was deleted when the agent
+                got them, over chunks with a known source state.
+              </p>
+              <dl
+                v-if="stale.coverage"
+                class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-muted-foreground tabular-nums"
+              >
+                <dt>Known state</dt>
+                <dd>
+                  {{ stale.coverage.known }} of {{ stale.coverage.total }}
+                </dd>
+                <dt>Ambiguous</dt>
+                <dd>{{ stale.coverage.ambiguous }}</dd>
+                <dt>Sources checked</dt>
+                <dd>
+                  {{ stale.coverage.sources.known }} of
+                  {{ stale.coverage.sources.retrieved }}
+                </dd>
+              </dl>
+              <p class="text-xs text-muted-foreground">
+                Code <code class="font-mono">C6</code>, observer level
+                <code class="font-mono">N2</code>.
+              </p>
+            </template>
+          </StateCard>
+          <StateCard
+            v-if="used"
+            title="Context used"
+            :value="pct(used)"
+            tone="neutral"
+            :sub="of(used, 'chunks')"
+            :to="measured(used) ? toDocuments : undefined"
+            :ratio="used.ratio ?? 0"
+            :unavailable="unavailableOf(used)"
+            testid="card-used"
+          >
+            <template #info>
+              <p>
+                Retrieved chunks whose text shows up in the answer. A hint, not
+                proof: the method's precision is unknown.
+              </p>
+              <p class="font-medium">How far to trust it</p>
+              <dl
+                class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-muted-foreground tabular-nums"
+              >
+                <dt>Chunks scored</dt>
+                <dd data-testid="trust-scored">{{ of(scored, "") }}</dd>
+                <dt>Turns fully assessed</dt>
+                <dd data-testid="trust-complete">{{ of(complete, "") }}</dd>
+                <dt>Scores with no chunk</dt>
+                <dd data-testid="trust-unlinked">
+                  {{ metrics.unlinkedAssessments?.numerator ?? "n/a" }}
+                </dd>
+              </dl>
+              <p class="text-xs text-muted-foreground">
+                Code <code class="font-mono">M8</code>, method
+                <code class="font-mono">lexical-overlap-v1</code>.
+              </p>
+            </template>
+          </StateCard>
+        </div>
+        <MissingSignalGroups
+          :groups="metricGroups"
+          noun="metrics"
+          part="metrics"
+          testid="group-usage-metrics"
+        />
+        <IssueRows
+          v-if="kinds.length > 0"
+          :kinds="kinds"
+          :affected="issueCounts?.byKind ?? null"
+          :conversations="issueCounts?.conversations ?? 0"
+          :partial="partialIssues"
+          :counts-failed="countsFailed === true"
+          :link-to="toConversations"
+          @retry="emit('retryCounts')"
+        />
+        <MissingSignalGroups
+          :groups="omissionGroups"
+          noun="omission kinds"
+          part="omissions"
+          testid="group-usage-omissions"
+        />
+      </div>
+
+      <section
+        v-if="quality.length > 0"
+        class="flex flex-col gap-3"
+        data-testid="trace-quality"
+      >
+        <h2
+          class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
+        >
+          Trace quality
+        </h2>
+        <StateCard
+          v-for="q in quality"
+          :key="q.id"
+          size="sm"
+          :title="q.title"
+          :value="pct(q.metric)"
+          :tone="qualityTone(q.metric)"
+          :sub="of(q.metric, q.unit)"
+          :ratio="q.metric.ratio ?? 0"
+          :unavailable="unavailableOf(q.metric)"
+          :testid="`card-${q.id.toLowerCase()}`"
+        >
+          <template #info>
+            <p>{{ q.metric.definition }}</p>
+            <p class="text-xs text-muted-foreground">
+              Code <code class="font-mono">{{ q.id }}</code>. Green from
+              {{ OK_FROM * 100 }} %.
             </p>
           </template>
-          <div v-else class="mt-4">
-            <UnavailableBanner
-              compact
-              what="This count"
-              :reason="byId.get('M8')?.reason ?? null"
-              testid="usage-unlinked-unavailable"
-            />
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section data-testid="usage-omissions">
-      <h2 class="mb-3 text-sm font-medium">Omissions by kind</h2>
-      <ul
-        class="flex flex-col divide-y divide-border rounded-lg border border-border bg-card"
-      >
-        <li
-          v-for="k in kinds"
-          :key="k.kind"
-          class="grid gap-x-6 gap-y-1 p-4 md:grid-cols-[minmax(0,1fr)_16rem]"
-          data-testid="omission-kind"
-          :data-kind="k.kind"
-          :data-status="k.status"
-        >
-          <div>
-            <div class="flex items-center gap-2 text-sm font-medium">
-              {{ k.label }}
-              <Badge
-                v-if="k.status === 'available'"
-                :variant="k.kind === 'tool_failed' ? 'destructive' : 'soft'"
-                data-testid="omission-count"
-                >{{ k.count }}</Badge
-              >
-            </div>
-            <p
-              class="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground"
-            >
-              {{ OMISSION_CATALOG[k.kind].definition }}
-            </p>
-          </div>
-          <div class="self-center">
-            <div
-              v-if="k.status === 'available'"
-              class="h-1.5 overflow-hidden rounded-full bg-muted"
-              aria-hidden="true"
-            >
-              <div
-                class="h-full rounded-full bg-primary"
-                :style="{ width: `${((k.count ?? 0) / peak) * 100}%` }"
-              />
-            </div>
-            <UnavailableBanner
-              v-else
-              compact
-              what="This kind"
-              :reason="k.reason"
-              testid="omission-kind-unavailable"
-            />
-          </div>
-        </li>
-      </ul>
-      <MissingSignalGroups
-        class="mt-3"
-        :groups="omissionGroups"
-        noun="omission kinds"
-        part="omissions"
-        testid="group-usage-omissions"
-      />
-    </section>
+        </StateCard>
+      </section>
+    </div>
   </div>
 </template>

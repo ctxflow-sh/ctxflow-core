@@ -37,6 +37,7 @@ const available = computed(() => hasSignals(caps.value, ["S4"]));
         :page="DOCUMENTS"
         :chunks="{ sourceId: 'kb/refunds-policy', items: CHUNKS.items }"
         :missing-usage="missingSignals(caps, ['S7'])"
+        conversations-path="/design/conversations"
       />
     </EnvironmentGate>
   </div>

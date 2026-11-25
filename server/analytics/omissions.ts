@@ -12,9 +12,11 @@ import {
   eq,
   getViewSelectedFields,
   inArray,
+  isNotNull,
   sql,
   type SQL,
 } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   OMISSION_CATALOG,
   OMISSION_KINDS,
@@ -309,42 +311,98 @@ export async function turnOmissions(
 }
 
 /**
- * Omissions per conversation among `conversationIds`, summed over the kinds the environment can
- * compute, and the kinds it cannot (with their reason). `total` is null when no kind is available;
- * with some kinds unavailable it is a partial count, which the caller must say. `present` are the
- * signals already read by the caller.
+ * The omission kinds the environment can compute for conversations (signals present; stale needs
+ * a known C6 somewhere) and those it cannot, with their reason. A kind that is not available is
+ * "n/a", never a count of 0. `present` are the signals already read by the caller.
+ */
+export async function conversationOmissionKinds(
+  tx: TenantTx,
+  chain: LedgerContext,
+  present: ReadonlySet<SignalId>,
+): Promise<{
+  available: OmissionKind[];
+  unavailable: UnavailableOmissionKind[];
+}> {
+  await withoutJit(tx);
+  const c6 = await scopeC6(tx, chain, {}, present);
+  const reasons = await kindReasons(tx, chain, present, c6);
+  return {
+    available: availableKinds(reasons),
+    unavailable: unavailableKinds(reasons),
+  };
+}
+
+/** `column in (conversations with an omission of kinds)`; the view runs once, see `withOmissionConversations`. */
+export function conversationHasOmission(
+  tx: TenantTx,
+  chain: LedgerContext,
+  kinds: readonly OmissionKind[],
+  conversationId: PgColumn,
+): SQL {
+  return sql`${conversationId} in (${withOmissionConversations(tx, chain, kinds)} select conversation_id from m)`;
+}
+
+/**
+ * The `with m as materialized (...)` head of a query over (conversation_id, kind) of the omissions
+ * of `kinds`. MATERIALIZED, so the view is computed once: left to the planner, a semi join or a
+ * join re-evaluates the whole view for every conversation it tests.
+ */
+export function withOmissionConversations(
+  tx: TenantTx,
+  chain: LedgerContext,
+  kinds: readonly OmissionKind[],
+): SQL {
+  const rows = tx
+    .select({
+      conversationId: omission.conversationId,
+      kind: omission.kind,
+    })
+    .from(omission)
+    .where(
+      and(
+        ...sliceFilters(omission, chain, {}),
+        inArray(omission.kind, [...kinds]),
+        isNotNull(omission.conversationId),
+      ),
+    );
+  return sql`with m as materialized (${rows})`;
+}
+
+/**
+ * Omissions per conversation and kind among `conversationIds`, for the `available` kinds only.
+ * A conversation or kind missing from the result has none.
  */
 export async function conversationOmissionCounts(
   tx: TenantTx,
   chain: LedgerContext,
   conversationIds: number[],
-  present: ReadonlySet<SignalId>,
-): Promise<{
-  total: Map<number, number> | null;
-  unavailable: UnavailableOmissionKind[];
-}> {
-  await withoutJit(tx);
-  // `stale_context` is unavailable (never a 0) when no item of the environment has a known C6.
-  const c6 = await scopeC6(tx, chain, {}, present);
-  const reasons = await kindReasons(tx, chain, present, c6);
-  const available = availableKinds(reasons);
-  const unavailable = unavailableKinds(reasons);
-  if (available.length === 0) return { total: null, unavailable };
-  const total = new Map<number, number>();
-  if (conversationIds.length === 0) return { total, unavailable };
+  available: readonly OmissionKind[],
+): Promise<Map<number, Map<OmissionKind, number>>> {
+  const byConversation = new Map<number, Map<OmissionKind, number>>();
+  if (conversationIds.length === 0 || available.length === 0) {
+    return byConversation;
+  }
   const rows = await tx
-    .select({ conversationId: omission.conversationId, n: count() })
+    .select({
+      conversationId: omission.conversationId,
+      kind: omission.kind,
+      n: count(),
+    })
     .from(omission)
     .where(
       and(
         ...sliceFilters(omission, chain, {}),
         inArray(omission.conversationId, conversationIds),
-        inArray(omission.kind, available),
+        inArray(omission.kind, [...available]),
       ),
     )
-    .groupBy(omission.conversationId);
+    .groupBy(omission.conversationId, omission.kind);
   for (const r of rows) {
-    if (r.conversationId !== null) total.set(r.conversationId, r.n);
+    const kind = OMISSION_KINDS.find((k) => k === r.kind);
+    if (r.conversationId === null || kind === undefined) continue;
+    const kinds = byConversation.get(r.conversationId) ?? new Map();
+    kinds.set(kind, r.n);
+    byConversation.set(r.conversationId, kinds);
   }
-  return { total, unavailable };
+  return byConversation;
 }

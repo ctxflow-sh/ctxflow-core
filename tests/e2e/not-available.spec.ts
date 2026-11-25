@@ -121,7 +121,7 @@ test("views say what is not available and which integration unlocks it, never a 
       await expect(page.getByTestId("waiting-for-data")).toBeVisible();
       await expect(page.getByTestId("waiting-S1")).toContainText("waiting");
       await expect(page.getByTestId("waiting-check")).toBeVisible();
-      await expect(page.getByTestId("metric-M3")).toHaveCount(0);
+      await expect(page.getByTestId("card-m3")).toHaveCount(0);
     }
   });
 
@@ -148,9 +148,9 @@ test("views say what is not available and which integration unlocks it, never a 
     await page.goto(viewPath(tenant, "conversations"));
     const conversations = page.getByTestId("unavailable-conversations");
     await expect(conversations).toBeVisible();
-    await expect(conversations.getByTestId("unlock-S2")).toContainText(
-      unlockedBy("S2"),
-    );
+    // What unlocks it, with its signal, is behind the (i).
+    await page.getByTestId("unavailable-conversations-info").click();
+    await expect(page.getByTestId("unlock-S2")).toContainText(unlockedBy("S2"));
     await expect(page.getByTestId("conversations-none")).toHaveCount(0);
     await expect(page.getByTestId("conversation-row")).toHaveCount(0);
 
@@ -174,28 +174,41 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(page.getByTestId("catalog-empty")).toHaveCount(0);
     await expect(page.getByTestId("catalog-table")).toHaveCount(0);
 
-    // Usage: every metric is unavailable with the reason of the server, no ratio and no fraction.
+    // Usage: every figure is unavailable with the reason of the server, no value and no link.
     await page.goto(viewPath(tenant, "usage"));
-    for (const id of ["M3", "M4", "M5", "M8"]) {
-      const metric = page.getByTestId(`metric-${id}`);
-      await expect(metric).toHaveAttribute("data-status", "unavailable");
-      await expect(
-        metric.getByTestId(`metric-${id}-unavailable`),
-      ).toBeVisible();
-      await expect(metric.getByTestId("unavailable-reason")).toContainText(
+    for (const id of ["stale", "used", "m3", "m4", "m5"]) {
+      const card = page.getByTestId(`card-${id}`);
+      await expect(card).toHaveAttribute("data-status", "unavailable");
+      await expect(card.getByTestId(`card-${id}-unavailable`)).toBeVisible();
+      // The reason of the server (with the signal it needs) is behind the (i).
+      await card.getByTestId(`card-${id}-info`).click();
+      await expect(page.getByTestId("unavailable-reason").last()).toContainText(
         "Needs",
       );
-      await expect(metric.getByTestId("metric-ratio")).toHaveCount(0);
-      await expect(metric.getByTestId("metric-fraction")).toHaveCount(0);
-      await expect(metric).not.toContainText(/\b0 ?%/);
+      await page.keyboard.press("Escape");
+      await expect(card.getByTestId("card-value")).toHaveCount(0);
+      await expect(card.getByTestId("card-drilldown")).toHaveCount(0);
+      await expect(card).not.toContainText(/\b0 ?%/);
     }
-    await expect(page.getByTestId("usage-unlinked-unavailable")).toBeVisible();
-    await expect(page.getByTestId("usage-unlinked")).not.toContainText(/\b0\b/);
-    const kinds = await page.getByTestId("omission-kind").all();
-    expect(kinds.length).toBeGreaterThan(0);
-    for (const kind of kinds) {
-      await expect(kind).toHaveAttribute("data-status", "unavailable");
-      await expect(kind.getByTestId("omission-count")).toHaveCount(0);
+    // The unlinked-scores figure behind the (i) of "Context used" is n/a too, never 0.
+    await page.getByTestId("card-used-info").click();
+    await expect(page.getByTestId("trust-unlinked")).toHaveText("n/a");
+    for (const slug of [
+      "stale",
+      "missing-retrieval",
+      "failed-tool",
+      "unused",
+    ]) {
+      const row = page.getByTestId(`issue-row-${slug}`);
+      await expect(row).toHaveAttribute("data-status", "unavailable");
+      await expect(row.getByTestId("issue-count")).toHaveCount(0);
+      await expect(row.getByTestId("issue-row-link")).toHaveCount(0);
+      await expect(row.getByTestId("issue-row-reason")).toContainText(
+        "Not measured here",
+      );
+      await row.getByTestId(`issue-row-${slug}-info`).click();
+      await expect(page.getByTestId("info-text").last()).toContainText("Needs");
+      await page.keyboard.press("Escape");
     }
 
     // Turn: tools, retrieval and usage each name their integration; no chunk, no verdict, no user.
@@ -234,15 +247,16 @@ test("views say what is not available and which integration unlocks it, never a 
     await page.goto(viewPath(tenant, "usage"));
     // Usage: M3 is still a figure; M8 (needs S7) and C6 (needs S10) fold into one collapsed line
     // per missing signal, never a card with a 0 %: opened, each item is "n/a" with what unlocks it.
-    await expect(page.getByTestId("metric-M3")).toHaveAttribute(
+    await expect(page.getByTestId("card-m3")).toHaveAttribute(
       "data-status",
       "available",
     );
     await expect(
-      page.getByTestId("metric-M3").getByTestId("metric-fraction"),
+      page.getByTestId("card-m3").getByTestId("card-value"),
     ).toBeVisible();
-    await expect(page.getByTestId("metric-M8")).toHaveCount(0);
-    await expect(page.getByTestId("metric-C6")).toHaveCount(0);
+    await expect(page.getByTestId("card-m3")).toContainText(/\d+ of \d+ calls/);
+    await expect(page.getByTestId("card-used")).toHaveCount(0);
+    await expect(page.getByTestId("card-stale")).toHaveCount(0);
     const s7 = page.getByTestId("group-usage-metrics-S7");
     await expect(s7).toHaveAttribute("data-regression", "false");
     await expect(s7).not.toHaveAttribute("open", "");
@@ -259,11 +273,7 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(
       staleGroup.locator('[data-code="stale_context"]'),
     ).toContainText("n/a");
-    await expect(
-      page
-        .getByTestId("omission-kind")
-        .and(page.locator('[data-kind="stale_context"]')),
-    ).toHaveCount(0);
+    await expect(page.getByTestId("issue-row-stale")).toHaveCount(0);
 
     // Catalog: documents stay, the used and assessed columns and the document names are flagged.
     await page.goto(viewPath(tenant, "catalog"));

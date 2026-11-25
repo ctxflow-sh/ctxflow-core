@@ -1,0 +1,97 @@
+<script setup lang="ts">
+/**
+ * Conversations as rows people can read: user, agent, time, turns and issue icons. The id is
+ * behind a copy button only. A table on desktop, a card per conversation on mobile.
+ */
+import { Check, Copy } from "@lucide/vue";
+import { useClipboard } from "@vueuse/core";
+import type { RouteLocationRaw } from "vue-router";
+import IssueIcons from "@/components/views/IssueIcons.vue";
+import type { ConversationSummary } from "#shared/agent-read";
+import { formatDateTime } from "@/lib/format";
+
+defineProps<{
+  rows: ConversationSummary[];
+  rowTo: (row: ConversationSummary) => RouteLocationRaw;
+  /** Show "Unused context" icons (only while that filter is on). */
+  showUnused: boolean;
+}>();
+
+const { copy, copied, text } = useClipboard({ copiedDuring: 1500 });
+const agentName = (r: ConversationSummary): string =>
+  r.agent?.name ?? r.agent?.serviceName ?? "Unknown agent";
+</script>
+
+<template>
+  <div
+    class="overflow-hidden rounded-lg border border-border bg-card"
+    data-testid="conversation-list"
+  >
+    <div
+      class="hidden grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] gap-4 border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid"
+    >
+      <span>User</span><span>Agent</span><span>Last activity</span
+      ><span class="text-right">Turns</span><span>Issues</span><span />
+    </div>
+    <ul class="divide-y divide-border">
+      <li
+        v-for="r in rows"
+        :key="r.id"
+        class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors md:py-2 hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] md:items-center md:gap-4"
+        data-testid="conversation-row"
+        :data-conversation-id="r.id"
+      >
+        <NuxtLink
+          :to="rowTo(r)"
+          class="min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
+          data-testid="conversation-link"
+        >
+          <template v-if="r.principalRef !== null">{{
+            r.principalRef
+          }}</template>
+          <span v-else class="font-normal text-muted-foreground italic"
+            >No user</span
+          >
+          <span class="font-normal text-muted-foreground md:hidden">
+            · {{ agentName(r) }}</span
+          >
+        </NuxtLink>
+        <span class="hidden min-w-0 truncate text-muted-foreground md:block">{{
+          agentName(r)
+        }}</span>
+        <span
+          class="text-right text-sm text-muted-foreground tabular-nums md:text-left"
+          >{{ formatDateTime(r.lastSeen) }}</span
+        >
+        <span
+          class="text-sm text-muted-foreground tabular-nums md:text-right md:text-foreground"
+          ><span class="md:hidden">{{ r.turnCount }} turns</span
+          ><span class="hidden md:inline"
+            >{{ r.turnCount }}<span class="sr-only"> turns</span></span
+          ></span
+        >
+        <IssueIcons
+          :counts="r.omissionsByKind"
+          :show-unused="showUnused"
+          class="justify-end md:justify-start"
+        />
+        <button
+          type="button"
+          class="relative z-10 col-span-2 inline-flex h-8 w-fit items-center gap-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:opacity-100 md:col-span-1 md:size-8 md:justify-center md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:hover:bg-accent"
+          :aria-label="`Copy conversation id ${r.key}`"
+          :title="r.key"
+          data-testid="copy-conversation-id"
+          @click="copy(r.key)"
+        >
+          <Check
+            v-if="copied && text === r.key"
+            class="size-4 text-success"
+            aria-hidden="true"
+          />
+          <Copy v-else class="size-4" aria-hidden="true" />
+          <span class="md:hidden">Copy ID</span>
+        </button>
+      </li>
+    </ul>
+  </div>
+</template>

@@ -177,6 +177,7 @@ function changePage(move: () => void): void {
               :chunks="chunks"
               :loading-more="loadingChunks"
               :missing-usage="env.missing(['S7'])"
+              :conversations-path="env.pathOf('conversations')"
               @expand="expand"
               @more-chunks="moreChunks"
             />

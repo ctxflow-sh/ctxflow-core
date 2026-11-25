@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /**
  * Consulted catalog: documents (C1 `source_id`) with retrieved / used / assessed counts. A row
- * expands to its chunks. Retrievals with no declared source form their own bucket.
+ * expands to its chunks. Retrievals with no declared source form their own bucket. "Retrieved"
+ * and "Used" open the conversations that retrieved the document.
  */
+import type { RouteLocationRaw } from "vue-router";
 import { ChevronRight, CircleHelp } from "@lucide/vue";
 import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
 import UnavailableBanner, {
@@ -33,6 +35,8 @@ const props = defineProps<{
   missingUsage: MissingSignal[];
   /** A page of chunks is loading: "More chunks" is disabled meanwhile. */
   loadingMore?: boolean;
+  /** Conversations list of the environment: the counts open it as `?document=`. */
+  conversationsPath: string;
 }>();
 
 const emit = defineEmits<{
@@ -63,6 +67,13 @@ function toggle(d: Doc): void {
   emit("expand", closing ? null : d);
 }
 
+/** Conversations that retrieved the document; null for the unknown bucket (it names no document). */
+function conversationsOf(d: Doc): RouteLocationRaw | null {
+  return d.sourceId === null
+    ? null
+    : { path: props.conversationsPath, query: { document: d.sourceId } };
+}
+
 /** `used / assessed` as a percentage; null when nothing was assessed (never 0 %). */
 function usedPct(c: { used: number; assessed: number }): string | null {
   return c.assessed === 0
@@ -84,8 +95,8 @@ function usedPct(c: { used: number; assessed: number }): string | null {
         of
         <strong class="tabular-nums">{{ page.coverage.retrieved }}</strong>
         retrievals declared no source ({{ withoutSourcePct }} %). They are
-        grouped as unknown source because the retriever did not send
-        <code class="font-mono text-xs">source_id</code>.
+        grouped as unknown source because the retriever did not say which
+        document each chunk came from.
       </span>
     </p>
     <UnavailableBanner
@@ -148,7 +159,7 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                   <Badge
                     variant="outline"
                     class="border-warning/50 text-warning"
-                    >no source_id</Badge
+                    >no source</Badge
                   >
                 </span>
               </TableCell>
@@ -159,8 +170,18 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                 class="text-right tabular-nums"
                 data-testid="cell-retrieved"
               >
-                {{ d.retrieved }}
-                <span class="text-xs text-muted-foreground"
+                <NuxtLink
+                  v-if="conversationsOf(d)"
+                  :to="conversationsOf(d) ?? ''"
+                  class="text-primary underline-offset-2 hover:underline"
+                  title="Conversations that retrieved this document"
+                  :aria-label="`${d.retrieved} retrievals: conversations that retrieved ${d.sourceId}`"
+                  data-testid="link-retrieved"
+                  @click.stop
+                  >{{ d.retrieved }}</NuxtLink
+                >
+                <template v-else>{{ d.retrieved }}</template>
+                <span class="ml-1 text-xs text-muted-foreground"
                   >in {{ d.turns }} turns</span
                 >
               </TableCell>
@@ -180,7 +201,17 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                 data-testid="cell-used"
               >
                 <template v-if="d.assessed > 0">
-                  <span class="tabular-nums">{{ d.used }}</span>
+                  <NuxtLink
+                    v-if="conversationsOf(d)"
+                    :to="conversationsOf(d) ?? ''"
+                    class="tabular-nums text-primary underline-offset-2 hover:underline"
+                    title="Conversations that retrieved this document (not only those that used it)"
+                    :aria-label="`${d.used} used: conversations that retrieved ${d.sourceId}`"
+                    data-testid="link-used"
+                    @click.stop
+                    >{{ d.used }}</NuxtLink
+                  >
+                  <span v-else class="tabular-nums">{{ d.used }}</span>
                   <span
                     class="ml-1 text-xs text-muted-foreground tabular-nums"
                     title="Share of the assessed retrievals where overlap was detected"
@@ -290,9 +321,9 @@ function usedPct(c: { used: number; assessed: number }): string | null {
       </Table>
     </div>
     <p v-if="usageOn" class="text-xs text-muted-foreground">
-      Used = overlap detected by
-      <code class="font-mono">lexical-overlap-v1</code>. A chunk counts once per
-      turn. Rates show only where at least one retrieval was assessed.
+      Used = the answer shares text with the chunk. Retrieved and Used open the
+      conversations that retrieved the document. A chunk counts once per turn.
+      Rates show only where at least one retrieval was assessed.
     </p>
   </div>
 </template>

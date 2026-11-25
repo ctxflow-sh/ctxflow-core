@@ -11,7 +11,7 @@ const PAGES = [
   {
     path: "/design/conversations",
     title: "Conversations",
-    note: "List with filters (end user, agent, dates), keyset pagination and per-row facts: turns, tools, failures, omissions.",
+    note: "List with an Issues filter, filters (end user, agent, dates), keyset pagination and per-row issue icons.",
   },
   {
     path: "/design/turn",
