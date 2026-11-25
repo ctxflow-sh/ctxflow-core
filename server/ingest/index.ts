@@ -25,6 +25,7 @@ import {
   draftTexts,
   type RawText,
   type SpanTexts,
+  type TextDraft,
 } from "./text";
 import { decodeTraceRequestProto } from "./otlp-proto";
 import {
@@ -35,12 +36,6 @@ import {
 } from "./otlp-schema";
 
 export { MAX_SPANS, Rejection, TooLarge } from "./custody";
-export {
-  MAX_TEXT_BYTES_PER_ATTRIBUTE,
-  MAX_TEXT_BYTES_PER_SPAN,
-  type SpanTexts,
-  type TextDraft,
-} from "./text";
 export {
   OTLP_PROTO_VERSION,
   encodeRpcStatusProto,
@@ -198,6 +193,67 @@ function assertCounts(request: TraceRequest): void {
   }
 }
 
+/**
+ * The attribute lists of a span as the ledger keeps them and, with `storeText`, the content taken
+ * off them (span, events, links, then the status message). Without it, content rejects the
+ * request in that same order (the custody guard).
+ */
+function splitSpan(
+  span: OtlpSpan,
+  where: string,
+  counter: AttributeCounter,
+  storeText: boolean,
+): { kept: KeptLists; content: RawText[] } {
+  const sink: RawText[] | null = storeText ? [] : null;
+  const kept: KeptLists = {
+    span: keptAttributes(where, span.attributes, counter, sink, "span", 0),
+    events: span.events.map((e, i) =>
+      keptAttributes(
+        `${where} event ${i}`,
+        e.attributes,
+        counter,
+        sink,
+        "event",
+        i,
+      ),
+    ),
+    links: span.links.map((l, i) =>
+      keptAttributes(
+        `${where} link ${i}`,
+        l.attributes,
+        counter,
+        sink,
+        "link",
+        i,
+      ),
+    ),
+    statusMessage: "",
+  };
+  if (span.status.message !== "") {
+    if (sink === null) {
+      throw new Rejection(
+        `${where}: status message is content and is not accepted`,
+      );
+    }
+    sink.push({
+      location: "status",
+      position: 0,
+      attribute: {
+        key: STATUS_MESSAGE_KEY,
+        value: { stringValue: span.status.message },
+      },
+    });
+  }
+  return { kept, content: sink ?? [] };
+}
+
+/** The texts of a span under the caps; a text the database cannot store rejects the request. */
+function storableDrafts(content: readonly RawText[]): TextDraft[] {
+  const drafts = draftTexts(content);
+  for (const d of drafts) if (d.value !== null) assertStorable(d.value);
+  return drafts;
+}
+
 /** What one request appends: the ledger batch, the texts stored apart and the declared custody mode. */
 export interface IngestBatch {
   batch: LedgerBatch;
@@ -258,53 +314,12 @@ export function toLedgerBatch(
       for (const span of scope.spans) {
         const where = `span ${spans.length}`;
         if (spans.length >= MAX_SPANS) throw new TooLarge("too many spans");
-        const content: RawText[] | null = options.storeText ? [] : null;
-        const kept: KeptLists = {
-          span: keptAttributes(
-            where,
-            span.attributes,
-            counter,
-            content,
-            "span",
-            0,
-          ),
-          events: span.events.map((e, i) =>
-            keptAttributes(
-              `${where} event ${i}`,
-              e.attributes,
-              counter,
-              content,
-              "event",
-              i,
-            ),
-          ),
-          links: span.links.map((l, i) =>
-            keptAttributes(
-              `${where} link ${i}`,
-              l.attributes,
-              counter,
-              content,
-              "link",
-              i,
-            ),
-          ),
-          statusMessage: "",
-        };
-        if (span.status.message !== "") {
-          if (content === null) {
-            throw new Rejection(
-              `${where}: status message is content and is not accepted`,
-            );
-          }
-          content.push({
-            location: "status",
-            position: 0,
-            attribute: {
-              key: STATUS_MESSAGE_KEY,
-              value: { stringValue: span.status.message },
-            },
-          });
-        }
+        const { kept, content } = splitSpan(
+          span,
+          where,
+          counter,
+          options.storeText,
+        );
         const body = spanBody(span, where, kept);
         assertStorable(body);
         spans.push({
@@ -312,16 +327,12 @@ export function toLedgerBatch(
           scope: scopeRef,
           span: body,
         });
-        if (content !== null && content.length > 0) {
-          const drafts = draftTexts(content);
-          drafts.forEach((d) => {
-            if (d.value !== null) assertStorable(d.value);
-          });
+        if (content.length > 0) {
           texts.push({
             span: spans.length - 1,
             traceId: span.traceId.toLowerCase(),
             spanId: span.spanId.toLowerCase(),
-            texts: drafts,
+            texts: storableDrafts(content),
           });
         }
       }

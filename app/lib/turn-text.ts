@@ -1,4 +1,5 @@
 /** The texts of a turn (ADR-014) matched to the rows the turn view shows. */
+import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
 import type { TextValue, ToolCallText, TurnText } from "#shared/turn-text";
 import type { CallRow } from "@/lib/turn-view";
 
@@ -26,7 +27,7 @@ export interface CallTexts {
 /** Settings before the texts arrive (the defaults of a project). */
 export const DEFAULT_TEXT_SETTINGS: TextSettings = {
   storeText: true,
-  retentionDays: 30,
+  retentionDays: DEFAULT_TEXT_RETENTION_DAYS,
 };
 
 /** The first value that arrived, else the first one (a pair of spans may carry it on either side). */

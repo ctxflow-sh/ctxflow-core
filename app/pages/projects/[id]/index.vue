@@ -7,7 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { MAX_TEXT_RETENTION_DAYS, type ProjectSettings } from "#shared/tenancy";
+import {
+  DEFAULT_TEXT_RETENTION_DAYS,
+  MAX_TEXT_RETENTION_DAYS,
+  type ProjectSettings,
+} from "#shared/tenancy";
 import {
   Table,
   TableBody,
@@ -60,7 +64,9 @@ const settings = ref<ProjectSettings | null>(
       }
     : null,
 );
-const days = ref<number>(settings.value?.textRetentionDays ?? 30);
+const days = ref<number>(
+  settings.value?.textRetentionDays ?? DEFAULT_TEXT_RETENTION_DAYS,
+);
 const saving = ref(false);
 const canEditSettings = computed(() => can({ project: ["update"] }));
 const daysValid = computed(

@@ -38,7 +38,6 @@ export const projectSettingsPatchSchema = z
     (v) => v.storeText !== undefined || v.textRetentionDays !== undefined,
     "Nothing to change",
   );
-export type ProjectSettingsPatch = z.infer<typeof projectSettingsPatchSchema>;
 
 /** Body of `POST /api/projects/:id/environments`. */
 export const createEnvironmentSchema = z.object({

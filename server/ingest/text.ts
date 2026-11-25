@@ -7,15 +7,15 @@ import { anyValueToJson } from "./custody";
 import type { AnyValue, KeyValue } from "./otlp-schema";
 
 /** Most UTF-8 bytes kept of one attribute value; the rest is cut (`truncated`). */
-export const MAX_TEXT_BYTES_PER_ATTRIBUTE = 64 * 1024;
+const MAX_TEXT_BYTES_PER_ATTRIBUTE = 64 * 1024;
 /**
  * Most UTF-8 bytes kept per span (all its texts). Past it, a text is not kept: its row says so
  * (`truncated`, no value). The request itself is at most 5 MiB.
  */
-export const MAX_TEXT_BYTES_PER_SPAN = 512 * 1024;
+const MAX_TEXT_BYTES_PER_SPAN = 512 * 1024;
 
 /** Where a text sat in the span. */
-export type TextLocation = "span" | "event" | "link" | "status";
+type TextLocation = "span" | "event" | "link" | "status";
 
 /** Key of the status message in the text store. */
 export const STATUS_MESSAGE_KEY = "status.message";
@@ -47,7 +47,7 @@ function asText(value: AnyValue | undefined): string {
 }
 
 /** The first `max` UTF-8 bytes of `text`, cut at a code point boundary. */
-export function cutUtf8(text: string, max: number): string {
+function cutUtf8(text: string, max: number): string {
   const bytes = Buffer.from(text, "utf8");
   if (bytes.length <= max) return text;
   let end = max;
@@ -74,7 +74,9 @@ export function draftTexts(raw: readonly RawText[]): TextDraft[] {
     const full = asText(attribute.value);
     const bytes = Buffer.byteLength(full, "utf8");
     const room = Math.min(MAX_TEXT_BYTES_PER_ATTRIBUTE, budget);
-    const value = bytes === 0 ? "" : room <= 0 ? null : cutUtf8(full, room);
+    let value: string | null = null;
+    if (bytes === 0) value = "";
+    else if (room > 0) value = cutUtf8(full, room);
     const kept = value === null ? 0 : Buffer.byteLength(value, "utf8");
     budget -= kept;
     return {

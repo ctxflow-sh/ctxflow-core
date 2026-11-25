@@ -12,14 +12,8 @@
  * - `not_received`: no text arrived for it (custody on, «Store text» off when it was sent, or the
  *   instrumentation does not record it).
  */
-export const TEXT_STATES = [
-  "stored",
-  "truncated",
-  "expired",
-  "over_cap",
-  "not_received",
-] as const;
-export type TextState = (typeof TEXT_STATES)[number];
+type TextState =
+  "stored" | "truncated" | "expired" | "over_cap" | "not_received";
 
 export interface TextValue {
   state: TextState;
