@@ -8,10 +8,9 @@ import { z } from "zod";
 import type {
   ConversationListFilters,
   ConversationsQuery,
-  ConversationSummary,
+  ConversationPage,
   IssueCounts,
   OmissionCounts,
-  Page,
 } from "#shared/agent-read";
 import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
 import {
@@ -114,18 +113,23 @@ export async function listConversations(
   tx: TenantTx,
   chain: LedgerContext,
   query: ConversationsQuery,
-): Promise<Page<ConversationSummary>> {
-  const filters = await conversationFilters(tx, chain, query);
-  if (filters === null) return { items: [], nextCursor: null };
+): Promise<ConversationPage> {
   const present = await presentSignals(tx, chain);
   const { available: kinds, unavailable } = await conversationOmissionKinds(
     tx,
     chain,
     present,
   );
+  const filters = await conversationFilters(tx, chain, query);
+  const empty: ConversationPage = {
+    items: [],
+    nextCursor: null,
+    omissionKindsUnavailable: unavailable,
+  };
+  if (filters === null) return empty;
   if (query.kind !== undefined) {
     // A kind the environment cannot compute lists nothing: its rows would be false.
-    if (!kinds.includes(query.kind)) return { items: [], nextCursor: null };
+    if (!kinds.includes(query.kind)) return empty;
     filters.push(
       conversationHasOmission(tx, chain, [query.kind], conversation.id),
     );
@@ -186,6 +190,7 @@ export async function listConversations(
       rows.length > query.limit && last
         ? encodeCursor(last.firstSeen, last.id)
         : null,
+    omissionKindsUnavailable: unavailable,
   };
 }
 

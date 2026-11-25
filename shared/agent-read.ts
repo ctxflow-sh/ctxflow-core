@@ -112,6 +112,15 @@ export interface ConversationSummary {
   omissionKindsUnavailable: UnavailableOmissionKind[];
 }
 
+/**
+ * One page of conversations. `omissionKindsUnavailable` is the same on every page (and on an empty
+ * one): the kinds the environment cannot compute, so a view can say "not measured" for a `kind`
+ * filter that lists nothing instead of "no conversation".
+ */
+export interface ConversationPage extends Page<ConversationSummary> {
+  omissionKindsUnavailable: UnavailableOmissionKind[];
+}
+
 export interface TurnSummary {
   id: number;
   conversationId: number | null;
