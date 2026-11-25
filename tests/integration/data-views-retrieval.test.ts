@@ -714,7 +714,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(none.result.status).toBe("unavailable");
     expect(none.result.value).toBeNull();
     expect(none.result.unlockedBy).toContain("S4 Retrieval with ids");
-    expect(none.result.unlockedBy).toContain("S9 Index observer");
+    expect(none.result.unlockedBy).toContain("S9 Index writes");
     // The guide section of the first missing signal (S4).
     expect(none.result.docsPath).toBe(
       "/docs/quickstart#instrument-retrieval-tools-and-the-answer-rag",
@@ -727,7 +727,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const s9 = await neverRetrieved(noIndex, cookieNoIndex);
     expect(s9.result.status).toBe("unavailable");
     expect(s9.result.value).toBeNull();
-    expect(s9.result.unlockedBy).toContain("S9 Index observer");
+    expect(s9.result.unlockedBy).toContain("S9 Index writes");
     expect(s9.result.unlockedBy).not.toContain("S4");
     expect(s9.result.docsPath).toBe("/docs/quickstart#observer-index");
 

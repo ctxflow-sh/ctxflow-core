@@ -91,6 +91,26 @@ function fixtureRequests(file: string): unknown[] {
   ) as unknown[];
 }
 
+type SpanList = { name: string }[];
+
+/**
+ * Renames the `ingest.*` spans of an OTLP/JSON request in place, so the ledger keeps them (the
+ * span counts of the parity) but the normalizer no longer reads them as the pipeline's events.
+ */
+function hideIngestSpans(body: unknown): void {
+  if (typeof body !== "object" || body === null) return;
+  const request = body as {
+    resourceSpans?: { scopeSpans?: { spans?: SpanList }[] }[];
+  };
+  for (const rs of request.resourceSpans ?? []) {
+    for (const ss of rs.scopeSpans ?? []) {
+      for (const sp of ss.spans ?? []) {
+        if (sp.name.startsWith("ingest.")) sp.name = `legacy-${sp.name}`;
+      }
+    }
+  }
+}
+
 /**
  * Seeds an environment, posts every request of a spike fixture and waits for the normalizer. With
  * `observe`, it also posts the observer events of the spike (`<name>.observe.otlp.json.gz`: the
@@ -100,7 +120,7 @@ export async function ingestFixture(
   admin: postgres.Sql,
   server: Pick<RunningServer, "baseUrl">,
   name: string,
-  options: { observe?: boolean } = {},
+  options: { observe?: boolean; pipeline?: boolean } = {},
 ): Promise<Tenant> {
   const tenant = await seedTenant(admin, name.replace("_", "-"));
   const files = [`${name}.otlp.json.gz`];
@@ -111,6 +131,10 @@ export async function ingestFixture(
   }
   for (const file of files) {
     for (const body of fixtureRequests(file)) {
+      // Unless `pipeline` is set, the scenario has no pipeline instrumentation: the `ingest.*` spans of the spike
+      // would add the pipeline's own view of the same index (ADR-013) and double the events; they
+      // stay in the ledger under another name.
+      if (options.pipeline !== true) hideIngestSpans(body);
       const res = await postTraces(server, tenant.secret, body);
       if (res.status !== 200) {
         throw new Error(`POST /v1/traces -> ${res.status}`);
