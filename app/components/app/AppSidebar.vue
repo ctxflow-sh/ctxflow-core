@@ -36,10 +36,15 @@ const NAV: { label: string; items: NavItem[] }[] = [
       { to: "/members", label: "Members", icon: Users },
     ],
   },
-  {
-    label: "System",
-    items: [{ to: "/ui-kit", label: "UI kit", icon: Palette }],
-  },
+  // The internal pages are not routed in production builds (see nuxt.config.ts).
+  ...(import.meta.dev
+    ? [
+        {
+          label: "System",
+          items: [{ to: "/ui-kit", label: "UI kit", icon: Palette }],
+        },
+      ]
+    : []),
 ];
 
 const route = useRoute();

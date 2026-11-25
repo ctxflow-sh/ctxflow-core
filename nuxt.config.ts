@@ -5,7 +5,24 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineNuxtConfig({
   compatibilityDate: "2026-11-21",
   devtools: { enabled: true },
-  modules: ["@nuxt/eslint", "@nuxt/fonts", "@nuxtjs/color-mode", "shadcn-nuxt"],
+  modules: [
+    "@nuxt/eslint",
+    "@nuxt/fonts",
+    "@nuxtjs/color-mode",
+    "shadcn-nuxt",
+    // Internal pages (component showcase, design mockups) exist in `nuxt dev` only: production
+    // builds drop their routes, so the paths give the normal 404 and the code is not bundled.
+    (_options, nuxt) => {
+      if (nuxt.options.dev) return;
+      nuxt.hook("pages:extend", (pages) => {
+        for (let i = pages.length - 1; i >= 0; i--) {
+          if (/^\/(ui-kit|design)(\/|$)/.test(pages[i]?.path ?? "")) {
+            pages.splice(i, 1);
+          }
+        }
+      });
+    },
+  ],
   css: ["~/assets/css/main.css"],
   vite: { plugins: [tailwindcss()] },
   typescript: { strict: true, typeCheck: false },
