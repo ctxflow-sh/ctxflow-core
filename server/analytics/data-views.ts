@@ -347,6 +347,22 @@ const lagRow = z.object({
   uncertainty_s: z.number().nullable(),
 });
 
+const PIPELINE_LAG =
+  "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated.";
+
+/** True when the environment has source events and all of them come from the pipeline. */
+async function onlyPipeline(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<boolean> {
+  const [row] = await tx.execute<{ observer: boolean; pipeline: boolean }>(sql`
+    select exists (select 1 from source_event e
+                   where ${chainFilter("e", chain)} and e.origin = 'observer') as observer,
+           exists (select 1 from source_event e
+                   where ${chainFilter("e", chain)} and e.origin = 'pipeline') as pipeline`);
+  return row?.observer === false && row.pipeline;
+}
+
 /**
  * Lag source to index of the source changes in the range (view `source_change_lag`): median, p95
  * (linear interpolation between the measured lags), max, how many were measured, how many are
@@ -359,6 +375,7 @@ async function readLag(
   from: string | null,
   to: string,
 ): Promise<Figure<LagStats>> {
+  if (await onlyPipeline(tx, chain)) return unavailable(PIPELINE_LAG, null);
   const [row] = (
     await tx.execute(sql`
     -- Materialized: inlined, the view would run its probes again for every aggregate.
@@ -479,7 +496,9 @@ const sourceRow = z.object({
   chunks: count,
   /** True/false at N2 (and for a deleted source); null when unknown (N1). */
   up_to_date: z.boolean().nullable(),
-  unknown_why: z.enum(["source_n1", "index_no_hash"]).nullable(),
+  unknown_why: z
+    .enum(["source_n1", "index_no_hash", "pipeline_no_key"])
+    .nullable(),
   deleted_indexed: z.boolean(),
 });
 
@@ -522,7 +541,7 @@ function sourcesQuery(
       where ${chainFilter("e", chain)} and e.observed_at < ${at}::timestamptz),
     last as (
       select distinct on (source_name, source_id) source_name, source_id, op, version,
-             source_hash, level
+             source_hash, level, origin
       from ev order by source_name, source_id, observed_at desc, id desc),
     agg as (
       select source_name, source_id, min(observed_at) as first_obs,
@@ -534,7 +553,14 @@ function sourcesQuery(
     live as (
       select ci.source_id, count(*)::int as chunks,
              array_agg(distinct ci.source_hash) filter (where ci.source_hash is not null) as hashes,
-             coalesce(bool_or(ci.source_hash is null), false) as any_null
+             coalesce(bool_or(ci.source_hash is null), false) as any_null,
+             -- Chunks only the pipeline wrote: it emits no delete for a chunk a re-ingestion
+             -- replaced, so "up to date" is the newest write against the version read.
+             bool_and(ci.origin = 'pipeline') as all_pipeline,
+             (array_agg(ci.source_hash order by ci.valid_from desc, ci.event_id desc))[1]
+               as newest_hash,
+             (array_agg(ci.source_version order by ci.valid_from desc, ci.event_id desc))[1]
+               as newest_version
       from chunk_interval ci
       where ${hasIndex}::boolean and ${chainFilter("ci", chain)} and not ci.deleted
         and ci.source_id is not null
@@ -547,11 +573,28 @@ function sourcesQuery(
              coalesce(v.chunks, 0) as chunks,
              (l.op = 'delete' and coalesce(v.chunks, 0) > 0) as deleted_indexed,
              case when l.op = 'delete' then coalesce(v.chunks, 0) = 0
-                  when not ${hasIndex}::boolean or l.source_hash is null then null
+                  when not ${hasIndex}::boolean then null
+                  when l.origin = 'pipeline' and coalesce(v.all_pipeline, false) then
+                    case when coalesce(v.chunks, 0) = 0 then false
+                         when l.source_hash is not null and v.newest_hash is not null
+                           then v.newest_hash = l.source_hash
+                         when l.version is not null and l.version <> 'unversioned'
+                              and v.newest_version is not null
+                              and v.newest_version <> 'unversioned'
+                           then v.newest_version = l.version
+                         else null end
+                  when l.source_hash is null then null
                   when coalesce(v.chunks, 0) = 0 then false
                   when v.any_null then null
                   else v.hashes = array[l.source_hash] end as up_to_date,
              case when l.op = 'delete' or not ${hasIndex}::boolean then null
+                  when l.origin = 'pipeline' and coalesce(v.all_pipeline, false) then
+                    case when coalesce(v.chunks, 0) = 0 then null
+                         when (l.source_hash is not null and v.newest_hash is not null)
+                              or (l.version is not null and l.version <> 'unversioned'
+                                  and v.newest_version is not null
+                                  and v.newest_version <> 'unversioned') then null
+                         else 'pipeline_no_key' end
                   when l.source_hash is null then 'source_n1'
                   when v.any_null then 'index_no_hash' end as unknown_why
       from last l
@@ -569,17 +612,29 @@ function sourcesQuery(
 const NEEDS_N2_UP_TO_DATE =
   "Needs the source observer at N2: at N1 the version is an ETag or mtime and cannot be compared with the content the index has.";
 
+const NO_KEY_UP_TO_DATE =
+  "The ingestion sent neither a customer key hash nor an explicit source version: the chunks and the source carry nothing to compare.";
+const KEY_UNLOCK =
+  "CTXFLOW_HMAC_KEY in the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)";
+
 const INDEX_NO_HASH =
   "Needs an index adapter that declares ctxflow.source_hash: the chunks of this source carry no hash to compare with the source.";
 
 /** "Index up to date" of a row: n/a without S9, n/a when a hash is missing on either side, else the answer. */
 function upToDateFigure(
   upToDate: boolean | null,
-  why: "source_n1" | "index_no_hash" | null,
+  why: "source_n1" | "index_no_hash" | "pipeline_no_key" | null,
   noIndex: Why | null,
 ): Figure<boolean> {
   if (noIndex !== null) return na<boolean>(noIndex);
   if (upToDate !== null) return available(upToDate);
+  if (why === "pipeline_no_key") {
+    return unavailable<boolean>(
+      NO_KEY_UP_TO_DATE,
+      KEY_UNLOCK,
+      OBSERVER_DOCS.S10,
+    );
+  }
   if (why === "index_no_hash") {
     return unavailable<boolean>(INDEX_NO_HASH, N2_UNLOCK, OBSERVER_DOCS.S9);
   }

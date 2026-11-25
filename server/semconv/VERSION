@@ -1,5 +1,5 @@
-ref: d95867e4a3b2b89914e5f5d1876504aa60355113
-sha: d95867e4a3b2b89914e5f5d1876504aa60355113
+ref: 5a8d513a6ab11da1c1b00bedc8492318fea1eff8
+sha: 5a8d513a6ab11da1c1b00bedc8492318fea1eff8
 semconv: 0.2.0
 repo: OscarRoLlo/ctxflow-edge
 # LOCAL SYNC of unpushed commit feat/m13-sdk-usage; re-run pnpm semconv:sync with the merged ref before merging
