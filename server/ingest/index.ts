@@ -21,6 +21,7 @@ import {
 import { CUSTODY_MODE } from "../semconv";
 import { CUSTODY_MODES, type CustodyMode } from "../../shared/capabilities";
 import {
+  MAX_TEXT_ROWS_PER_REQUEST,
   STATUS_MESSAGE_KEY,
   draftTexts,
   type RawText,
@@ -248,10 +249,22 @@ function splitSpan(
 }
 
 /** The texts of a span under the caps; a text the database cannot store rejects the request. */
-function storableDrafts(content: readonly RawText[]): TextDraft[] {
-  const drafts = draftTexts(content);
-  for (const d of drafts) if (d.value !== null) assertStorable(d.value);
+function storableDrafts(
+  content: readonly RawText[],
+  budget: { rows: number },
+): TextDraft[] {
+  const drafts = draftTexts(content, budget);
+  for (const d of drafts) {
+    assertStorable(d.key);
+    if (d.value !== null) assertStorable(d.value);
+  }
   return drafts;
+}
+
+/** Start of a span from its `startTimeUnixNano`; null when it is 0. */
+function startOf(span: OtlpSpan): Date | null {
+  const ms = Number(BigInt(span.startTimeUnixNano) / BigInt(1_000_000));
+  return ms > 0 ? new Date(ms) : null;
 }
 
 /** What one request appends: the ledger batch, the texts stored apart and the declared custody mode. */
@@ -288,6 +301,7 @@ export function toLedgerBatch(
   const scopes: JsonValue[] = [];
   const spans: LedgerBatch["spans"][number][] = [];
   const texts: SpanTexts[] = [];
+  const rowBudget = { rows: MAX_TEXT_ROWS_PER_REQUEST };
   let custodyMode: CustodyMode | null = null;
   const counter: AttributeCounter = { count: 0 };
   for (const resource of request.resourceSpans) {
@@ -332,7 +346,8 @@ export function toLedgerBatch(
             span: spans.length - 1,
             traceId: span.traceId.toLowerCase(),
             spanId: span.spanId.toLowerCase(),
-            texts: storableDrafts(content),
+            startedAt: startOf(span),
+            texts: storableDrafts(content, rowBudget),
           });
         }
       }
