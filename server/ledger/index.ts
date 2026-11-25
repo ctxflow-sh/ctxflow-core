@@ -3,7 +3,7 @@
  * mass store can replace Postgres behind `appendSpans` and `verifyChain` later. Appends are
  * serialized per chain (tenant, project, environment) by a row lock on the chain head.
  */
-import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { evidenceChainHead, evidenceEvent } from "../db/schema";
 import { withTenant, type TenantTx } from "../utils/tenant";
@@ -242,6 +242,38 @@ export function appendSpans(
       return { appended: rows.length, headSeq: seq };
     },
     { projectId: ctx.projectId },
+  );
+}
+
+/** Most spans {@link traceSpanParents} reads of one trace. */
+const MAX_TRACE_SPANS = 50_000;
+
+/**
+ * The parent of every span of a trace (`""` for a root), read on `tx` (inside the caller's
+ * `withTenant` / `withEnvironment`), by the chain-trace index. At most {@link MAX_TRACE_SPANS}.
+ */
+export async function traceSpanParents(
+  tx: TenantTx,
+  ctx: LedgerContext,
+  traceId: string,
+): Promise<Map<string, string>> {
+  const rows = await tx
+    .select({
+      spanId: evidenceEvent.spanId,
+      parent: sql<string>`coalesce(${evidenceEvent.payload} -> 'span' ->> 'parentSpanId', '')`,
+    })
+    .from(evidenceEvent)
+    .where(
+      and(
+        chainFilterEvent(ctx),
+        eq(evidenceEvent.traceId, traceId),
+        eq(evidenceEvent.kind, "span"),
+      ),
+    )
+    .orderBy(asc(evidenceEvent.seq))
+    .limit(MAX_TRACE_SPANS);
+  return new Map(
+    rows.flatMap((r) => (r.spanId === null ? [] : [[r.spanId, r.parent]])),
   );
 }
 
