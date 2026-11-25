@@ -1,11 +1,7 @@
 import nodemailer from "nodemailer";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
 import { log } from "../log";
-import {
-  cloudflareBinding,
-  isSendEmail,
-  runtimeEnv,
-} from "../utils/cloudflare-env";
+import { cloudflareBinding, isSendEmail } from "../utils/cloudflare-env";
 import { isWorkers } from "../utils/request-scope";
 
 /** `send_email` binding name (see `wrangler.jsonc`). */
@@ -99,7 +95,7 @@ function smtpOptions(env: NodeJS.ProcessEnv): SMTPTransport.Options {
 }
 
 /** Fails fast at startup on a missing or invalid mail configuration; warns for the log transport. */
-export function assertMailEnv(env: NodeJS.ProcessEnv = runtimeEnv()): void {
+export function assertMailEnv(env: NodeJS.ProcessEnv = process.env): void {
   const mode = resolveMode(env);
   if (mode === "smtp" && allowPlaintext(env)) {
     log.warn(
@@ -167,7 +163,7 @@ async function sendByCloudflare(
  * log transport is on. Only the log transport ever writes the message (and its link) to the log.
  */
 export async function sendMail(message: MailMessage): Promise<void> {
-  const env = runtimeEnv();
+  const env = process.env;
   const mode = resolveMode(env);
   if (mode === "cloudflare") {
     await sendByCloudflare(message, env.CTXFLOW_MAIL_FROM ?? "");

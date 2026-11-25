@@ -1,5 +1,4 @@
 import { describeError } from "./utils/db-errors";
-import { runtimeEnv } from "./utils/cloudflare-env";
 import { isWorkers } from "./utils/request-scope";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
@@ -12,7 +11,7 @@ export type LogFields = Record<
 
 /** Production logs are one JSON object per line; everything else stays human-readable. */
 function jsonMode(): boolean {
-  return runtimeEnv().NODE_ENV === "production";
+  return process.env.NODE_ENV === "production";
 }
 
 /**

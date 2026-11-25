@@ -122,7 +122,7 @@ Keep caching **disabled**: tenant data must never be served from a Hyperdrive ca
 | `CTXFLOW_ADAPTER_SIGNING_KEY`              | Optional, signs adapters on publish |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional, Google sign-in            |
 
-**3. Variables** (`vars` in `wrangler.jsonc`): `NODE_ENV=production`, `BETTER_AUTH_URL=https://app.ctxflow.sh`, `CTXFLOW_TRUSTED_IP_HEADER=cf-connecting-ip` (rate limits use the Cloudflare client address), `CTXFLOW_MAIL_TRANSPORT=cloudflare`, `CTXFLOW_MAIL_FROM` (e.g. `ctxflow <no-reply@ctxflow.sh>`), `CTXFLOW_INGEST_STALE_HOURS=24` (the `/api/health/ingest` threshold). Server code reads them through `runtimeEnv()` (`server/utils/cloudflare-env.ts`), which merges the Worker `env` over `process.env`. `NUXT_DATABASE_URL` is not used on Workers: the connection string comes from the Hyperdrive binding. Bindings: `HYPERDRIVE`, `EMAIL` (`send_email`), `ASSETS` (static files, added by the build).
+**3. Variables** (`vars` in `wrangler.jsonc`): `NODE_ENV=production`, `BETTER_AUTH_URL=https://app.ctxflow.sh`, `CTXFLOW_TRUSTED_IP_HEADER=cf-connecting-ip` (rate limits use the Cloudflare client address), `CTXFLOW_MAIL_TRANSPORT=cloudflare`, `CTXFLOW_MAIL_FROM` (e.g. `ctxflow <no-reply@ctxflow.sh>`), `CTXFLOW_INGEST_STALE_HOURS=24` (the `/api/health/ingest` threshold). `NUXT_DATABASE_URL` is not used on Workers: the connection string comes from the Hyperdrive binding. Bindings: `HYPERDRIVE`, `EMAIL` (`send_email`), `ASSETS` (static files, added by the build).
 
 **4. Domain.** `routes` with `custom_domain: true` makes Cloudflare create the DNS record and certificate for `app.ctxflow.sh` on deploy (the zone `ctxflow.sh` must be in the account; the apex stays with its own project).
 

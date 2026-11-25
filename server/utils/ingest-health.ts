@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import { useDb } from "./db";
-import { runtimeEnv } from "./cloudflare-env";
 
 const STALE_ENV = "CTXFLOW_INGEST_STALE_HOURS";
 const SECONDS_PER_HOUR = 3600;
@@ -22,7 +21,7 @@ export interface IngestHealth {
  * turning the check off.
  */
 export function ingestStaleHours(
-  env: NodeJS.ProcessEnv = runtimeEnv(),
+  env: NodeJS.ProcessEnv = process.env,
 ): number | undefined {
   const raw = env[STALE_ENV]?.trim();
   if (raw === undefined || raw === "") return undefined;

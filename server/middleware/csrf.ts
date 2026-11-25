@@ -1,5 +1,3 @@
-import { runtimeEnv } from "../utils/cloudflare-env";
-
 /**
  * CSRF guard for our own mutating API routes. A state-changing request to `/api/**` must come
  * from the app origin (`Origin`, or `Referer` when the browser sends no `Origin`) and, when it has
@@ -15,7 +13,7 @@ export default defineEventHandler((event) => {
   }
   if (SAFE_METHODS.has(event.method)) return;
 
-  const appOrigin = origin(runtimeEnv().BETTER_AUTH_URL) ?? requestOrigin;
+  const appOrigin = origin(process.env.BETTER_AUTH_URL) ?? requestOrigin;
   const sender =
     getRequestHeader(event, "origin") ??
     origin(getRequestHeader(event, "referer"));

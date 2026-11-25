@@ -1,5 +1,3 @@
-import { runtimeEnv } from "../utils/cloudflare-env";
-
 /** Internal header that carries the client address to Better Auth (rate limiting, sessions). */
 export const CLIENT_IP_HEADER = "x-ctxflow-client-ip";
 
@@ -11,7 +9,7 @@ export const CLIENT_IP_HEADER = "x-ctxflow-client-ip";
 export function withClientIp(
   request: Request,
   socketAddress: string | undefined,
-  env: NodeJS.ProcessEnv = runtimeEnv(),
+  env: NodeJS.ProcessEnv = process.env,
 ): Request {
   const trusted = env.CTXFLOW_TRUSTED_IP_HEADER;
   const fromProxy = trusted
