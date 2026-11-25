@@ -14,13 +14,6 @@ import { apiKey, environment, environmentSignal } from "../db/schema";
 import { apiKeySummaryColumns, toApiKeySummary } from "./api-key";
 import type { TenantTx } from "./tenant";
 
-/** Where an environment lives: the keys of the tenant filter every read below. */
-export interface EnvironmentRef {
-  tenantId: string;
-  projectId: string;
-  environmentId: string;
-}
-
 /** Signals seen and keys of every environment of a project, grouped by environment id. */
 interface ProjectIngestRows {
   signals: Map<string, SignalSeen[]>;
@@ -83,20 +76,6 @@ async function readIngestRows(
   for (const { environmentId: id, ...row } of keyRows)
     push(keys, id, toApiKeySummary(row));
   return { signals, keys };
-}
-
-/** Signals the core has seen in an environment, as `buildCapabilities` takes them. */
-export async function readSignalSeen(
-  tx: TenantTx,
-  ref: EnvironmentRef,
-): Promise<SignalSeen[]> {
-  const rows = await readIngestRows(
-    tx,
-    ref.tenantId,
-    ref.projectId,
-    ref.environmentId,
-  );
-  return rows.signals.get(ref.environmentId) ?? [];
 }
 
 /** True when the role may read API keys: only then does the status say which key was rejected. */

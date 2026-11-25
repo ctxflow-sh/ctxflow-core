@@ -2,6 +2,7 @@ import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "../db/schema";
 import { cloudflareBinding, isHyperdrive } from "./cloudflare-env";
+import { withServerTypedParams } from "./pg-params";
 import { isWorkers, onScopeEnd, perRequest } from "./request-scope";
 
 /** Hyperdrive binding name (see `wrangler.jsonc`). */
@@ -14,9 +15,11 @@ const HYPERDRIVE_BINDING = "HYPERDRIVE";
  */
 function createClient(): postgres.Sql {
   if (!isWorkers()) return postgres(useRuntimeConfig().databaseUrl);
-  const client = postgres(
-    cloudflareBinding(HYPERDRIVE_BINDING, isHyperdrive).connectionString,
-    { max: 5, fetch_types: false },
+  const client = withServerTypedParams(
+    postgres(
+      cloudflareBinding(HYPERDRIVE_BINDING, isHyperdrive).connectionString,
+      { max: 5, fetch_types: false },
+    ),
   );
   // A forced close (the scope ran out of time) must not wait for queries still in flight.
   onScopeEnd((forced) => client.end({ timeout: forced ? 0 : 2 }));

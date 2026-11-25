@@ -14,14 +14,14 @@ export default defineEventHandler(async (event): Promise<EnvironmentStatus> => {
     event,
     environmentStatusParamsSchema.parse,
   );
-  const projectId = await requireEnvironmentProject(ctx, environmentId);
-  return withTenant(
+  return withEnvironment(
     ctx,
-    async (tx) => {
+    environmentId,
+    async (tx, chain) => {
       const [row] = await readEnvironmentStatuses(
         tx,
         ctx,
-        projectId,
+        chain.projectId,
         environmentId,
       );
       if (!row) {
@@ -32,6 +32,6 @@ export default defineEventHandler(async (event): Promise<EnvironmentStatus> => {
       }
       return row.status;
     },
-    { projectId, snapshot: true },
+    { snapshot: true },
   );
 });

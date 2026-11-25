@@ -86,7 +86,11 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
               args.find((arg): arg is Error => arg instanceof Error),
             ),
         },
-    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
+    advanced: {
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+      // Session and user in one query: one database round trip less per request.
+      database: { joins: true },
+    },
     rateLimit: {
       // Better Auth enables it only when NODE_ENV=production; a built server always limits.
       enabled: !import.meta.dev,

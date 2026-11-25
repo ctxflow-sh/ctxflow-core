@@ -3,9 +3,15 @@ import {
   capabilitiesParamsSchema,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
+import { inChain } from "../../../analytics/slice";
 import { UsageNotEvaluated } from "../../../semconv/generated";
 import { buildCapabilities } from "#shared/signal-capabilities";
-import { turn, usageAssessment, usageUnevaluated } from "../../../db/schema";
+import {
+  environmentSignal,
+  turn,
+  usageAssessment,
+  usageUnevaluated,
+} from "../../../db/schema";
 
 /**
  * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, their
@@ -19,17 +25,23 @@ export default defineEventHandler(
       event,
       capabilitiesParamsSchema.parse,
     );
-    const projectId = await requireEnvironmentProject(ctx, environmentId);
-    const { rows, noText } = await withTenant(
+    const { rows, noText } = await withEnvironment(
       ctx,
-      async (tx) => ({
-        rows: await readSignalSeen(tx, {
-          tenantId: ctx.tenantId,
-          projectId,
-          environmentId,
-        }),
+      environmentId,
+      // Both reads are queued together on the transaction's connection (one round trip).
+      async (tx, chain) => {
+        const rowsQuery = tx
+          .select({
+            signal: environmentSignal.signal,
+            firstSeen: environmentSignal.firstSeen,
+            lastSeen: environmentSignal.lastSeen,
+            num: environmentSignal.coverageNum,
+            den: environmentSignal.coverageDen,
+          })
+          .from(environmentSignal)
+          .where(and(...inChain(environmentSignal, chain)));
         // Turns the worker could not evaluate for lack of text (M09 T3b): kept apart from S7.
-        noText: await tx
+        const noTextQuery = tx
           .select({
             turns: count(),
             lastSeen: max(usageUnevaluated.sourceStartedAt),
@@ -37,9 +49,7 @@ export default defineEventHandler(
           .from(usageUnevaluated)
           .where(
             and(
-              eq(usageUnevaluated.tenantId, ctx.tenantId),
-              eq(usageUnevaluated.projectId, projectId),
-              eq(usageUnevaluated.environmentId, environmentId),
+              ...inChain(usageUnevaluated, chain),
               eq(usageUnevaluated.reason, UsageNotEvaluated.NO_TEXT),
               // Only real turns, and a turn that also has an assessment counts as assessed.
               sql`exists (select 1 from ${turn} t where t.tenant_id = ${usageUnevaluated.tenantId}
@@ -52,9 +62,10 @@ export default defineEventHandler(
                 and a.environment_id = ${usageUnevaluated.environmentId}
                 and a.turn_trace_id = ${usageUnevaluated.turnTraceId})`,
             ),
-          ),
-      }),
-      { projectId: projectId },
+          );
+        const [rows, noText] = await Promise.all([rowsQuery, noTextQuery]);
+        return { rows, noText };
+      },
     );
     const skipped = noText[0];
     return buildCapabilities(

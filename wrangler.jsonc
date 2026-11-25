@@ -9,6 +9,9 @@
   "compatibility_flags": ["nodejs_compat"],
   "routes": [{ "pattern": "app.ctxflow.sh", "custom_domain": true }],
   "observability": { "enabled": true },
+  // Run the Worker next to the database (Neon, AWS eu-central-1), not next to the user: a request makes
+  // many sequential database round trips and one user round trip. See README "Run on Cloudflare Workers".
+  "placement": { "region": "aws:eu-central-1" },
   // The sweep (`nitro.scheduledTasks` in nuxt.config.ts). Keep both in sync.
   "triggers": { "crons": ["* * * * *"] },
   "hyperdrive": [
