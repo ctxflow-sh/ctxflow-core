@@ -25,6 +25,7 @@ const omissions = computed(() => omissionSummaryFor(state.value));
         :metrics="metrics"
         :omissions="omissions"
         :issue-counts="null"
+        :range="{}"
         conversations-path="/design/conversations"
         documents-path="/design/catalog"
       />

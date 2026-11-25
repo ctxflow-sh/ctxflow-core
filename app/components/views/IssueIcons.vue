@@ -9,10 +9,16 @@ import { TONE_TEXT } from "@/lib/state-tone";
 
 const props = defineProps<{ counts: OmissionCounts; showUnused?: boolean }>();
 
-/** Every issue kind is null: the environment cannot compute them, which is not "no issues". */
-const unmeasured = computed(() =>
-  ISSUE_LIST.every((i) => props.counts[i.kind] === null),
+/** The issues (not the hint) the environment cannot compute: "—" would be a false "no issues". */
+const missing = computed(
+  () =>
+    ISSUE_LIST.filter((i) => i.actionable && props.counts[i.kind] === null)
+      .length,
 );
+const unmeasured = computed(
+  () => missing.value === ISSUE_LIST.filter((i) => i.actionable).length,
+);
+const partial = computed(() => missing.value > 0 && !unmeasured.value);
 
 const shown = computed(() =>
   ISSUE_LIST.filter(
@@ -46,7 +52,15 @@ const shown = computed(() =>
       n/a
     </li>
     <li
-      v-else-if="shown.length === 0"
+      v-if="partial"
+      class="cursor-help text-[11px] text-warning"
+      title="Partial: some issue kinds cannot be measured in this environment"
+      data-testid="issues-partial"
+    >
+      partial
+    </li>
+    <li
+      v-if="shown.length === 0 && !unmeasured"
       class="text-muted-foreground"
       data-testid="no-issues"
     >

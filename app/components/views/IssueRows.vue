@@ -18,6 +18,8 @@ const props = defineProps<{
   /** Conversations with each issue, drawn as the bar over `conversations`; null while unknown. */
   affected: OmissionCounts | null;
   conversations: number;
+  /** An issue kind is n/a (or folded into a missing-signal line): the total does not cover it. */
+  partial: boolean;
   linkTo: (slug: IssueSlug) => RouteLocationRaw;
 }>();
 
@@ -59,6 +61,13 @@ const measured = computed(() =>
         class="text-muted-foreground tabular-nums"
         data-testid="issue-total"
         >{{ total }}</span
+      >
+      <span
+        v-if="measured && partial"
+        class="cursor-help text-[11px] font-normal text-warning"
+        title="Partial: some issue kinds cannot be measured in this environment"
+        data-testid="issue-total-partial"
+        >partial</span
       >
       <InfoPopover label="Issues" class="ml-auto" testid="issue-rows-info">
         <p v-for="r in rows" :key="r.spec.slug">

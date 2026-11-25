@@ -29,7 +29,6 @@ const agentName = (r: ConversationSummary): string =>
   >
     <div
       class="hidden grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] gap-4 border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid"
-      aria-hidden="true"
     >
       <span>User</span><span>Agent</span><span>Last activity</span
       ><span class="text-right">Turns</span><span>Issues</span><span />
@@ -67,7 +66,9 @@ const agentName = (r: ConversationSummary): string =>
         <span
           class="text-sm text-muted-foreground tabular-nums md:text-right md:text-foreground"
           ><span class="md:hidden">{{ r.turnCount }} turns</span
-          ><span class="hidden md:inline">{{ r.turnCount }}</span></span
+          ><span class="hidden md:inline"
+            >{{ r.turnCount }}<span class="sr-only"> turns</span></span
+          ></span
         >
         <IssueIcons
           :counts="r.omissionsByKind"
@@ -76,7 +77,7 @@ const agentName = (r: ConversationSummary): string =>
         />
         <button
           type="button"
-          class="relative z-10 hidden size-8 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 md:inline-flex"
+          class="relative z-10 col-span-2 inline-flex h-8 w-fit items-center gap-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:opacity-100 md:col-span-1 md:size-8 md:justify-center md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:hover:bg-accent"
           :aria-label="`Copy conversation id ${r.key}`"
           :title="r.key"
           data-testid="copy-conversation-id"
@@ -88,6 +89,7 @@ const agentName = (r: ConversationSummary): string =>
             aria-hidden="true"
           />
           <Copy v-else class="size-4" aria-hidden="true" />
+          <span class="md:hidden">Copy ID</span>
         </button>
       </li>
     </ul>

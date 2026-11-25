@@ -174,6 +174,8 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                   v-if="conversationsOf(d)"
                   :to="conversationsOf(d) ?? ''"
                   class="text-primary underline-offset-2 hover:underline"
+                  title="Conversations that retrieved this document"
+                  :aria-label="`${d.retrieved} retrievals: conversations that retrieved ${d.sourceId}`"
                   data-testid="link-retrieved"
                   @click.stop
                   >{{ d.retrieved }}</NuxtLink
@@ -203,6 +205,8 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                     v-if="conversationsOf(d)"
                     :to="conversationsOf(d) ?? ''"
                     class="tabular-nums text-primary underline-offset-2 hover:underline"
+                    title="Conversations that retrieved this document (not only those that used it)"
+                    :aria-label="`${d.used} used: conversations that retrieved ${d.sourceId}`"
                     data-testid="link-used"
                     @click.stop
                     >{{ d.used }}</NuxtLink
@@ -317,8 +321,9 @@ function usedPct(c: { used: number; assessed: number }): string | null {
       </Table>
     </div>
     <p v-if="usageOn" class="text-xs text-muted-foreground">
-      Used = the answer shares text with the chunk. A chunk counts once per
-      turn. Rates show only where at least one retrieval was assessed.
+      Used = the answer shares text with the chunk. Retrieved and Used open the
+      conversations that retrieved the document. A chunk counts once per turn.
+      Rates show only where at least one retrieval was assessed.
     </p>
   </div>
 </template>

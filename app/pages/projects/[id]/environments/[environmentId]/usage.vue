@@ -32,11 +32,14 @@ const {
 
 // Conversations with each issue: the bars of the issue rows. A conversation counts when it has
 // activity in the range, the same slice the issue rows open in Conversations.
-const { data: issueCounts, refresh: refreshCounts } =
-  await useFetch<IssueCounts>(
-    `/api/environments/${eid}/conversations/issue-counts`,
-    { query: computed(() => ({ ...env.range.value, dateMode: "active" })) },
-  );
+const {
+  data: issueCounts,
+  error: countsError,
+  refresh: refreshCounts,
+} = await useFetch<IssueCounts>(
+  `/api/environments/${eid}/conversations/issue-counts`,
+  { query: computed(() => ({ ...env.range.value, dateMode: "active" })) },
+);
 
 env.refreshWhenReady(refreshMetrics, refreshOmissions, refreshCounts);
 async function retry(): Promise<void> {
@@ -69,7 +72,7 @@ const rangeLabel = computed(() => {
       @check="env.recheck"
     >
       <ViewError
-        v-if="metricsError || omissionsError"
+        v-if="metricsError || omissionsError || countsError"
         what="the usage figures"
         @retry="retry"
       />
@@ -79,6 +82,7 @@ const rangeLabel = computed(() => {
         :omissions="omissions"
         :caps="env.caps.value"
         :issue-counts="issueCounts ?? null"
+        :range="env.range.value"
         :conversations-path="env.pathOf('conversations')"
         :documents-path="env.pathOf('catalog')"
       />

@@ -19,7 +19,7 @@ import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
 import StateCard from "@/components/views/StateCard.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
 import UnevaluatedSignals from "@/components/views/UnevaluatedSignals.vue";
-import type { IssueSlug } from "@/lib/issues";
+import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
 import { formatRatio } from "@/lib/format";
 import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
 import type { StateTone } from "@/lib/state-tone";
@@ -36,6 +36,8 @@ const props = defineProps<{
   issueCounts: IssueCounts | null;
   /** Conversations list of the environment: the issues link to it as `?issue=`. */
   conversationsPath: string;
+  /** The applied range (ISO 8601 bounds, either may be absent): the links carry it, so the list is the slice the figure counts. */
+  range: { from?: string; to?: string };
   /** Documents of the environment: "Context used" links to it. */
   documentsPath: string;
 }>();
@@ -131,6 +133,16 @@ const quality = computed(() =>
 const kinds = computed(() =>
   props.omissions.kinds.filter((k) => !hiddenKinds.value.has(k.kind)),
 );
+/** An issue kind is not available, shown or folded into a line: the issue total is partial. */
+const partialIssues = computed(() =>
+  ISSUE_LIST.some(
+    (i) =>
+      i.actionable &&
+      props.omissions.kinds.some(
+        (k) => k.kind === i.kind && k.status === "unavailable",
+      ),
+  ),
+);
 
 const measured = (m: MetricResult): boolean =>
   m.status !== "unavailable" && m.numerator !== null && m.denominator !== null;
@@ -151,10 +163,19 @@ function qualityTone(m: MetricResult): StateTone {
   return m.ratio >= OK_FROM ? "ok" : "attention";
 }
 
+/** The range as link query; Conversations reads the full times, and `active` counts any activity in it. */
+const rangeQuery = computed(() => ({
+  ...(props.range.from === undefined ? {} : { from: props.range.from }),
+  ...(props.range.to === undefined ? {} : { to: props.range.to }),
+}));
 const toConversations = (issue: IssueSlug): RouteLocationRaw => ({
   path: props.conversationsPath,
-  query: { issue },
+  query: { issue, ...rangeQuery.value, dateMode: "active" },
 });
+const toDocuments = computed<RouteLocationRaw>(() => ({
+  path: props.documentsPath,
+  query: rangeQuery.value,
+}));
 </script>
 
 <template>
@@ -212,7 +233,7 @@ const toConversations = (issue: IssueSlug): RouteLocationRaw => ({
             :value="pct(used)"
             tone="neutral"
             :sub="of(used, 'chunks')"
-            :to="measured(used) ? { path: documentsPath } : undefined"
+            :to="measured(used) ? toDocuments : undefined"
             :ratio="used.ratio ?? 0"
             :unavailable="unavailableOf(used)"
             testid="card-used"
@@ -253,6 +274,7 @@ const toConversations = (issue: IssueSlug): RouteLocationRaw => ({
           :kinds="kinds"
           :affected="issueCounts?.byKind ?? null"
           :conversations="issueCounts?.conversations ?? 0"
+          :partial="partialIssues"
           :link-to="toConversations"
         />
         <MissingSignalGroups
