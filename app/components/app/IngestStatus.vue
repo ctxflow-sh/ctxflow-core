@@ -22,31 +22,46 @@ const props = defineProps<{
 }>();
 
 const DAY_MS = 86_400_000;
-const text = computed(() => {
-  const s = props.status;
-  const last = s.lastEventAt;
-  const ago =
-    last === null || props.now === null ? null : formatAgo(last, props.now);
+/** Words of the line per state; `compact` is the short form of the mobile bar. */
+function wordOf(s: EnvironmentStatus, compact: boolean): string {
   switch (s.state) {
     case "receiving":
-      if (ago === null) return props.compact ? "" : "receiving";
-      return props.compact ? ago : `receiving · ${ago}`;
-    case "silent": {
-      if (last === null || props.now === null) return "silent";
-      const days = Math.floor((props.now - Date.parse(last)) / DAY_MS);
-      return props.compact ? `silent ${days} d` : `silent ${days} days`;
+      return "receiving";
+    case "silent":
+      return "silent";
+    case "rejected": {
+      if (compact) return "rejected";
+      const why =
+        s.rejection === null ? "" : REJECTION_LABEL[s.rejection.reason];
+      return `rejected: key ${why}`;
     }
-    case "rejected":
-      return props.compact
-        ? "rejected"
-        : `rejected: key ${s.rejection === null ? "" : REJECTION_LABEL[s.rejection.reason]}`;
     case "waiting":
-      return props.compact ? "waiting" : "waiting for data";
-    case "no_key":
-      return "no key";
+      return compact ? "waiting" : "waiting for data";
     default:
-      return "";
+      return "no key";
   }
+}
+/** The time part: "2 min ago" for receiving, "7 days" for silent; null until the clock exists. */
+function timePart(
+  s: EnvironmentStatus,
+  now: number | null,
+  compact: boolean,
+): string | null {
+  if (s.lastEventAt === null || now === null) return null;
+  if (s.state === "receiving") return formatAgo(s.lastEventAt, now);
+  if (s.state !== "silent") return null;
+  const days = Math.floor((now - Date.parse(s.lastEventAt)) / DAY_MS);
+  return compact ? `${days} d` : `${days} days`;
+}
+const text = computed(() => {
+  const s = props.status;
+  const time = timePart(s, props.now, props.compact === true);
+  const word = wordOf(s, props.compact === true);
+  if (s.state === "receiving") {
+    if (time === null) return props.compact ? "" : word;
+    return props.compact ? time : `${word} · ${time}`;
+  }
+  return time === null ? word : `${word} ${time}`;
 });
 const linksKeys = computed(
   () => props.status.state === "rejected" || props.status.state === "no_key",

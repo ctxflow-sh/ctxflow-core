@@ -3,7 +3,7 @@
 import AlertLine from "@/components/views/AlertLine.vue";
 import DataReceived from "@/components/views/DataReceived.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import { ingestTone } from "#shared/environment-status";
+import { SILENT_AFTER_MS, ingestTone } from "#shared/environment-status";
 import { formatDateTime } from "@/lib/format";
 
 const env = await useEnvironmentView();
@@ -29,7 +29,7 @@ const rejection = computed(() => status.value?.rejection ?? null);
   <div class="mx-auto flex max-w-4xl flex-col gap-4 sm:gap-5">
     <ViewHeader
       title="Data received"
-      info="What the environment sends, what stopped and what each signal unlocks."
+      :info="`What the environment sends, what stopped and what each signal unlocks. An environment with no data for over ${SILENT_AFTER_MS / 3_600_000} hours is silent.`"
       class="!mb-0"
     />
     <!-- One alert per screen: a rejected key outranks silence, silence outranks a stopped signal. -->

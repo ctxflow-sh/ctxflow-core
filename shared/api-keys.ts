@@ -1,7 +1,7 @@
 import type { ApiKeyRejectionReason, ApiKeySummary } from "./tenancy";
 
 /** A rejection older than this no longer says why data is missing now. */
-export const RECENT_REJECTION_MS = 60 * 60 * 1000;
+const RECENT_REJECTION_MS = 60 * 60 * 1000;
 
 /** A key's last rejection: when and why. */
 export interface KeyRejection {

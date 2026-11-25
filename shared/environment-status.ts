@@ -7,26 +7,15 @@ import type { ApiKeySummary } from "./tenancy";
  * Ingest state of one environment, in priority order: a pending key rejection, then no data yet
  * (with or without a live key), then silence, else receiving.
  */
-export const INGEST_STATES = [
-  "rejected",
-  "waiting",
-  "no_key",
-  "silent",
-  "receiving",
-] as const;
-export type IngestState = (typeof INGEST_STATES)[number];
+export type IngestState =
+  "rejected" | "waiting" | "no_key" | "silent" | "receiving";
 
 /** No event of any signal for longer than this makes an environment `silent`. */
 export const SILENT_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** Kind of an environment: Development is quiet by design, so its silence is not a warning. */
-export const ENVIRONMENT_KINDS = [
-  "development",
-  "staging",
-  "production",
-  "other",
-] as const;
-export type EnvironmentKind = (typeof ENVIRONMENT_KINDS)[number];
+export type EnvironmentKind =
+  "development" | "staging" | "production" | "other";
 
 /** Kind of an environment from its slug (`dev`, `staging`, `prod` are the defaults of every project). */
 export function environmentKindOf(slug: string): EnvironmentKind {
@@ -64,7 +53,7 @@ export function ingestTone(
 }
 
 /** The newest pending rejection plus the key it hit, so the line can name it. */
-export interface StatusRejection extends KeyRejection {
+interface StatusRejection extends KeyRejection {
   keyId: string;
   keyName: string;
 }
