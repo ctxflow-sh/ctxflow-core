@@ -6,6 +6,7 @@ CREATE TABLE "span_text" (
 	"seq" bigint NOT NULL,
 	"trace_id" text NOT NULL,
 	"span_id" text NOT NULL,
+	"started_at" timestamp with time zone,
 	"location" text NOT NULL,
 	"position" integer NOT NULL,
 	"key" text NOT NULL,

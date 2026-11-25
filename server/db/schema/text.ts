@@ -36,6 +36,8 @@ export const spanText = pgTable(
     seq: bigint("seq", { mode: "number" }).notNull(),
     traceId: text("trace_id").notNull(),
     spanId: text("span_id").notNull(),
+    /** Start of the span (from its `startTimeUnixNano`); null when it did not say. Orders the spans of a turn. */
+    startedAt: timestamp("started_at", { withTimezone: true }),
     /** `span` (its attributes), `event`, `link` or `status` (the status message). */
     location: text("location").notNull(),
     /** Index of the event or link; 0 for `span` and `status`. */

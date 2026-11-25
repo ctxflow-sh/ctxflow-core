@@ -1,5 +1,5 @@
 {
-  "id": "72e737c3-7646-46ec-9675-86f6c3d8010d",
+  "id": "9b89cb5d-1c31-426e-812a-4b76e7c115ad",
   "prevId": "a9adf6d4-db7f-48d3-bae5-9a7398e3cbeb",
   "version": "7",
   "dialect": "postgresql",
@@ -5549,6 +5549,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "location": {
           "name": "location",
