@@ -3,10 +3,16 @@ import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
   CHUNKER_VERSION,
+  CHUNKS_IDS,
+  CHUNKS_TEXT_HASHES,
   CUSTODY_HMAC_PREFIX,
   EMBED_MODEL,
   ID_MODE,
   INDEX_CHANGE_SPAN,
+  INGEST_CHUNK_SPAN,
+  INGEST_DELETE_SPAN,
+  INGEST_PARSE_SPAN,
+  INGEST_UPSERT_SPAN,
   OBSERVE_CHUNK_ID,
   OBSERVE_CONFIG_VERSION,
   OBSERVE_ETAG,
@@ -23,7 +29,11 @@ import {
   OBSERVE_SOURCE,
   OBSERVE_TEXT_HASH,
   OBSERVE_VERSION,
+  RETRIEVAL_ITEM_HASHES,
+  RETRIEVAL_ITEM_IDS,
+  RETRIEVAL_ITEM_VERIFIABLE,
   RETRIEVAL_SPAN,
+  RETRIEVAL_TOOL,
   SOURCE_HASH,
   SOURCE_ID,
   SOURCE_VERSION,
@@ -51,12 +61,14 @@ import {
   MalformedObserverSpan,
   type IndexEventDraft,
   type ObservedEventDraft,
+  type PipelineSpanDraft,
   type SourceEventDraft,
   type Provenance,
   type ToolCallDraft,
 } from "../types";
 import {
   nanoToDate,
+  nanoToTimestamp,
   statusOfCode,
   SHA256_HEX,
   docIndex,
@@ -82,8 +94,9 @@ import {
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-// 11: context items carry `source_key` (M12); the new version replays the ledger.
-const VERSION = "12";
+// 12: context items carry `source_key` (M12); 13: `ingest.*` spans (pipeline events) and the read-side
+// item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
+const VERSION = "13";
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -328,7 +341,8 @@ function addTool(ctx: Ctx, tool: string): void {
   ctx.out.toolCalls.push(
     toolCallOf(ctx, {
       toolName: tool,
-      kind: "tool",
+      // A tool whose result lists retrieved items (remote retrieval, e.g. an MCP search tool).
+      kind: a.bool(RETRIEVAL_TOOL) === true ? "retrieval" : "tool",
       side,
       status: declared ?? statusOfCode(span.status.code),
       prov: ctx.shape.toolDeclared ? ctx.prov : ctx.nameProv,
@@ -336,27 +350,76 @@ function addTool(ctx: Ctx, tool: string): void {
   );
 }
 
+/**
+ * Read-side item identity of ADR-013: `ctxflow.retrieval.item_ids`, `item_hashes` and
+ * `item_verifiable`, one member per item the vector store returned (same order, `""` where the
+ * item had none). Undefined when the span does not carry the id list.
+ */
+interface ItemIdentity {
+  ids: string[];
+  hashes: string[];
+  verifiable: (boolean | undefined)[];
+}
+
+function itemIdentityOf(
+  a: AdapterInput["spanAttributes"],
+): ItemIdentity | undefined {
+  if (!a.has(RETRIEVAL_ITEM_IDS)) return undefined;
+  const text = (key: string): string[] =>
+    rawList(a, key).map((v) => (typeof v === "string" ? v : ""));
+  return {
+    ids: text(RETRIEVAL_ITEM_IDS),
+    hashes: text(RETRIEVAL_ITEM_HASHES),
+    verifiable: rawList(a, RETRIEVAL_ITEM_VERIFIABLE).map((v) =>
+      typeof v === "boolean" ? v : undefined,
+    ),
+  };
+}
+
 /** Context items of the documents of the span, on the span's own tool call. */
 function addItems(ctx: Ctx, docs: DocumentKeys): void {
   const { span, spanAttributes: a } = ctx.input;
   const items: ContextItemDraft[] = [];
-  for (const i of docs.indexes) {
-    const base = `retrieval.documents.${i}.document`;
-    const itemRef = nonEmpty(a.string(`${base}.id`));
-    if (itemRef === undefined) continue;
-    const score = a.number(`${base}.score`);
-    const metadata = metadataObject(a.json(`${base}.metadata`));
+  const identity = itemIdentityOf(a);
+  // With the identity lists, every member is an item: the ones with no id too. The document
+  // keys give the rank, score and C1 when they list the same documents (same count).
+  const count = identity?.ids.length ?? docs.indexes.length;
+  const aligned = identity === undefined || docs.indexes.length === count;
+  for (let j = 0; j < count; j += 1) {
+    const i = aligned ? docs.indexes[j] : undefined;
+    const base =
+      i === undefined ? undefined : `retrieval.documents.${i}.document`;
+    const declaredId = identity?.ids[j] ?? nonEmpty(a.string(`${base}.id`));
+    const textHash = nonEmpty(identity?.hashes[j]);
+    if (identity === undefined && declaredId === undefined) continue;
+    const id = nonEmpty(declaredId);
+    let itemRef: string;
+    if (id !== undefined) itemRef = id;
+    else if (textHash !== undefined) itemRef = `hmac:${textHash}`;
+    else itemRef = `unverifiable:${span.spanId}:${j}`;
+    const score = base === undefined ? undefined : a.number(`${base}.score`);
+    const metadata =
+      base === undefined
+        ? undefined
+        : metadataObject(a.json(`${base}.metadata`));
     const c1 = pickC1(metadata);
-    const contentHash = docs.hashes.get(i);
+    const contentHash = i === undefined ? undefined : docs.hashes.get(i);
+    const declaredVerifiable = identity?.verifiable[j];
+    const verifiable =
+      (id !== undefined || textHash !== undefined) &&
+      declaredVerifiable !== false;
     items.push({
       traceId: span.traceId,
       toolSpanRef: span.spanId,
-      rank: i,
+      rank: i ?? j,
       kind: "chunk",
       itemRef,
       ...(score === undefined ? {} : { score }),
       ...(c1 === undefined ? {} : { declaredC1: c1 }),
       ...(contentHash === undefined ? {} : { contentHash }),
+      ...(textHash === undefined ? {} : { textHash }),
+      ...(verifiable ? {} : { verifiable: false }),
+      ...(id === undefined ? { identified: false } : {}),
       prov: ctx.prov,
     });
   }
@@ -529,6 +592,7 @@ function observedCommon(ctx: Ctx): ObservedEventDraft {
     throw new MalformedObserverSpan(OBSERVE_OBSERVED_AT);
   }
   const draft: ObservedEventDraft = {
+    origin: "observer",
     eventId: required(a, OBSERVE_EVENT_ID),
     op,
     level,
@@ -613,6 +677,99 @@ function addObserverEvent(ctx: Ctx, isIndex: boolean): void {
   });
 }
 
+/** The keys `ingest.*` spans declare about a document and its chunks. */
+function ingestKeys(a: AdapterInput["spanAttributes"]) {
+  return {
+    sourceId: nonEmpty(a.string(SOURCE_ID)),
+    sourceVersion: nonEmpty(a.string(SOURCE_VERSION)),
+    sourceHash: nonEmpty(a.string(SOURCE_HASH)),
+    idMode: nonEmpty(a.string(ID_MODE)),
+    chunkerVersion: nonEmpty(a.string(CHUNKER_VERSION)),
+    embedModel: nonEmpty(a.string(EMBED_MODEL)),
+  };
+}
+
+/** What the writer calls itself: the `service.name` of the pipeline (the name of its index and sources). */
+function writerName(ctx: Ctx): string {
+  return (
+    nonEmpty(ctx.input.resourceAttributes.string("service.name")) ?? "pipeline"
+  );
+}
+
+/**
+ * Pipeline events of ADR-013 from an `ingest.*` span, instead of an observer polling the
+ * customer's systems. `ingest.parse` is the read of the original: the version in force now, with
+ * C1, on every run (changed or not): a source event, plus S10. `ingest.upsert` and
+ * `ingest.delete` write and delete chunks by id, plus S9; `ingest.chunk` only says which C1 and
+ * ids a document's chunks have: `pipeline.ts` joins them per trace. Times are the end of the
+ * span (the read or the write was done).
+ */
+function addIngestSpan(ctx: Ctx): void {
+  const { span, spanAttributes: a } = ctx.input;
+  const at = nanoToTimestamp(span.endTimeUnixNano);
+  const keys = ingestKeys(a);
+  const prov: Provenance = {
+    ...ctx.prov,
+    confidence: "observed",
+    method: "ingest-span",
+  };
+  if (span.name === INGEST_PARSE_SPAN) {
+    const { sourceId, sourceVersion, sourceHash } = keys;
+    if (sourceId === undefined) return;
+    if (sourceVersion === undefined && sourceHash === undefined) return;
+    ctx.out.sourceEvents.push({
+      eventId: `pipeline:${span.traceId}:${span.spanId}`,
+      op: "update",
+      level: sourceHash === undefined ? "N1" : "N2",
+      observedAt: at,
+      resync: false,
+      origin: "pipeline",
+      sourceName: writerName(ctx),
+      sourceId,
+      ...(sourceVersion === undefined ? {} : { version: sourceVersion }),
+      ...(sourceHash === undefined ? {} : { sourceHash }),
+      prov,
+    });
+    ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+    return;
+  }
+  const kind =
+    span.name === INGEST_CHUNK_SPAN
+      ? "chunk"
+      : span.name === INGEST_UPSERT_SPAN
+        ? "upsert"
+        : "delete";
+  const text = (key: string): string[] =>
+    rawList(a, key).map((v) => (typeof v === "string" ? v : ""));
+  const ids = text(CHUNKS_IDS);
+  if (ids.every((id) => id === "")) return;
+  const draft: PipelineSpanDraft = {
+    kind,
+    traceId: span.traceId,
+    spanId: span.spanId,
+    seq: ctx.input.seq,
+    at,
+    indexName: writerName(ctx),
+    ids,
+    textHashes: text(CHUNKS_TEXT_HASHES),
+    ...Object.fromEntries(
+      Object.entries(keys).filter(([, v]) => v !== undefined),
+    ),
+    prov,
+  };
+  ctx.out.pipelineSpans.push(draft);
+  if (kind !== "chunk") {
+    ctx.out.signals.push({ signal: "S9", seenAt: ctx.endedAt, prov });
+  }
+}
+
+const INGEST_WRITE_SPANS: ReadonlySet<string> = new Set([
+  INGEST_PARSE_SPAN,
+  INGEST_CHUNK_SPAN,
+  INGEST_UPSERT_SPAN,
+  INGEST_DELETE_SPAN,
+]);
+
 export const ctxflowAdapter: Adapter = {
   name: NAME,
   version: VERSION,
@@ -653,13 +810,21 @@ export const ctxflowAdapter: Adapter = {
       addObserverEvent(ctx, span.name === INDEX_CHANGE_SPAN);
       return ctx.out;
     }
+    // Ingestion spans: pipeline events, no identity, turn or tool call.
+    if (INGEST_WRITE_SPANS.has(span.name)) {
+      addIngestSpan(ctx);
+      return ctx.out;
+    }
     const conversationKey = addIdentity(ctx);
     if (shape.isTurn) addTurn(ctx, conversationKey);
     if (shape.tool !== undefined) addTool(ctx, shape.tool);
     const docs = documentKeys(a);
     // A span with documents that is not a tool call is a retrieval; `dedup` joins it to the
     // tool call that encloses it, if any.
-    if (shape.tool === undefined && docs.indexes.length > 0) {
+    if (
+      shape.tool === undefined &&
+      (docs.indexes.length > 0 || itemIdentityOf(a) !== undefined)
+    ) {
       const call = toolCallOf(ctx, {
         toolName: RETRIEVAL_SPAN,
         kind: "retrieval",

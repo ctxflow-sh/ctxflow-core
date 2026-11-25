@@ -9,7 +9,7 @@
  * min/max, attributes take the latest non-null value. The work of a batch is O(its new spans).
  * Every query also filters by tenant and project (defence in depth on top of RLS).
  */
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import {
   agent,
@@ -572,6 +572,9 @@ async function upsertContextItems(
           declaredC1: d.declaredC1 ?? null,
           sourceKey: sourceKeyOf(d.declaredC1),
           contentHash: d.contentHash ?? null,
+          textHash: d.textHash ?? null,
+          verifiable: d.verifiable ?? true,
+          identified: d.identified ?? true,
           ...provColumns(d.prov),
         })),
       )
@@ -584,6 +587,9 @@ async function upsertContextItems(
           declaredC1: excluded(contextItem.declaredC1),
           sourceKey: excluded(contextItem.sourceKey),
           contentHash: excluded(contextItem.contentHash),
+          textHash: excluded(contextItem.textHash),
+          verifiable: excluded(contextItem.verifiable),
+          identified: excluded(contextItem.identified),
           ...prov.set,
         },
         setWhere: anyChange(
@@ -593,6 +599,9 @@ async function upsertContextItems(
           contextItem.declaredC1,
           contextItem.sourceKey,
           contextItem.contentHash,
+          contextItem.textHash,
+          contextItem.verifiable,
+          contextItem.identified,
           ...prov.columns,
         ),
       });
@@ -915,6 +924,7 @@ function observedColumns(d: ObservedEventDraft) {
     configVersion: d.configVersion,
     resync: d.resync,
     eventId: d.eventId,
+    origin: d.origin,
   };
 }
 
@@ -929,39 +939,186 @@ async function insertObserverEvents(
   indexEvents: readonly IndexEventDraft[],
   sourceEvents: readonly SourceEventDraft[],
 ): Promise<void> {
-  await insertIgnoringDuplicates(
+  const indexRows = await withPipelineOps(
     tx,
-    indexEvent,
-    indexEvents.map((d) => ({
-      ...keyOf(chain),
-      indexName: d.indexName,
-      chunkId: d.chunkId,
-      ...observedColumns(d),
-      textHash: d.textHash,
-      sourceId: d.sourceId,
-      sourceVersion: d.sourceVersion,
-      sourceHash: d.sourceHash,
-      idMode: d.idMode,
-      chunkerVersion: d.chunkerVersion,
-      embedModel: d.embedModel,
-      ...provColumns(d.prov),
-    })),
+    chain,
+    indexEvents.filter((d) => d.origin === "observer"),
+    indexEvents.filter((d) => d.origin === "pipeline"),
+  );
+  const indexRow = (d: IndexEventDraft) => ({
+    ...keyOf(chain),
+    indexName: d.indexName,
+    chunkId: d.chunkId,
+    ...observedColumns(d),
+    textHash: d.textHash,
+    sourceId: d.sourceId,
+    sourceVersion: d.sourceVersion,
+    sourceHash: d.sourceHash,
+    idMode: d.idMode,
+    chunkerVersion: d.chunkerVersion,
+    embedModel: d.embedModel,
+    ...provColumns(d.prov),
+  });
+  const observed = indexRows.filter((d) => d.origin === "observer");
+  await insertIgnoringDuplicates(tx, indexEvent, observed.map(indexRow));
+  // A pipeline write can arrive before the span that carries its C1: the row is completed.
+  for (const part of chunks(indexRows.filter((d) => d.origin === "pipeline"))) {
+    await tx
+      .insert(indexEvent)
+      .values(part.map(indexRow))
+      .onConflictDoUpdate({
+        target: [
+          indexEvent.tenantId,
+          indexEvent.projectId,
+          indexEvent.environmentId,
+          indexEvent.eventId,
+        ],
+        set: {
+          textHash: sql`coalesce(${indexEvent.textHash}, excluded.text_hash)`,
+          sourceId: sql`coalesce(${indexEvent.sourceId}, excluded.source_id)`,
+          sourceVersion: sql`coalesce(${indexEvent.sourceVersion}, excluded.source_version)`,
+          sourceHash: sql`coalesce(${indexEvent.sourceHash}, excluded.source_hash)`,
+          idMode: sql`coalesce(${indexEvent.idMode}, excluded.id_mode)`,
+          chunkerVersion: sql`coalesce(${indexEvent.chunkerVersion}, excluded.chunker_version)`,
+          embedModel: sql`coalesce(${indexEvent.embedModel}, excluded.embed_model)`,
+        },
+        setWhere: sql`(${indexEvent.sourceId} is null and excluded.source_id is not null)
+          or (${indexEvent.textHash} is null and excluded.text_hash is not null)`,
+      });
+  }
+  const sourceRows = await changedPipelineSources(
+    tx,
+    chain,
+    sourceEvents.filter((d) => d.origin === "pipeline"),
   );
   await insertIgnoringDuplicates(
     tx,
     sourceEvent,
-    sourceEvents.map((d) => ({
-      ...keyOf(chain),
-      sourceName: d.sourceName,
-      sourceId: d.sourceId,
-      ...observedColumns(d),
-      sourceHash: d.sourceHash,
-      etag: d.etag,
-      lastModified: d.lastModified,
-      size: d.size,
-      ...provColumns(d.prov),
-    })),
+    [...sourceEvents.filter((d) => d.origin === "observer"), ...sourceRows].map(
+      (d) => ({
+        ...keyOf(chain),
+        sourceName: d.sourceName,
+        sourceId: d.sourceId,
+        ...observedColumns(d),
+        sourceHash: d.sourceHash,
+        etag: d.etag,
+        lastModified: d.lastModified,
+        size: d.size,
+        ...provColumns(d.prov),
+      }),
+    ),
   );
+}
+
+/**
+ * The pipeline writes with their op: `update` when the chunk already has an event (in the table
+ * or earlier in this batch), else `insert`; a delete stays a delete. Returns the observer events
+ * and the pipeline events together.
+ */
+async function withPipelineOps(
+  tx: TenantTx,
+  chain: LedgerContext,
+  observer: readonly IndexEventDraft[],
+  pipeline: readonly IndexEventDraft[],
+): Promise<IndexEventDraft[]> {
+  const seen = new Set<string>();
+  const wanted = [...new Set(pipeline.map((d) => d.chunkId))];
+  await inSlices(
+    wanted.map((_, i) => i),
+    async (slice) => {
+      const ids = slice.flatMap((i) => wanted[i] ?? []);
+      const rows = await tx
+        .selectDistinct({
+          indexName: indexEvent.indexName,
+          chunkId: indexEvent.chunkId,
+        })
+        .from(indexEvent)
+        .where(
+          and(inChain(indexEvent, chain), inArray(indexEvent.chunkId, ids)),
+        );
+      for (const r of rows) seen.add(`${r.indexName}\0${r.chunkId}`);
+    },
+  );
+  const ordered = [...pipeline].sort((a, b) =>
+    a.observedAt < b.observedAt ? -1 : a.observedAt > b.observedAt ? 1 : 0,
+  );
+  const resolved = ordered.map((d): IndexEventDraft => {
+    const key = `${d.indexName}\0${d.chunkId}`;
+    const op =
+      d.op === "delete" ? "delete" : seen.has(key) ? "update" : "insert";
+    seen.add(key);
+    return { ...d, op };
+  });
+  return [...observer, ...resolved];
+}
+
+/**
+ * The reads of a source by the pipeline that changed something. The pipeline reads every source on
+ * every run, changed or not; only a new version or hash is an event (the signal S10 keeps the
+ * last read). Compared with the newest earlier event of the source, or the previous read of this
+ * batch; the first is an `insert`, a change an `update`.
+ */
+async function changedPipelineSources(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly SourceEventDraft[],
+): Promise<SourceEventDraft[]> {
+  if (drafts.length === 0) return [];
+  const last = new Map<
+    string,
+    { version: string | null; hash: string | null }
+  >();
+  const ids = [...new Set(drafts.map((d) => d.sourceId))];
+  await inSlices(
+    ids.map((_, i) => i),
+    async (slice) => {
+      const wanted = slice.flatMap((i) => ids[i] ?? []);
+      const rows = await tx
+        .selectDistinctOn([sourceEvent.sourceName, sourceEvent.sourceId], {
+          sourceName: sourceEvent.sourceName,
+          sourceId: sourceEvent.sourceId,
+          version: sourceEvent.version,
+          hash: sourceEvent.sourceHash,
+          op: sourceEvent.op,
+        })
+        .from(sourceEvent)
+        .where(
+          and(
+            inChain(sourceEvent, chain),
+            eq(sourceEvent.origin, "pipeline"),
+            inArray(sourceEvent.sourceId, wanted),
+          ),
+        )
+        .orderBy(
+          sourceEvent.sourceName,
+          sourceEvent.sourceId,
+          desc(sourceEvent.observedAt),
+          desc(sourceEvent.id),
+        );
+      for (const r of rows) {
+        last.set(`${r.sourceName}\0${r.sourceId}`, {
+          version: r.op === "delete" ? null : r.version,
+          hash: r.op === "delete" ? null : r.hash,
+        });
+      }
+    },
+  );
+  const out: SourceEventDraft[] = [];
+  const ordered = [...drafts].sort((a, b) =>
+    a.observedAt < b.observedAt ? -1 : a.observedAt > b.observedAt ? 1 : 0,
+  );
+  for (const d of ordered) {
+    const key = `${d.sourceName}\0${d.sourceId}`;
+    const prev = last.get(key);
+    const same =
+      prev !== undefined &&
+      prev.version === (d.version ?? null) &&
+      prev.hash === (d.sourceHash ?? null);
+    if (same) continue;
+    last.set(key, { version: d.version ?? null, hash: d.sourceHash ?? null });
+    out.push({ ...d, op: prev === undefined ? "insert" : "update" });
+  }
+  return out;
 }
 
 /** `INSERT ... ON CONFLICT DO NOTHING` of `rows` in statements of `CHUNK` rows. */

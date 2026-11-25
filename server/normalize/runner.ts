@@ -20,6 +20,7 @@
  * `resetNormalization` clears the table, which retries them.
  */
 import type { z } from "zod";
+import { pipelineIndexEvents } from "./pipeline";
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
 import type { LedgerContext } from "../ledger";
@@ -197,10 +198,15 @@ type SpanEventRow = z.infer<typeof spanEventSchema> & { seq: number };
 /** Counts level N2 observer events that carry no hash (accepted: the level promises one). */
 function countMissingHashes(out: Entities): void {
   const missing =
-    out.indexEvents.filter((d) => d.level === "N2" && d.textHash === undefined)
-      .length +
+    out.indexEvents.filter(
+      (d) =>
+        d.origin === "observer" && d.level === "N2" && d.textHash === undefined,
+    ).length +
     out.sourceEvents.filter(
-      (d) => d.level === "N2" && d.sourceHash === undefined,
+      (d) =>
+        d.origin === "observer" &&
+        d.level === "N2" &&
+        d.sourceHash === undefined,
     ).length;
   if (missing > 0) count("observer_n2_without_hash", missing);
 }
@@ -363,6 +369,14 @@ async function processEvents(
     spansByTrace.set(span.traceId, list);
   }
   const trace = emptyEntities();
+  for (const drafts of drafted.perTrace.values()) {
+    drafted.aggregate.indexEvents.push(
+      ...pipelineIndexEvents(
+        drafts.flatMap((d) => d.pipelineSpans),
+        after,
+      ),
+    );
+  }
   const usage: UsageDraft[] = [];
   const unevaluated: UnevaluatedDraft[] = [];
   for (const [traceId, drafts] of drafted.perTrace) {

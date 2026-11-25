@@ -41,6 +41,14 @@ const observed = {
   /** The event belongs to a baseline: `observed_at` is only an upper bound of the change. */
   resync: boolean("resync").notNull().default(false),
   eventId: text("event_id").notNull(),
+  /**
+   * Who saw the change (ADR-013): the `observer` (edge worker polling the customer's system) or
+   * the `pipeline` (the ingestion that writes the chunks and reads the sources, spans `ingest.*`).
+   * A pipeline event is exact: no `since`, no poll interval, never a `resync` baseline.
+   */
+  origin: text("origin", { enum: ["observer", "pipeline"] })
+    .notNull()
+    .default("observer"),
 };
 
 const id = () =>
@@ -71,6 +79,10 @@ export const indexEvent = pgTable(
     environmentFk("index_event_environment_fk", t),
     check("index_event_op_ck", sql`${t.op} in ('insert', 'update', 'delete')`),
     check("index_event_level_ck", sql`${t.level} in ('N1', 'N2')`),
+    check(
+      "index_event_origin_ck",
+      sql`${t.origin} in ('observer', 'pipeline')`,
+    ),
     uniqueIndex("index_event_event_uq").on(
       t.tenantId,
       t.projectId,
@@ -102,6 +114,10 @@ export const indexEvent = pgTable(
       t.observedAt,
       t.id,
     ),
+    /** By the HMAC text hash (join of a read item that carries no id, ADR-013). */
+    index("index_event_text_hash_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.textHash, t.observedAt)
+      .where(sql`${t.textHash} is not null`),
     /** By C1 source id in every index (freshness and lag of a source: the chunks it feeds). */
     index("index_event_source_idx").on(
       t.tenantId,
@@ -139,6 +155,10 @@ export const sourceEvent = pgTable(
     environmentFk("source_event_environment_fk", t),
     check("source_event_op_ck", sql`${t.op} in ('insert', 'update', 'delete')`),
     check("source_event_level_ck", sql`${t.level} in ('N1', 'N2')`),
+    check(
+      "source_event_origin_ck",
+      sql`${t.origin} in ('observer', 'pipeline')`,
+    ),
     uniqueIndex("source_event_event_uq").on(
       t.tenantId,
       t.projectId,
