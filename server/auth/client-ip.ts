@@ -13,13 +13,13 @@ declare module "h3" {
  * your reverse proxy or Cloudflare, which must replace client values), else the socket address.
  */
 export function resolveClientIp(
-  request: Request,
+  getHeader: (name: string) => string | undefined,
   socketAddress: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
   const trusted = env.CTXFLOW_TRUSTED_IP_HEADER;
   const fromProxy = trusted
-    ? request.headers.get(trusted)?.split(",")[0]?.trim()
+    ? getHeader(trusted)?.split(",")[0]?.trim()
     : undefined;
   return fromProxy || socketAddress;
 }
