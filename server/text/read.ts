@@ -65,7 +65,11 @@ export async function turnText(
     .where(and(...inChain(toolCall, chain), eq(toolCall.turnId, turnId)))
     .orderBy(asc(toolCall.id));
   const itemsQuery = tx
-    .select({ toolCallId: contextItem.toolCallId, rank: contextItem.rank })
+    .select({
+      toolCallId: contextItem.toolCallId,
+      rank: contextItem.rank,
+      evidenceIds: contextItem.evidenceIds,
+    })
     .from(contextItem)
     .innerJoin(toolCall, eq(toolCall.id, contextItem.toolCallId))
     .where(and(...inChain(toolCall, chain), eq(toolCall.turnId, turnId)))
@@ -82,22 +86,19 @@ export async function turnText(
         eq(project.id, chain.projectId),
       ),
     );
-  // The latest copy of each text of the turn's trace (a span sent twice is stored twice).
+  // Every text row of the turn's trace that a turn shows, oldest span first.
   const rowsQuery = tx
-    .selectDistinctOn(
-      [spanText.spanId, spanText.location, spanText.position, spanText.key],
-      {
-        id: spanText.id,
-        seq: spanText.seq,
-        spanId: spanText.spanId,
-        key: spanText.key,
-        live: sql<boolean>`${spanText.value} is not null`,
-        bytes: spanText.bytes,
-        truncated: spanText.truncated,
-        receivedAt: spanText.receivedAt,
-        expiredAt: spanText.expiredAt,
-      },
-    )
+    .select({
+      id: spanText.id,
+      seq: spanText.seq,
+      spanId: spanText.spanId,
+      key: spanText.key,
+      live: sql<boolean>`${spanText.value} is not null`,
+      bytes: spanText.bytes,
+      truncated: spanText.truncated,
+      receivedAt: spanText.receivedAt,
+      expiredAt: spanText.expiredAt,
+    })
     .from(spanText)
     .where(
       and(
@@ -106,13 +107,7 @@ export async function turnText(
         SHOWN,
       ),
     )
-    .orderBy(
-      asc(spanText.spanId),
-      asc(spanText.location),
-      asc(spanText.position),
-      asc(spanText.key),
-      sql`${spanText.seq} desc`,
-    );
+    .orderBy(asc(spanText.seq), asc(spanText.id));
   const [[found], calls, items, [settings], rows] = await Promise.all([
     turnQuery,
     callsQuery,
@@ -122,11 +117,17 @@ export async function turnText(
   ]);
   if (found === undefined || settings === undefined) return null;
 
+  // A span sent twice is stored twice: its latest copy wins. `spanOfSeq` maps every ledger seq
+  // that brought text to its span, `firstSeq` orders the spans by arrival.
   const bySpan = new Map<string, Map<string, TextRow>>();
+  const spanOfSeq = new Map<number, string>();
+  const firstSeq = new Map<string, number>();
   for (const row of rows) {
     const keys = bySpan.get(row.spanId) ?? new Map<string, TextRow>();
     keys.set(row.key, row);
     bySpan.set(row.spanId, keys);
+    spanOfSeq.set(row.seq, row.spanId);
+    if (!firstSeq.has(row.spanId)) firstSeq.set(row.spanId, row.seq);
   }
   const pick = (spanId: string, keys: readonly string[]): TextRow | null => {
     const texts = bySpan.get(spanId);
@@ -139,13 +140,9 @@ export async function turnText(
   // Prompt and answer: the root span's, else the first input and the last output of a span of
   // the trace that is not a tool call (an LLM call).
   const callSpans = new Set(calls.map((c) => c.spanRef));
-  const others = [...bySpan.keys()]
+  const others = [...firstSeq.keys()]
     .filter((id) => id !== found.rootSpanId && !callSpans.has(id))
-    .map((id) => ({
-      id,
-      seq: Math.min(...[...(bySpan.get(id)?.values() ?? [])].map((r) => r.seq)),
-    }))
-    .sort((a, b) => a.seq - b.seq);
+    .map((id) => ({ id }));
   const prompt =
     pick(found.rootSpanId, INPUT_KEYS) ??
     others.map((o) => pick(o.id, INPUT_KEYS)).find((r) => r !== null) ??
@@ -157,17 +154,19 @@ export async function turnText(
       .map((o) => pick(o.id, OUTPUT_KEYS))
       .find((r) => r !== null) ??
     null;
+  // The text of an item sits on the span that returned it (a retriever, maybe a child of the
+  // call's span): one of the spans its evidence names.
   const perCall = new Map<number, { rank: number; row: TextRow | null }[]>();
-  const spanOf = new Map(calls.map((c) => [c.id, c.spanRef]));
   for (const item of items) {
     const list = perCall.get(item.toolCallId) ?? [];
     if (list.length >= MAX_ITEMS_PER_CALL) continue;
-    const spanId = spanOf.get(item.toolCallId);
-    list.push({
-      rank: item.rank,
-      row:
-        spanId === undefined ? null : pick(spanId, itemContentKeys(item.rank)),
-    });
+    const keys = itemContentKeys(item.rank);
+    const row =
+      item.evidenceIds
+        .map((seq) => spanOfSeq.get(seq))
+        .map((spanId) => (spanId === undefined ? null : pick(spanId, keys)))
+        .find((r) => r !== null) ?? null;
+    list.push({ rank: item.rank, row });
     perCall.set(item.toolCallId, list);
   }
   const callRows = calls.map((c) => ({
