@@ -34,6 +34,22 @@ export function itemContentKeys(rank: number): string[] {
   return ITEM_CONTENT_FORMATS.map((f) => f.replace("{i}", String(rank)));
 }
 
+/** Keys of item texts, any rank (the formats with `{i}` as a number). */
+const ITEM_CONTENT_KEY = new RegExp(
+  `^(?:${ITEM_CONTENT_FORMATS.map((f) =>
+    f.replace(/[.]/g, "\\.").replace("{i}", "\\d+"),
+  ).join("|")})$`,
+);
+
+/** True for a key a turn shows: an input, an output or an item text. */
+export function isRoleKey(key: string): boolean {
+  return (
+    (INPUT_KEYS as readonly string[]).includes(key) ||
+    (OUTPUT_KEYS as readonly string[]).includes(key) ||
+    ITEM_CONTENT_KEY.test(key)
+  );
+}
+
 for (const key of [...INPUT_KEYS, ...OUTPUT_KEYS, ...itemContentKeys(0)]) {
   if (contentKind(key) !== "drop") {
     throw new Error(`text roles: ${key} is not a content key of the registry`);

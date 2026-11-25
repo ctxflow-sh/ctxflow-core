@@ -5,6 +5,7 @@
  */
 import { anyValueToJson } from "./custody";
 import type { AnyValue, KeyValue } from "./otlp-schema";
+import { isRoleKey } from "../text/roles";
 
 /** Most UTF-8 bytes kept of one attribute value; the rest is cut (`truncated`). */
 const MAX_TEXT_BYTES_PER_ATTRIBUTE = 64 * 1024;
@@ -44,6 +45,8 @@ export interface TextDraft {
   /** Size of the whole value as received, in UTF-8 bytes. */
   bytes: number;
   truncated: boolean;
+  /** On the {@link OMITTED_TEXT_KEY} row: the omitted keys a turn would show. */
+  omittedKeys?: string[];
 }
 
 /** The texts of one span of a batch (`span` is its index in `LedgerBatch.spans`). */
@@ -84,17 +87,22 @@ export interface RawText {
  * {@link MAX_TEXT_BYTES_PER_ATTRIBUTE}; once {@link MAX_TEXT_BYTES_PER_SPAN} is spent, later
  * values are not kept (their row keeps the key and size). At most {@link MAX_TEXT_ROWS_PER_SPAN}
  * rows, and no more than `budget.rows` (what is left of the request's rows): the rest is folded
- * into one {@link OMITTED_TEXT_KEY} row with their total size.
+ * into one {@link OMITTED_TEXT_KEY} row with their total size and the keys among them that a turn
+ * shows. The texts a turn shows (status message, inputs, outputs, item texts) are kept first.
  */
 export function draftTexts(
   raw: readonly RawText[],
   budget: { rows: number },
 ): TextDraft[] {
   const limit = Math.max(0, Math.min(MAX_TEXT_ROWS_PER_SPAN, budget.rows));
+  const shown = (r: RawText): boolean =>
+    r.location === "status" ||
+    (r.location === "span" && isRoleKey(r.attribute.key));
+  const ordered = [...raw.filter(shown), ...raw.filter((r) => !shown(r))];
   const keep = raw.length <= limit ? raw.length : Math.max(0, limit - 1);
   budget.rows -= keep;
   let room = MAX_TEXT_BYTES_PER_SPAN;
-  const drafts: TextDraft[] = raw
+  const drafts: TextDraft[] = ordered
     .slice(0, keep)
     .map(({ location, position, attribute }) => {
       const full = asText(attribute.value);
@@ -120,7 +128,11 @@ export function draftTexts(
       position: 0,
       key: OMITTED_TEXT_KEY,
       value: null,
-      bytes: raw
+      omittedKeys: ordered
+        .slice(keep)
+        .filter(shown)
+        .map((r) => r.attribute.key),
+      bytes: ordered
         .slice(keep)
         .reduce(
           (n, r) => n + Buffer.byteLength(asText(r.attribute.value), "utf8"),

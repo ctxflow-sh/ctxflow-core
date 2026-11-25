@@ -93,10 +93,13 @@ export function textHook(
           value: t.value,
           bytes: t.bytes,
           truncated: t.truncated,
+          omittedKeys: t.omittedKeys ?? null,
         };
       }),
     );
-    // Queued together on the transaction's connection: one round trip for the lot.
+    // Queued together on the transaction's connection: one round trip for the lot. `FOR SHARE`:
+    // a PATCH that switches «Store text» off waits for the appends in flight, and an append that
+    // comes after it sees off.
     const policy = tx
       .select({ storeText: project.storeText })
       .from(project)
@@ -105,7 +108,8 @@ export function textHook(
           eq(project.tenantId, chain.tenantId),
           eq(project.id, chain.projectId),
         ),
-      );
+      )
+      .for("share");
     const writes: PromiseLike<unknown>[] = [];
     for (let i = 0; i < rows.length; i += INSERT_BATCH) {
       writes.push(tx.insert(spanText).values(rows.slice(i, i + INSERT_BATCH)));

@@ -256,6 +256,7 @@ function storableDrafts(
   const drafts = draftTexts(content, budget);
   for (const d of drafts) {
     assertStorable(d.key);
+    d.omittedKeys?.forEach(assertStorable);
     if (d.value !== null) assertStorable(d.value);
   }
   return drafts;
