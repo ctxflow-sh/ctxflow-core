@@ -148,9 +148,9 @@ test("views say what is not available and which integration unlocks it, never a 
     await page.goto(viewPath(tenant, "conversations"));
     const conversations = page.getByTestId("unavailable-conversations");
     await expect(conversations).toBeVisible();
-    await expect(conversations.getByTestId("unlock-S2")).toContainText(
-      unlockedBy("S2"),
-    );
+    // What unlocks it, with its signal, is behind the (i).
+    await page.getByTestId("unavailable-conversations-info").click();
+    await expect(page.getByTestId("unlock-S2")).toContainText(unlockedBy("S2"));
     await expect(page.getByTestId("conversations-none")).toHaveCount(0);
     await expect(page.getByTestId("conversation-row")).toHaveCount(0);
 
@@ -180,9 +180,12 @@ test("views say what is not available and which integration unlocks it, never a 
       const card = page.getByTestId(`card-${id}`);
       await expect(card).toHaveAttribute("data-status", "unavailable");
       await expect(card.getByTestId(`card-${id}-unavailable`)).toBeVisible();
-      await expect(card.getByTestId("unavailable-reason")).toContainText(
+      // The reason of the server (with the signal it needs) is behind the (i).
+      await card.getByTestId(`card-${id}-info`).click();
+      await expect(page.getByTestId("unavailable-reason").last()).toContainText(
         "Needs",
       );
+      await page.keyboard.press("Escape");
       await expect(card.getByTestId("card-value")).toHaveCount(0);
       await expect(card.getByTestId("card-drilldown")).toHaveCount(0);
       await expect(card).not.toContainText(/\b0 ?%/);
@@ -200,7 +203,12 @@ test("views say what is not available and which integration unlocks it, never a 
       await expect(row).toHaveAttribute("data-status", "unavailable");
       await expect(row.getByTestId("issue-count")).toHaveCount(0);
       await expect(row.getByTestId("issue-row-link")).toHaveCount(0);
-      await expect(row.getByTestId("issue-row-reason")).toContainText("Needs");
+      await expect(row.getByTestId("issue-row-reason")).toContainText(
+        "Not measured here",
+      );
+      await row.getByTestId(`issue-row-${slug}-info`).click();
+      await expect(page.getByTestId("info-text").last()).toContainText("Needs");
+      await page.keyboard.press("Escape");
     }
 
     // Turn: tools, retrieval and usage each name their integration; no chunk, no verdict, no user.

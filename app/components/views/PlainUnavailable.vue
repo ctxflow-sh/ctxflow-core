@@ -5,6 +5,7 @@
  */
 import { PlugZap } from "@lucide/vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 
 defineProps<{
   /** The plain sentence, e.g. "Stale context is not measured here. It needs the source observer." */
@@ -15,6 +16,8 @@ defineProps<{
   reason?: string | null;
   /** What unlocks it, shown in the (i). */
   unlockedBy?: string | null;
+  /** Signals the environment lacks, listed in the (i) with what unlocks each. */
+  missing?: MissingSignal[];
   testid: string;
 }>();
 </script>
@@ -33,7 +36,17 @@ defineProps<{
       class="ml-auto"
       :testid="`${testid}-info`"
     >
-      <slot />
+      <ul v-if="missing && missing.length > 0" class="flex flex-col gap-1">
+        <li
+          v-for="m in missing"
+          :key="m.signal"
+          :data-testid="`unlock-${m.signal}`"
+        >
+          <span class="font-mono text-xs">{{ m.signal }}</span>
+          {{ m.name }}:
+          <span class="text-muted-foreground">{{ m.unlockedBy }}</span>
+        </li>
+      </ul>
     </InfoPopover>
   </div>
 </template>

@@ -2,19 +2,17 @@
 /** Conversations of an environment: filters (issue, user, agent, document, dates), keyset pagination and per-row issues. */
 import type { ConversationSummary, IssueCounts } from "#shared/agent-read";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
-import { isDay, isoBound } from "@/lib/range";
+import { instantOf, isDay, isoBound } from "@/lib/range";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
-import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import type { ConversationFilters as Filters } from "@/components/views/types";
 
 const PAGE_SIZE = 20;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const view = await useEnvironmentView();
 useHead({ title: () => `Conversations · ${view.environment.name} · ctxflow` });
@@ -95,11 +93,6 @@ if (userDisabled.value && param("user") !== "") {
   });
 }
 
-/** The exclusive upper bound of an inclusive day: the start of the next. */
-function endOfDay(day: string): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString();
-}
-
 /**
  * `from` / `to` of the API. The inputs hold inclusive days (`to` is exclusive there, so a day
  * becomes the start of the next); a full ISO time (a link from Usage) goes as it is.
@@ -107,8 +100,8 @@ function endOfDay(day: string): string {
 const range = computed(() => {
   const { from, to } = filters.value;
   const isBound = (v: string): boolean => isDay(v) || isoBound(v) !== undefined;
-  const fromIso = from !== "" && isDay(from) ? `${from}T00:00:00Z` : from;
-  const toIso = to !== "" && isDay(to) ? endOfDay(to) : to;
+  const fromIso = instantOf(from, "from");
+  const toIso = instantOf(to, "to");
   // A bound that is not a real day or time, or a start after the end, is not applied.
   const bad =
     (from !== "" && !isBound(from)) ||
@@ -207,6 +200,13 @@ const missingParts = computed(() => {
   ].filter((p) => p !== null);
 });
 const missing = computed(() => view.missing(["S2", "S3", "S4", "S7"]));
+/** The count line says "0 conversations" only for a list that loaded and was filtered: not under an error, a not-measured state or an empty environment. */
+const showPagination = computed(
+  () =>
+    !error.value &&
+    !(issueSpec.value && issueUnavailable.value) &&
+    (rows.value.length > 0 || filtered.value || pager.hasNewer.value),
+);
 const missingIdentity = computed(() => view.missing(["S2"]));
 </script>
 
@@ -229,15 +229,8 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         :text="`Not measured here: ${missingParts.join(' and ')}.`"
         label="what is not measured"
         testid="unavailable-conversation-columns"
-      >
-        <ul class="flex flex-col gap-1">
-          <li v-for="m in missing" :key="m.signal">
-            <span class="font-mono text-xs">{{ m.signal }}</span>
-            {{ m.name }}:
-            <span class="text-muted-foreground">{{ m.unlockedBy }}</span>
-          </li>
-        </ul>
-      </PlainUnavailable>
+        :missing="missing"
+      />
       <ConversationFilters
         v-model="filters"
         :issue-counts="issueCounts ?? null"
@@ -273,11 +266,12 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         :row-to="(r) => view.pathOf(`conversations/${r.id}`)"
         :show-unused="filters.issue === 'unused'"
       />
-      <UnavailableBanner
+      <PlainUnavailable
         v-else-if="!filtered && missingIdentity.length > 0"
-        what="Conversations"
-        :missing="missingIdentity"
+        text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
+        label="conversations"
         testid="unavailable-conversations"
+        :missing="missingIdentity"
       />
       <p
         v-else-if="!filtered"
@@ -316,7 +310,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         </div>
       </div>
       <PaginationBar
-        v-if="!(issueSpec && issueUnavailable)"
+        v-if="showPagination"
         noun="conversations"
         :shown="rows.length"
         :has-newer="pager.hasNewer.value"

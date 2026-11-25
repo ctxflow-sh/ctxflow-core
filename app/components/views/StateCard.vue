@@ -6,7 +6,6 @@
 import { ArrowRight } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
-import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import { TONE_BAR, TONE_TEXT, type StateTone } from "@/lib/state-tone";
 
 defineProps<{
@@ -42,16 +41,18 @@ defineProps<{
       {{ title }}
       <InfoPopover :label="title" class="ml-auto" :testid="`${testid}-info`">
         <slot name="info" />
+        <p v-if="unavailable?.reason" data-testid="unavailable-reason">
+          {{ unavailable.reason }}
+        </p>
       </InfoPopover>
     </h3>
-    <UnavailableBanner
+    <p
       v-if="unavailable"
-      compact
-      class="mt-3"
-      what="Not available"
-      :reason="unavailable.reason"
-      :testid="`${testid}-unavailable`"
-    />
+      class="mt-3 text-sm text-muted-foreground"
+      :data-testid="`${testid}-unavailable`"
+    >
+      Not measured here.
+    </p>
     <template v-else>
       <p
         :class="[

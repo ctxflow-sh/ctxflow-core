@@ -132,7 +132,8 @@ const measured = computed(() =>
             data-testid="issue-count"
             >{{ r.kind.count }}</span
           >
-          <span class="h-1 overflow-hidden rounded-full bg-muted">
+          <span v-if="affected === null" aria-hidden="true" />
+          <span v-else class="h-1 overflow-hidden rounded-full bg-muted">
             <span
               class="block h-full rounded-full"
               :class="TONE_BAR[r.spec.tone]"
@@ -158,10 +159,16 @@ const measured = computed(() =>
             <span class="text-sm text-muted-foreground">n/a</span>
           </div>
           <p
-            class="pl-7 text-xs text-muted-foreground"
+            class="flex items-center gap-1 pl-7 text-xs text-muted-foreground"
             data-testid="issue-row-reason"
           >
-            {{ r.kind.reason }}
+            Not measured here. It needs {{ r.spec.needs }}.
+            <InfoPopover
+              :label="r.spec.label"
+              :text="r.kind.reason"
+              :unlocked-by="r.kind.unlockedBy"
+              :testid="`issue-row-${r.spec.slug}-info`"
+            />
           </p>
         </div>
       </li>
