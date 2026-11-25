@@ -11,7 +11,8 @@ import { TONE_TEXT } from "@/lib/state-tone";
 
 const props = defineProps<{
   active: IssueSlug | null;
-  counts: OmissionCounts;
+  /** Conversations per kind under the other filters; null while unknown (no counts, every chip enabled). */
+  counts: OmissionCounts | null;
   /** Current query; the chips change `issue` only and keep the other filters. */
   query: LocationQuery;
 }>();
@@ -57,7 +58,21 @@ const ACTIVE_RING: Record<string, string> = {
         class="mx-1 h-4 w-px shrink-0 bg-border"
         aria-hidden="true"
       />
+      <span
+        v-if="counts !== null && counts[i.kind] === null"
+        class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1 text-sm text-muted-foreground opacity-70"
+        title="Not available in this environment"
+        aria-disabled="true"
+        :aria-current="active === i.slug ? 'true' : undefined"
+        data-status="unavailable"
+        :data-testid="`issue-chip-${i.slug}`"
+      >
+        <component :is="i.icon" class="size-3.5" aria-hidden="true" />
+        {{ i.label }}
+        <span>n/a</span>
+      </span>
       <NuxtLink
+        v-else
         :to="{ query: withIssue(active === i.slug ? null : i.slug) }"
         :aria-current="active === i.slug ? 'true' : undefined"
         :class="[
@@ -75,7 +90,7 @@ const ACTIVE_RING: Record<string, string> = {
         />
         {{ i.label }}
         <span
-          v-if="counts[i.kind] !== null"
+          v-if="counts !== null"
           class="tabular-nums"
           :class="
             (counts[i.kind] ?? 0) > 0 && i.actionable

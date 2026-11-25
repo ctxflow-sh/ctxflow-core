@@ -2,7 +2,7 @@
 /** Conversations of an environment: filters (issue, user, agent, document, dates), keyset pagination and per-row issues. */
 import type { ConversationSummary, IssueCounts } from "#shared/agent-read";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
-import { isDay } from "@/lib/range";
+import { isDay, isoBound } from "@/lib/range";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -94,23 +94,41 @@ if (userDisabled.value && param("user") !== "") {
   });
 }
 
-/** `from` / `to` of the API: the inputs are inclusive days, `to` is exclusive there. */
+/** Why the chosen issue is not available, and what unlocks it. */
+const issueUnavailableText = computed(() => {
+  const u = issueUnavailable.value;
+  if (u === null) return null;
+  return u.unlockedBy === null
+    ? u.reason
+    : `${u.reason} Unlocked by ${u.unlockedBy}.`;
+});
+
+/** The exclusive upper bound of an inclusive day: the start of the next. */
+function endOfDay(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString();
+}
+
+/**
+ * `from` / `to` of the API. The inputs hold inclusive days (`to` is exclusive there, so a day
+ * becomes the start of the next); a full ISO time (a link from Usage) goes as it is.
+ */
 const range = computed(() => {
   const { from, to } = filters.value;
-  // A date that is not a real day, or a start after the end, is not applied.
+  const isBound = (v: string): boolean => isDay(v) || isoBound(v) !== undefined;
+  const fromIso = from !== "" && isDay(from) ? `${from}T00:00:00Z` : from;
+  const toIso = to !== "" && isDay(to) ? endOfDay(to) : to;
+  // A bound that is not a real day or time, or a start after the end, is not applied.
   const bad =
-    (from !== "" && !isDay(from)) ||
-    (to !== "" && !isDay(to)) ||
-    (from !== "" && to !== "" && from > to);
-  if (bad) return { invalid: true as const };
-  return {
-    from: from === "" ? undefined : `${from}T00:00:00Z`,
-    to:
-      to === ""
-        ? undefined
-        : new Date(Date.parse(`${to}T00:00:00Z`) + DAY_MS).toISOString(),
-    invalid: false as const,
-  };
+    (from !== "" && !isBound(from)) ||
+    (to !== "" && !isBound(to)) ||
+    (from !== "" && to !== "" && Date.parse(fromIso) >= Date.parse(toIso));
+  return bad
+    ? { invalid: true as const }
+    : {
+        from: from === "" ? undefined : fromIso,
+        to: to === "" ? undefined : toIso,
+        invalid: false as const,
+      };
 });
 
 /** Cursor of the page shown; a filter change drops it (back to the newest page). */
@@ -141,11 +159,14 @@ const {
   error,
   refresh,
 } = await useFetch(`/api/environments/${eid}/conversations`, { query });
-const { data: issueCounts, refresh: refreshCounts } =
-  await useFetch<IssueCounts>(
-    `/api/environments/${eid}/conversations/issue-counts`,
-    { query: sliceQuery },
-  );
+const {
+  data: issueCounts,
+  error: countsError,
+  refresh: refreshCounts,
+} = await useFetch<IssueCounts>(
+  `/api/environments/${eid}/conversations/issue-counts`,
+  { query: sliceQuery },
+);
 view.refreshWhenReady(refresh, refreshCounts);
 const rows = computed<ConversationSummary[]>(() => page.value?.items ?? []);
 const nextCursor = computed(() => page.value?.nextCursor ?? null);
@@ -175,6 +196,14 @@ const filtered = computed(
 const issueSpec = computed(() =>
   filters.value.issue === null ? null : ISSUES[filters.value.issue],
 );
+/** The chosen issue when the environment cannot compute it: says why instead of "no conversation". */
+const issueUnavailable = computed(() => {
+  const spec = issueSpec.value;
+  return spec === null
+    ? null
+    : (issueCounts.value?.unavailable.find((u) => u.kind === spec.kind) ??
+        null);
+});
 const missing = computed(() => view.missing(["S2", "S3", "S4", "S7"]));
 const missingIdentity = computed(() => view.missing(["S2"]));
 </script>
@@ -195,13 +224,13 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       <UnavailableBanner
         v-if="missing.length > 0"
         class="mb-4"
-        what="User, tool and omission columns"
+        what="User and issue columns"
         :missing="missing"
         testid="unavailable-conversation-columns"
       />
       <ConversationFilters
         v-model="filters"
-        :issue-counts="issueCounts?.byKind ?? null"
+        :issue-counts="issueCounts ?? null"
         :agents="agents"
         :disabled="{ user: userDisabled }"
       />
@@ -213,7 +242,19 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         The dates are not valid (or the start is after the end): they are not
         applied.
       </p>
+      <ViewError
+        v-if="countsError"
+        class="mb-3"
+        what="the issue counts"
+        @retry="refreshCounts()"
+      />
       <ViewError v-if="error" what="the conversations" @retry="refresh()" />
+      <UnavailableBanner
+        v-else-if="issueSpec && issueUnavailable"
+        :what="issueSpec.label"
+        :reason="issueUnavailableText"
+        testid="unavailable-issue"
+      />
       <ConversationList
         v-else-if="rows.length > 0"
         :rows="rows"

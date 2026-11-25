@@ -1,30 +1,29 @@
 <script setup lang="ts">
-/** Filters of the conversations list: end user, agent and date range. */
-import { X } from "@lucide/vue";
-import type { OmissionCounts } from "#shared/agent-read";
+/**
+ * Filters of the conversations list: the Issues chips, then compact User / Agent / Dates buttons
+ * (each opens its input) and one removable chip per active filter, document included.
+ */
+import { CalendarDays, ChevronDown, X } from "@lucide/vue";
+import type { IssueCounts } from "#shared/agent-read";
 import IssueFilter from "@/components/views/IssueFilter.vue";
 import type { ConversationFilters } from "@/components/views/types";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 
-defineProps<{
+const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */
-  issueCounts: OmissionCounts | null;
+  issueCounts: IssueCounts | null;
   agents: { id: number; name: string | null; serviceName: string }[];
   /** Filters that cannot be applied because their signal is absent (e.g. end user without S2). */
   disabled?: { user?: boolean };
 }>();
 const filters = defineModel<ConversationFilters>({ required: true });
-
-const ALL = "all";
+const route = useRoute();
 
 /** What the user field holds while typing; it applies on Enter or blur, not per keystroke. */
 const userDraft = ref(filters.value.principalRef);
@@ -37,161 +36,187 @@ function applyUser(): void {
   if (next !== filters.value.principalRef) filters.value.principalRef = next;
 }
 
-const route = useRoute();
-const NO_COUNTS: OmissionCounts = {
-  context_ignored: null,
-  no_retrieval: null,
-  tool_failed: null,
-  stale_context: null,
-};
-
-/** Clears every filter. */
-function reset(): void {
-  filters.value = {
-    principalRef: "",
-    agentId: null,
-    from: "",
-    to: "",
-    dateMode: "started",
-    issue: null,
-    document: "",
-  };
-}
-const active = computed(
-  () =>
-    filters.value.principalRef !== "" ||
-    filters.value.agentId !== null ||
-    filters.value.from !== "" ||
-    filters.value.to !== "" ||
-    filters.value.dateMode !== "started" ||
-    filters.value.issue !== null ||
-    filters.value.document !== "",
-);
-
 const DATE_MODES = [
   { value: "started", label: "Started in range" },
   { value: "active", label: "Active in range" },
 ] as const;
+
+const agentName = computed(() => {
+  const a = props.agents.find((x) => x.id === filters.value.agentId);
+  return a === undefined ? null : (a.name ?? a.serviceName);
+});
+/** The range as text: the days of its bounds (they may come as full times from Usage). */
+const rangeLabel = computed(() => {
+  const { from, to } = filters.value;
+  if (from === "" && to === "") return null;
+  return `${from.slice(0, 10) || "…"} – ${to.slice(0, 10) || "…"}`;
+});
+const datesActive = computed(
+  () => rangeLabel.value !== null || filters.value.dateMode !== "started",
+);
+/** Removable chips, one per active filter. */
+const chips = computed(() => {
+  const f = filters.value;
+  return [
+    f.principalRef === ""
+      ? null
+      : { key: "user", label: `User: ${f.principalRef}` },
+    agentName.value === null
+      ? null
+      : { key: "agent", label: `Agent: ${agentName.value}` },
+    datesActive.value
+      ? {
+          key: "dates",
+          label: `${filters.value.dateMode === "active" ? "Active" : "Started"}: ${rangeLabel.value ?? "any date"}`,
+        }
+      : null,
+    f.document === ""
+      ? null
+      : { key: "document", label: `Document: ${f.document}` },
+  ].filter((c) => c !== null);
+});
+
+/** Clears the filter behind a chip. */
+function remove(key: string): void {
+  const f = filters.value;
+  if (key === "user") f.principalRef = "";
+  else if (key === "agent") f.agentId = null;
+  else if (key === "document") f.document = "";
+  else {
+    f.from = "";
+    f.to = "";
+    f.dateMode = "started";
+  }
+}
+
+const BUTTON =
+  "inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50";
 </script>
 
 <template>
-  <form
-    class="mb-4 flex flex-col gap-3"
-    data-testid="conversation-filters"
-    @submit.prevent
-  >
+  <div class="mb-3 flex flex-col gap-3" data-testid="conversation-filters">
     <IssueFilter
       :active="filters.issue"
-      :counts="issueCounts ?? NO_COUNTS"
+      :counts="issueCounts?.byKind ?? null"
       :query="route.query"
     />
-    <div class="flex flex-wrap items-end gap-3">
-      <div class="flex w-48 flex-col gap-1.5">
-        <Label for="f-user" class="text-xs text-muted-foreground"
-          >End user</Label
-        >
-        <Input
-          id="f-user"
-          v-model="userDraft"
-          placeholder="usr_4821"
-          class="h-9 font-mono text-[13px]"
-          :disabled="disabled?.user"
-          :title="disabled?.user ? 'Needs S2 Identity' : undefined"
-          data-testid="filter-user"
-          @blur="applyUser"
-          @keydown.enter.prevent="applyUser"
-        />
-      </div>
-      <div class="flex w-52 flex-col gap-1.5">
-        <Label for="f-agent" class="text-xs text-muted-foreground">Agent</Label>
-        <Select
-          :model-value="
-            filters.agentId === null ? ALL : String(filters.agentId)
-          "
-          @update:model-value="
-            (v) => (filters.agentId = v === ALL ? null : Number(v))
-          "
-        >
-          <SelectTrigger
-            id="f-agent"
-            class="h-9 w-full"
-            data-testid="filter-agent"
+    <div class="flex flex-wrap items-center gap-2">
+      <Popover>
+        <PopoverTrigger as-child>
+          <button
+            type="button"
+            :class="BUTTON"
+            :disabled="disabled?.user"
+            :title="disabled?.user ? 'Needs S2 Identity' : undefined"
+            data-testid="filter-user-button"
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem :value="ALL">All agents</SelectItem>
-            <SelectItem v-for="a in agents" :key="a.id" :value="String(a.id)">
-              {{ a.name ?? a.serviceName }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <Label for="f-from" class="text-xs text-muted-foreground">From</Label>
-        <Input
-          id="f-from"
-          v-model="filters.from"
-          type="date"
-          class="h-9 w-40"
-          data-testid="filter-from"
-        />
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <Label for="f-to" class="text-xs text-muted-foreground">To</Label>
-        <Input
-          id="f-to"
-          v-model="filters.to"
-          type="date"
-          class="h-9 w-40"
-          data-testid="filter-to"
-        />
-      </div>
-      <div class="flex w-44 flex-col gap-1.5">
-        <Label for="f-date-mode" class="text-xs text-muted-foreground"
-          >Dates</Label
-        >
-        <Select
-          :model-value="filters.dateMode"
-          @update:model-value="
-            (v) => (filters.dateMode = v === 'active' ? 'active' : 'started')
-          "
-        >
-          <SelectTrigger
-            id="f-date-mode"
-            class="h-9 w-full"
-            data-testid="filter-date-mode"
+            User<ChevronDown class="size-3.5" aria-hidden="true" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" class="flex w-64 flex-col gap-1.5">
+          <Label for="f-user" class="text-xs text-muted-foreground"
+            >User ID</Label
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="m in DATE_MODES" :key="m.value" :value="m.value">
+          <Input
+            id="f-user"
+            v-model="userDraft"
+            placeholder="usr_4821"
+            class="h-9 font-mono text-[13px]"
+            data-testid="filter-user"
+            @blur="applyUser"
+            @keydown.enter.prevent="applyUser"
+          />
+        </PopoverContent>
+      </Popover>
+      <Popover>
+        <PopoverTrigger as-child>
+          <button type="button" :class="BUTTON" data-testid="filter-agent">
+            Agent<ChevronDown class="size-3.5" aria-hidden="true" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" class="flex w-56 flex-col gap-0.5 p-1">
+          <button
+            type="button"
+            class="rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
+            data-testid="filter-agent-all"
+            @click="filters.agentId = null"
+          >
+            All agents
+          </button>
+          <button
+            v-for="a in agents"
+            :key="a.id"
+            type="button"
+            class="rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
+            :aria-current="filters.agentId === a.id ? 'true' : undefined"
+            :data-testid="`filter-agent-${a.id}`"
+            @click="filters.agentId = a.id"
+          >
+            {{ a.name ?? a.serviceName }}
+          </button>
+        </PopoverContent>
+      </Popover>
+      <Popover>
+        <PopoverTrigger as-child>
+          <button type="button" :class="BUTTON" data-testid="filter-dates">
+            <CalendarDays class="size-3.5" aria-hidden="true" />{{
+              rangeLabel ?? "All dates"
+            }}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" class="flex w-64 flex-col gap-3">
+          <div class="flex flex-col gap-1.5">
+            <Label for="f-from" class="text-xs text-muted-foreground"
+              >From</Label
+            >
+            <Input
+              id="f-from"
+              v-model="filters.from"
+              type="date"
+              class="h-9"
+              data-testid="filter-from"
+            />
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <Label for="f-to" class="text-xs text-muted-foreground">To</Label>
+            <Input
+              id="f-to"
+              v-model="filters.to"
+              type="date"
+              class="h-9"
+              data-testid="filter-to"
+            />
+          </div>
+          <div class="flex flex-col gap-0.5" role="group" aria-label="Dates">
+            <button
+              v-for="m in DATE_MODES"
+              :key="m.value"
+              type="button"
+              class="rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
+              :aria-pressed="filters.dateMode === m.value"
+              :class="filters.dateMode === m.value ? 'bg-secondary' : ''"
+              :data-testid="`filter-date-mode-${m.value}`"
+              @click="filters.dateMode = m.value"
+            >
               {{ m.label }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <Button
-        v-if="active"
-        variant="ghost"
-        size="sm"
-        type="button"
-        data-testid="filter-reset"
-        @click="reset"
-      >
-        <X /> Clear
-      </Button>
+            </button>
+          </div>
+        </PopoverContent>
+      </Popover>
       <button
-        v-if="filters.document !== ''"
+        v-for="c in chips"
+        :key="c.key"
         type="button"
-        class="inline-flex h-9 max-w-full items-center gap-1 rounded-md bg-secondary px-2.5 text-sm"
-        :aria-label="`Remove filter document ${filters.document}`"
-        data-testid="filter-chip-document"
-        @click="filters.document = ''"
+        class="inline-flex max-w-full items-center gap-1 rounded-md bg-secondary px-2.5 py-1 text-sm"
+        :aria-label="`Remove filter ${c.label}`"
+        :data-testid="`filter-chip-${c.key}`"
+        @click="remove(c.key)"
       >
-        <span class="truncate">Document: {{ filters.document }}</span>
-        <X class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span class="truncate">{{ c.label }}</span><X
+          class="size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
       </button>
     </div>
-  </form>
+  </div>
 </template>
