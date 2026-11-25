@@ -205,7 +205,9 @@ const showPagination = computed(
   () =>
     !error.value &&
     !(issueSpec.value && issueUnavailable.value) &&
-    (rows.value.length > 0 || filtered.value || pager.hasNewer.value),
+    (rows.value.length > 0 ||
+      ((filtered.value || pager.hasNewer.value) &&
+        missingIdentity.value.length === 0)),
 );
 const missingIdentity = computed(() => view.missing(["S2"]));
 </script>
@@ -267,7 +269,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         :show-unused="filters.issue === 'unused'"
       />
       <PlainUnavailable
-        v-else-if="!filtered && missingIdentity.length > 0"
+        v-else-if="missingIdentity.length > 0"
         text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
         label="conversations"
         testid="unavailable-conversations"
