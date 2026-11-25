@@ -5,7 +5,7 @@
  * copy buttons: never inline.
  */
 import { Fingerprint } from "@lucide/vue";
-import type { AgentRef, TurnSummary } from "#shared/agent-read";
+import type { AgentRef, OmissionCounts } from "#shared/agent-read";
 import CopyId from "@/components/app/CopyId.vue";
 import IssueIcons from "@/components/views/IssueIcons.vue";
 import {
@@ -14,7 +14,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { formatDateTime, formatSeconds } from "@/lib/format";
-import { sumCounts } from "@/lib/turn-view";
 
 const props = defineProps<{
   user: string | null;
@@ -22,20 +21,19 @@ const props = defineProps<{
   conversationKey: string | null;
   /** Trace id of the open turn. */
   traceId: string;
-  turns: TurnSummary[];
-  /** `turns` is every turn of the conversation; otherwise no total is shown. */
-  complete: boolean;
+  /** Totals of the conversation, from the server (`TurnDetail.conversation`). */
+  turnCount: number;
+  startedAt: string | null;
+  endedAt: string | null;
+  omissionsByKind: OmissionCounts;
 }>();
 
-const started = computed(() => props.turns[0]?.startedAt ?? null);
-const duration = computed(() => {
-  const end = props.turns.at(-1)?.endedAt ?? null;
-  return started.value === null || end === null
+const duration = computed(() =>
+  props.startedAt === null || props.endedAt === null
     ? null
-    : formatSeconds((Date.parse(end) - Date.parse(started.value)) / 1000);
-});
-const counts = computed(() =>
-  sumCounts(props.turns.map((t) => t.omissionsByKind)),
+    : formatSeconds(
+        (Date.parse(props.endedAt) - Date.parse(props.startedAt)) / 1000,
+      ),
 );
 </script>
 
@@ -60,16 +58,15 @@ const counts = computed(() =>
         >
       </p>
       <p
-        v-if="complete"
         class="text-sm text-muted-foreground tabular-nums"
         data-testid="conversation-meta"
       >
-        <template v-if="started">{{ formatDateTime(started) }}</template>
+        <template v-if="startedAt">{{ formatDateTime(startedAt) }}</template>
         <template v-if="duration"> · {{ duration }}</template>
-        · {{ turns.length }} {{ turns.length === 1 ? "turn" : "turns" }}
+        · {{ turnCount }} {{ turnCount === 1 ? "turn" : "turns" }}
       </p>
     </div>
-    <IssueIcons v-if="complete" :counts="counts" />
+    <IssueIcons :counts="omissionsByKind" />
     <Popover>
       <PopoverTrigger
         class="ml-auto inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none sm:ml-0 hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"

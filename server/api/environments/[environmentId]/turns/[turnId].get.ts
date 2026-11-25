@@ -21,6 +21,7 @@ import {
 } from "../../../../analytics/omissions";
 import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
 import { turnUsage } from "../../../../analytics/usage";
+import { conversationContext } from "../../../../analytics/turn-context";
 
 /** One turn with its tool calls and the context items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
@@ -104,14 +105,32 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         turnId,
         kept.map(({ item }) => item.id),
       );
-      return { row, calls, items, omissions, unavailable, usage, lineage };
+      const context =
+        row.turn.conversationId === null
+          ? null
+          : await conversationContext(tx, chain, {
+              id: row.turn.id,
+              conversationId: row.turn.conversationId,
+              startedAt: row.turn.startedAt,
+            });
+      return {
+        row,
+        calls,
+        items,
+        omissions,
+        unavailable,
+        usage,
+        lineage,
+        context,
+      };
     },
     { projectId, snapshot: true },
   );
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const { row, calls, items, omissions, unavailable, usage, lineage } = found;
+  const { row, calls, items, omissions, unavailable, usage, lineage, context } =
+    found;
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -158,6 +177,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   return {
     ...toTurnSummary(row.turn, counts),
     conversationKey: row.conversationKey,
+    conversation: context,
     agent:
       row.agentId === null || row.serviceName === null
         ? null

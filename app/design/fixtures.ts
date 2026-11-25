@@ -264,6 +264,7 @@ export const TURN: TurnDetail = {
   conversationKey: FEATURED_CONVERSATION.key,
   usage: null,
   unavailableOmissions: [],
+  conversation: null,
   omissionsByKind: {
     context_ignored: 0,
     no_retrieval: 0,

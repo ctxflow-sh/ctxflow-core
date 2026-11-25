@@ -3,7 +3,7 @@
 import { ChevronLeft } from "@lucide/vue";
 import { z } from "zod";
 import { isAbort, isNotFound } from "@/lib/errors";
-import type { Page, TurnSummary } from "#shared/agent-read";
+import type { TurnSummary } from "#shared/agent-read";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import ConversationHeader from "@/components/views/ConversationHeader.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
@@ -14,10 +14,6 @@ import { TONE_TEXT } from "@/lib/state-tone";
 import TurnTabs from "@/components/views/TurnTabs.vue";
 import TurnTimeline from "@/components/views/TurnTimeline.vue";
 import ViewError from "@/components/views/ViewError.vue";
-
-/** Turns per request and requests at most, when listing the turns of the conversation for the tabs. */
-const TABS_PAGE = 100;
-const TABS_MAX_PAGES = 5;
 
 const view = await useEnvironmentView();
 const route = useRoute();
@@ -54,85 +50,23 @@ const failed = computed(
     error.value !== undefined && error.value !== null && !isAbort(error.value),
 );
 
-/** The turns of a conversation as the tabs know them; `complete` when the list is whole. */
-interface Siblings {
-  turns: TurnSummary[];
-  complete: boolean;
-}
-
 /**
- * Turns of the conversation, followed page by page; the open turn is always among them. Keyed by
- * conversation; see the watch below for when it is fetched again.
+ * A window of turns around the open one, for the tabs only. The totals, the previous and next
+ * turn come from `turn.conversation`, so a failed request here leaves the header and the keys
+ * right and only the tab strip empty.
  */
-const { data: siblings, refresh: refreshTabs } = await useAsyncData(
-  `turn-tabs-${view.environmentId}-${detail.value?.conversationId ?? "none"}`,
-  async (): Promise<Siblings> => {
-    const open = detail.value;
-    if (open === null || open === undefined || open.conversationId === null) {
-      return { turns: [], complete: true };
-    }
-    const all: TurnSummary[] = [];
-    let cursor: string | undefined;
-    let complete = false;
+const { data: tabs } = await useAsyncData(
+  // The turn count is in the key: a new turn in the conversation fetches the window again.
+  `turn-tabs-${view.environmentId}-${parsed.data}-${detail.value?.conversation?.turnCount ?? 0}`,
+  async (): Promise<TurnSummary[]> => {
     try {
-      for (let i = 0; i < TABS_MAX_PAGES; i++) {
-        const page: Page<TurnSummary> = await requestFetch(
-          `/api/environments/${eid}/conversations/${open.conversationId}/turns`,
-          { query: { limit: TABS_PAGE, cursor } },
-        );
-        all.push(...page.items);
-        if (page.nextCursor === null) {
-          complete = true;
-          break;
-        }
-        cursor = page.nextCursor;
-      }
+      return await requestFetch<TurnSummary[]>(
+        `/api/environments/${eid}/turns/${parsed.data}/neighbours`,
+      );
     } catch {
-      // The tabs are a convenience: without them the turn still shows.
-    }
-    const hasOpen = all.some((t) => t.id === open.id);
-    return {
-      turns: hasOpen ? all : [...all, open],
-      // A list that lacks the open turn (a read that lags) is not the conversation.
-      complete: complete && hasOpen,
-    };
-  },
-);
-
-/** The tab list is the conversation's only if it holds the open turn (it can predate a new one). */
-const listHasOpen = computed(
-  () =>
-    turn.value !== null &&
-    (siblings.value?.turns.some((t) => t.id === turn.value?.id) ?? false),
-);
-/**
- * Moving to another turn reuses the entry of the conversation (Nuxt does not run the handler
- * again): refetch whenever the list lacks the open turn or was partial or failed. Client only:
- * the server just fetched it.
- */
-watch(
-  () => turn.value?.id,
-  () => {
-    if (
-      import.meta.client &&
-      turn.value?.conversationId !== null &&
-      (!listHasOpen.value || siblings.value?.complete !== true)
-    ) {
-      void refreshTabs();
+      return [];
     }
   },
-  { immediate: true },
-);
-/** The turns of the conversation; a turn outside any conversation is its own list. */
-const turns = computed<TurnSummary[]>(() => {
-  if (listHasOpen.value) return siblings.value?.turns ?? [];
-  return turn.value === null ? [] : [turn.value];
-});
-/** The list holds every turn of the conversation: only then are the header totals the total. */
-const turnsComplete = computed(
-  () =>
-    turn.value?.conversationId === null ||
-    (listHasOpen.value && siblings.value?.complete === true),
 );
 
 const title = computed(() => {
@@ -203,15 +137,23 @@ function queryString(v: unknown): string | null {
           :agent="turn.agent"
           :conversation-key="turn.conversationKey"
           :trace-id="turn.traceId"
-          :turns="turns"
-          :complete="turnsComplete"
+          :turn-count="turn.conversation?.turnCount ?? 1"
+          :started-at="turn.conversation?.startedAt ?? turn.startedAt"
+          :ended-at="turn.conversation?.endedAt ?? turn.endedAt"
+          :omissions-by-kind="
+            turn.conversation?.omissionsByKind ?? turn.omissionsByKind
+          "
         />
         <TurnTabs
-          v-if="turns.length > 1"
+          v-if="turn.conversation && turn.conversation.turnCount > 1"
           class="mt-3"
-          :turns="turns"
+          :turns="tabs ?? []"
           :current-id="turn.id"
-          :turn-to="(t) => view.pathOf(`turns/${t.id}`)"
+          :prev-id="turn.conversation.prevTurnId"
+          :next-id="turn.conversation.nextTurnId"
+          :position="turn.conversation.position"
+          :turn-count="turn.conversation.turnCount"
+          :turn-to="(id) => view.pathOf(`turns/${id}`)"
         />
         <StoppedSignals :signals="stopped" class="mt-3" />
         <div :key="turn.id" class="mt-6 flex flex-col gap-6">

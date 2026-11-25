@@ -206,7 +206,32 @@ export interface TurnUsage {
   items: ItemUsage[];
 }
 
+/**
+ * Where a turn sits in its conversation, computed by the server for the open turn (turns are
+ * ordered by start time, then id). The totals and prev/next of a view come from here, never from
+ * a list of turns assembled by the client.
+ */
+export interface ConversationContext {
+  turnCount: number;
+  /** 1-based position of the turn among the turns of the conversation. */
+  position: number;
+  prevTurnId: number | null;
+  nextTurnId: number | null;
+  /** First start and last end among the turns of the conversation (ISO 8601). */
+  startedAt: string | null;
+  endedAt: string | null;
+  /** Omissions of the whole conversation by kind (null: not measurable here, never 0). */
+  omissionsByKind: OmissionCounts;
+}
+
+/** Query of `GET .../turns/:turnId/neighbours`: how many turns to return on each side. */
+export const neighboursQuerySchema = z.object({
+  radius: z.coerce.number().int().min(1).max(20).default(10),
+});
+
 export interface TurnDetail extends TurnSummary {
+  /** The conversation the turn belongs to; null when it names none. */
+  conversation: ConversationContext | null;
   /** The conversation id as emitted by the instrumentation; null when the turn names none. */
   conversationKey: string | null;
   agent: AgentRef | null;

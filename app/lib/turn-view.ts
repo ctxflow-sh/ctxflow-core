@@ -233,20 +233,6 @@ export function tabTone(
   return null;
 }
 
-/** Sum of the omissions of the turns, for the conversation header icons; a kind no turn measures stays null. */
-export function sumCounts(list: OmissionCounts[]): OmissionCounts {
-  const add = (k: keyof OmissionCounts): number | null =>
-    list.every((c) => c[k] === null)
-      ? null
-      : list.reduce((n, c) => n + (c[k] ?? 0), 0);
-  return {
-    stale_context: add("stale_context"),
-    no_retrieval: add("no_retrieval"),
-    tool_failed: add("tool_failed"),
-    context_ignored: add("context_ignored"),
-  };
-}
-
 /** `420 ms`, `2.1 s`. */
 export function formatMs(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;

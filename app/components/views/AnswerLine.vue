@@ -14,6 +14,7 @@ const props = defineProps<{
   retrieved: number;
 }>();
 
+const usage = computed(() => props.turn.usage);
 const items = computed(() => props.turn.usage?.items ?? []);
 const used = computed(() => items.value.filter((i) => i.used).length);
 const provisional = computed(
@@ -40,7 +41,7 @@ const fmt = new Intl.NumberFormat("en-GB");
       >{{ fmt.format(turn.tokensOut) }} tokens</span
     >
     <span
-      v-if="items.length > 0 && provisional"
+      v-if="usage !== null && !usage.complete"
       class="text-sm text-muted-foreground"
       data-testid="answer-usage-incomplete"
       >Usage scoring incomplete</span

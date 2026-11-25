@@ -13,19 +13,33 @@ import { tabTone } from "@/lib/turn-view";
 import type { TurnSummary } from "#shared/agent-read";
 
 const props = defineProps<{
+  /** A window of turns around the open one, for the tabs; empty when it could not be loaded. */
   turns: TurnSummary[];
   currentId: number;
-  turnTo: (tab: TurnSummary) => RouteLocationRaw;
+  /** Previous and next turn, from the server: the tabs never decide them. */
+  prevId: number | null;
+  nextId: number | null;
+  /** 1-based position of the open turn and the turns of the conversation. */
+  position: number;
+  turnCount: number;
+  turnTo: (turnId: number) => RouteLocationRaw;
 }>();
 
 const index = computed(() =>
   props.turns.findIndex((t) => t.id === props.currentId),
 );
-const prev = computed(() => props.turns[index.value - 1] ?? null);
-const next = computed(() => props.turns[index.value + 1] ?? null);
+/** Turns of the conversation outside the window, on each side (tabs show only a window). */
+const hiddenBefore = computed(() =>
+  index.value < 0 ? 0 : props.position - 1 - index.value,
+);
+const hiddenAfter = computed(() =>
+  index.value < 0
+    ? 0
+    : props.turnCount - props.position - (props.turns.length - 1 - index.value),
+);
 const steps = computed(() => [
   {
-    tab: prev.value,
+    id: props.prevId,
     icon: ChevronLeft,
     label: "Previous turn",
     keys: "ArrowLeft",
@@ -33,7 +47,7 @@ const steps = computed(() => [
     testid: "turn-prev",
   },
   {
-    tab: next.value,
+    id: props.nextId,
     icon: ChevronRight,
     label: "Next turn",
     keys: "ArrowRight",
@@ -61,7 +75,7 @@ function issuesOf(tab: TurnSummary): string {
 /** Key to the turn it opens: previous or next. */
 const TARGET: Record<
   string,
-  (prev: TurnSummary | null, next: TurnSummary | null) => TurnSummary | null
+  (prev: number | null, next: number | null) => number | null
 > = {
   ArrowLeft: (prev) => prev,
   k: (prev) => prev,
@@ -96,7 +110,7 @@ useEventListener(
   (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     if (typing(e.target) || inOverlay(e.target)) return;
-    const to = TARGET[e.key]?.(prev.value, next.value) ?? null;
+    const to = TARGET[e.key]?.(props.prevId, props.nextId) ?? null;
     if (to === null) return;
     e.preventDefault();
     void navigateTo(props.turnTo(to));
@@ -110,10 +124,17 @@ useEventListener(
     class="flex items-center gap-2"
     data-testid="turn-tabs"
   >
-    <ul class="flex flex-1 flex-wrap gap-1.5">
+    <ul class="flex flex-1 flex-wrap items-center gap-1.5">
+      <li
+        v-if="hiddenBefore > 0"
+        class="text-sm text-muted-foreground tabular-nums"
+        data-testid="turns-hidden-before"
+      >
+        {{ hiddenBefore }} earlier
+      </li>
       <li v-for="t in turns" :key="t.id">
         <NuxtLink
-          :to="turnTo(t)"
+          :to="turnTo(t.id)"
           :class="[
             'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm tabular-nums',
             t.id === currentId
@@ -137,12 +158,19 @@ useEventListener(
           <span class="sr-only">: {{ issuesOf(t) }}</span>
         </NuxtLink>
       </li>
+      <li
+        v-if="hiddenAfter > 0"
+        class="text-sm text-muted-foreground tabular-nums"
+        data-testid="turns-hidden-after"
+      >
+        {{ hiddenAfter }} later
+      </li>
     </ul>
     <div class="flex gap-1">
       <template v-for="s in steps" :key="s.testid">
         <NuxtLink
-          v-if="s.tab"
-          :to="turnTo(s.tab)"
+          v-if="s.id !== null"
+          :to="turnTo(s.id)"
           class="inline-flex size-8 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground"
           :aria-label="s.label"
           :aria-keyshortcuts="s.keys"
