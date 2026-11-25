@@ -262,7 +262,7 @@ Try it: `curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json
 
 ### Read API
 
-Minimal read API over the canonical model (M06; not the M08 UI), permission `environment:read`, contract in `shared/agent-read.ts` (zod params, typed responses), keyset pagination (`limit`, `cursor`) by (time, id): `GET /api/environments/:id/conversations`, `GET .../conversations/:cid/turns`, `GET .../turns/:tid` (with its `omissions`, see Omissions). Another tenant's environment answers 404. A tool call lists at most 200 context items (`contextItemsTruncated`); turn detail is read in one snapshot. Examples: `docs/onboarding.md`.
+Minimal read API over the canonical model (M06; not the M08 UI), permission `environment:read`, contract in `shared/agent-read.ts` (zod params, typed responses), keyset pagination (`limit`, `cursor`) by (time, id): `GET /api/environments/:id/conversations`, `GET .../conversations/:cid/turns`, `GET .../turns/:tid` (with its `omissions`, see Omissions). Another tenant's environment answers 404. `TurnSummary.omissionsByKind` counts the omissions of the turn per kind (`null` for a kind the environment cannot compute, never 0; same kinds as the conversation list). `ToolCallView.startedAt` / `endedAt` are the ISO times of the call's span (`endedAt` is stored since migration 0039: `null` in rows normalized before it, until they are normalized again). The span status message is never stored (ingest rejects it as content). A tool call lists at most 200 context items (`contextItemsTruncated`); turn detail is read in one snapshot. Examples: `docs/onboarding.md`.
 
 ### Consulted catalog
 
