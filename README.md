@@ -281,7 +281,7 @@ Per-environment views of the index, the sources and what agents retrieved (M13).
 - `GET /api/environments/:environmentId/data/index-health` (needs S9): C1 coverage of the live chunks per index and in total, ID stability per `id_mode`, adds, updates and deletes per day, lag from source to index (median, p95, max, pending). The lag needs the source observer at N2 and `ctxflow.source_hash` in the index C1.
 - `GET .../data/sources?cursor&limit` (needs S10; the index columns also S9): one row per source with version, hash (N2), level, `op`, `lastChangedAt`, live chunks, `indexUpToDate` and `deletedStillIndexed`, plus totals. Keyset pagination; deleted-but-indexed first.
 - `GET .../data/never-retrieved?level=documents|chunks&cursor&limit` (needs S4 and S9): live chunks, or documents with at least one such chunk, that no agent retrieved in the range, with a guard that checks that the retrieved ids match the index chunk ids.
-- `GET .../capabilities` (above) is the fourth view, the Signals page.
+- `GET .../capabilities` (above) is the fourth view, the Data received page.
 
 Examples: `docs/onboarding.md`.
 

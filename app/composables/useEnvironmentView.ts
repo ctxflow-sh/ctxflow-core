@@ -34,7 +34,7 @@ export async function useEnvironmentView() {
     { data: caps, error: capsError, refresh: refreshCaps },
     { data: keys, refresh: refreshKeys },
   ] = await Promise.all([
-    useFetch(`/api/projects/${pid}/environments`),
+    useProjectEnvironments(projectId),
     useFetch<EnvironmentCapabilities>(`/api/environments/${eid}/capabilities`),
     // Needs `apiKey:read`; a role without it gets no keys, which reads as "no key".
     useFetch(`/api/projects/${pid}/environments/${eid}/api-keys`, {
@@ -82,9 +82,13 @@ export async function useEnvironmentView() {
     return keys.value.some((k) => k.revokedAt === null) ? "waiting" : "empty";
   });
 
-  /** Reloads the signals and the keys: the "check again" action. */
+  /** Reloads the signals, the keys and the status line: the "check again" action. */
   async function recheck(): Promise<void> {
-    await Promise.all([refreshCaps(), refreshKeys()]);
+    await Promise.all([
+      refreshCaps(),
+      refreshKeys(),
+      refreshNuxtData(environmentStatusKey(environmentId)),
+    ]);
   }
 
   // Until the first span lands the page asks again by itself, and says so when data arrives.
@@ -156,7 +160,7 @@ export async function useEnvironmentView() {
     /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
-    /** Project page, where the API keys are created. */
+    /** Where the API keys are managed: the project page until the Keys view exists (phase 3b). */
     keysHref: `/projects/${pid}`,
   };
 }

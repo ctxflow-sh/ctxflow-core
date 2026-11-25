@@ -51,9 +51,8 @@ const CASES = [
       <ChevronLeft class="size-4" /> Design mockups
     </NuxtLink>
     <ViewHeader
-      eyebrow="R4 · H9 · design"
       title="Stale chunk: what is current now"
-      description="Next to a stale mark, the reader sees the version and hash that the source has today, or that it was deleted, without opening the evidence."
+      info="Next to a stale mark, the reader sees the version and hash that the source has today, or that it was deleted, without opening the evidence."
     />
 
     <DesignNotes title="Design notes · proposed contract and rules">

@@ -29,7 +29,6 @@ import {
   type PathError,
 } from "@/lib/adapters";
 import { errorMessage, errorStatus, isNotFound } from "@/lib/errors";
-import { environmentPath } from "@/lib/nav";
 
 const route = useRoute();
 const projectId = String(route.params.id);
@@ -39,9 +38,8 @@ const eid = encodeURIComponent(environmentId);
 const base = `/api/projects/${pid}/environments/${eid}/adapters`;
 const { can, role } = useOrgRole();
 
-const { data: environments, error: environmentsError } = await useFetch(
-  `/api/projects/${pid}/environments`,
-);
+const { data: environments, error: environmentsError } =
+  await useProjectEnvironments(projectId);
 const environment = environmentsError.value
   ? undefined
   : environments.value?.find((e) => e.id === environmentId);
@@ -369,16 +367,9 @@ function onInput(value: string): void {
 
 <template>
   <div class="mx-auto max-w-6xl pb-16">
-    <NuxtLink
-      :to="environmentPath(projectId, environmentId)"
-      class="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-    >
-      {{ environment.name }}
-    </NuxtLink>
     <ViewHeader
-      :eyebrow="`Observe · ${environment.name}`"
       title="Adapters"
-      :description="`Observer adapters of the ${environment.name} environment: declarative documents that the worker verifies and applies. Create, review, sign and publish them here, not only through the session API.`"
+      info="Observer adapters of this environment: declarative documents that the worker verifies and applies. Create, review, sign and publish them here, not only through the session API."
     >
       <Button
         v-if="canManage && !denied"

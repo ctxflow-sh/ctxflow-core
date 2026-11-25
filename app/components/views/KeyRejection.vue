@@ -2,12 +2,8 @@
 /** "Rejected 2 min ago · revoked": the last 401 of a key, with the fix behind an (i). */
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
-import {
-  REJECTION_HELP,
-  REJECTION_LABEL,
-  formatAgo,
-  type KeyRejection,
-} from "@/lib/api-keys";
+import type { KeyRejection } from "#shared/api-keys";
+import { REJECTION_HELP, REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
 import { formatDateTime } from "@/lib/format";
 
 const props = defineProps<{

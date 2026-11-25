@@ -1,19 +1,59 @@
 <script setup lang="ts">
-/** Signals S1 to S11 of the environment: which ones arrive, which stopped and what each one unlocks. */
-import SignalCoverage from "@/components/views/SignalCoverage.vue";
+/** What the environment sends: which signals arrive, which stopped and what each one unlocks. */
+import AlertLine from "@/components/views/AlertLine.vue";
+import DataReceived from "@/components/views/DataReceived.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { ingestTone } from "#shared/environment-status";
+import { formatDateTime } from "@/lib/format";
 
 const env = await useEnvironmentView();
-useHead({ title: () => `Signals · ${env.environmentName} · ctxflow` });
+useHead({ title: () => `Data received · ${env.environmentName} · ctxflow` });
+
+const { data: status } = await useEnvironmentStatus(env.environmentId);
+/** Silence is an alert unless the environment is Development, where it is the normal state. */
+const silent = computed(() => {
+  const s = status.value;
+  return s !== null &&
+    s !== undefined &&
+    s.state === "silent" &&
+    s.lastEventAt !== null &&
+    ingestTone(s.state, s.kind) === "attention"
+    ? s.lastEventAt
+    : null;
+});
+const stopped = computed(() => status.value?.stopped[0] ?? null);
+const rejection = computed(() => status.value?.rejection ?? null);
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
+  <div class="mx-auto flex max-w-4xl flex-col gap-4 sm:gap-5">
     <ViewHeader
-      :eyebrow="`Observe · ${env.environmentName}`"
-      title="Signals"
-      description="What the environment sends, what stopped and what each signal unlocks."
+      title="Data received"
+      info="What the environment sends, what stopped and what each signal unlocks."
+      class="!mb-0"
     />
-    <SignalCoverage :caps="env.caps.value" />
+    <!-- One alert per screen: a rejected key outranks silence, silence outranks a stopped signal. -->
+    <AlertLine
+      v-if="rejection"
+      tone="failed"
+      :action="{ label: 'Keys', to: env.keysHref }"
+    >
+      Data rejected: key
+      <strong class="font-medium">{{ rejection.keyName }}</strong>
+      is
+      {{
+        rejection.reason === "revoked"
+          ? "revoked and still in use"
+          : "sent with a wrong secret"
+      }}.
+    </AlertLine>
+    <AlertLine v-else-if="silent" tone="attention">
+      No data since {{ formatDateTime(silent) }}.
+    </AlertLine>
+    <AlertLine v-else-if="stopped" tone="attention">
+      {{ stopped.name }} stopped {{ stopped.daysAgo }} days ago; turns keep
+      arriving.
+    </AlertLine>
+    <DataReceived :caps="env.caps.value" />
   </div>
 </template>

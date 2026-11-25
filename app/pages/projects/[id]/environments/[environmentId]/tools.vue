@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const env = await useEnvironmentView();
-useHead({ title: () => `Actions · ${env.environmentName} · ctxflow` });
+useHead({ title: () => `Tools · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
 const route = useRoute();
@@ -139,9 +139,8 @@ const conversationTo = (row: { conversationId: number | null }) =>
 <template>
   <div class="mx-auto max-w-6xl">
     <ViewHeader
-      :eyebrow="`Observe · ${env.environmentName}`"
-      title="Actions per user"
-      description="Tool calls made on behalf of each end user. Identity is the user id as the agent sent it; it is not verified."
+      title="Tools"
+      info="Tool calls made on behalf of each end user. Identity is the user id as the agent sent it; it is not verified."
     />
     <EnvironmentGate
       :state="env.state.value"

@@ -30,7 +30,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
   // Entry, as a new user would find it: the sidebar, then the project, then the environment.
   await page.goto("/");
-  await page.getByTestId("nav-/projects").click();
+  await page.getByTestId("nav-projects").click();
   await page.getByTestId("project-row-ctxobs").getByRole("link").click();
   await page.getByTestId("env-view-prod-conversations").click();
 

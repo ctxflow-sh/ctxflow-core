@@ -43,9 +43,8 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
       <ChevronLeft class="size-4" /> Design mockups
     </NuxtLink>
     <ViewHeader
-      eyebrow="R4 · H10 · design"
       title="Signals that do not apply"
-      description="A RAG agent without tools has no tool spans (S3). Today every item that needs S3 says so on its own. Proposed: one quiet line per missing signal and per surface."
+      info="A RAG agent without tools has no tool spans (S3). Today every item that needs S3 says so on its own. Proposed: one quiet line per missing signal and per surface."
     />
 
     <DesignNotes title="Design notes · the rule">

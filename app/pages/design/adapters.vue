@@ -50,9 +50,8 @@ const current = ADAPTERS[0]?.published ?? null;
       Design mockups
     </NuxtLink>
     <ViewHeader
-      eyebrow="R4 · H1 · design"
       title="Adapters"
-      :description="`Observer adapters of the ${ENV_NAME} environment: declarative documents that the worker verifies and applies. Create, review, sign and publish them here, not only through the session API.`"
+      :info="`Observer adapters of the ${ENV_NAME} environment: declarative documents that the worker verifies and applies. Create, review, sign and publish them here, not only through the session API.`"
     >
       <Button type="button" data-testid="new-adapter"
         ><Plus /> New adapter</Button

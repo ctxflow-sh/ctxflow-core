@@ -23,11 +23,7 @@ defineProps<{
     >
       <ChevronLeft class="size-4" /> Design mockups
     </NuxtLink>
-    <ViewHeader
-      eyebrow="Observe · support-bot · M13"
-      :title="title"
-      :description="description"
-    />
+    <ViewHeader :title="title" :info="description" />
     <DesignNotes :title="notesTitle">
       <slot name="notes" />
       <h3>Proposed navigation</h3>

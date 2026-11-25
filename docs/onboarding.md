@@ -17,7 +17,7 @@ On first sign-in ctxflow asks for an organization name. All projects, keys and m
 
 Open `<core>/projects` and create a project. It starts with three environments, always in this order: Development (`dev`), Staging (`staging`) and Production (`prod`). Add more on the project page. An environment is where data from one deployment of your agent goes, and each one has its own keys and its own views.
 
-The project page shows the project id, the OTLP endpoint (with a copy button) and, for every environment, its id and links to its views (Conversations, Actions, Catalog, Usage).
+The project page shows the project id, the OTLP endpoint (with a copy button) and, for every environment, its id and links to its views (Conversations, Tools, Documents, Usage).
 
 ## 4. Create an API key
 
@@ -47,12 +47,12 @@ Message content (prompts, tool inputs and outputs) is never accepted: a request 
 
 ## 6. See the results in the web app
 
-Open the project page and use the links of the environment, or the **Environment** group of the sidebar (it shows the environment you opened last).
+Open the project page and use the links of the environment, or the sidebar, which lists the views of the environment shown in the top bar (the one you opened last, on pages that belong to the organization). The bar shows the environment and one line with the state of its ingest: receiving, silent (no data for over 24 hours), rejected (a revoked or wrong key is still in use), waiting for data, or no key. Use the environment menu to switch environment or project.
 
 A new environment shows one of two screens instead of the views:
 
 - **No data yet**: no key has been used. It shows the endpoint, the exporter settings and a link to this guide.
-- **Waiting for the first spans**: a key exists, no span has arrived. The page asks again every few seconds and opens the data by itself, with a message, when the first span lands. Allow up to a minute after a turn ends (see "When data appears").
+- **Waiting for the first trace**: a key exists, no span has arrived. The page asks again every few seconds and opens the data by itself, with a message, when the first span lands. Allow up to a minute after a turn ends (see "When data appears").
 
 The views:
 
@@ -60,19 +60,19 @@ The views:
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Conversations | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                               |
 | Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side), tokens and usage. |
-| Actions       | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                        |
-| Catalog       | The documents your agent retrieved (by `source_id`): times retrieved, turns, how many times the answer overlapped them, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                         |
+| Tools         | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                        |
+| Documents     | The documents your agent retrieved (by `source_id`): times retrieved, turns, how many times the answer overlapped them, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                         |
 | Usage         | The metrics M3, M4, M5, M8 and C6 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                                                                                                |
 | Index         | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs S9.                                                                                                                       |
 | Sources       | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs S10.                                                                                                                                 |
-| Signals       | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                       |
+| Data received | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                       |
 
 **"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow-edge usage evaluator". Send that data and the figure appears; nothing else to configure. The signals:
 
 | Signal | Name               | Unlocked by                                                                                                            |
 | ------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | S1     | Turn               | Agent spans (`agent.turn` of ctxflow-otel, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN)                       |
-| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Actions)                              |
+| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Tools)                                |
 | S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow-otel tool calls)                                               |
 | S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                           |
 | S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                             |
@@ -81,7 +81,7 @@ The views:
 | S9     | Index observer     | [Index observer](edge-quickstart.md#observer-index) (`observe index`)                                                  |
 | S10    | Source observer    | [Source observer](edge-quickstart.md#observer-source) (`observe source`)                                               |
 
-S8 (Ingestion) and S11 (Target system) are **not collected by this version**: the Signals page shows them as such, not as "n/a". Observers N1 and N2 are explained in [Observer levels](edge-quickstart.md#observer-levels).
+S8 (Ingestion) and S11 (Target system) are **not collected by this version**: the Data received page shows them as such, not as "n/a". Observers N1 and N2 are explained in [Observer levels](edge-quickstart.md#observer-levels).
 
 ## 7. Read the results through the API
 
