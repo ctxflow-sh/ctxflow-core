@@ -36,6 +36,10 @@ const tools = computed(() => props.calls.filter((c) => !c.retrieval));
 const hasChunks = computed(() =>
   retrievals.value.some((r) => r.chunks.length > 0),
 );
+/** The server's verdict: the turn answered without retrieving where it should have. */
+const noRetrieval = computed(
+  () => (props.turn.omissionsByKind.no_retrieval ?? 0) > 0,
+);
 const provisional = computed(
   () =>
     props.turn.usage !== null &&
@@ -97,6 +101,13 @@ const provisional = computed(
           :missing="missing.metadata"
         />
       </template>
+      <p
+        v-else-if="!noRetrieval"
+        class="text-sm text-muted-foreground"
+        data-testid="no-retrieval-call"
+      >
+        No retrieval call in this turn.
+      </p>
       <p
         v-else
         class="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2.5 text-sm sm:px-4"

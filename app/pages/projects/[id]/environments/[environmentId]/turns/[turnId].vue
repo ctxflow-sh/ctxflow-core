@@ -54,16 +54,26 @@ const failed = computed(
     error.value !== undefined && error.value !== null && !isAbort(error.value),
 );
 
-/** Turns of the conversation, followed page by page; the open turn is always among them. */
+/** The turns of a conversation as the tabs know them; `complete` when the list is whole. */
+interface Siblings {
+  turns: TurnSummary[];
+  complete: boolean;
+}
+
+/**
+ * Turns of the conversation, followed page by page; the open turn is always among them. Keyed by
+ * conversation: moving between its turns reuses the list while it holds the open turn.
+ */
 const { data: siblings } = await useAsyncData(
-  `turn-tabs-${view.environmentId}-${parsed.data}`,
-  async (): Promise<TurnSummary[]> => {
+  `turn-tabs-${view.environmentId}-${detail.value?.conversationId ?? "none"}`,
+  async (): Promise<Siblings> => {
     const open = detail.value;
     if (open === null || open === undefined || open.conversationId === null) {
-      return [];
+      return { turns: [], complete: true };
     }
     const all: TurnSummary[] = [];
     let cursor: string | undefined;
+    let complete = false;
     try {
       for (let i = 0; i < TABS_MAX_PAGES; i++) {
         const page: Page<TurnSummary> = await requestFetch(
@@ -71,21 +81,41 @@ const { data: siblings } = await useAsyncData(
           { query: { limit: TABS_PAGE, cursor } },
         );
         all.push(...page.items);
-        if (page.nextCursor === null) break;
+        if (page.nextCursor === null) {
+          complete = true;
+          break;
+        }
         cursor = page.nextCursor;
       }
     } catch {
       // The tabs are a convenience: without them the turn still shows.
     }
-    return all.some((t) => t.id === open.id) ? all : [...all, open];
+    return {
+      turns: all.some((t) => t.id === open.id) ? all : [...all, open],
+      complete,
+    };
+  },
+  {
+    getCachedData: (key, nuxtApp) => {
+      const cached: Siblings | undefined = nuxtApp.payload.data[key];
+      const open = detail.value;
+      return cached?.complete === true &&
+        open !== null &&
+        open !== undefined &&
+        cached.turns.some((t) => t.id === open.id)
+        ? cached
+        : undefined;
+    },
   },
 );
 /** The turns of the conversation; a turn outside any conversation is its own list. */
 const turns = computed<TurnSummary[]>(() => {
-  const list = siblings.value ?? [];
+  const list = siblings.value?.turns ?? [];
   if (list.length > 0 || turn.value === null) return list;
   return [turn.value];
 });
+/** The list holds every turn of the conversation: only then are the header totals the total. */
+const turnsComplete = computed(() => siblings.value?.complete ?? false);
 
 const title = computed(() => {
   const t = turn.value;
@@ -114,6 +144,11 @@ const summary = computed(() =>
     : summaryOf(turn.value, calls.value, {
         retrieval: missing.value.retrieval.length === 0,
         tools: missing.value.tools.length === 0,
+        noRetrieval: (turn.value.omissionsByKind.no_retrieval ?? 0) > 0,
+        usageProvisional:
+          turn.value.usage !== null &&
+          turn.value.usage.assessments > 0 &&
+          !turn.value.usage.complete,
       }),
 );
 /** Deep links: `?chunk=<ref>` opens a chunk row, `?call=<id>` a tool row. */
@@ -151,6 +186,7 @@ function queryString(v: unknown): string | null {
           :conversation-key="turn.conversationKey"
           :trace-id="turn.traceId"
           :turns="turns"
+          :complete="turnsComplete"
         />
         <TurnTabs
           v-if="turns.length > 1"

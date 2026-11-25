@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { z } from "zod";
+import { LINEAGE_REASON_TEXT } from "../../shared/lineage.ts";
 import { waitNormalized } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
 import { expect, test } from "./fixtures.ts";
@@ -305,6 +306,13 @@ test("views say what is not available and which integration unlocks it, never a 
         "unknown",
       );
       await row.getByTestId("chunk-toggle").click();
+      await expect(row.getByTestId("chunk-reason")).toHaveAttribute(
+        "data-reason",
+        "no_source_signal",
+      );
+      await expect(row.getByTestId("chunk-reason")).toContainText(
+        LINEAGE_REASON_TEXT.no_source_signal,
+      );
       await expect(row.getByTestId("chunk-unlocked-by")).toContainText(
         unlockedBy("S10"),
       );

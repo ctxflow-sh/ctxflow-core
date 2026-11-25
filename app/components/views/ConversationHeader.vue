@@ -23,6 +23,8 @@ const props = defineProps<{
   /** Trace id of the open turn. */
   traceId: string;
   turns: TurnSummary[];
+  /** `turns` is every turn of the conversation; otherwise no total is shown. */
+  complete: boolean;
 }>();
 
 const started = computed(() => props.turns[0]?.startedAt ?? null);
@@ -58,6 +60,7 @@ const counts = computed(() =>
         >
       </p>
       <p
+        v-if="complete"
         class="text-sm text-muted-foreground tabular-nums"
         data-testid="conversation-meta"
       >
@@ -66,7 +69,7 @@ const counts = computed(() =>
         · {{ turns.length }} {{ turns.length === 1 ? "turn" : "turns" }}
       </p>
     </div>
-    <IssueIcons :counts="counts" />
+    <IssueIcons v-if="complete" :counts="counts" />
     <Popover>
       <PopoverTrigger
         class="ml-auto inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none sm:ml-0 hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"

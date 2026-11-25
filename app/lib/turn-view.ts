@@ -147,12 +147,23 @@ export function callRows(turn: TurnDetail): CallRow[] {
 export interface Measured {
   retrieval: boolean;
   tools: boolean;
+  /** The server's `no_retrieval` omission is on this turn. */
+  noRetrieval: boolean;
+  /** The usage assessment of the turn is incomplete: its verdicts may change. */
+  usageProvisional: boolean;
 }
 
 /** The figures of the retrieval: chunks, how many used, how many stale. */
-function retrievalParts(retrievals: CallRow[]): SummaryPart[] {
+function retrievalParts(
+  retrievals: CallRow[],
+  measured: Measured,
+): SummaryPart[] {
   if (retrievals.length === 0) {
-    return [{ text: "No retrieval", tone: "attention" }];
+    // Amber only on the server verdict: it leaves out agents that never retrieve and calls
+    // without a server twin, so a turn with no retrieval call is not always an omission.
+    return measured.noRetrieval
+      ? [{ text: "No retrieval", tone: "attention" }]
+      : [{ text: "No retrieval call", tone: "neutral" }];
   }
   const chunks = retrievals.flatMap((c) => c.chunks);
   const parts: SummaryPart[] = [
@@ -162,7 +173,8 @@ function retrievalParts(retrievals: CallRow[]): SummaryPart[] {
     },
   ];
   const scored = chunks.filter((c) => c.usage !== null);
-  if (scored.length > 0) {
+  // Verdicts of an incomplete assessment are provisional: no final figure.
+  if (scored.length > 0 && !measured.usageProvisional) {
     parts.push({
       text: `${scored.filter((c) => c.usage?.used === true).length} used`,
       tone: "neutral",
@@ -182,7 +194,10 @@ export function summaryOf(
   measured: Measured,
 ): SummaryPart[] {
   const parts = measured.retrieval
-    ? retrievalParts(calls.filter((c) => c.retrieval))
+    ? retrievalParts(
+        calls.filter((c) => c.retrieval),
+        measured,
+      )
     : [];
   const tools = calls.filter((c) => !c.retrieval);
   const failed = calls.filter((c) => c.status === "failed").length;

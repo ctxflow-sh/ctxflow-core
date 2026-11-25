@@ -9,8 +9,27 @@ import { formatMs, type CallRow } from "@/lib/turn-view";
 
 const props = defineProps<{ rows: CallRow[]; defaultOpen?: number | null }>();
 
-const open = ref(
-  new Set<number>(props.defaultOpen == null ? [] : [props.defaultOpen]),
+const open = ref(new Set<number>());
+const uid = useId();
+const detailId = (id: number): string => `call-detail-${uid}-${id}`;
+
+/** Opens the row of a call id; either span of a client and server pair matches. */
+watch(
+  () => props.defaultOpen,
+  async (id) => {
+    const row =
+      id === null || id === undefined
+        ? undefined
+        : props.rows.find((r) => r.spans.some((s) => s.id === id));
+    if (row === undefined) return;
+    open.value = new Set(open.value).add(row.id);
+    if (!import.meta.client) return;
+    await nextTick();
+    document
+      .getElementById(detailId(row.id))
+      ?.scrollIntoView({ block: "nearest" });
+  },
+  { immediate: true },
 );
 function toggle(id: number): void {
   const next = new Set(open.value);
@@ -35,7 +54,7 @@ function toggle(id: number): void {
         type="button"
         class="grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto_3.5rem_1rem] items-center gap-x-3 px-3 py-2.5 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40 sm:px-4"
         :aria-expanded="open.has(c.id)"
-        :aria-controls="`call-detail-${c.id}`"
+        :aria-controls="detailId(c.id)"
         data-testid="call-toggle"
         @click="toggle(c.id)"
       >
@@ -71,7 +90,7 @@ function toggle(id: number): void {
       </button>
       <div
         v-if="open.has(c.id)"
-        :id="`call-detail-${c.id}`"
+        :id="detailId(c.id)"
         class="flex flex-col gap-2 border-t border-dashed border-border bg-muted/30 px-3 py-3 text-sm sm:pr-4 sm:pl-12"
         data-testid="call-detail"
       >

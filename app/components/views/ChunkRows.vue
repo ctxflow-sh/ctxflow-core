@@ -2,7 +2,7 @@
 /**
  * One row per retrieved chunk (M2): `# · document vN · score · used / not used · source mark`.
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
- * expandable detail. Unknown states show nothing in the row: only the detail says why.
+ * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
  */
 import { ArrowRight, Check, ChevronRight, Minus } from "@lucide/vue";
 import { DECLARED_SOURCE_HASH } from "#shared/agent-read";
@@ -38,7 +38,23 @@ function moved(r: ChunkRow): boolean {
     (l.latest.version !== null && l.latest.version !== r.version)
   );
 }
-const detailId = (ref: string): string => `chunk-detail-${ref}`;
+/** Unique per list: the same ref can appear in two retrievals of one turn. */
+const uid = useId();
+const detailId = (ref: string): string => `chunk-detail-${uid}-${ref}`;
+
+watch(
+  () => props.defaultOpen,
+  async (ref) => {
+    if (!ref || !props.rows.some((r) => r.item.ref === ref)) return;
+    open.value = new Set(open.value).add(ref);
+    if (!import.meta.client) return;
+    await nextTick();
+    document
+      .getElementById(detailId(ref))
+      ?.scrollIntoView({ block: "nearest" });
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -158,6 +174,7 @@ const detailId = (ref: string): string => `chunk-detail-${ref}`;
               : 'text-muted-foreground'
           "
           data-testid="chunk-reason"
+          :data-reason="r.item.lineage.sourceReasonCode"
         >
           <template v-if="r.item.lineage.sourceState === 'unknown'"
             >Source state not known.

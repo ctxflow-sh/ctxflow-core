@@ -47,10 +47,15 @@ function issuesOf(tab: TurnSummary): string {
   const names = ISSUE_LIST.filter(
     (i) => (tab.omissionsByKind[i.kind] ?? 0) > 0,
   ).map((i) => i.label);
-  if (names.length > 0) return names.join(", ");
-  return Object.values(tab.omissionsByKind).every((n) => n === null)
-    ? "Issues not measured here"
-    : "No issues";
+  const kinds = Object.values(tab.omissionsByKind);
+  const partial = kinds.some((n) => n === null);
+  if (names.length > 0) {
+    return partial
+      ? `${names.join(", ")}; some kinds not measured`
+      : names.join(", ");
+  }
+  if (kinds.every((n) => n === null)) return "Issues not measured here";
+  return partial ? "No issues found; some kinds not measured" : "No issues";
 }
 
 /** Key to the turn it opens: previous or next. */
@@ -64,6 +69,16 @@ const TARGET: Record<
   j: (_prev, next) => next,
 };
 
+/** Focus is inside a menu, dialog, list box, combo box or popover: its own keys win. */
+function inOverlay(target: EventTarget | null): boolean {
+  const sel =
+    "[role=menu],[role=dialog],[role=listbox],[role=combobox],[data-reka-popper-content-wrapper]";
+  return (
+    (target instanceof Element && target.closest(sel) !== null) ||
+    document.activeElement?.closest(sel) != null
+  );
+}
+
 function typing(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -76,7 +91,8 @@ useEventListener(
   typeof window === "undefined" ? undefined : window,
   "keydown",
   (e: KeyboardEvent) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (typing(e.target) || inOverlay(e.target)) return;
     const to = TARGET[e.key]?.(prev.value, next.value) ?? null;
     if (to === null) return;
     e.preventDefault();
