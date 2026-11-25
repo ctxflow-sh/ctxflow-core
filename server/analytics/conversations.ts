@@ -3,18 +3,7 @@
  * first time the conversation was seen. The keyset is the order, so a cursor stays valid with the
  * same filters. A pure function of the database: the caller opens the tenant transaction.
  */
-import {
-  and,
-  desc,
-  eq,
-  exists,
-  gte,
-  inArray,
-  lt,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, desc, eq, exists, gte, lt, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {
   ConversationListFilters,
@@ -43,59 +32,7 @@ import {
   conversationOmissionKinds,
   withOmissionConversations,
 } from "./omissions";
-import { findPrincipal, logicalCallKey } from "./slice";
-
-/** Tool calls of a conversation: calls of kind `tool` (as Actions counts them) and those that failed. */
-interface ToolCounts {
-  calls: number;
-  failed: number;
-}
-
-/**
- * Tool calls per conversation among `conversationIds`. The unit is the logical call of kind `tool`
- * (a client + server pair counts once, retrieval and rerank are not tool calls), the same as the
- * actions view; `failed` are those with status error on either side.
- */
-async function toolCallCounts(
-  tx: TenantTx,
-  chain: LedgerContext,
-  conversationIds: number[],
-): Promise<Map<number, ToolCounts>> {
-  if (conversationIds.length === 0) return new Map();
-  const logical = tx
-    .select({
-      conversationId: turn.conversationId,
-      failed: sql<boolean>`bool_or(${toolCall.status} = 'error')`.as("failed"),
-    })
-    .from(turn)
-    .innerJoin(toolCall, eq(toolCall.turnId, turn.id))
-    .where(
-      and(
-        eq(turn.tenantId, chain.tenantId),
-        eq(turn.projectId, chain.projectId),
-        eq(turn.environmentId, chain.environmentId),
-        inArray(turn.conversationId, conversationIds),
-        sql`coalesce(${toolCall.kind}, 'tool') = 'tool'`,
-      ),
-    )
-    .groupBy(turn.conversationId, turn.id, logicalCallKey)
-    .as("logical");
-  const rows = await tx
-    .select({
-      conversationId: logical.conversationId,
-      calls: sql<number>`count(*)::int`,
-      failed: sql<number>`(count(*) filter (where ${logical.failed}))::int`,
-    })
-    .from(logical)
-    .groupBy(logical.conversationId);
-  return new Map(
-    rows.flatMap((r) =>
-      r.conversationId === null
-        ? []
-        : [[r.conversationId, { calls: r.calls, failed: r.failed }]],
-    ),
-  );
-}
+import { findPrincipal } from "./slice";
 
 /**
  * WHERE conditions of the conversations that match the list filters; null when none can match (an
@@ -226,9 +163,8 @@ export async function listConversations(
     .limit(query.limit + 1);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
-  // Facts of the page only: bounded by `limit` conversations, by turn and tool call indexes.
+  // Facts of the page only: bounded by `limit` conversations, by the turn index.
   const ids = page.map((r) => r.id);
-  const tools = present.has("S3") ? await toolCallCounts(tx, chain, ids) : null;
   const omissions = await conversationOmissionCounts(tx, chain, ids, kinds);
   const available = new Set(kinds);
   return {
@@ -243,8 +179,6 @@ export async function listConversations(
       firstSeen: r.firstSeen.toISOString(),
       lastSeen: r.lastSeen.toISOString(),
       turnCount: r.turnCount,
-      toolCalls: tools === null ? null : (tools.get(r.id)?.calls ?? 0),
-      failedToolCalls: tools === null ? null : (tools.get(r.id)?.failed ?? 0),
       omissionsByKind: omissionCountsOf(available, omissions.get(r.id)),
       omissionKindsUnavailable: unavailable,
     })),
@@ -269,7 +203,7 @@ export async function conversationIssueCounts(
 ): Promise<IssueCounts> {
   const filters = await conversationFilters(tx, chain, query);
   const present = await presentSignals(tx, chain);
-  const { available: kinds } = await conversationOmissionKinds(
+  const { available: kinds, unavailable } = await conversationOmissionKinds(
     tx,
     chain,
     present,
@@ -277,6 +211,7 @@ export async function conversationIssueCounts(
   const empty: IssueCounts = {
     conversations: 0,
     byKind: omissionCountsOf(new Set(kinds), undefined),
+    unavailable,
   };
   if (filters === null) return empty;
   const [totalRow] = await tx
@@ -299,5 +234,6 @@ export async function conversationIssueCounts(
   return {
     conversations: totalRow?.total ?? 0,
     byKind: omissionCountsOf(new Set(kinds), counts),
+    unavailable,
   };
 }

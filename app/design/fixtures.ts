@@ -183,7 +183,6 @@ export function omissionSummaryFor(state: DesignState): OmissionSummary {
 export function conversationsFor(state: DesignState): ConversationSummary[] {
   const caps = capabilitiesFor(state);
   const s2 = hasSignals(caps, ["S2"]);
-  const s3 = hasSignals(caps, ["S3"]);
   const kinds = omissionSummaryFor(state).kinds;
   /** Count of a kind in a conversation, null when the scenario cannot compute the kind. */
   const availableCount = (
@@ -196,8 +195,6 @@ export function conversationsFor(state: DesignState): ConversationSummary[] {
   return CONVERSATIONS.map((c) => ({
     ...c,
     principalRef: s2 ? c.principalRef : null,
-    toolCalls: s3 ? c.toolCalls : null,
-    failedToolCalls: s3 ? c.failedToolCalls : null,
     omissionsByKind: {
       context_ignored: availableCount("context_ignored", c),
       no_retrieval: availableCount("no_retrieval", c),
@@ -218,7 +215,6 @@ function conv(
   user: string | null,
   last: string,
   turns: number,
-  tools: number,
   failed: number,
   omissions: number,
 ): ConversationSummary {
@@ -234,8 +230,6 @@ function conv(
     ),
     lastSeen: last,
     turnCount: turns,
-    toolCalls: tools,
-    failedToolCalls: failed,
     // Sample split: the tool failures as given, the rest half stale and half with no overlap.
     omissionsByKind: {
       context_ignored: Math.floor(omissions / 2),
@@ -248,16 +242,16 @@ function conv(
 }
 
 const CONVERSATIONS: ConversationSummary[] = [
-  conv(12, SUPPORT, "usr_4821", "2026-11-22T09:47:00Z", 6, 9, 1, 4),
-  conv(11, SUPPORT, "usr_1077", "2026-11-22T09:31:00Z", 3, 4, 0, 2),
-  conv(10, BILLING, "usr_9d03", "2026-11-22T09:12:00Z", 4, 7, 2, 3),
-  conv(9, SUPPORT, "usr_4821", "2026-11-22T08:58:00Z", 2, 2, 0, 0),
-  conv(8, SUPPORT, "usr_5b6e", "2026-11-22T08:40:00Z", 8, 13, 0, 6),
-  conv(7, SUPPORT, null, "2026-11-22T08:21:00Z", 1, 0, 0, 1),
-  conv(6, BILLING, "usr_2c4a", "2026-11-21T17:05:00Z", 5, 8, 1, 2),
-  conv(5, SUPPORT, "usr_1077", "2026-11-21T16:44:00Z", 2, 3, 0, 1),
-  conv(4, SUPPORT, "usr_9d03", "2026-11-21T15:20:00Z", 3, 5, 0, 2),
-  conv(3, SUPPORT, "usr_5b6e", "2026-11-21T14:02:00Z", 7, 11, 1, 5),
+  conv(12, SUPPORT, "usr_4821", "2026-11-22T09:47:00Z", 6, 1, 4),
+  conv(11, SUPPORT, "usr_1077", "2026-11-22T09:31:00Z", 3, 0, 2),
+  conv(10, BILLING, "usr_9d03", "2026-11-22T09:12:00Z", 4, 2, 3),
+  conv(9, SUPPORT, "usr_4821", "2026-11-22T08:58:00Z", 2, 0, 0),
+  conv(8, SUPPORT, "usr_5b6e", "2026-11-22T08:40:00Z", 8, 0, 6),
+  conv(7, SUPPORT, null, "2026-11-22T08:21:00Z", 1, 0, 1),
+  conv(6, BILLING, "usr_2c4a", "2026-11-21T17:05:00Z", 5, 1, 2),
+  conv(5, SUPPORT, "usr_1077", "2026-11-21T16:44:00Z", 2, 0, 1),
+  conv(4, SUPPORT, "usr_9d03", "2026-11-21T15:20:00Z", 3, 0, 2),
+  conv(3, SUPPORT, "usr_5b6e", "2026-11-21T14:02:00Z", 7, 1, 5),
 ];
 
 /** Conversation shown by the timeline page. */

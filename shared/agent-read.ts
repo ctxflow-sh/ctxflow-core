@@ -57,6 +57,8 @@ export type OmissionCounts = Record<OmissionKind, number | null>;
 export interface IssueCounts {
   conversations: number;
   byKind: OmissionCounts;
+  /** The kinds that are null in `byKind`, each with its reason and what unlocks it. */
+  unavailable: UnavailableOmissionKind[];
 }
 
 const id = z.coerce.number().int().positive();
@@ -100,14 +102,6 @@ export interface ConversationSummary {
   firstSeen: string;
   lastSeen: string;
   turnCount: number;
-  /**
-   * Tool calls of the conversation, counted as the actions view counts them: logical calls of
-   * kind `tool` (a client + server pair counts once; retrieval and rerank calls are not tool
-   * calls). Null without S3.
-   */
-  toolCalls: number | null;
-  /** Of `toolCalls`, those with status error on either side (the actions `failures`); null without S3. */
-  failedToolCalls: number | null;
   /**
    * Omissions of the conversation by kind (`context_ignored` is "no overlap detected", a hint,
    * not an issue: a reader does not add it to the others). Null for a kind the environment
