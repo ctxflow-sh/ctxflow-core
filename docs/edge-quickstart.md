@@ -29,13 +29,13 @@ Only custody needs a key (ADR-014). Create it with `openssl rand -hex 32`; inges
 
 ## 2. Install the SDK
 
-Release 0.2 is on TestPyPI; the PyPI release comes after the first partner feedback. Dependencies come from PyPI, so keep it as an extra index:
+Release 0.2.0 goes to TestPyPI first, and to PyPI after the first partner feedback. From TestPyPI, dependencies come from PyPI, so keep it as an extra index:
 
 ```sh
-pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple ctxflow-otel==0.2.1
+pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple ctxflow-otel==0.2.0
 ```
 
-`ctxflow-otel` 0.2.1 pulls `ctxflow-semconv` 0.2.x. Once on PyPI: `pip install ctxflow-otel`.
+`ctxflow-otel` 0.2.0 pulls `ctxflow-semconv` 0.2.x. Once on PyPI: `pip install ctxflow-otel`.
 
 From local wheels (`ctxflow_semconv` and `ctxflow_otel`, both in the folder `dist`):
 
@@ -310,11 +310,11 @@ python agent.py
 
 The text goes to the core (default `CTXFLOW_CUSTODY=off`). For custody, the SDK is the only place where content can be removed: `export CTXFLOW_CUSTODY=on CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"` (the key is needed for chunk ids, usage and lineage). Never set `collector` here: there is no collector to remove the text (the SDK detects a ctxflow endpoint and applies `on`).
 
-<a id="upgrade-0-2-0"></a>
+<a id="upgrade-pre-release"></a>
 
-### Upgrading from 0.2.0: where did the edge worker go?
+### Upgrading from pre-release builds: where did the edge worker go?
 
-The edge worker (`ctxflow-edge-worker`, image `ghcr.io/oscarrollo/ctxflow-edge-worker`) is retired (ADR-013), with its three jobs:
+Pre-release builds had an edge worker (`ctxflow-edge-worker`, image `ghcr.io/oscarrollo/ctxflow-edge-worker`). It is retired (ADR-013) and is not part of 0.2.0, nor are its three jobs:
 
 - **Usage (`ctxflow-edge-worker usage`):** the SDK scores each turn in your process, and the collector's `usage` processor scores third-party instrumentation. Remove the `worker` service and the `--config=/etc/ctxflow/worker.yaml` argument (that file is no longer in the image: the collector does not start with it).
 - **Observers (`observe index`, `observe source`) and signed adapters:** ctxflow no longer reads your database or your document store. The index is observed from what writes it: the ingestion extras of the SDK (`ingest.*` spans) and the vector store client spans of OpenInference and OpenLLMetry. Remove the observer services, their SQLite state volume, the view's read-only role and `CTXFLOW_ADAPTER_PUBLIC_KEY`.
@@ -372,7 +372,7 @@ The collector health check (`curl localhost:13133`) only says the collector proc
 
 - **Config:** the `CTXFLOW_*` variables are valid (the same rules as `init()`).
 - **Custody and key:** `on` and `collector` need `CTXFLOW_HMAC_KEY`. With a key it prints the key id: compare it between the ingestion, agent and collector hosts. A key shorter than 32 bytes is a warning, as is `collector` while the exporter sends to ctxflow itself.
-- **Exporter:** the OTLP/HTTP traces endpoint of the SDK (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, and their `_HEADERS`). If it is the core (topology B), the core must accept the key; any other answer (your collector, topology A) counts as reachable.
+- **Exporter:** the OTLP/HTTP traces endpoint of the SDK (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, their `_HEADERS` and the TLS files `_CERTIFICATE`, `_CLIENT_CERTIFICATE`, `_CLIENT_KEY`). If it is the core (topology B), the core must accept the key. Another endpoint (your collector, topology A) must accept an empty OTLP request (`2xx`; it forwards nothing). `401`, `403`, a redirect or no answer fail; another status is a warning.
 - **Core (where the collector runs):** with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` set, the core must answer and accept that key.
 
 ```sh
@@ -386,7 +386,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=https://core.example.com OTEL_EXPORTER_OTLP_HEADERS=
 CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=API_KEY ctxflow-otel check
 ```
 
-The probe sends a `text/plain` body on purpose: the core checks the key first, so a good key gets `415` and nothing is ingested or marked as used; a bad one gets `401`. A rejected key also shows in the core: the key list says "Rejected 2 min ago", and the environment waiting screen too. It also fails when `CTXFLOW_CORE_ENDPOINT` answers something that is not the ctxflow core (a proxy page, for example). It does not use the exporter's TLS settings (`OTEL_EXPORTER_OTLP_CERTIFICATE`).
+The probe sends a `text/plain` body on purpose: the core checks the key first, so a good key gets `415` and nothing is ingested or marked as used; a bad one gets `401`. A rejected key also shows in the core: the key list says "Rejected 2 min ago", and the environment waiting screen too. It also fails when `CTXFLOW_CORE_ENDPOINT` answers something that is not the ctxflow core (a proxy page, for example). A redirect is never followed, so the key never reaches another host: it fails the check. Each probe has a 10 s deadline in total. A `user:password@` in a URL is sent as Basic auth, as the exporter does, and never printed. The output never shows header values, credentials or URL query strings: errors are fixed reasons (`connection refused`, `TLS certificate not trusted`, ...), and a malformed header entry is reported by its position or name only. Like the exporter, the probe honours `HTTP_PROXY` / `HTTPS_PROXY`: an HTTP (non-TLS) proxy sees the headers, the API key included, the same as with the exporter.
 
 Without the SDK, an empty OTLP request with a valid key proves URL and key:
 
@@ -406,13 +406,13 @@ Troubleshooting:
 | Collector exits at start with an error about `hmac_key` | Custody config with `CTXFLOW_HMAC_KEY` empty or shorter than 32 bytes (the default config needs no key) |
 | Collector log: `x509: certificate signed by unknown authority` | Self-signed core certificate; local only: use the override (section 5) |
 | Collector log: `context deadline exceeded` when exporting | The collector cannot reach the core: wrong address or network (see "Networking"). The `13133` health check stays green; `ctxflow-otel check` with the collector's settings fails |
-| Collector log: `Permanent error` / `401` when exporting, or `ctxflow-otel check` prints `core rejected CTXFLOW_API_KEY (401)` | Revoked or wrong key in `CTXFLOW_API_KEY`. The core key list shows "Rejected ... revoked" or "wrong secret"; a key the core does not know leaves no trace there |
+| Collector log: `Permanent error` / `401` when exporting, or `ctxflow-otel check` prints `CTXFLOW_CORE_ENDPOINT rejected the key (401)` | Revoked or wrong key in `CTXFLOW_API_KEY`. The core key list shows "Rejected ... revoked" or "wrong secret"; a key the core does not know leaves no trace there |
 | The core shows "N turns not evaluated: no text" on the usage page | Text removed before the collector's `usage` processor by an app where the SDK did not score (`CTXFLOW_CUSTODY=on` with `CTXFLOW_USAGE=off` or without a key): keep usage on in the SDK and set the key, or set `collector` with the custody config (box in section 4A) |
 | Agent log: `CTXFLOW_CUSTODY=on without CTXFLOW_HMAC_KEY` (or `collector`) | Custody without a key: no chunk ids, hashes or usage per chunk. Set `CTXFLOW_HMAC_KEY` (the same everywhere) or use `CTXFLOW_CUSTODY=off` |
 | No spans after the script ends | Call `provider.shutdown()` (or `force_flush()`) before exit |
 
 ## Distribution
 
-- **SDK**: `ctxflow-otel` 0.2.1 and `ctxflow-semconv` 0.2.0 are on TestPyPI (install line in section 2); PyPI follows the first partner feedback. Local wheels: `make build`.
-- **Image**: `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). The edge worker image of 0.2.0 has no newer version (retired, see [Upgrading from 0.2.0](#upgrade-0-2-0)).
+- **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0, TestPyPI first (install line in section 2), PyPI after the first partner feedback. Local wheels: `make build`.
+- **Image**: `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). There is no edge worker image (retired, see [Upgrading from pre-release builds](#upgrade-pre-release)).
 - **Collector binaries** (Linux and macOS, amd64 and arm64): pending.
