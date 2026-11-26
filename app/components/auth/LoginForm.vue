@@ -12,7 +12,12 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 
 export type LoginErrorCode =
-  "cancelled" | "failed" | "email_failed" | "rate_limited" | "expired";
+  | "cancelled"
+  | "failed"
+  | "email_failed"
+  | "rate_limited"
+  | "expired"
+  | "unverified_email";
 
 const props = withDefaults(
   defineProps<{
@@ -48,6 +53,8 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
   expired: "This sign-in link is invalid or has expired. Request a new one.",
   rate_limited:
     "Too many sign-in requests. Please wait a minute and try again.",
+  unverified_email:
+    "Your email at that provider is not verified. Verify it there, or sign in with an email link.",
 };
 
 const email = ref("");

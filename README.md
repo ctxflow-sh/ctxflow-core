@@ -151,7 +151,7 @@ CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://ctxflow_app:
 
 ### Auth
 
-[Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google and GitHub OAuth and the organization plugin (see Tenancy). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
+[Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google and GitHub OAuth (an OAuth sign-up needs an email the provider verified: otherwise no user is created and the login page says so; an invitation is accepted only by a verified email, `requireEmailVerificationOnInvitation`) and the organization plugin (see Tenancy). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
 
 | Variable                                   | Purpose                                                                                                                                              |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -235,7 +235,7 @@ Mutating requests to `/api/**` (except Better Auth's `/api/auth/**`, which has i
 
 ### Adapters (retired)
 
-The observer adapters, their control plane (`/api/.../adapters`, `GET /v1/adapters`), the Adapters page and the signing key were removed in 0.2 (ADR-013: no worker in the customer's network; the index and the sources are observed from the instrumented pipeline). `CTXFLOW_ADAPTER_SIGNING_KEY` is no longer read: a deployment that still has it set boots as before; delete the secret (`wrangler secret delete CTXFLOW_ADAPTER_SIGNING_KEY`, or the line in `.env`). The tables `adapter` and `adapter_version` stay (no code reads or writes them) until a later migration drops them. Observer events (`index.change`, `source.version`) are still ingested for backward compatibility.
+The observer adapters, their control plane (`/api/.../adapters`, `GET /v1/adapters`), the Adapters page and the signing key were removed in 0.2 (their endpoints answer `410 Gone` with a short JSON message, `server/middleware/retired-routes.ts`) (ADR-013: no worker in the customer's network; the index and the sources are observed from the instrumented pipeline). `CTXFLOW_ADAPTER_SIGNING_KEY` is no longer read: a deployment that still has it set boots as before; delete the secret (`wrangler secret delete CTXFLOW_ADAPTER_SIGNING_KEY`, or the line in `.env`). The tables `adapter` and `adapter_version` stay (no code reads or writes them) until a later migration drops them. Observer events (`index.change`, `source.version`) are still ingested for backward compatibility.
 
 ### Ingestion
 

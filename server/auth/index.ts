@@ -125,6 +125,19 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       ...(github === null ? {} : { github }),
     },
     databaseHooks: {
+      user: {
+        create: {
+          // OAuth sign-up only with an email the provider verified: an unverified one would make
+          // an unverified user who could take invitations sent to that address. Returning false
+          // aborts it; the callback sends the browser to `/login?error=unable_to_create_user`.
+          before: (user, ctx) =>
+            Promise.resolve(
+              ctx?.path.startsWith("/callback/") === true && !user.emailVerified
+                ? false
+                : undefined,
+            ),
+        },
+      },
       session: {
         create: {
           // Start every session in the user's oldest organization, if any.
@@ -151,6 +164,8 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         ac,
         roles,
         allowUserToCreateOrganization: true,
+        // Only a verified email accepts an invitation sent to it.
+        requireEmailVerificationOnInvitation: true,
         organizationLimit: 10,
         organizationHooks: {
           beforeCreateOrganization: ({ organization }) => {

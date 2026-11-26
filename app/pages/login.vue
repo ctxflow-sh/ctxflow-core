@@ -20,11 +20,18 @@ const TOKEN_ERRORS = new Set([
   "EXPIRED_TOKEN",
   "ATTEMPTS_EXCEEDED",
 ]);
+const OAUTH_UNVERIFIED = new Set([
+  "unable_to_create_user",
+  "account_not_linked",
+]);
 const error = computed(() => {
   if (failure.value !== undefined) return failure.value;
   const code = route.query.error;
   if (typeof code !== "string") return undefined;
-  return TOKEN_ERRORS.has(code) ? "expired" : code;
+  if (TOKEN_ERRORS.has(code)) return "expired";
+  // OAuth refused for an unverified provider email: a new user (server/auth) or a link to an
+  // existing one (Better Auth).
+  return OAUTH_UNVERIFIED.has(code) ? "unverified_email" : code;
 });
 
 /** Runs an auth request, mapping a failed result to an error code. */
