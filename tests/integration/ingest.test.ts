@@ -138,6 +138,10 @@ describe("POST /v1/traces", () => {
     const [texts] = await admin<{ n: number }[]>`
       select count(*)::int as n from span_text where tenant_id = ${own.tenantId}`;
     expect(texts?.n).toBe(0);
+    const [leak] = await admin<{ n: number }[]>`
+      select count(*)::int as n from evidence_event
+      where tenant_id = ${own.tenantId} and payload::text like '%customer secret%'`;
+    expect(leak?.n).toBe(0);
   });
 
   it("appends a valid span as one event linked to the previous hash", async () => {

@@ -26,8 +26,9 @@ function plainTextHash(text: string): string | undefined {
   return createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
-/** Content attributes whose text hash the core derives: the retrieved documents of a retrieval. */
-const HASHED_CONTENT_KEY = /^retrieval\.documents\.\d+\.document\.content$/;
+/** Content attributes whose text hash the core derives: the documents a retrieval or a rerank returned. */
+const HASHED_CONTENT_KEY =
+  /^(?:retrieval\.documents|reranker\.output_documents)\.\d+\.document\.content$/;
 
 /** The derived hash attributes of the content attributes of a span (those that have a string text). */
 export function derivedHashes(content: readonly KeyValue[]): KeyValue[] {

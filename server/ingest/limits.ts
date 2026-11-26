@@ -30,13 +30,18 @@ export interface Trimmed {
   dropped: number;
 }
 
-/** True when `key` is a `ctxflow.*` key the semantic conventions of this core do not declare. */
+/**
+ * True when `key` is a `ctxflow.*` key the semantic conventions of this core do not declare, or a
+ * `ctxflow_core.*` key: that namespace is the core's own (derived hashes) and a producer never sets it.
+ */
 function isUnknownKey(key: string): boolean {
-  return !validateAttributeName(key);
+  return (
+    !validateAttributeName(key) || key.toLowerCase().startsWith("ctxflow_core.")
+  );
 }
 
 /**
- * Leaves out, before any other check, the unknown `ctxflow.*` keys and the keys longer than
+ * Leaves out, before any other check, the unknown `ctxflow.*` keys, the `ctxflow_core.*` keys and the keys longer than
  * {@link MAX_KEY_LENGTH}. What is left out here is never checked nor stored, so it cannot reject
  * the request or keep content. Every other attribute goes through the content check and the
  * semantic conventions, whatever its position.

@@ -414,8 +414,11 @@ function itemAt(
   const metadata =
     base === undefined ? undefined : metadataObject(a.json(`${base}.metadata`));
   const c1 = pickC1(metadata);
+  const derivedHash = i === undefined ? undefined : docs.hashes.get(i);
   const contentHash =
-    textHash ?? (i === undefined ? undefined : docs.hashes.get(i));
+    textHash !== undefined && SHA256_HEX.test(textHash)
+      ? textHash
+      : derivedHash;
   const verifiable =
     (id !== undefined || textHash !== undefined) &&
     identity?.verifiable[j] !== false;
