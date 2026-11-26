@@ -25,6 +25,7 @@ import {
   recordCustody,
   textHook,
 } from "../../text/store";
+import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
 import { background, isWorkers } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
@@ -157,6 +158,8 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       // Not awaited: normalization never delays or fails the OTLP response.
       requestNormalize(chain);
     }
+    // Not awaited, at most one write a minute: what was left out is counted, never silent (ADR-015).
+    recordIgnoredAttributes(chain, ingest.ignored);
   } catch (error) {
     if (error instanceof TooLarge || error instanceof LedgerLimitError) {
       return fail(event, format, 413, RPC_INVALID_ARGUMENT, error.message);

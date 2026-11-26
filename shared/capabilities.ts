@@ -214,6 +214,52 @@ export function custodyKeyState(
   return { state: "mismatch", keyIds: keys.map((k) => k.keyId) };
 }
 
+/**
+ * Why the ingest left an attribute out instead of rejecting the request (ADR-015): `unknown_key`, a
+ * `ctxflow.*` key this core does not know (an SDK newer than the core); `over_limit`, past a limit
+ * of the ingest (attributes per list, key length, value size, array length).
+ */
+export const IGNORED_ATTRIBUTE_REASONS = ["unknown_key", "over_limit"] as const;
+export type IgnoredAttributeReason = (typeof IGNORED_ATTRIBUTE_REASONS)[number];
+
+/**
+ * Limits of the ingest past which an attribute is left out (ADR-015): attributes per list (span,
+ * event, link, resource, scope; the OTel SDK default), characters of a key, characters of a string
+ * of a value the ledger keeps, items of a list in such a value.
+ */
+export const ATTRIBUTE_LIMITS = {
+  perList: 128,
+  keyChars: 256,
+  valueChars: 8192,
+  listItems: 10_000,
+} as const;
+
+/** Days the ignored attributes are counted over. */
+export const IGNORED_ATTRIBUTES_DAYS = 7;
+/** Most frequent ignored keys returned. */
+export const IGNORED_TOP_KEYS = 10;
+
+/** One of the most frequent ignored keys. */
+export interface IgnoredAttributeKey {
+  /** The key as received (cut to 120 characters; a non-printable key is a placeholder). */
+  key: string;
+  reason: IgnoredAttributeReason;
+  count: number;
+}
+
+/**
+ * Attributes the ingest of an environment left out in the last {@link IGNORED_ATTRIBUTES_DAYS}
+ * days. Counted per minute at most, so a count can lag the last requests by a minute.
+ */
+export interface IgnoredAttributes {
+  total: number;
+  byReason: Record<IgnoredAttributeReason, number>;
+  /** At most {@link IGNORED_TOP_KEYS}, most frequent first. */
+  topKeys: IgnoredAttributeKey[];
+  /** ISO 8601: the last time some were counted; null when none in the period. */
+  lastSeen: string | null;
+}
+
 /** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */
 export interface EnvironmentCapabilities {
   environmentId: string;
@@ -225,4 +271,14 @@ export interface EnvironmentCapabilities {
    * means values that do not join.
    */
   custodyKeys: CustodyKeySeen[];
+}
+
+/** {@link IgnoredAttributes} when nothing was ignored. */
+export function noIgnoredAttributes(): IgnoredAttributes {
+  return {
+    total: 0,
+    byReason: { unknown_key: 0, over_limit: 0 },
+    topKeys: [],
+    lastSeen: null,
+  };
 }
