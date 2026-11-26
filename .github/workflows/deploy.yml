@@ -1,0 +1,95 @@
+name: Deploy
+
+# Deploys production (Cloudflare Workers + Neon) after CI succeeds on a push to main; also by hand (workflow_dispatch, deploys main).
+# Environment `production` must hold the secrets DATABASE_MIGRATION_URL (owner role, Neon direct endpoint),
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Worker secrets (BETTER_AUTH_SECRET, OAuth) stay in `wrangler secret put`.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  # The commit CI validated; for a manual run, the commit the run was started on.
+  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  migrate:
+    name: Migrate database
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Owner role, direct endpoint (not the pooled one, not Hyperdrive). Migrations only move forward.
+      - run: node scripts/db-migrate.ts
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+
+  deploy:
+    name: Deploy Worker
+    needs: migrate
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:workers
+      - run: pnpm exec wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  smoke:
+    name: Smoke test
+    needs: deploy
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      # Retries absorb the propagation delay of the new version.
+      - name: Check production
+        run: |
+          base=https://app.ctxflow.sh
+          check() {
+            expected="$1"; shift
+            for attempt in 1 2 3 4 5 6; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$@" || true)
+              if [ "$code" = "$expected" ]; then
+                echo "ok   $expected $*"
+                return 0
+              fi
+              echo "wait $* -> $code (want $expected), attempt $attempt" >&2
+              sleep 10
+            done
+            echo "FAIL $* (want $expected)" >&2
+            return 1
+          }
+          check 200 "$base/api/health"
+          check 200 "$base/login"
+          check 401 -X POST "$base/v1/traces"
+          check 410 "$base/v1/adapters"
