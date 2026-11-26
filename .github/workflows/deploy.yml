@@ -1,0 +1,116 @@
+name: Deploy
+
+# Deploys production (Cloudflare Workers + Neon) after CI succeeds on a push to main; also by hand from main (CI must have passed on that commit).
+# Environment `production` (deployment branches: main only) must hold the secrets DATABASE_MIGRATION_URL (owner role, Neon direct endpoint),
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Worker secrets (BETTER_AUTH_SECRET, OAuth) stay in `wrangler secret put`.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The commit CI validated; for a manual run, the commit the run was started on.
+  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  deploy:
+    name: Migrate and deploy
+    # Skipped runs (CI failed, other event) never reach the concurrency group below.
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    environment: production
+    # One deploy at a time; a newer pending run replaces an older pending one.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      deployed: ${{ steps.done.outputs.deployed || 'false' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+      # A manual run deploys only a commit whose push CI run passed.
+      - name: Require CI success
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --commit "$DEPLOY_SHA" --event push --status success --json conclusion --jq length)
+          if [ "$passed" -lt 1 ]; then
+            echo "no successful CI push run for $DEPLOY_SHA" >&2
+            exit 1
+          fi
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Build before the migration: the new schema and the old Worker coexist only for the seconds between the two steps.
+      - run: pnpm build:workers
+      # A stale CI completion, a re-run or a queued older run must not deploy over a newer main.
+      - name: Check this commit is still main
+        id: fresh
+        run: |
+          git fetch --depth=1 origin main
+          head=$(git rev-parse FETCH_HEAD)
+          if [ "$head" != "$DEPLOY_SHA" ]; then
+            echo "::notice::$DEPLOY_SHA is not the head of main ($head); skipping this deploy."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Owner role, direct endpoint (not the pooled one, not Hyperdrive). Migrations only move forward.
+      - name: Migrate database
+        if: steps.fresh.outputs.current == 'true'
+        run: node scripts/db-migrate.ts
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+      - name: Deploy Worker
+        if: steps.fresh.outputs.current == 'true'
+        run: pnpm exec wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - id: done
+        if: steps.fresh.outputs.current == 'true'
+        run: echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: Smoke test
+    needs: deploy
+    if: needs.deploy.outputs.deployed == 'true'
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      # Retries absorb the propagation delay of the new version.
+      - name: Check production
+        run: |
+          base=https://app.ctxflow.sh
+          check() {
+            expected="$1"; shift
+            for attempt in 1 2 3 4 5 6; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$@" || true)
+              if [ "$code" = "$expected" ]; then
+                echo "ok   $expected $*"
+                return 0
+              fi
+              echo "wait $* -> $code (want $expected), attempt $attempt" >&2
+              sleep 10
+            done
+            echo "FAIL $* (want $expected)" >&2
+            return 1
+          }
+          check 200 "$base/api/health"
+          check 200 "$base/login"
+          check 401 -X POST "$base/v1/traces"
+          check 410 "$base/v1/adapters"

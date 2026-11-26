@@ -4,6 +4,7 @@ Release notes for the product (v0.2) are in the docs repository: `docs/changelog
 
 ## [Unreleased]
 
+- CI/CD: `.github/workflows/deploy.yml` deploys production (build, migrations, `wrangler deploy`, smoke checks) on every push to `main` after CI passes, or by manual dispatch (`main` only, CI must have passed on the commit). The GitHub environment `production` must restrict deployment branches to `main`.
 - **Upgrade note:** «Store text» is on by default, also for every existing project. After this deploy, projects whose producers send text start storing it, kept 30 days. Switch it off per project on the project page to drop the content on arrival (the span is accepted, see below).
 
 - Text leaves the customer by default (ADR-014): with the project's «Store text» on (default, also for existing projects) content attributes are stored apart from the ledger in `span_text` (migration `0041_span_text`, RLS), capped at 64 KiB per attribute, 512 KiB and 256 rows per span and 10,000 rows per request; off, ingestion rejects content as before, before any write. Retention per project (30 days by default) with the scheduled `text:sweep` (Node and Workers); metrics, hashes, ids and lineage stay. Settings on the project page (`PATCH /api/projects/:id/settings`).
