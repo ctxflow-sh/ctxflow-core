@@ -103,8 +103,6 @@ export async function useEnvironmentView(
       caps.value ?? {
         environmentId,
         signals: [],
-        custodyMode: null,
-        custodyKeys: [],
         ignoredAttributes: noIgnoredAttributes(),
       },
   );
