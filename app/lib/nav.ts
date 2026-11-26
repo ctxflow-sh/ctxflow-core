@@ -74,7 +74,6 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         label: "Data received",
         icon: Radio,
       },
-      // The Keys page arrives with phase 3b: until then its link is the project page (`keysHref`).
       { id: "keys", segment: "keys", label: "Keys", icon: KeyRound },
     ],
   },

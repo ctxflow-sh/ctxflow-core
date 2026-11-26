@@ -24,8 +24,8 @@ import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
 import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
 
-/** Views linked from each row. Keys is left out until its page exists (phase 3b). */
-const VIEWS = ENVIRONMENT_NAV.filter((item) => item.id !== "keys");
+/** Views linked from each row. */
+const VIEWS = ENVIRONMENT_NAV;
 
 const route = useRoute();
 const id = String(route.params.id);

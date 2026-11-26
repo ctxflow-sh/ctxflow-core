@@ -175,7 +175,7 @@ export async function useEnvironmentView() {
     /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
-    /** Where the API keys are managed: the project page until the Keys view exists (phase 3b). */
-    keysHref: `/projects/${pid}`,
+    /** Where the API keys of the environment are managed: its Keys view. */
+    keysHref: environmentPath(projectId, environmentId, "keys"),
   };
 }
