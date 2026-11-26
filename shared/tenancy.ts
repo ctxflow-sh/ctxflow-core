@@ -51,16 +51,21 @@ export const DEFAULT_ENVIRONMENTS = [
   { name: "Production", slug: "prod" },
 ] as const;
 
-/** Body of `POST /api/projects/:id/environments/:environmentId/api-keys`. */
+/**
+ * Body of `POST /api/projects/:id/environments/:environmentId/api-keys` and of
+ * `POST .../api-keys/:keyId/rotate` (the name of the new key; the old key is linked to it by
+ * `replacedById` and keeps working until it is revoked).
+ */
 export const createApiKeySchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 
-/**
- * Body of `POST /api/projects/:id/environments/:environmentId/api-keys/:keyId/rotate`: the name of
- * the new key. The old key is linked to it (`replacedById`) and keeps working until it is revoked.
- */
-export const rotateApiKeySchema = createApiKeySchema;
+/** Params of the routes of one API key (`.../api-keys/:keyId/...`). */
+export const apiKeyParamsSchema = z.object({
+  projectId: z.string().min(1),
+  environmentId: z.string().min(1),
+  keyId: z.string().min(1),
+});
 
 /** Why ingestion rejected a request that can be attributed to a key (`ctxflow_record_api_key_rejection`). */
 export const API_KEY_REJECTION_REASONS = ["revoked", "wrong_secret"] as const;

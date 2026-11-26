@@ -16,6 +16,7 @@ import {
 import {
   DATA_VIEW_CATALOG,
   available,
+  mapFigure,
   partial,
   ratioOf,
   unavailable,
@@ -43,7 +44,7 @@ import {
 } from "#shared/metrics";
 import { OMISSION_CATALOG } from "#shared/omissions";
 import { buildCapabilities } from "#shared/signal-capabilities";
-import { agent, environmentSignal, toolCall, turn } from "../db/schema";
+import { agent, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { indexHealth, sourceFreshness } from "./data-views";
@@ -53,6 +54,7 @@ import {
   anyRetrievalCall,
   environmentMetrics,
   presentSignals,
+  signalRows,
   unavailableWhy,
 } from "./metrics";
 import { inChain, logicalCallKey, sliceFilters } from "./slice";
@@ -299,17 +301,7 @@ async function capabilitiesOf(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<EnvironmentCapabilities> {
-  const rows = await tx
-    .select({
-      signal: environmentSignal.signal,
-      firstSeen: environmentSignal.firstSeen,
-      lastSeen: environmentSignal.lastSeen,
-      num: environmentSignal.coverageNum,
-      den: environmentSignal.coverageDen,
-    })
-    .from(environmentSignal)
-    .where(and(...inChain(environmentSignal, chain)));
-  return buildCapabilities(chain.environmentId, rows);
+  return buildCapabilities(chain.environmentId, await signalRows(tx, chain));
 }
 
 /** The figures that are unavailable for a signal this version collects, with that signal. */
@@ -397,45 +389,22 @@ export async function environmentHealth(
 
   const noRetrievalTurns = noRetrieval.reduce((n, r) => n + r.turns, 0);
   const failedCalls = failed.reduce((n, r) => n + r.calls, 0);
-  const neverResult = never.result;
   const tiles: Record<HealthTileId, Figure<Ratio>> = {
     stale,
     "missing-retrieval":
       noRetrievalWhy === null
         ? ratioFigure(noRetrievalTurns, turns.total, "No turns in this range")
         : unavailable(noRetrievalWhy.reason, noRetrievalWhy.unlockedBy),
-    "never-retrieved":
-      neverResult.status === "unavailable"
-        ? unavailable(
-            neverResult.reason,
-            neverResult.unlockedBy,
-            neverResult.docsPath,
-          )
-        : neverResult.status === "partial"
-          ? partial(
-              neverResult.value.total,
-              neverResult.reason,
-              neverResult.unlockedBy,
-              neverResult.docsPath,
-            )
-          : available(neverResult.value.total),
+    "never-retrieved": mapFigure(never.result, (v) => v.total),
     "failed-tools":
       failedWhy === null
         ? ratioFigure(failedCalls, calls, "No tool calls in this range")
         : unavailable(failedWhy.reason, failedWhy.unlockedBy),
   };
-  const lag = index.lag;
-  const indexLag: Figure<Pick<LagStats, "medianS" | "p95S">> =
-    lag.status === "unavailable"
-      ? lag
-      : lag.status === "partial"
-        ? partial(
-            { medianS: lag.value.medianS, p95S: lag.value.p95S },
-            lag.reason,
-            lag.unlockedBy,
-            lag.docsPath,
-          )
-        : available({ medianS: lag.value.medianS, p95S: lag.value.p95S });
+  const indexLag: Figure<Pick<LagStats, "medianS" | "p95S">> = mapFigure(
+    index.lag,
+    (v) => ({ medianS: v.medianS, p95S: v.p95S }),
+  );
   const contextUsed = metricFigure(metrics.metrics, "M8");
 
   const collected = caps.signals.filter((s) => s.collected);

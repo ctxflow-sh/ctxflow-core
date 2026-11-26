@@ -1,5 +1,9 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { rotateApiKeySchema, type CreatedApiKey } from "#shared/tenancy";
+import {
+  apiKeyParamsSchema,
+  createApiKeySchema,
+  type CreatedApiKey,
+} from "#shared/tenancy";
 import { apiKey } from "../../../../../../../db/schema";
 
 /**
@@ -10,11 +14,10 @@ import { apiKey } from "../../../../../../../db/schema";
  */
 export default defineEventHandler(async (event): Promise<CreatedApiKey> => {
   const ctx = await requirePermission(event, { apiKey: ["create"] });
-  const projectId = getRouterParam(event, "projectId") ?? "";
-  const environmentId = getRouterParam(event, "environmentId") ?? "";
-  const keyId = getRouterParam(event, "keyId") ?? "";
-  const { name } = await readValidatedBody(event, rotateApiKeySchema.parse);
-  const { secret, prefix, hash } = generateApiKey();
+  const [{ projectId, environmentId, keyId }, { name }] = await Promise.all([
+    getValidatedRouterParams(event, apiKeyParamsSchema.parse),
+    readValidatedBody(event, createApiKeySchema.parse),
+  ]);
   return withTenant(
     ctx,
     async (tx) => {
@@ -45,25 +48,18 @@ export default defineEventHandler(async (event): Promise<CreatedApiKey> => {
           statusMessage: "API key already revoked or replaced",
         });
       }
-      const [created] = await tx
-        .insert(apiKey)
-        .values({
-          id: crypto.randomUUID(),
-          tenantId: ctx.tenantId,
-          projectId,
-          environmentId,
-          name,
-          prefix,
-          hash,
-          createdBy: ctx.userId,
-        })
-        .returning(apiKeySummaryColumns);
-      if (!created) throw new Error("api_key insert returned no row");
+      const created = await insertApiKey(tx, {
+        tenantId: ctx.tenantId,
+        projectId,
+        environmentId,
+        name,
+        createdBy: ctx.userId,
+      });
       await tx
         .update(apiKey)
         .set({ replacedById: created.id })
         .where(and(ofKey, isNull(apiKey.replacedById)));
-      return { ...toApiKeySummary(created), secret };
+      return created;
     },
     { projectId },
   );

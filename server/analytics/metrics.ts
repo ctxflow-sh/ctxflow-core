@@ -21,7 +21,7 @@ import { c6Unavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
 import { c6Aggregate } from "./lineage";
 import { environmentSignal } from "../db/schema";
-import { sliceFilters } from "./slice";
+import { inChain, sliceFilters } from "./slice";
 import { metricTurn } from "./views";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
@@ -224,6 +224,23 @@ export async function presentSignals(
     ).map((r) => r.signal),
   );
   return new Set(signals);
+}
+
+/**
+ * Every signal row of the environment `chain` (first and last seen, coverage), the input of
+ * `buildCapabilities`.
+ */
+export function signalRows(tx: TenantTx, chain: LedgerContext) {
+  return tx
+    .select({
+      signal: environmentSignal.signal,
+      firstSeen: environmentSignal.firstSeen,
+      lastSeen: environmentSignal.lastSeen,
+      num: environmentSignal.coverageNum,
+      den: environmentSignal.coverageDen,
+    })
+    .from(environmentSignal)
+    .where(and(...inChain(environmentSignal, chain)));
 }
 
 /** True when the environment has at least one retrieval call (any time, any agent). */

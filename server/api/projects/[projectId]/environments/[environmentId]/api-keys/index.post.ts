@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { createApiKeySchema, type CreatedApiKey } from "#shared/tenancy";
-import { apiKey, environment } from "../../../../../../db/schema";
+import { environment } from "../../../../../../db/schema";
 
 /** Creates an API key. The full secret is in this response only; just its hash is stored. */
 export default defineEventHandler(async (event): Promise<CreatedApiKey> => {
@@ -8,7 +8,6 @@ export default defineEventHandler(async (event): Promise<CreatedApiKey> => {
   const projectId = getRouterParam(event, "projectId") ?? "";
   const environmentId = getRouterParam(event, "environmentId") ?? "";
   const { name } = await readValidatedBody(event, createApiKeySchema.parse);
-  const { secret, prefix, hash } = generateApiKey();
   return withTenant(
     ctx,
     async (tx) => {
@@ -28,21 +27,13 @@ export default defineEventHandler(async (event): Promise<CreatedApiKey> => {
           statusMessage: "Environment not found",
         });
       }
-      const [created] = await tx
-        .insert(apiKey)
-        .values({
-          id: crypto.randomUUID(),
-          tenantId: ctx.tenantId,
-          projectId,
-          environmentId,
-          name,
-          prefix,
-          hash,
-          createdBy: ctx.userId,
-        })
-        .returning(apiKeySummaryColumns);
-      if (!created) throw new Error("api_key insert returned no row");
-      return { ...toApiKeySummary(created), secret };
+      return insertApiKey(tx, {
+        tenantId: ctx.tenantId,
+        projectId,
+        environmentId,
+        name,
+        createdBy: ctx.userId,
+      });
     },
     { projectId },
   );

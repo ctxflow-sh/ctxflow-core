@@ -8,13 +8,13 @@ import {
   type CustodyKeySeen,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
+import { signalRows } from "../../../analytics/metrics";
 import { inChain } from "../../../analytics/slice";
 import { summarizeIgnored } from "../../../ingest/ignored";
 import { UsageNotEvaluated } from "../../../semconv/generated";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import {
   environment,
-  environmentSignal,
   turn,
   usageAssessment,
   usageUnevaluated,
@@ -38,16 +38,7 @@ export default defineEventHandler(
       environmentId,
       // The reads are queued together on the transaction's connection (one round trip).
       async (tx, chain) => {
-        const rowsQuery = tx
-          .select({
-            signal: environmentSignal.signal,
-            firstSeen: environmentSignal.firstSeen,
-            lastSeen: environmentSignal.lastSeen,
-            num: environmentSignal.coverageNum,
-            den: environmentSignal.coverageDen,
-          })
-          .from(environmentSignal)
-          .where(and(...inChain(environmentSignal, chain)));
+        const rowsQuery = signalRows(tx, chain);
         // Turns the worker could not evaluate for lack of text (M09 T3b): kept apart from S7.
         const noTextQuery = tx
           .select({
