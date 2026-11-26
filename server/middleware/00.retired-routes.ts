@@ -10,7 +10,8 @@ const RETIRED = [
 
 /**
  * 410 Gone with a short JSON body for the endpoints of the retired worker, any method, so an old
- * worker or script gets a clear answer instead of the sign-in page of the app.
+ * worker or script gets a clear answer instead of the sign-in page of the app. The `00.` prefix
+ * makes Nitro run it before the CSRF check (middleware run in file-name order); other paths pass.
  */
 export default defineEventHandler((event) => {
   const { pathname } = getRequestURL(event);
