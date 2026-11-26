@@ -123,7 +123,6 @@ describe("POST /v1/traces", () => {
       storeText: false,
       textRetentionDays: 30,
     });
-    const before = await totalEvents();
     const res = await post(
       own.secret,
       otlp("00f067aa0ba902b7", [
@@ -131,7 +130,11 @@ describe("POST /v1/traces", () => {
       ]),
     );
     expect(res.status).toBe(200);
-    expect(await totalEvents()).toBe(before + 1);
+    expect((await chain(own)).map((e) => e.kind)).toEqual([
+      "resource",
+      "scope",
+      "span",
+    ]);
     const [texts] = await admin<{ n: number }[]>`
       select count(*)::int as n from span_text where tenant_id = ${own.tenantId}`;
     expect(texts?.n).toBe(0);
