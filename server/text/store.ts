@@ -44,7 +44,7 @@ function declaresCustody(d: CustodyDeclaration): boolean {
 const KEY_PRUNE_AFTER = sql`interval '30 days'`;
 /** The last-seen time of a key id is written at most this often (one write per id and hour). */
 const KEY_TOUCH_EVERY = sql`interval '1 hour'`;
-/** Most key ids an environment keeps: a new id beyond it is not recorded. */
+/** Most key ids an environment keeps: a new id evicts the one seen longest ago. */
 const MAX_KEYS_PER_ENVIRONMENT = 64;
 
 /** The writes that record what a request declared about custody; none when nothing changes. */
@@ -70,15 +70,19 @@ function custodyWrites(
     );
   }
   for (const keyId of declared.custodyKeyIds) {
-    // Last seen now, old ids pruned; skipped while this id was seen within the hour.
+    // The ids not seen for 30 days are pruned first; of the rest, the newest ones are kept so
+    // that this id fits within the limit (the oldest last-seen goes), then it is set to now.
+    // Skipped while this id was seen within the hour.
     const keys = environment.custodyKeys;
+    const seen = sql`(e.value #>> '{}')::timestamptz`;
     writes.push(
       tx
         .update(environment)
         .set({
-          custodyKeys: sql`(select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb)
-            from jsonb_each(${keys}) e
-            where (e.value #>> '{}')::timestamptz > now() - ${KEY_PRUNE_AFTER})
+          custodyKeys: sql`(select coalesce(jsonb_object_agg(k.key, k.value), '{}'::jsonb)
+            from (select e.key, e.value from jsonb_each(${keys}) e
+              where e.key <> ${keyId}::text and ${seen} > now() - ${KEY_PRUNE_AFTER}
+              order by ${seen} desc limit ${MAX_KEYS_PER_ENVIRONMENT - 1}) k)
             || jsonb_build_object(${keyId}::text, to_jsonb(now()))`,
         })
         .where(
@@ -86,8 +90,6 @@ function custodyWrites(
             own,
             sql`(${keys} ->> ${keyId}::text) is null
               or (${keys} ->> ${keyId}::text)::timestamptz < now() - ${KEY_TOUCH_EVERY}`,
-            sql`(${keys} ? ${keyId}::text
-              or (select count(*) from jsonb_object_keys(${keys})) < ${MAX_KEYS_PER_ENVIRONMENT})`,
           ),
         ),
     );
