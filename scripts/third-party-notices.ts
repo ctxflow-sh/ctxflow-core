@@ -24,7 +24,17 @@ const OUTPUT = join(ROOT, ".output");
 const NOT_EXPANDED = new Set(["nuxt"]);
 // Build tools that never reach the output (their licences, e.g. MPL-2.0 lightningcss, are not obligations of the image).
 const BUILD_ONLY = new Set(["@tailwindcss/vite"]);
-const LICENSE_FILE = /^(licen[sc]e|copying|notice)(\..*)?$/i;
+const LICENSE_FILE = /^(licen[sc]e|copying|notice)([-_.].*)?$/i;
+// Licences that need no text with the code (public domain dedications and no-attribution licences).
+const NO_TEXT_NEEDED = new Set(["Unlicense", "0BSD", "MIT-0", "CC0-1.0"]);
+const FORBIDDEN_AT_RUNTIME = /(^|[^A-Z])(A?GPL|LGPL|SSPL)/i;
+// Packages without a licence file whose standard text we carry in licenses/.
+const FALLBACK_TEXT = new Map([["Apache-2.0", "Apache-2.0.txt"]]);
+
+const byCodePoint = (a: string, b: string): number => {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+};
 
 interface Pkg {
   name: string;
@@ -149,9 +159,12 @@ function collect(): Pkg[] {
     ...runtimeNames(store),
   ]);
   const pkgs: Pkg[] = [];
-  for (const name of [...names].sort()) {
+  for (const name of [...names].sort(byCodePoint)) {
     const dirs = store.get(name);
-    if (!dirs) throw new Error(`${name}: not found in node_modules/.pnpm`);
+    if (!dirs)
+      throw new Error(
+        `${name}: used by the build output or the runtime dependencies but not found in node_modules/.pnpm`,
+      );
     for (const dir of new Set(dirs.map((d) => realpathSync(d)))) {
       const manifest = readJson(join(dir, "package.json"));
       const version =
@@ -160,14 +173,16 @@ function collect(): Pkg[] {
       pkgs.push({ name, version, license: licenseOf(manifest), dir });
     }
   }
-  return pkgs;
+  return pkgs.sort(
+    (a, b) => byCodePoint(a.name, b.name) || byCodePoint(a.version, b.version),
+  );
 }
 
 /** Licence files of the package; empty when it publishes none (reported by the caller). */
 function licenseText(pkg: Pkg): string {
   const files = readdirSync(pkg.dir)
     .filter((f) => LICENSE_FILE.test(f))
-    .sort();
+    .sort(byCodePoint);
   return files
     .map((f) => readFileSync(join(pkg.dir, f), "utf8").trim())
     .join("\n\n");
@@ -181,30 +196,41 @@ function staticText(file: string): string {
   return readFileSync(join(ROOT, "licenses", file), "utf8").trim();
 }
 
+function groupKey(pkgs: Pkg[]): string {
+  const first = pkgs[0];
+  return first ? `${first.name}@${first.version}` : "";
+}
+
+/** Notice text of a package; fails the build when a licence that needs a text has none. */
+function noticeText(pkg: Pkg): string {
+  const label = `${pkg.name}@${pkg.version} (${pkg.license})`;
+  if (pkg.license === "UNKNOWN")
+    throw new Error(`${label}: no licence declared in package.json`);
+  if (FORBIDDEN_AT_RUNTIME.test(pkg.license))
+    throw new Error(`${label}: copyleft licence in a runtime package`);
+  const text = licenseText(pkg);
+  if (text !== "") return text;
+  const fallback = FALLBACK_TEXT.get(pkg.license);
+  if (fallback !== undefined)
+    return `No licence file is published in this package. Declared licence: ${pkg.license}.\n\n${staticText(fallback)}`;
+  if (NO_TEXT_NEEDED.has(pkg.license))
+    return `No licence file is published in this package. Declared licence: ${pkg.license}.`;
+  throw new Error(
+    `${label}: no licence file found; add a fallback text in licenses/ and FALLBACK_TEXT`,
+  );
+}
+
 function render(pkgs: Pkg[]): string {
   const byText = new Map<string, { text: string; pkgs: Pkg[] }>();
-  const missing: Pkg[] = [];
   for (const pkg of pkgs) {
-    let text = licenseText(pkg);
-    if (text === "") {
-      missing.push(pkg);
-      text = `No licence file is published in this package. Declared licence: ${pkg.license}.${
-        pkg.license === "Apache-2.0"
-          ? `\n\n${staticText("Apache-2.0.txt")}`
-          : ""
-      }`;
-    }
+    const text = noticeText(pkg);
     const key = createHash("sha256").update(text).digest("hex");
     const group = byText.get(key) ?? { text, pkgs: [] };
     group.pkgs.push(pkg);
     byText.set(key, group);
   }
-  for (const pkg of missing)
-    console.warn(
-      `warning: ${pkg.name}@${pkg.version} (${pkg.license}) has no licence file`,
-    );
   const groups = [...byText.values()].sort((a, b) =>
-    (a.pkgs[0]?.name ?? "").localeCompare(b.pkgs[0]?.name ?? ""),
+    byCodePoint(groupKey(a.pkgs), groupKey(b.pkgs)),
   );
   const parts: string[] = [
     section(
@@ -246,7 +272,7 @@ ${staticText("shadcn-ui-LICENSE.txt")}
 ------------------------------------------------------------------------------
 
 server/ingest/otlp.proto is a modified, trimmed copy of opentelemetry-proto v1.5.0
-(Copyright 2019, OpenTelemetry Authors) and of google.rpc.Status (Copyright Google LLC),
+(Copyright 2019, OpenTelemetry Authors) and of google.rpc.Status (Copyright 2024 Google LLC),
 both under the Apache License 2.0:
 
 ${staticText("Apache-2.0.txt")}`,

@@ -12,9 +12,9 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
 RUN pnpm exec nuxt prepare && pnpm build
-# Third-party notices (Nitro drops the LICENSE files of the packages it traces). Written to .output/public, so the
-# server also serves them at /third-party-notices.txt.
-RUN node scripts/third-party-notices.ts
+# Third-party notices (Nitro drops the LICENSE files of the packages it traces). Shipped at
+# /licenses/THIRD_PARTY_NOTICES.txt; the server route /third-party-notices.txt reads it at runtime.
+RUN node scripts/third-party-notices.ts /notices/THIRD_PARTY_NOTICES.txt
 # The migrate command: one file with drizzle-orm and postgres inside, so the image needs no node_modules.
 RUN pnpm exec esbuild scripts/db-migrate.ts --bundle --platform=node --format=esm --target=node24 \
       --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
@@ -30,7 +30,7 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
 WORKDIR /app
 COPY --from=build /src/.output .output
 COPY --from=build /tools tools
-COPY --from=build /src/.output/public/third-party-notices.txt /licenses/THIRD_PARTY_NOTICES.txt
+COPY --from=build /notices/THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
 COPY docker/entrypoint.sh /usr/local/bin/ctxflow-entrypoint
 USER node
 EXPOSE 3000
