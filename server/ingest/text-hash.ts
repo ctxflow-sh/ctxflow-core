@@ -12,7 +12,7 @@ const WHITE_SPACE_RUN =
   /[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
 
 /** Unicode NFC, every run of Unicode whitespace as one space, trimmed. Case is kept. */
-export function normalizeText(text: string): string {
+function normalizeText(text: string): string {
   return text
     .normalize("NFC")
     .replace(WHITE_SPACE_RUN, " ")
@@ -20,7 +20,7 @@ export function normalizeText(text: string): string {
 }
 
 /** sha256 (hex) of the UTF-8 bytes of the normalized text; undefined when nothing is left. */
-export function plainTextHash(text: string): string | undefined {
+function plainTextHash(text: string): string | undefined {
   const normalized = normalizeText(text);
   if (normalized === "") return undefined;
   return createHash("sha256").update(normalized, "utf8").digest("hex");
