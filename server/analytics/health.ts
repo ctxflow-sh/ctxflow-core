@@ -5,17 +5,7 @@
  * links to. A figure whose signals are missing is `unavailable` with the reason, never 0. Pure
  * function of the database: the caller opens the tenant transaction (`withEnvironment`).
  */
-import {
-  and,
-  count,
-  eq,
-  gte,
-  inArray,
-  lt,
-  max,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, count, eq, inArray, max, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { AgentRef } from "#shared/agent-read";
 import {
@@ -90,13 +80,19 @@ const FIGURE_IDS: readonly HealthFigureId[] = [
 /** Event time of a turn, the expression of the index `turn_occurred_idx`. */
 const occurredAt = sql`coalesce(${turn.startedAt}, ${turn.endedAt}, ${turn.createdAt})`;
 
+/** Turns at or after `at` (`op` `>=`) or before it (`<`); the time is sent as text, cast in SQL. */
+function occurredBound(op: ">=" | "<", at: Date | string): SQL {
+  const iso = new Date(at).toISOString();
+  return op === ">="
+    ? sql`${occurredAt} >= ${iso}::timestamptz`
+    : sql`${occurredAt} < ${iso}::timestamptz`;
+}
+
 /** `from` inclusive and `to` exclusive on the event time of the turn. */
 function turnRange(query: HealthQuery): SQL[] {
   return [
-    ...(query.from === undefined
-      ? []
-      : [gte(occurredAt, new Date(query.from))]),
-    ...(query.to === undefined ? [] : [lt(occurredAt, new Date(query.to))]),
+    ...(query.from === undefined ? [] : [occurredBound(">=", query.from)]),
+    ...(query.to === undefined ? [] : [occurredBound("<", query.to)]),
   ];
 }
 
@@ -169,8 +165,8 @@ async function turnsOf(
           .where(
             and(
               ...where,
-              gte(occurredAt, new Date(firstDay)),
-              lt(occurredAt, new Date(lastDay + DAY_MS)),
+              occurredBound(">=", new Date(firstDay)),
+              occurredBound("<", new Date(lastDay + DAY_MS)),
             ),
           )
           .groupBy(day);
