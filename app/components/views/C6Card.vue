@@ -16,6 +16,7 @@ const props = defineProps<{ metric: MetricResult }>();
 const REASON_LABEL: Partial<Record<C6ReasonCode, string>> = {
   no_source_id: "no source id declared",
   no_item_hash: "no item hash declared",
+  hash_not_comparable: "hashes made with different keys",
   source_not_observed: "before the first observation",
   source_level_n1: "observer at level N1",
   no_source_signal: "no source observer",
