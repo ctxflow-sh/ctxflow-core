@@ -12,11 +12,32 @@ import { CLIENT_IP_HEADER } from "./client-ip";
 import { sendInvitation } from "./send-invitation";
 import { sendMagicLink } from "./send-magic-link";
 
-/** True when Google OAuth credentials are configured in the environment. */
-export function isGoogleEnabled(): boolean {
-  return Boolean(
-    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
-  );
+/** Optional OAuth sign-in providers, each enabled by its two environment variables. */
+const SOCIAL_PROVIDERS = {
+  google: { id: "GOOGLE_CLIENT_ID", secret: "GOOGLE_CLIENT_SECRET" },
+  github: { id: "GITHUB_CLIENT_ID", secret: "GITHUB_CLIENT_SECRET" },
+} as const;
+type SocialProvider = keyof typeof SOCIAL_PROVIDERS;
+
+interface OAuthCredentials {
+  clientId: string;
+  clientSecret: string;
+}
+
+/** Credentials of `provider` from the environment; null unless both values are set. */
+function oauthCredentials(provider: SocialProvider): OAuthCredentials | null {
+  const env = SOCIAL_PROVIDERS[provider];
+  const clientId = process.env[env.id];
+  const clientSecret = process.env[env.secret];
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+/** Which optional sign-in providers are configured in the environment. */
+export function enabledSocialProviders(): Record<SocialProvider, boolean> {
+  return {
+    google: oauthCredentials("google") !== null,
+    github: oauthCredentials("github") !== null,
+  };
 }
 
 const MIN_SECRET_LENGTH = 32;
@@ -71,8 +92,8 @@ function checkOrganizationName(name: string | undefined): string | undefined {
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
  */
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
-  const googleId = process.env.GOOGLE_CLIENT_ID;
-  const googleSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const google = oauthCredentials("google");
+  const github = oauthCredentials("github");
   return betterAuth({
     // Same JSON lines as the rest of the server in production; the dev console keeps the default.
     logger: import.meta.dev
@@ -99,10 +120,10 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       },
     },
     database: drizzleAdapter(db, { provider: "pg", schema }),
-    socialProviders:
-      googleId && googleSecret
-        ? { google: { clientId: googleId, clientSecret: googleSecret } }
-        : {},
+    socialProviders: {
+      ...(google === null ? {} : { google }),
+      ...(github === null ? {} : { github }),
+    },
     databaseHooks: {
       session: {
         create: {

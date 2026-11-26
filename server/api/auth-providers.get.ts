@@ -1,4 +1,4 @@
-import { isGoogleEnabled } from "../auth";
+import { enabledSocialProviders } from "../auth";
 
-/** Which optional sign-in methods are configured, for the login screen. */
-export default defineEventHandler(() => ({ google: isGoogleEnabled() }));
+/** Which optional sign-in methods are configured (`{ google, github }`), for the login screen. */
+export default defineEventHandler(() => enabledSocialProviders());

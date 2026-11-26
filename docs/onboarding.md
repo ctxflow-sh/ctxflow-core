@@ -4,10 +4,10 @@ From zero to your first traces in ctxflow. `<core>` is the base URL of your ctxf
 
 ## 1. Sign in
 
-Open `<core>/login`. Two ways:
+Open `<core>/login`. Three ways:
 
 - **Email link**: enter your email. You receive a link that works once and expires in 5 minutes.
-- **Google**: shown only when the operator configured Google (see Operator notes).
+- **Google** and **GitHub**: each shown only when the operator configured it (see Operator notes).
 
 ## 2. Create your organization
 
@@ -381,19 +381,19 @@ curl -G -H "Cookie: <cookie>" \
 
 Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production` and these variables. It listens on `PORT` (default 3000) and `HOST` (default all interfaces):
 
-| Variable                                   | Required            | Purpose                                                                                                                  |
-| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `NUXT_DATABASE_URL`                        | yes                 | Postgres connection as the `ctxflow_app` role                                                                            |
-| `BETTER_AUTH_SECRET`                       | yes                 | 32+ characters (`openssl rand -base64 32`)                                                                               |
-| `BETTER_AUTH_URL`                          | yes                 | Public base URL of the server                                                                                            |
-| `CTXFLOW_SMTP_URL`                         | see mail            | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                                    |
-| `CTXFLOW_MAIL_FROM`                        | with SMTP           | Sender address, for example `ctxflow@example.com`                                                                        |
-| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`             | no                  | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required                     |
-| `CTXFLOW_MAIL_TRANSPORT`                   | no                  | `log`: write emails (links) to the server log instead of sending. Trials only                                            |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no                  | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                                   |
-| `CTXFLOW_ADAPTER_SIGNING_KEY`              | to publish adapters | Ed25519 private key (PKCS#8 PEM, or base64 of the 32-byte seed) that signs published adapters. Not needed to run the app |
-| `CTXFLOW_TRUSTED_IP_HEADER`                | no                  | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                                    |
-| `DATABASE_MIGRATION_URL`                   | migrations          | Postgres connection as the owner role `ctxflow`, only for `pnpm db:migrate` (see Database)                               |
+| Variable                                   | Required   | Purpose                                                                                                      |
+| ------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `NUXT_DATABASE_URL`                        | yes        | Postgres connection as the `ctxflow_app` role                                                                |
+| `BETTER_AUTH_SECRET`                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                                   |
+| `BETTER_AUTH_URL`                          | yes        | Public base URL of the server                                                                                |
+| `CTXFLOW_SMTP_URL`                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                        |
+| `CTXFLOW_MAIL_FROM`                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                            |
+| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required         |
+| `CTXFLOW_MAIL_TRANSPORT`                   | no         | `log`: write emails (links) to the server log instead of sending. Trials only                                |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no         | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                       |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | no         | Enable GitHub sign-in. Authorization callback URL of the GitHub OAuth app: `<core>/api/auth/callback/github` |
+| `CTXFLOW_TRUSTED_IP_HEADER`                | no         | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                        |
+| `DATABASE_MIGRATION_URL`                   | migrations | Postgres connection as the owner role `ctxflow`, only for `pnpm db:migrate` (see Database)                   |
 
 **Mail.** Sign-in links and invitations are sent by SMTP. A built server (`node .output/server/index.mjs`, whatever `NODE_ENV` is) refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
 

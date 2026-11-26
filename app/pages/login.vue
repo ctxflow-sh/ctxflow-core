@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Sign-in route: magic link and Google through Better Auth (ADR-004). */
+/** Sign-in route: magic link, Google and GitHub through Better Auth (ADR-004). */
 import LoginForm from "@/components/auth/LoginForm.vue";
 import { safeNext } from "@/lib/safe-next";
 
@@ -59,12 +59,13 @@ async function onMagicLink(email: string): Promise<void> {
   );
 }
 
-async function onGoogle(): Promise<void> {
+/** Starts the OAuth flow of a configured social provider. */
+async function onSocial(provider: "google" | "github"): Promise<void> {
   const authClient = useAuthClient();
   await run(
     () =>
       authClient.signIn.social({
-        provider: "google",
+        provider,
         callbackURL: next.value,
         errorCallbackURL: "/login",
       }),
@@ -79,7 +80,9 @@ async function onGoogle(): Promise<void> {
     :sent="sent"
     :pending="pending"
     :google-enabled="providers?.google ?? false"
+    :github-enabled="providers?.github ?? false"
     @magic-link="onMagicLink"
-    @google="onGoogle"
+    @google="onSocial('google')"
+    @github="onSocial('github')"
   />
 </template>
