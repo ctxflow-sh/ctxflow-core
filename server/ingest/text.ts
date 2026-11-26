@@ -3,7 +3,7 @@
  * `splitContent` took off the span, its events and links, and the status message, each as one
  * text with its size, under the caps below. Pure functions, no state.
  */
-import { anyValueToJson } from "./custody";
+import { anyValueToJson } from "./attributes";
 import type { AnyValue, KeyValue } from "./otlp-schema";
 import { isInputOutputKey, isItemTextKey } from "../text/roles";
 

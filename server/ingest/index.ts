@@ -1,5 +1,5 @@
 /**
- * OTLP trace ingestion (M05 T8): decode (protobuf or JSON), custody guard, semconv validation,
+ * OTLP trace ingestion (M05 T8): decode (protobuf or JSON), content split, semconv validation,
  * canonical ledger spans. Unknown `ctxflow.*` keys and attributes over a limit are left out and
  * counted (ADR-015, `limits.ts`). Pure functions; the HTTP route and the ledger call them.
  */
@@ -18,15 +18,10 @@ import {
   attributesToPayload,
   splitContent,
   type AttributeCounter,
-} from "./custody";
+} from "./attributes";
+import { derivedHashes } from "./text-hash";
 import { emptyTally, type IgnoredTally } from "./ignored";
 import { capCount, trimKeys, trimValues, type Trimmed } from "./limits";
-import { CUSTODY_KEY_ID, CUSTODY_MODE } from "../semconv";
-import {
-  CUSTODY_KEY_ID_PATTERN,
-  CUSTODY_MODES,
-  type CustodyMode,
-} from "../../shared/capabilities";
 import {
   MAX_TEXT_ROWS_PER_REQUEST,
   STATUS_MESSAGE_KEY,
@@ -43,7 +38,7 @@ import {
   type TraceRequest,
 } from "./otlp-schema";
 
-export { MAX_SPANS, Rejection, TooLarge } from "./custody";
+export { MAX_SPANS, Rejection, TooLarge } from "./attributes";
 export {
   OTLP_PROTO_VERSION,
   encodeRpcStatusProto,
@@ -88,13 +83,8 @@ function validateList(where: string, list: readonly KeyValue[]): void {
   );
 }
 
-/** A list as the ledger keeps it, and every known attribute of it that was checked (before the cap). */
-interface Checked extends Trimmed {
-  checked: KeyValue[];
-}
-
 /**
- * The drops of a list around `check` (the custody guard, or the text split that takes content
+ * The drops of a list around `check` (the content check, or the text split that takes content
  * off), in this order: unknown and too long keys are left out; then every other attribute, whatever
  * its position, has its `AnyValue` structure checked (one member, int64 range, base64) and its known
  * keys validated against the semantic conventions, so an invalid known value rejects the request
@@ -106,7 +96,7 @@ function trimmed(
   list: readonly KeyValue[],
   tally: IgnoredTally,
   check: (list: KeyValue[]) => KeyValue[],
-): Checked {
+): Trimmed {
   const keys = trimKeys(list, tally);
   attributesToPayload(keys.kept);
   validateList(where, keys.kept);
@@ -115,18 +105,17 @@ function trimmed(
   const values = trimValues(count.kept, tally);
   return {
     kept: values.kept,
-    checked,
     dropped: keys.dropped + count.dropped + values.dropped,
   };
 }
 
-/** A list where content always rejects the request (resource, scope, or «Store text» off). */
+/** A list where content always rejects the request (resource and scope: shared by many spans). */
 function checkAttributes(
   where: string,
   list: readonly KeyValue[],
   counter: AttributeCounter,
   tally: IgnoredTally,
-): Checked {
+): Trimmed {
   return trimmed(where, list, tally, (kept) => {
     assertNoContent(kept, counter);
     return kept;
@@ -134,26 +123,30 @@ function checkAttributes(
 }
 
 /**
- * The attributes the ledger keeps. Without text storage, content rejects the request; with it,
- * content goes to `content` (`location` and `position` say where it sat) and is left out.
+ * The attributes the ledger keeps: content goes to `content` (`location` and `position` say where
+ * it sat) and is left out of the span.
  */
 function keptAttributes(
   where: string,
   list: readonly KeyValue[],
   counter: AttributeCounter,
   tally: IgnoredTally,
-  content: RawText[] | null,
+  content: RawText[],
   location: RawText["location"],
   position: number,
 ): Trimmed {
-  if (content === null) return checkAttributes(where, list, counter, tally);
-  return trimmed(where, list, tally, (kept) => {
-    const split = splitContent(kept, counter);
-    for (const attribute of split.content) {
+  const split: KeyValue[] = [];
+  const result = trimmed(where, list, tally, (kept) => {
+    const parts = splitContent(kept, counter);
+    for (const attribute of parts.content) {
       content.push({ location, position, attribute });
     }
-    return split.kept;
+    split.push(...parts.content);
+    return parts.kept;
   });
+  // Hashes of what was taken off (ADR-016), added after the caps: they are the core's, not the producer's.
+  if (location === "span") result.kept.push(...derivedHashes(split));
+  return result;
 }
 
 function validId(id: string, bytes: number): boolean {
@@ -161,7 +154,7 @@ function validId(id: string, bytes: number): boolean {
 }
 
 /**
- * Attribute lists of a span as the ledger keeps them (content taken off when text is stored), with
+ * Attribute lists of a span as the ledger keeps them (content taken off), with
  * the attributes left out of each one (added to its `droppedAttributesCount`).
  */
 interface KeptLists {
@@ -241,25 +234,23 @@ function assertCounts(request: TraceRequest): void {
 }
 
 /**
- * The attribute lists of a span as the ledger keeps them and, with `storeText`, the content taken
- * off them (span, events, links, then the status message). Without it, content rejects the
- * request in that same order (the custody guard).
+ * The attribute lists of a span as the ledger keeps them and the content taken off them (span,
+ * events, links, then the status message).
  */
 function splitSpan(
   span: OtlpSpan,
   where: string,
   counter: AttributeCounter,
   tally: IgnoredTally,
-  storeText: boolean,
 ): { kept: KeptLists; content: RawText[] } {
-  const sink: RawText[] | null = storeText ? [] : null;
+  const content: RawText[] = [];
   const kept: KeptLists = {
     span: keptAttributes(
       where,
       span.attributes,
       counter,
       tally,
-      sink,
+      content,
       "span",
       0,
     ),
@@ -269,7 +260,7 @@ function splitSpan(
         e.attributes,
         counter,
         tally,
-        sink,
+        content,
         "event",
         i,
       ),
@@ -280,7 +271,7 @@ function splitSpan(
         l.attributes,
         counter,
         tally,
-        sink,
+        content,
         "link",
         i,
       ),
@@ -288,12 +279,7 @@ function splitSpan(
     statusMessage: "",
   };
   if (span.status.message !== "") {
-    if (sink === null) {
-      throw new Rejection(
-        `${where}: status message is content and is not accepted`,
-      );
-    }
-    sink.push({
+    content.push({
       location: "status",
       position: 0,
       attribute: {
@@ -302,7 +288,7 @@ function splitSpan(
       },
     });
   }
-  return { kept, content: sink ?? [] };
+  return { kept, content };
 }
 
 /** The texts of a span under the caps; a text the database cannot store rejects the request. */
@@ -325,54 +311,25 @@ function startOf(span: OtlpSpan): Date | null {
   return ms > 0 ? new Date(ms) : null;
 }
 
-/** What one request appends: the ledger batch, the texts stored apart and the declared custody mode. */
+/** What one request appends: the ledger batch and the texts stored apart. */
 export interface IngestBatch {
   batch: LedgerBatch;
   /** Texts per span; empty without text storage. */
   texts: SpanTexts[];
-  /** The custody mode of the last resource that declares one; null when none does. */
-  custodyMode: CustodyMode | null;
-  /** The distinct key ids the resources declare (at most {@link MAX_KEY_IDS_PER_REQUEST}). */
-  custodyKeyIds: string[];
   /** The attributes left out (unknown `ctxflow.*` keys, over a limit), ADR-015. */
   ignored: IgnoredTally;
 }
 
-function custodyModeOf(list: readonly KeyValue[]): CustodyMode | null {
-  const value = list.find((a) => a.key === CUSTODY_MODE)?.value?.stringValue;
-  return CUSTODY_MODES.find((m) => m === value) ?? null;
-}
-
-/** Key ids kept per request: more is not a real deployment, and each one is a write. */
-const MAX_KEY_IDS_PER_REQUEST = 8;
-
-/** The key id a resource declares; null when absent or not 8 lowercase hex (ignored, never stored). */
-function custodyKeyIdOf(list: readonly KeyValue[]): string | null {
-  const value = list.find((a) => a.key === CUSTODY_KEY_ID)?.value?.stringValue;
-  return value !== undefined && CUSTODY_KEY_ID_PATTERN.test(value)
-    ? value
-    : null;
-}
-
-/** Adds the key id a resource declares to `keyIds`, up to {@link MAX_KEY_IDS_PER_REQUEST}. */
-function addKeyId(keyIds: Set<string>, list: readonly KeyValue[]): void {
-  const keyId = custodyKeyIdOf(list);
-  if (keyId !== null && keyIds.size < MAX_KEY_IDS_PER_REQUEST)
-    keyIds.add(keyId);
-}
-
 /**
  * Checks the whole request and returns what to append, or throws {@link Rejection} (400) or
- * {@link TooLarge} (413). Without `storeText`, any content key at any depth of any attribute
- * (span, events, links, resource, scope), a disallowed `filter` value or a non-empty status
- * message rejects everything (the custody guard of ADR-006). With `storeText` (ADR-014), the
- * content of spans, events and links and the status message are taken off the span and returned
- * as `texts`; content in a resource or scope is still rejected (they are shared by many spans and
- * stored once). In both modes, a known attribute with an invalid value, a bad id or timestamp, or an
- * unstorable string reject everything, so nothing is written. Unknown `ctxflow.*` keys and keys
- * over the length limit are left out first; every other attribute is checked, then the ledger
- * keeps at most the count and value limits. What is left out is counted in `ignored` and never
- * stored (ADR-015).
+ * {@link TooLarge} (413). The content of spans, events and links and the status message are taken
+ * off the span; with `storeText` (ADR-014) they are returned as `texts`, without it they are
+ * dropped and the span is accepted all the same. Content in a resource or scope is rejected
+ * (they are shared by many spans and stored once). A known attribute with an invalid value, a bad
+ * id or timestamp, or an unstorable string reject everything, so nothing is written. Unknown
+ * `ctxflow.*` keys and keys over the length limit are left out first; every other attribute is
+ * checked, then the ledger keeps at most the count and value limits. What is left out is counted
+ * in `ignored` and never stored (ADR-015).
  * Counts (spans, events, links) are capped first. Equal resources and scopes are deduplicated by the ledger (by content hash).
  */
 export function toLedgerBatch(
@@ -385,8 +342,6 @@ export function toLedgerBatch(
   const spans: LedgerBatch["spans"][number][] = [];
   const texts: SpanTexts[] = [];
   const rowBudget = { rows: MAX_TEXT_ROWS_PER_REQUEST };
-  let custodyMode: CustodyMode | null = null;
-  const keyIds = new Set<string>();
   const counter: AttributeCounter = { count: 0 };
   const ignored = emptyTally();
   for (const resource of request.resourceSpans) {
@@ -396,9 +351,6 @@ export function toLedgerBatch(
       counter,
       ignored,
     );
-    // Read from every checked attribute: the count cap never hides a declaration.
-    custodyMode = custodyModeOf(attributes.checked) ?? custodyMode;
-    addKeyId(keyIds, attributes.checked);
     const resourcePayload: JsonValue = {
       attributes: attributesToPayload(attributes.kept),
       droppedAttributesCount:
@@ -427,13 +379,7 @@ export function toLedgerBatch(
       for (const span of scope.spans) {
         const where = `span ${spans.length}`;
         if (spans.length >= MAX_SPANS) throw new TooLarge("too many spans");
-        const { kept, content } = splitSpan(
-          span,
-          where,
-          counter,
-          ignored,
-          options.storeText,
-        );
+        const { kept, content } = splitSpan(span, where, counter, ignored);
         const body = spanBody(span, where, kept);
         assertStorable(body);
         spans.push({
@@ -441,7 +387,7 @@ export function toLedgerBatch(
           scope: scopeRef,
           span: body,
         });
-        if (content.length > 0) {
+        if (options.storeText && content.length > 0) {
           texts.push({
             span: spans.length - 1,
             traceId: span.traceId.toLowerCase(),
@@ -458,8 +404,6 @@ export function toLedgerBatch(
   return {
     batch: { resources, scopes, spans },
     texts,
-    custodyMode,
-    custodyKeyIds: [...keyIds],
     ignored,
   };
 }

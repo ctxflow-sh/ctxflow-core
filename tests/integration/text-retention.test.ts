@@ -29,7 +29,7 @@ type Request = {
 const DOCUMENT_ID = /^retrieval\.documents\.(\d+)\.document\.id$/;
 
 /**
- * Adds text to a spike request in place, as an SDK without custody sends it: the prompt and the
+ * Adds text to a spike request in place, as an SDK sends it: the prompt and the
  * answer on each root span and the text of each retrieved document.
  */
 function addText(body: unknown): void {

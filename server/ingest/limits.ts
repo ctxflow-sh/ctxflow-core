@@ -38,7 +38,7 @@ function isUnknownKey(key: string): boolean {
 /**
  * Leaves out, before any other check, the unknown `ctxflow.*` keys and the keys longer than
  * {@link MAX_KEY_LENGTH}. What is left out here is never checked nor stored, so it cannot reject
- * the request or keep content. Every other attribute goes through the custody guard and the
+ * the request or keep content. Every other attribute goes through the content check and the
  * semantic conventions, whatever its position.
  */
 export function trimKeys(
@@ -61,7 +61,7 @@ export function trimKeys(
 
 /**
  * Keeps the first {@link MAX_ATTRIBUTES_PER_LIST} attributes of what the ledger keeps. Runs after
- * the custody guard, the text split and the semantic conventions, so content past the cap is still
+ * the content check, the text split and the semantic conventions, so content past the cap is still
  * refused (or stored as text) and every known value is still checked.
  */
 export function capCount(
@@ -100,7 +100,7 @@ function fits(value: AnyValue | undefined): boolean {
 
 /**
  * Leaves out the attributes whose value is over {@link MAX_VALUE_CHARS} or {@link MAX_ARRAY_ITEMS}.
- * Runs on what the ledger keeps, after the custody guard and the text split, so content is never
+ * Runs on what the ledger keeps, after the content check and the text split, so content is never
  * dropped here when it would have been refused or stored as text.
  */
 export function trimValues(
