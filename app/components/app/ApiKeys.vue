@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
@@ -25,8 +26,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import CodeBlock from "@/components/views/CodeBlock.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
 import KeyRejection from "@/components/views/KeyRejection.vue";
 import { pendingRejection } from "#shared/api-keys";
+import { CUSTODY_GUIDE_PATH } from "#shared/docs";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import {
@@ -59,9 +62,13 @@ const now = useClientNow();
 
 const origin = useRequestURL().origin;
 const endpoint = otlpEndpoint(origin);
-const directSnippet = computed(() => otlpSnippet(endpoint, secret.value ?? ""));
+/** Custody chosen in the dialog (ADR-014): off by default, so the snippets need no HMAC key. */
+const custody = ref(false);
+const directSnippet = computed(() =>
+  otlpSnippet(endpoint, secret.value ?? "", custody.value),
+);
 const collectorVars = computed(() =>
-  collectorSnippet(origin, secret.value ?? ""),
+  collectorSnippet(origin, secret.value ?? "", custody.value),
 );
 
 const createOpen = ref(false);
@@ -258,41 +265,80 @@ async function revoke(): Promise<void> {
             <Copy />
           </Button>
         </div>
-        <Tabs default-value="collector" class="min-w-0 gap-2">
+        <div
+          class="flex items-center gap-3 rounded-md border border-border px-3 py-2"
+        >
+          <Switch
+            :id="`key-custody-${slug}`"
+            v-model="custody"
+            :data-testid="`key-custody-${slug}`"
+          />
+          <div class="flex min-w-0 flex-col">
+            <Label :for="`key-custody-${slug}`" class="flex items-center gap-1"
+              >Custody
+              <InfoPopover
+                label="custody"
+                :docs-path="CUSTODY_GUIDE_PATH"
+                :testid="`key-custody-info-${slug}`"
+              >
+                <p>
+                  Off (the default): the SDK sends the text of prompts, answers,
+                  chunks and tool results, and needs no key.
+                </p>
+                <p>
+                  On: the text is removed before it leaves your network, in the
+                  SDK or in your collector. Ids and hashes are keyed with your
+                  CTXFLOW_HMAC_KEY: set the same key in the agent and the
+                  ingestion, or they do not join.
+                </p>
+              </InfoPopover></Label
+            >
+            <span
+              class="text-xs text-muted-foreground"
+              :data-testid="`key-custody-line-${slug}`"
+              >{{
+                custody
+                  ? "Text stays in your network; ids and hashes use a key you generate."
+                  : "Off: text is sent to ctxflow; no key needed."
+              }}</span
+            >
+          </div>
+        </div>
+        <Tabs default-value="direct" class="min-w-0 gap-2">
           <TabsList class="w-full">
+            <TabsTrigger value="direct" :data-testid="`key-tab-direct-${slug}`"
+              >From the SDK</TabsTrigger
+            >
             <TabsTrigger
               value="collector"
               :data-testid="`key-tab-collector-${slug}`"
-              >Through the ctxflow collector (recommended)</TabsTrigger
-            >
-            <TabsTrigger value="direct" :data-testid="`key-tab-direct-${slug}`"
-              >Directly from the SDK</TabsTrigger
+              >Through your collector</TabsTrigger
             >
           </TabsList>
           <TabsContent value="collector" class="flex min-w-0 flex-col gap-2">
             <p class="text-sm text-muted-foreground">
-              The collector adds the key and removes sensitive content before it
-              reaches ctxflow. The app only needs the collector address.
+              Optional. The collector adds the key, so the app only needs the
+              collector address.
               <NuxtLink
                 :to="QUICKSTART_COLLECTOR_HREF"
                 target="_blank"
                 class="text-primary underline-offset-4 hover:underline"
                 :data-testid="`key-docs-collector-${slug}`"
-                >Collector setup in the quickstart</NuxtLink
+                >Collector guide</NuxtLink
               >
             </p>
             <CodeBlock :code="collectorVars" :testid="`key-snippet-${slug}`" />
           </TabsContent>
           <TabsContent value="direct" class="flex min-w-0 flex-col gap-2">
             <p class="text-sm text-muted-foreground">
-              Point your OpenTelemetry exporter at this environment. The key
-              stays in the app.
+              Point the ctxflow SDK at this environment. The key stays in the
+              app.
               <NuxtLink
                 :to="QUICKSTART_DIRECT_HREF"
                 target="_blank"
                 class="text-primary underline-offset-4 hover:underline"
                 :data-testid="`key-docs-direct-${slug}`"
-                >Direct setup in the quickstart</NuxtLink
+                >SDK guide</NuxtLink
               >
             </p>
             <CodeBlock

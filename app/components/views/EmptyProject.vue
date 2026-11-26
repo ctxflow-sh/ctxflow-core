@@ -72,7 +72,7 @@ const snippet = otlpSnippet(endpoint, "<your API key>");
         >Getting started guide</a
       >
       <span class="text-muted-foreground"
-        >: SDKs, headers, what is never sent.</span
+        >: the SDK, the collector and custody.</span
       >
     </div>
   </section>
