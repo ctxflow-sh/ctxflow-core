@@ -75,7 +75,13 @@ export async function useEnvironmentView() {
   activeEnvironment.set({ projectId, environmentId });
 
   const capabilities = computed<EnvironmentCapabilities>(
-    () => caps.value ?? { environmentId, signals: [], custodyMode: null },
+    () =>
+      caps.value ?? {
+        environmentId,
+        signals: [],
+        custodyMode: null,
+        custodyKeys: [],
+      },
   );
   const state = computed<EnvironmentState>(() => {
     if (capabilities.value.signals.some((s) => s.present)) return "ready";

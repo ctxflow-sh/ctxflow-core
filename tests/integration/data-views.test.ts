@@ -420,7 +420,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     // Lag: measured 0, 10, 30, 40, 60, 60, 60, 120 s; pending: the update of doc/c (never in the
     // index) and the delete of doc/g (c9 is still live); the N1 change is not measured.
     expect(view.lag.status).toBe("partial");
-    expect(view.lag.unlockedBy).toContain("N2");
+    expect(view.lag.unlockedBy).toContain("ctxflow.source_hash");
     const lag = view.lag.value;
     expect(lag?.medianS).toBe(50);
     expect(lag?.p95S).toBeCloseTo(99, 6);
@@ -554,7 +554,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     expect(page2.totals).toEqual(view.totals);
     const [f, , hRow] = page2.items;
     expect(f?.indexUpToDate.status).toBe("unavailable");
-    expect(f?.indexUpToDate.unlockedBy).toContain("N2");
+    expect(f?.indexUpToDate.unlockedBy).toContain("ctxflow.source_hash");
     expect(hRow?.lastChangedAt).toBeNull();
     expect(hRow?.firstObservedAt).toBe(`${DAY}T08:00:00.000000Z`);
   });
@@ -648,10 +648,10 @@ describe("GET /api/environments/:id/data/sources", () => {
     expect(row?.liveChunks.value).toBe(1);
     expect(row?.indexUpToDate.status).toBe("unavailable");
     expect(row?.indexUpToDate.value).toBeNull();
-    expect(row?.indexUpToDate.unlockedBy).toContain("N2");
+    expect(row?.indexUpToDate.unlockedBy).toContain("ctxflow.source_hash");
     const health = await readIndexHealth(a);
     expect(health.lag.status).toBe("unavailable");
     expect(health.lag.value).toBeNull();
-    expect(health.lag.unlockedBy).toContain("N2");
+    expect(health.lag.unlockedBy).toContain("ctxflow.source_hash");
   });
 });

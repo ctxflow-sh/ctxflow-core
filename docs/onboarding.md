@@ -4,10 +4,10 @@ From zero to your first traces in ctxflow. `<core>` is the base URL of your ctxf
 
 ## 1. Sign in
 
-Open `<core>/login`. Two ways:
+Open `<core>/login`. Three ways:
 
 - **Email link**: enter your email. You receive a link that works once and expires in 5 minutes.
-- **Google**: shown only when the operator configured Google (see Operator notes).
+- **Google** and **GitHub**: each shown only when the operator configured it (see Operator notes).
 
 ## 2. Create your organization
 
@@ -21,13 +21,13 @@ The project page shows the project id, the OTLP endpoint (with a copy button) an
 
 ## 4. Create an API key
 
-Open the project page, find the environment and press **Create key** in its section. **The secret is shown once**: copy it now. If you lose it, revoke it and create another. Keys look like `ctx_xxxxxxxx_...`. The same dialog shows the exporter settings with your key already filled in (see step 5) and an **Open this environment** button that takes you to the Conversations view of that environment.
+Open the project page, find the environment and press **Create key** in its section. **The secret is shown once**: copy it now. If you lose it, revoke it and create another. Keys look like `ctx_xxxxxxxx_...`. The same dialog shows the settings with your key already filled in (see step 5): **From the SDK** (the default) or **Through your collector** (optional), and a **Custody** switch, off by default. Custody off needs no HMAC key. Turn it on only if the text must stay in your network: the settings then add `CTXFLOW_CUSTODY` and a `CTXFLOW_HMAC_KEY` that you generate once with `openssl rand -hex 32` and set, with the same value, in the agent, the ingestion and the collector. There is also an **Open this environment** button that takes you to the Conversations view of that environment.
 
 A key sends data to one environment only. Use one key per service or deployment so you can revoke them one by one.
 
 ## 5. Send traces
 
-ctxflow receives OpenTelemetry traces over OTLP/HTTP.
+ctxflow receives OpenTelemetry traces over OTLP/HTTP. The minimum is the ctxflow SDK (`ctxflow-otel`) in your agent and in your ingestion pipeline, sending straight to ctxflow: nothing else to install in your network, and ctxflow never connects to your index or your sources (it learns about them from the ingestion spans the SDK sends). The ctxflow collector is optional: use it for third-party instrumentation or to keep the API key and the custody in one place. See the [SDK guide](https://docs.ctxflow.sh/instrument/python-sdk/) and the [collector guide](https://docs.ctxflow.sh/collector/deploy/).
 
 - Endpoint: `<core>/v1/traces`
 - Header: `Authorization: Bearer <key>`
@@ -43,7 +43,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
 The OTLP endpoint is also shown on the project page and on the empty-project screen of every environment view.
 
-**Text.** Message content (prompts, answers, retrieved chunks, tool inputs and results, error messages) is stored when the project's **Store text** setting is on, the default. It is kept apart from the evidence and deleted after the project's retention (30 days by default; set both on the project page). Metrics, hashes, ids and lineage stay after the text is deleted. With Store text off, a request that carries content is rejected with `400` and nothing is stored. To keep the text inside your network, run the SDK with custody on (`CTXFLOW_CUSTODY=on`): it removes the text before sending.
+**Text.** Message content (prompts, answers, retrieved chunks, tool inputs and results, error messages) is stored when the project's **Store text** setting is on, the default. It is kept apart from the evidence and deleted after the project's retention (30 days by default; set both on the project page). Metrics, hashes, ids and lineage stay after the text is deleted. With Store text off, a request that carries content is rejected with `400` and nothing is stored. By default the SDK sends the text (`CTXFLOW_CUSTODY` unset, that is `off`) and needs no key. To keep the text inside your network, choose custody: `CTXFLOW_CUSTODY=on` removes it in the SDK, `CTXFLOW_CUSTODY=collector` in your collector with its custody config. Custody needs a `CTXFLOW_HMAC_KEY` (`openssl rand -hex 32`), the same in the agent and the ingestion, see [Custody](https://docs.ctxflow.sh/data-and-privacy/custody/). Data received shows the custody mode the SDK declares and, when it declares a key, its id; it warns when more than one key was declared in the last 7 days.
 
 ## 6. See the results in the web app
 
@@ -67,21 +67,21 @@ The views:
 | Sources       | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs S10.                                                                                                                                 |
 | Data received | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                       |
 
-**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow-edge usage evaluator". Send that data and the figure appears; nothing else to configure. The signals:
+**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow.usage spans from the ctxflow SDK". Send that data and the figure appears; nothing else to configure. The signals:
 
-| Signal | Name               | Unlocked by                                                                                                            |
-| ------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| S1     | Turn               | Agent spans (`agent.turn` of ctxflow-otel, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN)                       |
-| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Tools)                                |
-| S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow-otel tool calls)                                               |
-| S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                           |
-| S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                             |
-| S6     | Item content hash  | ctxflow-edge `CustodyProcessor`                                                                                        |
-| S7     | Usage              | ctxflow-edge usage evaluator (needs the edge worker and spans that carry text: `CTXFLOW_CUSTODY=collector` in the app) |
-| S9     | Index observer     | [Index observer](edge-quickstart.md#observer-index) (`observe index`)                                                  |
-| S10    | Source observer    | [Source observer](edge-quickstart.md#observer-source) (`observe source`)                                               |
+| Signal | Name               | Unlocked by                                                                                                                |
+| ------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| S1     | Turn               | Agent spans (`agent.turn` of the ctxflow SDK, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN)                        |
+| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Tools)                                    |
+| S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow SDK tool calls)                                                    |
+| S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                               |
+| S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                                 |
+| S6     | Item content hash  | Item text hashes (`ctxflow.retrieval.item_hashes`) from the ctxflow SDK, or the collector for other libraries              |
+| S7     | Usage              | `ctxflow.usage` spans from the ctxflow SDK, or the collector for other libraries                                           |
+| S9     | Index writes       | `ingest.upsert` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/) |
+| S10    | Source reads       | `ingest.parse` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)  |
 
-S8 (Ingestion) and S11 (Target system) are **not collected by this version**: the Data received page shows them as such, not as "n/a". Observers N1 and N2 are explained in [Observer levels](edge-quickstart.md#observer-levels).
+S8 (Ingestion) and S11 (Target system) are **not collected as signals of their own**: the Data received page shows them as such, not as "n/a". The ingestion spans count as S9 and S10.
 
 ## 7. Read the results through the API
 
@@ -107,7 +107,7 @@ curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
 
 ### When data appears
 
-Data is not instant. The collector and the edge worker send spans after the turn ends (the worker waits about 8 seconds for the last spans of a turn to arrive, the "settle" time). Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete, and the usage data (`used`, `assessed`, `no overlap detected`) comes last because it needs the worker.
+Data is not instant. The SDK (or the collector) sends spans after the turn ends; the collector, when it scores usage for third-party instrumentation, waits about 8 seconds for the last spans of a turn (the "settle" time). Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete, and the usage data (`used`, `assessed`, `no overlap detected`) comes last.
 
 To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11. An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
 
@@ -117,20 +117,21 @@ To check what has arrived, ask the capabilities endpoint. It lists signals S1 to
 | `collected`                                    | `false` for S8 and S11: this version never records them                                                                                              |
 | `state`                                        | `active`, `stopped` (S2-S7 seen, then silent while turns keep arriving: last seen over 7 days before the last turn), `never_seen` or `not_collected` |
 | `stoppedDaysAgo`                               | Days between the signal's `lastSeen` and the last turn; only when `stopped`                                                                          |
-| `emitsOnChange`                                | `true` for S9 and S10: observers send events only on changes, so a quiet observer is not a stopped one                                               |
-| `unlockedBy`, `docsPath`                       | What unlocks an absent signal, and the guide section (`/docs/quickstart#...`); null while the signal is present                                      |
+| `emitsOnChange`                                | `true` for S9 and S10: they arrive only when the ingestion runs, so a quiet ingestion is not a stopped one                                           |
+| `unlockedBy`, `docsPath`                       | What unlocks an absent signal, and the guide on the docs site (`https://docs.ctxflow.sh/...`); null while the signal is present                      |
 | `unlocks`                                      | Metrics, omission kinds and views that need the signal: `{ kind, id, label }`                                                                        |
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities"
-# {"environmentId":"...","signals":[{"signal":"S10","name":"Source observer","present":false,
-#   "firstSeen":null,"lastSeen":null,"coverage":null,"unlockedBy":"source.version events",
+# {"environmentId":"...","custodyMode":"off","custodyKeys":[],
+#  "signals":[{"signal":"S10","name":"Source reads","present":false,
+#   "firstSeen":null,"lastSeen":null,"coverage":null,"unlockedBy":"ingest.parse spans of the ctxflow SDK ...",
 #   "collected":true,"state":"never_seen","stoppedDaysAgo":null,"emitsOnChange":true,
-#   "docsPath":"/docs/quickstart#observer-source",
+#   "docsPath":"https://docs.ctxflow.sh/instrument/ingestion/",
 #   "unlocks":[{"kind":"metric","id":"C6","label":"..."},{"kind":"view","id":"sources","label":"Source freshness"}]}, ...]}
 ```
 
-If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the edge worker is missing or the SDK sent no text to it.
+If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the agent does not run the ctxflow SDK (and no collector scores usage for it), or the text was removed before usage was scored. `custodyMode` is the mode the SDK declared; `custodyKeys` the ids of the keys declared in the last 7 days (`[{ keyId, lastSeen }]`; more than one means values that do not join).
 
 ### Conversations, turns and turn detail
 
@@ -214,12 +215,12 @@ Notes:
 
 What a turn shows it lacks. There are four kinds today. Each comes with a reason and the ids of the evidence behind it. One more kind of the architecture (`unattributed`) is not computed.
 
-| Kind              | Definition                                                                                                                                                                                                        | Needs                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `context_ignored` | A retrieved item scored by `lexical-overlap-v1` whose text does **not overlap** the answer, in a turn with a complete usage assessment. Read it as "no overlap detected", not as proof that the agent ignored it. | S4 retrieval with ids, S7 usage                                                      |
-| `no_retrieval`    | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval).                       | S1 turn, S3 tools, and retrieval calls in the environment                            |
-| `tool_failed`     | A tool call, client or server side, with status `error`. The client and the server call of one pair count once.                                                                                                   | S3 tools                                                                             |
-| `stale_context`   | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                 | S4 retrieval with ids, S10 source observer, and at least one item with a known state |
+| Kind              | Definition                                                                                                                                                                                                        | Needs                                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `context_ignored` | A retrieved item scored by `lexical-overlap-v1` whose text does **not overlap** the answer, in a turn with a complete usage assessment. Read it as "no overlap detected", not as proof that the agent ignored it. | S4 retrieval with ids, S7 usage                                                   |
+| `no_retrieval`    | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval).                       | S1 turn, S3 tools, and retrieval calls in the environment                         |
+| `tool_failed`     | A tool call, client or server side, with status `error`. The client and the server call of one pair count once.                                                                                                   | S3 tools                                                                          |
+| `stale_context`   | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                 | S4 retrieval with ids, S10 source reads, and at least one item with a known state |
 
 **Availability.** A kind whose signals are missing is `unavailable` with a `reason`. It is never counted as 0, and its rows are not listed (without the signals they would be false: with no retrieval recorded, every turn would lack one). `no_retrieval` also needs retrieval calls to exist in the environment.
 
@@ -247,41 +248,29 @@ Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`c
 
 ### Is the context current? (C4, C6)
 
-For each chunk the agent retrieved, ctxflow says whether the document it came from was still the published one at the moment of the retrieval. It does this at read time from two optional observers that run next to your systems (see the [observers guide](edge-quickstart.md#observers)): the **index observer** (S9) watches your vector index, the **source observer** (S10) watches where the documents live. Without them every chunk is `unknown`: ctxflow never guesses.
+For each chunk the agent retrieved, ctxflow says whether the document it came from was still the published one at the moment of the retrieval. It does this at read time from what your instrumented ingestion reports (see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)): the chunks it writes to the index (**index writes**, S9) and the versions of the documents it reads (**source reads**, S10). ctxflow never connects to your index or your sources. Without these spans every chunk is `unknown`: ctxflow never guesses. A change made outside the instrumented ingestion is not seen.
 
 **The mark of a chunk** (turn detail, and `lineage` in the API) has two parts:
 
 - **Source state (C6)**, the main mark:
   - `current`: the hash of the chunk equals the hash the source published at that time (`hash_match`).
   - `stale`: the source had been deleted (`source_deleted`) or its hash differed from the chunk's (`hash_mismatch`).
-  - `ambiguous`: the retrieval fell inside the poll window of the change (`within_poll_window`), or in a gap that a resync closes (`resync_gap`), or several sources or indexes disagree (`multiple_sources`, `multiple_indexes`). It may have been current or stale.
-  - `unknown`: ctxflow lacks something to judge. The reason says what: no `ctxflow.source_id` on the item (`no_source_id`), no `ctxflow.source_hash` (`no_item_hash`), the source was not observed yet when the chunk was retrieved (`source_not_observed`), the observer only sees the source at level N1, without a hash of the original file (`source_level_n1`), the source event has no hash (`no_published_hash`), no source observer at all (`no_source_signal`) or no start time for the retrieval (`no_retrieval_time`).
+  - `ambiguous`: the retrieval fell inside the uncertainty window of the change (`within_poll_window`), or in a gap that a resync closes (`resync_gap`), or several sources or indexes disagree (`multiple_sources`, `multiple_indexes`). It may have been current or stale.
+  - `unknown`: ctxflow lacks something to judge. The reason says what: no `ctxflow.source_id` on the item (`no_source_id`), no `ctxflow.source_hash` (`no_item_hash`), no read of the source was seen before the retrieval (`source_not_observed`), the source read has a version but no hash of the original (`source_level_n1`), the source read has no hash (`no_published_hash`), the item and source hashes were made with different keys (`hash_not_comparable`), no source reads at all (`no_source_signal`) or no start time for the retrieval (`no_retrieval_time`).
 - **Index validity (C4)**, a second label: "in the index at that time", "removed from the index before", "not yet indexed", or "index state ambiguous". It is separate from C6: a chunk can be in the index and still stale against its source.
 
-**The C6 card** (Usage view and `C6` in `/metrics`) shows the share of stale items over the items with a known state. Next to it, always, the coverage: how many items are known, how many are **ambiguous**, and how many are unknown, split by reason. The card is `available` when every item is known, `partial` when some are not (the rate covers the known ones only), and `n/a` when none is known (no rate, never 0 %). "C6 on 3 of 5 sources" counts the sources with at least one known item. Items retrieved before the source observer's first observation stay unknown; only later retrievals can be judged.
+**The C6 card** (Usage view and `C6` in `/metrics`) shows the share of stale items over the items with a known state. Next to it, always, the coverage: how many items are known, how many are **ambiguous**, and how many are unknown, split by reason. The card is `available` when every item is known, `partial` when some are not (the rate covers the known ones only), and `n/a` when none is known (no rate, never 0 %). "C6 on 3 of 5 sources" counts the sources with at least one known item. Items retrieved before the first source read stay unknown; only later retrievals can be judged.
 
 **`stale_context`** is the omission made of the stale items: one per turn and chunk, with `source_deleted` or `hash_mismatch` as reason. It is `unavailable` until at least one item has a known state.
 
-What to install to unlock each part:
+What to send to unlock each part:
 
-| You want                                                    | You need                                                                                                                                  |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Any C6 verdict, the C6 card, `stale_context`                | S10: run the [source observer](edge-quickstart.md#observer-source) and send `ctxflow.source_id` and `ctxflow.source_version`              |
-| A hash to compare (otherwise `no_item_hash`)                | Set `ctxflow.source_hash` on the retrieved items, see [source hash](edge-quickstart.md#source-hash), or let the index observer declare it |
-| `current` and `stale` by hash (otherwise `source_level_n1`) | The source observer at level N2: it publishes the sha256 of the original file                                                             |
-| Whether the chunk was in the index (C4)                     | S9: run the [index observer](edge-quickstart.md#observer-index) for your Postgres/pgvector index                                          |
-| Observer settings without redeploying (adapters)            | Publish signed adapters from the **Adapters** page of the environment, see [Publish adapters](#publish-adapters)                          |
-
-### Publish adapters
-
-An owner or admin manages the adapters of an environment in **Adapters** (sidebar, under the environment). Members see the adapters and their versions, and cannot change them.
-
-1. **Create.** Choose **New adapter**, write the JSON document (`kind` `index` or `source`, `name`, `version`, `connection`, ...) and choose **Create draft**. Name and kind are fixed afterwards.
-2. **Validate.** Choose **Validate**: it runs the checks of a publish without signing, and each error shows its path and its line. Fix the document and **Save draft**.
-3. **Publish.** Choose **Review and publish**: you see the digest and the changes against the latest published version. **Publish** signs and freezes exactly that content. A change is always a new `version`.
-4. **Worker.** The panel **Worker setup** of the page shows the public key and the variables of the worker. Set them as in [observers](edge-quickstart.md#observers). An index adapter also needs the view in your database (`observe index --print-view`).
-
-If the page says that the deployment cannot sign, the operator must set `CTXFLOW_ADAPTER_SIGNING_KEY` first.
+| You want                                     | You need                                                                                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any C6 verdict, the C6 card, `stale_context` | S10: the ctxflow SDK in your ingestion (`ingest.parse`), and `ctxflow.source_id` and `ctxflow.source_version` on the retrieved items                             |
+| A hash to compare (otherwise `no_item_hash`) | `ctxflow.source_hash` on the retrieved items, see [Source identity](https://docs.ctxflow.sh/instrument/retrieval/#source-identity) (the SDK ingestion writes it) |
+| Comparable hashes (`hash_not_comparable`)    | The same `CTXFLOW_HMAC_KEY` in the agent and the ingestion, or no key in both; Data received warns when more than one key id was declared                        |
+| Whether the chunk was in the index (C4)      | S9: the ctxflow SDK in your ingestion (`ingest.upsert`)                                                                                                          |
 
 ### Actions per user
 
@@ -307,13 +296,13 @@ When the tool calls were not received, `unavailable` carries the reason and no n
 
 ### Data views
 
-Four views read the index and source observers (S9, S10) and what the agent retrieved (S4). They are per environment, like `/metrics`, with the optional range `from` (inclusive) and `to` (exclusive), ISO 8601. Without a range they cover all time (the daily series covers the last 30 days). Every response echoes the range it applied (`range: { from, to, defaulted, label }`).
+Four views read the index writes and source reads of your instrumented ingestion (S9, S10) and what the agent retrieved (S4). They are per environment, like `/metrics`, with the optional range `from` (inclusive) and `to` (exclusive), ISO 8601. Without a range they cover all time (the daily series covers the last 30 days). Every response echoes the range it applied (`range: { from, to, defaulted, label }`).
 
 Every figure is `{ status, value, reason, unlockedBy, docsPath }`. `status` is `available`, `partial` (the value may be off: `reason` says why) or `unavailable` (`value: null`; `unlockedBy` and `docsPath` say what to add). A missing signal is never a 0. Ratios come as `{ numerator, denominator, ratio }`.
 
 | View            | Endpoint                                                            | Needs                           | Figures                                                                                                                                            |
 | --------------- | ------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Index health    | `GET /api/environments/<environmentId>/data/index-health`           | S9 (lag also S10 at N2)         | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
+| Index health    | `GET /api/environments/<environmentId>/data/index-health`           | S9 (lag also S10 with hashes)   | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
 | Sources         | `GET .../data/sources?cursor&limit`                                 | S10 (the index columns also S9) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`            |
 | Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | S4 and S9                       | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                              |
 | Data received   | `GET .../capabilities`                                              | none                            | see "When data appears"                                                                                                                            |
@@ -331,7 +320,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/index-h
 #     "pending":{"count":1,"oldestAgeS":3600},"uncertaintyS":120},...}}
 ```
 
-Without N2 the lag is `unavailable` ("needs N2": the source observer at N2 and an index adapter that declares `ctxflow.source_hash`, see [Observer levels](edge-quickstart.md#observer-levels)). ID stability is `partial` at N1. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
+Without hashes on both sides the lag is `unavailable` (it needs `ctxflow.source_hash` on the source reads and on the chunks; the SDK ingestion sends both). ID stability is `partial` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/sources?limit=20"
@@ -345,7 +334,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/sources
 #  "nextCursor":null}
 ```
 
-The order is: deleted in the source but still indexed, then index behind the source, then the latest change. `lastChangedAt` ignores baselines (`resync`); it is `null` when only baselines exist, and `firstObservedAt` is shown instead. `hash` is `null` at N1, and `indexUpToDate` is then `unknown`.
+The order is: deleted in the source but still indexed, then index behind the source, then the latest change. `lastChangedAt` ignores baselines (`resync`); it is `null` when only baselines exist, and `firstObservedAt` is shown instead. `hash` is `null` when the source read had no hash, and `indexUpToDate` is then `unknown`.
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/never-retrieved?level=documents"
@@ -375,25 +364,25 @@ curl -G -H "Cookie: <cookie>" \
   "<core>/api/projects/<projectId>/catalog/chunks"
 ```
 
-`used` is the number of retrievals whose turn had overlap detected between the answer and the item (`lexical-overlap-v1`), and `assessed` the number that were checked at all. They need the edge worker (`usage`); without it they are 0. `coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts.
+`used` is the number of retrievals whose turn had overlap detected between the answer and the item (`lexical-overlap-v1`), and `assessed` the number that were checked at all. They need the usage spans (S7) of the ctxflow SDK, or of the collector for other libraries; without them they are 0. `coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts.
 
 ## Operator notes
 
 Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production` and these variables. It listens on `PORT` (default 3000) and `HOST` (default all interfaces):
 
-| Variable                                   | Required            | Purpose                                                                                                                  |
-| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `NUXT_DATABASE_URL`                        | yes                 | Postgres connection as the `ctxflow_app` role                                                                            |
-| `BETTER_AUTH_SECRET`                       | yes                 | 32+ characters (`openssl rand -base64 32`)                                                                               |
-| `BETTER_AUTH_URL`                          | yes                 | Public base URL of the server                                                                                            |
-| `CTXFLOW_SMTP_URL`                         | see mail            | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                                    |
-| `CTXFLOW_MAIL_FROM`                        | with SMTP           | Sender address, for example `ctxflow@example.com`                                                                        |
-| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`             | no                  | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required                     |
-| `CTXFLOW_MAIL_TRANSPORT`                   | no                  | `log`: write emails (links) to the server log instead of sending. Trials only                                            |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no                  | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                                   |
-| `CTXFLOW_ADAPTER_SIGNING_KEY`              | to publish adapters | Ed25519 private key (PKCS#8 PEM, or base64 of the 32-byte seed) that signs published adapters. Not needed to run the app |
-| `CTXFLOW_TRUSTED_IP_HEADER`                | no                  | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                                    |
-| `DATABASE_MIGRATION_URL`                   | migrations          | Postgres connection as the owner role `ctxflow`, only for `pnpm db:migrate` (see Database)                               |
+| Variable                                   | Required   | Purpose                                                                                                      |
+| ------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `NUXT_DATABASE_URL`                        | yes        | Postgres connection as the `ctxflow_app` role                                                                |
+| `BETTER_AUTH_SECRET`                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                                   |
+| `BETTER_AUTH_URL`                          | yes        | Public base URL of the server                                                                                |
+| `CTXFLOW_SMTP_URL`                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                        |
+| `CTXFLOW_MAIL_FROM`                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                            |
+| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required         |
+| `CTXFLOW_MAIL_TRANSPORT`                   | no         | `log`: write emails (links) to the server log instead of sending. Trials only                                |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no         | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                       |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | no         | Enable GitHub sign-in. Authorization callback URL of the GitHub OAuth app: `<core>/api/auth/callback/github` |
+| `CTXFLOW_TRUSTED_IP_HEADER`                | no         | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                        |
+| `DATABASE_MIGRATION_URL`                   | migrations | Postgres connection as the owner role `ctxflow`, only for `pnpm db:migrate` (see Database)                   |
 
 **Mail.** Sign-in links and invitations are sent by SMTP. A built server (`node .output/server/index.mjs`, whatever `NODE_ENV` is) refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
 

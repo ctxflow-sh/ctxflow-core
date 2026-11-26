@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Sign-in route: magic link and Google through Better Auth (ADR-004). */
+/** Sign-in route: magic link, Google and GitHub through Better Auth (ADR-004). */
 import LoginForm from "@/components/auth/LoginForm.vue";
 import { safeNext } from "@/lib/safe-next";
 
@@ -20,11 +20,18 @@ const TOKEN_ERRORS = new Set([
   "EXPIRED_TOKEN",
   "ATTEMPTS_EXCEEDED",
 ]);
+const OAUTH_UNVERIFIED = new Set([
+  "unable_to_create_user",
+  "account_not_linked",
+]);
 const error = computed(() => {
   if (failure.value !== undefined) return failure.value;
   const code = route.query.error;
   if (typeof code !== "string") return undefined;
-  return TOKEN_ERRORS.has(code) ? "expired" : code;
+  if (TOKEN_ERRORS.has(code)) return "expired";
+  // OAuth refused for an unverified provider email: a new user (server/auth) or a link to an
+  // existing one (Better Auth).
+  return OAUTH_UNVERIFIED.has(code) ? "unverified_email" : code;
 });
 
 /** Runs an auth request, mapping a failed result to an error code. */
@@ -59,12 +66,13 @@ async function onMagicLink(email: string): Promise<void> {
   );
 }
 
-async function onGoogle(): Promise<void> {
+/** Starts the OAuth flow of a configured social provider. */
+async function onSocial(provider: "google" | "github"): Promise<void> {
   const authClient = useAuthClient();
   await run(
     () =>
       authClient.signIn.social({
-        provider: "google",
+        provider,
         callbackURL: next.value,
         errorCallbackURL: "/login",
       }),
@@ -79,7 +87,9 @@ async function onGoogle(): Promise<void> {
     :sent="sent"
     :pending="pending"
     :google-enabled="providers?.google ?? false"
+    :github-enabled="providers?.github ?? false"
     @magic-link="onMagicLink"
-    @google="onGoogle"
+    @google="onSocial('google')"
+    @github="onSocial('github')"
   />
 </template>

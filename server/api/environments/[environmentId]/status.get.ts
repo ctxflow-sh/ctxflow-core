@@ -4,7 +4,7 @@ import {
 } from "#shared/environment-status";
 
 /**
- * Ingest status of an environment: the agent and the observers apart, or rejected / no key from the
+ * Ingest status of an environment: the agent and the ingestion apart, or rejected / no key from the
  * keys. Another tenant's environment is a 404. One transaction reads the environment, its signals
  * and its keys.
  */

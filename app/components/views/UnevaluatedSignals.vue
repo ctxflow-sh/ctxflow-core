@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One line when the edge worker received turns it could not evaluate because their text was
+ * One line when the usage evaluator received turns it could not evaluate because their text was
  * removed before it (S7). State first; the cause and the fix are behind the (i), with the link to
  * the guide. The count is outside every metric: `used` and `assessed` do not move.
  */
@@ -37,7 +37,7 @@ const unevaluated = computed(() => {
     >
     <InfoPopover
       label="turns not evaluated"
-      text="The text was removed before it reached the worker, so these turns count in neither used nor assessed. Set CTXFLOW_CUSTODY=collector in the app when it exports to your collector with the worker route."
+      text="The text was removed before usage was scored, so these turns count in neither used nor assessed. With custody, score usage where the text still is: CTXFLOW_CUSTODY=collector sends the text to your collector, which scores it."
       :docs-path="unevaluated.docsPath"
       testid="unevaluated-info"
     />

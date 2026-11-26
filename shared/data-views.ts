@@ -103,7 +103,7 @@ export function ratioOf(numerator: number, denominator: number): Ratio {
   return { numerator, denominator, ratio: numerator / denominator };
 }
 
-/** Guide section of each observer signal (the `docsPath` of its unlock). */
+/** Guide section of each ingestion signal (the `docsPath` of its unlock). */
 export const OBSERVER_DOCS = {
   S9: signalGuidePath("S9"),
   S10: signalGuidePath("S10"),
@@ -115,7 +115,7 @@ export const S9_UNLOCK = unlock("S9");
 export const S10_UNLOCK = unlock("S10");
 export const S4_UNLOCK = unlock("S4");
 export const N2_UNLOCK =
-  "Source observer at level N2 (content hash) and an index adapter that declares ctxflow.source_hash";
+  "ctxflow.source_hash on the source reads and on the chunks the ingestion writes (the ctxflow SDK sends both)";
 
 /** Wording of a data view in the catalog; `requires` feeds the "unlocks" of the signals page. */
 interface DataViewSpec {

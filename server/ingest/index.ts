@@ -18,8 +18,12 @@ import {
   splitContent,
   type AttributeCounter,
 } from "./custody";
-import { CUSTODY_MODE } from "../semconv";
-import { CUSTODY_MODES, type CustodyMode } from "../../shared/capabilities";
+import { CUSTODY_KEY_ID, CUSTODY_MODE } from "../semconv";
+import {
+  CUSTODY_KEY_ID_PATTERN,
+  CUSTODY_MODES,
+  type CustodyMode,
+} from "../../shared/capabilities";
 import {
   MAX_TEXT_ROWS_PER_REQUEST,
   STATUS_MESSAGE_KEY,
@@ -275,11 +279,31 @@ export interface IngestBatch {
   texts: SpanTexts[];
   /** The custody mode of the last resource that declares one; null when none does. */
   custodyMode: CustodyMode | null;
+  /** The distinct key ids the resources declare (at most {@link MAX_KEY_IDS_PER_REQUEST}). */
+  custodyKeyIds: string[];
 }
 
 function custodyModeOf(list: readonly KeyValue[]): CustodyMode | null {
   const value = list.find((a) => a.key === CUSTODY_MODE)?.value?.stringValue;
   return CUSTODY_MODES.find((m) => m === value) ?? null;
+}
+
+/** Key ids kept per request: more is not a real deployment, and each one is a write. */
+const MAX_KEY_IDS_PER_REQUEST = 8;
+
+/** The key id a resource declares; null when absent or not 8 lowercase hex (ignored, never stored). */
+function custodyKeyIdOf(list: readonly KeyValue[]): string | null {
+  const value = list.find((a) => a.key === CUSTODY_KEY_ID)?.value?.stringValue;
+  return value !== undefined && CUSTODY_KEY_ID_PATTERN.test(value)
+    ? value
+    : null;
+}
+
+/** Adds the key id a resource declares to `keyIds`, up to {@link MAX_KEY_IDS_PER_REQUEST}. */
+function addKeyId(keyIds: Set<string>, list: readonly KeyValue[]): void {
+  const keyId = custodyKeyIdOf(list);
+  if (keyId !== null && keyIds.size < MAX_KEY_IDS_PER_REQUEST)
+    keyIds.add(keyId);
 }
 
 /**
@@ -304,10 +328,12 @@ export function toLedgerBatch(
   const texts: SpanTexts[] = [];
   const rowBudget = { rows: MAX_TEXT_ROWS_PER_REQUEST };
   let custodyMode: CustodyMode | null = null;
+  const keyIds = new Set<string>();
   const counter: AttributeCounter = { count: 0 };
   for (const resource of request.resourceSpans) {
     checkAttributes("resource", resource.resource.attributes, counter);
     custodyMode = custodyModeOf(resource.resource.attributes) ?? custodyMode;
+    addKeyId(keyIds, resource.resource.attributes);
     const resourcePayload: JsonValue = {
       attributes: attributesToPayload(resource.resource.attributes),
       droppedAttributesCount: resource.resource.droppedAttributesCount,
@@ -356,5 +382,10 @@ export function toLedgerBatch(
   }
   resources.forEach(assertStorable);
   scopes.forEach(assertStorable);
-  return { batch: { resources, scopes, spans }, texts, custodyMode };
+  return {
+    batch: { resources, scopes, spans },
+    texts,
+    custodyMode,
+    custodyKeyIds: [...keyIds],
+  };
 }

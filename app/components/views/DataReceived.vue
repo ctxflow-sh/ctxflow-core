@@ -1,15 +1,17 @@
 <script setup lang="ts">
 /**
- * What the environment sends, grouped as agent and observers: one status word per row (receiving,
+ * What the environment sends, grouped as agent and ingestion: one status word per row (receiving,
  * stopped N d, never received) and the signal code, coverage and what it unlocks behind the (i).
  * The signals this version does not collect are one line under the groups. The state, the stopped
  * days and the unlocks come from the API; the UI only shows them.
  */
-import type {
-  CustodyMode,
-  EnvironmentCapabilities,
-  SignalCapability,
-  SignalId,
+import { TriangleAlert } from "@lucide/vue";
+import {
+  custodyKeyState,
+  type CustodyMode,
+  type EnvironmentCapabilities,
+  type SignalCapability,
+  type SignalId,
 } from "#shared/capabilities";
 import type { SignalUnlock } from "#shared/data-views";
 import {
@@ -19,6 +21,7 @@ import {
 } from "#shared/environment-status";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { Badge } from "@/components/ui/badge";
+import { CUSTODY_GUIDE_PATH } from "#shared/docs";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 
@@ -30,7 +33,7 @@ const props = defineProps<{
 }>();
 
 const AGENT: readonly SignalId[] = ["S1", "S2", "S3", "S4", "S5", "S6", "S7"];
-const OBSERVERS: readonly SignalId[] = ["S9", "S10"];
+const INGESTION: readonly SignalId[] = ["S9", "S10"];
 
 const groups = computed(() =>
   [
@@ -41,10 +44,10 @@ const groups = computed(() =>
       signals: AGENT,
     },
     {
-      id: "observers",
-      side: "observers" as const,
-      label: "From the observers",
-      signals: OBSERVERS,
+      id: "ingestion",
+      side: "ingestion" as const,
+      label: "From the ingestion",
+      signals: INGESTION,
     },
   ].map((g) => ({
     ...g,
@@ -59,12 +62,12 @@ const DAY_MS = 86_400_000;
 /**
  * The one state word of a row and its tone. The age rule is the one of the status line: a signal
  * whose last event is over `SILENT_AFTER_MS` old is silent (amber for the agent outside
- * Development, grey otherwise; an observer is never an alert). A signal that stopped while turns
+ * Development, grey otherwise; the ingestion is never an alert). A signal that stopped while turns
  * keep arriving keeps its own word.
  */
 function stateOf(
   s: SignalCapability,
-  side: "agent" | "observers",
+  side: "agent" | "ingestion",
 ): { text: string; tone: StateTone } {
   if (s.state === "not_collected")
     return { text: "not collected", tone: "neutral" };
@@ -96,6 +99,12 @@ const CUSTODY_LINE: Record<CustodyMode | "undeclared", string> = {
   collector: "Custody in the collector: text is removed in your network.",
   undeclared: "Custody mode not declared by the SDK.",
 };
+/** Whether the SDK declared a custody key, and whether the agent and the ingestion agree on it. */
+const key = computed(() => custodyKeyState(props.caps.custodyKeys));
+/** When the newest key id was last declared (ISO 8601); null without one. */
+const lastDeclared = computed(
+  () => props.caps.custodyKeys[0]?.lastSeen ?? null,
+);
 const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
   metric: "metric",
   omission: "omission",
@@ -213,6 +222,48 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           text setting is on, for the days the project sets.
         </p>
       </InfoPopover>
+    </p>
+    <p
+      v-if="key.state === 'configured'"
+      class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
+      data-testid="custody-key"
+      data-state="configured"
+    >
+      Key configured
+      <span class="font-mono text-xs" data-testid="custody-key-id">{{
+        key.keyId
+      }}</span>
+      <InfoPopover label="custody key" testid="custody-key-info">
+        <p>
+          Id of the CTXFLOW_HMAC_KEY the SDK runs with (<code
+            class="font-mono text-xs"
+            >ctxflow.custody.key_id</code
+          >). It names the key without revealing it.
+        </p>
+        <p v-if="lastDeclared" class="text-muted-foreground">
+          Last declared {{ formatDateTime(lastDeclared) }} UTC.
+        </p>
+      </InfoPopover>
+    </p>
+    <p
+      v-else-if="key.state === 'mismatch'"
+      class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-warning/60 bg-warning/5 px-3 py-1.5 text-[13px] text-warning"
+      data-testid="custody-key"
+      data-state="mismatch"
+    >
+      <TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+      <span
+        >Different keys:
+        <span class="font-mono" data-testid="custody-key-ids">{{
+          key.keyIds.join(" · ")
+        }}</span></span
+      >
+      <InfoPopover
+        label="different keys"
+        text="Producers of this environment declared more than one CTXFLOW_HMAC_KEY in the last 7 days. Chunk ids and hashes made with different keys do not join: lineage and stale context cannot be measured across them. Set the same key in the agent, the ingestion and the collector."
+        :docs-path="CUSTODY_GUIDE_PATH"
+        testid="custody-key-info"
+      />
     </p>
     <p
       v-if="notCollected.length > 0"

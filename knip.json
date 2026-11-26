@@ -18,14 +18,11 @@
     "scripts/**/*.ts"
   ],
   "eslint": { "config": ["eslint.config.mjs", "eslint.quality.config.mjs"] },
-  "ignoreDependencies": [
-    "esbuild",
-    "wrangler",
-    "jscpd",
-    "vue-tsc",
-    "@types/markdown-it"
-  ],
-  "ignoreIssues": { "workers/entry.ts": ["unlisted"] },
+  "ignoreDependencies": ["esbuild", "wrangler", "jscpd", "vue-tsc"],
+  "ignoreIssues": {
+    "workers/entry.ts": ["unlisted"],
+    "server/db/schema/control.ts": ["exports"]
+  },
   "ignore": [
     "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",

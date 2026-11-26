@@ -64,8 +64,8 @@ export const SIGNAL_CAUSE: Record<SignalId, string> = {
   S6: "reports no content hash of the items",
   S7: "reports no usage spans",
   S8: "reports no ingestion spans",
-  S9: "has no index observer",
-  S10: "has no source observer",
+  S9: "has no index writes from the ingestion",
+  S10: "has no source reads from the ingestion",
   S11: "has no target system connector",
 };
 

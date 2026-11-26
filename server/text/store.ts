@@ -1,12 +1,11 @@
 /**
  * Writes the text of a request (ADR-014) in the transaction of its ledger append: the rows of
- * `span_text` and the custody mode the producer declared. «Store text» is read before the request
+ * `span_text` and the custody mode and key ids the producer declared. «Store text» is read before the request
  * is split ({@link projectStoresText}), so a project with it off rejects content before any write;
  * the append reads it again, so a switch between the two reads rolls the request back
  * ({@link TextNotStored}).
  */
 import { and, eq, sql } from "drizzle-orm";
-import type { CustodyMode } from "../../shared/capabilities";
 import { environment, project, spanText } from "../db/schema";
 import type { IngestBatch } from "../ingest";
 import type { AppendHook, LedgerContext } from "../ledger";
@@ -33,28 +32,84 @@ export async function projectStoresText(
   return row?.storeText === true;
 }
 
-/** Sets the custody mode of the environment when it changed (no write otherwise). */
-function custodyUpdate(tx: TenantTx, chain: LedgerContext, mode: CustodyMode) {
-  return tx
-    .update(environment)
-    .set({ custodyMode: mode })
-    .where(
-      and(
-        eq(environment.tenantId, chain.tenantId),
-        eq(environment.id, chain.environmentId),
-        sql`${environment.custodyMode} is distinct from ${mode}`,
-      ),
-    );
+/** What a request declared about custody: its mode (null: not declared) and its key ids. */
+type CustodyDeclaration = Pick<IngestBatch, "custodyMode" | "custodyKeyIds">;
+
+/** True when the request declared anything about custody. */
+function declaresCustody(d: CustodyDeclaration): boolean {
+  return d.custodyMode !== null || d.custodyKeyIds.length > 0;
 }
 
-/** Records the custody mode a request without spans declared (its own short transaction). */
-export async function recordCustodyMode(
+/** Key ids not declared for this long are dropped from `environment.custody_keys` on the next write. */
+const KEY_PRUNE_AFTER = sql`interval '30 days'`;
+/** The last-seen time of a key id is written at most this often (one write per id and hour). */
+const KEY_TOUCH_EVERY = sql`interval '1 hour'`;
+/** Most key ids an environment keeps: a new id evicts the one seen longest ago. */
+const MAX_KEYS_PER_ENVIRONMENT = 64;
+
+/** The writes that record what a request declared about custody; none when nothing changes. */
+function custodyWrites(
+  tx: TenantTx,
   chain: LedgerContext,
-  mode: CustodyMode,
+  declared: CustodyDeclaration,
+): PromiseLike<unknown>[] {
+  const own = and(
+    eq(environment.tenantId, chain.tenantId),
+    eq(environment.id, chain.environmentId),
+  );
+  const writes: PromiseLike<unknown>[] = [];
+  const mode = declared.custodyMode;
+  if (mode !== null) {
+    writes.push(
+      tx
+        .update(environment)
+        .set({ custodyMode: mode })
+        .where(
+          and(own, sql`${environment.custodyMode} is distinct from ${mode}`),
+        ),
+    );
+  }
+  for (const keyId of declared.custodyKeyIds) {
+    // The ids not seen for 30 days are pruned first; of the rest, the newest ones are kept so
+    // that this id fits within the limit (the oldest last-seen goes), then it is set to now.
+    // Skipped while this id was seen within the hour.
+    const keys = environment.custodyKeys;
+    const seen = sql`(e.value #>> '{}')::timestamptz`;
+    writes.push(
+      tx
+        .update(environment)
+        .set({
+          custodyKeys: sql`(select coalesce(jsonb_object_agg(k.key, k.value), '{}'::jsonb)
+            from (select e.key, e.value from jsonb_each(${keys}) e
+              where e.key <> ${keyId}::text and ${seen} > now() - ${KEY_PRUNE_AFTER}
+              order by ${seen} desc limit ${MAX_KEYS_PER_ENVIRONMENT - 1}) k)
+            || jsonb_build_object(${keyId}::text, to_jsonb(now()))`,
+        })
+        .where(
+          and(
+            own,
+            sql`(${keys} ->> ${keyId}::text) is null
+              or (${keys} ->> ${keyId}::text)::timestamptz < now() - ${KEY_TOUCH_EVERY}`,
+          ),
+        ),
+    );
+  }
+  return writes;
+}
+
+/** Records the custody a request without spans declared (its own short transaction). */
+export async function recordCustody(
+  chain: LedgerContext,
+  declared: CustodyDeclaration,
 ): Promise<void> {
-  await withTenant(chain, (tx) => custodyUpdate(tx, chain, mode), {
-    projectId: chain.projectId,
-  });
+  if (!declaresCustody(declared)) return;
+  await withTenant(
+    chain,
+    async (tx) => {
+      await Promise.all(custodyWrites(tx, chain, declared));
+    },
+    { projectId: chain.projectId },
+  );
 }
 
 /** The project does not store text and the request carries some: nothing is written. */
@@ -64,16 +119,16 @@ export class TextNotStored extends Error {}
 const INSERT_BATCH = 500;
 
 /**
- * The append hook that stores the texts and the custody mode of `ingest`; undefined when the
- * request has neither. Throws {@link TextNotStored} (after the queries, so the transaction rolls
+ * The append hook that stores the texts and the custody declaration (mode, key ids) of `ingest`;
+ * undefined when the request has neither. Throws {@link TextNotStored} (after the queries, so the transaction rolls
  * back) when the project has «Store text» off and there is text.
  */
 export function textHook(
   chain: LedgerContext,
-  ingest: Pick<IngestBatch, "texts" | "custodyMode">,
+  ingest: Pick<IngestBatch, "texts" | "custodyMode" | "custodyKeyIds">,
 ): AppendHook | undefined {
-  const { texts, custodyMode } = ingest;
-  if (texts.length === 0 && custodyMode === null) return undefined;
+  const { texts } = ingest;
+  if (texts.length === 0 && !declaresCustody(ingest)) return undefined;
   return async (tx, spanSeqs) => {
     const rows: (typeof spanText.$inferInsert)[] = texts.flatMap((span) =>
       span.texts.map((t) => {
@@ -114,8 +169,7 @@ export function textHook(
     for (let i = 0; i < rows.length; i += INSERT_BATCH) {
       writes.push(tx.insert(spanText).values(rows.slice(i, i + INSERT_BATCH)));
     }
-    if (custodyMode !== null)
-      writes.push(custodyUpdate(tx, chain, custodyMode));
+    writes.push(...custodyWrites(tx, chain, ingest));
     const [found] = await Promise.all([policy, ...writes]);
     if (rows.length > 0 && found?.[0]?.storeText !== true) {
       throw new TextNotStored();

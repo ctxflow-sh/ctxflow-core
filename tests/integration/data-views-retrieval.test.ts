@@ -717,10 +717,10 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(none.result.unlockedBy).toContain("S9 Index writes");
     // The guide section of the first missing signal (S4).
     expect(none.result.docsPath).toBe(
-      "/docs/quickstart#instrument-retrieval-tools-and-the-answer-rag",
+      "https://docs.ctxflow.sh/instrument/retrieval/#a-complete-rag-turn",
     );
 
-    // Retrieval with ids but no index observer: only S9 is missing.
+    // Retrieval with ids but no index writes: only S9 is missing.
     const noIndex = await seedTenant(admin, "never-no-s9");
     const cookieNoIndex = await seedSession(admin, noIndex);
     await ingest(noIndex, [retrievalBody("c1", "10:00:00")]);
@@ -729,7 +729,9 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(s9.result.value).toBeNull();
     expect(s9.result.unlockedBy).toContain("S9 Index writes");
     expect(s9.result.unlockedBy).not.toContain("S4");
-    expect(s9.result.docsPath).toBe("/docs/quickstart#source-hash");
+    expect(s9.result.docsPath).toBe(
+      "https://docs.ctxflow.sh/instrument/ingestion/",
+    );
 
     // Index observer but no retrieval with ids: only S4 is missing.
     const noRetrieval = await seedTenant(admin, "never-no-s4");
@@ -805,9 +807,9 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
       firstSeen: null,
       lastSeen: null,
       emitsOnChange: true,
-      docsPath: "/docs/quickstart#source-hash",
+      docsPath: "https://docs.ctxflow.sh/instrument/ingestion/",
     });
-    expect(s10.unlockedBy).toContain("source.version");
+    expect(s10.unlockedBy).toContain("ingest.parse");
     expect(s10.unlocks.map((u) => u.id)).toContain("C6");
 
     // S8 and S11 are never recorded by this version: no unlock that cannot happen.
@@ -851,7 +853,7 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
       expect(s.unlockedBy).toBeNull();
     }
     expect(signalOf(caps, "S3").docsPath).toBe(
-      "/docs/quickstart#instrument-retrieval-tools-and-the-answer-rag",
+      "https://docs.ctxflow.sh/instrument/retrieval/#a-complete-rag-turn",
     );
     // Never sent: not stopped.
     expect(signalOf(caps, "S5")).toMatchObject({

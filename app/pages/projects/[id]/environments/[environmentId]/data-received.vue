@@ -36,7 +36,7 @@ const rejection = computed(() => status.value?.rejection ?? null);
       :info="`What the environment sends, what stopped and what each signal unlocks. An environment with no data for over ${SILENT_AFTER_MS / 3_600_000} hours is silent.`"
       class="!mb-0"
     />
-    <!-- One alert per screen: a rejected key outranks a silent agent, which outranks a stopped signal. Quiet observers are not an alert: they send on changes only. -->
+    <!-- One alert per screen: a rejected key outranks a silent agent, which outranks a stopped signal. A quiet ingestion is not an alert: it sends on changes only. -->
     <AlertLine
       v-if="rejection"
       tone="failed"

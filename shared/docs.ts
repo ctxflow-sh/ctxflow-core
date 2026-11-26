@@ -1,65 +1,55 @@
 import type { SignalId } from "./capabilities";
 
-/** Customer guides served by the app at `/docs/<slug>`; the Markdown files live in `docs/`. */
-export interface DocPage {
-  slug: string;
-  /** File under `docs/`. */
-  file: string;
-  title: string;
-  description: string;
+/** Origin of the public documentation site; every guide link of the app is absolute. */
+const DOCS_ORIGIN = "https://docs.ctxflow.sh";
+
+/** Absolute URL of a page (and anchor) of the documentation site; `path` starts with `/`. */
+function docsUrl(path: string): string {
+  return `${DOCS_ORIGIN}${path}`;
 }
 
-export const DOC_PAGES: readonly DocPage[] = [
-  {
-    slug: "onboarding",
-    file: "onboarding.md",
-    title: "Getting started",
-    description:
-      "Sign in, create a project and an API key, send traces and read the results in the web app and the API. Operator settings.",
-  },
-  {
-    slug: "quickstart",
-    file: "edge-quickstart.md",
-    title: "Instrumentation quickstart",
-    description:
-      "Install the SDK, run the collector and the edge worker, and send your first trace.",
-  },
-] as const;
+/** Pages of the documentation site the app links to. */
+export const DOCS = {
+  home: docsUrl("/"),
+  quickstart: docsUrl("/getting-started/quickstart/"),
+  pythonSdk: docsUrl("/instrument/python-sdk/"),
+  whereToSend: docsUrl("/instrument/python-sdk/#where-to-send"),
+  identity: docsUrl("/instrument/identity/"),
+  ragTurn: docsUrl("/instrument/retrieval/#a-complete-rag-turn"),
+  sourceIdentity: docsUrl("/instrument/retrieval/#source-identity"),
+  ingestion: docsUrl("/instrument/ingestion/"),
+  contextUsage: docsUrl("/concepts/context-usage/"),
+  custody: docsUrl("/data-and-privacy/custody/"),
+  collectorDeploy: docsUrl("/collector/deploy/"),
+} as const;
 
-/** Rendered page of `GET /api/docs/:slug`. */
-export interface RenderedDoc {
-  slug: string;
-  title: string;
-  /** HTML made from the Markdown with raw HTML disabled. */
-  html: string;
-}
-
-/** Slug of a heading, the id of its anchor. */
-export function headingId(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-/** Section of the instrumentation quickstart (`/docs/quickstart`) that explains each signal; none for the ones with no section. */
-export const SIGNAL_GUIDE_ANCHOR: Partial<Record<SignalId, string>> = {
-  S1: "3-the-minimal-agent",
-  S2: "identity",
-  S3: "instrument-retrieval-tools-and-the-answer-rag",
-  S4: "instrument-retrieval-tools-and-the-answer-rag",
-  S5: "source-hash",
-  S6: "source-hash",
-  S7: "usage",
-  S9: "source-hash",
-  S10: "source-hash",
+/**
+ * Old app-served guide paths (`/docs`, `/docs/<slug>`) and where they live now; the server
+ * redirects them (301), so links from before the docs site keep working.
+ */
+export const LEGACY_DOCS_REDIRECTS: Readonly<Record<string, string>> = {
+  "/docs": DOCS.home,
+  "/docs/onboarding": DOCS.quickstart,
+  "/docs/quickstart": DOCS.pythonSdk,
 };
 
-/** Guide path (`/docs/quickstart#...`) of a signal; null when the guide has no section for it. */
+/** Guide of the integration that brings each signal; none for the ones with no guide. */
+const SIGNAL_GUIDE: Partial<Record<SignalId, string>> = {
+  S1: DOCS.pythonSdk,
+  S2: DOCS.identity,
+  S3: DOCS.ragTurn,
+  S4: DOCS.ragTurn,
+  S5: DOCS.sourceIdentity,
+  S6: DOCS.sourceIdentity,
+  S7: DOCS.contextUsage,
+  S9: DOCS.ingestion,
+  S10: DOCS.ingestion,
+};
+
+/** Guide URL of a signal; null when the guide has no page for it. */
 export function signalGuidePath(signal: SignalId): string | null {
-  const anchor = SIGNAL_GUIDE_ANCHOR[signal];
-  return anchor === undefined ? null : `/docs/quickstart#${anchor}`;
+  return SIGNAL_GUIDE[signal] ?? null;
 }
 
-/** Section of the quickstart that explains `CTXFLOW_CUSTODY=collector` (text removed before the worker). */
-export const CUSTODY_GUIDE_PATH = "/docs/quickstart#custody";
+/** Guide that explains the custody modes (`CTXFLOW_CUSTODY`). */
+export const CUSTODY_GUIDE_PATH = DOCS.custody;

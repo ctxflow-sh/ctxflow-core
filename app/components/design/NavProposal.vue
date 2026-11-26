@@ -20,7 +20,7 @@ const entries: Entry[] = ENVIRONMENT_NAV.map((n) => ({
 const at = (list: Entry[], segment: string): number =>
   list.findIndex((e) => e.segment === segment);
 if (at(entries, "signals") < 0) {
-  entries.splice(at(entries, "adapters"), 0, {
+  entries.push({
     segment: "signals",
     label: "Signals",
     icon: Radio,
@@ -60,7 +60,7 @@ if (at(entries, "signals") < 0) {
       <li class="ml-4 list-disc">
         <strong>Index</strong>, <strong>Sources</strong>: after Usage.
       </li>
-      <li class="ml-4 list-disc"><strong>Signals</strong>: before Adapters.</li>
+      <li class="ml-4 list-disc"><strong>Signals</strong>: last.</li>
       <li class="ml-4 list-disc">
         <strong>Never retrieved</strong>: a tab of Catalog, not an entry.
       </li>

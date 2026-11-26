@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -71,11 +72,21 @@ export const environment = pgTable(
      * or `collector`); null until a producer declares it.
      */
     custodyMode: text("custody_mode"),
+    /**
+     * Custody key ids (`ctxflow.custody.key_id`, 8 hex, not secret) the producers declared: an
+     * object `{ "<key id>": "<last seen, ISO 8601>" }`. Ids not seen for 30 days are pruned on
+     * write; two recent ids mean keyed values that do not join.
+     */
+    custodyKeys: jsonb("custody_keys").default({}).notNull(),
   },
   (table) => [
     check(
       "environment_custody_mode_ck",
       sql`${table.custodyMode} in ('off', 'on', 'collector')`,
+    ),
+    check(
+      "environment_custody_keys_ck",
+      sql`jsonb_typeof(${table.custodyKeys}) = 'object'`,
     ),
     // Composite FK: an environment can never point at a project of another tenant.
     foreignKey({

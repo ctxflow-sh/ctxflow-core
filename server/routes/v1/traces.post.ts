@@ -22,7 +22,7 @@ import { requestNormalize } from "../../normalize";
 import {
   TextNotStored,
   projectStoresText,
-  recordCustodyMode,
+  recordCustody,
   textHook,
 } from "../../text/store";
 import { background, isWorkers } from "../../utils/request-scope";
@@ -151,9 +151,7 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       projectId: key.projectId,
       environmentId: key.environmentId,
     };
-    if (ingest.batch.spans.length === 0 && ingest.custodyMode !== null) {
-      await recordCustodyMode(chain, ingest.custodyMode);
-    }
+    if (ingest.batch.spans.length === 0) await recordCustody(chain, ingest);
     if (ingest.batch.spans.length > 0) {
       await append(chain, request, ingest);
       // Not awaited: normalization never delays or fails the OTLP response.

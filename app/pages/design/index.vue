@@ -34,11 +34,6 @@ const PAGES = [
     note: "M12: the source state of each chunk in the turn (current, stale, ambiguous, unknown, with reason and evidence), the C6 card, and stale_context in the omission lists.",
   },
   {
-    path: "/design/adapters",
-    title: "Adapters",
-    note: "R4: list, draft editor with 422 errors per path, review and publish with diff, versions, no-key and denied states, worker setup.",
-  },
-  {
     path: "/design/stale-now",
     title: "Stale chunk, current version",
     note: "R4: next to a stale mark, the version and hash that the source has now, or that it was deleted.",

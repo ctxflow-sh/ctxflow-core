@@ -144,7 +144,7 @@ async function readCoverage(
 const NO_REINGEST =
   "No re-ingestion of an unchanged version in this period: there is nothing to compare.";
 const N1_STABILITY =
-  "N1: a text change with the same version cannot be told apart. The figure can be too high.";
+  "Without text hashes a text change with the same version cannot be told apart. The figure can be too high.";
 
 const stabilityRow = z.object({
   mode: z.enum(["default", "deterministic", "unknown"]),
@@ -439,7 +439,7 @@ async function readLag(
   }
   if (row.measured + row.pending === 0) {
     return unavailable(
-      "Lag needs content hashes on both sides (a source at N2 and chunks that declare ctxflow.source_hash): it is not measured without them, and it is not approximated.",
+      "Lag needs content hashes on both sides (the source read and the chunks declare ctxflow.source_hash): it is not measured without them, and it is not approximated.",
       N2_UNLOCK,
       OBSERVER_DOCS.S10,
     );
@@ -471,7 +471,7 @@ async function readLag(
       : "";
   return partial(
     stats,
-    `${row.unmeasurable} source ${changes} cannot be measured: lag needs content hashes on both sides (N2)${formats}.`,
+    `${row.unmeasurable} source ${changes} cannot be measured: lag needs content hashes on both sides${formats}.`,
     N2_UNLOCK,
     OBSERVER_DOCS.S10,
   );
@@ -673,7 +673,7 @@ function sourcesQuery(
 }
 
 const NEEDS_N2_UP_TO_DATE =
-  "Needs the source observer at N2: at N1 the version is an ETag or mtime and cannot be compared with the content the index has.";
+  "Needs a hash of the source: a version alone (an ETag or mtime) cannot be compared with the content the index has.";
 
 const NO_KEY_UP_TO_DATE =
   "The ingestion sent neither a customer key hash nor an explicit source version: the chunks and the source carry nothing to compare.";
@@ -683,7 +683,7 @@ const KEY_UNLOCK =
   "CTXFLOW_HMAC_KEY in the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)";
 
 const INDEX_NO_HASH =
-  "Needs an index adapter that declares ctxflow.source_hash: the chunks of this source carry no hash to compare with the source.";
+  "Needs ctxflow.source_hash on the chunks: the chunks of this source carry no hash to compare with the source.";
 
 /** "Index up to date" of a row: n/a without S9, n/a when a hash is missing on either side, else the answer. */
 function upToDateFigure(

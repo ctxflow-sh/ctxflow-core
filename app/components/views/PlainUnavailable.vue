@@ -8,7 +8,7 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 
 defineProps<{
-  /** The plain sentence, e.g. "Stale context is not measured here. It needs the source observer." */
+  /** The plain sentence, e.g. "Stale context is not measured here. It needs source reads from the ingestion." */
   text: string;
   /** Accessible name of the (i). */
   label: string;

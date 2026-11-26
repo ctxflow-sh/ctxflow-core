@@ -14,12 +14,12 @@ import {
   HeartPulse,
   KeyRound,
   MessagesSquare,
-  Plug,
   Radio,
   RefreshCw,
   Users,
   Wrench,
 } from "@lucide/vue";
+import { DOCS } from "#shared/docs";
 
 export interface EnvironmentNavItem {
   /** Stable id: the sidebar marks exactly one item active, by id. */
@@ -76,7 +76,6 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
       },
       // The Keys page arrives with phase 3b: until then its link is the project page (`keysHref`).
       { id: "keys", segment: "keys", label: "Keys", icon: KeyRound },
-      { id: "adapters", segment: "adapters", label: "Adapters", icon: Plug },
     ],
   },
 ];
@@ -96,7 +95,7 @@ export interface OrganizationNavItem {
 export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
   { id: "members", href: "/members", label: "Members", icon: Users },
   { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
-  { id: "docs", href: "/docs", label: "Docs", icon: BookOpen },
+  { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
 
 /** Path of an environment (or of one of its views, with `segment`). */
