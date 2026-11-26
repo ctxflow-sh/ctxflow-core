@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * The ingest status line of an environment. Agent and observers apart: "Agent ● 2 min ago ·
- * Observers ● 5 min ago", "Agent ◌ silent 7 days · Observers ● 5 min ago"; the observers part is
- * left out when they never sent anything. `rejected` and `no key` come from the keys and replace
+ * The ingest status line of an environment. Agent and ingestion apart: "Agent ● 2 min ago ·
+ * Ingestion ● 5 min ago", "Agent ◌ silent 7 days · Ingestion ● 5 min ago"; the ingestion part is
+ * left out when it never sent anything. `rejected` and `no key` come from the keys and replace
  * both: "rejected: key revoked → Keys". `compact` (mobile bar, menus) shows the worst of the two
  * dots and the short word of that side; both states stay in the text for screen readers. `now` is
  * null until the page has mounted, so the server render and the first client render agree.
@@ -33,10 +33,10 @@ const props = defineProps<{
 }>();
 
 const DAY_MS = 86_400_000;
-type SideName = "agent" | "observers";
+type SideName = "agent" | "ingestion";
 const LABEL: Record<SideName, string> = {
   agent: "Agent",
-  observers: "Observers",
+  ingestion: "Ingestion",
 };
 
 /** What one side says: "2 min ago", "silent 7 days" (short: "7 d"), "waiting". */
@@ -55,7 +55,7 @@ const sides = computed(() => {
   const list: { name: SideName; side: SideStatus }[] = [
     { name: "agent", side: s.agent },
   ];
-  if (s.observers !== null) list.push({ name: "observers", side: s.observers });
+  if (s.ingestion !== null) list.push({ name: "ingestion", side: s.ingestion });
   return list.map(({ name, side }) => ({
     name,
     side,

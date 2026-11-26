@@ -78,7 +78,7 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
     label: "Retrieved context whose source was no longer the published one",
     unit: "retrieved items",
     definition:
-      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index and source observers.",
+      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index writes and source reads (S9, S10).",
     requires: ["S4", "S10"],
   },
 };

@@ -62,30 +62,32 @@ export const SIGNAL_CATALOG: Record<
   S6: {
     collected: true,
     name: "Item content hash",
-    unlockedBy: "ctxflow-edge CustodyProcessor (hashes document.content)",
+    unlockedBy:
+      "Item text hashes (ctxflow.retrieval.item_hashes) from the ctxflow SDK, or the ctxflow collector for other instrumentation",
   },
   S7: {
     collected: true,
     name: "Usage",
-    unlockedBy: "ctxflow-edge usage evaluator (ctxflow.usage spans)",
+    unlockedBy:
+      "ctxflow.usage spans from the ctxflow SDK, or the ctxflow collector for other instrumentation",
   },
   S8: {
     collected: false,
     name: "Ingestion",
     unlockedBy:
-      "Not collected by this version: ingest.* spans arrive in a later release (the index views use S9)",
+      "Not collected as a signal of its own: the ingest.* spans of the ctxflow SDK are counted as index writes (S9) and source reads (S10)",
   },
   S9: {
     collected: true,
     name: "Index writes",
     unlockedBy:
-      "ingest.upsert spans of ctxflow-otel (chunk ids, C1, text hashes), or index.change events",
+      "ingest.upsert spans of the ctxflow SDK in your ingestion (chunk ids, C1, text hashes)",
   },
   S10: {
     collected: true,
     name: "Source reads",
     unlockedBy:
-      "ingest.parse spans of ctxflow-otel (source id, version, hash), or source.version events",
+      "ingest.parse spans of the ctxflow SDK in your ingestion (source id, version, hash)",
   },
   S11: {
     collected: false,
@@ -126,11 +128,11 @@ export const STOPPABLE_SIGNALS: readonly SignalId[] = [
 /** A signal is `stopped` when its last event is more than this many days before the last turn. */
 export const STOPPED_AFTER_DAYS = 7;
 
-/** Why the edge worker did not evaluate a turn (`ctxflow.usage.not_evaluated` of the semconv registry). */
+/** Why the usage evaluator did not evaluate a turn (`ctxflow.usage.not_evaluated` of the semconv registry). */
 export type NotEvaluatedReason = UsageNotEvaluated;
 
 /**
- * Turns the edge worker reported as not evaluated for `reason` (S7). They are not assessments: no
+ * Turns the usage evaluator reported as not evaluated for `reason` (S7). They are not assessments: no
  * metric counts them, so `used` and `assessed` do not move. Only on S7, and only when there is at
  * least one.
  */
@@ -160,13 +162,13 @@ export interface SignalCapability {
   state: SignalState;
   /** Whole days between this signal's `lastSeen` and the last turn; only when `stopped`. */
   stoppedDaysAgo: number | null;
-  /** S9 and S10 send events only on changes: a quiet observer is not a stopped one. */
+  /** S9 and S10 arrive only when the ingestion runs: a quiet ingestion is not a stopped one. */
   emitsOnChange: boolean;
   /** Section of the guide that explains the integration; null when it is active or has none. */
   docsPath: string | null;
   /** Metrics, omission kinds and views that need this signal, derived from the catalogs. */
   unlocks: SignalUnlock[];
-  /** Turns the worker could not evaluate; null when there are none and for every signal but S7. */
+  /** Turns the usage evaluator could not evaluate; null when there are none and for every signal but S7. */
   unevaluated: SignalUnevaluated | null;
 }
 

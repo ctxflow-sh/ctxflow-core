@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * What the environment sends, grouped as agent and observers: one status word per row (receiving,
+ * What the environment sends, grouped as agent and ingestion: one status word per row (receiving,
  * stopped N d, never received) and the signal code, coverage and what it unlocks behind the (i).
  * The signals this version does not collect are one line under the groups. The state, the stopped
  * days and the unlocks come from the API; the UI only shows them.
@@ -30,7 +30,7 @@ const props = defineProps<{
 }>();
 
 const AGENT: readonly SignalId[] = ["S1", "S2", "S3", "S4", "S5", "S6", "S7"];
-const OBSERVERS: readonly SignalId[] = ["S9", "S10"];
+const INGESTION: readonly SignalId[] = ["S9", "S10"];
 
 const groups = computed(() =>
   [
@@ -41,10 +41,10 @@ const groups = computed(() =>
       signals: AGENT,
     },
     {
-      id: "observers",
-      side: "observers" as const,
-      label: "From the observers",
-      signals: OBSERVERS,
+      id: "ingestion",
+      side: "ingestion" as const,
+      label: "From the ingestion",
+      signals: INGESTION,
     },
   ].map((g) => ({
     ...g,
@@ -59,12 +59,12 @@ const DAY_MS = 86_400_000;
 /**
  * The one state word of a row and its tone. The age rule is the one of the status line: a signal
  * whose last event is over `SILENT_AFTER_MS` old is silent (amber for the agent outside
- * Development, grey otherwise; an observer is never an alert). A signal that stopped while turns
+ * Development, grey otherwise; the ingestion is never an alert). A signal that stopped while turns
  * keep arriving keeps its own word.
  */
 function stateOf(
   s: SignalCapability,
-  side: "agent" | "observers",
+  side: "agent" | "ingestion",
 ): { text: string; tone: StateTone } {
   if (s.state === "not_collected")
     return { text: "not collected", tone: "neutral" };

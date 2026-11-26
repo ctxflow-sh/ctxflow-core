@@ -99,7 +99,7 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     not_a_chunk: "The item is not a chunk, so it has no index entry",
     no_retrieval_time: "The retrieval has no start time",
     within_poll_window:
-      "The retrieval happened inside the poll window of the change: it may have come before or after",
+      "The retrieval happened inside the uncertainty window of the change: it may have come before or after",
     resync_gap:
       "The retrieval falls in the gap that a resync baseline closes, and the baseline changes the state",
     multiple_indexes:
@@ -126,12 +126,10 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
       "Neither the span nor the index interval gives ctxflow.source_hash for the item",
     hash_not_comparable:
       "The item hash and the source hash were made with different keys (or one without a key): they cannot be compared",
-    source_not_observed:
-      "The source has no observer event before the retrieval",
+    source_not_observed: "No read of the source was seen before the retrieval",
     source_level_n1:
-      "The source is observed at level N1 (no hash of the original): needs N2",
-    no_published_hash:
-      "The source event is level N2 but carries no source hash to compare",
+      "The source read carries a version but no hash of the original",
+    no_published_hash: "The source read carries no source hash to compare",
     no_source_signal: "The environment has no source reads (S10)",
   };
 
@@ -151,7 +149,8 @@ export const LINEAGE_UNLOCKED_BY: Partial<
     "The same CTXFLOW_HMAC_KEY in the agent and in the ingestion (or no key in both), or an explicit source version",
   source_not_observed:
     "Ingestion with ctxflow-otel (S10) that read the source before the retrieval: only retrievals after its first read can be judged",
-  source_level_n1: "Observe the source at level N2 (hash of the original)",
+  source_level_n1:
+    "ctxflow.source_hash on the source reads of the ingestion (the ctxflow SDK sends it)",
   no_published_hash:
     "A customer key (CTXFLOW_HMAC_KEY) in the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)",
 };

@@ -225,8 +225,7 @@ const toDocuments = computed<RouteLocationRaw>(() => ({
                 </dd>
               </dl>
               <p class="text-xs text-muted-foreground">
-                Code <code class="font-mono">C6</code>, observer level
-                <code class="font-mono">N2</code>.
+                Code <code class="font-mono">C6</code>.
               </p>
             </template>
           </StateCard>

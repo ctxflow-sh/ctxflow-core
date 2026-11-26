@@ -302,7 +302,7 @@ const baselineDays = computed(
                 measured
                 <InfoPopover
                   label="lag uncertainty"
-                  :text="`Each lag can be off by up to ±${formatSeconds(data.lag.value.uncertaintyS)} (two polling windows). Pending changes are not in the median.`"
+                  :text="`Each lag can be off by up to ±${formatSeconds(data.lag.value.uncertaintyS)} (the timing uncertainty of the two events). Pending changes are not in the median.`"
                   testid="lag-uncertainty"
                 />
               </dt>

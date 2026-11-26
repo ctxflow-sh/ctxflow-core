@@ -40,7 +40,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     tone: "attention",
     actionable: true,
     info: "The agent got a chunk whose source had changed or was deleted when it was retrieved.",
-    needs: "the source observer",
+    needs: "source reads from the ingestion",
   },
   "missing-retrieval": {
     slug: "missing-retrieval",
