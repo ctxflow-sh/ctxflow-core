@@ -56,6 +56,12 @@ export const createApiKeySchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 
+/**
+ * Body of `POST /api/projects/:id/environments/:environmentId/api-keys/:keyId/rotate`: the name of
+ * the new key. The old key is linked to it (`replacedById`) and keeps working until it is revoked.
+ */
+export const rotateApiKeySchema = createApiKeySchema;
+
 /** Why ingestion rejected a request that can be attributed to a key (`ctxflow_record_api_key_rejection`). */
 export const API_KEY_REJECTION_REASONS = ["revoked", "wrong_secret"] as const;
 export type ApiKeyRejectionReason = (typeof API_KEY_REJECTION_REASONS)[number];
@@ -72,6 +78,8 @@ export interface ApiKeySummary {
   /** Last 401 of ingestion attributed to the key (ISO 8601) and why; null when none. */
   lastRejectedAt: string | null;
   lastRejectionReason: ApiKeyRejectionReason | null;
+  /** Id of the key that replaced this one in a rotation; null when it was never rotated. */
+  replacedById: string | null;
 }
 
 /** Response of the create endpoint: the only time the full secret is returned. */

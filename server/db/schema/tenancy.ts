@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   foreignKey,
@@ -142,6 +143,11 @@ export const apiKey = pgTable(
     /** Last 401 of ingestion attributed to this key (`ctxflow_record_api_key_rejection`, 0036). */
     lastRejectedAt: timestamp("last_rejected_at", { withTimezone: true }),
     lastRejectionReason: text("last_rejection_reason"),
+    /** The key that replaced this one in a rotation (0045); the old key works until it is revoked. */
+    replacedById: text("replaced_by_id").references(
+      (): AnyPgColumn => apiKey.id,
+      { onDelete: "set null" },
+    ),
   },
   (table) => [
     foreignKey({

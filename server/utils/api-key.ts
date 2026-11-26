@@ -76,6 +76,7 @@ export const apiKeySummaryColumns = {
   revokedAt: apiKey.revokedAt,
   lastRejectedAt: apiKey.lastRejectedAt,
   lastRejectionReason: apiKey.lastRejectionReason,
+  replacedById: apiKey.replacedById,
 };
 
 /** Wire shape of a key row: ISO timestamps, no hash. */
@@ -88,6 +89,7 @@ export function toApiKeySummary(row: {
   revokedAt: Date | null;
   lastRejectedAt: Date | null;
   lastRejectionReason: string | null;
+  replacedById: string | null;
 }): ApiKeySummary {
   return {
     id: row.id,
@@ -98,6 +100,7 @@ export function toApiKeySummary(row: {
     revokedAt: row.revokedAt?.toISOString() ?? null,
     lastRejectedAt: row.lastRejectedAt?.toISOString() ?? null,
     lastRejectionReason: rejectionReason(row.lastRejectionReason),
+    replacedById: row.replacedById,
   };
 }
 
