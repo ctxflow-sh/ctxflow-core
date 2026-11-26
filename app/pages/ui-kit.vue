@@ -382,7 +382,7 @@ const progress = ref(64);
         <Button
           variant="secondary"
           @click="
-            toast.success('Adapter published', {
+            toast.success('Key created', {
               description: 'config_version 12',
             })
           "

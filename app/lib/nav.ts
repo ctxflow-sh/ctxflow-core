@@ -14,7 +14,6 @@ import {
   HeartPulse,
   KeyRound,
   MessagesSquare,
-  Plug,
   Radio,
   RefreshCw,
   Users,
@@ -76,7 +75,6 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
       },
       // The Keys page arrives with phase 3b: until then its link is the project page (`keysHref`).
       { id: "keys", segment: "keys", label: "Keys", icon: KeyRound },
-      { id: "adapters", segment: "adapters", label: "Adapters", icon: Plug },
     ],
   },
 ];

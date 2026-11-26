@@ -16,7 +16,6 @@ const DIR = resolve(
 /** Schema file, output name and Ajv's `allErrors` of each validator (as the runtime call sites had them). */
 const VALIDATORS = [
   { schema: "attributes.schema.json", name: "attributes", allErrors: false },
-  { schema: "adapter.schema.json", name: "adapter", allErrors: true },
 ] as const;
 
 for (const { schema, name, allErrors } of VALIDATORS) {
