@@ -301,6 +301,25 @@ function custodyKeyIdOf(list: readonly KeyValue[]): string | null {
 const INGEST_SPAN_PREFIX = "ingest.";
 
 /**
+ * Records the key id a resource declares in `keyIds`, on the side of the spans its process sends:
+ * `ingestion` for `ingest.*` spans, `agent` for any other. A resource without spans has no side.
+ */
+function recordKeyId(
+  resource: TraceRequest["resourceSpans"][number],
+  keyIds: CustodyKeyIds,
+): void {
+  const keyId = custodyKeyIdOf(resource.resource.attributes);
+  if (keyId === null) return;
+  const names = resource.scopeSpans.flatMap((s) =>
+    s.spans.map((span) => span.name),
+  );
+  if (names.some((n) => n.startsWith(INGEST_SPAN_PREFIX)))
+    keyIds.ingestion = keyId;
+  if (names.some((n) => !n.startsWith(INGEST_SPAN_PREFIX)))
+    keyIds.agent = keyId;
+}
+
+/**
  * Checks the whole request and returns what to append, or throws {@link Rejection} (400) or
  * {@link TooLarge} (413). Without `storeText`, any content key at any depth of any attribute
  * (span, events, links, resource, scope), a disallowed `filter` value or a non-empty status
@@ -327,18 +346,7 @@ export function toLedgerBatch(
   for (const resource of request.resourceSpans) {
     checkAttributes("resource", resource.resource.attributes, counter);
     custodyMode = custodyModeOf(resource.resource.attributes) ?? custodyMode;
-    // The side of a key id is the kind of spans its process sends: a resource without spans
-    // has none and its key id is not recorded.
-    const keyId = custodyKeyIdOf(resource.resource.attributes);
-    if (keyId !== null) {
-      const names = resource.scopeSpans.flatMap((s) =>
-        s.spans.map((span) => span.name),
-      );
-      if (names.some((n) => n.startsWith(INGEST_SPAN_PREFIX)))
-        custodyKeyIds.ingestion = keyId;
-      if (names.some((n) => !n.startsWith(INGEST_SPAN_PREFIX)))
-        custodyKeyIds.agent = keyId;
-    }
+    recordKeyId(resource, custodyKeyIds);
     const resourcePayload: JsonValue = {
       attributes: attributesToPayload(resource.resource.attributes),
       droppedAttributesCount: resource.resource.droppedAttributesCount,

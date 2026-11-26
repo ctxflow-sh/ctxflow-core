@@ -8,7 +8,7 @@ export default defineEventHandler((event) => {
   if (event.method !== "GET" && event.method !== "HEAD") return;
   const { pathname } = getRequestURL(event);
   if (pathname !== "/docs" && !pathname.startsWith("/docs/")) return;
-  const path = pathname.replace(/\/+$/, "");
+  const path = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
   const target = Object.hasOwn(LEGACY_DOCS_REDIRECTS, path)
     ? LEGACY_DOCS_REDIRECTS[path]
     : LEGACY_DOCS_REDIRECTS["/docs"];

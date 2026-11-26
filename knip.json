@@ -19,7 +19,10 @@
   ],
   "eslint": { "config": ["eslint.config.mjs", "eslint.quality.config.mjs"] },
   "ignoreDependencies": ["esbuild", "wrangler", "jscpd", "vue-tsc"],
-  "ignoreIssues": { "workers/entry.ts": ["unlisted"] },
+  "ignoreIssues": {
+    "workers/entry.ts": ["unlisted"],
+    "server/db/schema/control.ts": ["exports"]
+  },
   "ignore": [
     "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",
