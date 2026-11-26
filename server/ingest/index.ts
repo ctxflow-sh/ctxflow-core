@@ -22,7 +22,6 @@ import { CUSTODY_KEY_ID, CUSTODY_MODE } from "../semconv";
 import {
   CUSTODY_KEY_ID_PATTERN,
   CUSTODY_MODES,
-  type CustodyKeyIds,
   type CustodyMode,
 } from "../../shared/capabilities";
 import {
@@ -280,8 +279,8 @@ export interface IngestBatch {
   texts: SpanTexts[];
   /** The custody mode of the last resource that declares one; null when none does. */
   custodyMode: CustodyMode | null;
-  /** The key id of the last resource of each side that declares one; null when none does. */
-  custodyKeyIds: CustodyKeyIds;
+  /** The distinct key ids the resources declare (at most {@link MAX_KEY_IDS_PER_REQUEST}). */
+  custodyKeyIds: string[];
 }
 
 function custodyModeOf(list: readonly KeyValue[]): CustodyMode | null {
@@ -289,34 +288,15 @@ function custodyModeOf(list: readonly KeyValue[]): CustodyMode | null {
   return CUSTODY_MODES.find((m) => m === value) ?? null;
 }
 
+/** Key ids kept per request: more is not a real deployment, and each one is a write. */
+const MAX_KEY_IDS_PER_REQUEST = 8;
+
 /** The key id a resource declares; null when absent or not 8 lowercase hex (ignored, never stored). */
 function custodyKeyIdOf(list: readonly KeyValue[]): string | null {
   const value = list.find((a) => a.key === CUSTODY_KEY_ID)?.value?.stringValue;
   return value !== undefined && CUSTODY_KEY_ID_PATTERN.test(value)
     ? value
     : null;
-}
-
-/** Name prefix of the spans of an instrumented ingestion (`ingest.run`, `ingest.upsert`, ...). */
-const INGEST_SPAN_PREFIX = "ingest.";
-
-/**
- * Records the key id a resource declares in `keyIds`, on the side of the spans its process sends:
- * `ingestion` for `ingest.*` spans, `agent` for any other. A resource without spans has no side.
- */
-function recordKeyId(
-  resource: TraceRequest["resourceSpans"][number],
-  keyIds: CustodyKeyIds,
-): void {
-  const keyId = custodyKeyIdOf(resource.resource.attributes);
-  if (keyId === null) return;
-  const names = resource.scopeSpans.flatMap((s) =>
-    s.spans.map((span) => span.name),
-  );
-  if (names.some((n) => n.startsWith(INGEST_SPAN_PREFIX)))
-    keyIds.ingestion = keyId;
-  if (names.some((n) => !n.startsWith(INGEST_SPAN_PREFIX)))
-    keyIds.agent = keyId;
 }
 
 /**
@@ -341,12 +321,14 @@ export function toLedgerBatch(
   const texts: SpanTexts[] = [];
   const rowBudget = { rows: MAX_TEXT_ROWS_PER_REQUEST };
   let custodyMode: CustodyMode | null = null;
-  const custodyKeyIds: CustodyKeyIds = { agent: null, ingestion: null };
+  const keyIds = new Set<string>();
   const counter: AttributeCounter = { count: 0 };
   for (const resource of request.resourceSpans) {
     checkAttributes("resource", resource.resource.attributes, counter);
     custodyMode = custodyModeOf(resource.resource.attributes) ?? custodyMode;
-    recordKeyId(resource, custodyKeyIds);
+    const keyId = custodyKeyIdOf(resource.resource.attributes);
+    if (keyId !== null && keyIds.size < MAX_KEY_IDS_PER_REQUEST)
+      keyIds.add(keyId);
     const resourcePayload: JsonValue = {
       attributes: attributesToPayload(resource.resource.attributes),
       droppedAttributesCount: resource.resource.droppedAttributesCount,
@@ -399,6 +381,6 @@ export function toLedgerBatch(
     batch: { resources, scopes, spans },
     texts,
     custodyMode,
-    custodyKeyIds,
+    custodyKeyIds: [...keyIds],
   };
 }

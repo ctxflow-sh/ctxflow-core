@@ -80,7 +80,7 @@ export async function useEnvironmentView() {
         environmentId,
         signals: [],
         custodyMode: null,
-        custodyKeyIds: { agent: null, ingestion: null },
+        custodyKeys: [],
       },
   );
   const state = computed<EnvironmentState>(() => {

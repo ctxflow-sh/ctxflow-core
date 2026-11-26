@@ -1,5 +1,5 @@
 {
-  "id": "98e6b6f3-0f03-46fe-b974-834fc5e847df",
+  "id": "11b40d32-aaa0-461d-bbca-b17f4cbb2fa2",
   "prevId": "8f4dbbb7-e685-4300-b870-cd670eeb51ed",
   "version": "7",
   "dialect": "postgresql",
@@ -4062,17 +4062,12 @@
           "primaryKey": false,
           "notNull": false
         },
-        "custody_key_id_agent": {
-          "name": "custody_key_id_agent",
-          "type": "text",
+        "custody_keys": {
+          "name": "custody_keys",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
-        },
-        "custody_key_id_ingestion": {
-          "name": "custody_key_id_ingestion",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'{}'::jsonb"
         }
       },
       "indexes": {
@@ -4146,9 +4141,9 @@
           "name": "environment_custody_mode_ck",
           "value": "\"environment\".\"custody_mode\" in ('off', 'on', 'collector')"
         },
-        "environment_custody_key_id_ck": {
-          "name": "environment_custody_key_id_ck",
-          "value": "\"environment\".\"custody_key_id_agent\" ~ '^[0-9a-f]{8}$' and \"environment\".\"custody_key_id_ingestion\" ~ '^[0-9a-f]{8}$'"
+        "environment_custody_keys_ck": {
+          "name": "environment_custody_keys_ck",
+          "value": "jsonb_typeof(\"environment\".\"custody_keys\") = 'object'"
         }
       },
       "isRLSEnabled": false

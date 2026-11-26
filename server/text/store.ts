@@ -5,8 +5,7 @@
  * the append reads it again, so a switch between the two reads rolls the request back
  * ({@link TextNotStored}).
  */
-import { and, eq, or, sql, type SQL } from "drizzle-orm";
-import type { CustodyMode } from "../../shared/capabilities";
+import { and, eq, sql } from "drizzle-orm";
 import { environment, project, spanText } from "../db/schema";
 import type { IngestBatch } from "../ingest";
 import type { AppendHook, LedgerContext } from "../ledger";
@@ -33,75 +32,79 @@ export async function projectStoresText(
   return row?.storeText === true;
 }
 
-/** What a request declared about custody; a null field was not declared and is left as it is. */
+/** What a request declared about custody: its mode (null: not declared) and its key ids. */
 type CustodyDeclaration = Pick<IngestBatch, "custodyMode" | "custodyKeyIds">;
 
 /** True when the request declared anything about custody. */
 function declaresCustody(d: CustodyDeclaration): boolean {
-  return (
-    d.custodyMode !== null ||
-    d.custodyKeyIds.agent !== null ||
-    d.custodyKeyIds.ingestion !== null
-  );
+  return d.custodyMode !== null || d.custodyKeyIds.length > 0;
 }
 
-/**
- * Sets the declared custody mode and key ids of the environment when one of them changed (no
- * write otherwise); undefined when nothing was declared.
- */
-function custodyUpdate(
+/** Key ids not declared for this long are dropped from `environment.custody_keys` on the next write. */
+const KEY_PRUNE_AFTER = sql`interval '30 days'`;
+/** The last-seen time of a key id is written at most this often (one write per id and hour). */
+const KEY_TOUCH_EVERY = sql`interval '1 hour'`;
+/** Most key ids an environment keeps: a new id beyond it is not recorded. */
+const MAX_KEYS_PER_ENVIRONMENT = 64;
+
+/** The writes that record what a request declared about custody; none when nothing changes. */
+function custodyWrites(
   tx: TenantTx,
   chain: LedgerContext,
   declared: CustodyDeclaration,
-) {
-  const { custodyMode: mode, custodyKeyIds: keys } = declared;
-  const set: {
-    custodyMode?: CustodyMode;
-    custodyKeyIdAgent?: string;
-    custodyKeyIdIngestion?: string;
-  } = {};
-  const changed: SQL[] = [];
+): PromiseLike<unknown>[] {
+  const own = and(
+    eq(environment.tenantId, chain.tenantId),
+    eq(environment.id, chain.environmentId),
+  );
+  const writes: PromiseLike<unknown>[] = [];
+  const mode = declared.custodyMode;
   if (mode !== null) {
-    set.custodyMode = mode;
-    changed.push(sql`${environment.custodyMode} is distinct from ${mode}`);
-  }
-  if (keys.agent !== null) {
-    set.custodyKeyIdAgent = keys.agent;
-    changed.push(
-      sql`${environment.custodyKeyIdAgent} is distinct from ${keys.agent}`,
+    writes.push(
+      tx
+        .update(environment)
+        .set({ custodyMode: mode })
+        .where(
+          and(own, sql`${environment.custodyMode} is distinct from ${mode}`),
+        ),
     );
   }
-  if (keys.ingestion !== null) {
-    set.custodyKeyIdIngestion = keys.ingestion;
-    changed.push(
-      sql`${environment.custodyKeyIdIngestion} is distinct from ${keys.ingestion}`,
+  for (const keyId of declared.custodyKeyIds) {
+    // Last seen now, old ids pruned; skipped while this id was seen within the hour.
+    const keys = environment.custodyKeys;
+    writes.push(
+      tx
+        .update(environment)
+        .set({
+          custodyKeys: sql`(select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb)
+            from jsonb_each(${keys}) e
+            where (e.value #>> '{}')::timestamptz > now() - ${KEY_PRUNE_AFTER})
+            || jsonb_build_object(${keyId}::text, to_jsonb(now()))`,
+        })
+        .where(
+          and(
+            own,
+            sql`(${keys} ->> ${keyId}::text) is null
+              or (${keys} ->> ${keyId}::text)::timestamptz < now() - ${KEY_TOUCH_EVERY}`,
+            sql`(${keys} ? ${keyId}::text
+              or (select count(*) from jsonb_object_keys(${keys})) < ${MAX_KEYS_PER_ENVIRONMENT})`,
+          ),
+        ),
     );
   }
-  if (changed.length === 0) return undefined;
-  return tx
-    .update(environment)
-    .set(set)
-    .where(
-      and(
-        eq(environment.tenantId, chain.tenantId),
-        eq(environment.id, chain.environmentId),
-        or(...changed),
-      ),
-    );
+  return writes;
 }
 
-/** Records the custody mode a request without spans declared (its own short transaction). */
-export async function recordCustodyMode(
+/** Records the custody a request without spans declared (its own short transaction). */
+export async function recordCustody(
   chain: LedgerContext,
-  mode: CustodyMode,
+  declared: CustodyDeclaration,
 ): Promise<void> {
+  if (!declaresCustody(declared)) return;
   await withTenant(
     chain,
     async (tx) => {
-      await custodyUpdate(tx, chain, {
-        custodyMode: mode,
-        custodyKeyIds: { agent: null, ingestion: null },
-      });
+      await Promise.all(custodyWrites(tx, chain, declared));
     },
     { projectId: chain.projectId },
   );
@@ -164,8 +167,7 @@ export function textHook(
     for (let i = 0; i < rows.length; i += INSERT_BATCH) {
       writes.push(tx.insert(spanText).values(rows.slice(i, i + INSERT_BATCH)));
     }
-    const custody = custodyUpdate(tx, chain, ingest);
-    if (custody !== undefined) writes.push(custody);
+    writes.push(...custodyWrites(tx, chain, ingest));
     const [found] = await Promise.all([policy, ...writes]);
     if (rows.length > 0 && found?.[0]?.storeText !== true) {
       throw new TextNotStored();

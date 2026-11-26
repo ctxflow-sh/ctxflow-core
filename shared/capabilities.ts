@@ -183,33 +183,35 @@ export type CustodyMode = (typeof CUSTODY_MODES)[number];
 /** A custody key id (`ctxflow.custody.key_id`): 8 lowercase hex that name a key without revealing it. */
 export const CUSTODY_KEY_ID_PATTERN = /^[0-9a-f]{8}$/;
 
-/**
- * Key ids (`ctxflow.custody.key_id`, ADR-014) the SDK last declared, per side: `ingestion` from a
- * process that sends `ingest.*` spans, `agent` from one that sends any other span. Null when that
- * side never declared one (no key, or an SDK that does not declare it).
- */
-export interface CustodyKeyIds {
-  agent: string | null;
-  ingestion: string | null;
+/** A key id counts as in use when a producer declared it within this many days. */
+export const CUSTODY_KEY_RECENT_DAYS = 7;
+
+/** A custody key id (`ctxflow.custody.key_id`, ADR-014) a producer of the environment declared. */
+export interface CustodyKeySeen {
+  keyId: string;
+  /** ISO 8601: the last request that declared it (updated at most once an hour). */
+  lastSeen: string;
 }
 
 /**
- * What the declared key ids say: `unknown` when no side declared one (no key, or an SDK that does
- * not declare it: never shown as "no key"), `configured` with the id when the declared ones agree,
- * `mismatch` when the agent and the ingestion declare different ids (their values do not join).
+ * What the declared key ids say: `unknown` when none was declared in the last
+ * {@link CUSTODY_KEY_RECENT_DAYS} days (no key, or an SDK that does not declare it: never shown as
+ * "no key"), `configured` when one was, `mismatch` when several were (keyed values made with
+ * different keys do not join).
  */
 export type CustodyKeyState =
   | { state: "unknown" }
   | { state: "configured"; keyId: string }
-  | { state: "mismatch"; agent: string; ingestion: string };
+  | { state: "mismatch"; keyIds: string[] };
 
-/** The {@link CustodyKeyState} of the key ids of an environment. */
-export function custodyKeyState(ids: CustodyKeyIds): CustodyKeyState {
-  const { agent, ingestion } = ids;
-  if (agent !== null && ingestion !== null && agent !== ingestion)
-    return { state: "mismatch", agent, ingestion };
-  const keyId = agent ?? ingestion;
-  return keyId === null ? { state: "unknown" } : { state: "configured", keyId };
+/** The {@link CustodyKeyState} of the recent key ids of an environment. */
+export function custodyKeyState(
+  keys: readonly CustodyKeySeen[],
+): CustodyKeyState {
+  const [first] = keys;
+  if (first === undefined) return { state: "unknown" };
+  if (keys.length === 1) return { state: "configured", keyId: first.keyId };
+  return { state: "mismatch", keyIds: keys.map((k) => k.keyId) };
 }
 
 /** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */
@@ -218,6 +220,9 @@ export interface EnvironmentCapabilities {
   signals: SignalCapability[];
   /** Custody mode the SDK last declared; null when no producer declared one. */
   custodyMode: CustodyMode | null;
-  /** Key ids last declared by the agent and the ingestion; two different ones do not join. */
-  custodyKeyIds: CustodyKeyIds;
+  /**
+   * Key ids declared in the last {@link CUSTODY_KEY_RECENT_DAYS} days, newest first; more than one
+   * means values that do not join.
+   */
+  custodyKeys: CustodyKeySeen[];
 }

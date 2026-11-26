@@ -43,7 +43,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
 The OTLP endpoint is also shown on the project page and on the empty-project screen of every environment view.
 
-**Text.** Message content (prompts, answers, retrieved chunks, tool inputs and results, error messages) is stored when the project's **Store text** setting is on, the default. It is kept apart from the evidence and deleted after the project's retention (30 days by default; set both on the project page). Metrics, hashes, ids and lineage stay after the text is deleted. With Store text off, a request that carries content is rejected with `400` and nothing is stored. By default the SDK sends the text (`CTXFLOW_CUSTODY` unset, that is `off`) and needs no key. To keep the text inside your network, choose custody: `CTXFLOW_CUSTODY=on` removes it in the SDK, `CTXFLOW_CUSTODY=collector` in your collector with its custody config. Custody needs a `CTXFLOW_HMAC_KEY` (`openssl rand -hex 32`), the same in the agent and the ingestion, see [Custody](https://docs.ctxflow.sh/data-and-privacy/custody/). Data received shows the custody mode the SDK declares and, when it declares a key, its id; it warns when the agent and the ingestion use different keys.
+**Text.** Message content (prompts, answers, retrieved chunks, tool inputs and results, error messages) is stored when the project's **Store text** setting is on, the default. It is kept apart from the evidence and deleted after the project's retention (30 days by default; set both on the project page). Metrics, hashes, ids and lineage stay after the text is deleted. With Store text off, a request that carries content is rejected with `400` and nothing is stored. By default the SDK sends the text (`CTXFLOW_CUSTODY` unset, that is `off`) and needs no key. To keep the text inside your network, choose custody: `CTXFLOW_CUSTODY=on` removes it in the SDK, `CTXFLOW_CUSTODY=collector` in your collector with its custody config. Custody needs a `CTXFLOW_HMAC_KEY` (`openssl rand -hex 32`), the same in the agent and the ingestion, see [Custody](https://docs.ctxflow.sh/data-and-privacy/custody/). Data received shows the custody mode the SDK declares and, when it declares a key, its id; it warns when more than one key was declared in the last 7 days.
 
 ## 6. See the results in the web app
 
@@ -123,7 +123,7 @@ To check what has arrived, ask the capabilities endpoint. It lists signals S1 to
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities"
-# {"environmentId":"...","custodyMode":"off","custodyKeyIds":{"agent":null,"ingestion":null},
+# {"environmentId":"...","custodyMode":"off","custodyKeys":[],
 #  "signals":[{"signal":"S10","name":"Source reads","present":false,
 #   "firstSeen":null,"lastSeen":null,"coverage":null,"unlockedBy":"ingest.parse spans of the ctxflow SDK ...",
 #   "collected":true,"state":"never_seen","stoppedDaysAgo":null,"emitsOnChange":true,
@@ -131,7 +131,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities
 #   "unlocks":[{"kind":"metric","id":"C6","label":"..."},{"kind":"view","id":"sources","label":"Source freshness"}]}, ...]}
 ```
 
-If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the agent does not run the ctxflow SDK (and no collector scores usage for it), or the text was removed before usage was scored. `custodyMode` is the mode the SDK declared; `custodyKeyIds` the id of the key it declared, apart for the agent and the ingestion (null until declared; two different ids do not join).
+If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the agent does not run the ctxflow SDK (and no collector scores usage for it), or the text was removed before usage was scored. `custodyMode` is the mode the SDK declared; `custodyKeys` the ids of the keys declared in the last 7 days (`[{ keyId, lastSeen }]`; more than one means values that do not join).
 
 ### Conversations, turns and turn detail
 
@@ -269,7 +269,7 @@ What to send to unlock each part:
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Any C6 verdict, the C6 card, `stale_context` | S10: the ctxflow SDK in your ingestion (`ingest.parse`), and `ctxflow.source_id` and `ctxflow.source_version` on the retrieved items                             |
 | A hash to compare (otherwise `no_item_hash`) | `ctxflow.source_hash` on the retrieved items, see [Source identity](https://docs.ctxflow.sh/instrument/retrieval/#source-identity) (the SDK ingestion writes it) |
-| Comparable hashes (`hash_not_comparable`)    | The same `CTXFLOW_HMAC_KEY` in the agent and the ingestion, or no key in both; Data received warns when the declared key ids differ                              |
+| Comparable hashes (`hash_not_comparable`)    | The same `CTXFLOW_HMAC_KEY` in the agent and the ingestion, or no key in both; Data received warns when more than one key id was declared                        |
 | Whether the chunk was in the index (C4)      | S9: the ctxflow SDK in your ingestion (`ingest.upsert`)                                                                                                          |
 
 ### Actions per user

@@ -100,7 +100,11 @@ const CUSTODY_LINE: Record<CustodyMode | "undeclared", string> = {
   undeclared: "Custody mode not declared by the SDK.",
 };
 /** Whether the SDK declared a custody key, and whether the agent and the ingestion agree on it. */
-const key = computed(() => custodyKeyState(props.caps.custodyKeyIds));
+const key = computed(() => custodyKeyState(props.caps.custodyKeys));
+/** When the newest key id was last declared (ISO 8601); null without one. */
+const lastDeclared = computed(
+  () => props.caps.custodyKeys[0]?.lastSeen ?? null,
+);
 const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
   metric: "metric",
   omission: "omission",
@@ -236,9 +240,8 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
             >ctxflow.custody.key_id</code
           >). It names the key without revealing it.
         </p>
-        <p class="text-muted-foreground">
-          Agent: {{ caps.custodyKeyIds.agent ?? "not declared" }} · Ingestion:
-          {{ caps.custodyKeyIds.ingestion ?? "not declared" }}
+        <p v-if="lastDeclared" class="text-muted-foreground">
+          Last declared {{ formatDateTime(lastDeclared) }} UTC.
         </p>
       </InfoPopover>
     </p>
@@ -250,18 +253,14 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
     >
       <TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
       <span
-        >Different keys: agent
-        <span class="font-mono" data-testid="custody-key-agent">{{
-          key.agent
-        }}</span>
-        · ingestion
-        <span class="font-mono" data-testid="custody-key-ingestion">{{
-          key.ingestion
+        >Different keys:
+        <span class="font-mono" data-testid="custody-key-ids">{{
+          key.keyIds.join(" · ")
         }}</span></span
       >
       <InfoPopover
         label="different keys"
-        text="The agent and the ingestion run with different CTXFLOW_HMAC_KEY values, so their chunk ids and hashes do not join: lineage and stale context cannot be measured. Set the same key in both."
+        text="Producers of this environment declared more than one CTXFLOW_HMAC_KEY in the last 7 days. Chunk ids and hashes made with different keys do not join: lineage and stale context cannot be measured across them. Set the same key in the agent, the ingestion and the collector."
         :docs-path="CUSTODY_GUIDE_PATH"
         testid="custody-key-info"
       />

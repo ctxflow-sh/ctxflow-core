@@ -10,7 +10,7 @@ import {
   SIGNAL_CATALOG,
   STOPPABLE_SIGNALS,
   STOPPED_AFTER_DAYS,
-  type CustodyKeyIds,
+  type CustodyKeySeen,
   type CustodyMode,
   type EnvironmentCapabilities,
   type NotEvaluatedReason,
@@ -82,7 +82,7 @@ export function buildCapabilities(
   rows: readonly SignalSeen[],
   unevaluated: readonly UnevaluatedSeen[] = [],
   custodyMode: CustodyMode | null = null,
-  custodyKeyIds: CustodyKeyIds = { agent: null, ingestion: null },
+  custodyKeys: readonly CustodyKeySeen[] = [],
 ): EnvironmentCapabilities {
   const seen = new Map(rows.map((r) => [r.signal, r]));
   const turnsLastSeen = seen.get("S1")?.lastSeen ?? null;
@@ -90,7 +90,7 @@ export function buildCapabilities(
   return {
     environmentId,
     custodyMode,
-    custodyKeyIds,
+    custodyKeys: [...custodyKeys],
     signals: SIGNALS.map((signal): SignalCapability => {
       const { name, unlockedBy, collected } = SIGNAL_CATALOG[signal];
       const row = seen.get(signal);

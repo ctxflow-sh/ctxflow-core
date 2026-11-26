@@ -1,7 +1,11 @@
 import { and, count, eq, max, sql } from "drizzle-orm";
+import { z } from "zod";
 import {
+  CUSTODY_KEY_ID_PATTERN,
+  CUSTODY_KEY_RECENT_DAYS,
   CUSTODY_MODES,
   capabilitiesParamsSchema,
+  type CustodyKeySeen,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
 import { inChain } from "../../../analytics/slice";
@@ -68,8 +72,7 @@ export default defineEventHandler(
         const custodyQuery = tx
           .select({
             mode: environment.custodyMode,
-            agentKeyId: environment.custodyKeyIdAgent,
-            ingestionKeyId: environment.custodyKeyIdIngestion,
+            keys: environment.custodyKeys,
           })
           .from(environment)
           .where(
@@ -100,10 +103,28 @@ export default defineEventHandler(
             },
           ],
       CUSTODY_MODES.find((m) => m === custody[0]?.mode) ?? null,
-      {
-        agent: custody[0]?.agentKeyId ?? null,
-        ingestion: custody[0]?.ingestionKeyId ?? null,
-      },
+      recentCustodyKeys(custody[0]?.keys, Date.now()),
     );
   },
 );
+
+/** Stored shape of `environment.custody_keys`: key id to its last-seen time. */
+const custodyKeysSchema = z.record(z.string(), z.string());
+
+/**
+ * The key ids of `environment.custody_keys` seen within {@link CUSTODY_KEY_RECENT_DAYS} days of
+ * `now`, newest first; a malformed value gives none.
+ */
+function recentCustodyKeys(stored: unknown, now: number): CustodyKeySeen[] {
+  const parsed = custodyKeysSchema.safeParse(stored);
+  if (!parsed.success) return [];
+  const since = now - CUSTODY_KEY_RECENT_DAYS * 86_400_000;
+  return Object.entries(parsed.data)
+    .map(([keyId, lastSeen]) => ({ keyId, lastSeen, at: Date.parse(lastSeen) }))
+    .filter((k) => CUSTODY_KEY_ID_PATTERN.test(k.keyId) && k.at >= since)
+    .sort((a, b) => b.at - a.at)
+    .map(({ keyId, lastSeen }) => ({
+      keyId,
+      lastSeen: new Date(Date.parse(lastSeen)).toISOString(),
+    }));
+}

@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -72,12 +73,11 @@ export const environment = pgTable(
      */
     custodyMode: text("custody_mode"),
     /**
-     * Key id (`ctxflow.custody.key_id`, 8 hex, not secret) the agent side last declared; null
-     * until one does. The ingestion side apart: two different ids mean values that do not join.
+     * Custody key ids (`ctxflow.custody.key_id`, 8 hex, not secret) the producers declared: an
+     * object `{ "<key id>": "<last seen, ISO 8601>" }`. Ids not seen for 30 days are pruned on
+     * write; two recent ids mean keyed values that do not join.
      */
-    custodyKeyIdAgent: text("custody_key_id_agent"),
-    /** Key id the ingestion side (a process that sends `ingest.*` spans) last declared. */
-    custodyKeyIdIngestion: text("custody_key_id_ingestion"),
+    custodyKeys: jsonb("custody_keys").default({}).notNull(),
   },
   (table) => [
     check(
@@ -85,8 +85,8 @@ export const environment = pgTable(
       sql`${table.custodyMode} in ('off', 'on', 'collector')`,
     ),
     check(
-      "environment_custody_key_id_ck",
-      sql`${table.custodyKeyIdAgent} ~ '^[0-9a-f]{8}$' and ${table.custodyKeyIdIngestion} ~ '^[0-9a-f]{8}$'`,
+      "environment_custody_keys_ck",
+      sql`jsonb_typeof(${table.custodyKeys}) = 'object'`,
     ),
     // Composite FK: an environment can never point at a project of another tenant.
     foreignKey({
