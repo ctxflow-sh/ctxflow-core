@@ -7,6 +7,7 @@ import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import UsageOverview from "@/components/views/UsageOverview.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
 
@@ -58,6 +59,7 @@ const rangeLabel = computed(() => {
 
 <template>
   <div class="mx-auto max-w-6xl">
+    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
     <ViewHeader title="Usage">
       <Badge variant="outline" data-testid="usage-range">{{
         rangeLabel
