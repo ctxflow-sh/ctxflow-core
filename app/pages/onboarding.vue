@@ -27,8 +27,9 @@ definePageMeta({ layout: "auth" });
 const route = useRoute();
 const session = useSession();
 const wantsNew = "new" in route.query;
+// Already set up (a reload of the key screen, a second visit): `/` opens the last Health.
 if (!wantsNew && session.value?.session.activeOrganizationId != null) {
-  await navigateTo("/projects");
+  await navigateTo("/");
 }
 useHead({
   title: wantsNew ? "Create organization · ctxflow" : "Set up · ctxflow",
