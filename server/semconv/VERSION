@@ -1,4 +1,4 @@
-ref: dc18492e511e36f8e9fc23f95765673079cfc10f
-sha: dc18492e511e36f8e9fc23f95765673079cfc10f
+ref: chore/remove-custody
+sha: d47c753d577ee8ad034b7e5a1092ff69274b6e16
 semconv: 0.2.0
 repo: OscarRoLlo/ctxflow-edge

@@ -1,11 +1,16 @@
-import { SEMCONV_VERSION, pickC1 } from "../../semconv";
+import {
+  SEMCONV_VERSION,
+  USAGE_NOT_EVALUATED,
+  USAGE_SKIPPED_ITEMS,
+  UsageNotEvaluated,
+  pickC1,
+} from "../../semconv";
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
   CHUNKER_VERSION,
   CHUNKS_IDS,
   CHUNKS_TEXT_HASHES,
-  CUSTODY_HMAC_PREFIX,
   EMBED_MODEL,
   ID_MODE,
   INDEX_CHANGE_SPAN,
@@ -41,15 +46,12 @@ import {
   USAGE_CHUNK_IDS,
   USAGE_COMPLETE,
   USAGE_METHOD,
-  USAGE_NOT_EVALUATED,
   USAGE_RECORD_IDS,
   USAGE_SCORES,
-  USAGE_SKIPPED_ITEMS,
   USAGE_SPAN_NAME,
   USAGE_THRESHOLD,
   USAGE_USED_CHUNK_IDS,
   USAGE_USED_RECORD_IDS,
-  UsageNotEvaluated,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
 import {
@@ -70,6 +72,7 @@ import {
   nanoToDate,
   nanoToTimestamp,
   statusOfCode,
+  DERIVED_HASH_PREFIX,
   SHA256_HEX,
   docIndex,
   firstNonEmpty,
@@ -82,7 +85,7 @@ import {
 /**
  * `ctxflow.*` adapter (M06 T3): what `ctxflow-otel` emits and the spike's spans (prefix
  * translated to `ctxflow.`). Names and keys come from the edge semconv registry (`spans.yaml`,
- * `c1`-`c5`, `custody.yaml`). Everything it reads is declared by the emitter, so its
+ * `c1`-`c5`). Everything it reads is declared by the emitter, so its
  * confidence is `declared` (§4.3); signals are `observed` (we saw the span).
  *
  * Span -> entity: `agent.turn` turn; `agent.tool_call` client tool call; `mcp.tool {name}` and
@@ -96,7 +99,8 @@ import {
 const NAME = "ctxflow";
 // 12: context items carry `source_key` (M12); 13: `ingest.*` spans (pipeline events) and the read-side
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
-const VERSION = "13";
+// 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
+const VERSION = "14";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -148,9 +152,9 @@ function documentKeys(a: AdapterInput["spanAttributes"]): DocumentKeys {
       if (i !== undefined) indexes.add(i);
       continue;
     }
-    if (!key.startsWith(CUSTODY_HMAC_PREFIX)) continue;
+    if (!key.startsWith(DERIVED_HASH_PREFIX)) continue;
     const content = DOC_CONTENT_KEY.exec(
-      key.slice(CUSTODY_HMAC_PREFIX.length),
+      key.slice(DERIVED_HASH_PREFIX.length),
     )?.[1];
     const i = content === undefined ? undefined : docIndex(content);
     const hash = i === undefined ? undefined : a.string(key);
@@ -379,7 +383,7 @@ function itemIdentityOf(
   };
 }
 
-/** The key of an item: its id, else its HMAC text hash, else its place in the span. */
+/** The key of an item: its id, else its text hash, else its place in the span. */
 function itemRefOf(
   id: string | undefined,
   textHash: string | undefined,
@@ -387,7 +391,7 @@ function itemRefOf(
   position: number,
 ): string {
   if (id !== undefined) return id;
-  if (textHash !== undefined) return `hmac:${textHash}`;
+  if (textHash !== undefined) return `hash:${textHash}`;
   return `unverifiable:${spanId}:${position}`;
 }
 
@@ -410,7 +414,8 @@ function itemAt(
   const metadata =
     base === undefined ? undefined : metadataObject(a.json(`${base}.metadata`));
   const c1 = pickC1(metadata);
-  const contentHash = i === undefined ? undefined : docs.hashes.get(i);
+  const contentHash =
+    textHash ?? (i === undefined ? undefined : docs.hashes.get(i));
   const verifiable =
     (id !== undefined || textHash !== undefined) &&
     identity?.verifiable[j] !== false;

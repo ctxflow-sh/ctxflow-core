@@ -20,9 +20,9 @@
  * - S3 tools: tool calls of kind `tool`. No coverage.
  * - S4 retrieval with ids: context items with `score`. Coverage: tool calls with a scored item /
  *   tool calls that have at least one context item or are of kind retrieval or rerank.
- * - S5 item metadata: context items with a non-empty `declared_c1` (custody keeps only C1 keys
+ * - S5 item metadata: context items with a non-empty `declared_c1` (the ledger keeps only C1 keys
  *   in metadata). Coverage: such items / items.
- * - S6 content hash: context items with a custody `content_hash`. Coverage: such items / items.
+ * - S6 content hash: context items with a `content_hash` (`item_hashes`, or the hash the ingest derived from the document text). Coverage: such items / items.
  *
  * `first_seq`, `last_seq` and `evidence_count` summarize the evidence of the supporting rows (min,
  * max, distinct seqs; a seq belongs to one trace, so counts add up). No `evidence_link` rows:

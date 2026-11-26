@@ -118,7 +118,7 @@ export const indexEvent = pgTable(
     index("index_event_pipeline_idx")
       .on(t.tenantId, t.projectId, t.environmentId)
       .where(sql`${t.origin} = 'pipeline'`),
-    /** By the HMAC text hash (join of a read item that carries no id, ADR-013). */
+    /** By the text hash (join of a read item that carries no id, ADR-013). */
     index("index_event_text_hash_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.textHash, t.observedAt)
       .where(sql`${t.textHash} is not null`),
