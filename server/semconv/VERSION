@@ -1,5 +1,4 @@
-ref: d378030663e1716992e176f6eacbeb4d8ce2b658
-sha: d378030663e1716992e176f6eacbeb4d8ce2b658
+ref: dc18492e511e36f8e9fc23f95765673079cfc10f
+sha: dc18492e511e36f8e9fc23f95765673079cfc10f
 semconv: 0.2.0
 repo: OscarRoLlo/ctxflow-edge
-local: LOCAL SYNC (M13 T12) ctxflow.custody.key_id added by hand; replaced by the next semconv:sync
