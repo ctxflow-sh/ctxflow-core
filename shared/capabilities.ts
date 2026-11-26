@@ -75,7 +75,7 @@ export const SIGNAL_CATALOG: Record<
     collected: false,
     name: "Ingestion",
     unlockedBy:
-      "Not collected as a signal of its own: the ingest.* spans of the ctxflow SDK are counted as index writes (S9) and source reads (S10)",
+      "Not collected by this version: the ingest.* spans of the ctxflow SDK count as index writes (S9) and source reads (S10)",
   },
   S9: {
     collected: true,
