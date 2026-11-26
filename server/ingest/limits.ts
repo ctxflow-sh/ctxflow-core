@@ -10,19 +10,19 @@ import type { AnyValue, KeyValue } from "./otlp-schema";
  */
 
 /** Most attributes kept per list (span, event, link, resource, scope); the rest are left out. */
-export const MAX_ATTRIBUTES_PER_LIST = ATTRIBUTE_LIMITS.perList;
+const MAX_ATTRIBUTES_PER_LIST = ATTRIBUTE_LIMITS.perList;
 /** Longest attribute key kept. */
-export const MAX_KEY_LENGTH = ATTRIBUTE_LIMITS.keyChars;
+const MAX_KEY_LENGTH = ATTRIBUTE_LIMITS.keyChars;
 /**
  * Longest string (or base64 of bytes) of a value the ledger keeps, at any depth. Content stored as
  * text («Store text») has its own caps (`text.ts`).
  */
-export const MAX_VALUE_CHARS = ATTRIBUTE_LIMITS.valueChars;
+const MAX_VALUE_CHARS = ATTRIBUTE_LIMITS.valueChars;
 /**
  * Most items of an array (or entries of a key-value list) at any depth of a value the ledger
  * keeps. High on purpose: an ingestion span lists the ids and hashes of every chunk it wrote.
  */
-export const MAX_ARRAY_ITEMS = ATTRIBUTE_LIMITS.listItems;
+const MAX_ARRAY_ITEMS = ATTRIBUTE_LIMITS.listItems;
 
 /** A list with the attributes left out taken off, and how many were. */
 export interface Trimmed {
@@ -31,7 +31,7 @@ export interface Trimmed {
 }
 
 /** True when `key` is a `ctxflow.*` key the semantic conventions of this core do not declare. */
-export function isUnknownKey(key: string): boolean {
+function isUnknownKey(key: string): boolean {
   return !validateAttributeName(key);
 }
 

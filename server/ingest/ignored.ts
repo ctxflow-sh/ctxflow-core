@@ -29,6 +29,7 @@ export interface IgnoredTally {
   keys: Record<IgnoredAttributeReason, Map<string, number>>;
 }
 
+/** A tally with nothing counted. */
 export function emptyTally(): IgnoredTally {
   return {
     counts: { unknown_key: 0, over_limit: 0 },
@@ -36,6 +37,7 @@ export function emptyTally(): IgnoredTally {
   };
 }
 
+/** Attributes counted in `tally`, all reasons. */
 export function tallyTotal(tally: IgnoredTally): number {
   return tally.counts.unknown_key + tally.counts.over_limit;
 }
@@ -143,6 +145,22 @@ export function mergeStored(
   return { writtenAt: new Date(now).toISOString(), days };
 }
 
+/** Adds the count and the keys of one stored day of `reason` to the summary being built. */
+function addDay(
+  out: IgnoredAttributes,
+  keys: Map<string, IgnoredAttributeKey>,
+  reason: IgnoredAttributeReason,
+  day: ReasonDay,
+): void {
+  out.byReason[reason] += day.count;
+  for (const [key, count] of Object.entries(day.keys)) {
+    const id = `${reason}\u0000${key}`;
+    const seen = keys.get(id);
+    if (seen === undefined) keys.set(id, { key, reason, count });
+    else seen.count += count;
+  }
+}
+
 /** What the stored value says about the period that ends at `now`; malformed gives none. */
 export function summarizeIgnored(
   stored: unknown,
@@ -157,14 +175,7 @@ export function summarizeIgnored(
     if (day < since) continue;
     for (const reason of IGNORED_ATTRIBUTE_REASONS) {
       const r = bucket[reason];
-      if (r === undefined) continue;
-      out.byReason[reason] += r.count;
-      for (const [key, count] of Object.entries(r.keys)) {
-        const id = `${reason}\u0000${key}`;
-        const seen = keys.get(id);
-        if (seen === undefined) keys.set(id, { key, reason, count });
-        else seen.count += count;
-      }
+      if (r !== undefined) addDay(out, keys, reason, r);
     }
   }
   out.total = out.byReason.unknown_key + out.byReason.over_limit;
