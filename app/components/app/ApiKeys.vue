@@ -1,7 +1,10 @@
 <script setup lang="ts">
-/** API keys of one environment: list, create (secret shown once) and revoke. */
+/**
+ * API keys of one environment on the project page: the same states as the Keys view (in use, never
+ * used, rejected, replaced and still in use, revoked), create (secret shown once), revoke of a
+ * replaced key, and a link to the Keys view, where keys are rotated.
+ */
 import { toast } from "vue-sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,17 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import KeyRows from "@/components/app/KeyRows.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
-import KeyRejection from "@/components/views/KeyRejection.vue";
-import { pendingRejection } from "#shared/api-keys";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import type { ApiKeySummary, CreatedApiKey } from "~~/shared/tenancy";
@@ -44,19 +38,12 @@ const { data: keys, refresh } = await useFetch<ApiKeySummary[]>(base, {
   key: `api-keys-${props.environmentId}`,
 });
 
-// Rejections older than an hour hide once the client clock runs.
-const now = useClientNow();
-
 const createOpen = ref(false);
 const name = ref("");
 const pending = ref(false);
 /** Full secret of the key just created. Lives only in this ref; never persisted. */
 const secret = ref<string | null>(null);
 const revokeTarget = ref<{ id: string; name: string } | null>(null);
-
-function formatDate(value: string | null): string {
-  return value === null ? "Never" : value.slice(0, 16).replace("T", " ");
-}
 
 async function create(): Promise<void> {
   if (name.value.trim() === "" || pending.value) return;
@@ -97,8 +84,14 @@ async function revoke(): Promise<void> {
 
 <template>
   <div class="flex flex-col gap-3" :data-testid="`keys-${slug}`">
-    <div class="flex items-center justify-between">
+    <div class="flex items-center gap-3">
       <h3 class="text-sm font-medium">API keys</h3>
+      <NuxtLink
+        :to="environmentPath(projectId, environmentId, 'keys')"
+        class="ml-auto text-sm text-primary underline-offset-4 hover:underline"
+        :data-testid="`keys-manage-${slug}`"
+        >Manage keys</NuxtLink
+      >
       <Button
         v-if="can({ apiKey: ['create'] })"
         size="sm"
@@ -109,59 +102,15 @@ async function revoke(): Promise<void> {
       </Button>
     </div>
 
-    <Table :data-testid="`key-list-${slug}`">
-      <TableHeader>
-        <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead>Key</TableHead>
-          <TableHead>Created</TableHead>
-          <TableHead>Last used</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead class="text-right" />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        <TableRow v-if="!keys?.length">
-          <TableCell colspan="6" class="text-muted-foreground">
-            No API keys yet.
-          </TableCell>
-        </TableRow>
-        <TableRow
-          v-for="key in keys"
-          :key="key.id"
-          :data-testid="`key-row-${key.id}`"
-        >
-          <TableCell>{{ key.name }}</TableCell>
-          <TableCell class="font-mono text-[13px]">{{ key.prefix }}…</TableCell>
-          <TableCell>{{ formatDate(key.createdAt) }}</TableCell>
-          <TableCell>{{ formatDate(key.lastUsedAt) }}</TableCell>
-          <TableCell>
-            <Badge
-              :variant="key.revokedAt === null ? 'soft' : 'outline'"
-              :data-testid="`key-status-${key.id}`"
-            >
-              {{ key.revokedAt === null ? "Active" : "Revoked" }}
-            </Badge>
-            <KeyRejection
-              :rejection="pendingRejection(key, now ?? undefined)"
-              :testid="`key-rejected-${key.id}`"
-              class="mt-1 flex"
-            />
-          </TableCell>
-          <TableCell class="text-right">
-            <Button
-              v-if="key.revokedAt === null && can({ apiKey: ['revoke'] })"
-              variant="outline"
-              size="xs"
-              :data-testid="`key-revoke-${key.id}`"
-              @click="revokeTarget = { id: key.id, name: key.name }"
-            >
-              Revoke
-            </Button>
-          </TableCell>
-        </TableRow>
-      </TableBody>
-    </Table>
+    <KeyRows
+      :keys="keys ?? []"
+      :can-rotate="false"
+      :can-revoke="can({ apiKey: ['revoke'] })"
+      :data-testid="`key-list-${slug}`"
+      @revoke="
+        (k: ApiKeySummary) => (revokeTarget = { id: k.id, name: k.name })
+      "
+    />
 
     <Dialog v-model:open="createOpen">
       <DialogContent>
