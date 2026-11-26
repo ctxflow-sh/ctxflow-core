@@ -395,6 +395,16 @@ function itemRefOf(
   return `unverifiable:${spanId}:${position}`;
 }
 
+/** S6 hash of an item: the `item_hashes` member when it is a sha256, else the one the ingest derived. */
+function contentHashOf(
+  textHash: string | undefined,
+  derived: string | undefined,
+): string | undefined {
+  return textHash !== undefined && SHA256_HEX.test(textHash)
+    ? textHash
+    : derived;
+}
+
 /** The item at position `j` of the span, or undefined when it declares no id and there is no identity list. */
 function itemAt(
   ctx: Ctx,
@@ -414,11 +424,10 @@ function itemAt(
   const metadata =
     base === undefined ? undefined : metadataObject(a.json(`${base}.metadata`));
   const c1 = pickC1(metadata);
-  const derivedHash = i === undefined ? undefined : docs.hashes.get(i);
-  const contentHash =
-    textHash !== undefined && SHA256_HEX.test(textHash)
-      ? textHash
-      : derivedHash;
+  const contentHash = contentHashOf(
+    textHash,
+    i === undefined ? undefined : docs.hashes.get(i),
+  );
   const verifiable =
     (id !== undefined || textHash !== undefined) &&
     identity?.verifiable[j] !== false;
