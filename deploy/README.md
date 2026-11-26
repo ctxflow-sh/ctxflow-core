@@ -2,7 +2,7 @@
 
 A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443).
 
-This is the ctxflow side only. Your users install nothing else in their network to send data: the ctxflow SDK in their agent and ingestion sends straight to this server, and the ctxflow collector is optional (third-party instrumentation, or custody in their network). There is no worker or observer to run: ctxflow never connects to their index or document store (ADR-013).
+This is the ctxflow side only. Your users install nothing else in their network to send data: the ctxflow SDK in their agent and ingestion sends straight to this server, and the ctxflow collector is optional (third-party instrumentation). There is no worker or observer to run: ctxflow never connects to their index or document store (ADR-013).
 
 ```
 internet -> caddy :80/:443 -> core :3000 -> postgres :5432   (internal network only)

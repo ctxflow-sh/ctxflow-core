@@ -27,7 +27,7 @@ import {
  * OTel GenAI adapter (M06 T5). Reads the `gen_ai.*` attributes of the OpenTelemetry GenAI
  * semantic conventions (registry pinned in ctxflow-edge `dialects/otel-genai.yaml`, v0.1.0 of
  * semantic-conventions-genai). Content keys (`gen_ai.input.messages`, `gen_ai.tool.call.arguments`,
- * `gen_ai.tool.call.result`, `gen_ai.retrieval.documents`...) never reach the core (custody), so
+ * `gen_ai.tool.call.result`, `gen_ai.retrieval.documents`...) never reach the ledger (the ingest splits them off), so
  * the adapter cannot read them; ids such as `gen_ai.tool.call.id` do arrive. Empty strings count
  * as absent for every key.
  *

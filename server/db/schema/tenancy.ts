@@ -38,7 +38,7 @@ export const project = pgTable(
       .notNull(),
     /**
      * «Store text» (ADR-014): content attributes are accepted and kept in `span_text`. When off,
-     * ingestion rejects content as the custody guard of ADR-006 did.
+     * the content is dropped and the span is accepted.
      */
     storeText: boolean("store_text").notNull().default(true),
     /** Days the text is kept, from its arrival; the sweep deletes it after. */
@@ -69,17 +69,6 @@ export const environment = pgTable(
       .defaultNow()
       .notNull(),
     /**
-     * Custody mode the SDK last declared (`ctxflow.custody.mode` resource attribute: `off`, `on`
-     * or `collector`); null until a producer declares it.
-     */
-    custodyMode: text("custody_mode"),
-    /**
-     * Custody key ids (`ctxflow.custody.key_id`, 8 hex, not secret) the producers declared: an
-     * object `{ "<key id>": "<last seen, ISO 8601>" }`. Ids not seen for 30 days are pruned on
-     * write; two recent ids mean keyed values that do not join.
-     */
-    custodyKeys: jsonb("custody_keys").default({}).notNull(),
-    /**
      * Attributes the ingest left out (ADR-015: unknown `ctxflow.*` keys, over a limit), one bucket
      * per UTC day of the last 7 with the count and the most frequent keys per reason, and
      * `writtenAt`. Written at most once a minute (`server/utils/ignored-attributes.ts`).
@@ -87,14 +76,6 @@ export const environment = pgTable(
     ignoredAttributes: jsonb("ignored_attributes").default({}).notNull(),
   },
   (table) => [
-    check(
-      "environment_custody_mode_ck",
-      sql`${table.custodyMode} in ('off', 'on', 'collector')`,
-    ),
-    check(
-      "environment_custody_keys_ck",
-      sql`jsonb_typeof(${table.custodyKeys}) = 'object'`,
-    ),
     check(
       "environment_ignored_attributes_ck",
       sql`jsonb_typeof(${table.ignoredAttributes}) = 'object'`,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { UsageNotEvaluated } from "../server/semconv/generated";
+import type { UsageNotEvaluated } from "../server/semconv";
 import type { SignalUnlock } from "./data-views";
 
 /** Signals of core-architecture §2.5, in order. Single source: the `signal_kind` DB enum is built from it. */
@@ -63,7 +63,7 @@ export const SIGNAL_CATALOG: Record<
     collected: true,
     name: "Item content hash",
     unlockedBy:
-      "Item text hashes (ctxflow.retrieval.item_hashes) from the ctxflow SDK, or the ctxflow collector for other instrumentation",
+      "Item text hashes (ctxflow.retrieval.item_hashes) from the ctxflow SDK, or the text of the retrieved documents (retrieval.documents.{i}.document.content) on the retriever spans",
   },
   S7: {
     collected: true,
@@ -142,7 +142,7 @@ interface SignalUnevaluated {
   turns: number;
   /** ISO 8601, start time of the latest span that reported one. */
   lastSeen: string;
-  /** Section of the guide that explains the fix (`CTXFLOW_CUSTODY=collector`). */
+  /** Section of the guide that explains the fix (the context-usage guide). */
   docsPath: string;
 }
 
@@ -170,48 +170,6 @@ export interface SignalCapability {
   unlocks: SignalUnlock[];
   /** Turns the usage evaluator could not evaluate; null when there are none and for every signal but S7. */
   unevaluated: SignalUnevaluated | null;
-}
-
-/**
- * Custody mode a producer declares (`ctxflow.custody.mode` resource attribute, ADR-014): `off`
- * (the SDK sends text), `on` (text removed in the SDK) or `collector` (removed by the customer's
- * collector).
- */
-export const CUSTODY_MODES = ["off", "on", "collector"] as const;
-export type CustodyMode = (typeof CUSTODY_MODES)[number];
-
-/** A custody key id (`ctxflow.custody.key_id`): 8 lowercase hex that name a key without revealing it. */
-export const CUSTODY_KEY_ID_PATTERN = /^[0-9a-f]{8}$/;
-
-/** A key id counts as in use when a producer declared it within this many days. */
-export const CUSTODY_KEY_RECENT_DAYS = 7;
-
-/** A custody key id (`ctxflow.custody.key_id`, ADR-014) a producer of the environment declared. */
-export interface CustodyKeySeen {
-  keyId: string;
-  /** ISO 8601: the last request that declared it (updated at most once an hour). */
-  lastSeen: string;
-}
-
-/**
- * What the declared key ids say: `unknown` when none was declared in the last
- * {@link CUSTODY_KEY_RECENT_DAYS} days (no key, or an SDK that does not declare it: never shown as
- * "no key"), `configured` when one was, `mismatch` when several were (keyed values made with
- * different keys do not join).
- */
-export type CustodyKeyState =
-  | { state: "unknown" }
-  | { state: "configured"; keyId: string }
-  | { state: "mismatch"; keyIds: string[] };
-
-/** The {@link CustodyKeyState} of the recent key ids of an environment. */
-export function custodyKeyState(
-  keys: readonly CustodyKeySeen[],
-): CustodyKeyState {
-  const [first] = keys;
-  if (first === undefined) return { state: "unknown" };
-  if (keys.length === 1) return { state: "configured", keyId: first.keyId };
-  return { state: "mismatch", keyIds: keys.map((k) => k.keyId) };
 }
 
 /**
@@ -268,13 +226,6 @@ export interface IgnoredAttributes {
 export interface EnvironmentCapabilities {
   environmentId: string;
   signals: SignalCapability[];
-  /** Custody mode the SDK last declared; null when no producer declared one. */
-  custodyMode: CustodyMode | null;
-  /**
-   * Key ids declared in the last {@link CUSTODY_KEY_RECENT_DAYS} days, newest first; more than one
-   * means values that do not join.
-   */
-  custodyKeys: CustodyKeySeen[];
   /** Attributes the ingest left out in the last {@link IGNORED_ATTRIBUTES_DAYS} days (ADR-015). */
   ignoredAttributes: IgnoredAttributes;
 }

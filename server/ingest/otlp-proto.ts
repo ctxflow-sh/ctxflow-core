@@ -1,6 +1,6 @@
 import { Reader, Writer } from "protobufjs/minimal.js";
 import { otlp } from "./otlp.generated.js";
-import { assertRawCounts } from "./custody";
+import { assertRawCounts } from "./attributes";
 
 /** Version of the opentelemetry-proto the messages in `otlp.proto` are copied from. */
 export const OTLP_PROTO_VERSION = "v1.5.0";

@@ -8,10 +8,9 @@ import type { AnyValue, KeyValue } from "./otlp-schema";
 import type { JsonValue } from "../ledger";
 
 /**
- * Custody guard (ADR-006, defence in depth) and text split (ADR-014). When the project stores
- * text («Store text», the default) content attributes are split off the span and kept apart
- * (`splitContent`); when it does not, the core rejects whatever looks like content
- * (`assertNoContent`), as before ADR-014. Pure functions, no state.
+ * Structural checks of OTLP attributes (keys, nesting, counts, storable values) and the content
+ * split (ADR-014): content attributes are taken off the span (`splitContent`) to be stored apart
+ * or dropped; in a resource or scope the core rejects them (`assertNoContent`). Pure functions, no state.
  */
 
 /** Why a request is refused (HTTP 400). Messages name keys, never values. */

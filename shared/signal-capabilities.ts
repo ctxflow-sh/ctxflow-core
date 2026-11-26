@@ -11,8 +11,6 @@ import {
   STOPPABLE_SIGNALS,
   STOPPED_AFTER_DAYS,
   noIgnoredAttributes,
-  type CustodyKeySeen,
-  type CustodyMode,
   type EnvironmentCapabilities,
   type IgnoredAttributes,
   type NotEvaluatedReason,
@@ -21,7 +19,7 @@ import {
   type SignalState,
 } from "./capabilities";
 import { unlocksOf } from "./data-views";
-import { CUSTODY_GUIDE_PATH, signalGuidePath } from "./docs";
+import { DOCS, signalGuidePath } from "./docs";
 
 /** A row of `environment_signal`. */
 export interface SignalSeen {
@@ -83,8 +81,6 @@ export function buildCapabilities(
   environmentId: string,
   rows: readonly SignalSeen[],
   unevaluated: readonly UnevaluatedSeen[] = [],
-  custodyMode: CustodyMode | null = null,
-  custodyKeys: readonly CustodyKeySeen[] = [],
   ignoredAttributes: IgnoredAttributes = noIgnoredAttributes(),
 ): EnvironmentCapabilities {
   const seen = new Map(rows.map((r) => [r.signal, r]));
@@ -92,8 +88,6 @@ export function buildCapabilities(
   const skipped = unevaluated.find((u) => u.turns > 0);
   return {
     environmentId,
-    custodyMode,
-    custodyKeys: [...custodyKeys],
     ignoredAttributes,
     signals: SIGNALS.map((signal): SignalCapability => {
       const { name, unlockedBy, collected } = SIGNAL_CATALOG[signal];
@@ -125,7 +119,7 @@ export function buildCapabilities(
                 reason: skipped.reason,
                 turns: skipped.turns,
                 lastSeen: skipped.lastSeen.toISOString(),
-                docsPath: CUSTODY_GUIDE_PATH,
+                docsPath: DOCS.contextUsage,
               }
             : null,
       };

@@ -1,8 +1,9 @@
 import { pickC1, type DeclaredC1 } from "../../semconv";
-import { CUSTODY_HMAC_PREFIX, RETRIEVAL_SPAN } from "../../semconv/generated";
+import { RETRIEVAL_SPAN } from "../../semconv/generated";
 import {
   nanoToDate,
   statusOfCode,
+  DERIVED_HASH_PREFIX,
   SHA256_HEX,
   docIndex,
   nonEmpty,
@@ -23,7 +24,8 @@ import {
 } from "../types";
 
 const NAME = "openinference";
-const VERSION = "4";
+// 5: S6 `content_hash` from the hash the ingest derives from the document text (plain sha256).
+const VERSION = "5";
 
 /** Document index segment; `docIndex` validates and bounds it. */
 const INDEX = String.raw`(\d+)`;
@@ -38,14 +40,14 @@ const RERANK_TOOL = "rerank";
 const escapeDots = (text: string): string =>
   text.replaceAll(".", String.raw`\.`);
 
-/** Matchers of the document keys of one prefix: id, score, metadata and the custody hash of the content. */
-function docMatchers(prefix: string): { key: RegExp; hmac: RegExp } {
+/** Matchers of the document keys of one prefix: id, score, metadata and the hash the ingest derived from the content. */
+function docMatchers(prefix: string): { key: RegExp; hash: RegExp } {
   return {
     key: new RegExp(
       `^${escapeDots(prefix)}\\.${INDEX}\\.document\\.(id|score|metadata)$`,
     ),
-    hmac: new RegExp(
-      `^${escapeDots(CUSTODY_HMAC_PREFIX)}${escapeDots(prefix)}\\.${INDEX}\\.document\\.content$`,
+    hash: new RegExp(
+      `^${escapeDots(DERIVED_HASH_PREFIX)}${escapeDots(prefix)}\\.${INDEX}\\.document\\.content$`,
     ),
   };
 }
@@ -99,7 +101,7 @@ function readDocuments(
   prefix: string,
 ): Map<number, RetrievedDoc> {
   const attrs = input.spanAttributes;
-  const { key: DOC_KEY, hmac: HMAC_DOC_CONTENT } = docMatchers(prefix);
+  const { key: DOC_KEY, hash: DOC_CONTENT_HASH } = docMatchers(prefix);
   const docs = new Map<number, RetrievedDoc>();
   const doc = (i: number): RetrievedDoc => {
     let d = docs.get(i);
@@ -110,9 +112,9 @@ function readDocuments(
     return d;
   };
   for (const key of attrs.keys()) {
-    const hmac = HMAC_DOC_CONTENT.exec(key);
-    if (hmac?.[1] !== undefined) {
-      const i = docIndex(hmac[1]);
+    const derived = DOC_CONTENT_HASH.exec(key);
+    if (derived?.[1] !== undefined) {
+      const i = docIndex(derived[1]);
       const hash = attrs.string(key);
       if (i !== undefined && hash !== undefined && SHA256_HEX.test(hash)) {
         doc(i).contentHash = hash;
@@ -135,7 +137,7 @@ function readDocuments(
  *   of the trace (an AGENT beats a CHAIN; a trace with neither tool, retrieval nor LLM has none).
  * - TOOL -> tool call (`tool.name`); RETRIEVER -> tool call `retrieval` (kind retrieval) plus one
  *   context item per `retrieval.documents.{i}` (id, score, C1 declared in the metadata, content
- *   hash from the custody key); RERANKER -> tool call `rerank` (kind rerank) whose items are the
+ *   hash the ingest derived from the text); RERANKER -> tool call `rerank` (kind rerank) whose items are the
  *   documents it outputs, `reranker.output_documents.{i}.document.*`. Content keys never reach
  *   the core: only ids, scores, filtered metadata, hashes and lengths.
  * - LLM -> an LLM call (`llm.model_name`, `llm.token_count.*`): `dedup` sums them into the turn

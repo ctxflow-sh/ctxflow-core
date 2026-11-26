@@ -8,23 +8,12 @@ import {
   encodeRpcStatusProto,
   encodeTraceResponseProto,
   toLedgerBatch,
-  type IngestBatch,
   type WireFormat,
 } from "../../ingest";
-import type { TraceRequest } from "../../ingest/otlp-schema";
-import {
-  LedgerLimitError,
-  appendSpans,
-  type LedgerContext,
-} from "../../ledger";
+import { LedgerLimitError, appendSpans } from "../../ledger";
 import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
-import {
-  TextNotStored,
-  projectStoresText,
-  recordCustody,
-  textHook,
-} from "../../text/store";
+import { projectStoresText, textHook } from "../../text/store";
 import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
 import { background, isWorkers } from "../../utils/request-scope";
 
@@ -145,16 +134,15 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       }
     }
     const request = decodeTraceRequest(body, format);
-    // «Store text» off: content is rejected here, before any write (the custody guard).
+    // «Store text» off: content is split off and dropped here, the span is accepted.
     const ingest = toLedgerBatch(request, { storeText: await storesText });
     const chain = {
       tenantId: key.tenantId,
       projectId: key.projectId,
       environmentId: key.environmentId,
     };
-    if (ingest.batch.spans.length === 0) await recordCustody(chain, ingest);
     if (ingest.batch.spans.length > 0) {
-      await append(chain, request, ingest);
+      await appendSpans(chain, ingest.batch, textHook(chain, ingest));
       // Not awaited: normalization never delays or fails the OTLP response.
       requestNormalize(chain);
     }
@@ -184,26 +172,6 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   }
   setResponseHeader(event, "content-type", "application/json");
   return { partialSuccess: {} };
-}
-
-/**
- * Appends the spans with their text. When «Store text» was switched off since it was read, the
- * append rolls back and the custody guard answers, as when it was off from the start.
- */
-async function append(
-  chain: LedgerContext,
-  request: TraceRequest,
-  ingest: IngestBatch,
-): Promise<void> {
-  try {
-    await appendSpans(chain, ingest.batch, textHook(chain, ingest));
-  } catch (error) {
-    if (!(error instanceof TextNotStored)) throw error;
-    toLedgerBatch(request, { storeText: false });
-    throw new Error("ingest: text refused but the custody guard passed", {
-      cause: error,
-    });
-  }
 }
 
 /** Wire format from `Content-Type`, or undefined when unsupported. */

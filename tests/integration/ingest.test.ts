@@ -108,7 +108,7 @@ describe("POST /v1/traces", () => {
     expect(await totalEvents()).toBe(before);
   });
 
-  it("with Store text off, rejects a span with a content attribute and appends nothing", async () => {
+  it("with Store text off, accepts a span with a content attribute, stores the span and no text", async () => {
     const own = await seedTenant(admin, "no-text");
     const cookie = await seedSession(admin, own);
     const off = await sendJson(
@@ -123,26 +123,25 @@ describe("POST /v1/traces", () => {
       storeText: false,
       textRetentionDays: 30,
     });
-    const before = await totalEvents();
     const res = await post(
       own.secret,
       otlp("00f067aa0ba902b7", [
         { key: "input.value", value: { stringValue: "customer secret" } },
       ]),
     );
-    expect(res.status).toBe(400);
-    const body = await status(res);
-    expect(body.code).toBe(3);
-    expect(body.message).toBe(
-      "attribute input.value carries content and is not accepted",
-    );
-    expect(body.message).not.toContain("customer secret");
-    expect(await totalEvents()).toBe(before);
+    expect(res.status).toBe(200);
+    expect((await chain(own)).map((e) => e.kind)).toEqual([
+      "resource",
+      "scope",
+      "span",
+    ]);
     const [texts] = await admin<{ n: number }[]>`
       select count(*)::int as n from span_text where tenant_id = ${own.tenantId}`;
     expect(texts?.n).toBe(0);
-    // Without content the same project still ingests.
-    expect((await post(own.secret, otlp("00f067aa0ba902b7"))).status).toBe(200);
+    const [leak] = await admin<{ n: number }[]>`
+      select count(*)::int as n from evidence_event
+      where tenant_id = ${own.tenantId} and payload::text like '%customer secret%'`;
+    expect(leak?.n).toBe(0);
   });
 
   it("appends a valid span as one event linked to the previous hash", async () => {

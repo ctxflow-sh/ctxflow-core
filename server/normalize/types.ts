@@ -4,8 +4,7 @@
  */
 import { z } from "zod";
 import type { JsonValue } from "../ledger";
-import type { DeclaredC1 } from "../semconv";
-import type { UsageNotEvaluated } from "../semconv/generated";
+import type { DeclaredC1, UsageNotEvaluated } from "../semconv";
 
 // --- Ledger payloads, read back from jsonb with zod (no casts) ---
 
@@ -262,7 +261,7 @@ export interface ContextItemDraft {
   score?: number;
   declaredC1?: DeclaredC1;
   contentHash?: string;
-  /** HMAC text hash of the item as the vector store returned it (`ctxflow.retrieval.item_hashes`). */
+  /** Plain sha256 text hash of the item as the vector store returned it (`ctxflow.retrieval.item_hashes`). */
   textHash?: string;
   /**
    * False when the item cannot be checked against the index or the source (no id and no text, or
@@ -362,7 +361,7 @@ export interface SourceEventDraft extends ObservedEventDraft {
 }
 /**
  * What an `ingest.chunk`, `ingest.upsert` or `ingest.delete` span says about chunks (ADR-013): the
- * ids (and the HMAC text hash of each, same order, `""` where absent) and the C1 and C2 keys the
+ * ids (and the text hash of each, same order, `""` where absent) and the C1 and C2 keys the
  * span declares. One span is not enough to derive an index event: the C1 of a written chunk is on
  * the `ingest.chunk` span of its document, the write is the `ingest.upsert` span. `pipeline.ts`
  * joins them per trace.

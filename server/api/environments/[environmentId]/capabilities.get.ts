@@ -1,17 +1,12 @@
 import { and, count, eq, max, sql } from "drizzle-orm";
-import { z } from "zod";
 import {
-  CUSTODY_KEY_ID_PATTERN,
-  CUSTODY_KEY_RECENT_DAYS,
-  CUSTODY_MODES,
   capabilitiesParamsSchema,
-  type CustodyKeySeen,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
 import { signalRows } from "../../../analytics/metrics";
 import { inChain } from "../../../analytics/slice";
 import { summarizeIgnored } from "../../../ingest/ignored";
-import { UsageNotEvaluated } from "../../../semconv/generated";
+import { UsageNotEvaluated } from "../../../semconv";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import {
   environment,
@@ -23,8 +18,8 @@ import {
 /**
  * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, their
  * state (`active`, `stopped`, `never_seen`, `not_collected`), the integration that unlocks the
- * ones that are not active, and what each one enables (core-architecture §2.5). Also the custody
- * the producers declared and the attributes the ingest left out in the last 7 days (ADR-015).
+ * ones that are not active, and what each one enables (core-architecture §2.5). Also the attributes
+ * the ingest left out in the last 7 days (ADR-015).
  */
 export default defineEventHandler(
   async (event): Promise<EnvironmentCapabilities> => {
@@ -33,7 +28,7 @@ export default defineEventHandler(
       event,
       capabilitiesParamsSchema.parse,
     );
-    const { rows, noText, custody } = await withEnvironment(
+    const { rows, noText, ignored } = await withEnvironment(
       ctx,
       environmentId,
       // The reads are queued together on the transaction's connection (one round trip).
@@ -62,12 +57,8 @@ export default defineEventHandler(
                 and a.turn_trace_id = ${usageUnevaluated.turnTraceId})`,
             ),
           );
-        const custodyQuery = tx
-          .select({
-            mode: environment.custodyMode,
-            keys: environment.custodyKeys,
-            ignored: environment.ignoredAttributes,
-          })
+        const ignoredQuery = tx
+          .select({ ignored: environment.ignoredAttributes })
           .from(environment)
           .where(
             and(
@@ -75,12 +66,12 @@ export default defineEventHandler(
               eq(environment.id, chain.environmentId),
             ),
           );
-        const [rows, noText, custody] = await Promise.all([
+        const [rows, noText, ignored] = await Promise.all([
           rowsQuery,
           noTextQuery,
-          custodyQuery,
+          ignoredQuery,
         ]);
-        return { rows, noText, custody };
+        return { rows, noText, ignored };
       },
     );
     const skipped = noText[0];
@@ -96,30 +87,7 @@ export default defineEventHandler(
               lastSeen: skipped.lastSeen,
             },
           ],
-      CUSTODY_MODES.find((m) => m === custody[0]?.mode) ?? null,
-      recentCustodyKeys(custody[0]?.keys, Date.now()),
-      summarizeIgnored(custody[0]?.ignored, Date.now()),
+      summarizeIgnored(ignored[0]?.ignored, Date.now()),
     );
   },
 );
-
-/** Stored shape of `environment.custody_keys`: key id to its last-seen time. */
-const custodyKeysSchema = z.record(z.string(), z.string());
-
-/**
- * The key ids of `environment.custody_keys` seen within {@link CUSTODY_KEY_RECENT_DAYS} days of
- * `now`, newest first; a malformed value gives none.
- */
-function recentCustodyKeys(stored: unknown, now: number): CustodyKeySeen[] {
-  const parsed = custodyKeysSchema.safeParse(stored);
-  if (!parsed.success) return [];
-  const since = now - CUSTODY_KEY_RECENT_DAYS * 86_400_000;
-  return Object.entries(parsed.data)
-    .map(([keyId, lastSeen]) => ({ keyId, lastSeen, at: Date.parse(lastSeen) }))
-    .filter((k) => CUSTODY_KEY_ID_PATTERN.test(k.keyId) && k.at >= since)
-    .sort((a, b) => b.at - a.at)
-    .map(({ keyId, lastSeen }) => ({
-      keyId,
-      lastSeen: new Date(Date.parse(lastSeen)).toISOString(),
-    }));
-}

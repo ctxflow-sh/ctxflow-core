@@ -6,7 +6,7 @@
  * parent in its trace (the edge worker emits it as a child of the turn's root and also links it to
  * the root), the turn is the one of the span's own trace. When it is a root span (a trace of its
  * own), the turn is the one of the trace of its FIRST SPAN LINK. The semconv registry declares
- * no attribute for this and the custody guard rejects unknown `ctxflow.usage.*` keys. A trace has
+ * no attribute for this and the ingest leaves out unknown `ctxflow.usage.*` keys. A trace has
  * one turn (`dedup`), so the trace id identifies it; the span id of the link is kept as declared
  * (`turn_span_ref`) and is not required to match, because `dedup` may choose or synthesize
  * another root span for the turn.

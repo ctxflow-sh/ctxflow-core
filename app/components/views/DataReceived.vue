@@ -5,12 +5,9 @@
  * The signals this version does not collect are one line under the groups. The state, the stopped
  * days and the unlocks come from the API; the UI only shows them.
  */
-import { TriangleAlert } from "@lucide/vue";
 import {
   ATTRIBUTE_LIMITS,
   IGNORED_ATTRIBUTES_DAYS,
-  custodyKeyState,
-  type CustodyMode,
   type IgnoredAttributeReason,
   type EnvironmentCapabilities,
   type SignalCapability,
@@ -24,7 +21,6 @@ import {
 } from "#shared/environment-status";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { Badge } from "@/components/ui/badge";
-import { CUSTODY_GUIDE_PATH } from "#shared/docs";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 
@@ -95,19 +91,6 @@ const DOT: Record<StateTone, string> = {
   failed: "bg-destructive",
   neutral: "border-2 border-muted-foreground/60",
 };
-/** What the declared custody mode means for the text, in one line. */
-const CUSTODY_LINE: Record<CustodyMode | "undeclared", string> = {
-  off: "Custody off: the SDK sends text.",
-  on: "Custody on: the SDK removes text before sending.",
-  collector: "Custody in the collector: text is removed in your network.",
-  undeclared: "Custody mode not declared by the SDK.",
-};
-/** Whether the SDK declared a custody key, and whether the agent and the ingestion agree on it. */
-const key = computed(() => custodyKeyState(props.caps.custodyKeys));
-/** When the newest key id was last declared (ISO 8601); null without one. */
-const lastDeclared = computed(
-  () => props.caps.custodyKeys[0]?.lastSeen ?? null,
-);
 /** Attributes the ingest left out in the period (ADR-015): one line, the why behind the (i). */
 const ignored = computed(() => props.caps.ignoredAttributes);
 const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items.`;
@@ -218,63 +201,6 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
       </ul>
     </section>
 
-    <p
-      class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
-      data-testid="custody-mode"
-      :data-mode="caps.custodyMode ?? 'undeclared'"
-    >
-      {{ CUSTODY_LINE[caps.custodyMode ?? "undeclared"] }}
-      <InfoPopover label="custody mode" testid="custody-mode-info">
-        <p>
-          Declared by the SDK (<code class="font-mono text-xs"
-            >ctxflow.custody.mode</code
-          >). Text that reaches ctxflow is kept only when the project's Store
-          text setting is on, for the days the project sets.
-        </p>
-      </InfoPopover>
-    </p>
-    <p
-      v-if="key.state === 'configured'"
-      class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
-      data-testid="custody-key"
-      data-state="configured"
-    >
-      Key configured
-      <span class="font-mono text-xs" data-testid="custody-key-id">{{
-        key.keyId
-      }}</span>
-      <InfoPopover label="custody key" testid="custody-key-info">
-        <p>
-          Id of the CTXFLOW_HMAC_KEY the SDK runs with (<code
-            class="font-mono text-xs"
-            >ctxflow.custody.key_id</code
-          >). It names the key without revealing it.
-        </p>
-        <p v-if="lastDeclared" class="text-muted-foreground">
-          Last declared {{ formatDateTime(lastDeclared) }} UTC.
-        </p>
-      </InfoPopover>
-    </p>
-    <p
-      v-else-if="key.state === 'mismatch'"
-      class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-warning/60 bg-warning/5 px-3 py-1.5 text-[13px] text-warning"
-      data-testid="custody-key"
-      data-state="mismatch"
-    >
-      <TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
-      <span
-        >Different keys:
-        <span class="font-mono" data-testid="custody-key-ids">{{
-          key.keyIds.join(" · ")
-        }}</span></span
-      >
-      <InfoPopover
-        label="different keys"
-        text="Producers of this environment declared more than one CTXFLOW_HMAC_KEY in the last 7 days. Chunk ids and hashes made with different keys do not join: lineage and stale context cannot be measured across them. Set the same key in the agent, the ingestion and the collector."
-        :docs-path="CUSTODY_GUIDE_PATH"
-        testid="custody-key-info"
-      />
-    </p>
     <p
       v-if="ignored.total > 0"
       class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"

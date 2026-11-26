@@ -33,7 +33,7 @@ const reason = computed((): string | null => {
       return "Not shown: this turn has more text than one page holds.";
     case "not_received":
       return props.storeText
-        ? "No text received. The SDK may run with custody on."
+        ? "No text received: the instrumentation may not record it."
         : "Not stored: Store text is off for this project.";
   }
   return null;

@@ -9,7 +9,7 @@
  * - `truncated`: only its first bytes are here (per-attribute cap).
  * - `expired`: the retention of the project passed and the text was deleted.
  * - `over_cap`: not kept, the span had more text than the per-span cap.
- * - `not_received`: no text arrived for it (custody on, «Store text» off when it was sent, or the
+ * - `not_received`: no text arrived for it («Store text» was off when it was sent, or the
  *   instrumentation does not record it).
  * - `not_shown`: stored, but left out of this response (it was full, or the call is past the cap).
  */

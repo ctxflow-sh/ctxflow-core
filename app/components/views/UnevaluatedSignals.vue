@@ -37,7 +37,7 @@ const unevaluated = computed(() => {
     >
     <InfoPopover
       label="turns not evaluated"
-      text="The text was removed before usage was scored, so these turns count in neither used nor assessed. With custody, score usage where the text still is: CTXFLOW_CUSTODY=collector sends the text to your collector, which scores it."
+      text="No text reached usage scoring (the instrumentation does not record it, or the project does not store it), so these turns count in neither used nor assessed."
       :docs-path="unevaluated.docsPath"
       testid="unevaluated-info"
     />

@@ -14,7 +14,6 @@ const REASON_GUIDE: Partial<Record<C4ReasonCode | C6ReasonCode, string>> = {
   source_level_n1: DOCS.sourceIdentity,
   no_published_hash: DOCS.sourceIdentity,
   no_item_hash: DOCS.sourceIdentity,
-  hash_not_comparable: DOCS.sourceIdentity,
 };
 
 /** Guide URL for a linked signal id (`S10`) or a reason code (`no_item_hash`); null when none applies. */
