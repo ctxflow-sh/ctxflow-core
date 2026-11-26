@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Landing of a signed-in user: the projects of the active organization and the guides. */
+/**
+ * Landing of a signed-in user. With a last environment (the cookie of `useActiveEnvironment`) that
+ * still exists, it goes to that environment's Health; else it lists the projects and the guides.
+ */
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import { Button } from "@/components/ui/button";
 import { environmentPath } from "@/lib/nav";
@@ -7,8 +10,23 @@ import { DOCS_HREF, QUICKSTART_HREF } from "@/lib/otlp";
 
 useHead({ title: "ctxflow" });
 
-const { data: projects } = await useFetch("/api/projects");
-const { active } = useActiveEnvironment();
+const { active, clear } = useActiveEnvironment();
+const remembered = active.value;
+const [{ data: projects }, { data: environments }] = await Promise.all([
+  useFetch("/api/projects"),
+  useProjectEnvironments(remembered?.projectId ?? null),
+]);
+if (remembered !== null) {
+  // A deleted environment, or one of another organization, is forgotten instead of opened.
+  if (environments.value?.some((e) => e.id === remembered.environmentId)) {
+    await navigateTo(
+      environmentPath(remembered.projectId, remembered.environmentId),
+      { replace: true },
+    );
+  } else {
+    clear();
+  }
+}
 </script>
 
 <template>
@@ -24,16 +42,6 @@ const { active } = useActiveEnvironment();
           to answer.
         </p>
       </div>
-    </div>
-
-    <div v-if="active !== null">
-      <Button as-child size="lg"
-        ><NuxtLink
-          :to="environmentPath(active.projectId, active.environmentId)"
-          data-testid="home-last-environment"
-          >Continue where you left off</NuxtLink
-        ></Button
-      >
     </div>
 
     <div class="flex flex-col gap-3" data-testid="home-projects">
