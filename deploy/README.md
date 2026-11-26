@@ -2,6 +2,8 @@
 
 A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443).
 
+This is the ctxflow side only. Your users install nothing else in their network to send data: the ctxflow SDK in their agent and ingestion sends straight to this server, and the ctxflow collector is optional (third-party instrumentation, or custody in their network). There is no worker or observer to run: ctxflow never connects to their index or document store (ADR-013).
+
 ```
 internet -> caddy :80/:443 -> core :3000 -> postgres :5432   (internal network only)
                                  backup (cron loop) -> S3
@@ -141,7 +143,7 @@ The `backup` service (profile `backup`, on by default in `.env.example`) runs `p
 
 **Which role dumps.** The tables use `FORCE ROW LEVEL SECURITY` and the owner role is not `BYPASSRLS`. Measured: `pg_dump` as the owner fails (`query would be affected by row-level security policy`), and with `--enable-row-security` it succeeds but writes tables such as `api_key` **empty**, with no error. So the backup connects as the admin (`CTXFLOW_DB_ADMIN_USER`, a superuser or `BYPASSRLS`), which reads every row. The connection is given with the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, ...), so no password is in a command line (`ps` on the host shows none). The backup service holds only the admin connection, not the owner and app passwords. The script refuses to run with a role that is neither. Format: custom (`-Fc`, compressed), restored with `pg_restore`.
 
-**Encryption.** If `CTXFLOW_BACKUP_AGE_RECIPIENT` is set the dump is encrypted with [age](https://age-encryption.org) before it leaves the server (a public key: the server cannot decrypt old backups). Without it, the dump is stored unencrypted and the log warns. Trace content is not sent to ctxflow by default (custody), but the database holds API key hashes, emails and metadata: encrypt.
+**Encryption.** If `CTXFLOW_BACKUP_AGE_RECIPIENT` is set the dump is encrypted with [age](https://age-encryption.org) before it leaves the server (a public key: the server cannot decrypt old backups). Without it, the dump is stored unencrypted and the log warns. **Backups may contain text:** by default the SDK sends the text of prompts, answers, chunks, tool results and errors (ADR-014), and the core keeps it in `span_text` while the project's «Store text» is on, for its retention (30 days by default). A dump holds the text that was stored when it ran, and the text stays in the dump after the core's retention deletes it, until the dump itself expires (`CTXFLOW_BACKUP_RETENTION_DAYS`). The database also holds API key hashes, emails and metadata: encrypt.
 
 ```sh
 docker compose run --rm --no-deps backup list        # backups in the bucket
