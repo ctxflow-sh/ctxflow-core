@@ -13,22 +13,68 @@ const DIR = resolve(
   "../server/semconv",
 );
 
-/** Schema file, output name and Ajv's `allErrors` of each validator (as the runtime call sites had them). */
+type Schema = Record<string, unknown>;
+
+/**
+ * The attribute values: the registry schema without `propertyNames`. An unknown `ctxflow.*` key is
+ * dropped at ingest (ADR-015), not rejected, so only the known keys are checked here.
+ */
+function attributeValues(document: Schema): Schema {
+  return Object.fromEntries(
+    Object.entries(document).filter(([key]) => key !== "propertyNames"),
+  );
+}
+
+/**
+ * The attribute names the registry knows: its `propertyNames` as a schema for one string (any
+ * name when the registry declares none). A name it refuses is an unknown `ctxflow.*` key.
+ */
+function attributeNames(document: Schema): Schema {
+  const names = document.propertyNames;
+  const rules =
+    typeof names === "object" && names !== null ? Object.entries(names) : [];
+  return {
+    $schema: document.$schema,
+    $id: `${String(document.$id)}:names`,
+    type: "string",
+    ...Object.fromEntries(rules),
+  };
+}
+
+/** Schema file, the part of it each validator checks, output name and Ajv's `allErrors`. */
 const VALIDATORS = [
-  { schema: "attributes.schema.json", name: "attributes", allErrors: false },
+  {
+    schema: "attributes.schema.json",
+    pick: attributeValues,
+    name: "attributes",
+    allErrors: false,
+  },
+  {
+    schema: "attributes.schema.json",
+    pick: attributeNames,
+    name: "attribute-names",
+    allErrors: false,
+  },
 ] as const;
 
-for (const { schema, name, allErrors } of VALIDATORS) {
+for (const { schema, pick, name, allErrors } of VALIDATORS) {
   const document: unknown = JSON.parse(
     readFileSync(resolve(DIR, schema), "utf8"),
   );
-  if (typeof document !== "object" || document === null) {
+  if (
+    typeof document !== "object" ||
+    document === null ||
+    Array.isArray(document)
+  ) {
     throw new Error(`${schema} is not a JSON Schema object`);
   }
   const ajv = new Ajv2020({ allErrors, code: { source: true, esm: true } });
   // Ajv's ESM output still calls `require` for its runtime helper: inline its source instead.
   const source = standalone
-    .default(ajv, ajv.compile(document))
+    .default(
+      ajv,
+      ajv.compile(pick(Object.fromEntries(Object.entries(document)))),
+    )
     .replace(
       /require\("ajv\/dist\/runtime\/([^"]+)"\)\.default/g,
       (_match, helper: string) => {

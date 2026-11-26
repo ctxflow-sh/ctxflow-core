@@ -7,8 +7,11 @@
  */
 import { TriangleAlert } from "@lucide/vue";
 import {
+  ATTRIBUTE_LIMITS,
+  IGNORED_ATTRIBUTES_DAYS,
   custodyKeyState,
   type CustodyMode,
+  type IgnoredAttributeReason,
   type EnvironmentCapabilities,
   type SignalCapability,
   type SignalId,
@@ -105,6 +108,13 @@ const key = computed(() => custodyKeyState(props.caps.custodyKeys));
 const lastDeclared = computed(
   () => props.caps.custodyKeys[0]?.lastSeen ?? null,
 );
+/** Attributes the ingest left out in the period (ADR-015): one line, the why behind the (i). */
+const ignored = computed(() => props.caps.ignoredAttributes);
+const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items.`;
+const IGNORED_REASON: Record<IgnoredAttributeReason, string> = {
+  unknown_key: "unknown key",
+  over_limit: "over a limit",
+};
 const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
   metric: "metric",
   omission: "omission",
@@ -264,6 +274,56 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
         :docs-path="CUSTODY_GUIDE_PATH"
         testid="custody-key-info"
       />
+    </p>
+    <p
+      v-if="ignored.total > 0"
+      class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
+      data-testid="ignored-attributes"
+      :data-total="ignored.total"
+    >
+      {{ ignored.total.toLocaleString("en-US") }}
+      {{ ignored.total === 1 ? "attribute" : "attributes" }} ignored in the last
+      {{ IGNORED_ATTRIBUTES_DAYS }} days
+      <InfoPopover label="ignored attributes" testid="ignored-attributes-info">
+        <p
+          v-if="ignored.byReason.unknown_key > 0"
+          data-testid="ignored-reason"
+          data-reason="unknown_key"
+        >
+          {{ ignored.byReason.unknown_key.toLocaleString("en-US") }} with an
+          unknown <code class="font-mono text-xs">ctxflow.*</code> key: your SDK
+          is newer than this core. Update the core to keep them.
+        </p>
+        <p
+          v-if="ignored.byReason.over_limit > 0"
+          data-testid="ignored-reason"
+          data-reason="over_limit"
+        >
+          {{ ignored.byReason.over_limit.toLocaleString("en-US") }} over a
+          limit: {{ LIMITS_LINE }}
+        </p>
+        <ul class="flex flex-col gap-0.5" data-testid="ignored-keys">
+          <li
+            v-for="k in ignored.topKeys"
+            :key="`${k.reason}:${k.key}`"
+            class="flex items-baseline justify-between gap-3"
+            data-testid="ignored-key"
+            :data-reason="k.reason"
+          >
+            <span class="min-w-0 truncate font-mono text-xs" :title="k.key">{{
+              k.key
+            }}</span>
+            <span class="shrink-0 text-xs text-muted-foreground tabular-nums"
+              >{{ k.count.toLocaleString("en-US") }} ·
+              {{ IGNORED_REASON[k.reason] }}</span
+            >
+          </li>
+        </ul>
+        <p v-if="ignored.lastSeen" class="text-muted-foreground">
+          Last counted {{ formatDateTime(ignored.lastSeen) }} UTC. They are not
+          stored.
+        </p>
+      </InfoPopover>
     </p>
     <p
       v-if="notCollected.length > 0"

@@ -78,6 +78,12 @@ export const environment = pgTable(
      * write; two recent ids mean keyed values that do not join.
      */
     custodyKeys: jsonb("custody_keys").default({}).notNull(),
+    /**
+     * Attributes the ingest left out (ADR-015: unknown `ctxflow.*` keys, over a limit), one bucket
+     * per UTC day of the last 7 with the count and the most frequent keys per reason, and
+     * `writtenAt`. Written at most once a minute (`server/utils/ignored-attributes.ts`).
+     */
+    ignoredAttributes: jsonb("ignored_attributes").default({}).notNull(),
   },
   (table) => [
     check(
@@ -87,6 +93,10 @@ export const environment = pgTable(
     check(
       "environment_custody_keys_ck",
       sql`jsonb_typeof(${table.custodyKeys}) = 'object'`,
+    ),
+    check(
+      "environment_ignored_attributes_ck",
+      sql`jsonb_typeof(${table.ignoredAttributes}) = 'object'`,
     ),
     // Composite FK: an environment can never point at a project of another tenant.
     foreignKey({
