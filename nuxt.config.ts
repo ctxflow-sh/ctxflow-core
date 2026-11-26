@@ -62,8 +62,9 @@ export default defineNuxtConfig({
     experimental: { tasks: true },
     // The customer guides (`docs/*.md`) are read at runtime by `/api/docs/:slug`.
     serverAssets: [{ baseName: "docs", dir: "./docs" }],
-    // Sweep for chains the post-append hook missed (restart, failure).
-    scheduledTasks: { "* * * * *": ["normalize:sweep"] },
+    // Sweep for chains the post-append hook missed (restart, failure), and the text retention
+    // sweep (ADR-014).
+    scheduledTasks: { "* * * * *": ["normalize:sweep", "text:sweep"] },
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
     cloudflare: { deployConfig: true, nodeCompat: true },

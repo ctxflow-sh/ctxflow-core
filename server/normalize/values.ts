@@ -8,7 +8,11 @@ export const MAX_DOC_INDEX = 10_000;
 
 const DOC_INDEX = /^(0|[1-9]\d{0,8})$/;
 
-/** Hex SHA-256 / HMAC-SHA-256 digest as the edge writes it. */
+/**
+ * Hex HMAC-SHA-256 of a `ctxflow.custody.hmac.*` key. The schema allows only 64 lowercase hex there
+ * (the keyed `k:<key id>:` format of ADR-014 is for the `ctxflow.*` hash attributes, which are not
+ * checked by shape).
+ */
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** Document index from a key segment: canonical decimal below `MAX_DOC_INDEX`, else undefined. */

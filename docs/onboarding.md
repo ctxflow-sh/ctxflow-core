@@ -43,7 +43,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
 The OTLP endpoint is also shown on the project page and on the empty-project screen of every environment view.
 
-Message content (prompts, tool inputs and outputs) is never accepted: a request that carries it is rejected with `400` and nothing is stored.
+**Text.** Message content (prompts, answers, retrieved chunks, tool inputs and results, error messages) is stored when the project's **Store text** setting is on, the default. It is kept apart from the evidence and deleted after the project's retention (30 days by default; set both on the project page). Metrics, hashes, ids and lineage stay after the text is deleted. With Store text off, a request that carries content is rejected with `400` and nothing is stored. To keep the text inside your network, run the SDK with custody on (`CTXFLOW_CUSTODY=on`): it removes the text before sending.
 
 ## 6. See the results in the web app
 
@@ -170,6 +170,13 @@ Two turn fields need a note:
 
 - `status` is the status of the turn span itself, as OpenTelemetry defines it: `ok`, `error` or `unset`. `unset` is the default and means the instrumentation did not set a status; it does **not** mean success or failure. A turn whose tool failed is still `unset` when your code did not mark the turn span as an error: the failure is on the tool call (`toolCalls[].status`) and shows as a `tool_failed` omission. Set the status of the turn span if you want the turn itself to read `error`.
 - `closed` is reserved for a future "no more spans of this trace are expected" mark. It is always `false` today; ignore it. A turn is complete when its spans stopped arriving (about a minute after the end of the turn), not when `closed` says so.
+
+The text of a turn (prompt, answer, the input, result and error of each tool call, the text of each retrieved chunk), each with a `state`: `stored`, `truncated`, `expired`, `over_cap` (more text than the size cap) or `not_received`:
+
+```sh
+curl -H "Cookie: <cookie>" \
+  "<core>/api/environments/<environmentId>/turns/<turnId>/text"
+```
 
 ### Metrics
 

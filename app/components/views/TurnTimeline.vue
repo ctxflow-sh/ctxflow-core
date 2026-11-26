@@ -12,6 +12,12 @@ import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
 import { formatMs, type CallRow } from "@/lib/turn-view";
+import type { TurnText } from "#shared/turn-text";
+import {
+  DEFAULT_TEXT_SETTINGS,
+  callTexts,
+  type TextsOf,
+} from "@/lib/turn-text";
 
 const props = defineProps<{
   turn: TurnDetail;
@@ -29,7 +35,47 @@ const props = defineProps<{
   openChunk?: string | null;
   /** Id of a call open on load (deep link). */
   openCall?: number | null;
+  /** The texts of the turn (ADR-014): undefined while loading, null when they failed; absent: not shown. */
+  text?: { value: TurnText | null | undefined };
 }>();
+
+const textSettings = computed(() => {
+  const t = props.text?.value;
+  return t
+    ? { storeText: t.storeText, retentionDays: t.retentionDays }
+    : DEFAULT_TEXT_SETTINGS;
+});
+/** The text of every call row, matched once. */
+const byCall = computed(() => {
+  const t = props.text?.value;
+  return t ? callTexts(t, props.calls) : t;
+});
+function callRowTexts(): TextsOf<ReturnType<typeof callTexts>> | undefined {
+  if (props.text === undefined) return undefined;
+  return { values: byCall.value, settings: textSettings.value };
+}
+function chunkTexts(r: CallRow) {
+  if (props.text === undefined) return undefined;
+  const all = byCall.value;
+  return {
+    values:
+      all === undefined || all === null
+        ? all
+        : (all.get(r.id)?.items ?? new Map()),
+    settings: textSettings.value,
+  };
+}
+const answerTexts = computed(() => {
+  if (props.text === undefined) return undefined;
+  const t = props.text.value;
+  return {
+    values:
+      t === undefined || t === null
+        ? t
+        : { prompt: t.prompt, answer: t.answer },
+    settings: textSettings.value,
+  };
+});
 
 const retrievals = computed(() => props.calls.filter((c) => c.retrieval));
 const tools = computed(() => props.calls.filter((c) => !c.retrieval));
@@ -84,6 +130,7 @@ const provisional = computed(
           :rows="r.chunks"
           :default-open="openChunk ?? null"
           :provisional="provisional"
+          :texts="chunkTexts(r)"
         />
         <p
           v-if="retrievals.some((r) => r.truncated)"
@@ -135,12 +182,18 @@ const provisional = computed(
         testid="unavailable-tools"
         :missing="missing.tools"
       />
-      <CallRows v-else :rows="tools" :default-open="openCall ?? null" />
+      <CallRows
+        v-else
+        :rows="tools"
+        :default-open="openCall ?? null"
+        :texts="callRowTexts()"
+      />
     </section>
 
     <AnswerLine
       :turn="turn"
       :retrieved="retrievals.reduce((n, r) => n + r.chunks.length, 0)"
+      :texts="answerTexts"
     />
     <PlainUnavailable
       v-if="turn.usage === null"

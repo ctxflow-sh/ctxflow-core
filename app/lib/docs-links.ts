@@ -23,6 +23,7 @@ const REASON_ANCHOR: Partial<Record<C4ReasonCode | C6ReasonCode, string>> = {
   source_level_n1: "observer-source",
   no_published_hash: "source-hash",
   no_item_hash: "source-hash",
+  hash_not_comparable: "source-hash",
 };
 
 /** Guide URL for a signal id (`S10`) or a reason code (`no_item_hash`); null when none applies. */

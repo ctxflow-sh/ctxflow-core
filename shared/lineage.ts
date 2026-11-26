@@ -54,6 +54,7 @@ export const C6_REASON_CODES = [
   "multiple_indexes",
   "no_source_id",
   "no_item_hash",
+  "hash_not_comparable",
   "source_not_observed",
   "source_level_n1",
   "no_published_hash",
@@ -78,6 +79,7 @@ export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
   multiple_indexes: "ambiguous",
   no_source_id: "unknown",
   no_item_hash: "unknown",
+  hash_not_comparable: "unknown",
   source_not_observed: "unknown",
   source_level_n1: "unknown",
   no_published_hash: "unknown",
@@ -122,6 +124,8 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     no_source_id: "The item does not declare ctxflow.source_id",
     no_item_hash:
       "Neither the span nor the index interval gives ctxflow.source_hash for the item",
+    hash_not_comparable:
+      "The item hash and the source hash were made with different keys (or one without a key): they cannot be compared",
     source_not_observed:
       "The source has no observer event before the retrieval",
     source_level_n1:
@@ -143,6 +147,8 @@ export const LINEAGE_UNLOCKED_BY: Partial<
   no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
   no_item_hash:
     "ctxflow.source_hash and ctxflow.source_version in document.metadata of the retriever spans (the ingestion writes them with ctxflow-otel)",
+  hash_not_comparable:
+    "The same CTXFLOW_HMAC_KEY in the agent and in the ingestion (or no key in both), or an explicit source version",
   source_not_observed:
     "Ingestion with ctxflow-otel (S10) that read the source before the retrieval: only retrievals after its first read can be judged",
   source_level_n1: "Observe the source at level N2 (hash of the original)",

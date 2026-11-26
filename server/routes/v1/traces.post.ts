@@ -8,11 +8,23 @@ import {
   encodeRpcStatusProto,
   encodeTraceResponseProto,
   toLedgerBatch,
+  type IngestBatch,
   type WireFormat,
 } from "../../ingest";
-import { LedgerLimitError, appendSpans } from "../../ledger";
+import type { TraceRequest } from "../../ingest/otlp-schema";
+import {
+  LedgerLimitError,
+  appendSpans,
+  type LedgerContext,
+} from "../../ledger";
 import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
+import {
+  TextNotStored,
+  projectStoresText,
+  recordCustodyMode,
+  textHook,
+} from "../../text/store";
 import { background, isWorkers } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
@@ -101,6 +113,9 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
     );
   }
 
+  // Read while the body arrives; awaited only once the request is decoded.
+  const storesText = projectStoresText(key);
+  storesText.catch(() => {});
   try {
     const wire = await readLimited(event);
     if (wire === null)
@@ -128,14 +143,19 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
         throw new Rejection("malformed gzip body");
       }
     }
-    const batch = toLedgerBatch(decodeTraceRequest(body, format));
-    if (batch.spans.length > 0) {
-      const chain = {
-        tenantId: key.tenantId,
-        projectId: key.projectId,
-        environmentId: key.environmentId,
-      };
-      await appendSpans(chain, batch);
+    const request = decodeTraceRequest(body, format);
+    // «Store text» off: content is rejected here, before any write (the custody guard).
+    const ingest = toLedgerBatch(request, { storeText: await storesText });
+    const chain = {
+      tenantId: key.tenantId,
+      projectId: key.projectId,
+      environmentId: key.environmentId,
+    };
+    if (ingest.batch.spans.length === 0 && ingest.custodyMode !== null) {
+      await recordCustodyMode(chain, ingest.custodyMode);
+    }
+    if (ingest.batch.spans.length > 0) {
+      await append(chain, request, ingest);
       // Not awaited: normalization never delays or fails the OTLP response.
       requestNormalize(chain);
     }
@@ -163,6 +183,26 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   }
   setResponseHeader(event, "content-type", "application/json");
   return { partialSuccess: {} };
+}
+
+/**
+ * Appends the spans with their text. When «Store text» was switched off since it was read, the
+ * append rolls back and the custody guard answers, as when it was off from the start.
+ */
+async function append(
+  chain: LedgerContext,
+  request: TraceRequest,
+  ingest: IngestBatch,
+): Promise<void> {
+  try {
+    await appendSpans(chain, ingest.batch, textHook(chain, ingest));
+  } catch (error) {
+    if (!(error instanceof TextNotStored)) throw error;
+    toLedgerBatch(request, { storeText: false });
+    throw new Error("ingest: text refused but the custody guard passed", {
+      cause: error,
+    });
+  }
 }
 
 /** Wire format from `Content-Type`, or undefined when unsupported. */

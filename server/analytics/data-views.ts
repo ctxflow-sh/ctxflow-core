@@ -356,12 +356,18 @@ const lagRow = z.object({
   measured: count,
   pending: count,
   unmeasurable: count,
+  not_comparable: count,
   median_s: z.number().nullable(),
   p95_s: z.number().nullable(),
   max_s: z.number().nullable(),
   oldest_pending_s: z.number().nullable(),
   uncertainty_s: z.number().nullable(),
 });
+
+/** hash_not_comparable: the hashes on the two sides were made with different keys. */
+const HASH_FORMATS =
+  "the source and the index carry hashes made with different keys (or one without a key), which cannot be compared";
+const LAG_NOT_COMPARABLE = `Lag is not measured: ${HASH_FORMATS}.`;
 
 const PIPELINE_LAG =
   "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated.";
@@ -403,6 +409,9 @@ async function readLag(
       (count(*) filter (where measurable and (matched_at is null
                           or matched_at >= ${to}::timestamptz)))::int as pending,
       (count(*) filter (where not measurable))::int as unmeasurable,
+      (count(*) filter (where not measurable
+                          and unmeasurable_reason = 'hash_not_comparable'))::int
+        as not_comparable,
       (percentile_cont(0.5) within group (order by lag_s)
          filter (where measurable and matched_at < ${to}::timestamptz))::float8 as median_s,
       (percentile_cont(0.95) within group (order by lag_s)
@@ -421,6 +430,12 @@ async function readLag(
     row.measured + row.pending + row.unmeasurable === 0
   ) {
     return unavailable("No source change in this range.", null);
+  }
+  if (
+    row.measured + row.pending === 0 &&
+    row.not_comparable === row.unmeasurable
+  ) {
+    return unavailable(LAG_NOT_COMPARABLE, KEY_UNLOCK, OBSERVER_DOCS.S10);
   }
   if (row.measured + row.pending === 0) {
     return unavailable(
@@ -442,9 +457,21 @@ async function readLag(
   };
   if (row.unmeasurable === 0) return available(stats);
   const changes = row.unmeasurable === 1 ? "change" : "changes";
+  if (row.not_comparable === row.unmeasurable) {
+    return partial(
+      stats,
+      `${row.unmeasurable} source ${changes} cannot be measured: ${HASH_FORMATS}.`,
+      KEY_UNLOCK,
+      OBSERVER_DOCS.S10,
+    );
+  }
+  const formats =
+    row.not_comparable > 0
+      ? ` (${row.not_comparable} of them: ${HASH_FORMATS})`
+      : "";
   return partial(
     stats,
-    `${row.unmeasurable} source ${changes} cannot be measured: lag needs content hashes on both sides (N2).`,
+    `${row.unmeasurable} source ${changes} cannot be measured: lag needs content hashes on both sides (N2)${formats}.`,
     N2_UNLOCK,
     OBSERVER_DOCS.S10,
   );
@@ -511,7 +538,12 @@ const sourceRow = z.object({
   /** True/false at N2 (and for a deleted source); null when unknown (N1). */
   up_to_date: z.boolean().nullable(),
   unknown_why: z
-    .enum(["source_n1", "index_no_hash", "pipeline_no_key"])
+    .enum([
+      "source_n1",
+      "index_no_hash",
+      "pipeline_no_key",
+      "hash_not_comparable",
+    ])
     .nullable(),
   deleted_indexed: z.boolean(),
 });
@@ -598,6 +630,7 @@ function sourcesQuery(
                   when l.origin = 'pipeline' and coalesce(v.all_pipeline, false) then
                     case when coalesce(v.chunks, 0) = 0 then false
                          when l.source_hash is not null and v.newest_hash is not null
+                              and hashes_comparable(v.newest_hash, l.source_hash)
                            then v.newest_hash = l.source_hash
                          when l.version is not null and l.version <> 'unversioned'
                               and v.newest_version is not null
@@ -607,17 +640,26 @@ function sourcesQuery(
                   when l.source_hash is null then null
                   when coalesce(v.chunks, 0) = 0 then false
                   when v.any_null then null
+                  -- Hashes of another format (plain vs keyed, other key) say nothing: unknown.
+                  when exists (select 1 from unnest(v.hashes) h
+                               where not hashes_comparable(h, l.source_hash)) then null
                   else v.hashes = array[l.source_hash] end as up_to_date,
              case when l.op = 'delete' or not ${hasIndex}::boolean then null
                   when l.origin = 'pipeline' and coalesce(v.all_pipeline, false) then
                     case when coalesce(v.chunks, 0) = 0 then null
-                         when (l.source_hash is not null and v.newest_hash is not null)
+                         when (l.source_hash is not null and v.newest_hash is not null
+                               and hashes_comparable(v.newest_hash, l.source_hash))
                               or (l.version is not null and l.version <> 'unversioned'
                                   and v.newest_version is not null
                                   and v.newest_version <> 'unversioned') then null
+                         when l.source_hash is not null and v.newest_hash is not null
+                           then 'hash_not_comparable'
                          else 'pipeline_no_key' end
                   when l.source_hash is null then 'source_n1'
-                  when v.any_null then 'index_no_hash' end as unknown_why
+                  when v.any_null then 'index_no_hash'
+                  when exists (select 1 from unnest(v.hashes) h
+                               where not hashes_comparable(h, l.source_hash))
+                    then 'hash_not_comparable' end as unknown_why
       from last l
       join agg a using (source_name, source_id)
       left join live v on v.source_id = l.source_id),
@@ -635,6 +677,8 @@ const NEEDS_N2_UP_TO_DATE =
 
 const NO_KEY_UP_TO_DATE =
   "The ingestion sent neither a customer key hash nor an explicit source version: the chunks and the source carry nothing to compare.";
+const HASH_NOT_COMPARABLE_UP_TO_DATE =
+  "The source and its chunks carry hashes made with different keys (or one without a key): they cannot be compared.";
 const KEY_UNLOCK =
   "CTXFLOW_HMAC_KEY in the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)";
 
@@ -644,7 +688,12 @@ const INDEX_NO_HASH =
 /** "Index up to date" of a row: n/a without S9, n/a when a hash is missing on either side, else the answer. */
 function upToDateFigure(
   upToDate: boolean | null,
-  why: "source_n1" | "index_no_hash" | "pipeline_no_key" | null,
+  why:
+    | "source_n1"
+    | "index_no_hash"
+    | "pipeline_no_key"
+    | "hash_not_comparable"
+    | null,
   noIndex: Why | null,
 ): Figure<boolean> {
   if (noIndex !== null) return na<boolean>(noIndex);
@@ -652,6 +701,13 @@ function upToDateFigure(
   if (why === "pipeline_no_key") {
     return unavailable<boolean>(
       NO_KEY_UP_TO_DATE,
+      KEY_UNLOCK,
+      OBSERVER_DOCS.S10,
+    );
+  }
+  if (why === "hash_not_comparable") {
+    return unavailable<boolean>(
+      HASH_NOT_COMPARABLE_UP_TO_DATE,
       KEY_UNLOCK,
       OBSERVER_DOCS.S10,
     );

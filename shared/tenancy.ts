@@ -13,6 +13,32 @@ export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 
+/** Default and bounds of `textRetentionDays` (ADR-014). */
+export const DEFAULT_TEXT_RETENTION_DAYS = 30;
+export const MAX_TEXT_RETENTION_DAYS = 3650;
+
+/** Text settings of a project (ADR-014): «Store text» and how many days the text is kept. */
+export interface ProjectSettings {
+  storeText: boolean;
+  textRetentionDays: number;
+}
+
+/** Body of `PATCH /api/projects/:id/settings`: the settings to change (at least one). */
+export const projectSettingsPatchSchema = z
+  .object({
+    storeText: z.boolean().optional(),
+    textRetentionDays: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_TEXT_RETENTION_DAYS)
+      .optional(),
+  })
+  .refine(
+    (v) => v.storeText !== undefined || v.textRetentionDays !== undefined,
+    "Nothing to change",
+  );
+
 /** Body of `POST /api/projects/:id/environments`. */
 export const createEnvironmentSchema = z.object({
   name: z.string().trim().min(1).max(40),

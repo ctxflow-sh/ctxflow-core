@@ -5,9 +5,27 @@
  */
 import { ChevronRight, Wrench } from "@lucide/vue";
 import CopyId from "@/components/app/CopyId.vue";
+import TextBlock from "@/components/views/TextBlock.vue";
+import type { TextValue } from "#shared/turn-text";
+import { NOT_RECEIVED, type CallTexts, type TextsOf } from "@/lib/turn-text";
 import { formatMs, type CallRow } from "@/lib/turn-view";
 
-const props = defineProps<{ rows: CallRow[]; defaultOpen?: number | null }>();
+const props = defineProps<{
+  rows: CallRow[];
+  defaultOpen?: number | null;
+  /** Input, result and error text of each call by row id (ADR-014); absent where text is not shown. */
+  texts?: TextsOf<Map<number, CallTexts>>;
+}>();
+
+/** One text of a call: undefined while loading, null when the texts failed to load. */
+function textOf(
+  c: CallRow,
+  part: "input" | "output" | "error",
+): TextValue | null | undefined {
+  const values = props.texts?.values;
+  if (values === undefined || values === null) return values;
+  return values.get(c.id)?.[part] ?? NOT_RECEIVED;
+}
 
 const open = ref(new Set<number>());
 const uid = useId();
@@ -99,8 +117,32 @@ function toggle(id: number): void {
           class="text-destructive"
           data-testid="call-message"
         >
-          The call ended with an error. The error text is never stored.
+          The call ended with an error.
         </p>
+        <template v-if="texts">
+          <TextBlock
+            v-if="c.status === 'failed'"
+            label="Error"
+            :value="textOf(c, 'error')"
+            :store-text="texts.settings.storeText"
+            :retention-days="texts.settings.retentionDays"
+            testid="call-error-text"
+          />
+          <TextBlock
+            label="Input"
+            :value="textOf(c, 'input')"
+            :store-text="texts.settings.storeText"
+            :retention-days="texts.settings.retentionDays"
+            testid="call-input-text"
+          />
+          <TextBlock
+            label="Result"
+            :value="textOf(c, 'output')"
+            :store-text="texts.settings.storeText"
+            :retention-days="texts.settings.retentionDays"
+            testid="call-output-text"
+          />
+        </template>
         <p class="text-muted-foreground">
           {{
             c.remote

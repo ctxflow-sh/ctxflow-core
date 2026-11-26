@@ -11,6 +11,7 @@ import {
 } from "./generated";
 
 export {
+  CUSTODY_MODE,
   DIALECTS,
   FILTER_ALLOWED_KEYS,
   FILTER_ALLOWED_KEY_PATTERNS,

@@ -6,6 +6,7 @@
  * days and the unlocks come from the API; the UI only shows them.
  */
 import type {
+  CustodyMode,
   EnvironmentCapabilities,
   SignalCapability,
   SignalId,
@@ -87,6 +88,13 @@ const DOT: Record<StateTone, string> = {
   attention: "border-2 border-warning",
   failed: "bg-destructive",
   neutral: "border-2 border-muted-foreground/60",
+};
+/** What the declared custody mode means for the text, in one line. */
+const CUSTODY_LINE: Record<CustodyMode | "undeclared", string> = {
+  off: "Custody off: the SDK sends text.",
+  on: "Custody on: the SDK removes text before sending.",
+  collector: "Custody in the collector: text is removed in your network.",
+  undeclared: "Custody mode not declared by the SDK.",
 };
 const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
   metric: "metric",
@@ -191,6 +199,21 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
       </ul>
     </section>
 
+    <p
+      class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
+      data-testid="custody-mode"
+      :data-mode="caps.custodyMode ?? 'undeclared'"
+    >
+      {{ CUSTODY_LINE[caps.custodyMode ?? "undeclared"] }}
+      <InfoPopover label="custody mode" testid="custody-mode-info">
+        <p>
+          Declared by the SDK (<code class="font-mono text-xs"
+            >ctxflow.custody.mode</code
+          >). Text that reaches ctxflow is kept only when the project's Store
+          text setting is on, for the days the project sets.
+        </p>
+      </InfoPopover>
+    </p>
     <p
       v-if="notCollected.length > 0"
       class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
