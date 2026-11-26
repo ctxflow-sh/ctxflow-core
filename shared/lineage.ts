@@ -54,7 +54,6 @@ export const C6_REASON_CODES = [
   "multiple_indexes",
   "no_source_id",
   "no_item_hash",
-  "hash_not_comparable",
   "source_not_observed",
   "source_level_n1",
   "no_published_hash",
@@ -79,7 +78,6 @@ export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
   multiple_indexes: "ambiguous",
   no_source_id: "unknown",
   no_item_hash: "unknown",
-  hash_not_comparable: "unknown",
   source_not_observed: "unknown",
   source_level_n1: "unknown",
   no_published_hash: "unknown",
@@ -124,8 +122,6 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     no_source_id: "The item does not declare ctxflow.source_id",
     no_item_hash:
       "Neither the span nor the index interval gives ctxflow.source_hash for the item",
-    hash_not_comparable:
-      "The item hash and the source hash were made with different keys (or one without a key): they cannot be compared",
     source_not_observed: "No read of the source was seen before the retrieval",
     source_level_n1:
       "The source read carries a version but no hash of the original",
@@ -145,14 +141,12 @@ export const LINEAGE_UNLOCKED_BY: Partial<
   no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
   no_item_hash:
     "ctxflow.source_hash and ctxflow.source_version in document.metadata of the retriever spans (the ingestion writes them with ctxflow-otel)",
-  hash_not_comparable:
-    "The same CTXFLOW_HMAC_KEY in the agent and in the ingestion (or no key in both), or an explicit source version",
   source_not_observed:
     "Ingestion with ctxflow-otel (S10) that read the source before the retrieval: only retrievals after its first read can be judged",
   source_level_n1:
     "ctxflow.source_hash on the source reads of the ingestion (the ctxflow SDK sends it)",
   no_published_hash:
-    "A customer key (CTXFLOW_HMAC_KEY) in the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)",
+    "ctxflow.source_hash on the source reads of the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)",
 };
 
 /** Who decided: `span` = the hash the agent saw, `index-c1` = the C1 of the index interval. */

@@ -19,7 +19,6 @@ export const DOCS = {
   sourceIdentity: docsUrl("/instrument/retrieval/#source-identity"),
   ingestion: docsUrl("/instrument/ingestion/"),
   contextUsage: docsUrl("/concepts/context-usage/"),
-  custody: docsUrl("/data-and-privacy/custody/"),
   collectorDeploy: docsUrl("/collector/deploy/"),
 } as const;
 
@@ -50,6 +49,3 @@ const SIGNAL_GUIDE: Partial<Record<SignalId, string>> = {
 export function signalGuidePath(signal: SignalId): string | null {
   return SIGNAL_GUIDE[signal] ?? null;
 }
-
-/** Guide that explains the custody modes (`CTXFLOW_CUSTODY`). */
-export const CUSTODY_GUIDE_PATH = DOCS.custody;
