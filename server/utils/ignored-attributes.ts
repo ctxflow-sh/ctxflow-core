@@ -13,12 +13,13 @@ import { background } from "./request-scope";
 import { withTenant } from "./tenant";
 
 /**
- * Records the attributes the ingest left out (ADR-015) in `environment.ignored_attributes`, at
- * most once a minute per environment: counts wait in the process until then (lost if it stops, so
- * the figure is a lower bound). The first request with drops of an environment writes at once.
+ * Records the attributes the ingest left out (ADR-015) in `environment.ignored_attributes`. Each
+ * process writes an environment at most once a minute: counts wait in the process until then
+ * (lost if it stops, so the figure is a lower bound). The first request with drops of an
+ * environment in a process writes at once. Writes of several processes are merged, never skipped.
  */
 
-/** Least time between two writes of an environment. */
+/** Least time between two writes of an environment by one process. */
 const WRITE_EVERY_MS = 60_000;
 
 /** Per environment: the counts not written yet and the last write attempt of this process. */
@@ -48,27 +49,23 @@ export function recordIgnoredAttributes(
   const batch = entry.tally;
   entry.tally = emptyTally();
   background(
-    write(chain, batch, now).then(
-      (written) => {
-        if (!written) mergeTally(entry.tally, batch);
-      },
-      (error: unknown) => {
-        mergeTally(entry.tally, batch);
-        log.error("ingest: ignored attributes not recorded", {}, error);
-      },
-    ),
+    write(chain, batch, now).catch((error: unknown) => {
+      mergeTally(entry.tally, batch);
+      log.error("ingest: ignored attributes not recorded", {}, error);
+    }),
   );
 }
 
 /**
- * Adds `tally` to the stored value; false (nothing written) when another process wrote it within
- * the minute. One locked read and one update, in a short transaction of its own.
+ * Adds `tally` to the stored value, in a short transaction of its own: the row is read `FOR UPDATE`
+ * and written back merged (bounded as `mergeStored` says), so concurrent writes of several
+ * processes queue on the row lock and none is lost.
  */
 async function write(
   chain: LedgerContext,
   tally: IgnoredTally,
   now: number,
-): Promise<boolean> {
+): Promise<void> {
   return withTenant(
     chain,
     async (tx) => {
@@ -81,24 +78,12 @@ async function write(
         .from(environment)
         .where(own)
         .for("update");
-      if (row === undefined) return true;
-      const last = lastWrite(row.stored);
-      if (last !== null && now - last < WRITE_EVERY_MS) return false;
+      if (row === undefined) return;
       await tx
         .update(environment)
         .set({ ignoredAttributes: mergeStored(row.stored, tally, now) })
         .where(own);
-      return true;
     },
     { projectId: chain.projectId },
   );
-}
-
-/** `writtenAt` of the stored value in ms; null when there is none. */
-function lastWrite(stored: unknown): number | null {
-  if (typeof stored !== "object" || stored === null) return null;
-  const at: unknown = Reflect.get(stored, "writtenAt");
-  if (typeof at !== "string") return null;
-  const ms = Date.parse(at);
-  return Number.isNaN(ms) ? null : ms;
 }

@@ -20,7 +20,7 @@ import {
   type AttributeCounter,
 } from "./custody";
 import { emptyTally, type IgnoredTally } from "./ignored";
-import { trimKeys, trimValues, type Trimmed } from "./limits";
+import { capCount, trimKeys, trimValues, type Trimmed } from "./limits";
 import { CUSTODY_KEY_ID, CUSTODY_MODE } from "../semconv";
 import {
   CUSTODY_KEY_ID_PATTERN,
@@ -88,17 +88,32 @@ function validateList(where: string, list: readonly KeyValue[]): void {
   );
 }
 
-/** The two drops of a list around `check` (which may take content off): keys first, values last. */
+/** A list as the ledger keeps it, and every known attribute of it that was checked (before the cap). */
+interface Checked extends Trimmed {
+  checked: KeyValue[];
+}
+
+/**
+ * The drops of a list around `check` (the custody guard, or the text split that takes content
+ * off): unknown and too long keys first; then `check` and the semantic conventions over every
+ * other attribute; last the count cap and the value limits on what the ledger keeps.
+ */
 function trimmed(
   where: string,
   list: readonly KeyValue[],
   tally: IgnoredTally,
   check: (list: KeyValue[]) => KeyValue[],
-): Trimmed {
+): Checked {
   const keys = trimKeys(list, tally);
-  const values = trimValues(check(keys.kept), tally);
-  validateList(where, values.kept);
-  return { kept: values.kept, dropped: keys.dropped + values.dropped };
+  const checked = check(keys.kept);
+  validateList(where, checked);
+  const count = capCount(checked, tally);
+  const values = trimValues(count.kept, tally);
+  return {
+    kept: values.kept,
+    checked,
+    dropped: keys.dropped + count.dropped + values.dropped,
+  };
 }
 
 /** A list where content always rejects the request (resource, scope, or «Store text» off). */
@@ -107,7 +122,7 @@ function checkAttributes(
   list: readonly KeyValue[],
   counter: AttributeCounter,
   tally: IgnoredTally,
-): Trimmed {
+): Checked {
   return trimmed(where, list, tally, (kept) => {
     assertNoContent(kept, counter);
     return kept;
@@ -350,8 +365,10 @@ function addKeyId(keyIds: Set<string>, list: readonly KeyValue[]): void {
  * content of spans, events and links and the status message are taken off the span and returned
  * as `texts`; content in a resource or scope is still rejected (they are shared by many spans and
  * stored once). In both modes, a known attribute with an invalid value, a bad id or timestamp, or an
- * unstorable string reject everything, so nothing is written. Unknown `ctxflow.*` keys and
- * attributes over a limit are left out first, counted in `ignored` and never stored (ADR-015).
+ * unstorable string reject everything, so nothing is written. Unknown `ctxflow.*` keys and keys
+ * over the length limit are left out first; every other attribute is checked, then the ledger
+ * keeps at most the count and value limits. What is left out is counted in `ignored` and never
+ * stored (ADR-015).
  * Counts (spans, events, links) are capped first. Equal resources and scopes are deduplicated by the ledger (by content hash).
  */
 export function toLedgerBatch(
@@ -375,8 +392,9 @@ export function toLedgerBatch(
       counter,
       ignored,
     );
-    custodyMode = custodyModeOf(attributes.kept) ?? custodyMode;
-    addKeyId(keyIds, attributes.kept);
+    // Read from every checked attribute: the count cap never hides a declaration.
+    custodyMode = custodyModeOf(attributes.checked) ?? custodyMode;
+    addKeyId(keyIds, attributes.checked);
     const resourcePayload: JsonValue = {
       attributes: attributesToPayload(attributes.kept),
       droppedAttributesCount:

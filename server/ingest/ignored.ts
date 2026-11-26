@@ -42,8 +42,20 @@ export function tallyTotal(tally: IgnoredTally): number {
   return tally.counts.unknown_key + tally.counts.over_limit;
 }
 
-/** The key as it is counted: printable ASCII cut to {@link MAX_SHOWN_KEY}, else a placeholder. */
-function shownKey(key: string): string {
+/** An unknown key is named only when it looks like a registry key. */
+const UNKNOWN_KEY_SHAPE = /^ctxflow\.[a-z0-9_.]+$/;
+const UNKNOWN_KEY_PLACEHOLDER = "ctxflow.<unprintable or invalid>";
+
+/**
+ * The key as it is counted. An unknown key: itself when it has the shape of a registry key and
+ * at most {@link MAX_SHOWN_KEY} characters, else a placeholder (a key name can carry data). Any
+ * other key: printable ASCII cut to {@link MAX_SHOWN_KEY}, else a placeholder.
+ */
+function shownKey(reason: IgnoredAttributeReason, key: string): string {
+  if (reason === "unknown_key")
+    return UNKNOWN_KEY_SHAPE.test(key) && key.length <= MAX_SHOWN_KEY
+      ? key
+      : UNKNOWN_KEY_PLACEHOLDER;
   if (!/^[\x20-\x7e]*$/.test(key)) return "(non-printable key)";
   return key.length > MAX_SHOWN_KEY ? `${key.slice(0, MAX_SHOWN_KEY)}...` : key;
 }
@@ -57,7 +69,7 @@ export function addIgnored(
 ): void {
   tally.counts[reason] += count;
   const keys = tally.keys[reason];
-  const shown = shownKey(key);
+  const shown = shownKey(reason, key);
   const known = keys.get(shown);
   if (known !== undefined) keys.set(shown, known + count);
   else if (keys.size < MAX_TALLY_KEYS) keys.set(shown, count);

@@ -241,7 +241,11 @@ export const IGNORED_TOP_KEYS = 10;
 
 /** One of the most frequent ignored keys. */
 export interface IgnoredAttributeKey {
-  /** The key as received (cut to 120 characters; a non-printable key is a placeholder). */
+  /**
+   * The key as received, cut to 120 characters. An unknown key is named only when it has the
+   * shape of a registry key (`ctxflow.` and `a-z 0-9 _ .`, at most 120 characters), else
+   * `ctxflow.<unprintable or invalid>`; another non-printable key is a placeholder too.
+   */
   key: string;
   reason: IgnoredAttributeReason;
   count: number;
@@ -249,7 +253,7 @@ export interface IgnoredAttributeKey {
 
 /**
  * Attributes the ingest of an environment left out in the last {@link IGNORED_ATTRIBUTES_DAYS}
- * days. Counted per minute at most, so a count can lag the last requests by a minute.
+ * days. Each process writes its counts at most once a minute, so a count can lag by a minute.
  */
 export interface IgnoredAttributes {
   total: number;

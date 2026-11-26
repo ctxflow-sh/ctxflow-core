@@ -36,27 +36,44 @@ function isUnknownKey(key: string): boolean {
 }
 
 /**
- * Leaves out, before any other check, the unknown `ctxflow.*` keys, the keys longer than
- * {@link MAX_KEY_LENGTH} and the attributes past {@link MAX_ATTRIBUTES_PER_LIST}, in that order.
- * What is left out is never checked nor stored, so it cannot reject the request or keep content.
+ * Leaves out, before any other check, the unknown `ctxflow.*` keys and the keys longer than
+ * {@link MAX_KEY_LENGTH}. What is left out here is never checked nor stored, so it cannot reject
+ * the request or keep content. Every other attribute goes through the custody guard and the
+ * semantic conventions, whatever its position.
  */
 export function trimKeys(
   list: readonly KeyValue[],
   tally: IgnoredTally,
 ): Trimmed {
-  const kept: KeyValue[] = [];
-  for (const attribute of list) {
+  const kept = list.filter((attribute) => {
     if (isUnknownKey(attribute.key)) {
       addIgnored(tally, "unknown_key", attribute.key);
-    } else if (attribute.key.length > MAX_KEY_LENGTH) {
-      addIgnored(tally, "over_limit", attribute.key);
-    } else if (kept.length >= MAX_ATTRIBUTES_PER_LIST) {
-      addIgnored(tally, "over_limit", attribute.key);
-    } else {
-      kept.push(attribute);
+      return false;
     }
-  }
+    if (attribute.key.length > MAX_KEY_LENGTH) {
+      addIgnored(tally, "over_limit", attribute.key);
+      return false;
+    }
+    return true;
+  });
   return { kept, dropped: list.length - kept.length };
+}
+
+/**
+ * Keeps the first {@link MAX_ATTRIBUTES_PER_LIST} attributes of what the ledger keeps. Runs after
+ * the custody guard, the text split and the semantic conventions, so content past the cap is still
+ * refused (or stored as text) and every known value is still checked.
+ */
+export function capCount(
+  list: readonly KeyValue[],
+  tally: IgnoredTally,
+): Trimmed {
+  for (const attribute of list.slice(MAX_ATTRIBUTES_PER_LIST))
+    addIgnored(tally, "over_limit", attribute.key);
+  return {
+    kept: list.slice(0, MAX_ATTRIBUTES_PER_LIST),
+    dropped: Math.max(0, list.length - MAX_ATTRIBUTES_PER_LIST),
+  };
 }
 
 /** True when no string of `value` is over {@link MAX_VALUE_CHARS} and no list over {@link MAX_ARRAY_ITEMS}. */
