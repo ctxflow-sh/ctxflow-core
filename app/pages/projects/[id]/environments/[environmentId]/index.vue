@@ -26,8 +26,11 @@ import {
 import { ISSUES } from "@/lib/issues";
 import { formatDateTime, formatRatio, formatSeconds } from "@/lib/format";
 import type { StateTone } from "@/lib/state-tone";
+import RangePicker from "@/components/app/RangePicker.vue";
+import { Button } from "@/components/ui/button";
+import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 
-const env = await useEnvironmentView();
+const env = await useEnvironmentView({ defaultRange: "7d" });
 useHead({ title: () => `Health · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
@@ -67,7 +70,7 @@ const conversations = (issue: string): RouteLocationRaw => ({
 
 const TILE: Record<HealthTileId, TileSpec> = {
   stale: {
-    unit: "chunks",
+    unit: "retrieved items",
     tone: "attention",
     to: conversations("stale"),
     info: ISSUES.stale.info,
@@ -133,6 +136,21 @@ interface SecondaryStat {
   to: string;
   spark: number[] | null;
   tone: StateTone;
+  /** Why there is no value ("—"): the (i) next to the label. */
+  why: {
+    text: string;
+    unlockedBy: string | null;
+    docsPath: string | null;
+  } | null;
+}
+
+/** The (i) of a secondary figure without a value; null when it has one. */
+function whyOf(f: Figure<unknown>, empty: string): SecondaryStat["why"] {
+  if (f.status === "unavailable")
+    return { text: f.reason, unlockedBy: f.unlockedBy, docsPath: f.docsPath };
+  return f.value === null
+    ? { text: empty, unlockedBy: null, docsPath: null }
+    : null;
 }
 
 const secondary = computed((): SecondaryStat[] => {
@@ -148,6 +166,7 @@ const secondary = computed((): SecondaryStat[] => {
       to: env.pathOf("conversations"),
       spark: h.turnsByDay.map((d) => d.turns),
       tone: "neutral",
+      why: null,
     },
     {
       id: "context-used",
@@ -156,6 +175,7 @@ const secondary = computed((): SecondaryStat[] => {
       to: env.pathOf("usage"),
       spark: null,
       tone: "neutral",
+      why: whyOf(h.contextUsed, "Nothing scored in this range"),
     },
     {
       id: "index-lag",
@@ -164,6 +184,14 @@ const secondary = computed((): SecondaryStat[] => {
       to: env.pathOf("index-health"),
       spark: null,
       tone: "neutral",
+      why:
+        lag?.medianS == null && h.indexLag.status !== "unavailable"
+          ? {
+              text: "No source change reached the index in this range: the lag is measured from the pipeline's source reads to its index writes.",
+              unlockedBy: null,
+              docsPath: null,
+            }
+          : whyOf(h.indexLag, ""),
     },
     {
       id: "data-received",
@@ -172,8 +200,30 @@ const secondary = computed((): SecondaryStat[] => {
       to: env.pathOf("data-received"),
       spark: null,
       tone: (status.value?.stopped.length ?? 0) > 0 ? "attention" : "neutral",
+      why: null,
     },
   ];
+});
+
+/**
+ * The range holds no turn although the environment has data: say when the last one came and offer
+ * the ranges that would show it (30 days when it is in them, and all time).
+ */
+const emptyRange = computed(() => {
+  const h = health.value;
+  if (!h || h.turns > 0 || h.lastTurnAt === null) return null;
+  const preset = env.rangePreset.value;
+  if (preset === "all") return null;
+  const thirty = presetMs("30d") ?? 0;
+  const in30d = Date.parse(h.lastTurnAt) >= Date.now() - thirty;
+  return {
+    last: h.lastTurnAt,
+    label:
+      preset === "custom"
+        ? "in this range"
+        : `in the last ${RANGE_PRESET_LABEL[preset]}`,
+    offer30d: in30d && preset !== "30d",
+  };
 });
 
 /** The one alert: a pending key rejection, else a silent agent where silence is a warning. */
@@ -194,6 +244,7 @@ const alert = computed(() => {
 
 <template>
   <div class="mx-auto flex max-w-6xl flex-col gap-4 sm:gap-5">
+    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
     <h1
       class="text-2xl font-semibold tracking-[-0.02em]"
       data-testid="view-title"
@@ -230,6 +281,35 @@ const alert = computed(() => {
       @check="env.recheck"
     >
       <ViewError v-if="error" what="the health figures" @retry="refresh()" />
+      <section
+        v-else-if="emptyRange"
+        class="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:px-5"
+        data-testid="health-empty-range"
+      >
+        <p class="flex-1 text-sm">
+          No turns {{ emptyRange.label }}.
+          <span class="text-muted-foreground"
+            >Last turn {{ formatDateTime(emptyRange.last) }}.</span
+          >
+        </p>
+        <div class="flex gap-2">
+          <Button
+            v-if="emptyRange.offer30d"
+            variant="outline"
+            size="sm"
+            data-testid="health-range-30d"
+            @click="env.setRange('30d')"
+            >Last 30 d</Button
+          >
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="health-range-all"
+            @click="env.setRange('all')"
+            >All time</Button
+          >
+        </div>
+      </section>
       <div v-else-if="health" class="flex flex-col gap-4 sm:gap-5">
         <div
           class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4"
@@ -270,12 +350,21 @@ const alert = computed(() => {
             v-for="(s, i) in secondary"
             :key="s.id"
             :class="[
-              'border-border',
+              'relative border-border',
               i % 2 === 1 && 'border-l',
               i >= 2 && 'border-t sm:border-t-0',
               i === 2 && 'sm:border-l',
             ]"
           >
+            <InfoPopover
+              v-if="s.why"
+              :label="s.label"
+              :text="s.why.text"
+              :unlocked-by="s.why.unlockedBy"
+              :docs-path="s.why.docsPath"
+              class="absolute top-2.5 right-3 z-10"
+              :testid="`secondary-${s.id}-info`"
+            />
             <NuxtLink
               :to="s.to"
               class="flex h-full items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-accent/30"

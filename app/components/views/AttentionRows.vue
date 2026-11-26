@@ -65,7 +65,9 @@ function rowOf(a: AttentionItem): Row {
         tone: "attention",
         subject: a.documentRef,
         code: false,
-        what: a.deleted ? "served, now deleted" : "served, changed since",
+        what: a.deleted
+          ? "served a deleted document"
+          : "served an older version",
         count: plural(a.turns, "turn"),
         to: conversations({ issue: "stale", document: a.documentRef }),
       };

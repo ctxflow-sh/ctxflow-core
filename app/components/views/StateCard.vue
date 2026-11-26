@@ -31,7 +31,9 @@ defineProps<{
     class="flex flex-col rounded-lg border bg-card"
     :class="[
       size === 'sm' ? 'p-3.5' : 'p-4 sm:p-5',
-      unavailable ? 'border-dashed border-warning/50' : 'border-border',
+      unavailable
+        ? 'border-dashed border-muted-foreground/40'
+        : 'border-border',
     ]"
     :data-testid="testid"
     :data-tone="tone"
