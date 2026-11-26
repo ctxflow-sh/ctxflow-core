@@ -127,15 +127,13 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     databaseHooks: {
       user: {
         create: {
-          // OAuth sign-up only with an email the provider verified: an unverified one would make
-          // an unverified user who could take invitations sent to that address. Returning false
+          // A user is created only with a verified email, whatever the path: the magic link
+          // creates verified users, and a social sign-up (redirect callback or ID token, any
+          // provider) carries the provider's email_verified. An unverified one would make an
+          // unverified user who could take invitations sent to that address. Returning false
           // aborts it; the callback sends the browser to `/login?error=unable_to_create_user`.
-          before: (user, ctx) =>
-            Promise.resolve(
-              ctx?.path.startsWith("/callback/") === true && !user.emailVerified
-                ? false
-                : undefined,
-            ),
+          before: (user) =>
+            Promise.resolve(user.emailVerified ? undefined : false),
         },
       },
       session: {
