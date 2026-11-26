@@ -299,6 +299,13 @@ function custodyKeyIdOf(list: readonly KeyValue[]): string | null {
     : null;
 }
 
+/** Adds the key id a resource declares to `keyIds`, up to {@link MAX_KEY_IDS_PER_REQUEST}. */
+function addKeyId(keyIds: Set<string>, list: readonly KeyValue[]): void {
+  const keyId = custodyKeyIdOf(list);
+  if (keyId !== null && keyIds.size < MAX_KEY_IDS_PER_REQUEST)
+    keyIds.add(keyId);
+}
+
 /**
  * Checks the whole request and returns what to append, or throws {@link Rejection} (400) or
  * {@link TooLarge} (413). Without `storeText`, any content key at any depth of any attribute
@@ -326,9 +333,7 @@ export function toLedgerBatch(
   for (const resource of request.resourceSpans) {
     checkAttributes("resource", resource.resource.attributes, counter);
     custodyMode = custodyModeOf(resource.resource.attributes) ?? custodyMode;
-    const keyId = custodyKeyIdOf(resource.resource.attributes);
-    if (keyId !== null && keyIds.size < MAX_KEY_IDS_PER_REQUEST)
-      keyIds.add(keyId);
+    addKeyId(keyIds, resource.resource.attributes);
     const resourcePayload: JsonValue = {
       attributes: attributesToPayload(resource.resource.attributes),
       droppedAttributesCount: resource.resource.droppedAttributesCount,
