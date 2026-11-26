@@ -4,9 +4,9 @@
 // Package set (union): (1) packages with code in .output/server/node_modules, (2) packages inlined into the server
 // chunks (read from the server source maps), (3) the runtime `dependencies` of package.json and their own
 // `dependencies`, which covers the client bundle (it has no source maps); nuxt is not expanded (build tooling).
-// Licence texts come from the installed packages (node_modules/.pnpm). A package without a licence file is listed with its declared licence (and the Apache-2.0 text when that is it) and a warning.
+// Licence texts come from the installed packages (node_modules/.pnpm). The build fails on an unknown or copyleft licence, and on a package with no licence file unless its licence needs no text or has a fallback in licenses/.
 // Static texts (fonts, shadcn, Apache-2.0 for the copied proto) are read from licenses/.
-// Usage: node scripts/third-party-notices.ts [out-file]   (default .output/public/third-party-notices.txt)
+// Usage: node scripts/third-party-notices.ts [out-file]   (default .output/THIRD_PARTY_NOTICES.txt)
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -272,7 +272,7 @@ ${staticText("shadcn-ui-LICENSE.txt")}
 ------------------------------------------------------------------------------
 
 server/ingest/otlp.proto is a modified, trimmed copy of opentelemetry-proto v1.5.0
-(Copyright 2019, OpenTelemetry Authors) and of google.rpc.Status (Copyright 2024 Google LLC),
+(Copyright 2019, OpenTelemetry Authors) and of google.rpc.Status (Copyright 2026 Google LLC),
 both under the Apache License 2.0:
 
 ${staticText("Apache-2.0.txt")}`,
@@ -289,10 +289,7 @@ ${staticText("Apache-2.0.txt")}`,
   return parts.join("\n");
 }
 
-const out = resolve(
-  ROOT,
-  process.argv[2] ?? ".output/public/third-party-notices.txt",
-);
+const out = resolve(ROOT, process.argv[2] ?? ".output/THIRD_PARTY_NOTICES.txt");
 if (!existsSync(OUTPUT)) throw new Error("No .output: run `pnpm build` first.");
 mkdirSync(dirname(out), { recursive: true });
 const pkgs = collect();
