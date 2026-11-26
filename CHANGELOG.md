@@ -10,6 +10,12 @@ Release notes for the product (v0.2) are in the docs repository: `docs/changelog
 - Turn text: `GET .../turns/:id/text` and the turn page show the prompt, the answer, each tool call's input, result and error, and each retrieved chunk's text, with a state when there is none (expired, over the cap, not received, Store text off).
 - Semantic conventions synced with ctxflow-edge `d378030`: `ctxflow.custody.mode` (shown on Data received, `custodyMode` in capabilities) and `ctxflow.custody.applied` accepted; keyed values `k:<key id>:<hex>`; `db.query.text` and `db.statement` are content (stored with Store text on, rejected with it off).
 - Hashes of different formats (plain sha256, keyed with another key id) are not comparable: lineage C6 gives `unknown` / `hash_not_comparable` (or compares versions for the pipeline), never a false stale (migration `0042_hash_format`).
+- Worker retired (ADR-013, M13 T11): the Adapters page, the worker setup, the adapter endpoints (`/api/.../adapters`, `GET /api/adapters/signing-key`, `GET /v1/adapters`), the signing code and the adapter schema are removed. `CTXFLOW_ADAPTER_SIGNING_KEY` is no longer read (a deployment that still sets it boots; delete the secret). Observer events (`index.change`, `source.version`) are still ingested, no longer advertised. The tables `adapter` and `adapter_version` stay until a later migration.
+- Copy: the ingest status and Data received name the ingestion (`EnvironmentStatus.ingestion`, was `observers`); unlock texts point to the ctxflow SDK and the collector (S6, S7, S9, S10) and S8 says the `ingest.*` spans count as S9 and S10.
+- Guide links are absolute URLs of `https://docs.ctxflow.sh`; the app no longer serves `/docs` and redirects the old paths (301). `markdown-it` removed.
+- API key dialog (ADR-014, M13 T12): the SDK path first, custody off by default and no HMAC key; a Custody switch adds `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` (`openssl rand -hex 32`). The default collector snippet no longer claims it removes content.
+- Custody key id: `ctxflow.custody.key_id` accepted (LOCAL SYNC of the semconv) and stored per side, agent and ingestion (migration `0043_custody_key_id`); `custodyKeyIds` in capabilities; Data received shows "Key configured" or warns when the two differ.
+- Login with GitHub (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, optional like Google); `/api/auth-providers` reports `{ google, github }`.
 
 ## [0.2.0] - 2026-11-24
 
