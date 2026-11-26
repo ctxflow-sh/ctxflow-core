@@ -10,6 +10,7 @@ import {
 } from "./generated";
 
 export {
+  CUSTODY_KEY_ID,
   CUSTODY_MODE,
   DIALECTS,
   FILTER_ALLOWED_KEYS,

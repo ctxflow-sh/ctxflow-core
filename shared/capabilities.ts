@@ -180,10 +180,44 @@ export interface SignalCapability {
 export const CUSTODY_MODES = ["off", "on", "collector"] as const;
 export type CustodyMode = (typeof CUSTODY_MODES)[number];
 
+/** A custody key id (`ctxflow.custody.key_id`): 8 lowercase hex that name a key without revealing it. */
+export const CUSTODY_KEY_ID_PATTERN = /^[0-9a-f]{8}$/;
+
+/**
+ * Key ids (`ctxflow.custody.key_id`, ADR-014) the SDK last declared, per side: `ingestion` from a
+ * process that sends `ingest.*` spans, `agent` from one that sends any other span. Null when that
+ * side never declared one (no key, or an SDK that does not declare it).
+ */
+export interface CustodyKeyIds {
+  agent: string | null;
+  ingestion: string | null;
+}
+
+/**
+ * What the declared key ids say: `unknown` when no side declared one (no key, or an SDK that does
+ * not declare it: never shown as "no key"), `configured` with the id when the declared ones agree,
+ * `mismatch` when the agent and the ingestion declare different ids (their values do not join).
+ */
+export type CustodyKeyState =
+  | { state: "unknown" }
+  | { state: "configured"; keyId: string }
+  | { state: "mismatch"; agent: string; ingestion: string };
+
+/** The {@link CustodyKeyState} of the key ids of an environment. */
+export function custodyKeyState(ids: CustodyKeyIds): CustodyKeyState {
+  const { agent, ingestion } = ids;
+  if (agent !== null && ingestion !== null && agent !== ingestion)
+    return { state: "mismatch", agent, ingestion };
+  const keyId = agent ?? ingestion;
+  return keyId === null ? { state: "unknown" } : { state: "configured", keyId };
+}
+
 /** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */
 export interface EnvironmentCapabilities {
   environmentId: string;
   signals: SignalCapability[];
   /** Custody mode the SDK last declared; null when no producer declared one. */
   custodyMode: CustodyMode | null;
+  /** Key ids last declared by the agent and the ingestion; two different ones do not join. */
+  custodyKeyIds: CustodyKeyIds;
 }

@@ -66,7 +66,11 @@ export default defineEventHandler(
             ),
           );
         const custodyQuery = tx
-          .select({ mode: environment.custodyMode })
+          .select({
+            mode: environment.custodyMode,
+            agentKeyId: environment.custodyKeyIdAgent,
+            ingestionKeyId: environment.custodyKeyIdIngestion,
+          })
           .from(environment)
           .where(
             and(
@@ -96,6 +100,10 @@ export default defineEventHandler(
             },
           ],
       CUSTODY_MODES.find((m) => m === custody[0]?.mode) ?? null,
+      {
+        agent: custody[0]?.agentKeyId ?? null,
+        ingestion: custody[0]?.ingestionKeyId ?? null,
+      },
     );
   },
 );

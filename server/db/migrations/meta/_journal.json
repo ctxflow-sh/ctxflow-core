@@ -302,6 +302,13 @@
       "when": 1796300000000,
       "tag": "0042_hash_format",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0043_custody_key_id",
+      "breakpoints": true
     }
   ]
 }

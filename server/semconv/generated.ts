@@ -406,6 +406,11 @@ export type DataOmissionKind = (typeof DataOmissionKind)[keyof typeof DataOmissi
 /** Resource attribute: the custody mode the SDK ran in (`CTXFLOW_CUSTODY`, ADR-014), so the core can show it. The SDK reports the mode it applied: `on` also when `collector` was asked but the exporter sends to ctxflow itself. */
 export const CUSTODY_MODE = "ctxflow.custody.mode";
 
+// LOCAL SYNC (M13 T12): ctxflow.custody.key_id added by hand ahead of the ctxflow-edge release, here,
+// in attributes.schema.json and in content-keys.json; the next `pnpm semconv:sync` replaces it.
+/** Resource attribute: the key id (8 lowercase hex, see KEY_ID_INPUT) of the customer key (CTXFLOW_HMAC_KEY) the SDK runs with, in any mode; absent without a key. Not secret: it names the key without revealing it. The core shows whether a key is configured and detects a key mismatch between ingestion and agent (different key ids, or keyed values `k:<key id>:...` of another key). */
+export const CUSTODY_KEY_ID = "ctxflow.custody.key_id";
+
 /** Resource attribute set by the ctxflow collector custody config (value `collector`) on everything it exports: the custody was applied there. A collector with the default config lets such spans pass although they declare `ctxflow.custody.mode=collector` (a chain custody collector -> default collector -> core). Trusted as set by your own collectors. */
 export const CUSTODY_APPLIED = "ctxflow.custody.applied";
 
@@ -658,6 +663,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.chunker_version",
   "ctxflow.chunks.count",
   "ctxflow.chunks.text_hashes",
+  "ctxflow.custody.key_id",
   "ctxflow.custody.len.status.description",
   "ctxflow.custody.mode",
   "ctxflow.data.kind",

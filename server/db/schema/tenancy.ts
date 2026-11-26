@@ -71,11 +71,22 @@ export const environment = pgTable(
      * or `collector`); null until a producer declares it.
      */
     custodyMode: text("custody_mode"),
+    /**
+     * Key id (`ctxflow.custody.key_id`, 8 hex, not secret) the agent side last declared; null
+     * until one does. The ingestion side apart: two different ids mean values that do not join.
+     */
+    custodyKeyIdAgent: text("custody_key_id_agent"),
+    /** Key id the ingestion side (a process that sends `ingest.*` spans) last declared. */
+    custodyKeyIdIngestion: text("custody_key_id_ingestion"),
   },
   (table) => [
     check(
       "environment_custody_mode_ck",
       sql`${table.custodyMode} in ('off', 'on', 'collector')`,
+    ),
+    check(
+      "environment_custody_key_id_ck",
+      sql`${table.custodyKeyIdAgent} ~ '^[0-9a-f]{8}$' and ${table.custodyKeyIdIngestion} ~ '^[0-9a-f]{8}$'`,
     ),
     // Composite FK: an environment can never point at a project of another tenant.
     foreignKey({

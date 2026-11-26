@@ -1,11 +1,11 @@
 /**
  * Writes the text of a request (ADR-014) in the transaction of its ledger append: the rows of
- * `span_text` and the custody mode the producer declared. «Store text» is read before the request
+ * `span_text` and the custody mode and key ids the producer declared. «Store text» is read before the request
  * is split ({@link projectStoresText}), so a project with it off rejects content before any write;
  * the append reads it again, so a switch between the two reads rolls the request back
  * ({@link TextNotStored}).
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import type { CustodyMode } from "../../shared/capabilities";
 import { environment, project, spanText } from "../db/schema";
 import type { IngestBatch } from "../ingest";
@@ -33,16 +33,59 @@ export async function projectStoresText(
   return row?.storeText === true;
 }
 
-/** Sets the custody mode of the environment when it changed (no write otherwise). */
-function custodyUpdate(tx: TenantTx, chain: LedgerContext, mode: CustodyMode) {
+/** What a request declared about custody; a null field was not declared and is left as it is. */
+type CustodyDeclaration = Pick<IngestBatch, "custodyMode" | "custodyKeyIds">;
+
+/** True when the request declared anything about custody. */
+function declaresCustody(d: CustodyDeclaration): boolean {
+  return (
+    d.custodyMode !== null ||
+    d.custodyKeyIds.agent !== null ||
+    d.custodyKeyIds.ingestion !== null
+  );
+}
+
+/**
+ * Sets the declared custody mode and key ids of the environment when one of them changed (no
+ * write otherwise); undefined when nothing was declared.
+ */
+function custodyUpdate(
+  tx: TenantTx,
+  chain: LedgerContext,
+  declared: CustodyDeclaration,
+) {
+  const { custodyMode: mode, custodyKeyIds: keys } = declared;
+  const set: {
+    custodyMode?: CustodyMode;
+    custodyKeyIdAgent?: string;
+    custodyKeyIdIngestion?: string;
+  } = {};
+  const changed: SQL[] = [];
+  if (mode !== null) {
+    set.custodyMode = mode;
+    changed.push(sql`${environment.custodyMode} is distinct from ${mode}`);
+  }
+  if (keys.agent !== null) {
+    set.custodyKeyIdAgent = keys.agent;
+    changed.push(
+      sql`${environment.custodyKeyIdAgent} is distinct from ${keys.agent}`,
+    );
+  }
+  if (keys.ingestion !== null) {
+    set.custodyKeyIdIngestion = keys.ingestion;
+    changed.push(
+      sql`${environment.custodyKeyIdIngestion} is distinct from ${keys.ingestion}`,
+    );
+  }
+  if (changed.length === 0) return undefined;
   return tx
     .update(environment)
-    .set({ custodyMode: mode })
+    .set(set)
     .where(
       and(
         eq(environment.tenantId, chain.tenantId),
         eq(environment.id, chain.environmentId),
-        sql`${environment.custodyMode} is distinct from ${mode}`,
+        or(...changed),
       ),
     );
 }
@@ -52,9 +95,16 @@ export async function recordCustodyMode(
   chain: LedgerContext,
   mode: CustodyMode,
 ): Promise<void> {
-  await withTenant(chain, (tx) => custodyUpdate(tx, chain, mode), {
-    projectId: chain.projectId,
-  });
+  await withTenant(
+    chain,
+    async (tx) => {
+      await custodyUpdate(tx, chain, {
+        custodyMode: mode,
+        custodyKeyIds: { agent: null, ingestion: null },
+      });
+    },
+    { projectId: chain.projectId },
+  );
 }
 
 /** The project does not store text and the request carries some: nothing is written. */
@@ -64,16 +114,16 @@ export class TextNotStored extends Error {}
 const INSERT_BATCH = 500;
 
 /**
- * The append hook that stores the texts and the custody mode of `ingest`; undefined when the
- * request has neither. Throws {@link TextNotStored} (after the queries, so the transaction rolls
+ * The append hook that stores the texts and the custody declaration (mode, key ids) of `ingest`;
+ * undefined when the request has neither. Throws {@link TextNotStored} (after the queries, so the transaction rolls
  * back) when the project has «Store text» off and there is text.
  */
 export function textHook(
   chain: LedgerContext,
-  ingest: Pick<IngestBatch, "texts" | "custodyMode">,
+  ingest: Pick<IngestBatch, "texts" | "custodyMode" | "custodyKeyIds">,
 ): AppendHook | undefined {
-  const { texts, custodyMode } = ingest;
-  if (texts.length === 0 && custodyMode === null) return undefined;
+  const { texts } = ingest;
+  if (texts.length === 0 && !declaresCustody(ingest)) return undefined;
   return async (tx, spanSeqs) => {
     const rows: (typeof spanText.$inferInsert)[] = texts.flatMap((span) =>
       span.texts.map((t) => {
@@ -114,8 +164,8 @@ export function textHook(
     for (let i = 0; i < rows.length; i += INSERT_BATCH) {
       writes.push(tx.insert(spanText).values(rows.slice(i, i + INSERT_BATCH)));
     }
-    if (custodyMode !== null)
-      writes.push(custodyUpdate(tx, chain, custodyMode));
+    const custody = custodyUpdate(tx, chain, ingest);
+    if (custody !== undefined) writes.push(custody);
     const [found] = await Promise.all([policy, ...writes]);
     if (rows.length > 0 && found?.[0]?.storeText !== true) {
       throw new TextNotStored();
