@@ -21,13 +21,13 @@ The project page shows the project id, the OTLP endpoint (with a copy button) an
 
 ## 4. Create an API key
 
-Open the project page, find the environment and press **Create key** in its section. **The secret is shown once**: copy it now. If you lose it, revoke it and create another. Keys look like `ctx_xxxxxxxx_...`. The same dialog shows the settings with your key already filled in (see step 5): **From the SDK** (the default) or **Through your collector** (optional), and a **Custody** switch, off by default. Custody off needs no HMAC key. Turn it on only if the text must stay in your network: the settings then add `CTXFLOW_CUSTODY` and a `CTXFLOW_HMAC_KEY` that you generate once with `openssl rand -hex 32` and set, with the same value, in the agent, the ingestion and the collector. There is also an **Open this environment** button that takes you to the Conversations view of that environment.
+Open the project page, find the environment and press **Create key** in its section. **The secret is shown once**: copy it now. If you lose it, revoke it and create another. Keys look like `ctx_xxxxxxxx_...`. The same dialog shows the settings with your key already filled in (see step 5): **From the SDK** (the default) or **Through your collector** (optional). There is also an **Open this environment** button that takes you to the Conversations view of that environment.
 
 A key sends data to one environment only. Use one key per service or deployment so you can revoke them one by one.
 
 ## 5. Send traces
 
-ctxflow receives OpenTelemetry traces over OTLP/HTTP. The minimum is the ctxflow SDK (`ctxflow-otel`) in your agent and in your ingestion pipeline, sending straight to ctxflow: nothing else to install in your network, and ctxflow never connects to your index or your sources (it learns about them from the ingestion spans the SDK sends). The ctxflow collector is optional: use it for third-party instrumentation or to keep the API key and the custody in one place. See the [SDK guide](https://docs.ctxflow.sh/instrument/python-sdk/) and the [collector guide](https://docs.ctxflow.sh/collector/deploy/).
+ctxflow receives OpenTelemetry traces over OTLP/HTTP. The minimum is the ctxflow SDK (`ctxflow-otel`) in your agent and in your ingestion pipeline, sending straight to ctxflow: nothing else to install in your network, and ctxflow never connects to your index or your sources (it learns about them from the ingestion spans the SDK sends). The ctxflow collector is optional: use it for third-party instrumentation or to keep the API key in one place. See the [SDK guide](https://docs.ctxflow.sh/instrument/python-sdk/) and the [collector guide](https://docs.ctxflow.sh/collector/deploy/).
 
 - Endpoint: `<core>/v1/traces`
 - Header: `Authorization: Bearer <key>`
@@ -43,7 +43,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
 The OTLP endpoint is also shown on the project page and on the empty-project screen of every environment view.
 
-**Text.** Message content (prompts, answers, retrieved chunks, tool inputs and results, error messages) is stored when the project's **Store text** setting is on, the default. It is kept apart from the evidence and deleted after the project's retention (30 days by default; set both on the project page). Metrics, hashes, ids and lineage stay after the text is deleted. With Store text off, a request that carries content is rejected with `400` and nothing is stored. By default the SDK sends the text (`CTXFLOW_CUSTODY` unset, that is `off`) and needs no key. To keep the text inside your network, choose custody: `CTXFLOW_CUSTODY=on` removes it in the SDK, `CTXFLOW_CUSTODY=collector` in your collector with its custody config. Custody needs a `CTXFLOW_HMAC_KEY` (`openssl rand -hex 32`), the same in the agent and the ingestion, see [Custody](https://docs.ctxflow.sh/data-and-privacy/custody/). Data received shows the custody mode the SDK declares and, when it declares a key, its id; it warns when more than one key was declared in the last 7 days.
+**Text.** Message content (prompts, answers, retrieved chunks, tool inputs and results, error messages) is stored when the project's **Store text** setting is on, the default. It is kept apart from the evidence and deleted after the project's retention (30 days by default; set both on the project page). Metrics, hashes, ids and lineage stay after the text is deleted. With Store text off, the content is dropped on arrival: the request is accepted (`200`), the span is kept without it and no text is stored. The SDK sends the text, ids and metadata as they are and needs no key. If the data must not leave your network, run ctxflow [self-hosted](https://docs.ctxflow.sh/).
 
 ## 6. See the results in the web app
 
@@ -123,7 +123,7 @@ To check what has arrived, ask the capabilities endpoint. It lists signals S1 to
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities"
-# {"environmentId":"...","custodyMode":"off","custodyKeys":[],
+# {"environmentId":"...",
 #  "signals":[{"signal":"S10","name":"Source reads","present":false,
 #   "firstSeen":null,"lastSeen":null,"coverage":null,"unlockedBy":"ingest.parse spans of the ctxflow SDK ...",
 #   "collected":true,"state":"never_seen","stoppedDaysAgo":null,"emitsOnChange":true,
@@ -131,7 +131,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities
 #   "unlocks":[{"kind":"metric","id":"C6","label":"..."},{"kind":"view","id":"sources","label":"Source freshness"}]}, ...]}
 ```
 
-If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the agent does not run the ctxflow SDK (and no collector scores usage for it), or the text was removed before usage was scored. `custodyMode` is the mode the SDK declared; `custodyKeys` the ids of the keys declared in the last 7 days (`[{ keyId, lastSeen }]`; more than one means values that do not join).
+If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the agent does not run the ctxflow SDK (and no collector scores usage for it), or the text did not reach the usage scoring.
 
 ### Conversations, turns and turn detail
 
@@ -256,7 +256,7 @@ For each chunk the agent retrieved, ctxflow says whether the document it came fr
   - `current`: the hash of the chunk equals the hash the source published at that time (`hash_match`).
   - `stale`: the source had been deleted (`source_deleted`) or its hash differed from the chunk's (`hash_mismatch`).
   - `ambiguous`: the retrieval fell inside the uncertainty window of the change (`within_poll_window`), or in a gap that a resync closes (`resync_gap`), or several sources or indexes disagree (`multiple_sources`, `multiple_indexes`). It may have been current or stale.
-  - `unknown`: ctxflow lacks something to judge. The reason says what: no `ctxflow.source_id` on the item (`no_source_id`), no `ctxflow.source_hash` (`no_item_hash`), no read of the source was seen before the retrieval (`source_not_observed`), the source read has a version but no hash of the original (`source_level_n1`), the source read has no hash (`no_published_hash`), the item and source hashes were made with different keys (`hash_not_comparable`), no source reads at all (`no_source_signal`) or no start time for the retrieval (`no_retrieval_time`).
+  - `unknown`: ctxflow lacks something to judge. The reason says what: no `ctxflow.source_id` on the item (`no_source_id`), no `ctxflow.source_hash` (`no_item_hash`), no read of the source was seen before the retrieval (`source_not_observed`), the source read has a version but no hash of the original (`source_level_n1`), the source read has no hash (`no_published_hash`), no source reads at all (`no_source_signal`) or no start time for the retrieval (`no_retrieval_time`).
 - **Index validity (C4)**, a second label: "in the index at that time", "removed from the index before", "not yet indexed", or "index state ambiguous". It is separate from C6: a chunk can be in the index and still stale against its source.
 
 **The C6 card** (Usage view and `C6` in `/metrics`) shows the share of stale items over the items with a known state. Next to it, always, the coverage: how many items are known, how many are **ambiguous**, and how many are unknown, split by reason. The card is `available` when every item is known, `partial` when some are not (the rate covers the known ones only), and `n/a` when none is known (no rate, never 0 %). "C6 on 3 of 5 sources" counts the sources with at least one known item. Items retrieved before the first source read stay unknown; only later retrievals can be judged.
@@ -269,7 +269,6 @@ What to send to unlock each part:
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Any C6 verdict, the C6 card, `stale_context` | S10: the ctxflow SDK in your ingestion (`ingest.parse`), and `ctxflow.source_id` and `ctxflow.source_version` on the retrieved items                             |
 | A hash to compare (otherwise `no_item_hash`) | `ctxflow.source_hash` on the retrieved items, see [Source identity](https://docs.ctxflow.sh/instrument/retrieval/#source-identity) (the SDK ingestion writes it) |
-| Comparable hashes (`hash_not_comparable`)    | The same `CTXFLOW_HMAC_KEY` in the agent and the ingestion, or no key in both; Data received warns when more than one key id was declared                        |
 | Whether the chunk was in the index (C4)      | S9: the ctxflow SDK in your ingestion (`ingest.upsert`)                                                                                                          |
 
 ### Actions per user
