@@ -202,7 +202,7 @@ type C6GroupRow = {
 };
 
 /** A source served stale in the slice: the turns it was served in and whether it was deleted. */
-export interface StaleSource {
+interface StaleSource {
   sourceId: string;
   turns: number;
   deleted: boolean;
