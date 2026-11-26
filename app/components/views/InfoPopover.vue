@@ -47,6 +47,7 @@ defineProps<{
       <NuxtLink
         v-if="docsPath"
         :to="docsPath"
+        target="_blank"
         class="inline-flex items-center gap-1 text-primary underline underline-offset-2"
         data-testid="doc-link"
         ><BookOpen class="size-3.5" aria-hidden="true" />guide</NuxtLink

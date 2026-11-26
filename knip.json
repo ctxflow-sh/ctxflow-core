@@ -18,13 +18,7 @@
     "scripts/**/*.ts"
   ],
   "eslint": { "config": ["eslint.config.mjs", "eslint.quality.config.mjs"] },
-  "ignoreDependencies": [
-    "esbuild",
-    "wrangler",
-    "jscpd",
-    "vue-tsc",
-    "@types/markdown-it"
-  ],
+  "ignoreDependencies": ["esbuild", "wrangler", "jscpd", "vue-tsc"],
   "ignoreIssues": { "workers/entry.ts": ["unlisted"] },
   "ignore": [
     "server/ingest/otlp.generated.*",

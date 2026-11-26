@@ -73,6 +73,7 @@ const { active } = useActiveEnvironment();
         <li>
           <NuxtLink
             :to="DOCS_HREF"
+            target="_blank"
             class="text-primary underline-offset-4 hover:underline"
             data-testid="home-docs-onboarding"
             >Getting started</NuxtLink
@@ -81,6 +82,7 @@ const { active } = useActiveEnvironment();
         <li>
           <NuxtLink
             :to="QUICKSTART_HREF"
+            target="_blank"
             class="text-primary underline-offset-4 hover:underline"
             data-testid="home-docs-quickstart"
             >Send data from your agent (SDK and collector)</NuxtLink

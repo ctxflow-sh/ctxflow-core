@@ -19,6 +19,7 @@ import {
   Users,
   Wrench,
 } from "@lucide/vue";
+import { DOCS } from "#shared/docs";
 
 export interface EnvironmentNavItem {
   /** Stable id: the sidebar marks exactly one item active, by id. */
@@ -94,7 +95,7 @@ export interface OrganizationNavItem {
 export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
   { id: "members", href: "/members", label: "Members", icon: Users },
   { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
-  { id: "docs", href: "/docs", label: "Docs", icon: BookOpen },
+  { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
 
 /** Path of an environment (or of one of its views, with `segment`). */

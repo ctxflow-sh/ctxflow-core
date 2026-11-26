@@ -1,12 +1,13 @@
 /** Where a customer sends traces, and the guide that explains how. */
+import { DOCS } from "#shared/docs";
 
-/** Customer guide, served by the app itself (public, no sign-in needed). */
-export const DOCS_HREF = "/docs/onboarding";
+/** Getting started on the docs site. */
+export const DOCS_HREF = DOCS.quickstart;
 
-/** Edge quickstart: the collector path (topology A) and the direct path (topology B). */
-export const QUICKSTART_HREF = "/docs/quickstart";
-export const QUICKSTART_COLLECTOR_HREF = `${QUICKSTART_HREF}#4a-topology-a-sdk-collector-core`;
-export const QUICKSTART_DIRECT_HREF = `${QUICKSTART_HREF}#4b-topology-b-sdk-core-directly`;
+/** The SDK guide; the collector path (topology A) and the direct path (topology B). */
+export const QUICKSTART_HREF = DOCS.pythonSdk;
+export const QUICKSTART_COLLECTOR_HREF = DOCS.collectorDeploy;
+export const QUICKSTART_DIRECT_HREF = DOCS.whereToSend;
 
 /** OTLP/HTTP traces endpoint of the server at `origin`. */
 export function otlpEndpoint(origin: string): string {
