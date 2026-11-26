@@ -356,12 +356,18 @@ const lagRow = z.object({
   measured: count,
   pending: count,
   unmeasurable: count,
+  not_comparable: count,
   median_s: z.number().nullable(),
   p95_s: z.number().nullable(),
   max_s: z.number().nullable(),
   oldest_pending_s: z.number().nullable(),
   uncertainty_s: z.number().nullable(),
 });
+
+/** hash_not_comparable: the hashes on the two sides were made with different keys. */
+const HASH_FORMATS =
+  "the source and the index carry hashes made with different keys (or one without a key), which cannot be compared";
+const LAG_NOT_COMPARABLE = `Lag is not measured: ${HASH_FORMATS}.`;
 
 const PIPELINE_LAG =
   "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated.";
@@ -403,6 +409,9 @@ async function readLag(
       (count(*) filter (where measurable and (matched_at is null
                           or matched_at >= ${to}::timestamptz)))::int as pending,
       (count(*) filter (where not measurable))::int as unmeasurable,
+      (count(*) filter (where not measurable
+                          and unmeasurable_reason = 'hash_not_comparable'))::int
+        as not_comparable,
       (percentile_cont(0.5) within group (order by lag_s)
          filter (where measurable and matched_at < ${to}::timestamptz))::float8 as median_s,
       (percentile_cont(0.95) within group (order by lag_s)
@@ -421,6 +430,12 @@ async function readLag(
     row.measured + row.pending + row.unmeasurable === 0
   ) {
     return unavailable("No source change in this range.", null);
+  }
+  if (
+    row.measured + row.pending === 0 &&
+    row.not_comparable === row.unmeasurable
+  ) {
+    return unavailable(LAG_NOT_COMPARABLE, KEY_UNLOCK, OBSERVER_DOCS.S10);
   }
   if (row.measured + row.pending === 0) {
     return unavailable(
@@ -442,9 +457,21 @@ async function readLag(
   };
   if (row.unmeasurable === 0) return available(stats);
   const changes = row.unmeasurable === 1 ? "change" : "changes";
+  if (row.not_comparable === row.unmeasurable) {
+    return partial(
+      stats,
+      `${row.unmeasurable} source ${changes} cannot be measured: ${HASH_FORMATS}.`,
+      KEY_UNLOCK,
+      OBSERVER_DOCS.S10,
+    );
+  }
+  const formats =
+    row.not_comparable > 0
+      ? ` (${row.not_comparable} of them: ${HASH_FORMATS})`
+      : "";
   return partial(
     stats,
-    `${row.unmeasurable} source ${changes} cannot be measured: lag needs content hashes on both sides (N2).`,
+    `${row.unmeasurable} source ${changes} cannot be measured: lag needs content hashes on both sides (N2)${formats}.`,
     N2_UNLOCK,
     OBSERVER_DOCS.S10,
   );

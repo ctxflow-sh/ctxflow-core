@@ -3,7 +3,7 @@ import { CUSTODY_HMAC_PREFIX, RETRIEVAL_SPAN } from "../../semconv/generated";
 import {
   nanoToDate,
   statusOfCode,
-  CONTENT_HASH,
+  SHA256_HEX,
   docIndex,
   nonEmpty,
   stringifyScalars,
@@ -114,7 +114,7 @@ function readDocuments(
     if (hmac?.[1] !== undefined) {
       const i = docIndex(hmac[1]);
       const hash = attrs.string(key);
-      if (i !== undefined && hash !== undefined && CONTENT_HASH.test(hash)) {
+      if (i !== undefined && hash !== undefined && SHA256_HEX.test(hash)) {
         doc(i).contentHash = hash;
       }
       continue;

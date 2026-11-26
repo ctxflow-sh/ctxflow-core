@@ -9,7 +9,7 @@
 --   * `context_item_resolved`: `content_mismatch` only when both text hashes have one format (an
 --     equality join, as the hash fallback of `chunk_ref_of`, never matches across formats).
 --   * `source_change_lag`: the lag is measurable only when the index has hashes of the source
---     event's format.
+--     event's format; the new last column `unmeasurable_reason` says `hash_not_comparable`.
 -- Same-format data gives the same verdicts as before.
 CREATE FUNCTION "hash_scheme"(p_hash text)
 RETURNS text
@@ -537,7 +537,13 @@ SELECT
   CASE WHEN m.matched_at IS NOT NULL
        THEN greatest(0, extract(epoch FROM m.matched_at - s.observed_at))::float8 END AS lag_s,
   (extract(epoch FROM s.observed_at - coalesce(s.since, s.observed_at - make_interval(secs => s.poll_interval_s), s.observed_at))
-   + coalesce(m.index_window_s, 0))::float8 AS uncertainty_s
+   + coalesce(m.index_window_s, 0))::float8 AS uncertainty_s,
+  -- Why a change with a hash is not measurable: the index has hashes of the source, in another
+  -- format only (null otherwise).
+  CASE WHEN NOT m.measurable AND s.op <> 'delete' AND s.source_hash IS NOT NULL
+            AND coalesce(ih.has_hash, false)
+            AND NOT (hash_scheme(s.source_hash) = ANY (ih.schemes))
+       THEN 'hash_not_comparable' END AS unmeasurable_reason
 FROM source_event s
 LEFT JOIN (SELECT DISTINCT tenant_id, project_id, environment_id FROM index_event
            WHERE source_hash IS NOT NULL) eh

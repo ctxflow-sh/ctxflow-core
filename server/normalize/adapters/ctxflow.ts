@@ -70,7 +70,7 @@ import {
   nanoToDate,
   nanoToTimestamp,
   statusOfCode,
-  CONTENT_HASH,
+  SHA256_HEX,
   docIndex,
   firstNonEmpty,
   nonEmpty,
@@ -154,7 +154,7 @@ function documentKeys(a: AdapterInput["spanAttributes"]): DocumentKeys {
     )?.[1];
     const i = content === undefined ? undefined : docIndex(content);
     const hash = i === undefined ? undefined : a.string(key);
-    if (i !== undefined && hash !== undefined && CONTENT_HASH.test(hash)) {
+    if (i !== undefined && hash !== undefined && SHA256_HEX.test(hash)) {
       hashes.set(i, hash);
     }
   }
