@@ -41,13 +41,17 @@ const ITEM_CONTENT_KEY = new RegExp(
   ).join("|")})$`,
 );
 
-/** True for a key a turn shows: an input, an output or an item text. */
-export function isRoleKey(key: string): boolean {
+/** True for an input or output key (prompt, answer, tool arguments and results). */
+export function isInputOutputKey(key: string): boolean {
   return (
     (INPUT_KEYS as readonly string[]).includes(key) ||
-    (OUTPUT_KEYS as readonly string[]).includes(key) ||
-    ITEM_CONTENT_KEY.test(key)
+    (OUTPUT_KEYS as readonly string[]).includes(key)
   );
+}
+
+/** True for the key of an item text, any rank. */
+export function isItemTextKey(key: string): boolean {
+  return ITEM_CONTENT_KEY.test(key);
 }
 
 for (const key of [...INPUT_KEYS, ...OUTPUT_KEYS, ...itemContentKeys(0)]) {

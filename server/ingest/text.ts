@@ -5,7 +5,7 @@
  */
 import { anyValueToJson } from "./custody";
 import type { AnyValue, KeyValue } from "./otlp-schema";
-import { isRoleKey } from "../text/roles";
+import { isInputOutputKey, isItemTextKey } from "../text/roles";
 
 /** Most UTF-8 bytes kept of one attribute value; the rest is cut (`truncated`). */
 const MAX_TEXT_BYTES_PER_ATTRIBUTE = 64 * 1024;
@@ -95,10 +95,18 @@ export function draftTexts(
   budget: { rows: number },
 ): TextDraft[] {
   const limit = Math.max(0, Math.min(MAX_TEXT_ROWS_PER_SPAN, budget.rows));
-  const shown = (r: RawText): boolean =>
-    r.location === "status" ||
-    (r.location === "span" && isRoleKey(r.attribute.key));
-  const ordered = [...raw.filter(shown), ...raw.filter((r) => !shown(r))];
+  // What the turn shows first comes first: inputs, outputs and the status message, then item
+  // texts, then the rest.
+  const priority = (r: RawText): number => {
+    if (r.location === "status") return 0;
+    if (r.location !== "span") return 2;
+    if (isInputOutputKey(r.attribute.key)) return 0;
+    return isItemTextKey(r.attribute.key) ? 1 : 2;
+  };
+  const shown = (r: RawText): boolean => priority(r) < 2;
+  const ordered = [0, 1, 2].flatMap((p) =>
+    raw.filter((r) => priority(r) === p),
+  );
   const keep = raw.length <= limit ? raw.length : Math.max(0, limit - 1);
   budget.rows -= keep;
   let room = MAX_TEXT_BYTES_PER_SPAN;

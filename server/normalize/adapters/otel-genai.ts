@@ -59,7 +59,7 @@ const ADAPTER = "otel-genai";
 const VERSION = "5";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
-const LLM_OPERATIONS: ReadonlySet<string> = new Set([
+export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
   "chat",
   "text_completion",
   "generate_content",

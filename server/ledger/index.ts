@@ -245,22 +245,35 @@ export function appendSpans(
   );
 }
 
-/** Most spans {@link traceSpanParents} reads of one trace. */
+/** Most spans {@link traceSpanTree} reads of one trace. */
 const MAX_TRACE_SPANS = 50_000;
 
+/** A span of a trace: its parent (`""` for a root) and whether it carries one of the marks. */
+export interface TraceSpanNode {
+  parent: string;
+  marked: boolean;
+}
+
 /**
- * The parent of every span of a trace (`""` for a root), read on `tx` (inside the caller's
- * `withTenant` / `withEnvironment`), by the chain-trace index. At most {@link MAX_TRACE_SPANS}.
+ * Every span of a trace with its parent, read on `tx` (inside the caller's `withTenant` /
+ * `withEnvironment`), by the chain-trace index. A span is `marked` when one of its attributes is
+ * a string `key` with one of the `values` of a mark. At most {@link MAX_TRACE_SPANS}.
  */
-export async function traceSpanParents(
+export async function traceSpanTree(
   tx: TenantTx,
   ctx: LedgerContext,
   traceId: string,
-): Promise<Map<string, string>> {
+  marks: readonly { key: string; values: readonly string[] }[],
+): Promise<Map<string, TraceSpanNode>> {
+  const pairs = marks.flatMap((m) => m.values.map((v) => `${m.key}=${v}`));
   const rows = await tx
     .select({
       spanId: evidenceEvent.spanId,
       parent: sql<string>`coalesce(${evidenceEvent.payload} -> 'span' ->> 'parentSpanId', '')`,
+      marked: sql<boolean>`exists (select 1
+        from jsonb_array_elements(${evidenceEvent.payload} -> 'span' -> 'attributes') a
+        where (a ->> 'key') || '=' || (a -> 'value' ->> 'stringValue')
+              = any (${sql.param(pairs)}::text[]))`,
     })
     .from(evidenceEvent)
     .where(
@@ -273,7 +286,11 @@ export async function traceSpanParents(
     .orderBy(asc(evidenceEvent.seq))
     .limit(MAX_TRACE_SPANS);
   return new Map(
-    rows.flatMap((r) => (r.spanId === null ? [] : [[r.spanId, r.parent]])),
+    rows.flatMap((r) =>
+      r.spanId === null
+        ? []
+        : [[r.spanId, { parent: r.parent, marked: r.marked }]],
+    ),
   );
 }
 
