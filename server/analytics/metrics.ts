@@ -19,7 +19,7 @@ import {
 } from "#shared/metrics";
 import { c6Unavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
-import { c6Aggregate } from "./lineage";
+import { c6Aggregate, type C6Aggregate } from "./lineage";
 import { environmentSignal } from "../db/schema";
 import { inChain, sliceFilters } from "./slice";
 import { metricTurn } from "./views";
@@ -113,8 +113,10 @@ async function c6Result(
   chain: LedgerContext,
   query: MetricsQuery,
   base: Pick<MetricResult, "id" | "label" | "unit" | "definition">,
+  given?: C6Aggregate,
 ): Promise<MetricResult> {
-  const { stale, current, coverage } = await c6Aggregate(tx, chain, query);
+  const { stale, current, coverage } =
+    given ?? (await c6Aggregate(tx, chain, query));
   const why = c6Unavailable(coverage);
   if (why !== null) return unavailableResult(base, why, coverage);
   const denominator = stale + current;
@@ -144,6 +146,8 @@ export async function environmentMetrics(
   tx: TenantTx,
   chain: LedgerContext,
   query: MetricsQuery,
+  /** C6 of the same slice when the caller already has it (it is not read again). */
+  c6?: C6Aggregate,
 ): Promise<EnvironmentMetrics> {
   const present = await presentSignals(tx, chain);
   const hasRetrieval = await anyRetrievalCall(tx, chain);
@@ -163,7 +167,7 @@ export async function environmentMetrics(
       continue;
     }
     if (id === "C6") {
-      metrics.push(await c6Result(tx, chain, query, base));
+      metrics.push(await c6Result(tx, chain, query, base, c6));
       continue;
     }
     const { numerator, denominator } = totals.get(id) ?? {

@@ -83,6 +83,8 @@ export interface HealthSummary {
   range: { from: string | null; to: string | null };
   /** Turns in the range. */
   turns: number;
+  /** ISO 8601: the newest turn of the environment, of all time (an empty range says when data last came). */
+  lastTurnAt: string | null;
   /**
    * Each tile as numerator over denominator. `unavailable` when a signal it needs is missing
    * (`unlockedBy` set) or there is nothing to count in the range (`unlockedBy` null).

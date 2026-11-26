@@ -6,7 +6,6 @@
  * function of the database: the caller opens the tenant transaction (`withEnvironment`).
  */
 import { and, count, eq, inArray, max, sql, type SQL } from "drizzle-orm";
-import { z } from "zod";
 import type { AgentRef } from "#shared/agent-read";
 import {
   SIGNAL_CATALOG,
@@ -49,7 +48,7 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { indexHealth, sourceFreshness } from "./data-views";
 import { readNeverRetrieved } from "./data-views-retrieval";
-import { withoutJit } from "./lineage";
+import { c6Aggregate } from "./lineage";
 import {
   anyRetrievalCall,
   environmentMetrics,
@@ -137,20 +136,30 @@ async function turnsOf(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
-): Promise<{ total: number; byDay: HealthSummary["turnsByDay"] }> {
-  const where = [...inChain(turn, chain), ...turnRange(query)];
+): Promise<{
+  total: number;
+  byDay: HealthSummary["turnsByDay"];
+  lastTurnAt: Date | null;
+}> {
+  const range = turnRange(query);
+  const where = [...inChain(turn, chain), ...range];
+  const inRange = range.length === 0 ? sql`true` : and(...range);
+  // One scan of the environment's turns: the count in the range and the newest of all time.
   const [row] = await tx
     .select({
-      n: count(),
-      newest: sql`max(${occurredAt})`.mapWith(turn.startedAt),
+      n: sql`count(*) filter (where ${inRange})`.mapWith(Number),
+      newest: sql`max(${occurredAt}) filter (where ${inRange})`.mapWith(
+        turn.startedAt,
+      ),
+      last: sql`max(${occurredAt})`.mapWith(turn.startedAt),
     })
     .from(turn)
-    .where(and(...where));
+    .where(and(...inChain(turn, chain)));
   const total = row?.n ?? 0;
-  const end =
-    query.to !== undefined
-      ? new Date(Date.parse(query.to) - 1)
-      : (row?.newest ?? new Date());
+  // The sparkline ends at `to`; with only `from` (a preset), today; with no range, the newest turn.
+  let end = row?.newest ?? new Date();
+  if (query.to !== undefined) end = new Date(Date.parse(query.to) - 1);
+  else if (query.from !== undefined) end = new Date();
   const lastDay = Date.UTC(
     end.getUTCFullYear(),
     end.getUTCMonth(),
@@ -177,7 +186,7 @@ async function turnsOf(
     const key = new Date(firstDay + i * DAY_MS).toISOString().slice(0, 10);
     return { day: key, turns: counts.get(key) ?? 0 };
   });
-  return { total, byDay };
+  return { total, byDay, lastTurnAt: row?.last ?? null };
 }
 
 /** Logical tool calls in the range (a client and server pair counts once), any kind. */
@@ -265,37 +274,6 @@ async function failedByTool(
     .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
 }
 
-const staleRow = z.object({
-  source_id: z.string(),
-  turns: z.number(),
-  deleted: z.boolean(),
-  total: z.number(),
-});
-
-/**
- * Documents served stale (C6 `stale`) in the range, by turns, most first: the first
- * {@link MAX_ATTENTION} and how many there are in all.
- */
-async function staleDocuments(
-  tx: TenantTx,
-  chain: LedgerContext,
-  query: HealthQuery,
-): Promise<{ rows: z.infer<typeof staleRow>[]; total: number }> {
-  await withoutJit(tx);
-  const result = await tx.execute(sql`
-    select source_id, count(distinct turn_id)::int as turns,
-           bool_or(source_reason_code = 'source_deleted') as deleted,
-           (count(*) over ())::int as total
-    from c6_slice(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId},
-      ${query.from ?? null}::timestamptz, ${query.to ?? null}::timestamptz, null::bigint)
-    where source_state = 'stale' and source_id is not null
-    group by source_id
-    order by turns desc, source_id
-    limit ${MAX_ATTENTION}`);
-  const rows = result.map((r) => staleRow.parse(r));
-  return { rows, total: rows[0]?.total ?? 0 };
-}
-
 /** Signals active over the signals this version collects, and the stopped ones. */
 async function capabilitiesOf(
   tx: TenantTx,
@@ -358,6 +336,11 @@ export async function environmentHealth(
     .concat(DATA_VIEW_CATALOG["index-health"].requires)
     .every((s) => present.has(s));
 
+  // C6 is read once: the tile and the stale rows come from the same `c6_slice`.
+  const c6 =
+    unavailableWhy(METRIC_CATALOG.C6, present, hasRetrieval) === null
+      ? c6Aggregate(tx, chain, query, { staleSources: MAX_ATTENTION })
+      : Promise.resolve(undefined);
   const [
     metrics,
     turns,
@@ -369,7 +352,7 @@ export async function environmentHealth(
     caps,
     sources,
   ] = await Promise.all([
-    environmentMetrics(tx, chain, query),
+    c6.then((given) => environmentMetrics(tx, chain, query, given)),
     turnsOf(tx, chain, query),
     failedWhy === null ? logicalCalls(tx, chain, query) : 0,
     noRetrievalWhy === null ? noRetrievalByAgent(tx, chain, query) : [],
@@ -382,10 +365,7 @@ export async function environmentHealth(
       : null,
   ]);
   const stale = metricFigure(metrics.metrics, "C6");
-  const staleDocs =
-    stale.status === "unavailable"
-      ? { rows: [], total: 0 }
-      : await staleDocuments(tx, chain, query);
+  const staleDocs = (await c6)?.staleSources ?? { rows: [], total: 0 };
 
   const noRetrievalTurns = noRetrieval.reduce((n, r) => n + r.turns, 0);
   const failedCalls = failed.reduce((n, r) => n + r.calls, 0);
@@ -412,7 +392,7 @@ export async function environmentHealth(
     ...failed.map((f): AttentionItem => ({ kind: "failed_tool", ...f })),
     ...staleDocs.rows.map((d): AttentionItem => ({
       kind: "stale_document",
-      documentRef: d.source_id,
+      documentRef: d.sourceId,
       deleted: d.deleted,
       turns: d.turns,
     })),
@@ -450,6 +430,7 @@ export async function environmentHealth(
     environmentId: chain.environmentId,
     range: { from: query.from ?? null, to: query.to ?? null },
     turns: turns.total,
+    lastTurnAt: turns.lastTurnAt?.toISOString() ?? null,
     tiles,
     turnsByDay: turns.byDay,
     contextUsed,
