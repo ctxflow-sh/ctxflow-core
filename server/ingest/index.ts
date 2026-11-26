@@ -95,8 +95,11 @@ interface Checked extends Trimmed {
 
 /**
  * The drops of a list around `check` (the custody guard, or the text split that takes content
- * off): unknown and too long keys first; then `check` and the semantic conventions over every
- * other attribute; last the count cap and the value limits on what the ledger keeps.
+ * off), in this order: unknown and too long keys are left out; then every other attribute, whatever
+ * its position, has its `AnyValue` structure checked (one member, int64 range, base64) and its known
+ * keys validated against the semantic conventions, so an invalid known value rejects the request
+ * even when it holds content; then `check`; last the count cap and the value limits on what the
+ * ledger keeps.
  */
 function trimmed(
   where: string,
@@ -105,8 +108,9 @@ function trimmed(
   check: (list: KeyValue[]) => KeyValue[],
 ): Checked {
   const keys = trimKeys(list, tally);
+  attributesToPayload(keys.kept);
+  validateList(where, keys.kept);
   const checked = check(keys.kept);
-  validateList(where, checked);
   const count = capCount(checked, tally);
   const values = trimValues(count.kept, tally);
   return {
