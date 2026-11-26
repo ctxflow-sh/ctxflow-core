@@ -2,6 +2,7 @@
 import AppSidebar from "@/components/app/AppSidebar.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { environmentPath } from "@/lib/nav";
 
 const session = useSession();
 const { load: loadRole } = useOrgRole();
@@ -10,11 +11,11 @@ onMounted(loadRole);
 watch(() => session.value?.session.activeOrganizationId, loadRole);
 
 const shell = useShell();
-/** Keys live in the project page until the Keys view arrives (phase 3b). */
+/** The Keys view of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
-  shell.projectId.value === null
+  shell.projectId.value === null || shell.environmentId.value === null
     ? "/projects"
-    : `/projects/${shell.projectId.value}`,
+    : environmentPath(shell.projectId.value, shell.environmentId.value, "keys"),
 );
 const barEnvironmentId = computed(() =>
   shell.onEnvironment.value ? shell.environmentId.value : null,
@@ -23,7 +24,7 @@ const barEnvironmentId = computed(() =>
 
 <template>
   <SidebarProvider>
-    <AppSidebar :shell="shell" :keys-to="keysTo" />
+    <AppSidebar :shell="shell" />
     <!-- SidebarInset is the page <main>: no nested main. -->
     <SidebarInset class="min-w-0">
       <ContextBar

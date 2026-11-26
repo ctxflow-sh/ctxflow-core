@@ -9,6 +9,7 @@ import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -138,6 +139,7 @@ const conversationTo = (row: { conversationId: number | null }) =>
 
 <template>
   <div class="mx-auto max-w-6xl">
+    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
     <ViewHeader
       title="Tools"
       info="Tool calls made on behalf of each end user. Identity is the user id as the agent sent it; it is not verified."

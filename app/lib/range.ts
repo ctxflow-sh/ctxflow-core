@@ -102,3 +102,41 @@ export function toLocalInput(value: string, role: BoundRole): string {
 export function fromLocalInput(value: string): string {
   return value === "" ? "" : `${value}:00Z`;
 }
+
+/** Ranges of the range picker: the last 24 hours, 7 or 30 days, or all time (no bounds). */
+export const RANGE_PRESETS = ["24h", "7d", "30d", "all"] as const;
+export type RangePreset = (typeof RANGE_PRESETS)[number];
+
+/** Label of each preset in the picker. */
+export const RANGE_PRESET_LABEL: Record<RangePreset, string> = {
+  "24h": "24 h",
+  "7d": "7 d",
+  "30d": "30 d",
+  all: "All time",
+};
+
+const PRESET_MS: Record<RangePreset, number | null> = {
+  "24h": 86_400_000,
+  "7d": 7 * 86_400_000,
+  "30d": 30 * 86_400_000,
+  all: null,
+};
+
+/** The preset `value` names; null when it names none. */
+export function rangePresetOf(value: unknown): RangePreset | null {
+  return RANGE_PRESETS.find((p) => p === value) ?? null;
+}
+
+/** Length of a preset in ms; null for all time. */
+export function presetMs(preset: RangePreset): number | null {
+  return PRESET_MS[preset];
+}
+
+/** `from` of a preset counted back from `anchorMs` (ISO 8601); undefined for all time. */
+export function presetFrom(
+  preset: RangePreset,
+  anchorMs: number,
+): string | undefined {
+  const ms = PRESET_MS[preset];
+  return ms === null ? undefined : new Date(anchorMs - ms).toISOString();
+}

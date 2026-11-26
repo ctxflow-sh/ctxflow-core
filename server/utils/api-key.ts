@@ -6,7 +6,9 @@ import {
   API_KEY_REJECTION_REASONS,
   type ApiKeyRejectionReason,
   type ApiKeySummary,
+  type CreatedApiKey,
 } from "#shared/tenancy";
+import type { TenantTx } from "./tenant";
 
 /** Secret format: `ctx_<8 hex>_<43 base64url chars>` (256 bits of randomness). */
 const SECRET_RE = /^ctx_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/;
@@ -25,7 +27,7 @@ export function hashApiKey(secret: string): string {
 }
 
 /** New secret and its stored parts. The secret is never persisted. */
-export function generateApiKey(): {
+function generateApiKey(): {
   secret: string;
   prefix: string;
   hash: string;
@@ -76,6 +78,7 @@ export const apiKeySummaryColumns = {
   revokedAt: apiKey.revokedAt,
   lastRejectedAt: apiKey.lastRejectedAt,
   lastRejectionReason: apiKey.lastRejectionReason,
+  replacedById: apiKey.replacedById,
 };
 
 /** Wire shape of a key row: ISO timestamps, no hash. */
@@ -88,6 +91,7 @@ export function toApiKeySummary(row: {
   revokedAt: Date | null;
   lastRejectedAt: Date | null;
   lastRejectionReason: string | null;
+  replacedById: string | null;
 }): ApiKeySummary {
   return {
     id: row.id,
@@ -98,12 +102,36 @@ export function toApiKeySummary(row: {
     revokedAt: row.revokedAt?.toISOString() ?? null,
     lastRejectedAt: row.lastRejectedAt?.toISOString() ?? null,
     lastRejectionReason: rejectionReason(row.lastRejectionReason),
+    replacedById: row.replacedById,
   };
 }
 
 /** The stored reason when it is a known one (a CHECK constraint keeps the column to them). */
 function rejectionReason(value: string | null): ApiKeyRejectionReason | null {
   return API_KEY_REJECTION_REASONS.find((r) => r === value) ?? null;
+}
+
+/**
+ * Inserts a new key for an environment of the tenant and returns it with its secret: the only time
+ * the secret exists outside the caller (just its hash is stored). Runs in the caller's transaction.
+ */
+export async function insertApiKey(
+  tx: TenantTx,
+  key: {
+    tenantId: string;
+    projectId: string;
+    environmentId: string;
+    name: string;
+    createdBy: string;
+  },
+): Promise<CreatedApiKey> {
+  const { secret, prefix, hash } = generateApiKey();
+  const [created] = await tx
+    .insert(apiKey)
+    .values({ id: crypto.randomUUID(), ...key, prefix, hash })
+    .returning(apiKeySummaryColumns);
+  if (!created) throw new Error("api_key insert returned no row");
+  return { ...toApiKeySummary(created), secret };
 }
 
 /** Resolves an `Authorization: Bearer <key>` header value, or null when absent or invalid. */

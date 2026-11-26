@@ -33,8 +33,6 @@ import {
 
 const props = defineProps<{
   shell: ReturnType<typeof useShell>;
-  /** Where Keys goes until the Keys view exists. */
-  keysTo: string;
 }>();
 
 const session = useSession();
@@ -51,12 +49,10 @@ watch(
 
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
-/** Link of an environment view; Keys stays on the project page for now. */
-function hrefOf(id: string, segment: string): string | null {
+/** Link of an environment view; null while no environment is known. */
+function hrefOf(segment: string): string | null {
   if (projectId.value === null || environmentId.value === null) return null;
-  return id === "keys"
-    ? props.keysTo
-    : environmentPath(projectId.value, environmentId.value, segment);
+  return environmentPath(projectId.value, environmentId.value, segment);
 }
 const showUiKit = import.meta.dev;
 
@@ -136,7 +132,7 @@ async function signOut(): Promise<void> {
                   :tooltip="item.label"
                 >
                   <NuxtLink
-                    :to="hrefOf(item.id, item.segment) ?? '/'"
+                    :to="hrefOf(item.segment) ?? '/'"
                     :aria-current="
                       item.id === shell.activeId.value ? 'page' : undefined
                     "

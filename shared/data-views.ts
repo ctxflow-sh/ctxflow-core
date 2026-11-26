@@ -95,6 +95,18 @@ export function unavailable<T>(
   return { status: "unavailable", value: null, reason, unlockedBy, docsPath };
 }
 
+/** The same figure with its value mapped by `fn` (status, reason and unlock kept). */
+export function mapFigure<T, U>(f: Figure<T>, fn: (value: T) => U): Figure<U> {
+  switch (f.status) {
+    case "available":
+      return available(fn(f.value));
+    case "partial":
+      return partial(fn(f.value), f.reason, f.unlockedBy, f.docsPath);
+    case "unavailable":
+      return unavailable(f.reason, f.unlockedBy, f.docsPath);
+  }
+}
+
 /** Numerator over denominator with the ratio; the denominator must be above 0. */
 export function ratioOf(numerator: number, denominator: number): Ratio {
   if (denominator <= 0) {

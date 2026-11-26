@@ -1,5 +1,9 @@
 <script setup lang="ts">
-/** Landing of a signed-in user: the projects of the active organization and the guides. */
+/**
+ * Landing of a signed-in user. With a last environment (the cookie of `useActiveEnvironment`) that
+ * still exists, or when the user can see exactly one environment, it goes to that environment's
+ * Health; else it lists the projects and the guides.
+ */
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import { Button } from "@/components/ui/button";
 import { environmentPath } from "@/lib/nav";
@@ -7,8 +11,36 @@ import { DOCS_HREF, QUICKSTART_HREF } from "@/lib/otlp";
 
 useHead({ title: "ctxflow" });
 
+const { active, clear } = useActiveEnvironment();
+const remembered = active.value;
 const { data: projects } = await useFetch("/api/projects");
-const { active } = useActiveEnvironment();
+// Without a remembered environment, a user with a single project looks at its environments.
+const onlyProject =
+  projects.value?.length === 1 ? (projects.value[0]?.id ?? null) : null;
+const { data: environments } = await useProjectEnvironments(
+  remembered?.projectId ?? onlyProject,
+);
+
+/** Where `/` goes: the remembered environment when it still exists, else the only one there is. */
+function target(): { projectId: string; environmentId: string } | null {
+  const list = environments.value ?? [];
+  if (remembered !== null) {
+    if (list.some((e) => e.id === remembered.environmentId)) return remembered;
+    // A deleted environment, or one of another organization, is forgotten instead of opened.
+    clear();
+    return null;
+  }
+  const [only] = list;
+  return list.length === 1 && only !== undefined
+    ? { projectId: only.projectId, environmentId: only.id }
+    : null;
+}
+const to = target();
+if (to !== null) {
+  await navigateTo(environmentPath(to.projectId, to.environmentId), {
+    replace: true,
+  });
+}
 </script>
 
 <template>
@@ -24,16 +56,6 @@ const { active } = useActiveEnvironment();
           to answer.
         </p>
       </div>
-    </div>
-
-    <div v-if="active !== null">
-      <Button as-child size="lg"
-        ><NuxtLink
-          :to="environmentPath(active.projectId, active.environmentId)"
-          data-testid="home-last-environment"
-          >Continue where you left off</NuxtLink
-        ></Button
-      >
     </div>
 
     <div class="flex flex-col gap-3" data-testid="home-projects">

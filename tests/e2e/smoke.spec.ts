@@ -1,11 +1,20 @@
 import { expect, test } from "./fixtures.ts";
 
-test("a signed-in user sees the app shell", async ({ page, context, seed }) => {
+test("a signed-in user with one environment lands on its Health", async ({
+  page,
+  context,
+  seed,
+}) => {
   const tenant = await seed.emptyTenant("e2e-smoke");
   await seed.signIn(context, tenant);
 
   await page.goto("/");
 
   await expect(page.getByTestId("app-shell")).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(
+    new RegExp(
+      `/projects/${tenant.projectId}/environments/${tenant.environmentId}$`,
+    ),
+  );
+  await expect(page.getByTestId("view-title")).toHaveText("Health");
 });
