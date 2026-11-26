@@ -9,6 +9,7 @@ import {
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
 import { inChain } from "../../../analytics/slice";
+import { summarizeIgnored } from "../../../ingest/ignored";
 import { UsageNotEvaluated } from "../../../semconv/generated";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import {
@@ -22,7 +23,8 @@ import {
 /**
  * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, their
  * state (`active`, `stopped`, `never_seen`, `not_collected`), the integration that unlocks the
- * ones that are not active, and what each one enables (core-architecture §2.5).
+ * ones that are not active, and what each one enables (core-architecture §2.5). Also the custody
+ * the producers declared and the attributes the ingest left out in the last 7 days (ADR-015).
  */
 export default defineEventHandler(
   async (event): Promise<EnvironmentCapabilities> => {
@@ -73,6 +75,7 @@ export default defineEventHandler(
           .select({
             mode: environment.custodyMode,
             keys: environment.custodyKeys,
+            ignored: environment.ignoredAttributes,
           })
           .from(environment)
           .where(
@@ -104,6 +107,7 @@ export default defineEventHandler(
           ],
       CUSTODY_MODES.find((m) => m === custody[0]?.mode) ?? null,
       recentCustodyKeys(custody[0]?.keys, Date.now()),
+      summarizeIgnored(custody[0]?.ignored, Date.now()),
     );
   },
 );

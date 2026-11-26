@@ -1,6 +1,10 @@
 import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
 import { toast } from "vue-sonner";
-import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
+import {
+  noIgnoredAttributes,
+  type EnvironmentCapabilities,
+  type SignalId,
+} from "#shared/capabilities";
 import { errorStatus, isNotFound } from "@/lib/errors";
 import { isoBound } from "@/lib/range";
 import { environmentPath } from "@/lib/nav";
@@ -81,6 +85,7 @@ export async function useEnvironmentView() {
         signals: [],
         custodyMode: null,
         custodyKeys: [],
+        ignoredAttributes: noIgnoredAttributes(),
       },
   );
   const state = computed<EnvironmentState>(() => {

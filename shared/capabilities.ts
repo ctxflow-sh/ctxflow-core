@@ -271,6 +271,8 @@ export interface EnvironmentCapabilities {
    * means values that do not join.
    */
   custodyKeys: CustodyKeySeen[];
+  /** Attributes the ingest left out in the last {@link IGNORED_ATTRIBUTES_DAYS} days (ADR-015). */
+  ignoredAttributes: IgnoredAttributes;
 }
 
 /** {@link IgnoredAttributes} when nothing was ignored. */
