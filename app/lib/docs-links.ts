@@ -1,35 +1,25 @@
 /**
- * Links from "needs ..." texts to the customer guide that explains the integration. One place
- * maps signal ids and lineage reason codes to anchors of the edge quickstart (`/docs/quickstart`).
+ * Links from "needs ..." texts to the docs site page that explains the integration. One place maps
+ * signal ids and lineage reason codes to guide URLs.
  */
-import type { SignalId } from "#shared/capabilities";
+import { DOCS, signalGuidePath } from "#shared/docs";
 import type { C4ReasonCode, C6ReasonCode } from "#shared/lineage";
 
-const QUICKSTART = "/docs/quickstart";
-
-/** Anchor of the guide section by signal id. */
-const SIGNAL_ANCHOR: Partial<Record<SignalId, string>> = {
-  S9: "observer-index",
-  S10: "observer-source",
+/** Guide URL by lineage reason code. */
+const REASON_GUIDE: Partial<Record<C4ReasonCode | C6ReasonCode, string>> = {
+  no_index_signal: DOCS.ingestion,
+  never_observed: DOCS.sourceIdentity,
+  no_source_signal: DOCS.ingestion,
+  source_not_observed: DOCS.sourceIdentity,
+  source_level_n1: DOCS.sourceIdentity,
+  no_published_hash: DOCS.sourceIdentity,
+  no_item_hash: DOCS.sourceIdentity,
 };
 
-/** Anchor of the guide section by lineage reason code. */
-const REASON_ANCHOR: Partial<Record<C4ReasonCode | C6ReasonCode, string>> = {
-  no_index_signal: "observer-index",
-  never_observed: "observer-index",
-  no_source_signal: "observer-source",
-  source_not_observed: "observer-source",
-  source_level_n1: "observer-source",
-  no_published_hash: "observer-source",
-  no_item_hash: "source-hash",
-};
-
-/** Guide URL for a signal id (`S10`) or a reason code (`no_item_hash`); null when none applies. */
+/** Guide URL for a linked signal id (`S10`) or a reason code (`no_item_hash`); null when none applies. */
 export function guideHref(key: string): string | null {
-  const anchor =
-    (SIGNAL_ANCHOR as Record<string, string | undefined>)[key] ??
-    (REASON_ANCHOR as Record<string, string | undefined>)[key];
-  return anchor === undefined ? null : `${QUICKSTART}#${anchor}`;
+  if (key === "S9" || key === "S10") return signalGuidePath(key);
+  return (REASON_GUIDE as Record<string, string | undefined>)[key] ?? null;
 }
 
 /** A piece of a text; `href` is set on the pieces that are a linked signal id. */

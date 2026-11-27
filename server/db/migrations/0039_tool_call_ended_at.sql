@@ -1,0 +1,1 @@
+ALTER TABLE "tool_call" ADD COLUMN "ended_at" timestamp with time zone;

@@ -1,0 +1,93 @@
+<script setup lang="ts">
+/**
+ * Top bar of the shell: "Org / Project / Environment ▾ · ● state · time", with a target for the
+ * range control of the page on the right (`#context-range`; a page teleports its control there).
+ * Under 640 px the bar keeps the environment and a short status. On organization pages it shows
+ * the organization only.
+ */
+import type {
+  EnvironmentRow,
+  EnvironmentStatus,
+} from "#shared/environment-status";
+import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
+import IngestStatus from "@/components/app/IngestStatus.vue";
+import ThemeToggle from "@/components/app/ThemeToggle.vue";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+
+defineProps<{
+  organization: string | null;
+  /** Null on organization pages. */
+  project: { id: string; name: string } | null;
+  projects: readonly { id: string; name: string }[];
+  environments: readonly EnvironmentRow[];
+  /** The environment on screen; null on organization pages. */
+  environmentId: string | null;
+  status: EnvironmentStatus | null;
+  now: number | null;
+  keysTo: string;
+}>();
+defineEmits<{ "refresh-environments": [] }>();
+</script>
+
+<template>
+  <header
+    class="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur sm:px-4"
+    data-testid="context-bar"
+  >
+    <SidebarTrigger data-testid="sidebar-trigger" />
+    <nav
+      aria-label="Context"
+      class="flex min-w-0 items-center gap-1 text-sm"
+      data-testid="context-path"
+    >
+      <span
+        v-if="organization"
+        :class="[
+          'truncate',
+          environmentId === null
+            ? 'font-medium'
+            : 'hidden text-muted-foreground lg:inline',
+        ]"
+        data-testid="context-org"
+        >{{ organization }}</span
+      >
+      <template v-if="environmentId !== null && project">
+        <span class="hidden text-muted-foreground/60 lg:inline">/</span>
+        <span
+          class="hidden truncate text-muted-foreground sm:inline"
+          data-testid="context-project"
+          >{{ project.name }}</span
+        >
+        <span class="hidden text-muted-foreground/60 sm:inline">/</span>
+        <EnvSwitcher
+          :project="project"
+          :projects="projects"
+          :environments="environments"
+          :current-id="environmentId"
+          :live-status="status"
+          :now="now"
+          variant="bar"
+          @open="$emit('refresh-environments')"
+        />
+        <template v-if="status">
+          <span class="text-muted-foreground/60" aria-hidden="true">·</span>
+          <span class="hidden sm:contents">
+            <IngestStatus :status="status" :now="now" :keys-to="keysTo" live />
+          </span>
+          <span class="contents sm:hidden">
+            <IngestStatus
+              :status="status"
+              :now="now"
+              :keys-to="keysTo"
+              compact
+              live
+            />
+          </span>
+        </template>
+      </template>
+    </nav>
+    <div class="flex-1" />
+    <div id="context-range" class="contents" data-testid="context-range" />
+    <ThemeToggle class="hidden sm:inline-flex" />
+  </header>
+</template>

@@ -30,12 +30,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
   // Entry, as a new user would find it: the sidebar, then the project, then the environment.
   await page.goto("/");
-  await page.getByTestId("nav-/projects").click();
+  await page.getByTestId("nav-projects").click();
   await page.getByTestId("project-row-ctxobs").getByRole("link").click();
   await page.getByTestId("env-view-prod-conversations").click();
 
   // The 12 conversations of the fixture, newest first; open the one with a retrieval and a tool.
-  await expect(page.getByTestId("conversations-table")).toBeVisible();
+  await expect(page.getByTestId("conversation-list")).toBeVisible();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
   await page
     .locator(
@@ -50,33 +50,40 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     "aria-current",
     "step",
   );
-  await expect(page.getByTestId("turn-tokens")).toHaveText("82207 / 196");
-  const retrieval = page.locator(
-    '[data-testid="timeline-step"][data-step-kind="retrieval"]',
-  );
-  await expect(retrieval).toHaveCount(1);
-  await expect(retrieval).toContainText("search_docs");
-  await expect(retrieval.getByTestId("chunk-row")).toHaveCount(3);
+  await page.getByTestId("answer-info").click();
+  await expect(page.getByRole("dialog")).toContainText("82,207 tokens in");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("answer-tokens")).toHaveText("196 tokens");
+  const context_ = page.getByTestId("turn-context");
+  await expect(context_).toContainText("search_docs");
+  await expect(context_.getByTestId("chunk-row")).toHaveCount(3);
   for (const ref of refs) {
     await expect(
-      retrieval.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`),
+      context_.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`),
     ).toBeVisible();
   }
-  await expect(retrieval.getByTestId("usage-used")).toHaveCount(2);
-  await expect(retrieval.getByTestId("usage-no-overlap")).toHaveCount(1);
-  await expect(page.getByTestId("answer-usage-summary")).toContainText(
-    "2 of 3 scored chunks",
+  await expect(
+    context_.locator('[data-testid="chunk-usage"][data-usage="used"]'),
+  ).toHaveCount(2);
+  await expect(
+    context_.locator('[data-testid="chunk-usage"][data-usage="unused"]'),
+  ).toHaveCount(1);
+  await expect(page.getByTestId("answer-usage")).toContainText(
+    "2 of 3 chunks used",
   );
 
   // The next turn, through the tabs: a tool call and no chunks.
   await page.getByTestId(`turn-tab-${second?.id}`).click();
   await expect(page).toHaveURL(new RegExp(`/turns/${second?.id}$`));
-  const tool = page.locator(
-    '[data-testid="timeline-step"][data-step-kind="tool"]',
+  const tools = page.getByTestId("turn-tools");
+  await expect(tools.getByTestId("call-row")).toHaveCount(1);
+  await expect(tools).toContainText("write_note");
+  // A call that went well carries no status mark: only a failed one does.
+  await expect(tools.getByTestId("call-row")).toHaveAttribute(
+    "data-status",
+    "ok",
   );
-  await expect(tool).toHaveCount(1);
-  await expect(tool).toContainText("write_note");
-  await expect(tool.getByTestId("step-status")).toHaveText("ok");
+  await expect(tools.getByTestId("call-status")).toHaveText("");
   await expect(page.getByTestId("chunk-row")).toHaveCount(0);
 
   // The way back keeps the list.

@@ -31,6 +31,7 @@ async function create(): Promise<void> {
       body: { name: name.value },
     });
     name.value = "";
+    await refreshNuxtData(SHELL_PROJECTS_KEY);
     await navigateTo(`/projects/${encodeURIComponent(created.id)}`);
   } catch (error) {
     toast.error(errorMessage(error, "Could not create the project."));

@@ -11,7 +11,11 @@ import {
   type WireFormat,
 } from "../../ingest";
 import { LedgerLimitError, appendSpans } from "../../ledger";
+import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
+import { projectStoresText, textHook } from "../../text/store";
+import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
+import { background, isWorkers } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -38,7 +42,7 @@ export default defineEventHandler(async (event) => {
     return await ingest(event, format);
   } catch (error) {
     // Anything that is not a client mistake is retryable: OTLP exporters retry 503, not 500.
-    console.error(`ingest: unavailable (${describeError(error)})`);
+    log.error("ingest: unavailable", { route: "/v1/traces" }, error);
     setResponseHeader(event, "retry-after", RETRY_AFTER_SECONDS);
     return fail(
       event,
@@ -51,8 +55,21 @@ export default defineEventHandler(async (event) => {
 });
 
 async function ingest(event: H3Event, format: WireFormat | undefined) {
-  const key = await resolveBearerKey(getRequestHeader(event, "authorization"));
+  const authorization = getRequestHeader(event, "authorization");
+  const key = await resolveBearerKey(authorization);
   if (key === null) {
+    // Best effort and not awaited: lets the key list and the waiting screen say why the data
+    // does not arrive, without making the 401 wait for (or fail on) the database.
+    // On Workers `background` keeps the request's DB client open until it is done.
+    background(
+      recordApiKeyRejection(authorization).catch((error: unknown) => {
+        log.error(
+          "ingest: rejection not recorded",
+          { route: "/v1/traces" },
+          error,
+        );
+      }),
+    );
     setResponseHeader(event, "www-authenticate", "Bearer");
     return fail(
       event,
@@ -62,6 +79,8 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       "unauthenticated",
     );
   }
+  // The key is checked before the content type on purpose: `ctxflow-edge-worker check` sends a
+  // `text/plain` body and reads 401 (bad key) or 415 (good key) without ingesting anything.
   if (format === undefined) {
     return fail(
       event,
@@ -84,6 +103,9 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
     );
   }
 
+  // Read while the body arrives; awaited only once the request is decoded.
+  const storesText = projectStoresText(key);
+  storesText.catch(() => {});
   try {
     const wire = await readLimited(event);
     if (wire === null)
@@ -111,17 +133,21 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
         throw new Rejection("malformed gzip body");
       }
     }
-    const batch = toLedgerBatch(decodeTraceRequest(body, format));
-    if (batch.spans.length > 0) {
-      const chain = {
-        tenantId: key.tenantId,
-        projectId: key.projectId,
-        environmentId: key.environmentId,
-      };
-      await appendSpans(chain, batch);
+    const request = decodeTraceRequest(body, format);
+    // «Store text» off: content is split off and dropped here, the span is accepted.
+    const ingest = toLedgerBatch(request, { storeText: await storesText });
+    const chain = {
+      tenantId: key.tenantId,
+      projectId: key.projectId,
+      environmentId: key.environmentId,
+    };
+    if (ingest.batch.spans.length > 0) {
+      await appendSpans(chain, ingest.batch, textHook(chain, ingest));
       // Not awaited: normalization never delays or fails the OTLP response.
       requestNormalize(chain);
     }
+    // Not awaited, at most one write a minute: what was left out is counted, never silent (ADR-015).
+    recordIgnoredAttributes(chain, ingest.ignored);
   } catch (error) {
     if (error instanceof TooLarge || error instanceof LedgerLimitError) {
       return fail(event, format, 413, RPC_INVALID_ARGUMENT, error.message);
@@ -133,7 +159,11 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   }
   // Best effort: a failure to record the use of the key must not fail an accepted request.
   await touchApiKey(key).catch((error: unknown) => {
-    console.error(`ingest: last_used_at not updated (${describeError(error)})`);
+    log.error(
+      "ingest: last_used_at not updated",
+      { route: "/v1/traces" },
+      error,
+    );
   });
 
   if (format === "protobuf") {
@@ -176,6 +206,12 @@ function fail(
 async function readLimited(event: H3Event): Promise<Buffer | null> {
   const declared = Number(getRequestHeader(event, "content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) return null;
+  if (isWorkers()) {
+    // Nitro has already buffered the body there and its mock request is not async-iterable.
+    const body = await readRawBody(event, false);
+    if (body === undefined) return Buffer.alloc(0);
+    return body.length > MAX_BODY_BYTES ? null : body;
+  }
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of event.node.req) {

@@ -78,26 +78,37 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
     label: "Retrieved context whose source was no longer the published one",
     unit: "retrieved items",
     definition:
-      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index and source observers.",
+      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index writes and source reads (S9, S10).",
     requires: ["S4", "S10"],
   },
+};
+
+/** `from` inclusive and `to` exclusive, ISO 8601: the range every environment view takes. */
+export const rangeFields = {
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
+};
+
+/** True when `from` is before `to`, or one of them is missing. */
+export const rangeOrdered = (q: { from?: string; to?: string }): boolean =>
+  q.from === undefined ||
+  q.to === undefined ||
+  new Date(q.from) < new Date(q.to);
+
+/** The issue of a range whose `from` is not before `to`. */
+export const RANGE_ORDER_ISSUE = {
+  message: "`from` must be before `to`",
+  path: ["from"],
 };
 
 /** Query of `GET /api/environments/:environmentId/metrics`: `from` inclusive, `to` exclusive. */
 export const metricsQuerySchema = z
   .object({
-    from: z.iso.datetime({ offset: true }).optional(),
-    to: z.iso.datetime({ offset: true }).optional(),
+    ...rangeFields,
     /** Id of the agent (`agent.id` of the conversations list). */
     agent: z.coerce.number().int().positive().optional(),
   })
-  .refine(
-    (q) =>
-      q.from === undefined ||
-      q.to === undefined ||
-      new Date(q.from) < new Date(q.to),
-    { message: "`from` must be before `to`", path: ["from"] },
-  );
+  .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
 
 /** One metric as a numerator and a denominator; the ratio is a convenience, never the only figure. */

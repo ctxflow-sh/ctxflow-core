@@ -8,6 +8,11 @@ import { sql } from "drizzle-orm";
 import type { LedgerContext } from "../ledger";
 import { describeError } from "../utils/db-errors";
 import { useDb } from "../utils/db";
+import {
+  background,
+  deadlineReached,
+  perRequest,
+} from "../utils/request-scope";
 import { Semaphore } from "./limit";
 import { count, logEvent } from "./metrics";
 import { defaultRegistry, normalizeChain } from "./runner";
@@ -33,13 +38,20 @@ const BACKGROUND_CONCURRENCY = 2;
 /** Chains the sweep takes per run. */
 const SWEEP_LIMIT = 200;
 
-const limit = new Semaphore(BACKGROUND_CONCURRENCY);
-
 const chainId = (c: LedgerContext) =>
   `${c.tenantId}/${c.projectId}/${c.environmentId}`;
 
-/** Chains being normalized by this process; `true` means an append arrived meanwhile. */
-const running = new Map<string, boolean>();
+/**
+ * In-process scheduling state: `limit` caps the concurrent runs and `running` holds the chains
+ * being normalized (`true` means an append arrived meanwhile). One per process on Node. On
+ * Workers it is per request: the runtime may cancel background work without running `finally`,
+ * which would leave a shared entry or permit stuck for the life of the isolate. Across requests
+ * the cursor lock (`SKIP LOCKED`) and the minute sweep keep chains serialized.
+ */
+const scheduling = perRequest(() => ({
+  limit: new Semaphore(BACKGROUND_CONCURRENCY),
+  running: new Map<string, boolean>(),
+}));
 
 /**
  * Starts (or marks for a rerun) the background run of a chain. Resolves after its first
@@ -50,13 +62,14 @@ const running = new Map<string, boolean>();
  */
 function schedule(chain: LedgerContext): Promise<void> {
   const id = chainId(chain);
+  const { limit, running } = scheduling();
   if (running.has(id)) {
     running.set(id, true);
     return Promise.resolve();
   }
   running.set(id, false);
   return new Promise<void>((resolve, reject) => {
-    void (async () => {
+    const run = (async () => {
       let first = true;
       try {
         let more = false;
@@ -69,7 +82,8 @@ function schedule(chain: LedgerContext): Promise<void> {
             first = false;
             resolve();
           }
-        } while (more || running.get(id) === true);
+          // On Workers a spent budget leaves the rest of the backlog to the next sweep.
+        } while ((more || running.get(id) === true) && !deadlineReached());
       } catch (error) {
         // Already logged and stored on the cursor by `normalizeChain`.
         if (first) reject(error);
@@ -77,6 +91,8 @@ function schedule(chain: LedgerContext): Promise<void> {
         running.delete(id);
       }
     })();
+    // On Workers the whole run, not only its first batch, must outlive the response.
+    background(run);
   });
 }
 
@@ -124,6 +140,7 @@ export async function sweepPending(): Promise<{
   let chains = 0;
   let failed = 0;
   for (const row of rows.values()) {
+    if (deadlineReached()) break;
     const chain: LedgerContext = {
       tenantId: row.tenant_id,
       projectId: row.project_id,
@@ -137,12 +154,16 @@ export async function sweepPending(): Promise<{
     } catch (error) {
       failed += 1;
       count("sweep_failures");
-      logEvent("normalize.sweep_chain_failed", {
-        tenantId: chain.tenantId,
-        projectId: chain.projectId,
-        environmentId: chain.environmentId,
-        error: describeError(error),
-      });
+      logEvent(
+        "normalize.sweep_chain_failed",
+        {
+          tenantId: chain.tenantId,
+          projectId: chain.projectId,
+          environmentId: chain.environmentId,
+          error: describeError(error),
+        },
+        error,
+      );
     }
   }
   return { chains, failed };

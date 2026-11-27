@@ -324,6 +324,8 @@ export const toolCall = pgTable(
     status: text("status"),
     /** Start of the call's span; orders the steps of a turn (null in rows written before it). */
     startedAt: timestamp("started_at", { withTimezone: true }),
+    /** End of the call's span; with `started_at` it gives the duration (null in rows written before it). */
+    endedAt: timestamp("ended_at", { withTimezone: true }),
     /** Pairing of the client and server side of the same call. */
     pairId: text("pair_id"),
     /** The call crosses a process boundary (span kind CLIENT, MCP or RPC): it needs a server twin. */
@@ -357,6 +359,22 @@ export const contextItem = pgTable(
     /** Hash of the content made at the edge (S6). */
     contentHash: text("content_hash"),
     /**
+     * Plain sha256 text hash of the item as the vector store returned it (`ctxflow.retrieval.item_hashes`,
+     * ADR-013): the backup join to a written chunk (`index_event.text_hash`) when the id does not match.
+     */
+    textHash: text("text_hash"),
+    /**
+     * False for an item with neither an id nor a text (`ctxflow.retrieval.item_verifiable`): it can
+     * be checked against neither the index nor the source, so its lineage is `not_verifiable`.
+     */
+    verifiable: boolean("verifiable").notNull().default(true),
+    /**
+     * False when the item declared no id: its `item_ref` is then made from its text hash
+     * (`hash:<hash>`) or from its position (`unverifiable:<span>:<rank>`). The catalog and the
+     * metrics of identified items (M3, M8 coverage) leave it out.
+     */
+    identified: boolean("identified").notNull().default(true),
+    /**
      * Bounded key of the declared `ctxflow.source_id` (`sourceKeyOf`): joins `source_event.source_id`
      * (M12 lineage). Null when the item declares no source id.
      */
@@ -389,6 +407,15 @@ export const contextItem = pgTable(
   ],
 );
 
+/** The usage span a usage row was read from (the winner among spans that report the same key). */
+const usageSource = {
+  sourceTraceId: text("source_trace_id").notNull(),
+  sourceSpanRef: text("source_span_ref").notNull(),
+  sourceStartedAt: timestamp("source_started_at", {
+    withTimezone: true,
+  }).notNull(),
+};
+
 /**
  * What the usage evaluator scored (M07, core-architecture §4.2): one row per context item of a
  * turn and scoring method. It comes from `ctxflow.usage` spans, which may sit in the turn's own
@@ -418,11 +445,7 @@ export const usageAssessment = pgTable(
     used: boolean("used").notNull(),
     /** All the retrievals the agent reported were found; null when the span does not say. */
     complete: boolean("complete"),
-    sourceTraceId: text("source_trace_id").notNull(),
-    sourceSpanRef: text("source_span_ref").notNull(),
-    sourceStartedAt: timestamp("source_started_at", {
-      withTimezone: true,
-    }).notNull(),
+    ...usageSource,
     ...derived,
     ...perTraceEvidence,
   },
@@ -454,6 +477,45 @@ export const usageAssessment = pgTable(
     index("usage_assessment_turn_idx").on(t.turnId),
     index("usage_assessment_item_idx").on(t.contextItemId),
     index("usage_assessment_source_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.sourceTraceId,
+    ),
+  ],
+);
+
+/**
+ * A turn the edge worker could not evaluate (M09 T3b): a `ctxflow.usage` span that says
+ * `ctxflow.usage.not_evaluated` (today only `no_text`: the text was removed before the worker).
+ * It is not a usage assessment: no item is scored, so the turn never counts as assessed or used.
+ * One row per (turn trace, reason); `source_*` identify the span that reported it (latest wins).
+ */
+export const usageUnevaluated = pgTable(
+  "usage_unevaluated",
+  {
+    id: id(),
+    ...chainKey,
+    /** Trace of the turn the span refers to (the span's own trace unless it names another). */
+    turnTraceId: text("turn_trace_id").notNull(),
+    reason: text("reason").notNull(),
+    /** Retrieved items the worker saw in the turn and did not score. */
+    skippedItems: integer("skipped_items").notNull(),
+    ...usageSource,
+    ...derived,
+    ...perTraceEvidence,
+  },
+  (t) => [
+    environmentFk("usage_unevaluated_environment_fk", t),
+    check("usage_unevaluated_items_ck", sql`${t.skippedItems} >= 0`),
+    uniqueIndex("usage_unevaluated_key_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.turnTraceId,
+      t.reason,
+    ),
+    index("usage_unevaluated_source_idx").on(
       t.tenantId,
       t.projectId,
       t.environmentId,

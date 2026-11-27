@@ -8,6 +8,7 @@
  * (`withTenant`, with the project).
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import {
   C6_REASON_CODES,
   C6_REASON_STATE,
@@ -25,12 +26,17 @@ import {
 } from "#shared/lineage";
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import type { LedgerContext } from "../ledger";
+import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
 import { contextItemLineage as view } from "./views";
 
+const jitMemo = new MemoKey<void>();
+
 /** Turns the JIT off for the transaction: compiling the lineage queries costs more than running them. */
 export async function withoutJit(tx: TenantTx): Promise<void> {
-  await tx.execute(sql`select set_config('jit', 'off', true)`);
+  await jitMemo.run(tx, "", async () => {
+    await tx.execute(sql`select set_config('jit', 'off', true)`);
+  });
 }
 
 /** The unlock text of an `unknown` verdict; null for any other state. */
@@ -152,9 +158,12 @@ export async function c6Availability(
       select l.source_state as state, l.source_reason_code as reason
       from turn tu
       cross join lateral c6_turn_items(tu.id) x
-      join context_item_lineage l on l.context_item_id = x.context_item_id
-        and l.turn_id = tu.id and l.tenant_id = tu.tenant_id
-        and l.project_id = tu.project_id and l.environment_id = tu.environment_id
+      -- One lookup per item, in order, so the probe stops at the first known state (offset 0 keeps
+      -- the planner from evaluating the whole view on one side of a hash join).
+      cross join lateral (
+        select il.source_state, il.source_reason_code from context_item_lineage il
+        where il.context_item_id = x.context_item_id and il.turn_id = tu.id
+        offset 0) l
       where tu.tenant_id = ${chain.tenantId} and tu.project_id = ${chain.projectId}
         and tu.environment_id = ${chain.environmentId}
         and (${scope.turnId ?? null}::bigint is null or tu.id = ${scope.turnId ?? null}::bigint)
@@ -188,7 +197,23 @@ type C6GroupRow = {
   n: number | null;
   sources_retrieved?: number;
   sources_known?: number;
+  /** JSON rows of the stale sources (only when asked for). */
+  stale_sources?: unknown;
 };
+
+/** A source served stale in the slice: the turns it was served in and whether it was deleted. */
+interface StaleSource {
+  sourceId: string;
+  turns: number;
+  deleted: boolean;
+}
+
+const staleSourcesJson = z.object({
+  rows: z.array(
+    z.object({ sourceId: z.string(), turns: z.number(), deleted: z.boolean() }),
+  ),
+  total: z.number(),
+});
 
 /** C6 of a slice: the figures of the metric and what is known. */
 export interface C6Aggregate {
@@ -197,6 +222,11 @@ export interface C6Aggregate {
   /** Items with state `current`. */
   current: number;
   coverage: C6Coverage;
+  /**
+   * With `staleSources`: the sources served stale, most turns first, at most that many, and how
+   * many there are in all. Null when not asked for.
+   */
+  staleSources: { rows: StaleSource[]; total: number } | null;
 }
 
 /** Narrows a string from the database to one of `all`; null when it is none. */
@@ -260,8 +290,23 @@ export async function c6Aggregate(
   tx: TenantTx,
   chain: LedgerContext,
   query: Pick<MetricsQuery, "from" | "to" | "agent">,
+  options: { staleSources?: number } = {},
 ): Promise<C6Aggregate> {
   await withoutJit(tx);
+  // The stale sources come from the same materialized slice: `c6_slice` runs once.
+  const staleSources =
+    options.staleSources === undefined
+      ? sql`null::json`
+      : sql`(select json_build_object(
+          'rows', coalesce(json_agg(json_build_object(
+            'sourceId', x.source_id, 'turns', x.turns, 'deleted', x.deleted)
+            order by x.turns desc, x.source_id) filter (where x.rk <= ${options.staleSources}), '[]'::json),
+          'total', count(*)::int)
+        from (select source_id, count(distinct turn_id)::int as turns,
+                     bool_or(source_reason_code = 'source_deleted') as deleted,
+                     row_number() over (order by count(distinct turn_id) desc, source_id) as rk
+              from r where source_state = 'stale' and source_id is not null
+              group by source_id) x)`;
   const rows = await tx.execute<C6GroupRow>(sql`
     with r as materialized (
       select * from c6_slice(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId},
@@ -277,7 +322,8 @@ export async function c6Aggregate(
              (count(distinct coalesce(source_key, source_id))
                 filter (where source_state in ('current', 'stale')))::int as sources_known
       from r)
-    select g.state, g.reason, g.level, g.n, s.sources_retrieved, s.sources_known
+    select g.state, g.reason, g.level, g.n, s.sources_retrieved, s.sources_known,
+           ${staleSources} as stale_sources
     from s left join g on true`);
   const { stale, current, ambiguous, total, knownByLevel, unknown } =
     foldGroups(rows);
@@ -296,5 +342,9 @@ export async function c6Aggregate(
         retrieved: first?.sources_retrieved ?? 0,
       },
     },
+    staleSources:
+      options.staleSources === undefined
+        ? null
+        : staleSourcesJson.parse(first?.stale_sources),
   };
 }

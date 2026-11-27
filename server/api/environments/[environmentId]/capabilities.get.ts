@@ -1,15 +1,25 @@
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, max, sql } from "drizzle-orm";
 import {
-  SIGNALS,
-  SIGNAL_CATALOG,
   capabilitiesParamsSchema,
   type EnvironmentCapabilities,
 } from "#shared/capabilities";
-import { environmentSignal } from "../../../db/schema";
+import { signalRows } from "../../../analytics/metrics";
+import { inChain } from "../../../analytics/slice";
+import { summarizeIgnored } from "../../../ingest/ignored";
+import { UsageNotEvaluated } from "../../../semconv";
+import { buildCapabilities } from "#shared/signal-capabilities";
+import {
+  environment,
+  turn,
+  usageAssessment,
+  usageUnevaluated,
+} from "../../../db/schema";
 
 /**
- * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, and
- * for the absent ones the integration that unlocks them (core-architecture §2.5).
+ * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, their
+ * state (`active`, `stopped`, `never_seen`, `not_collected`), the integration that unlocks the
+ * ones that are not active, and what each one enables (core-architecture §2.5). Also the attributes
+ * the ingest left out in the last 7 days (ADR-015).
  */
 export default defineEventHandler(
   async (event): Promise<EnvironmentCapabilities> => {
@@ -18,58 +28,66 @@ export default defineEventHandler(
       event,
       capabilitiesParamsSchema.parse,
     );
-    const projectId = await requireEnvironmentProject(ctx, environmentId);
-    const rows = await withTenant(
+    const { rows, noText, ignored } = await withEnvironment(
       ctx,
-      (tx) =>
-        tx
+      environmentId,
+      // The reads are queued together on the transaction's connection (one round trip).
+      async (tx, chain) => {
+        const rowsQuery = signalRows(tx, chain);
+        // Turns the worker could not evaluate for lack of text (M09 T3b): kept apart from S7.
+        const noTextQuery = tx
           .select({
-            signal: environmentSignal.signal,
-            firstSeen: environmentSignal.firstSeen,
-            lastSeen: environmentSignal.lastSeen,
-            num: environmentSignal.coverageNum,
-            den: environmentSignal.coverageDen,
+            turns: count(),
+            lastSeen: max(usageUnevaluated.sourceStartedAt),
           })
-          .from(environmentSignal)
+          .from(usageUnevaluated)
           .where(
             and(
-              eq(environmentSignal.tenantId, ctx.tenantId),
-              eq(environmentSignal.projectId, projectId),
-              eq(environmentSignal.environmentId, environmentId),
+              ...inChain(usageUnevaluated, chain),
+              eq(usageUnevaluated.reason, UsageNotEvaluated.NO_TEXT),
+              // Only real turns, and a turn that also has an assessment counts as assessed.
+              sql`exists (select 1 from ${turn} t where t.tenant_id = ${usageUnevaluated.tenantId}
+                and t.project_id = ${usageUnevaluated.projectId}
+                and t.environment_id = ${usageUnevaluated.environmentId}
+                and t.trace_id = ${usageUnevaluated.turnTraceId})`,
+              sql`not exists (select 1 from ${usageAssessment} a
+                where a.tenant_id = ${usageUnevaluated.tenantId}
+                and a.project_id = ${usageUnevaluated.projectId}
+                and a.environment_id = ${usageUnevaluated.environmentId}
+                and a.turn_trace_id = ${usageUnevaluated.turnTraceId})`,
             ),
-          ),
-      { projectId: projectId },
+          );
+        const ignoredQuery = tx
+          .select({ ignored: environment.ignoredAttributes })
+          .from(environment)
+          .where(
+            and(
+              eq(environment.tenantId, chain.tenantId),
+              eq(environment.id, chain.environmentId),
+            ),
+          );
+        const [rows, noText, ignored] = await Promise.all([
+          rowsQuery,
+          noTextQuery,
+          ignoredQuery,
+        ]);
+        return { rows, noText, ignored };
+      },
     );
-    const seen = new Map(rows.map((r) => [r.signal, r]));
-    return {
+    const skipped = noText[0];
+    return buildCapabilities(
       environmentId,
-      signals: SIGNALS.map((signal) => {
-        const { name, unlockedBy } = SIGNAL_CATALOG[signal];
-        const row = seen.get(signal);
-        if (row === undefined) {
-          return {
-            signal,
-            name,
-            present: false,
-            firstSeen: null,
-            lastSeen: null,
-            coverage: null,
-            unlockedBy,
-          };
-        }
-        return {
-          signal,
-          name,
-          present: true,
-          firstSeen: row.firstSeen?.toISOString() ?? null,
-          lastSeen: row.lastSeen?.toISOString() ?? null,
-          coverage:
-            row.num === null || row.den === null
-              ? null
-              : { numerator: row.num, denominator: row.den },
-          unlockedBy: null,
-        };
-      }),
-    };
+      rows,
+      skipped?.lastSeen == null
+        ? []
+        : [
+            {
+              reason: UsageNotEvaluated.NO_TEXT,
+              turns: skipped.turns,
+              lastSeen: skipped.lastSeen,
+            },
+          ],
+      summarizeIgnored(ignored[0]?.ignored, Date.now()),
+    );
   },
 );

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Text that says what unlocks something ("S10 Source observer: ...") with the mentions of S9 and
+ * Text that says what unlocks something ("S10 Source reads: ...") with the mentions of S9 and
  * S10 linked to the guide. When the text names no such signal, `code` (a signal id or a lineage
  * reason code) adds a "guide" link if one exists. The text itself is never altered.
  */
@@ -22,6 +22,7 @@ const guide = computed(() =>
       ><NuxtLink
         v-if="p.href"
         :to="p.href"
+        target="_blank"
         class="underline underline-offset-2 hover:text-primary"
         data-testid="doc-link"
         >{{ p.text }}</NuxtLink
@@ -29,6 +30,7 @@ const guide = computed(() =>
     ><template v-if="guide"
       >{{ " " }}(<NuxtLink
         :to="guide"
+        target="_blank"
         class="underline underline-offset-2 hover:text-primary"
         data-testid="doc-link"
         >guide</NuxtLink

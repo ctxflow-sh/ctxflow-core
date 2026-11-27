@@ -10,12 +10,7 @@ import {
   type TurnDetail,
   type TurnUsage,
 } from "#shared/agent-read";
-import {
-  SIGNALS,
-  SIGNAL_CATALOG,
-  type EnvironmentCapabilities,
-  type SignalId,
-} from "#shared/capabilities";
+import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
 import type { CatalogChunk, CatalogPage, DocumentsPage } from "#shared/catalog";
 import {
   METRIC_CATALOG,
@@ -33,6 +28,7 @@ import {
   type OmissionSummary,
 } from "#shared/omissions";
 import { LINEAGE_REASON_TEXT, LINEAGE_UNLOCKED_BY } from "#shared/lineage";
+import { buildCapabilities } from "#shared/signal-capabilities";
 import { hasSignals, missingSignals } from "@/lib/signals";
 import type {
   ActionCall,
@@ -89,30 +85,21 @@ function unlockedBy(missing: readonly SignalId[]): string | null {
   return missing.length > 0 ? missingSignalsUnlockedBy(missing) : null;
 }
 
-/** `GET /capabilities` of a scenario. */
+/** `GET /capabilities` of a scenario, built with the function the server uses. */
 export function capabilitiesFor(state: DesignState): EnvironmentCapabilities {
-  const present = PRESENT[state];
-  return {
-    environmentId: ENVIRONMENT_ID,
-    signals: SIGNALS.map((signal) => {
-      const on = present.includes(signal);
+  return buildCapabilities(
+    ENVIRONMENT_ID,
+    PRESENT[state].map((signal) => {
       const denominator = signal === "S7" ? 41 : 48;
       return {
         signal,
-        name: SIGNAL_CATALOG[signal].name,
-        present: on,
-        firstSeen: on ? "2026-11-15T08:12:00Z" : null,
-        lastSeen: on ? "2026-11-22T09:47:00Z" : null,
-        coverage: on
-          ? {
-              numerator: COVERED[signal] ?? denominator,
-              denominator,
-            }
-          : null,
-        unlockedBy: on ? null : SIGNAL_CATALOG[signal].unlockedBy,
+        firstSeen: new Date("2026-11-15T08:12:00Z"),
+        lastSeen: new Date("2026-11-22T09:47:00Z"),
+        num: COVERED[signal] ?? denominator,
+        den: denominator,
       };
     }),
-  };
+  );
 }
 
 export { hasSignals, missingSignals };
@@ -196,13 +183,24 @@ export function omissionSummaryFor(state: DesignState): OmissionSummary {
 export function conversationsFor(state: DesignState): ConversationSummary[] {
   const caps = capabilitiesFor(state);
   const s2 = hasSignals(caps, ["S2"]);
-  const s3 = hasSignals(caps, ["S3"]);
+  const kinds = omissionSummaryFor(state).kinds;
+  /** Count of a kind in a conversation, null when the scenario cannot compute the kind. */
+  const availableCount = (
+    kind: (typeof OMISSION_KINDS)[number],
+    c: ConversationSummary,
+  ): number | null =>
+    kinds.find((k) => k.kind === kind)?.status === "available"
+      ? (c.omissionsByKind[kind] ?? 0)
+      : null;
   return CONVERSATIONS.map((c) => ({
     ...c,
     principalRef: s2 ? c.principalRef : null,
-    toolCalls: s3 ? c.toolCalls : null,
-    failedToolCalls: s3 ? c.failedToolCalls : null,
-    omissions: state === "full" ? c.omissions : null,
+    omissionsByKind: {
+      context_ignored: availableCount("context_ignored", c),
+      no_retrieval: availableCount("no_retrieval", c),
+      tool_failed: availableCount("tool_failed", c),
+      stale_context: availableCount("stale_context", c),
+    },
     omissionKindsUnavailable: omissionSummaryFor(state).kinds.flatMap((k) =>
       k.reason === null
         ? []
@@ -217,7 +215,6 @@ function conv(
   user: string | null,
   last: string,
   turns: number,
-  tools: number,
   failed: number,
   omissions: number,
 ): ConversationSummary {
@@ -233,24 +230,28 @@ function conv(
     ),
     lastSeen: last,
     turnCount: turns,
-    toolCalls: tools,
-    failedToolCalls: failed,
-    omissions,
+    // Sample split: the tool failures as given, the rest half stale and half with no overlap.
+    omissionsByKind: {
+      context_ignored: Math.floor(omissions / 2),
+      no_retrieval: 0,
+      tool_failed: failed,
+      stale_context: Math.ceil(omissions / 2),
+    },
     omissionKindsUnavailable: [],
   };
 }
 
 const CONVERSATIONS: ConversationSummary[] = [
-  conv(12, SUPPORT, "usr_4821", "2026-11-22T09:47:00Z", 6, 9, 1, 4),
-  conv(11, SUPPORT, "usr_1077", "2026-11-22T09:31:00Z", 3, 4, 0, 2),
-  conv(10, BILLING, "usr_9d03", "2026-11-22T09:12:00Z", 4, 7, 2, 3),
-  conv(9, SUPPORT, "usr_4821", "2026-11-22T08:58:00Z", 2, 2, 0, 0),
-  conv(8, SUPPORT, "usr_5b6e", "2026-11-22T08:40:00Z", 8, 13, 0, 6),
-  conv(7, SUPPORT, null, "2026-11-22T08:21:00Z", 1, 0, 0, 1),
-  conv(6, BILLING, "usr_2c4a", "2026-11-21T17:05:00Z", 5, 8, 1, 2),
-  conv(5, SUPPORT, "usr_1077", "2026-11-21T16:44:00Z", 2, 3, 0, 1),
-  conv(4, SUPPORT, "usr_9d03", "2026-11-21T15:20:00Z", 3, 5, 0, 2),
-  conv(3, SUPPORT, "usr_5b6e", "2026-11-21T14:02:00Z", 7, 11, 1, 5),
+  conv(12, SUPPORT, "usr_4821", "2026-11-22T09:47:00Z", 6, 1, 4),
+  conv(11, SUPPORT, "usr_1077", "2026-11-22T09:31:00Z", 3, 0, 2),
+  conv(10, BILLING, "usr_9d03", "2026-11-22T09:12:00Z", 4, 2, 3),
+  conv(9, SUPPORT, "usr_4821", "2026-11-22T08:58:00Z", 2, 0, 0),
+  conv(8, SUPPORT, "usr_5b6e", "2026-11-22T08:40:00Z", 8, 0, 6),
+  conv(7, SUPPORT, null, "2026-11-22T08:21:00Z", 1, 0, 1),
+  conv(6, BILLING, "usr_2c4a", "2026-11-21T17:05:00Z", 5, 1, 2),
+  conv(5, SUPPORT, "usr_1077", "2026-11-21T16:44:00Z", 2, 0, 1),
+  conv(4, SUPPORT, "usr_9d03", "2026-11-21T15:20:00Z", 3, 0, 2),
+  conv(3, SUPPORT, "usr_5b6e", "2026-11-21T14:02:00Z", 7, 1, 5),
 ];
 
 /** Conversation shown by the timeline page. */
@@ -263,6 +264,13 @@ export const TURN: TurnDetail = {
   conversationKey: FEATURED_CONVERSATION.key,
   usage: null,
   unavailableOmissions: [],
+  conversation: null,
+  omissionsByKind: {
+    context_ignored: 0,
+    no_retrieval: 0,
+    tool_failed: 1,
+    stale_context: 0,
+  },
   seq: 4,
   traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
   startedAt: "2026-11-22T09:46:41.200Z",
@@ -282,6 +290,8 @@ export const TURN: TurnDetail = {
       kind: "retriever",
       status: "ok",
       pairId: null,
+      startedAt: null,
+      endedAt: null,
       contextItemsTruncated: false,
       contextItems: [
         item(1, "kb/refunds-policy#c3", 0.91, "kb/refunds-policy", "v14"),
@@ -299,6 +309,8 @@ export const TURN: TurnDetail = {
       kind: "mcp",
       status: "ok",
       pairId: "pair-91c",
+      startedAt: null,
+      endedAt: null,
       contextItems: [],
       contextItemsTruncated: false,
     },
@@ -309,6 +321,8 @@ export const TURN: TurnDetail = {
       kind: "tool",
       status: "ok",
       pairId: "pair-91c",
+      startedAt: null,
+      endedAt: null,
       contextItems: [],
       contextItemsTruncated: false,
     },
@@ -319,6 +333,8 @@ export const TURN: TurnDetail = {
       kind: "tool",
       status: "ok",
       pairId: null,
+      startedAt: null,
+      endedAt: null,
       contextItems: [],
       contextItemsTruncated: false,
     },
@@ -329,6 +345,8 @@ export const TURN: TurnDetail = {
       kind: "tool",
       status: "error",
       pairId: null,
+      startedAt: null,
+      endedAt: null,
       contextItems: [],
       contextItemsTruncated: false,
     },

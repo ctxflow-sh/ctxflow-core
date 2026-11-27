@@ -11,12 +11,7 @@ const PAGES = [
   {
     path: "/design/conversations",
     title: "Conversations",
-    note: "List with filters (end user, agent, dates), keyset pagination and per-row facts: turns, tools, failures, omissions.",
-  },
-  {
-    path: "/design/turn",
-    title: "Turn timeline",
-    note: "Ordered steps: retrieval with chunks (score, source, version, usage), tool calls (status, remote or local), the answer, and the omissions with their evidence.",
+    note: "List with an Issues filter, filters (end user, agent, dates), keyset pagination and per-row issue icons.",
   },
   {
     path: "/design/actions",
@@ -39,11 +34,6 @@ const PAGES = [
     note: "M12: the source state of each chunk in the turn (current, stale, ambiguous, unknown, with reason and evidence), the C6 card, and stale_context in the omission lists.",
   },
   {
-    path: "/design/adapters",
-    title: "Adapters",
-    note: "R4: list, draft editor with 422 errors per path, review and publish with diff, versions, no-key and denied states, worker setup.",
-  },
-  {
     path: "/design/stale-now",
     title: "Stale chunk, current version",
     note: "R4: next to a stale mark, the version and hash that the source has now, or that it was deleted.",
@@ -52,6 +42,26 @@ const PAGES = [
     path: "/design/signals-na",
     title: "Signals that do not apply",
     note: "R4: not-available items that share one missing signal collapse into one quiet line, in usage, omissions and the turn.",
+  },
+  {
+    path: "/design/index-health",
+    title: "Index health",
+    note: "M13: source coverage per index, ID stability by id_mode, adds and deletes per day, lag source to index. Partial, n/a and empty states.",
+  },
+  {
+    path: "/design/sources",
+    title: "Sources",
+    note: "M13: per source, the last version, when it changed, whether the index has it, and the deleted-in-source flag.",
+  },
+  {
+    path: "/design/never-retrieved",
+    title: "Never retrieved",
+    note: "M13: tab of Catalog. Documents and chunks of the index that no agent retrieved, with the match-rate guard.",
+  },
+  {
+    path: "/design/signals",
+    title: "Signals",
+    note: "M13: S1 to S11 with first and last seen, coverage, what each signal unlocks, stopped and not-collected states.",
   },
   {
     path: "/design/states",
@@ -64,9 +74,8 @@ const PAGES = [
 <template>
   <div class="mx-auto max-w-4xl">
     <ViewHeader
-      eyebrow="M08 · design"
       title="Design mockups"
-      description="Static mockups of the data views with sample data of a RAG support agent. Each page has a state switch: full, unavailable, empty, waiting."
+      info="Static mockups of the data views with sample data of a RAG support agent. Each page has a state switch: full, unavailable, empty, waiting."
     />
     <StateSwitcher :state="state" />
     <ul class="grid gap-4 sm:grid-cols-2" data-testid="design-index">

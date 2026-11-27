@@ -1,0 +1,17 @@
+.git
+.github
+.nuxt
+.output
+.data
+.quality
+node_modules
+dist
+deploy/origin
+**/.env
+**/.env.*
+!**/.env.example
+test-results
+playwright-report
+tests
+*.md
+!docs/*.md

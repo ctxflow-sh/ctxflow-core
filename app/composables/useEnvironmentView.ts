@@ -1,10 +1,22 @@
-import { useIntervalFn } from "@vueuse/core";
+import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
 import { toast } from "vue-sonner";
-import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
+import {
+  noIgnoredAttributes,
+  type EnvironmentCapabilities,
+  type SignalId,
+} from "#shared/capabilities";
 import { errorStatus, isNotFound } from "@/lib/errors";
-import { isoBound } from "@/lib/range";
+import {
+  isoBound,
+  presetFrom,
+  rangePresetOf,
+  type RangePreset,
+} from "@/lib/range";
 import { environmentPath } from "@/lib/nav";
 import { hasSignals, missingSignals } from "@/lib/signals";
+
+/** `ms` rounded down to the minute. */
+const floorToMinute = (ms: number): number => ms - (ms % 60_000);
 
 /** How often an environment without data looks for its first spans. */
 const POLL_MS = 5000;
@@ -18,7 +30,12 @@ export type EnvironmentState = "empty" | "waiting" | "ready";
  * the empty / waiting state and the optional `?from=&to=` range. Throws a 404 for an environment
  * that is not in the caller's project.
  */
-export async function useEnvironmentView() {
+export async function useEnvironmentView(
+  options: {
+    /** Range when neither the URL nor the user's last pick says one (most views: all time). */
+    defaultRange?: RangePreset;
+  } = {},
+) {
   const route = useRoute();
   // The effect scope of the page is lost after the first await: keep it for what must die with the page.
   const scope = getCurrentScope();
@@ -27,6 +44,13 @@ export async function useEnvironmentView() {
   const pid = encodeURIComponent(projectId);
   const eid = encodeURIComponent(environmentId);
   const activeEnvironment = useActiveEnvironment();
+  // The range the user picked last, and the instant presets count back from (shared by the server
+  // render and the client, so both ask for the same slice).
+  const rangeCookie = useCookie<unknown>("ctxflow-range", {
+    sameSite: "lax",
+    maxAge: 60 * 60 * 24 * 365,
+  });
+  const rangeAnchor = useState("range-anchor", () => floorToMinute(Date.now()));
 
   // All the fetches start before the first await: Nuxt loses its context after one in a composable.
   const [
@@ -34,7 +58,7 @@ export async function useEnvironmentView() {
     { data: caps, error: capsError, refresh: refreshCaps },
     { data: keys, refresh: refreshKeys },
   ] = await Promise.all([
-    useFetch(`/api/projects/${pid}/environments`),
+    useProjectEnvironments(projectId),
     useFetch<EnvironmentCapabilities>(`/api/environments/${eid}/capabilities`),
     // Needs `apiKey:read`; a role without it gets no keys, which reads as "no key".
     useFetch(`/api/projects/${pid}/environments/${eid}/api-keys`, {
@@ -75,14 +99,19 @@ export async function useEnvironmentView() {
   activeEnvironment.set({ projectId, environmentId });
 
   const capabilities = computed<EnvironmentCapabilities>(
-    () => caps.value ?? { environmentId, signals: [] },
+    () =>
+      caps.value ?? {
+        environmentId,
+        signals: [],
+        ignoredAttributes: noIgnoredAttributes(),
+      },
   );
   const state = computed<EnvironmentState>(() => {
     if (capabilities.value.signals.some((s) => s.present)) return "ready";
     return keys.value.some((k) => k.revokedAt === null) ? "waiting" : "empty";
   });
 
-  /** Reloads the signals and the keys: the "check again" action. */
+  /** Reloads the signals and the keys: the "check again" action. The status line has its own poller (the shell). */
   async function recheck(): Promise<void> {
     await Promise.all([refreshCaps(), refreshKeys()]);
   }
@@ -94,13 +123,21 @@ export async function useEnvironmentView() {
       const poll = useIntervalFn(() => void recheck(), POLL_MS, {
         immediate: false,
       });
-      if (state.value !== "ready") poll.resume();
-      watch(state, (now, before) => {
-        if (now === "ready") {
-          poll.pause();
-          if (before !== "ready") toast.success("The first data has arrived.");
-        } else {
+      const visibility = useDocumentVisibility();
+      /** Polls only while there is no data and the tab is visible. */
+      const sync = (): void => {
+        if (state.value !== "ready" && visibility.value === "visible")
           poll.resume();
+        else poll.pause();
+      };
+      sync();
+      watch(visibility, sync);
+      watch(state, (now, before) => {
+        sync();
+        if (now === "ready" && before !== "ready") {
+          // The status line moves on with the data without waiting for its own poll.
+          void refreshNuxtData(environmentStatusKey(environmentId));
+          toast.success("The first data has arrived.");
         }
       });
     });
@@ -115,8 +152,8 @@ export async function useEnvironmentView() {
     });
   }
 
-  /** Optional `?from=&to=` of the page, ISO 8601, passed to the API as the slice. */
-  const range = computed(() => {
+  /** `?from=&to=` of the URL when valid and not empty (a drill-down or hand-made range). */
+  const explicit = computed(() => {
     const from = isoBound(
       typeof route.query.from === "string" ? route.query.from : undefined,
     );
@@ -130,6 +167,45 @@ export async function useEnvironmentView() {
       ? { from: undefined, to: undefined }
       : { from, to };
   });
+  /**
+   * The range picker: `?from&to` win (`custom`), else `?range=`, else the one the user picked last
+   * (cookie), else the page default.
+   */
+  const rangePreset = computed<RangePreset | "custom">(() => {
+    const e = explicit.value;
+    if (e.from !== undefined || e.to !== undefined) return "custom";
+    return (
+      rangePresetOf(route.query.range) ??
+      rangePresetOf(rangeCookie.value) ??
+      options.defaultRange ??
+      "all"
+    );
+  });
+  /** Optional `from` / `to` of the page, ISO 8601, passed to the API as the slice. */
+  const range = computed(() => {
+    const preset = rangePreset.value;
+    return preset === "custom"
+      ? explicit.value
+      : { from: presetFrom(preset, rangeAnchor.value), to: undefined };
+  });
+
+  /** Picks a preset: remembered for the next visits and written in the URL (cursors reset). */
+  async function setRange(preset: RangePreset): Promise<void> {
+    rangeCookie.value = preset;
+    rangeAnchor.value = floorToMinute(Date.now());
+    const query = Object.fromEntries(
+      Object.entries(route.query).filter(
+        ([key]) =>
+          key !== "from" &&
+          key !== "to" &&
+          key !== "cursor" &&
+          !key.endsWith("_trail") &&
+          !key.endsWith("cursor"),
+      ),
+    );
+    await navigateTo({ query: { ...query, range: preset } });
+  }
+
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
   const rangeKey = computed(
     () => `${range.value.from ?? ""}|${range.value.to ?? ""}`,
@@ -142,8 +218,13 @@ export async function useEnvironmentView() {
     environmentName: environment.name,
     caps: capabilities,
     state,
+    /** API keys of the environment (empty without `apiKey:read`): the gate reads their last 401. */
+    keys,
     range,
     rangeKey,
+    /** The picker's current choice; `custom` for a `?from&to` range. */
+    rangePreset,
+    setRange,
     /** True when every signal in `needs` is present. */
     has: (needs: readonly SignalId[]) => hasSignals(capabilities.value, needs),
     /** Signals of `needs` the environment lacks, with the integration that unlocks each. */
@@ -154,7 +235,7 @@ export async function useEnvironmentView() {
     /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
-    /** Project page, where the API keys are created. */
-    keysHref: `/projects/${pid}`,
+    /** Where the API keys of the environment are managed: its Keys view. */
+    keysHref: environmentPath(projectId, environmentId, "keys"),
   };
 }

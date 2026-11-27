@@ -1,10 +1,28 @@
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: "2026-11-21",
   devtools: { enabled: true },
-  modules: ["@nuxt/eslint", "@nuxt/fonts", "@nuxtjs/color-mode", "shadcn-nuxt"],
+  modules: [
+    "@nuxt/eslint",
+    "@nuxt/fonts",
+    "@nuxtjs/color-mode",
+    "shadcn-nuxt",
+    // Internal pages (component showcase, design mockups) exist in `nuxt dev` only: production
+    // builds drop their routes, so the paths give the normal 404 and the code is not bundled.
+    (_options, nuxt) => {
+      if (nuxt.options.dev) return;
+      nuxt.hook("pages:extend", (pages) => {
+        for (let i = pages.length - 1; i >= 0; i--) {
+          if (/^\/(ui-kit|design)(\/|$)/.test(pages[i]?.path ?? "")) {
+            pages.splice(i, 1);
+          }
+        }
+      });
+    },
+  ],
   css: ["~/assets/css/main.css"],
   vite: { plugins: [tailwindcss()] },
   typescript: { strict: true, typeCheck: false },
@@ -42,10 +60,16 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
-    // The customer guides (`docs/*.md`) are read at runtime by `/api/docs/:slug`.
-    serverAssets: [{ baseName: "docs", dir: "./docs" }],
-    // Sweep for chains the post-append hook missed (restart, failure).
-    scheduledTasks: { "* * * * *": ["normalize:sweep"] },
+    // Sweep for chains the post-append hook missed (restart, failure), and the text retention
+    // sweep (ADR-014).
+    scheduledTasks: { "* * * * *": ["normalize:sweep", "text:sweep"] },
+    // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
+    // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
+    cloudflare: { deployConfig: true, nodeCompat: true },
+    // Worker entry with a request body cap (see workers/entry.ts); Workers build only.
+    ...(process.env.NITRO_PRESET === "cloudflare_module"
+      ? { entry: fileURLToPath(new URL("./workers/entry.ts", import.meta.url)) }
+      : {}),
   },
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.

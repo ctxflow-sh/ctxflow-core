@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Mockup: usage overview, metrics M3, M4, M5, M8 and omissions. */
+/** Mockup: usage overview, stale and used context, issues and trace quality. */
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import UsageOverview from "@/components/views/UsageOverview.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
@@ -15,17 +15,20 @@ const omissions = computed(() => omissionSummaryFor(state.value));
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <ViewHeader
-      eyebrow="Observe · prod"
-      title="Usage"
-      description="How much of what the agent did and retrieved is accounted for. Every figure is a count over a count."
-    >
+    <ViewHeader title="Usage">
       <Badge variant="outline" data-testid="usage-range">15 to 22 Nov</Badge>
       <Badge variant="outline">All agents</Badge>
     </ViewHeader>
     <StateSwitcher :state="state" />
     <EnvironmentGate :state="state" :caps="caps" keys-href="/projects">
-      <UsageOverview :metrics="metrics" :omissions="omissions" />
+      <UsageOverview
+        :metrics="metrics"
+        :omissions="omissions"
+        :issue-counts="null"
+        :range="{}"
+        conversations-path="/design/conversations"
+        documents-path="/design/catalog"
+      />
     </EnvironmentGate>
   </div>
 </template>

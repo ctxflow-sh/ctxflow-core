@@ -6,6 +6,7 @@
     "**/.nuxt/**",
     "**/.output/**",
     "server/semconv/generated.ts",
+    "server/ingest/otlp.generated.*",
     "server/db/migrations/**",
     "app/components/ui/**"
   ],

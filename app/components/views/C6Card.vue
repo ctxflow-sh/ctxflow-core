@@ -17,13 +17,13 @@ const REASON_LABEL: Partial<Record<C6ReasonCode, string>> = {
   no_source_id: "no source id declared",
   no_item_hash: "no item hash declared",
   source_not_observed: "before the first observation",
-  source_level_n1: "observer at level N1",
-  no_source_signal: "no source observer",
+  source_level_n1: "source read without a hash",
+  no_source_signal: "no source reads",
 };
 
 /** Why an item is ambiguous (C6 `within_poll_window`, `resync_gap`, `multiple_*`). */
 const AMBIGUOUS_HELP =
-  "Ambiguous: the retrieval fell inside an observer poll window or a resync gap, or several sources or indexes disagree, so the source state cannot be told.";
+  "Ambiguous: the retrieval fell inside the uncertainty window of a change or a resync gap, or several sources or indexes disagree, so the source state cannot be told.";
 
 const cov = computed(() => props.metric.coverage);
 /** Reason code behind `metric.unlockedBy`: the most frequent unknown reason. */

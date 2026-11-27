@@ -90,7 +90,7 @@ function label(
     class="mt-1.5 text-xs text-muted-foreground"
     data-testid="latest-unknown"
   >
-    Current version: not known, the source has no observation.
+    Current version: not known, no read of the source was seen.
   </p>
   <div
     v-else-if="known && moved && latest"

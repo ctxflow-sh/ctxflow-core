@@ -14,9 +14,16 @@ import {
   toolCall,
   turn,
 } from "../../../../db/schema";
+import { inChain } from "../../../../analytics/slice";
 import { itemLineages } from "../../../../analytics/lineage";
-import { turnOmissions } from "../../../../analytics/omissions";
+import {
+  conversationOmissionKinds,
+  omissionCountsOf,
+  turnOmissions,
+} from "../../../../analytics/omissions";
+import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
 import { turnUsage } from "../../../../analytics/usage";
+import { conversationContext } from "../../../../analytics/turn-context";
 
 /** One turn with its tool calls and the context items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
@@ -25,11 +32,14 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     event,
     turnParamsSchema.parse,
   );
-  const projectId = await requireEnvironmentProject(ctx, environmentId);
-  const found = await withTenant(
+  const found = await withEnvironment(
     ctx,
-    async (tx) => {
-      const [row] = await tx
+    environmentId,
+    async (tx, chain) => {
+      // Stage 1: everything that needs only the turn id, queued together on the transaction's
+      // connection (postgres.js pipelines them: one round trip for the lot). The calls, items,
+      // omissions and usage of a turn that does not exist come back empty and are dropped.
+      const rowQuery = tx
         .select({
           turn,
           agentId: agent.id,
@@ -42,16 +52,8 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         .leftJoin(conversation, eq(conversation.id, turn.conversationId))
         .leftJoin(agent, eq(agent.id, turn.agentId))
         .leftJoin(principal, eq(principal.id, turn.principalId))
-        .where(
-          and(
-            eq(turn.tenantId, ctx.tenantId),
-            eq(turn.projectId, projectId),
-            eq(turn.environmentId, environmentId),
-            eq(turn.id, turnId),
-          ),
-        );
-      if (!row) return null;
-      const calls = await tx
+        .where(and(...inChain(turn, chain), eq(turn.id, turnId)));
+      const callsQuery = tx
         .select()
         .from(toolCall)
         .where(eq(toolCall.turnId, turnId))
@@ -74,7 +76,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         .innerJoin(toolCall, eq(toolCall.id, contextItem.toolCallId))
         .where(eq(toolCall.turnId, turnId))
         .as("ranked");
-      const items = await tx
+      const itemsQuery = tx
         .select({ item: contextItem })
         .from(contextItem)
         .innerJoin(ranked, eq(ranked.id, contextItem.id))
@@ -84,30 +86,58 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           asc(contextItem.rank),
           asc(contextItem.id),
         );
-      const chain = { tenantId: ctx.tenantId, projectId, environmentId };
-      const { omissions, unavailable } = await turnOmissions(tx, chain, turnId);
-      const usage = await turnUsage(tx, chain, turnId);
-      // Lineage of the items the response keeps (the first MAX per call), at request time.
+      const [[row], calls, items, { omissions, unavailable }, usage] =
+        await Promise.all([
+          rowQuery,
+          callsQuery,
+          itemsQuery,
+          turnOmissions(tx, chain, turnId),
+          turnUsage(tx, chain, turnId),
+          // Warms the memo the conversation context reads next.
+          conversationOmissionKinds(tx, chain),
+        ]);
+      if (!row) return null;
+      // Stage 2: the lineage of the items the response keeps (the first MAX per call), at
+      // request time, and the conversation context, which needs the turn row.
       const perCall = new Map<number, number>();
       const kept = items.filter(({ item }) => {
         const n = (perCall.get(item.toolCallId) ?? 0) + 1;
         perCall.set(item.toolCallId, n);
         return n <= MAX_ITEMS_PER_CALL;
       });
-      const lineage = await itemLineages(
-        tx,
-        chain,
-        turnId,
-        kept.map(({ item }) => item.id),
-      );
-      return { row, calls, items, omissions, unavailable, usage, lineage };
+      const [lineage, context] = await Promise.all([
+        itemLineages(
+          tx,
+          chain,
+          turnId,
+          kept.map(({ item }) => item.id),
+        ),
+        row.turn.conversationId === null
+          ? null
+          : conversationContext(tx, chain, {
+              id: row.turn.id,
+              conversationId: row.turn.conversationId,
+              startedAt: row.turn.startedAt,
+            }),
+      ]);
+      return {
+        row,
+        calls,
+        items,
+        omissions,
+        unavailable,
+        usage,
+        lineage,
+        context,
+      };
     },
-    { projectId, snapshot: true },
+    { snapshot: true },
   );
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const { row, calls, items, omissions, unavailable, usage, lineage } = found;
+  const { row, calls, items, omissions, unavailable, usage, lineage, context } =
+    found;
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -131,6 +161,14 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     });
     byCall.set(item.toolCallId, list);
   }
+  const unavailableKinds = new Set(unavailable.map((u) => u.kind));
+  const counts = omissionCountsOf(
+    new Set(OMISSION_KINDS.filter((k) => !unavailableKinds.has(k))),
+    omissions.reduce(
+      (m, o) => m.set(o.kind, (m.get(o.kind) ?? 0) + 1),
+      new Map<OmissionKind, number>(),
+    ),
+  );
   const toolCalls: ToolCallView[] = calls.map((c) => ({
     id: c.id,
     toolName: c.toolName,
@@ -138,12 +176,15 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     kind: c.kind,
     status: c.status,
     pairId: c.pairId,
+    startedAt: c.startedAt?.toISOString() ?? null,
+    endedAt: c.endedAt?.toISOString() ?? null,
     contextItems: byCall.get(c.id) ?? [],
     contextItemsTruncated: truncated.has(c.id),
   }));
   return {
-    ...toTurnSummary(row.turn),
+    ...toTurnSummary(row.turn, counts),
     conversationKey: row.conversationKey,
+    conversation: context,
     agent:
       row.agentId === null || row.serviceName === null
         ? null

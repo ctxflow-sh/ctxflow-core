@@ -81,12 +81,12 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
     {
       label: "Published at t",
       value: published,
-      empty: "no source observation",
+      empty: "no source read",
     },
     {
       label: "Now",
       value: latest,
-      empty: "no source observation",
+      empty: "no source read",
     },
     {
       label: "Index (C4)",

@@ -1,0 +1,429 @@
+import {
+  FILTER_ALLOWED_KEY_PATTERNS,
+  FILTER_ALLOWED_KEYS,
+  contentKind,
+  type ContentKind,
+} from "../semconv";
+import type { AnyValue, KeyValue } from "./otlp-schema";
+import type { JsonValue } from "../ledger";
+
+/**
+ * Structural checks of OTLP attributes (keys, nesting, counts, storable values) and the content
+ * split (ADR-014): content attributes are taken off the span (`splitContent`) to be stored apart
+ * or dropped; in a resource or scope the core rejects them (`assertNoContent`). Pure functions, no state.
+ */
+
+/** Why a request is refused (HTTP 400). Messages name keys, never values. */
+export class Rejection extends Error {}
+
+/** The request is over a size limit (HTTP 413). */
+export class TooLarge extends Rejection {}
+
+/** Deepest nesting of `AnyValue` (array and key-value list levels) that is accepted. */
+export const MAX_VALUE_DEPTH = 32;
+/** Most spans in one request. */
+export const MAX_SPANS = 20_000;
+/** Most span events, and most span links, in one request. */
+export const MAX_EVENTS = 200_000;
+export const MAX_LINKS = 200_000;
+/** Most attribute entries (all levels, all lists) in one request. */
+export const MAX_ATTRIBUTES = 200_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function items(value: unknown): readonly unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * Counts spans, events and links of an untrusted decoded request (JSON-mapping field names)
+ * before any schema validation, so an amplified body fails fast with {@link TooLarge}.
+ */
+export function assertRawCounts(raw: unknown): void {
+  let spans = 0;
+  let events = 0;
+  let links = 0;
+  if (!isRecord(raw)) return;
+  for (const rs of items(raw.resourceSpans)) {
+    if (!isRecord(rs)) continue;
+    for (const ss of items(rs.scopeSpans)) {
+      if (!isRecord(ss)) continue;
+      const list = items(ss.spans);
+      spans += list.length;
+      if (spans > MAX_SPANS) throw new TooLarge("too many spans");
+      for (const span of list) {
+        if (!isRecord(span)) continue;
+        events += items(span.events).length;
+        links += items(span.links).length;
+      }
+      if (events > MAX_EVENTS) throw new TooLarge("too many span events");
+      if (links > MAX_LINKS) throw new TooLarge("too many span links");
+    }
+  }
+}
+
+const ALLOWED_PATTERNS = FILTER_ALLOWED_KEY_PATTERNS.map((p) => new RegExp(p));
+const BASE64 =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const INT64_MIN = -(BigInt(2) ** BigInt(63));
+const INT64_MAX = BigInt(2) ** BigInt(63) - BigInt(1);
+
+/** Keys are attacker-chosen: cap what an error message repeats. */
+function show(key: string): string {
+  return key.length > 120 ? `${key.slice(0, 120)}...` : key;
+}
+
+function filterKeyAllowed(key: string): boolean {
+  return (
+    FILTER_ALLOWED_KEYS.includes(key) ||
+    ALLOWED_PATTERNS.some((p) => p.test(key))
+  );
+}
+
+/**
+ * Content kind of an attribute: every suffix of its key path (`a.b.c`, `b.c`, `c`; array items
+ * count as `<i>`) is tested, so a wrapper key cannot hide `input.value`. Keys are NFKC-normalized
+ * and lowercased first. `drop` wins over `filter`. O(depth^2) with depth <= MAX_VALUE_DEPTH.
+ */
+function kindOf(keys: readonly string[]): ContentKind | null {
+  const norm = keys.map((k) => k.normalize("NFKC").toLowerCase());
+  let kind: ContentKind | null = null;
+  for (let i = 0; i < norm.length; i++) {
+    const k = contentKind(norm.slice(i).join("."));
+    if (k === "drop") return "drop";
+    if (k === "filter") kind = "filter";
+  }
+  return kind;
+}
+
+/** Keys must be plain ASCII (no format characters, no look-alike letters from other scripts). */
+function assertPlainKey(key: string): void {
+  if (/\p{Cf}/u.test(key) || /\P{ASCII}/u.test(key)) {
+    throw new Rejection(
+      `attribute key ${show(JSON.stringify(key))} must be plain ASCII without format characters`,
+    );
+  }
+}
+
+/**
+ * A `filter` key may only carry a JSON object whose keys are on the allow-list and whose values
+ * are scalars (string, number or boolean). Values are checked by type only. Returns why the
+ * value is refused, or null when it is accepted.
+ */
+function filterProblem(
+  path: string,
+  value: AnyValue | undefined,
+): string | null {
+  const parsed = parseObject(value);
+  if (parsed === null) {
+    return `attribute ${show(path)} must be a JSON object of allowed keys`;
+  }
+  for (const [member, memberValue] of Object.entries(parsed)) {
+    if (!filterKeyAllowed(member)) {
+      return `attribute ${show(path)} holds a key that is not allowed: ${show(member)}`;
+    }
+    if (!isScalar(memberValue)) {
+      return `attribute ${show(path)} holds a non-scalar value at ${show(member)}`;
+    }
+  }
+  return null;
+}
+
+/** The JSON object a string value holds, or null. */
+function parseObject(
+  value: AnyValue | undefined,
+): Record<string, unknown> | null {
+  const text = value?.stringValue;
+  let parsed: unknown;
+  try {
+    parsed = text === undefined ? undefined : JSON.parse(text);
+  } catch {
+    parsed = undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  return Object.fromEntries(Object.entries(parsed));
+}
+
+function isScalar(value: unknown): boolean {
+  const t = typeof value;
+  return t === "string" || t === "number" || t === "boolean";
+}
+
+/**
+ * The allowed part of a `filter` value: its allow-listed members with scalar values, as JSON
+ * text; null when nothing is left (or the value is not a JSON object).
+ */
+function filteredValue(value: AnyValue | undefined): string | null {
+  const parsed = parseObject(value);
+  if (parsed === null) return null;
+  const kept = Object.entries(parsed).filter(
+    ([member, memberValue]) =>
+      filterKeyAllowed(member) && isScalar(memberValue),
+  );
+  return kept.length === 0 ? null : JSON.stringify(Object.fromEntries(kept));
+}
+
+/** Running count of attribute entries in a request. */
+export interface AttributeCounter {
+  count: number;
+}
+
+/** Rejects duplicate and non-ASCII keys of one key-value list. */
+function checkList(list: readonly KeyValue[], nested: boolean): void {
+  const seen = new Set<string>();
+  for (const { key } of list) {
+    assertPlainKey(key);
+    if (seen.has(key)) {
+      throw new Rejection(`attribute key ${show(key)} is repeated`);
+    }
+    seen.add(key);
+    if (nested && key.toLowerCase().startsWith("ctxflow.")) {
+      throw new Rejection(
+        `attribute key ${show(key)} is reserved and only valid at the top level`,
+      );
+    }
+  }
+}
+
+/** What the walk does with content: throw (no text stored) or note it (text stored apart). */
+type OnContent = (message: string) => void;
+
+const reject: OnContent = (message) => {
+  throw new Rejection(message);
+};
+
+function visit(
+  key: string,
+  value: AnyValue | undefined,
+  parents: readonly string[],
+  depth: number,
+  counter: AttributeCounter,
+  onContent: OnContent,
+): void {
+  if (depth > MAX_VALUE_DEPTH)
+    throw new Rejection("attribute value is nested too deeply");
+  counter.count += 1;
+  if (counter.count > MAX_ATTRIBUTES) throw new TooLarge("too many attributes");
+  const keys = [...parents, key];
+  const kind = kindOf(keys);
+  if (kind === "drop") {
+    onContent(
+      `attribute ${show(keys.join("."))} carries content and is not accepted`,
+    );
+    // Stored apart: its structure is still checked like any other value.
+  } else if (kind === "filter") {
+    const problem = filterProblem(keys.join("."), value);
+    if (problem !== null) onContent(problem);
+    return;
+  }
+  if (value?.kvlistValue !== undefined)
+    checkList(value.kvlistValue.values ?? [], true);
+  for (const child of value?.kvlistValue?.values ?? []) {
+    visit(child.key, child.value, keys, depth + 1, counter, onContent);
+  }
+  (value?.arrayValue?.values ?? []).forEach((item, i) => {
+    visit(String(i), item, keys, depth + 1, counter, onContent);
+  });
+}
+
+/**
+ * Rejects content at any depth of an attribute list: every suffix of the key path of each nested
+ * key-value list entry and array item (`a.b.c`, `b.c`, `c`, `<i>` for items) is tested, so
+ * `wrapper.input.value` is caught as `input.value`. Also rejected: duplicate keys in a list,
+ * non-ASCII or format-character keys, and `ctxflow.*` keys below the top level.
+ */
+export function assertNoContent(
+  list: readonly KeyValue[],
+  counter: AttributeCounter,
+): void {
+  checkList(list, false);
+  for (const { key, value } of list) visit(key, value, [], 1, counter, reject);
+}
+
+/** An attribute list split in what the ledger keeps and the content that is stored apart. */
+export interface ContentSplit {
+  kept: KeyValue[];
+  /** Top-level attributes that carry content, as received. */
+  content: KeyValue[];
+}
+
+/**
+ * Splits content off an attribute list (the project stores text, ADR-014). The same walk as
+ * {@link assertNoContent}: a top-level attribute with content at any depth (or a `filter` value
+ * that is not allowed) goes to `content` whole. A top-level `filter` key keeps its allowed
+ * members in the ledger. Every other check (duplicates, keys, depth, counts) still rejects.
+ */
+export function splitContent(
+  list: readonly KeyValue[],
+  counter: AttributeCounter,
+): ContentSplit {
+  checkList(list, false);
+  const kept: KeyValue[] = [];
+  const content: KeyValue[] = [];
+  for (const attribute of list) {
+    let found = false;
+    visit(attribute.key, attribute.value, [], 1, counter, () => {
+      found = true;
+    });
+    if (!found) {
+      kept.push(attribute);
+      continue;
+    }
+    content.push(attribute);
+    if (kindOf([attribute.key]) === "filter") {
+      const allowed = filteredValue(attribute.value);
+      if (allowed !== null) {
+        kept.push({ key: attribute.key, value: { stringValue: allowed } });
+      }
+    }
+  }
+  return { kept, content };
+}
+
+function oneMember(value: AnyValue): void {
+  const set = [
+    value.stringValue,
+    value.boolValue,
+    value.intValue,
+    value.doubleValue,
+    value.arrayValue,
+    value.kvlistValue,
+    value.bytesValue,
+  ].filter((m) => m !== undefined).length;
+  if (set > 1) throw new Rejection("attribute value has more than one member");
+}
+
+function int64(value: string | number): string {
+  const n = BigInt(value);
+  if (n < INT64_MIN || n > INT64_MAX)
+    throw new Rejection("int64 value out of range");
+  return n.toString();
+}
+
+/** Canonical base64 of a `bytesValue` (JSON gives base64 text, protobuf gives bytes). */
+function base64(value: string | Uint8Array): string {
+  if (typeof value !== "string") return Buffer.from(value).toString("base64");
+  if (!BASE64.test(value))
+    throw new Rejection("bytesValue is not valid base64");
+  return value;
+}
+
+/**
+ * `AnyValue` as a plain JSON value, for schema validation. int64 beyond 2^53 stays a decimal
+ * string (so it fails an `integer` schema type instead of losing precision).
+ */
+export function anyValueToJson(
+  value: AnyValue | undefined,
+  depth = 1,
+): JsonValue {
+  if (depth > MAX_VALUE_DEPTH)
+    throw new Rejection("attribute value is nested too deeply");
+  if (value === undefined) return null;
+  if (value.stringValue !== undefined) return value.stringValue;
+  if (value.boolValue !== undefined) return value.boolValue;
+  if (value.intValue !== undefined) {
+    const n = Number(value.intValue);
+    return Number.isSafeInteger(n) ? n : int64(value.intValue);
+  }
+  if (value.doubleValue !== undefined) return value.doubleValue;
+  if (value.arrayValue !== undefined) {
+    return (value.arrayValue.values ?? []).map((v) =>
+      anyValueToJson(v, depth + 1),
+    );
+  }
+  if (value.kvlistValue !== undefined) {
+    return attributesToJson(value.kvlistValue.values ?? [], depth + 1);
+  }
+  if (value.bytesValue !== undefined) return base64(value.bytesValue);
+  return null;
+}
+
+/** Attribute list as a plain object (the last duplicate key wins), for schema validation. */
+export function attributesToJson(
+  list: readonly KeyValue[],
+  depth = 1,
+): Record<string, JsonValue> {
+  const out: Record<string, JsonValue> = {};
+  for (const { key, value } of list) out[key] = anyValueToJson(value, depth);
+  return out;
+}
+
+/**
+ * `AnyValue` in OTLP JSON form for the ledger payload, so the original type survives (string,
+ * bool, int as a decimal string, double, base64 bytes, array, key-value list) and the span can
+ * be exported again faithfully. Exactly one member is set; an empty value is `{}`.
+ */
+export function anyValueToPayload(
+  value: AnyValue | undefined,
+  depth = 1,
+): JsonValue {
+  if (depth > MAX_VALUE_DEPTH)
+    throw new Rejection("attribute value is nested too deeply");
+  if (value === undefined) return {};
+  oneMember(value);
+  if (value.stringValue !== undefined)
+    return { stringValue: value.stringValue };
+  if (value.boolValue !== undefined) return { boolValue: value.boolValue };
+  if (value.intValue !== undefined) return { intValue: int64(value.intValue) };
+  if (value.doubleValue !== undefined)
+    return { doubleValue: value.doubleValue };
+  if (value.arrayValue !== undefined) {
+    return {
+      arrayValue: {
+        values: (value.arrayValue.values ?? []).map((v) =>
+          anyValueToPayload(v, depth + 1),
+        ),
+      },
+    };
+  }
+  if (value.kvlistValue !== undefined) {
+    return {
+      kvlistValue: {
+        values: attributesToPayload(value.kvlistValue.values ?? [], depth + 1),
+      },
+    };
+  }
+  if (value.bytesValue !== undefined)
+    return { bytesValue: base64(value.bytesValue) };
+  return {};
+}
+
+/** Attribute list for the ledger payload: order and duplicates kept, values typed. */
+export function attributesToPayload(
+  list: readonly KeyValue[],
+  depth = 1,
+): JsonValue[] {
+  return list.map(({ key, value }) => ({
+    key,
+    value: anyValueToPayload(value, depth),
+  }));
+}
+
+/**
+ * Strings that `jsonb` cannot hold (U+0000) or that are not well-formed UTF-16 (lone
+ * surrogates, which UTF-8 cannot encode) are refused at the boundary, in keys and values.
+ */
+export function assertStorable(value: JsonValue): void {
+  if (typeof value === "string") {
+    assertString(value);
+  } else if (Array.isArray(value)) {
+    value.forEach(assertStorable);
+  } else if (typeof value === "object" && value !== null) {
+    for (const [key, member] of Object.entries(value)) {
+      assertString(key);
+      assertStorable(member);
+    }
+  }
+}
+
+function assertString(text: string): void {
+  if (text.includes("\u0000") || !text.isWellFormed()) {
+    throw new Rejection(
+      "strings must be well-formed UTF-8 text without U+0000",
+    );
+  }
+}

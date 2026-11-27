@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Mockup (R4 H10): signals that do not apply. One quiet line per missing signal. */
+import { callRows } from "@/lib/turn-view";
 import { ChevronLeft } from "@lucide/vue";
 import DesignNotes from "@/components/design/DesignNotes.vue";
 import KitSection from "@/components/app/KitSection.vue";
@@ -21,6 +22,7 @@ import {
 
 useHead({ title: "Signals n/a · design · ctxflow" });
 
+const ragCalls = callRows(RAG_TURN);
 const todayMissing = {
   tools: S3_MISSING,
   retrieval: [],
@@ -41,9 +43,8 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
       <ChevronLeft class="size-4" /> Design mockups
     </NuxtLink>
     <ViewHeader
-      eyebrow="R4 · H10 · design"
       title="Signals that do not apply"
-      description="A RAG agent without tools has no tool spans (S3). Today every item that needs S3 says so on its own. Proposed: one quiet line per missing signal and per surface."
+      info="A RAG agent without tools has no tool spans (S3). Today every item that needs S3 says so on its own. Proposed: one quiet line per missing signal and per surface."
     />
 
     <DesignNotes title="Design notes · the rule">
@@ -105,7 +106,14 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
             class="rounded-lg border border-border p-4"
             data-testid="usage-today"
           >
-            <UsageOverview :metrics="RAG_METRICS" :omissions="RAG_OMISSIONS" />
+            <UsageOverview
+              :metrics="RAG_METRICS"
+              :omissions="RAG_OMISSIONS"
+              :issue-counts="null"
+              :range="{}"
+              conversations-path="/design/conversations"
+              documents-path="/design/catalog"
+            />
           </div>
         </div>
         <div>
@@ -118,6 +126,10 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
               :metrics="RAG_METRICS"
               :omissions="RAG_OMISSIONS"
               :caps="RAG_CAPS"
+              :issue-counts="null"
+              :range="{}"
+              conversations-path="/design/conversations"
+              documents-path="/design/catalog"
             />
           </div>
         </div>
@@ -132,7 +144,11 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
             class="grid gap-8 rounded-lg border border-border p-4 lg:grid-cols-[minmax(0,1fr)_20rem]"
             data-testid="turn-today"
           >
-            <TurnTimeline :turn="RAG_TURN" :missing="todayMissing" />
+            <TurnTimeline
+              :turn="RAG_TURN"
+              :calls="ragCalls"
+              :missing="todayMissing"
+            />
             <OmissionList
               :omissions="RAG_TURN.omissions"
               :unavailable="turnUnavailable"
@@ -145,11 +161,19 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
             class="grid gap-8 rounded-lg border border-primary/40 p-4 lg:grid-cols-[minmax(0,1fr)_20rem]"
             data-testid="turn-proposed"
           >
-            <TurnTimeline :turn="RAG_TURN" :missing="todayMissing" grouped />
+            <TurnTimeline
+              :turn="RAG_TURN"
+              :calls="ragCalls"
+              :missing="todayMissing"
+            />
             <OmissionList
               :omissions="RAG_TURN.omissions"
               :unavailable="turnUnavailable"
               :caps="RAG_CAPS"
+              :issue-counts="null"
+              :range="{}"
+              conversations-path="/design/conversations"
+              documents-path="/design/catalog"
             />
           </div>
         </div>

@@ -4,7 +4,7 @@ import EmptyProject from "@/components/views/EmptyProject.vue";
 import RatioStat from "@/components/views/RatioStat.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import WaitingForData from "@/components/views/WaitingForData.vue";
+import WaitingLine from "@/components/views/WaitingLine.vue";
 import KitSection from "@/components/app/KitSection.vue";
 import { capabilitiesFor, metricsFor, missingSignals } from "@/design/fixtures";
 
@@ -25,9 +25,8 @@ const BANNERS = [
 <template>
   <div class="mx-auto max-w-4xl pb-16">
     <ViewHeader
-      eyebrow="M08 · design"
       title="Partial states"
-      description="What each view shows when the environment lacks a signal, and what it shows before any data arrives. The reasons and integrations come from the real capabilities and metric catalogs."
+      info="What each view shows when the environment lacks a signal, and what it shows before any data arrives. The reasons and integrations come from the real capabilities and metric catalogs."
     />
 
     <KitSection title="Not available, per view">
@@ -52,7 +51,7 @@ const BANNERS = [
     </KitSection>
 
     <KitSection title="Waiting for first data">
-      <WaitingForData :caps="capabilitiesFor('waiting')" />
+      <WaitingLine :caps="capabilitiesFor('waiting')" />
     </KitSection>
   </div>
 </template>

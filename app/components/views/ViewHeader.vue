@@ -1,29 +1,24 @@
 <script setup lang="ts">
-/** Header of a data view: mono eyebrow, title, one line of context and an optional action slot. */
-defineProps<{ eyebrow: string; title: string; description?: string }>();
+/** Header of a data view: a 1-2 word title, an optional (i) with what the view is, and an action slot. */
+import InfoPopover from "@/components/views/InfoPopover.vue";
+
+defineProps<{ title: string; info?: string }>();
 </script>
 
 <template>
-  <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-    <div class="min-w-0">
-      <p
-        class="mb-2 flex items-center gap-2.5 font-mono text-[11px] tracking-[0.18em] text-brand-aqua uppercase before:h-px before:w-4.5 before:bg-brand-aqua before:content-['']"
-      >
-        {{ eyebrow }}
-      </p>
-      <h1
-        class="text-2xl font-semibold tracking-[-0.02em]"
-        data-testid="view-title"
-      >
-        {{ title }}
-      </h1>
-      <p
-        v-if="description"
-        class="mt-1 max-w-2xl text-sm text-muted-foreground"
-      >
-        {{ description }}
-      </p>
-    </div>
+  <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <h1
+      class="flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em]"
+      data-testid="view-title"
+    >
+      {{ title }}
+      <InfoPopover
+        v-if="info"
+        :label="title"
+        :text="info"
+        testid="view-title-info"
+      />
+    </h1>
     <div class="flex items-center gap-2"><slot /></div>
   </header>
 </template>

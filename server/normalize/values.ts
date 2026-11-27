@@ -8,7 +8,14 @@ export const MAX_DOC_INDEX = 10_000;
 
 const DOC_INDEX = /^(0|[1-9]\d{0,8})$/;
 
-/** Hex SHA-256 / HMAC-SHA-256 digest as the edge writes it. */
+/**
+ * Prefix of the derived attributes the ingest adds to a span: `{prefix}{content key}` holds the
+ * plain sha256 (64 lowercase hex) of the text of that content attribute, made before the text is
+ * taken off the span (ADR-016). Not a `ctxflow.*` key: those belong to the registry.
+ */
+export const DERIVED_HASH_PREFIX = "ctxflow_core.hash.";
+
+/** Hex sha256 of a text (the derived hashes, and `ctxflow.retrieval.item_hashes`). */
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** Document index from a key segment: canonical decimal below `MAX_DOC_INDEX`, else undefined. */
@@ -62,6 +69,14 @@ export function stringifyScalars(
 /** `Date` of an OTLP nanosecond timestamp (a decimal string). */
 export const nanoToDate = (nano: string): Date =>
   new Date(Number(BigInt(nano) / 1_000_000n));
+
+/** A nanosecond epoch as RFC 3339 UTC with microseconds, shifted by `plusMicros` (see the README). */
+export function nanoToTimestamp(nano: string, plusMicros = 0): string {
+  const micros = BigInt(nano) / 1_000n + BigInt(plusMicros);
+  const seconds = new Date(Number(micros / 1_000_000n) * 1000).toISOString();
+  const fraction = (micros % 1_000_000n).toString().padStart(6, "0");
+  return `${seconds.slice(0, 19)}.${fraction}Z`;
+}
 
 /** `ok`, `error` or `unset` from an OTLP status code (1 OK, 2 ERROR). */
 export function statusOfCode(code: number): "ok" | "error" | "unset" {

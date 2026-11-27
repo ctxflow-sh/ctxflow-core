@@ -1,7 +1,5 @@
 // Core-facing surface of the generated semantic conventions.
 // Code uses the TS data below; content-keys.json is kept for parity with other consumers and tools.
-import adapterSchema from "./adapter.schema.json";
-import attributesSchema from "./attributes.schema.json";
 
 import {
   CHUNKER_VERSION,
@@ -25,9 +23,6 @@ export type {
   Dialect,
   DialectName,
 } from "./generated";
-
-/** JSON Schema of the span `attributes` object, ready for a validator. */
-export const ATTRIBUTES_SCHEMA: object = attributesSchema;
 
 /** C1 (source identity and version) keys a context item can declare about the content it got. */
 export const C1_KEYS = [
@@ -55,5 +50,18 @@ export function pickC1(value: unknown): DeclaredC1 | undefined {
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-/** JSON Schema of an observer adapter document (the adapter contract), ready for a validator. */
-export const ADAPTER_SCHEMA: object = adapterSchema;
+/**
+ * Not in the registry since ADR-016 (their only producer was the SDK with custody on), kept for the
+ * core's `usage_unevaluated` rows: an unknown `ctxflow.*` key is left out by the ingest, so nothing
+ * reads {@link USAGE_NOT_EVALUATED} until a producer declares it again or the core scores usage.
+ */
+export const USAGE_NOT_EVALUATED = "ctxflow.usage.not_evaluated";
+export const USAGE_SKIPPED_ITEMS = "ctxflow.usage.skipped_items";
+
+/** Reasons a turn was not evaluated for usage. */
+export const UsageNotEvaluated = {
+  /** The text did not reach the usage evaluator. */
+  NO_TEXT: "no_text",
+} as const;
+export type UsageNotEvaluated =
+  (typeof UsageNotEvaluated)[keyof typeof UsageNotEvaluated];

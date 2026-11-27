@@ -13,6 +13,32 @@ export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 
+/** Default and bounds of `textRetentionDays` (ADR-014). */
+export const DEFAULT_TEXT_RETENTION_DAYS = 30;
+export const MAX_TEXT_RETENTION_DAYS = 3650;
+
+/** Text settings of a project (ADR-014): «Store text» and how many days the text is kept. */
+export interface ProjectSettings {
+  storeText: boolean;
+  textRetentionDays: number;
+}
+
+/** Body of `PATCH /api/projects/:id/settings`: the settings to change (at least one). */
+export const projectSettingsPatchSchema = z
+  .object({
+    storeText: z.boolean().optional(),
+    textRetentionDays: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_TEXT_RETENTION_DAYS)
+      .optional(),
+  })
+  .refine(
+    (v) => v.storeText !== undefined || v.textRetentionDays !== undefined,
+    "Nothing to change",
+  );
+
 /** Body of `POST /api/projects/:id/environments`. */
 export const createEnvironmentSchema = z.object({
   name: z.string().trim().min(1).max(40),
@@ -25,10 +51,25 @@ export const DEFAULT_ENVIRONMENTS = [
   { name: "Production", slug: "prod" },
 ] as const;
 
-/** Body of `POST /api/projects/:id/environments/:environmentId/api-keys`. */
+/**
+ * Body of `POST /api/projects/:id/environments/:environmentId/api-keys` and of
+ * `POST .../api-keys/:keyId/rotate` (the name of the new key; the old key is linked to it by
+ * `replacedById` and keeps working until it is revoked).
+ */
 export const createApiKeySchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
+
+/** Params of the routes of one API key (`.../api-keys/:keyId/...`). */
+export const apiKeyParamsSchema = z.object({
+  projectId: z.string().min(1),
+  environmentId: z.string().min(1),
+  keyId: z.string().min(1),
+});
+
+/** Why ingestion rejected a request that can be attributed to a key (`ctxflow_record_api_key_rejection`). */
+export const API_KEY_REJECTION_REASONS = ["revoked", "wrong_secret"] as const;
+export type ApiKeyRejectionReason = (typeof API_KEY_REJECTION_REASONS)[number];
 
 /** An API key as listed: never includes the hash or the secret. */
 export interface ApiKeySummary {
@@ -39,6 +80,11 @@ export interface ApiKeySummary {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  /** Last 401 of ingestion attributed to the key (ISO 8601) and why; null when none. */
+  lastRejectedAt: string | null;
+  lastRejectionReason: ApiKeyRejectionReason | null;
+  /** Id of the key that replaced this one in a rotation; null when it was never rotated. */
+  replacedById: string | null;
 }
 
 /** Response of the create endpoint: the only time the full secret is returned. */

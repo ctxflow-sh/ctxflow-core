@@ -7,7 +7,6 @@ export const statement = {
   project: ["create", "read", "update", "delete"],
   environment: ["create", "read", "update", "delete"],
   apiKey: ["create", "read", "revoke"],
-  adapter: ["create", "read", "update", "publish"],
 } as const;
 
 export const ac = createAccessControl(statement);
@@ -23,8 +22,6 @@ const viewerStatements = {
   project: ["read"],
   environment: ["read"],
   apiKey: ["read"],
-  /** Members and viewers see adapters and their versions; only owner and admin change them. */
-  adapter: ["read"],
 } as const;
 
 /** Full control, including deleting the organization. */
@@ -35,7 +32,6 @@ export const owner = ac.newRole({
   project: ["create", "read", "update", "delete"],
   environment: ["create", "read", "update", "delete"],
   apiKey: ["create", "read", "revoke"],
-  adapter: ["create", "read", "update", "publish"],
 });
 
 /** Manages members, invitations, projects and environments; cannot delete the org. */
@@ -46,7 +42,6 @@ export const admin = ac.newRole({
   project: ["create", "read", "update", "delete"],
   environment: ["create", "read", "update", "delete"],
   apiKey: ["create", "read", "revoke"],
-  adapter: ["create", "read", "update", "publish"],
 });
 
 /** Reads everything; creates environments and manages API keys. */

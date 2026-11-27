@@ -12,26 +12,22 @@ export default defineEventHandler(async (event): Promise<AgentRef[]> => {
     event,
     environmentParamsSchema.parse,
   );
-  const projectId = await requireEnvironmentProject(ctx, environmentId);
-  return withTenant(
-    ctx,
-    (tx) =>
-      tx
-        .select({
-          id: agent.id,
-          serviceName: agent.serviceName,
-          name: agent.name,
-        })
-        .from(agent)
-        .where(
-          and(
-            eq(agent.tenantId, ctx.tenantId),
-            eq(agent.projectId, projectId),
-            eq(agent.environmentId, environmentId),
-          ),
-        )
-        .orderBy(asc(agent.serviceName), asc(agent.id))
-        .limit(MAX_AGENTS),
-    { projectId },
+  return withEnvironment(ctx, environmentId, (tx, chain) =>
+    tx
+      .select({
+        id: agent.id,
+        serviceName: agent.serviceName,
+        name: agent.name,
+      })
+      .from(agent)
+      .where(
+        and(
+          eq(agent.tenantId, chain.tenantId),
+          eq(agent.projectId, chain.projectId),
+          eq(agent.environmentId, chain.environmentId),
+        ),
+      )
+      .orderBy(asc(agent.serviceName), asc(agent.id))
+      .limit(MAX_AGENTS),
   );
 });

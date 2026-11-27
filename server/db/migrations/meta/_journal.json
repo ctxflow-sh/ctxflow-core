@@ -239,6 +239,97 @@
       "when": 1795511158055,
       "tag": "0033_lineage_latest",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795536221956,
+      "tag": "0034_data_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795600000000,
+      "tag": "0035_data_views_retrieval",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0036_api_key_rejection",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795800000000,
+      "tag": "0037_ingest_health",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795900000000,
+      "tag": "0038_usage_unevaluated",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796000000000,
+      "tag": "0039_tool_call_ended_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796100000000,
+      "tag": "0040_pipeline_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0041_span_text",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796300000000,
+      "tag": "0042_hash_format",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0043_custody_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0044_ignored_attributes",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0045_api_key_replaced_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796700000000,
+      "tag": "0046_no_custody",
+      "breakpoints": true
     }
   ]
 }

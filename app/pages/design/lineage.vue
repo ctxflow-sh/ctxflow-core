@@ -66,9 +66,8 @@ const DOT: Record<C6State, string> = {
       <ChevronLeft class="size-4" /> Design mockups
     </NuxtLink>
     <ViewHeader
-      eyebrow="M12 · design"
       title="Lineage and staleness"
-      description="Was the context the agent used still the published one? Sample: the support agent answered a refund question from refunds-policy v1 while v2 was published."
+      info="Was the context the agent used still the published one? Sample: the support agent answered a refund question from refunds-policy v1 while v2 was published."
     />
     <nav class="mb-2 flex flex-wrap gap-1.5" data-testid="lineage-nav">
       <a

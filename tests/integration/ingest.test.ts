@@ -1,11 +1,15 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { postTraces, startServer, type RunningServer } from "./harness.ts";
-import { seedTenant, type Tenant } from "./seed.ts";
+import {
+  postTraces,
+  sendJson,
+  startServer,
+  type RunningServer,
+} from "./harness.ts";
+import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 
 let admin: postgres.Sql;
 let server: RunningServer;
-let tenant: Tenant;
 let revoked: Tenant;
 
 /** OTLP/JSON request with one span; `extra` adds attributes to it. */
@@ -55,7 +59,6 @@ async function chain(t: Tenant) {
 
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
-  tenant = await seedTenant(admin, "ing");
   revoked = await seedTenant(admin, "rev");
   await admin`update api_key set revoked_at = now() where id = ${revoked.keyId}`;
 
@@ -105,20 +108,40 @@ describe("POST /v1/traces", () => {
     expect(await totalEvents()).toBe(before);
   });
 
-  it("rejects a span with a content attribute and appends nothing", async () => {
-    const before = await totalEvents();
+  it("with Store text off, accepts a span with a content attribute, stores the span and no text", async () => {
+    const own = await seedTenant(admin, "no-text");
+    const cookie = await seedSession(admin, own);
+    const off = await sendJson(
+      server,
+      cookie,
+      "PATCH",
+      `/api/projects/${own.projectId}/settings`,
+      { storeText: false },
+    );
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({
+      storeText: false,
+      textRetentionDays: 30,
+    });
     const res = await post(
-      tenant.secret,
+      own.secret,
       otlp("00f067aa0ba902b7", [
         { key: "input.value", value: { stringValue: "customer secret" } },
       ]),
     );
-    expect(res.status).toBe(400);
-    const body = await status(res);
-    expect(body.code).toBe(3);
-    expect(body.message).toContain("input.value");
-    expect(body.message).not.toContain("customer secret");
-    expect(await totalEvents()).toBe(before);
+    expect(res.status).toBe(200);
+    expect((await chain(own)).map((e) => e.kind)).toEqual([
+      "resource",
+      "scope",
+      "span",
+    ]);
+    const [texts] = await admin<{ n: number }[]>`
+      select count(*)::int as n from span_text where tenant_id = ${own.tenantId}`;
+    expect(texts?.n).toBe(0);
+    const [leak] = await admin<{ n: number }[]>`
+      select count(*)::int as n from evidence_event
+      where tenant_id = ${own.tenantId} and payload::text like '%customer secret%'`;
+    expect(leak?.n).toBe(0);
   });
 
   it("appends a valid span as one event linked to the previous hash", async () => {

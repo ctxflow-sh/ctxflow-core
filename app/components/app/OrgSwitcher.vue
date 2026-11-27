@@ -13,21 +13,7 @@ import {
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { errorMessage } from "@/lib/errors";
 
-const session = useSession();
-const activeId = computed(() => session.value?.session.activeOrganizationId);
-
-// Better Auth client calls are browser-only, so this loads after hydration.
-const { data: organizations, refresh } = useAsyncData(
-  "organizations",
-  async () => {
-    const { data } = await useAuthClient().organization.list();
-    return data ?? [];
-  },
-  { server: false, watch: [activeId] },
-);
-const active = computed(() =>
-  organizations.value?.find((o) => o.id === activeId.value),
-);
+const { activeId, organizations, active, refresh } = useOrganizations();
 
 async function select(organizationId: string): Promise<void> {
   if (organizationId === activeId.value) return;

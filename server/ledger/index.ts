@@ -3,7 +3,7 @@
  * mass store can replace Postgres behind `appendSpans` and `verifyChain` later. Appends are
  * serialized per chain (tenant, project, environment) by a row lock on the chain head.
  */
-import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { evidenceChainHead, evidenceEvent } from "../db/schema";
 import { withTenant, type TenantTx } from "../utils/tenant";
@@ -158,15 +158,25 @@ function prepare(batch: LedgerBatch): {
 }
 
 /**
+ * Work that must commit with an append (or roll it back by throwing), on the same transaction:
+ * `spanSeqs[i]` is the `seq` given to `batch.spans[i]`. It must not write evidence.
+ */
+export type AppendHook = (
+  tx: TenantTx,
+  spanSeqs: readonly number[],
+) => Promise<void>;
+
+/**
  * Appends a batch to the chain in one transaction: the resource and scope events that the chain
  * does not hold yet (looked up by content hash), then the spans. Serialization and hashing of
  * payloads happen before the chain lock; under the lock only seq, time and the chain hash are
- * added. Returns the number of events appended and the new head seq. A failed call appends
- * nothing.
+ * added. `onAppend` runs last, in the same transaction. Returns the number of events appended
+ * and the new head seq. A failed call appends nothing.
  */
 export function appendSpans(
   ctx: LedgerContext,
   batch: LedgerBatch,
+  onAppend?: AppendHook,
 ): Promise<{ appended: number; headSeq: number }> {
   const prepared = prepare(batch);
   return withTenant(
@@ -221,9 +231,66 @@ export function appendSpans(
           .set({ seq, hash: prevHash })
           .where(chainFilter(ctx));
       }
+      if (onAppend !== undefined) {
+        // Spans are the last events of the batch, in batch order.
+        const first = seq - prepared.spans.length + 1;
+        await onAppend(
+          tx,
+          prepared.spans.map((_, i) => first + i),
+        );
+      }
       return { appended: rows.length, headSeq: seq };
     },
     { projectId: ctx.projectId },
+  );
+}
+
+/** Most spans {@link traceSpanTree} reads of one trace. */
+const MAX_TRACE_SPANS = 50_000;
+
+/** A span of a trace: its parent (`""` for a root) and whether it carries one of the marks. */
+export interface TraceSpanNode {
+  parent: string;
+  marked: boolean;
+}
+
+/**
+ * Every span of a trace with its parent, read on `tx` (inside the caller's `withTenant` /
+ * `withEnvironment`), by the chain-trace index. A span is `marked` when one of its attributes is
+ * a string `key` with one of the `values` of a mark. At most {@link MAX_TRACE_SPANS}.
+ */
+export async function traceSpanTree(
+  tx: TenantTx,
+  ctx: LedgerContext,
+  traceId: string,
+  marks: readonly { key: string; values: readonly string[] }[],
+): Promise<Map<string, TraceSpanNode>> {
+  const pairs = marks.flatMap((m) => m.values.map((v) => `${m.key}=${v}`));
+  const rows = await tx
+    .select({
+      spanId: evidenceEvent.spanId,
+      parent: sql<string>`coalesce(${evidenceEvent.payload} -> 'span' ->> 'parentSpanId', '')`,
+      marked: sql<boolean>`exists (select 1
+        from jsonb_array_elements(${evidenceEvent.payload} -> 'span' -> 'attributes') a
+        where (a ->> 'key') || '=' || (a -> 'value' ->> 'stringValue')
+              = any (${sql.param(pairs)}::text[]))`,
+    })
+    .from(evidenceEvent)
+    .where(
+      and(
+        chainFilterEvent(ctx),
+        eq(evidenceEvent.traceId, traceId),
+        eq(evidenceEvent.kind, "span"),
+      ),
+    )
+    .orderBy(asc(evidenceEvent.seq))
+    .limit(MAX_TRACE_SPANS);
+  return new Map(
+    rows.flatMap((r) =>
+      r.spanId === null
+        ? []
+        : [[r.spanId, { parent: r.parent, marked: r.marked }]],
+    ),
   );
 }
 

@@ -64,8 +64,8 @@ export const SIGNAL_CAUSE: Record<SignalId, string> = {
   S6: "reports no content hash of the items",
   S7: "reports no usage spans",
   S8: "reports no ingestion spans",
-  S9: "has no index observer",
-  S10: "has no source observer",
+  S9: "has no index writes from the ingestion",
+  S10: "has no source reads from the ingestion",
   S11: "has no target system connector",
 };
 
@@ -123,4 +123,35 @@ export function groupBySignal(
 /** Codes of the items that appear in some group. */
 export function groupedCodes(groups: readonly SignalGroup[]): Set<string> {
   return new Set(groups.flatMap((g) => g.items.map((i) => i.code)));
+}
+
+/** A signal that was seen and stopped while turns keep arriving: its figures cover until `lastSeen`. */
+export interface StoppedSignal {
+  signal: SignalId;
+  name: string;
+  /** Whole days between its last event and the last turn (from the API). */
+  daysAgo: number;
+  lastSeen: string;
+}
+
+/** Signals of `needs` in state `stopped`: they stay present, so their figures stay on screen. */
+export function stoppedSignals(
+  caps: EnvironmentCapabilities,
+  needs: readonly SignalId[],
+): StoppedSignal[] {
+  return caps.signals.flatMap((c) =>
+    needs.includes(c.signal) &&
+    c.state === "stopped" &&
+    c.stoppedDaysAgo !== null &&
+    c.lastSeen !== null
+      ? [
+          {
+            signal: c.signal,
+            name: c.name,
+            daysAgo: c.stoppedDaysAgo,
+            lastSeen: c.lastSeen,
+          },
+        ]
+      : [],
+  );
 }

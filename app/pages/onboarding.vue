@@ -1,49 +1,139 @@
 <script setup lang="ts">
-/** First run: create the first organization (or another one with `?new`). */
+/**
+ * First run, before the shell: one screen for the organization, the first project and its first
+ * environment (Development preselected), then the key once with its set-up, then Health waiting
+ * for the first trace. `?new` keeps the organization-only form (another organization of a user
+ * who already has one); invitees join through `/accept-invitation` and never come here.
+ */
+import { ArrowRight, Check } from "@lucide/vue";
 import { toast } from "vue-sonner";
+import CopyId from "@/components/app/CopyId.vue";
+import KeySetup from "@/components/app/KeySetup.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
+import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errorMessage } from "@/lib/errors";
+import type { EnvironmentRow } from "#shared/environment-status";
 import { slugify } from "#shared/slug";
+import { DEFAULT_ENVIRONMENTS, type CreatedApiKey } from "#shared/tenancy";
+import { errorMessage } from "@/lib/errors";
+import { environmentPath } from "@/lib/nav";
+import { otlpEndpoint } from "@/lib/otlp";
+import { randomHex } from "@/lib/utils";
 
 definePageMeta({ layout: "auth" });
-useHead({ title: "Create organization · ctxflow" });
 
 const route = useRoute();
 const session = useSession();
 const wantsNew = "new" in route.query;
+// Already set up (a reload of the key screen, a second visit): `/` opens the last Health.
 if (!wantsNew && session.value?.session.activeOrganizationId != null) {
-  await navigateTo("/projects");
+  await navigateTo("/");
 }
+useHead({
+  title: wantsNew ? "Create organization · ctxflow" : "Set up · ctxflow",
+});
 
-const name = ref("");
+const STEPS = ["Name", "Key", "First trace"] as const;
+const activeEnvironment = useActiveEnvironment();
+const authClient = useAuthClient();
+const endpoint = otlpEndpoint(useRequestURL().origin);
+
+const orgName = ref("");
+const projectName = ref("");
+const envSlug = ref<string>("dev");
 const pending = ref(false);
-const canSubmit = computed(() => slugify(name.value) !== "" && !pending.value);
 
-async function submit(): Promise<void> {
-  if (!canSubmit.value) return;
-  pending.value = true;
-  // The slug must be unique across organizations: add a short random suffix.
-  const slug = `${slugify(name.value)}-${crypto.randomUUID().slice(0, 4)}`;
-  const { error } = await useAuthClient().organization.create({
-    name: name.value.trim(),
-    slug,
+/** What the first screen already created: a retry after a failure goes on from there. */
+const made = ref<{ organization: boolean; projectId: string | null }>({
+  organization: false,
+  projectId: null,
+});
+/** The key of the second screen; the secret lives only in this ref. */
+const created = ref<{
+  secret: string;
+  slug: string;
+  projectId: string;
+  environmentId: string;
+} | null>(null);
+const step = computed(() => (created.value === null ? 0 : 1));
+
+const canSubmit = computed(
+  () =>
+    slugify(orgName.value) !== "" &&
+    (wantsNew || slugify(projectName.value) !== "") &&
+    !pending.value,
+);
+
+/** Creates the organization (slug unique across organizations: a short random suffix). */
+async function createOrganization(): Promise<boolean> {
+  const { error } = await authClient.organization.create({
+    name: orgName.value.trim(),
+    slug: `${slugify(orgName.value)}-${randomHex(4)}`,
   });
   if (error) {
-    pending.value = false;
     toast.error(errorMessage(error, "Could not create the organization."));
-    return;
+    return false;
   }
   await loadSession();
   await refreshNuxtData();
-  await navigateTo("/projects");
+  return true;
+}
+
+async function submitOrganization(): Promise<void> {
+  if (!canSubmit.value) return;
+  pending.value = true;
+  if (await createOrganization()) await navigateTo("/projects");
+  else pending.value = false;
+}
+
+/** Organization, project, then a key in the chosen environment. */
+async function submitSetUp(): Promise<void> {
+  if (!canSubmit.value) return;
+  pending.value = true;
+  try {
+    if (!made.value.organization) {
+      if (!(await createOrganization())) return;
+      made.value.organization = true;
+    }
+    if (made.value.projectId === null) {
+      const project = await $fetch("/api/projects", {
+        method: "POST",
+        body: { name: projectName.value },
+      });
+      made.value.projectId = project.id;
+    }
+    const projectId = made.value.projectId;
+    const pid = encodeURIComponent(projectId);
+    const environments = await $fetch<EnvironmentRow[]>(
+      `/api/projects/${pid}/environments`,
+    );
+    const env = environments.find((e) => e.slug === envSlug.value);
+    if (env === undefined) throw new Error("The environment was not created.");
+    const key = await $fetch<CreatedApiKey>(
+      `/api/projects/${pid}/environments/${encodeURIComponent(env.id)}/api-keys`,
+      { method: "POST", body: { name: `${env.slug}-key` } },
+    );
+    activeEnvironment.set({ projectId, environmentId: env.id });
+    await refreshNuxtData(SHELL_PROJECTS_KEY);
+    created.value = {
+      secret: key.secret,
+      slug: env.slug,
+      projectId,
+      environmentId: env.id,
+    };
+  } catch (e) {
+    toast.error(errorMessage(e, "Could not finish the set-up."));
+  } finally {
+    pending.value = false;
+  }
 }
 </script>
 
 <template>
   <div
+    v-if="wantsNew"
     data-testid="onboarding-form"
     class="w-full max-w-sm rounded-xl border border-border bg-card p-8 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
   >
@@ -53,11 +143,11 @@ async function submit(): Promise<void> {
         Create your organization. Projects, members and keys live inside it.
       </p>
     </div>
-    <form class="space-y-3" @submit.prevent="submit">
+    <form class="space-y-3" @submit.prevent="submitOrganization">
       <Label for="org-name" class="sr-only">Organization name</Label>
       <Input
         id="org-name"
-        v-model="name"
+        v-model="orgName"
         placeholder="Acme Inc."
         autocomplete="organization"
         data-testid="org-name"
@@ -72,10 +162,132 @@ async function submit(): Promise<void> {
         Create organization
       </Button>
     </form>
-    <p v-if="wantsNew" class="mt-6 text-center text-xs">
+    <p class="mt-6 text-center text-xs">
       <NuxtLink to="/projects" class="text-muted-foreground hover:underline"
         >Cancel</NuxtLink
       >
     </p>
   </div>
+
+  <section
+    v-else
+    :class="[
+      'my-6 flex w-full flex-col gap-6 rounded-xl border border-border bg-card p-6 sm:my-10 sm:p-8',
+      step === 0 ? 'max-w-md' : 'max-w-xl',
+    ]"
+    data-testid="first-run"
+  >
+    <div class="flex items-center justify-between">
+      <CtxflowLogo :size="32" />
+      <ol
+        class="flex items-center gap-1.5 text-xs text-muted-foreground"
+        aria-label="Set-up steps"
+        data-testid="first-run-steps"
+      >
+        <li
+          v-for="(label, i) in STEPS"
+          :key="label"
+          :aria-current="step === i ? 'step' : undefined"
+          class="inline-flex items-center gap-1.5"
+        >
+          <span v-if="i > 0" class="h-px w-3 bg-border" aria-hidden="true" />
+          <span
+            :class="[
+              'inline-flex size-5 items-center justify-center rounded-full border text-[11px]',
+              step > i
+                ? 'border-success bg-success/15 text-success'
+                : step === i
+                  ? 'border-primary text-primary'
+                  : 'border-border',
+            ]"
+            ><Check v-if="step > i" class="size-3" /><template v-else>{{
+              i + 1
+            }}</template></span
+          >
+          <span class="sr-only sm:not-sr-only">{{ label }}</span>
+        </li>
+      </ol>
+    </div>
+
+    <form
+      v-if="created === null"
+      class="flex flex-col gap-6"
+      @submit.prevent="submitSetUp"
+    >
+      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Set up</h1>
+      <div class="flex flex-col gap-4">
+        <div class="flex flex-col gap-2">
+          <Label for="fr-org">Organization</Label>
+          <Input
+            id="fr-org"
+            v-model="orgName"
+            placeholder="Acme Inc."
+            autocomplete="organization"
+            data-testid="org-name"
+            :disabled="pending || made.organization"
+          />
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="fr-project">Project</Label>
+          <Input
+            id="fr-project"
+            v-model="projectName"
+            placeholder="Support agent"
+            data-testid="project-name"
+            :disabled="pending || made.projectId !== null"
+          />
+        </div>
+        <div class="flex flex-col gap-2">
+          <span id="fr-env" class="text-sm font-medium">First environment</span>
+          <div
+            class="grid grid-cols-3 gap-1 rounded-md border border-border p-1"
+            role="radiogroup"
+            aria-labelledby="fr-env"
+            data-testid="first-env"
+          >
+            <button
+              v-for="e in DEFAULT_ENVIRONMENTS"
+              :key="e.slug"
+              type="button"
+              role="radio"
+              :aria-checked="envSlug === e.slug"
+              :data-testid="`first-env-${e.slug}`"
+              :disabled="pending"
+              :class="[
+                'truncate rounded px-1 py-1.5 text-[13px] transition-colors sm:px-2 sm:text-sm',
+                envSlug === e.slug
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:bg-accent',
+              ]"
+              @click="envSlug = e.slug"
+            >
+              {{ e.name }}
+            </button>
+          </div>
+        </div>
+      </div>
+      <Button
+        type="submit"
+        size="lg"
+        data-testid="first-run-create"
+        :disabled="!canSubmit"
+        >Create and get a key<ArrowRight
+      /></Button>
+    </form>
+
+    <template v-else>
+      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Your key</h1>
+      <div class="flex flex-col gap-1.5 text-sm">
+        <span class="text-muted-foreground">Endpoint</span>
+        <CopyId :value="endpoint" label="endpoint" testid="fr-endpoint" />
+      </div>
+      <KeySetup :secret="created.secret" :slug="created.slug" />
+      <Button as-child size="lg"
+        ><NuxtLink
+          :to="environmentPath(created.projectId, created.environmentId)"
+          data-testid="first-run-health"
+          >Open Health<ArrowRight /></NuxtLink
+      ></Button>
+    </template>
+  </section>
 </template>

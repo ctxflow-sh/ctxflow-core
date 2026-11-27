@@ -1,8 +1,9 @@
-import { and, asc, eq } from "drizzle-orm";
-import { environment, project } from "../../../../db/schema";
+import { and, eq } from "drizzle-orm";
+import type { EnvironmentRow } from "#shared/environment-status";
+import { project } from "../../../../db/schema";
 
-/** Environments of a project of the active organization. */
-export default defineEventHandler(async (event) => {
+/** Environments of a project of the active organization, each with its ingest status. */
+export default defineEventHandler(async (event): Promise<EnvironmentRow[]> => {
   const ctx = await requirePermission(event, {
     environment: ["read"],
   });
@@ -22,17 +23,12 @@ export default defineEventHandler(async (event) => {
           statusMessage: "Project not found",
         });
       }
-      return tx
-        .select()
-        .from(environment)
-        .where(
-          and(
-            eq(environment.tenantId, ctx.tenantId),
-            eq(environment.projectId, projectId),
-          ),
-        )
-        .orderBy(asc(environment.createdAt));
+      const rows = await readEnvironmentStatuses(tx, ctx, projectId);
+      return rows.map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+      }));
     },
-    { projectId },
+    { projectId, snapshot: true },
   );
 });

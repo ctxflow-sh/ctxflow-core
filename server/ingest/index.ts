@@ -1,9 +1,9 @@
 /**
- * OTLP trace ingestion (M05 T8): decode (protobuf or JSON), custody guard, semconv validation,
- * canonical ledger spans. Pure functions; the HTTP route and the ledger call them.
+ * OTLP trace ingestion (M05 T8): decode (protobuf or JSON), content split, semconv validation,
+ * canonical ledger spans. Unknown `ctxflow.*` keys and attributes over a limit are left out and
+ * counted (ADR-015, `limits.ts`). Pure functions; the HTTP route and the ledger call them.
  */
-import Ajv2020 from "ajv/dist/2020.js";
-import { ATTRIBUTES_SCHEMA } from "../semconv";
+import validateAttributes from "../semconv/attributes.validator.generated.mjs";
 import type { JsonValue, LedgerBatch } from "../ledger";
 import {
   Rejection,
@@ -16,8 +16,20 @@ import {
   assertStorable,
   attributesToJson,
   attributesToPayload,
+  splitContent,
   type AttributeCounter,
-} from "./custody";
+} from "./attributes";
+import { derivedHashes } from "./text-hash";
+import { emptyTally, type IgnoredTally } from "./ignored";
+import { capCount, trimKeys, trimValues, type Trimmed } from "./limits";
+import {
+  MAX_TEXT_ROWS_PER_REQUEST,
+  STATUS_MESSAGE_KEY,
+  draftTexts,
+  type RawText,
+  type SpanTexts,
+  type TextDraft,
+} from "./text";
 import { decodeTraceRequestProto } from "./otlp-proto";
 import {
   traceRequestSchema,
@@ -26,7 +38,7 @@ import {
   type TraceRequest,
 } from "./otlp-schema";
 
-export { MAX_SPANS, Rejection, TooLarge } from "./custody";
+export { MAX_SPANS, Rejection, TooLarge } from "./attributes";
 export {
   OTLP_PROTO_VERSION,
   encodeRpcStatusProto,
@@ -34,8 +46,6 @@ export {
 } from "./otlp-proto";
 
 export type WireFormat = "protobuf" | "json";
-
-const validateAttributes = new Ajv2020().compile(ATTRIBUTES_SCHEMA);
 
 /** Decodes a request body into the typed OTLP model. Throws {@link Rejection} when malformed. */
 export function decodeTraceRequest(
@@ -61,33 +71,100 @@ export function decodeTraceRequest(
   }
 }
 
-/** Checks an attribute list against the semantic conventions; `where` names it in the error. */
+/**
+ * Checks the known keys of an attribute list against the semantic conventions (type and shape);
+ * `where` names it in the error. Unknown `ctxflow.*` keys were left out before.
+ */
 function validateList(where: string, list: readonly KeyValue[]): void {
   if (validateAttributes(attributesToJson(list))) return;
-  const errors = validateAttributes.errors ?? [];
-  const unknown = errors.find((e) => e.keyword === "propertyNames");
-  const first = errors[0];
-  const detail =
-    unknown && typeof unknown.params.propertyName === "string"
-      ? `attribute ${unknown.params.propertyName.slice(0, 120)} is not part of the semantic conventions`
-      : `attribute ${(first?.instancePath ?? "").slice(0, 120)} ${first?.message ?? "is invalid"}`;
-  throw new Rejection(`${where}: ${detail}`);
+  const first = validateAttributes.errors?.[0];
+  throw new Rejection(
+    `${where}: attribute ${(first?.instancePath ?? "").slice(0, 120)} ${first?.message ?? "is invalid"}`,
+  );
 }
 
+/**
+ * The drops of a list around `check` (the content check, or the text split that takes content
+ * off), in this order: unknown and too long keys are left out; then every other attribute, whatever
+ * its position, has its `AnyValue` structure checked (one member, int64 range, base64) and its known
+ * keys validated against the semantic conventions, so an invalid known value rejects the request
+ * even when it holds content; then `check`; last the count cap and the value limits on what the
+ * ledger keeps.
+ */
+function trimmed(
+  where: string,
+  list: readonly KeyValue[],
+  tally: IgnoredTally,
+  check: (list: KeyValue[]) => KeyValue[],
+): Trimmed {
+  const keys = trimKeys(list, tally);
+  attributesToPayload(keys.kept);
+  validateList(where, keys.kept);
+  const checked = check(keys.kept);
+  const count = capCount(checked, tally);
+  const values = trimValues(count.kept, tally);
+  return {
+    kept: values.kept,
+    dropped: keys.dropped + count.dropped + values.dropped,
+  };
+}
+
+/** A list where content always rejects the request (resource and scope: shared by many spans). */
 function checkAttributes(
   where: string,
   list: readonly KeyValue[],
   counter: AttributeCounter,
-): void {
-  assertNoContent(list, counter);
-  validateList(where, list);
+  tally: IgnoredTally,
+): Trimmed {
+  return trimmed(where, list, tally, (kept) => {
+    assertNoContent(kept, counter);
+    return kept;
+  });
+}
+
+/**
+ * The attributes the ledger keeps: content goes to `content` (`location` and `position` say where
+ * it sat) and is left out of the span.
+ */
+function keptAttributes(
+  where: string,
+  list: readonly KeyValue[],
+  counter: AttributeCounter,
+  tally: IgnoredTally,
+  content: RawText[],
+  location: RawText["location"],
+  position: number,
+): Trimmed {
+  const split: KeyValue[] = [];
+  const result = trimmed(where, list, tally, (kept) => {
+    const parts = splitContent(kept, counter);
+    for (const attribute of parts.content) {
+      content.push({ location, position, attribute });
+    }
+    split.push(...parts.content);
+    return parts.kept;
+  });
+  // Hashes of what was taken off (ADR-016), added after the caps: they are the core's, not the producer's.
+  if (location === "span") result.kept.push(...derivedHashes(split));
+  return result;
 }
 
 function validId(id: string, bytes: number): boolean {
   return id.length === bytes * 2 && /^[0-9a-f]+$/.test(id) && !/^0+$/.test(id);
 }
 
-function spanBody(span: OtlpSpan, where: string): JsonValue {
+/**
+ * Attribute lists of a span as the ledger keeps them (content taken off), with
+ * the attributes left out of each one (added to its `droppedAttributesCount`).
+ */
+interface KeptLists {
+  span: Trimmed;
+  events: Trimmed[];
+  links: Trimmed[];
+  statusMessage: string;
+}
+
+function spanBody(span: OtlpSpan, where: string, kept: KeptLists): JsonValue {
   const traceId = span.traceId.toLowerCase();
   const spanId = span.spanId.toLowerCase();
   const parentSpanId = span.parentSpanId.toLowerCase();
@@ -106,13 +183,14 @@ function spanBody(span: OtlpSpan, where: string): JsonValue {
     kind: span.kind,
     startTimeUnixNano: span.startTimeUnixNano,
     endTimeUnixNano: span.endTimeUnixNano,
-    attributes: attributesToPayload(span.attributes),
-    droppedAttributesCount: span.droppedAttributesCount,
-    events: span.events.map((e) => ({
+    attributes: attributesToPayload(kept.span.kept),
+    droppedAttributesCount: span.droppedAttributesCount + kept.span.dropped,
+    events: span.events.map((e, i) => ({
       timeUnixNano: e.timeUnixNano,
       name: e.name,
-      attributes: attributesToPayload(e.attributes),
-      droppedAttributesCount: e.droppedAttributesCount,
+      attributes: attributesToPayload(kept.events[i]?.kept ?? []),
+      droppedAttributesCount:
+        e.droppedAttributesCount + (kept.events[i]?.dropped ?? 0),
     })),
     droppedEventsCount: span.droppedEventsCount,
     links: span.links.map((l, i) => {
@@ -125,13 +203,14 @@ function spanBody(span: OtlpSpan, where: string): JsonValue {
         traceId: linkTrace,
         spanId: linkSpan,
         traceState: l.traceState,
-        attributes: attributesToPayload(l.attributes),
-        droppedAttributesCount: l.droppedAttributesCount,
+        attributes: attributesToPayload(kept.links[i]?.kept ?? []),
+        droppedAttributesCount:
+          l.droppedAttributesCount + (kept.links[i]?.dropped ?? 0),
         flags: l.flags,
       };
     }),
     droppedLinksCount: span.droppedLinksCount,
-    status: { code: span.status.code, message: span.status.message },
+    status: { code: span.status.code, message: kept.statusMessage },
   };
 }
 
@@ -155,34 +234,144 @@ function assertCounts(request: TraceRequest): void {
 }
 
 /**
- * Checks the whole request and returns what to append, or throws {@link Rejection} (400) or
- * {@link TooLarge} (413). Any content key at any depth of any attribute (span, events, links,
- * resource, scope), a disallowed `filter` value, a non-empty status message, attributes outside
- * the semantic conventions, a bad id or timestamp, or an unstorable string rejects everything,
- * so nothing is written. Counts (spans, events, links) are capped first. Equal resources and scopes are deduplicated by the ledger (by content hash).
+ * The attribute lists of a span as the ledger keeps them and the content taken off them (span,
+ * events, links, then the status message).
  */
-export function toLedgerBatch(request: TraceRequest): LedgerBatch {
+function splitSpan(
+  span: OtlpSpan,
+  where: string,
+  counter: AttributeCounter,
+  tally: IgnoredTally,
+): { kept: KeptLists; content: RawText[] } {
+  const content: RawText[] = [];
+  const kept: KeptLists = {
+    span: keptAttributes(
+      where,
+      span.attributes,
+      counter,
+      tally,
+      content,
+      "span",
+      0,
+    ),
+    events: span.events.map((e, i) =>
+      keptAttributes(
+        `${where} event ${i}`,
+        e.attributes,
+        counter,
+        tally,
+        content,
+        "event",
+        i,
+      ),
+    ),
+    links: span.links.map((l, i) =>
+      keptAttributes(
+        `${where} link ${i}`,
+        l.attributes,
+        counter,
+        tally,
+        content,
+        "link",
+        i,
+      ),
+    ),
+    statusMessage: "",
+  };
+  if (span.status.message !== "") {
+    content.push({
+      location: "status",
+      position: 0,
+      attribute: {
+        key: STATUS_MESSAGE_KEY,
+        value: { stringValue: span.status.message },
+      },
+    });
+  }
+  return { kept, content };
+}
+
+/** The texts of a span under the caps; a text the database cannot store rejects the request. */
+function storableDrafts(
+  content: readonly RawText[],
+  budget: { rows: number },
+): TextDraft[] {
+  const drafts = draftTexts(content, budget);
+  for (const d of drafts) {
+    assertStorable(d.key);
+    d.omittedKeys?.forEach(assertStorable);
+    if (d.value !== null) assertStorable(d.value);
+  }
+  return drafts;
+}
+
+/** Start of a span from its `startTimeUnixNano`; null when it is 0. */
+function startOf(span: OtlpSpan): Date | null {
+  const ms = Number(BigInt(span.startTimeUnixNano) / BigInt(1_000_000));
+  return ms > 0 ? new Date(ms) : null;
+}
+
+/** What one request appends: the ledger batch and the texts stored apart. */
+export interface IngestBatch {
+  batch: LedgerBatch;
+  /** Texts per span; empty without text storage. */
+  texts: SpanTexts[];
+  /** The attributes left out (unknown `ctxflow.*` keys, over a limit), ADR-015. */
+  ignored: IgnoredTally;
+}
+
+/**
+ * Checks the whole request and returns what to append, or throws {@link Rejection} (400) or
+ * {@link TooLarge} (413). The content of spans, events and links and the status message are taken
+ * off the span; with `storeText` (ADR-014) they are returned as `texts`, without it they are
+ * dropped and the span is accepted all the same. Content in a resource or scope is rejected
+ * (they are shared by many spans and stored once). A known attribute with an invalid value, a bad
+ * id or timestamp, or an unstorable string reject everything, so nothing is written. Unknown
+ * `ctxflow.*` keys and keys over the length limit are left out first; every other attribute is
+ * checked, then the ledger keeps at most the count and value limits. What is left out is counted
+ * in `ignored` and never stored (ADR-015).
+ * Counts (spans, events, links) are capped first. Equal resources and scopes are deduplicated by the ledger (by content hash).
+ */
+export function toLedgerBatch(
+  request: TraceRequest,
+  options: { storeText: boolean },
+): IngestBatch {
   assertCounts(request);
   const resources: JsonValue[] = [];
   const scopes: JsonValue[] = [];
   const spans: LedgerBatch["spans"][number][] = [];
+  const texts: SpanTexts[] = [];
+  const rowBudget = { rows: MAX_TEXT_ROWS_PER_REQUEST };
   const counter: AttributeCounter = { count: 0 };
+  const ignored = emptyTally();
   for (const resource of request.resourceSpans) {
-    checkAttributes("resource", resource.resource.attributes, counter);
+    const attributes = checkAttributes(
+      "resource",
+      resource.resource.attributes,
+      counter,
+      ignored,
+    );
     const resourcePayload: JsonValue = {
-      attributes: attributesToPayload(resource.resource.attributes),
-      droppedAttributesCount: resource.resource.droppedAttributesCount,
+      attributes: attributesToPayload(attributes.kept),
+      droppedAttributesCount:
+        resource.resource.droppedAttributesCount + attributes.dropped,
       schemaUrl: resource.schemaUrl,
     };
     resources.push(resourcePayload);
     const resourceRef = resources.length - 1;
     for (const scope of resource.scopeSpans) {
-      checkAttributes("scope", scope.scope.attributes, counter);
+      const scopeAttributes = checkAttributes(
+        "scope",
+        scope.scope.attributes,
+        counter,
+        ignored,
+      );
       const scopePayload: JsonValue = {
         name: scope.scope.name,
         version: scope.scope.version,
-        attributes: attributesToPayload(scope.scope.attributes),
-        droppedAttributesCount: scope.scope.droppedAttributesCount,
+        attributes: attributesToPayload(scopeAttributes.kept),
+        droppedAttributesCount:
+          scope.scope.droppedAttributesCount + scopeAttributes.dropped,
         schemaUrl: scope.schemaUrl,
       };
       scopes.push(scopePayload);
@@ -190,29 +379,31 @@ export function toLedgerBatch(request: TraceRequest): LedgerBatch {
       for (const span of scope.spans) {
         const where = `span ${spans.length}`;
         if (spans.length >= MAX_SPANS) throw new TooLarge("too many spans");
-        checkAttributes(where, span.attributes, counter);
-        span.events.forEach((e, i) =>
-          checkAttributes(`${where} event ${i}`, e.attributes, counter),
-        );
-        span.links.forEach((l, i) =>
-          checkAttributes(`${where} link ${i}`, l.attributes, counter),
-        );
-        if (span.status.message !== "") {
-          throw new Rejection(
-            `${where}: status message is content and is not accepted`,
-          );
-        }
-        const body = spanBody(span, where);
+        const { kept, content } = splitSpan(span, where, counter, ignored);
+        const body = spanBody(span, where, kept);
         assertStorable(body);
         spans.push({
           resource: resourceRef,
           scope: scopeRef,
           span: body,
         });
+        if (options.storeText && content.length > 0) {
+          texts.push({
+            span: spans.length - 1,
+            traceId: span.traceId.toLowerCase(),
+            spanId: span.spanId.toLowerCase(),
+            startedAt: startOf(span),
+            texts: storableDrafts(content, rowBudget),
+          });
+        }
       }
     }
   }
   resources.forEach(assertStorable);
   scopes.forEach(assertStorable);
-  return { resources, scopes, spans };
+  return {
+    batch: { resources, scopes, spans },
+    texts,
+    ignored,
+  };
 }

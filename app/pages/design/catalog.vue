@@ -20,9 +20,8 @@ const available = computed(() => hasSignals(caps.value, ["S4"]));
 <template>
   <div class="mx-auto max-w-6xl">
     <ViewHeader
-      eyebrow="Observe · support-bot"
       title="Consulted catalog"
-      description="Which documents and chunks the agent was handed, and how often the answer overlapped them."
+      info="Which documents and chunks the agent was handed, and how often the answer overlapped them."
     />
     <StateSwitcher :state="state" />
     <EnvironmentGate :state="state" :caps="caps" keys-href="/projects">
@@ -37,6 +36,7 @@ const available = computed(() => hasSignals(caps.value, ["S4"]));
         :page="DOCUMENTS"
         :chunks="{ sourceId: 'kb/refunds-policy', items: CHUNKS.items }"
         :missing-usage="missingSignals(caps, ['S7'])"
+        conversations-path="/design/conversations"
       />
     </EnvironmentGate>
   </div>

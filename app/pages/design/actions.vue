@@ -28,9 +28,8 @@ const rows = computed(() =>
 <template>
   <div class="mx-auto max-w-6xl">
     <ViewHeader
-      eyebrow="Observe · prod"
       title="Actions per user"
-      description="Tool calls made on behalf of each end user. Identity is the user id as the agent sent it; it is not verified."
+      info="Tool calls made on behalf of each end user. Identity is the user id as the agent sent it; it is not verified."
     />
     <StateSwitcher :state="state" />
     <EnvironmentGate :state="state" :caps="caps" keys-href="/projects">

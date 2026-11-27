@@ -20,6 +20,7 @@
  * `resetNormalization` clears the table, which retries them.
  */
 import type { z } from "zod";
+import { pipelineIndexEvents } from "./pipeline";
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
 import type { LedgerContext } from "../ledger";
@@ -48,6 +49,7 @@ import {
   type Entities,
   type ResourcePayload,
   type ScopePayload,
+  type UnevaluatedDraft,
   type UsageDraft,
 } from "./types";
 
@@ -196,10 +198,15 @@ type SpanEventRow = z.infer<typeof spanEventSchema> & { seq: number };
 /** Counts level N2 observer events that carry no hash (accepted: the level promises one). */
 function countMissingHashes(out: Entities): void {
   const missing =
-    out.indexEvents.filter((d) => d.level === "N2" && d.textHash === undefined)
-      .length +
+    out.indexEvents.filter(
+      (d) =>
+        d.origin === "observer" && d.level === "N2" && d.textHash === undefined,
+    ).length +
     out.sourceEvents.filter(
-      (d) => d.level === "N2" && d.sourceHash === undefined,
+      (d) =>
+        d.origin === "observer" &&
+        d.level === "N2" &&
+        d.sourceHash === undefined,
     ).length;
   if (missing > 0) count("observer_n2_without_hash", missing);
 }
@@ -214,16 +221,20 @@ function reportAdapterFailure(
   drafted.adapterFailures += 1;
   count(`adapter_failures.${adapter.name}@${adapter.version}`);
   if (drafted.adapterFailures > ADAPTER_LOG_CAP) return;
-  logEvent("normalize.adapter_failed", {
-    adapter: adapter.name,
-    version: adapter.version,
-    seq,
-    error: describeError(error),
-    // Attribute key only, never a value.
-    ...(error instanceof MalformedObserverSpan
-      ? { reason: error.attribute }
-      : {}),
-  });
+  logEvent(
+    "normalize.adapter_failed",
+    {
+      adapter: adapter.name,
+      version: adapter.version,
+      seq,
+      error: describeError(error),
+      // Attribute key only, never a value.
+      ...(error instanceof MalformedObserverSpan
+        ? { reason: error.attribute }
+        : {}),
+    },
+    error,
+  );
 }
 
 /** Runs the adapters selected for one span and adds their drafts (new spans also feed the aggregates). */
@@ -358,16 +369,34 @@ async function processEvents(
     spansByTrace.set(span.traceId, list);
   }
   const trace = emptyEntities();
+  for (const drafts of drafted.perTrace.values()) {
+    drafted.aggregate.indexEvents.push(
+      ...pipelineIndexEvents(
+        drafts.flatMap((d) => d.pipelineSpans),
+        after,
+      ),
+    );
+  }
   const usage: UsageDraft[] = [];
+  const unevaluated: UnevaluatedDraft[] = [];
   for (const [traceId, drafts] of drafted.perTrace) {
     usage.push(...drafts.flatMap((d) => d.usage));
+    unevaluated.push(...drafts.flatMap((d) => d.unevaluated));
     const merged = dedup(drafts, spansByTrace.get(traceId) ?? []);
     trace.turns.push(...merged.turns);
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
   }
   const { aggregate } = drafted;
-  await writeEntities(tx, chain, traceIds, trace, aggregate, usage);
+  await writeEntities(
+    tx,
+    chain,
+    traceIds,
+    trace,
+    aggregate,
+    usage,
+    unevaluated,
+  );
 }
 
 /**
@@ -623,13 +652,17 @@ async function recordFailure(
       { projectId: chain.projectId },
     );
     count("chain_failures");
-    logEvent("normalize.chain_failed", {
-      tenantId: chain.tenantId,
-      projectId: chain.projectId,
-      environmentId: chain.environmentId,
-      error: name,
-      attempts: row?.attempts ?? null,
-    });
+    logEvent(
+      "normalize.chain_failed",
+      {
+        tenantId: chain.tenantId,
+        projectId: chain.projectId,
+        environmentId: chain.environmentId,
+        error: name,
+        attempts: row?.attempts ?? null,
+      },
+      error,
+    );
   } catch (inner) {
     logEvent("normalize.record_failure_failed", {
       tenantId: chain.tenantId,

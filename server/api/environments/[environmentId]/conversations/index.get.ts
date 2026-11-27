@@ -1,7 +1,6 @@
 import {
   conversationsQuerySchema,
-  type ConversationSummary,
-  type Page,
+  type ConversationPage,
 } from "#shared/agent-read";
 import { listConversations } from "../../../../analytics/conversations";
 
@@ -10,6 +9,6 @@ import { listConversations } from "../../../../analytics/conversations";
  * `user` (the user id as received) and `from` (inclusive) / `to` (exclusive); `dateMode` picks
  * whether they bound first_seen (`started`, default) or overlap the activity (`active`).
  */
-export default defineEventHandler((event): Promise<Page<ConversationSummary>> =>
+export default defineEventHandler((event): Promise<ConversationPage> =>
   readEnvironmentSlice(event, conversationsQuerySchema, listConversations),
 );

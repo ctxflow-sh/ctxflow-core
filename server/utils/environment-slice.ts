@@ -23,14 +23,19 @@ export async function readEnvironmentSlice<Q extends MetricsQuery, T>(
     environmentParamsSchema.parse,
   );
   const query = await getValidatedQuery(event, schema.parse);
-  const projectId = await requireEnvironmentProject(ctx, environmentId);
-  const chain = { tenantId: ctx.tenantId, projectId, environmentId };
-  return withTenant(
+  return withEnvironment(
     ctx,
-    async (tx) => {
-      if (query.agent !== undefined) await requireAgent(tx, chain, query.agent);
-      return read(tx, chain, query);
+    environmentId,
+    async (tx, chain) => {
+      // Both are queued on the transaction's connection together: one round trip, not two.
+      const [, result] = await Promise.all([
+        query.agent === undefined
+          ? undefined
+          : requireAgent(tx, chain, query.agent),
+        read(tx, chain, query),
+      ]);
+      return result;
     },
-    { projectId, snapshot: true },
+    { snapshot: true },
   );
 }

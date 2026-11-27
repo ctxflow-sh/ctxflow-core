@@ -71,9 +71,7 @@ const snippet = otlpSnippet(endpoint, "<your API key>");
         data-testid="empty-docs-link"
         >Getting started guide</a
       >
-      <span class="text-muted-foreground"
-        >: SDKs, headers, what is never sent.</span
-      >
+      <span class="text-muted-foreground">: the SDK and the collector.</span>
     </div>
   </section>
 </template>

@@ -1,0 +1,250 @@
+<script setup lang="ts">
+/** Sources view: renders one `SourceFreshness` response (each source against the index). */
+import { FolderSync } from "@lucide/vue";
+import DataFigure from "@/components/views/DataFigure.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import StatusChip from "@/components/views/StatusChip.vue";
+import PaginationBar from "@/components/views/PaginationBar.vue";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { formatDateTime, shortHash } from "@/lib/format";
+import type {
+  Figure,
+  SourceFreshness,
+  SourcesTotals,
+} from "#shared/data-views";
+
+const props = defineProps<{
+  data: SourceFreshness;
+  /** Page above the current one exists (the cursor trail is the page's). */
+  hasNewer?: boolean;
+}>();
+defineEmits<{ newer: []; older: [] }>();
+
+const TOTALS: { key: keyof SourcesTotals; label: string; hint: string }[] = [
+  { key: "observed", label: "Observed", hint: "Sources seen at any time." },
+  {
+    key: "changedInRange",
+    label: "Changed",
+    hint: "Sources changed in the range. Resyncs do not count.",
+  },
+  {
+    key: "deletedStillIndexed",
+    label: "Deleted, indexed",
+    hint: "Deleted in the source, chunks still in the index. Needs cleanup.",
+  },
+  {
+    key: "indexBehind",
+    label: "Index behind",
+    hint: "The source changed and the index has the old version.",
+  },
+];
+
+const hasRows = computed(() => props.data.items.length > 0);
+const sourceMissing = computed(
+  () => props.data.totals.observed.status === "unavailable",
+);
+/** Why the columns of the list are n/a: the distinct reasons the API gave, in order of appearance. */
+const naNotes = computed(() => {
+  const reasons = new Set<string>();
+  for (const r of props.data.items) {
+    for (const f of [r.liveChunks, r.indexUpToDate, r.deletedStillIndexed]) {
+      if (f.status === "unavailable") reasons.add(f.reason);
+    }
+  }
+  return [...reasons];
+});
+
+function fig(k: keyof SourcesTotals): Figure<number> {
+  return props.data.totals[k];
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-4" data-testid="sources-view">
+    <div
+      class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+    >
+      <Badge variant="outline" data-testid="range-badge">{{
+        data.range.label
+      }}</Badge>
+      <InfoPopover
+        label="the order"
+        text="Order: deleted with live chunks, then index behind, then last change, newest first."
+      />
+    </div>
+
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <DataFigure
+        v-for="t in TOTALS"
+        :key="t.key"
+        :label="t.label"
+        :status="fig(t.key).status"
+        :reason="fig(t.key).reason"
+        :unlocked-by="fig(t.key).unlockedBy"
+        :docs-path="fig(t.key).docsPath"
+        :definition="t.hint"
+        :testid="`total-${t.key}`"
+      >
+        <p
+          :class="[
+            'text-3xl font-semibold tabular-nums',
+            (t.key === 'deletedStillIndexed' || t.key === 'indexBehind') &&
+            (fig(t.key).value ?? 0) > 0
+              ? 'text-warning'
+              : '',
+          ]"
+          data-testid="total-value"
+        >
+          {{ fig(t.key).value }}
+        </p>
+      </DataFigure>
+    </div>
+
+    <div
+      v-if="!hasRows && !sourceMissing"
+      class="rounded-lg border border-dashed border-border bg-muted/20 p-8 text-center"
+      data-testid="sources-empty"
+    >
+      <FolderSync class="mx-auto mb-3 size-6 text-muted-foreground" />
+      <p class="text-sm font-medium">No sources</p>
+    </div>
+
+    <div
+      v-else-if="sourceMissing"
+      class="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-3 text-sm"
+      data-testid="sources-na"
+    >
+      <StatusChip kind="na" />
+      <span>Source list</span>
+      <InfoPopover
+        label="the source list"
+        :text="data.totals.observed.reason"
+        :unlocked-by="data.totals.observed.unlockedBy"
+        :docs-path="data.totals.observed.docsPath"
+      />
+    </div>
+
+    <div v-else class="rounded-lg border border-border bg-card">
+      <Table data-testid="sources-table">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Source</TableHead>
+            <TableHead>Version</TableHead>
+            <TableHead>Level</TableHead>
+            <TableHead>Op</TableHead>
+            <TableHead>Changed</TableHead>
+            <TableHead class="text-right">Chunks</TableHead>
+            <TableHead>Index</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow
+            v-for="r in data.items"
+            :key="`${r.sourceName}/${r.sourceId}`"
+            :class="r.deletedStillIndexed.value ? 'bg-destructive/5' : ''"
+            data-testid="source-row"
+            :data-source-id="r.sourceId"
+            :data-level="r.level"
+          >
+            <TableCell class="whitespace-nowrap">
+              <span class="font-mono text-[13px]">{{ r.sourceId }}</span>
+              <span class="ml-2 text-xs text-muted-foreground">{{
+                r.sourceName
+              }}</span>
+            </TableCell>
+            <TableCell>
+              <span
+                class="font-mono text-xs"
+                :title="r.version ?? undefined"
+                data-testid="cell-version"
+                >{{
+                  r.hash !== null
+                    ? shortHash(r.hash)
+                    : (r.version?.slice(0, 14) ?? "n/a")
+                }}</span
+              >
+            </TableCell>
+            <TableCell
+              ><Badge variant="outline" class="font-mono">{{
+                r.level
+              }}</Badge></TableCell
+            >
+            <TableCell class="font-mono text-xs">{{ r.op }}</TableCell>
+            <TableCell class="whitespace-nowrap" data-testid="cell-changed">
+              <template v-if="r.lastChangedAt">{{
+                formatDateTime(r.lastChangedAt)
+              }}</template>
+              <span v-else class="text-xs text-muted-foreground"
+                >seen {{ formatDateTime(r.firstObservedAt) }}</span
+              >
+            </TableCell>
+            <TableCell
+              class="text-right tabular-nums"
+              data-testid="cell-chunks"
+            >
+              <template v-if="r.liveChunks.value !== null">{{
+                r.liveChunks.value
+              }}</template>
+              <StatusChip v-else kind="na" icon-only />
+            </TableCell>
+            <TableCell data-testid="cell-current">
+              <StatusChip
+                v-if="r.indexUpToDate.value !== null"
+                :kind="r.indexUpToDate.value ? 'ok' : 'warning'"
+                icon-only
+                :label="r.indexUpToDate.value ? 'current' : 'behind'"
+              />
+              <StatusChip
+                v-else
+                kind="na"
+                icon-only
+                :label="r.level === 'N1' ? 'n/a, needs N2' : 'n/a'"
+                :data-testid="r.level === 'N1' ? 'cell-needs-n2' : undefined"
+              />
+            </TableCell>
+            <TableCell>
+              <StatusChip
+                v-if="r.deletedStillIndexed.value"
+                kind="deleted"
+                icon-only
+                label="deleted in source, still in index"
+                data-testid="flag-deleted-indexed"
+              />
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <PaginationBar
+        v-if="data.nextCursor !== null || hasNewer"
+        class="border-t border-border px-4 pb-3"
+        :shown="data.items.length"
+        :has-newer="hasNewer"
+        :has-older="data.nextCursor !== null"
+        noun="sources"
+        order="attention first"
+        @newer="$emit('newer')"
+        @older="$emit('older')"
+      />
+    </div>
+
+    <div
+      v-if="naNotes.length > 0"
+      class="flex items-center gap-1.5 text-xs text-muted-foreground"
+      data-testid="sources-na-columns"
+    >
+      <StatusChip kind="na" /> columns
+      <InfoPopover label="the n/a columns" testid="sources-n1-note">
+        <p v-for="n in naNotes" :key="n">{{ n }}</p>
+      </InfoPopover>
+    </div>
+  </div>
+</template>

@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import type { JsonValue } from "../ledger";
-import type { DeclaredC1 } from "../semconv";
+import type { DeclaredC1, UsageNotEvaluated } from "../semconv";
 
 // --- Ledger payloads, read back from jsonb with zod (no casts) ---
 
@@ -261,6 +261,15 @@ export interface ContextItemDraft {
   score?: number;
   declaredC1?: DeclaredC1;
   contentHash?: string;
+  /** Plain sha256 text hash of the item as the vector store returned it (`ctxflow.retrieval.item_hashes`). */
+  textHash?: string;
+  /**
+   * False when the item cannot be checked against the index or the source (no id and no text, or
+   * declared so by `ctxflow.retrieval.item_verifiable`). Default true.
+   */
+  verifiable?: boolean;
+  /** The item declares a real id (not a key made from its text hash, or from its position). Default true. */
+  identified?: boolean;
   prov: Provenance;
 }
 /**
@@ -283,6 +292,20 @@ export interface UsageDraft {
   complete?: boolean;
   prov: Provenance;
 }
+/**
+ * A `ctxflow.usage` span that says the turn was not evaluated (M09 T3b). Not a usage draft: no
+ * item is scored. `turnTraceId` as in `UsageDraft`. Natural key: `turnTraceId`, `reason`.
+ */
+export interface UnevaluatedDraft {
+  traceId: string;
+  spanRef: string;
+  startedAt: Date;
+  turnTraceId: string;
+  reason: UsageNotEvaluated;
+  skippedItems: number;
+  prov: Provenance;
+}
+
 /**
  * An `index.change` or `source.version` span the core cannot use: a required attribute is missing
  * or one is invalid. `message` is the attribute key only, never a value (the runner logs it).
@@ -309,6 +332,8 @@ export interface ObservedEventDraft {
   configVersion?: string;
   /** The event belongs to a baseline (the observer had no usable state). */
   resync: boolean;
+  /** Who saw the change: the edge `observer`, or the `pipeline` that writes and reads (ADR-013). */
+  origin: "observer" | "pipeline";
   prov: Provenance;
 }
 /** A chunk change seen by the index observer (`index.change`, C4). */
@@ -334,6 +359,33 @@ export interface SourceEventDraft extends ObservedEventDraft {
   lastModified?: string;
   size?: number;
 }
+/**
+ * What an `ingest.chunk`, `ingest.upsert` or `ingest.delete` span says about chunks (ADR-013): the
+ * ids (and the text hash of each, same order, `""` where absent) and the C1 and C2 keys the
+ * span declares. One span is not enough to derive an index event: the C1 of a written chunk is on
+ * the `ingest.chunk` span of its document, the write is the `ingest.upsert` span. `pipeline.ts`
+ * joins them per trace.
+ */
+export interface PipelineSpanDraft {
+  kind: "chunk" | "upsert" | "delete";
+  traceId: string;
+  spanId: string;
+  /** Evidence `seq` of the span. */
+  seq: number;
+  /** End of the span, as the text Postgres reads (microseconds kept). */
+  at: string;
+  /** Who wrote: the `service.name` of the pipeline. */
+  indexName: string;
+  ids: string[];
+  textHashes: string[];
+  sourceId?: string;
+  sourceVersion?: string;
+  sourceHash?: string;
+  idMode?: string;
+  chunkerVersion?: string;
+  embedModel?: string;
+  prov: Provenance;
+}
 /** A signal read from one span (S7, S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;
@@ -351,8 +403,10 @@ export interface Entities {
   contextItems: ContextItemDraft[];
   llmCalls: LlmCallDraft[];
   usage: UsageDraft[];
+  unevaluated: UnevaluatedDraft[];
   indexEvents: IndexEventDraft[];
   sourceEvents: SourceEventDraft[];
+  pipelineSpans: PipelineSpanDraft[];
   signals: SignalDraft[];
 }
 
@@ -367,8 +421,10 @@ export function emptyEntities(): Entities {
     contextItems: [],
     llmCalls: [],
     usage: [],
+    unevaluated: [],
     indexEvents: [],
     sourceEvents: [],
+    pipelineSpans: [],
     signals: [],
   };
 }

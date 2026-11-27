@@ -2,6 +2,10 @@ import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
   INDEX_CHANGE_SPAN,
+  INGEST_CHUNK_SPAN,
+  INGEST_DELETE_SPAN,
+  INGEST_PARSE_SPAN,
+  INGEST_UPSERT_SPAN,
   MCP_TOOL_SPAN_FMT,
   RETRIEVAL_SPAN,
   SOURCE_VERSION_SPAN,
@@ -50,6 +54,13 @@ function conventionVersion(
   return null;
 }
 
+const INGEST_SPANS: ReadonlySet<string> = new Set([
+  INGEST_PARSE_SPAN,
+  INGEST_CHUNK_SPAN,
+  INGEST_UPSERT_SPAN,
+  INGEST_DELETE_SPAN,
+]);
+
 /**
  * Span names of the edge registry (`spans.yaml`) that mark a ctxflow span even without a
  * `ctxflow.*` attribute. The manual `retrieval` span counts only with document keys.
@@ -62,6 +73,7 @@ function isCtxflowSpan(name: string, hasDocuments: boolean): boolean {
     name === INDEX_CHANGE_SPAN ||
     name === SOURCE_VERSION_SPAN ||
     name.startsWith(MCP_TOOL_SPAN_PREFIX) ||
+    INGEST_SPANS.has(name) ||
     (name === RETRIEVAL_SPAN && hasDocuments)
   );
 }

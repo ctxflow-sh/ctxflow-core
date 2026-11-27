@@ -14,23 +14,18 @@ export async function loadSession(): Promise<AuthSession | null> {
   const state = useSession();
   if (import.meta.server) {
     const event = useRequestEvent();
-    const response = await $fetch.raw<AuthSession | null>(
-      "/api/auth/get-session",
-      {
-        headers: useRequestHeaders([
-          "cookie",
-          "user-agent",
-          "x-forwarded-for",
-          "x-real-ip",
-        ]),
+    state.value = null;
+    // In-process call; the client address reaches it through `event.context._platform`
+    // (see server/middleware/client-ip.ts).
+    await useRequestFetch()<AuthSession | null>("/api/auth/get-session", {
+      headers: useRequestHeaders(["cookie", "user-agent"]),
+      onResponse: ({ response }) => {
+        for (const cookie of response.headers.getSetCookie()) {
+          event?.node.res.appendHeader("set-cookie", cookie);
+        }
+        state.value = response._data ?? null;
       },
-    );
-    if (event) {
-      for (const cookie of response.headers.getSetCookie()) {
-        event.node.res.appendHeader("set-cookie", cookie);
-      }
-    }
-    state.value = response._data ?? null;
+    });
   } else {
     const { data } = await useAuthClient().getSession();
     state.value = data;

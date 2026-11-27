@@ -1,12 +1,23 @@
-import { SEMCONV_VERSION, pickC1 } from "../../semconv";
+import {
+  SEMCONV_VERSION,
+  USAGE_NOT_EVALUATED,
+  USAGE_SKIPPED_ITEMS,
+  UsageNotEvaluated,
+  pickC1,
+} from "../../semconv";
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
   CHUNKER_VERSION,
-  CUSTODY_HMAC_PREFIX,
+  CHUNKS_IDS,
+  CHUNKS_TEXT_HASHES,
   EMBED_MODEL,
   ID_MODE,
   INDEX_CHANGE_SPAN,
+  INGEST_CHUNK_SPAN,
+  INGEST_DELETE_SPAN,
+  INGEST_PARSE_SPAN,
+  INGEST_UPSERT_SPAN,
   OBSERVE_CHUNK_ID,
   OBSERVE_CONFIG_VERSION,
   OBSERVE_ETAG,
@@ -23,7 +34,11 @@ import {
   OBSERVE_SOURCE,
   OBSERVE_TEXT_HASH,
   OBSERVE_VERSION,
+  RETRIEVAL_ITEM_HASHES,
+  RETRIEVAL_ITEM_IDS,
+  RETRIEVAL_ITEM_VERIFIABLE,
   RETRIEVAL_SPAN,
+  RETRIEVAL_TOOL,
   SOURCE_HASH,
   SOURCE_ID,
   SOURCE_VERSION,
@@ -48,13 +63,16 @@ import {
   MalformedObserverSpan,
   type IndexEventDraft,
   type ObservedEventDraft,
+  type PipelineSpanDraft,
   type SourceEventDraft,
   type Provenance,
   type ToolCallDraft,
 } from "../types";
 import {
   nanoToDate,
+  nanoToTimestamp,
   statusOfCode,
+  DERIVED_HASH_PREFIX,
   SHA256_HEX,
   docIndex,
   firstNonEmpty,
@@ -67,7 +85,7 @@ import {
 /**
  * `ctxflow.*` adapter (M06 T3): what `ctxflow-otel` emits and the spike's spans (prefix
  * translated to `ctxflow.`). Names and keys come from the edge semconv registry (`spans.yaml`,
- * `c1`-`c5`, `custody.yaml`). Everything it reads is declared by the emitter, so its
+ * `c1`-`c5`). Everything it reads is declared by the emitter, so its
  * confidence is `declared` (§4.3); signals are `observed` (we saw the span).
  *
  * Span -> entity: `agent.turn` turn; `agent.tool_call` client tool call; `mcp.tool {name}` and
@@ -79,8 +97,13 @@ import {
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-// 11: context items carry `source_key` (M12); the new version replays the ledger.
-const VERSION = "11";
+// 12: context items carry `source_key` (M12); 13: `ingest.*` spans (pipeline events) and the read-side
+// item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
+// 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
+const VERSION = "14";
+
+/** OTLP status code ERROR. */
+const SPAN_STATUS_ERROR = 2;
 
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
@@ -129,9 +152,9 @@ function documentKeys(a: AdapterInput["spanAttributes"]): DocumentKeys {
       if (i !== undefined) indexes.add(i);
       continue;
     }
-    if (!key.startsWith(CUSTODY_HMAC_PREFIX)) continue;
+    if (!key.startsWith(DERIVED_HASH_PREFIX)) continue;
     const content = DOC_CONTENT_KEY.exec(
-      key.slice(CUSTODY_HMAC_PREFIX.length),
+      key.slice(DERIVED_HASH_PREFIX.length),
     )?.[1];
     const i = content === undefined ? undefined : docIndex(content);
     const hash = i === undefined ? undefined : a.string(key);
@@ -325,7 +348,8 @@ function addTool(ctx: Ctx, tool: string): void {
   ctx.out.toolCalls.push(
     toolCallOf(ctx, {
       toolName: tool,
-      kind: "tool",
+      // A tool whose result lists retrieved items (remote retrieval, e.g. an MCP search tool).
+      kind: a.bool(RETRIEVAL_TOOL) === true ? "retrieval" : "tool",
       side,
       status: declared ?? statusOfCode(span.status.code),
       prov: ctx.shape.toolDeclared ? ctx.prov : ctx.nameProv,
@@ -333,31 +357,109 @@ function addTool(ctx: Ctx, tool: string): void {
   );
 }
 
-/** Context items of the documents of the span, on the span's own tool call. */
-function addItems(ctx: Ctx, docs: DocumentKeys): void {
+/**
+ * Read-side item identity of ADR-013: `ctxflow.retrieval.item_ids`, `item_hashes` and
+ * `item_verifiable`, one member per item the vector store returned (same order, `""` where the
+ * item had none). Undefined when the span does not carry the id list.
+ */
+interface ItemIdentity {
+  ids: string[];
+  hashes: string[];
+  verifiable: (boolean | undefined)[];
+}
+
+function itemIdentityOf(
+  a: AdapterInput["spanAttributes"],
+): ItemIdentity | undefined {
+  if (!a.has(RETRIEVAL_ITEM_IDS)) return undefined;
+  const text = (key: string): string[] =>
+    rawList(a, key).map((v) => (typeof v === "string" ? v : ""));
+  return {
+    ids: text(RETRIEVAL_ITEM_IDS),
+    hashes: text(RETRIEVAL_ITEM_HASHES),
+    verifiable: rawList(a, RETRIEVAL_ITEM_VERIFIABLE).map((v) =>
+      typeof v === "boolean" ? v : undefined,
+    ),
+  };
+}
+
+/** The key of an item: its id, else its text hash, else its place in the span. */
+function itemRefOf(
+  id: string | undefined,
+  textHash: string | undefined,
+  spanId: string,
+  position: number,
+): string {
+  if (id !== undefined) return id;
+  if (textHash !== undefined) return `hash:${textHash}`;
+  return `unverifiable:${spanId}:${position}`;
+}
+
+/** S6 hash of an item: the `item_hashes` member when it is a sha256, else the one the ingest derived. */
+function contentHashOf(
+  textHash: string | undefined,
+  derived: string | undefined,
+): string | undefined {
+  return textHash !== undefined && SHA256_HEX.test(textHash)
+    ? textHash
+    : derived;
+}
+
+/** The item at position `j` of the span, or undefined when it declares no id and there is no identity list. */
+function itemAt(
+  ctx: Ctx,
+  docs: DocumentKeys,
+  identity: ItemIdentity | undefined,
+  j: number,
+  aligned: boolean,
+): ContextItemDraft | undefined {
   const { span, spanAttributes: a } = ctx.input;
-  const items: ContextItemDraft[] = [];
-  for (const i of docs.indexes) {
-    const base = `retrieval.documents.${i}.document`;
-    const itemRef = nonEmpty(a.string(`${base}.id`));
-    if (itemRef === undefined) continue;
-    const score = a.number(`${base}.score`);
-    const metadata = metadataObject(a.json(`${base}.metadata`));
-    const c1 = pickC1(metadata);
-    const contentHash = docs.hashes.get(i);
-    items.push({
-      traceId: span.traceId,
-      toolSpanRef: span.spanId,
-      rank: i,
-      kind: "chunk",
-      itemRef,
-      ...(score === undefined ? {} : { score }),
-      ...(c1 === undefined ? {} : { declaredC1: c1 }),
-      ...(contentHash === undefined ? {} : { contentHash }),
-      prov: ctx.prov,
-    });
+  const i = aligned ? docs.indexes[j] : undefined;
+  const base =
+    i === undefined ? undefined : `retrieval.documents.${i}.document`;
+  const id = nonEmpty(identity?.ids[j] ?? a.string(`${base}.id`));
+  if (identity === undefined && id === undefined) return undefined;
+  const textHash = nonEmpty(identity?.hashes[j]);
+  const score = base === undefined ? undefined : a.number(`${base}.score`);
+  const metadata =
+    base === undefined ? undefined : metadataObject(a.json(`${base}.metadata`));
+  const c1 = pickC1(metadata);
+  const contentHash = contentHashOf(
+    textHash,
+    i === undefined ? undefined : docs.hashes.get(i),
+  );
+  const verifiable =
+    (id !== undefined || textHash !== undefined) &&
+    identity?.verifiable[j] !== false;
+  return {
+    traceId: span.traceId,
+    toolSpanRef: span.spanId,
+    rank: i ?? j,
+    kind: "chunk",
+    itemRef: itemRefOf(id, textHash, span.spanId, j),
+    ...(score === undefined ? {} : { score }),
+    ...(c1 === undefined ? {} : { declaredC1: c1 }),
+    ...(contentHash === undefined ? {} : { contentHash }),
+    ...(textHash === undefined ? {} : { textHash }),
+    ...(verifiable ? {} : { verifiable: false }),
+    ...(id === undefined ? { identified: false } : {}),
+    prov: ctx.prov,
+  };
+}
+
+/**
+ * Context items of the documents of the span, on the span's own tool call. With the identity
+ * lists every member is an item (the ones with no id too); the document keys give the rank,
+ * score and C1 when they list the same documents (same count).
+ */
+function addItems(ctx: Ctx, docs: DocumentKeys): void {
+  const identity = itemIdentityOf(ctx.input.spanAttributes);
+  const count = identity?.ids.length ?? docs.indexes.length;
+  const aligned = identity === undefined || docs.indexes.length === count;
+  for (let j = 0; j < count; j += 1) {
+    const item = itemAt(ctx, docs, identity, j, aligned);
+    if (item !== undefined) ctx.out.contextItems.push(item);
   }
-  ctx.out.contextItems.push(...items);
 }
 
 /**
@@ -382,13 +484,7 @@ function addUsage(ctx: Ctx): void {
   ]);
   const threshold = unitNumber(a.json(USAGE_THRESHOLD));
   const complete = a.bool(USAGE_COMPLETE);
-  // The turn a usage span scores: the turn of its own trace when the span has a parent there;
-  // a root usage span (the worker's own trace) names it by its first span link.
-  const link = span.links[0];
-  const useLink = span.parentSpanId === "" || link?.traceId === span.traceId;
-  const turnTraceId =
-    span.parentSpanId === "" ? (link?.traceId ?? span.traceId) : span.traceId;
-  const turnSpanRef = useLink ? link?.spanId : undefined;
+  const { turnTraceId, turnSpanRef } = usageTurn(ctx);
   const seen = new Set<string>();
   ids.forEach((itemRef, i) => {
     if (typeof itemRef !== "string" || itemRef === "" || seen.has(itemRef))
@@ -413,6 +509,61 @@ function addUsage(ctx: Ctx): void {
       prov: ctx.prov,
     });
   });
+}
+
+/** Largest value of a Postgres `integer` column (`usage_unevaluated.skipped_items`). */
+const MAX_INT4 = 2_147_483_647;
+
+/** Whether `value` is a reason the registry enum gives for not evaluating a turn. */
+function isNotEvaluatedReason(value: string): value is UsageNotEvaluated {
+  return Object.values<string>(UsageNotEvaluated).includes(value);
+}
+
+/**
+ * The turn a usage span refers to: the turn of its own trace when the span has a parent there;
+ * a root usage span (the worker's own trace) names it by its first span link.
+ */
+function usageTurn(ctx: Ctx): {
+  turnTraceId: string;
+  turnSpanRef: string | undefined;
+} {
+  const { span } = ctx.input;
+  const link = span.links[0];
+  const useLink = span.parentSpanId === "" || link?.traceId === span.traceId;
+  const turnTraceId =
+    span.parentSpanId === "" ? (link?.traceId ?? span.traceId) : span.traceId;
+  const turnSpanRef = useLink ? link?.spanId : undefined;
+  return { turnTraceId, turnSpanRef };
+}
+
+/**
+ * A `ctxflow.usage` span that reports the turn as not evaluated (`ctxflow.usage.not_evaluated`):
+ * one draft with the reason and the count of items skipped. A reason the registry does not know
+ * is ignored. Returns whether the span declares the attribute, so the caller does not read it as
+ * an evaluation (no assessment and no S7 signal: nothing was scored).
+ */
+function addUnevaluated(ctx: Ctx): boolean {
+  const { span, spanAttributes: a } = ctx.input;
+  const reason = nonEmpty(a.string(USAGE_NOT_EVALUATED));
+  if (reason === undefined) return false;
+  if (!isNotEvaluatedReason(reason)) return true;
+  const skipped = a.number(USAGE_SKIPPED_ITEMS);
+  ctx.out.unevaluated.push({
+    traceId: span.traceId,
+    spanRef: span.spanId,
+    startedAt: ctx.startedAt,
+    turnTraceId: usageTurn(ctx).turnTraceId,
+    reason,
+    skippedItems:
+      skipped !== undefined &&
+      Number.isInteger(skipped) &&
+      skipped >= 0 &&
+      skipped <= MAX_INT4
+        ? skipped
+        : 0,
+    prov: ctx.prov,
+  });
+  return true;
 }
 
 /** Calendar date and time with an explicit offset (`Z` or `+hh:mm`), as the edge writes them. */
@@ -477,6 +628,7 @@ function observedCommon(ctx: Ctx): ObservedEventDraft {
     throw new MalformedObserverSpan(OBSERVE_OBSERVED_AT);
   }
   const draft: ObservedEventDraft = {
+    origin: "observer",
     eventId: required(a, OBSERVE_EVENT_ID),
     op,
     level,
@@ -561,6 +713,149 @@ function addObserverEvent(ctx: Ctx, isIndex: boolean): void {
   });
 }
 
+/** The keys `ingest.*` spans declare about a document and its chunks. */
+function ingestKeys(a: AdapterInput["spanAttributes"]) {
+  return {
+    sourceId: nonEmpty(a.string(SOURCE_ID)),
+    sourceVersion: nonEmpty(a.string(SOURCE_VERSION)),
+    sourceHash: nonEmpty(a.string(SOURCE_HASH)),
+    idMode: nonEmpty(a.string(ID_MODE)),
+    chunkerVersion: nonEmpty(a.string(CHUNKER_VERSION)),
+    embedModel: nonEmpty(a.string(EMBED_MODEL)),
+  };
+}
+
+/** What the writer calls itself: the `service.name` of the pipeline (the name of its index and sources). */
+function writerName(ctx: Ctx): string {
+  return (
+    nonEmpty(ctx.input.resourceAttributes.string("service.name")) ?? "pipeline"
+  );
+}
+
+/**
+ * Pipeline events of ADR-013 from an `ingest.*` span, instead of an observer polling the
+ * customer's systems. `ingest.parse` is the read of the original: the version in force now, with
+ * C1, on every run (changed or not): a source event, plus S10. `ingest.upsert` and
+ * `ingest.delete` write and delete chunks by id, plus S9; `ingest.chunk` only says which C1 and
+ * ids a document's chunks have: `pipeline.ts` joins them per trace. Times are the end of the
+ * span (the read or the write was done).
+ */
+function addIngestSpan(ctx: Ctx): void {
+  const { span } = ctx.input;
+  // A parse, write or delete that failed changed nothing: it is no event.
+  if (
+    span.name !== INGEST_CHUNK_SPAN &&
+    span.status.code === SPAN_STATUS_ERROR
+  ) {
+    return;
+  }
+  const keys = ingestKeys(ctx.input.spanAttributes);
+  const prov: Provenance = {
+    ...ctx.prov,
+    confidence: "observed",
+    method: "ingest-span",
+  };
+  if (span.name === INGEST_PARSE_SPAN) {
+    addSourceEvent(ctx, keys, prov, "update");
+    return;
+  }
+  const kind = CHUNK_SPAN_KINDS[span.name];
+  if (kind === undefined) return;
+  // The pipeline removed a document from the index because the source no longer has it.
+  if (kind === "delete" && !namesChunks(ctx)) {
+    addSourceEvent(ctx, keys, prov, "delete");
+  }
+  addPipelineSpan(ctx, kind, keys, prov);
+}
+
+/** Kind of the spans that name chunks. */
+const CHUNK_SPAN_KINDS: Readonly<
+  Record<string, PipelineSpanDraft["kind"] | undefined>
+> = {
+  [INGEST_CHUNK_SPAN]: "chunk",
+  [INGEST_UPSERT_SPAN]: "upsert",
+  [INGEST_DELETE_SPAN]: "delete",
+};
+
+/** The span lists chunk ids (a delete of chunks, not of a whole document). */
+function namesChunks(ctx: Ctx): boolean {
+  return rawList(ctx.input.spanAttributes, CHUNKS_IDS).some(
+    (v) => typeof v === "string" && v !== "",
+  );
+}
+
+/** A source event (and S10) from the C1 of an `ingest.parse` or `ingest.delete` span. */
+function addSourceEvent(
+  ctx: Ctx,
+  keys: ReturnType<typeof ingestKeys>,
+  prov: Provenance,
+  op: "update" | "delete",
+): void {
+  const { span } = ctx.input;
+  const { sourceId, sourceVersion, sourceHash } = keys;
+  if (sourceId === undefined) return;
+  if (
+    op === "update" &&
+    sourceVersion === undefined &&
+    sourceHash === undefined
+  ) {
+    return;
+  }
+  const withHash = op === "update" && sourceHash !== undefined;
+  ctx.out.sourceEvents.push({
+    eventId: `pipeline:${span.traceId}:${span.spanId}${op === "delete" ? ":delete" : ""}`,
+    op,
+    level: withHash ? "N2" : "N1",
+    observedAt: nanoToTimestamp(span.endTimeUnixNano, 1),
+    resync: false,
+    origin: "pipeline",
+    sourceName: writerName(ctx),
+    sourceId,
+    ...(sourceVersion === undefined ? {} : { version: sourceVersion }),
+    ...(withHash ? { sourceHash } : {}),
+    prov,
+  });
+  ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+}
+
+/** The ids (and text hashes) a chunk, upsert or delete span names, for the per-trace join. */
+function addPipelineSpan(
+  ctx: Ctx,
+  kind: PipelineSpanDraft["kind"],
+  keys: ReturnType<typeof ingestKeys>,
+  prov: Provenance,
+): void {
+  const { span, spanAttributes: a } = ctx.input;
+  const text = (key: string): string[] =>
+    rawList(a, key).map((v) => (typeof v === "string" ? v : ""));
+  const ids = text(CHUNKS_IDS);
+  if (ids.every((id) => id === "")) return;
+  ctx.out.pipelineSpans.push({
+    kind,
+    traceId: span.traceId,
+    spanId: span.spanId,
+    seq: ctx.input.seq,
+    at: nanoToTimestamp(span.endTimeUnixNano, 1),
+    indexName: writerName(ctx),
+    ids,
+    textHashes: text(CHUNKS_TEXT_HASHES),
+    ...Object.fromEntries(
+      Object.entries(keys).filter(([, v]) => v !== undefined),
+    ),
+    prov,
+  });
+  if (kind !== "chunk") {
+    ctx.out.signals.push({ signal: "S9", seenAt: ctx.endedAt, prov });
+  }
+}
+
+const INGEST_WRITE_SPANS: ReadonlySet<string> = new Set([
+  INGEST_PARSE_SPAN,
+  INGEST_CHUNK_SPAN,
+  INGEST_UPSERT_SPAN,
+  INGEST_DELETE_SPAN,
+]);
+
 export const ctxflowAdapter: Adapter = {
   name: NAME,
   version: VERSION,
@@ -601,13 +896,21 @@ export const ctxflowAdapter: Adapter = {
       addObserverEvent(ctx, span.name === INDEX_CHANGE_SPAN);
       return ctx.out;
     }
+    // Ingestion spans: pipeline events, no identity, turn or tool call.
+    if (INGEST_WRITE_SPANS.has(span.name)) {
+      addIngestSpan(ctx);
+      return ctx.out;
+    }
     const conversationKey = addIdentity(ctx);
     if (shape.isTurn) addTurn(ctx, conversationKey);
     if (shape.tool !== undefined) addTool(ctx, shape.tool);
     const docs = documentKeys(a);
     // A span with documents that is not a tool call is a retrieval; `dedup` joins it to the
     // tool call that encloses it, if any.
-    if (shape.tool === undefined && docs.indexes.length > 0) {
+    if (
+      shape.tool === undefined &&
+      (docs.indexes.length > 0 || itemIdentityOf(a) !== undefined)
+    ) {
       const call = toolCallOf(ctx, {
         toolName: RETRIEVAL_SPAN,
         kind: "retrieval",
@@ -630,7 +933,8 @@ export const ctxflowAdapter: Adapter = {
     addItems(ctx, docs);
     // S7 is the only signal read from a span: usage spans are not entities (S1-S6 are derived
     // from the canonical rows, see `signals.ts`).
-    if (shape.isUsage) {
+    // A usage span that reports the turn as not evaluated scored nothing: no S7 either.
+    if (shape.isUsage && !addUnevaluated(ctx)) {
       addUsage(ctx);
       ctx.out.signals.push({
         signal: "S7",

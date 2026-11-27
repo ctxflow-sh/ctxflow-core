@@ -23,6 +23,7 @@ import {
   toolCall,
   turn,
   usageAssessment,
+  usageUnevaluated,
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
@@ -37,7 +38,12 @@ import { unionSeqs } from "./evidence";
 import { sourceKeyOf } from "./keys";
 import { count, logEvent } from "./metrics";
 import { deriveSignals } from "./signals";
-import { dedupUsage, usageKey } from "./usage";
+import {
+  dedupUnevaluated,
+  dedupUsage,
+  unevaluatedKey,
+  usageKey,
+} from "./usage";
 import type { TraceEntities } from "./dedup";
 import {
   STUB_METHOD,
@@ -53,6 +59,7 @@ import {
   type SourceEventDraft,
   type ToolCallDraft,
   type TurnDraft,
+  type UnevaluatedDraft,
   type UsageDraft,
 } from "./types";
 
@@ -177,6 +184,21 @@ function inChain(
     eq(t.projectId, chain.projectId),
     eq(t.environmentId, chain.environmentId),
   );
+}
+
+/** The `source_*` columns (the span a usage row was read from) and the provenance columns. */
+function sourceColumns(d: {
+  traceId: string;
+  spanRef: string;
+  startedAt: Date;
+  prov: Provenance;
+}) {
+  return {
+    sourceTraceId: d.traceId,
+    sourceSpanRef: d.spanRef,
+    sourceStartedAt: d.startedAt,
+    ...provColumns(d.prov),
+  };
 }
 
 /** Provenance columns that a per-trace row replaces on every rebuild. */
@@ -491,6 +513,7 @@ async function upsertToolCalls(
           kind: d.kind,
           status: d.status ?? null,
           startedAt: d.startedAt ?? null,
+          endedAt: d.endedAt ?? null,
           pairId: d.pairId ?? null,
           remote: d.remote,
           ...provColumns(d.prov),
@@ -504,6 +527,7 @@ async function upsertToolCalls(
           kind: excluded(toolCall.kind),
           status: excluded(toolCall.status),
           startedAt: excluded(toolCall.startedAt),
+          endedAt: excluded(toolCall.endedAt),
           pairId: excluded(toolCall.pairId),
           remote: excluded(toolCall.remote),
           ...prov.set,
@@ -514,6 +538,7 @@ async function upsertToolCalls(
           toolCall.kind,
           toolCall.status,
           toolCall.startedAt,
+          toolCall.endedAt,
           toolCall.pairId,
           toolCall.remote,
           ...prov.columns,
@@ -547,6 +572,9 @@ async function upsertContextItems(
           declaredC1: d.declaredC1 ?? null,
           sourceKey: sourceKeyOf(d.declaredC1),
           contentHash: d.contentHash ?? null,
+          textHash: d.textHash ?? null,
+          verifiable: d.verifiable ?? true,
+          identified: d.identified ?? true,
           ...provColumns(d.prov),
         })),
       )
@@ -559,6 +587,9 @@ async function upsertContextItems(
           declaredC1: excluded(contextItem.declaredC1),
           sourceKey: excluded(contextItem.sourceKey),
           contentHash: excluded(contextItem.contentHash),
+          textHash: excluded(contextItem.textHash),
+          verifiable: excluded(contextItem.verifiable),
+          identified: excluded(contextItem.identified),
           ...prov.set,
         },
         setWhere: anyChange(
@@ -568,6 +599,9 @@ async function upsertContextItems(
           contextItem.declaredC1,
           contextItem.sourceKey,
           contextItem.contentHash,
+          contextItem.textHash,
+          contextItem.verifiable,
+          contextItem.identified,
           ...prov.columns,
         ),
       });
@@ -604,10 +638,7 @@ async function upsertUsage(
           threshold: d.threshold ?? null,
           used: d.used,
           complete: d.complete ?? null,
-          sourceTraceId: d.traceId,
-          sourceSpanRef: d.spanRef,
-          sourceStartedAt: d.startedAt,
-          ...provColumns(d.prov),
+          ...sourceColumns(d),
         })),
       )
       .onConflictDoUpdate({
@@ -688,6 +719,84 @@ async function deleteStaleUsage(
           inArray(usageAssessment.id, slice),
         ),
       ),
+  );
+}
+
+/**
+ * Upserts the `usage_unevaluated` rows (already one per turn trace and reason). A stored row is
+ * replaced only by a span that is not older than its source, and only when a value would change.
+ */
+async function upsertUnevaluated(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly UnevaluatedDraft[],
+): Promise<void> {
+  const prov = replaceProv(usageUnevaluated);
+  const u = usageUnevaluated;
+  const notOlder = sql`(excluded.source_started_at, excluded.source_trace_id, excluded.source_span_ref)
+    >= (${u.sourceStartedAt}, ${u.sourceTraceId}, ${u.sourceSpanRef})`;
+  for (const part of chunks(drafts)) {
+    await tx
+      .insert(u)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          turnTraceId: d.turnTraceId,
+          reason: d.reason,
+          skippedItems: d.skippedItems,
+          ...sourceColumns(d),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          u.tenantId,
+          u.projectId,
+          u.environmentId,
+          u.turnTraceId,
+          u.reason,
+        ],
+        set: {
+          skippedItems: excluded(u.skippedItems),
+          sourceTraceId: excluded(u.sourceTraceId),
+          sourceSpanRef: excluded(u.sourceSpanRef),
+          sourceStartedAt: excluded(u.sourceStartedAt),
+          ...prov.set,
+        },
+        setWhere: and(
+          notOlder,
+          anyChange(
+            u.skippedItems,
+            u.sourceTraceId,
+            u.sourceSpanRef,
+            u.sourceStartedAt,
+            ...prov.columns,
+          ),
+        ),
+      });
+  }
+}
+
+/** Deletes the `usage_unevaluated` rows of the source traces that those traces no longer yield. */
+async function deleteStaleUnevaluated(
+  tx: TenantTx,
+  chain: LedgerContext,
+  sourceTraces: readonly string[],
+  raw: readonly UnevaluatedDraft[],
+): Promise<void> {
+  const wanted = new Set(raw.map(unevaluatedKey));
+  const stale: number[] = [];
+  const u = usageUnevaluated;
+  for (const part of chunks(sourceTraces, IN_CHUNK)) {
+    const rows = await tx
+      .select({ id: u.id, turnTraceId: u.turnTraceId, reason: u.reason })
+      .from(u)
+      .where(and(inChain(u, chain), inArray(u.sourceTraceId, part)));
+    for (const r of rows) {
+      if (!wanted.has(unevaluatedKey(r))) stale.push(r.id);
+    }
+  }
+  await inSlices(stale, (slice) =>
+    tx.delete(u).where(and(inChain(u, chain), inArray(u.id, slice))),
   );
 }
 
@@ -815,13 +924,18 @@ function observedColumns(d: ObservedEventDraft) {
     configVersion: d.configVersion,
     resync: d.resync,
     eventId: d.eventId,
+    origin: d.origin,
   };
 }
 
 /**
- * Inserts the observer events of the new spans. `event_id` is the observer's idempotency key:
- * the edge re-sends a poll by design, so a second span with the same id (any batch, any order)
- * is a no-op and the first one keeps its evidence.
+ * Inserts the index and source events of the new spans. `event_id` is the idempotency key: an
+ * observer re-sends a poll by design and the pipeline events have a key made of their span, so a
+ * second event with the same id (any batch, any order) is a no-op. Only facts are stored: the
+ * `insert` or `update` of a pipeline write, and whether a source read changed anything, are read
+ * from the history by the readers, so the result does not depend on the order the spans arrive in.
+ * A pipeline row that gets its C1 or text hash from a later span is completed. The deletes of a
+ * whole document (a pipeline source event) are then expanded to the chunks live at that time.
  */
 async function insertObserverEvents(
   tx: TenantTx,
@@ -829,24 +943,51 @@ async function insertObserverEvents(
   indexEvents: readonly IndexEventDraft[],
   sourceEvents: readonly SourceEventDraft[],
 ): Promise<void> {
-  await insertIgnoringDuplicates(
-    tx,
-    indexEvent,
-    indexEvents.map((d) => ({
-      ...keyOf(chain),
-      indexName: d.indexName,
-      chunkId: d.chunkId,
-      ...observedColumns(d),
-      textHash: d.textHash,
-      sourceId: d.sourceId,
-      sourceVersion: d.sourceVersion,
-      sourceHash: d.sourceHash,
-      idMode: d.idMode,
-      chunkerVersion: d.chunkerVersion,
-      embedModel: d.embedModel,
-      ...provColumns(d.prov),
-    })),
-  );
+  const indexRow = (d: IndexEventDraft) => ({
+    ...keyOf(chain),
+    indexName: d.indexName,
+    chunkId: d.chunkId,
+    ...observedColumns(d),
+    textHash: d.textHash,
+    sourceId: d.sourceId,
+    sourceVersion: d.sourceVersion,
+    sourceHash: d.sourceHash,
+    idMode: d.idMode,
+    chunkerVersion: d.chunkerVersion,
+    embedModel: d.embedModel,
+    ...provColumns(d.prov),
+  });
+  const observer = indexEvents.filter((d) => d.origin === "observer");
+  const pipeline = indexEvents.filter((d) => d.origin === "pipeline");
+  await insertIgnoringDuplicates(tx, indexEvent, observer.map(indexRow));
+  // A pipeline write can arrive before the span that carries its C1: the row is completed.
+  for (const part of chunks(pipeline)) {
+    await tx
+      .insert(indexEvent)
+      .values(part.map(indexRow))
+      .onConflictDoUpdate({
+        target: [
+          indexEvent.tenantId,
+          indexEvent.projectId,
+          indexEvent.environmentId,
+          indexEvent.eventId,
+        ],
+        set: {
+          level: sql`case when excluded.text_hash is not null then 'N2' else ${indexEvent.level} end`,
+          textHash: sql`coalesce(${indexEvent.textHash}, excluded.text_hash)`,
+          sourceId: sql`coalesce(${indexEvent.sourceId}, excluded.source_id)`,
+          sourceVersion: sql`coalesce(${indexEvent.sourceVersion}, excluded.source_version)`,
+          sourceHash: sql`coalesce(${indexEvent.sourceHash}, excluded.source_hash)`,
+          idMode: sql`coalesce(${indexEvent.idMode}, excluded.id_mode)`,
+          chunkerVersion: sql`coalesce(${indexEvent.chunkerVersion}, excluded.chunker_version)`,
+          embedModel: sql`coalesce(${indexEvent.embedModel}, excluded.embed_model)`,
+        },
+        setWhere: sql`(${indexEvent.sourceId} is null and excluded.source_id is not null)
+          or (${indexEvent.textHash} is null and excluded.text_hash is not null)
+          or (${indexEvent.sourceVersion} is null and excluded.source_version is not null)
+          or (${indexEvent.sourceHash} is null and excluded.source_hash is not null)`,
+      });
+  }
   await insertIgnoringDuplicates(
     tx,
     sourceEvent,
@@ -862,6 +1003,62 @@ async function insertObserverEvents(
       ...provColumns(d.prov),
     })),
   );
+  const touched = new Set<string>();
+  for (const d of sourceEvents) {
+    if (d.origin === "pipeline" && d.op === "delete") touched.add(d.sourceId);
+  }
+  for (const d of pipeline) {
+    if (d.sourceId !== undefined) touched.add(d.sourceId);
+  }
+  await expandDocumentDeletes(tx, chain, [...touched]);
+}
+
+/**
+ * A pipeline source delete (`ingest.delete` of a whole document) deletes every chunk of that
+ * source in the index that was live at that moment. Run for the sources a batch touched, after its
+ * writes and source events are stored, and idempotent (the event id of an expanded delete is the
+ * source event and the chunk): a write that arrives late, before the delete, is deleted too, and one
+ * written after it is not.
+ */
+async function expandDocumentDeletes(
+  tx: TenantTx,
+  chain: LedgerContext,
+  sourceKeys: readonly string[],
+): Promise<void> {
+  for (const slice of chunks(sourceKeys, IN_CHUNK)) {
+    const list = sql.join(
+      slice.map((k) => sql`${k}`),
+      sql`, `,
+    );
+    await tx.execute(sql`
+      insert into index_event (tenant_id, project_id, environment_id, index_name, chunk_id, op,
+        level, observed_at, resync, event_id, origin, source_id, source_version, confidence,
+        method, adapter, adapter_version, evidence_ids)
+      select sd.tenant_id, sd.project_id, sd.environment_id, sd.source_name, c.chunk_id,
+        'delete', 'N1', sd.observed_at, false,
+        'pipeline:docdelete:' || sd.id || ':' || md5(c.chunk_id), 'pipeline', sd.source_id,
+        sd.version, sd.confidence, sd.method, sd.adapter, sd.adapter_version, sd.evidence_ids
+      from source_event sd
+      cross join lateral (
+        select k.chunk_id from (
+          select distinct e.chunk_id from index_event e
+          where e.tenant_id = sd.tenant_id and e.project_id = sd.project_id
+            and e.environment_id = sd.environment_id and e.index_name = sd.source_name
+            and e.source_id = sd.source_id and e.origin = 'pipeline'
+            and e.observed_at <= sd.observed_at) k
+        join lateral (
+          select p.op from index_event p
+          where p.tenant_id = sd.tenant_id and p.project_id = sd.project_id
+            and p.environment_id = sd.environment_id and p.index_name = sd.source_name
+            and p.origin = 'pipeline'
+            and p.chunk_id = k.chunk_id and p.observed_at <= sd.observed_at
+          order by p.observed_at desc, p.id desc limit 1) l on true
+        where l.op <> 'delete') c
+      where sd.tenant_id = ${chain.tenantId} and sd.project_id = ${chain.projectId}
+        and sd.environment_id = ${chain.environmentId} and sd.origin = 'pipeline'
+        and sd.op = 'delete' and sd.source_id in (${list})
+      on conflict (tenant_id, project_id, environment_id, event_id) do nothing`);
+  }
 }
 
 /** `INSERT ... ON CONFLICT DO NOTHING` of `rows` in statements of `CHUNK` rows. */
@@ -1033,6 +1230,7 @@ export async function writeEntities(
   trace: TraceEntities,
   aggregate: AggregateEntities,
   usage: readonly UsageDraft[],
+  unevaluated: readonly UnevaluatedDraft[],
 ): Promise<void> {
   const agents = aggregateAgents(aggregate.agents);
   const principals = aggregatePrincipals(aggregate.principals);
@@ -1216,6 +1414,8 @@ export async function writeEntities(
   await resolveUsage(tx, chain, [
     ...new Set([...traceIds, ...usageRows.map((d) => d.turnTraceId)]),
   ]);
+  await upsertUnevaluated(tx, chain, dedupUnevaluated(unevaluated));
+  await deleteStaleUnevaluated(tx, chain, traceIds, unevaluated);
 
   // Numbering of every conversation a touched turn was or is in.
   const affected = new Set(priorConversations);

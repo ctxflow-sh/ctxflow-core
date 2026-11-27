@@ -1,9 +1,6 @@
 import { createAuth, type Auth } from "../auth";
+import { useDb } from "./db";
+import { perRequest } from "./request-scope";
 
-let instance: Auth | undefined;
-
-/** Shared Better Auth instance, created on first use. */
-export function useAuth(): Auth {
-  instance ??= createAuth(useDb());
-  return instance;
-}
+/** Better Auth instance: shared on Node, one per request on Workers (its adapter holds the DB client). */
+export const useAuth: () => Auth = perRequest(() => createAuth(useDb()));
