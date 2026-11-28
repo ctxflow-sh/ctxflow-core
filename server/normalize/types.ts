@@ -8,7 +8,7 @@ import type { DeclaredC1, UsageNotEvaluated } from "../semconv";
 
 // --- Ledger payloads, read back from jsonb with zod (no casts) ---
 
-interface PayloadAnyValue {
+export interface PayloadAnyValue {
   stringValue?: string;
   boolValue?: boolean;
   /** Always a decimal string in the ledger. */
@@ -18,7 +18,7 @@ interface PayloadAnyValue {
   kvlistValue?: { values: PayloadKeyValue[] };
   bytesValue?: string;
 }
-interface PayloadKeyValue {
+export interface PayloadKeyValue {
   key: string;
   value: PayloadAnyValue;
 }
@@ -43,6 +43,8 @@ export const spanPayloadSchema = z.object({
   traceId: z.string(),
   spanId: z.string(),
   parentSpanId: z.string(),
+  /** OTLP span flags; bit 0x200 says the parent is remote. */
+  flags: z.number().default(0),
   name: z.string(),
   kind: z.number(),
   startTimeUnixNano: z.string(),

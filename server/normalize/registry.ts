@@ -101,12 +101,21 @@ export function detectDialects(input: AdapterInput): Detection[] {
 
 /** Adapters by dialect and convention version. Immutable once built. */
 export class AdapterRegistry {
-  constructor(private readonly adapters: readonly Adapter[]) {}
+  /** `stages`: `name@version` of the steps after the adapters that change what is written (see `usage-core.ts`). */
+  constructor(
+    private readonly adapters: readonly Adapter[],
+    private readonly stages: readonly string[] = [],
+  ) {}
 
-  /** `name@version` of every adapter, sorted and comma-joined: what a skipped event records. */
+  /**
+   * `name@version` of every adapter and stage, sorted and comma-joined: what a skipped event
+   * records, and what tells a chain that its rows are stale (it is replayed).
+   */
   versionTag(): string {
-    return this.adapters
-      .map((a) => `${a.name}@${a.version}`)
+    return [
+      ...this.adapters.map((a) => `${a.name}@${a.version}`),
+      ...this.stages,
+    ]
       .sort()
       .join(",");
   }
