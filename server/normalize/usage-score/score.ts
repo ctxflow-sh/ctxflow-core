@@ -124,13 +124,19 @@ export function scoreItems(
 }
 
 /** Whitespace of Python's `str.strip()`: Unicode White_Space plus U+001C to U+001F. */
-const BLANK =
-  // eslint-disable-next-line no-control-regex -- U+001C to U+001F are whitespace for Python's strip()
-  /^[\t-\r\u001c-\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
+const BLANK_CHARS =
+  "[\\t-\\r\\u001c-\\u001f \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+const BLANK = new RegExp(`^${BLANK_CHARS}*$`);
+const LEADING_BLANK = new RegExp(`^${BLANK_CHARS}+`);
 
 /** True when `text` is empty or only whitespace. */
 function isBlank(text: string): boolean {
   return BLANK.test(text);
+}
+
+/** `text` without its leading whitespace (the set of {@link isBlank}). */
+export function trimStartBlank(text: string): string {
+  return text.replace(LEADING_BLANK, "");
 }
 
 /** The item text rule of the SDK: the string when it is not blank, else "". */

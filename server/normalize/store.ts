@@ -1254,6 +1254,7 @@ export async function writeEntities(
   aggregate: AggregateEntities,
   usage: readonly UsageDraft[],
   unevaluated: readonly UnevaluatedDraft[],
+  verdictTurns: readonly string[],
 ): Promise<void> {
   const agents = aggregateAgents(aggregate.agents);
   const principals = aggregatePrincipals(aggregate.principals);
@@ -1432,12 +1433,14 @@ export async function writeEntities(
   // Usage rows: written for the spans of the touched traces, then pointed at the turns and items
   // of every trace that was rebuilt or that a written row refers to. A verdict the core computed
   // gives way to one read from a span (the SDK verdict wins).
+  // `verdictTurns`: the turns a usage span of the batch names, also when it gave no row.
   await deleteSupersededCoreUsage(tx, chain, [
-    ...new Set(
-      [...usage, ...unevaluated]
+    ...new Set([
+      ...verdictTurns,
+      ...[...usage, ...unevaluated]
         .filter((d) => d.spanRef !== CORE_USAGE_SPAN_REF)
         .map((d) => d.turnTraceId),
-    ),
+    ]),
   ]);
   const usageRows = dedupUsage(usage);
   await upsertUsage(tx, chain, usageRows);

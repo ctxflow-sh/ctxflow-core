@@ -193,7 +193,8 @@ An app that runs neither the ctxflow SDK nor the collector still gets usage (sig
 
 - **The SDK verdict wins:** a turn that a `ctxflow.usage` span speaks for (from the SDK or the collector, before or after the turn's spans) keeps that verdict. The core's rows for it are removed when such a span arrives.
 - **No text, no verdict:** with «Store text» off, or when the answer or the item texts were not sent (or expired by the retention of the project), the core computes nothing and the turn stays without a verdict. It is not an error.
-- **Limits:** the core scores the text it stored, which is cut at 64 KiB per attribute. A retrieval tool in another process that only returns its result as a tool result (no retrieval span in the trace) is not scored by the core: use the SDK.
+- **Expired text:** when the text of a turn has expired (retention) and a later span of that turn makes the core rebuild it, the core rows of that turn are removed, because they can no longer be computed.
+- **Limits:** the core scores the text it stored, which is cut at 64 KiB per attribute; a turn whose text was cut or left out is marked incomplete. A retrieval tool in another process that only returns its result as a tool result (no retrieval span in the trace) is not scored by the core: use the SDK.
 - **Scope:** the text of a trace is read only from the environment of that trace.
 
 ### Run the collector

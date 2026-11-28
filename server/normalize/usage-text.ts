@@ -1,15 +1,22 @@
 /**
- * Reads for the usage the core computes (`usage-core.ts`): the stored text of the traces of a
- * batch and the turns an SDK verdict already speaks for. Every query is scoped to one chain
- * (tenant, project and environment) and runs in the tenant transaction (RLS), so the text of
- * another environment or project is never read.
+ * Reads for the usage the core computes (`usage-core.ts`): the stored text of a trace and the
+ * turns a `ctxflow.usage` span already speaks for. Every query is scoped to one chain (tenant,
+ * project and environment) and runs in the tenant transaction (RLS), so the text of another
+ * environment or project is never read.
+ *
+ * Memory is bounded: the text is read one trace at a time, and at most
+ * {@link MAX_TRACE_TEXT_BYTES} of one trace (in the order it arrived); a trace with more is
+ * scored on what was read and reported as truncated.
  */
-import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
-import { spanText, usageAssessment, usageUnevaluated } from "../db/schema";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { evidenceEvent, spanText } from "../db/schema";
 import { inChain } from "../analytics/slice";
+import { OMITTED_TEXT_KEY } from "../ingest/text";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { CORE_USAGE_SPAN_REF } from "./usage-core";
+
+/** Most bytes of scored text read for one trace. */
+export const MAX_TRACE_TEXT_BYTES = 8 * 1024 * 1024;
 
 /**
  * Keys of the text the scorer reads (the answer and the item texts; `usage-score/extract.ts`
@@ -34,22 +41,24 @@ function slices<T>(items: readonly T[]): T[][] {
 }
 
 /**
- * The live text (not expired, not over the span cap) the scorer reads, by trace, span and key.
- * A trace with no such text has no entry.
+ * The rows that matter to the scorer: a scored key with a live text, or one the caps cut (its
+ * value is null or short), or the marker of the texts a span left out.
  */
-export async function loadScoredText(
+const SCORED_ROW = sql`(${spanText.key} ~ ${SCORED_TEXT_KEY} or ${spanText.key} = ${OMITTED_TEXT_KEY})
+  and (${spanText.value} is not null or ${spanText.truncated} or ${spanText.key} = ${OMITTED_TEXT_KEY})`;
+
+/** Bytes of scored text of each trace (as received); a trace without such text has no entry. */
+export async function scoredTextSizes(
   tx: TenantTx,
   chain: LedgerContext,
   traceIds: readonly string[],
-): Promise<Map<string, Map<string, Map<string, string>>>> {
-  const out = new Map<string, Map<string, Map<string, string>>>();
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
   for (const part of slices(traceIds)) {
     const rows = await tx
       .select({
         traceId: spanText.traceId,
-        spanId: spanText.spanId,
-        key: spanText.key,
-        value: spanText.value,
+        bytes: sql<string>`coalesce(sum(${spanText.bytes}), 0)::text`,
       })
       .from(spanText)
       .where(
@@ -57,61 +66,119 @@ export async function loadScoredText(
           ...inChain(spanText, chain),
           inArray(spanText.traceId, part),
           eq(spanText.location, "span"),
-          isNotNull(spanText.value),
-          sql`${spanText.key} ~ ${SCORED_TEXT_KEY}`,
+          SCORED_ROW,
         ),
-      );
-    for (const { traceId, spanId, key, value } of rows) {
-      if (value === null) continue;
-      const bySpan = out.get(traceId) ?? new Map<string, Map<string, string>>();
-      const texts = bySpan.get(spanId) ?? new Map<string, string>();
-      texts.set(key, value);
-      bySpan.set(spanId, texts);
-      out.set(traceId, bySpan);
-    }
+      )
+      .groupBy(spanText.traceId);
+    for (const row of rows) out.set(row.traceId, Number(row.bytes));
   }
   return out;
 }
 
+/** The stored scored text of one trace, by span and key. */
+export interface TraceText {
+  spans: Map<string, Map<string, string>>;
+  /** Some text was cut (attribute or span cap), left out, or is beyond the read bound. */
+  truncated: boolean;
+}
+
 /**
- * The turn traces among `turnTraces` that a stored row read from a span speaks for (a usage row
- * or a not-evaluated row of the SDK or the collector), leaving out the rows of `rebuilt`: those
- * source traces are rebuilt in the same batch, and their drafts say what they now yield.
+ * The scored text of one trace, in arrival order (so a repeated key resolves the same way in
+ * every run), up to {@link MAX_TRACE_TEXT_BYTES}. `bytes` is the size the trace holds (from
+ * {@link scoredTextSizes}).
+ */
+export async function loadTraceText(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceId: string,
+  bytes: number,
+): Promise<TraceText> {
+  const rows = await tx.execute<{
+    span_id: string;
+    key: string;
+    value: string | null;
+    truncated: boolean;
+  }>(sql`
+    select span_id, key, value, truncated from (
+      select id, span_id, key, value, truncated,
+        sum(bytes) over (order by id) as running
+      from span_text
+      where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
+        and environment_id = ${chain.environmentId} and trace_id = ${traceId}
+        and location = 'span'
+        and (key ~ ${SCORED_TEXT_KEY} or key = ${OMITTED_TEXT_KEY})
+        and (value is not null or truncated or key = ${OMITTED_TEXT_KEY})
+    ) r
+    where running <= ${MAX_TRACE_TEXT_BYTES}
+    order by id`);
+  const spans = new Map<string, Map<string, string>>();
+  let truncated = bytes > MAX_TRACE_TEXT_BYTES;
+  for (const row of rows) {
+    if (row.truncated || row.key === OMITTED_TEXT_KEY) truncated = true;
+    if (row.value === null) continue;
+    const texts = spans.get(row.span_id) ?? new Map<string, string>();
+    texts.set(row.key, row.value);
+    spans.set(row.span_id, texts);
+  }
+  return { spans, truncated };
+}
+
+/** `ctxflow.usage` spans of the ledger, as the adapter names them (see `usage-core.ts`). */
+const USAGE_SPAN = sql`${evidenceEvent.kind} = 'span' and ${evidenceEvent.payload} -> 'span' ->> 'name' = 'ctxflow.usage'`;
+const PARENT = sql`${evidenceEvent.payload} -> 'span' ->> 'parentSpanId'`;
+const FIRST_LINK = sql`${evidenceEvent.payload} -> 'span' -> 'links' -> 0 ->> 'traceId'`;
+
+/**
+ * The turn traces among `turnTraces` that a `ctxflow.usage` span speaks for, whatever it says (a
+ * verdict, no items, no method, a reason the core does not know): read from the ledger, so it
+ * does not depend on which rows the span gave. A span names the turn of its own trace when it has
+ * a parent there (or no link), else the trace of its first span link. A dead-lettered span does
+ * not count.
  */
 export async function loadTurnsWithVerdict(
   tx: TenantTx,
   chain: LedgerContext,
   turnTraces: readonly string[],
-  rebuilt: readonly string[],
 ): Promise<Set<string>> {
   const found = new Set<string>();
+  const notSkipped = sql`not exists (select 1 from normalize_skipped s
+    where s.tenant_id = ${evidenceEvent.tenantId} and s.project_id = ${evidenceEvent.projectId}
+      and s.environment_id = ${evidenceEvent.environmentId} and s.seq = ${evidenceEvent.seq})`;
   for (const part of slices(turnTraces)) {
-    const assessed = await tx
-      .selectDistinct({ turnTraceId: usageAssessment.turnTraceId })
-      .from(usageAssessment)
+    const own = await tx
+      .selectDistinct({ traceId: evidenceEvent.traceId })
+      .from(evidenceEvent)
       .where(
         and(
-          ...inChain(usageAssessment, chain),
-          inArray(usageAssessment.turnTraceId, part),
-          sql`${usageAssessment.sourceSpanRef} <> ${CORE_USAGE_SPAN_REF}`,
-          rebuilt.length === 0
-            ? undefined
-            : notInArray(usageAssessment.sourceTraceId, [...rebuilt]),
+          ...inChain(evidenceEvent, chain),
+          inArray(evidenceEvent.traceId, part),
+          USAGE_SPAN,
+          or(
+            sql`${PARENT} <> ''`,
+            sql`${FIRST_LINK} is null`,
+            sql`${FIRST_LINK} = ${evidenceEvent.traceId}`,
+          ),
+          notSkipped,
         ),
       );
-    const unevaluated = await tx
-      .selectDistinct({ turnTraceId: usageUnevaluated.turnTraceId })
-      .from(usageUnevaluated)
+    for (const row of own) if (row.traceId !== null) found.add(row.traceId);
+    const linked = await tx
+      .selectDistinct({ turn: sql<string>`${FIRST_LINK}` })
+      .from(evidenceEvent)
       .where(
         and(
-          ...inChain(usageUnevaluated, chain),
-          inArray(usageUnevaluated.turnTraceId, part),
-          rebuilt.length === 0
-            ? undefined
-            : notInArray(usageUnevaluated.sourceTraceId, [...rebuilt]),
+          ...inChain(evidenceEvent, chain),
+          // Written as the index predicate, so the partial index applies.
+          sql`${evidenceEvent.kind} = 'span' and ${evidenceEvent.payload} -> 'span' ->> 'name' = 'ctxflow.usage'`,
+          sql`${PARENT} = ''`,
+          sql`${FIRST_LINK} in (${sql.join(
+            part.map((t) => sql`${t}`),
+            sql`, `,
+          )})`,
+          notSkipped,
         ),
       );
-    for (const row of [...assessed, ...unevaluated]) found.add(row.turnTraceId);
+    for (const row of linked) found.add(row.turn);
   }
   return found;
 }

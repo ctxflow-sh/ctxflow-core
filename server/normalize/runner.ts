@@ -36,8 +36,17 @@ import { clearDerived } from "./reset";
 import type { SpanInfo } from "./trace-index";
 import { AdapterRegistry } from "./registry";
 import { writeEntities, type AggregateEntities } from "./store";
-import { CORE_USAGE_TAG, coreUsage, type CoreUsageSpan } from "./usage-core";
-import { loadScoredText, loadTurnsWithVerdict } from "./usage-text";
+import {
+  CORE_USAGE_TAG,
+  coreUsage,
+  usageSpanTurn,
+  type CoreUsageSpan,
+} from "./usage-core";
+import {
+  loadTraceText,
+  loadTurnsWithVerdict,
+  scoredTextSizes,
+} from "./usage-text";
 import { nanoToDate } from "./values";
 import {
   Attributes,
@@ -51,6 +60,7 @@ import {
   type Entities,
   type ResourcePayload,
   type ScopePayload,
+  type SignalDraft,
   type UnevaluatedDraft,
   type UsageDraft,
 } from "./types";
@@ -296,11 +306,72 @@ function draftEvent(
   }
 }
 
+/** What the core computed for the traces of a batch. */
+interface CoreUsageResult {
+  usage: UsageDraft[];
+  signals: SignalDraft[];
+}
+
+/** The S7 signal of a core verdict with only the evidence that is new in the batch; undefined if none. */
+function newEvidence(
+  signal: SignalDraft,
+  after: number,
+): SignalDraft | undefined {
+  const evidenceSeqs = signal.prov.evidenceSeqs.filter((seq) => seq > after);
+  return evidenceSeqs.length === 0
+    ? undefined
+    : { ...signal, prov: { ...signal.prov, evidenceSeqs } };
+}
+
 /**
- * The usage the core computes (M14b T2) for the traces of the batch that have text and that no
- * SDK verdict speaks for: not a `ctxflow.usage` span of this batch and not a row already stored
- * from one. Also adds the S7 signal of a trace that has a new span. The text of a trace is read
- * in the chain of the batch only.
+ * The usage the core computes (M14b T2) for the traces of the batch that have stored text and
+ * that no `ctxflow.usage` span speaks for, whatever the span says (the ledger tells: the SDK
+ * verdict wins). One trace at a time, so the text in memory is one trace's, bounded. The S7
+ * signal of a trace carries only the evidence that is new in this batch, as every aggregate does.
+ * The text of a trace is read in the chain of the batch only.
+ */
+async function scoreCoreUsage(
+  tx: TenantTx,
+  chain: LedgerContext,
+  after: number,
+  traceIds: readonly string[],
+  events: readonly SpanEventRow[],
+): Promise<CoreUsageResult> {
+  const out: CoreUsageResult = { usage: [], signals: [] };
+  const sizes = await scoredTextSizes(tx, chain, traceIds);
+  const withText = traceIds.filter((t) => sizes.has(t));
+  if (withText.length === 0) return out;
+  const spoken = await loadTurnsWithVerdict(tx, chain, withText);
+  const byTrace = new Map<string, SpanEventRow[]>();
+  for (const e of events) {
+    byTrace.set(e.span.traceId, [...(byTrace.get(e.span.traceId) ?? []), e]);
+  }
+  for (const traceId of withText) {
+    if (spoken.has(traceId)) continue;
+    const text = await loadTraceText(
+      tx,
+      chain,
+      traceId,
+      sizes.get(traceId) ?? 0,
+    );
+    const spans: CoreUsageSpan[] = (byTrace.get(traceId) ?? []).map((e) => ({
+      seq: e.seq,
+      span: e.span,
+      texts: text.spans.get(e.span.spanId) ?? new Map(),
+    }));
+    const result = coreUsage(traceId, spans, text.truncated);
+    if (result === undefined) continue;
+    out.usage.push(...result.usage);
+    const signal = newEvidence(result.signal, after);
+    if (signal !== undefined) out.signals.push(signal);
+  }
+  return out;
+}
+
+/**
+ * {@link scoreCoreUsage} in a savepoint. Usage the core computes is a bonus: a failure here (a
+ * read error, a bug) is counted and logged and leaves the batch without core usage, never
+ * without its spans, so it cannot stall or dead-letter the chain.
  */
 async function computeCoreUsage(
   tx: TenantTx,
@@ -308,38 +379,25 @@ async function computeCoreUsage(
   after: number,
   traceIds: readonly string[],
   events: readonly SpanEventRow[],
-  drafted: Drafted,
-): Promise<UsageDraft[]> {
-  const speaks = new Set<string>();
-  for (const drafts of drafted.perTrace.values()) {
-    for (const d of drafts) {
-      for (const u of [...d.usage, ...d.unevaluated]) speaks.add(u.turnTraceId);
-    }
+): Promise<CoreUsageResult> {
+  try {
+    return await tx.transaction((inner) =>
+      scoreCoreUsage(inner, chain, after, traceIds, events),
+    );
+  } catch (error) {
+    count("core_usage_failures");
+    logEvent(
+      "normalize.core_usage_failed",
+      {
+        tenantId: chain.tenantId,
+        projectId: chain.projectId,
+        environmentId: chain.environmentId,
+        error: describeError(error),
+      },
+      error,
+    );
+    return { usage: [], signals: [] };
   }
-  const candidates = traceIds.filter((t) => !speaks.has(t));
-  if (candidates.length === 0) return [];
-  const text = await loadScoredText(tx, chain, candidates);
-  if (text.size === 0) return [];
-  const withText = candidates.filter((t) => text.has(t));
-  const stored = await loadTurnsWithVerdict(tx, chain, withText, traceIds);
-  const out: UsageDraft[] = [];
-  for (const traceId of withText) {
-    if (stored.has(traceId)) continue;
-    const spans: CoreUsageSpan[] = events
-      .filter((e) => e.span.traceId === traceId)
-      .map((e) => ({
-        seq: e.seq,
-        span: e.span,
-        texts: text.get(traceId)?.get(e.span.spanId) ?? new Map(),
-      }));
-    const result = coreUsage(traceId, spans);
-    if (result === undefined) continue;
-    out.push(...result.usage);
-    if (spans.some((s) => s.seq > after)) {
-      drafted.aggregate.signals.push(result.signal);
-    }
-  }
-  return out;
 }
 
 /**
@@ -434,9 +492,14 @@ async function processEvents(
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
   }
-  usage.push(
-    ...(await computeCoreUsage(tx, chain, after, traceIds, events, drafted)),
-  );
+  const core = await computeCoreUsage(tx, chain, after, traceIds, events);
+  usage.push(...core.usage);
+  drafted.aggregate.signals.push(...core.signals);
+  const verdictTurns = new Set<string>();
+  for (const { span } of events) {
+    const turn = usageSpanTurn(span);
+    if (turn !== undefined) verdictTurns.add(turn);
+  }
   const { aggregate } = drafted;
   await writeEntities(
     tx,
@@ -446,6 +509,7 @@ async function processEvents(
     aggregate,
     usage,
     unevaluated,
+    [...verdictTurns],
   );
 }
 

@@ -9,6 +9,7 @@
  * ({@link CORE_USAGE_SPAN_REF}) that starts at the epoch, so the upsert of the store never lets
  * them replace a row read from a span, and `store.ts` removes them once a span speaks for the turn.
  */
+import { USAGE_SPAN_NAME } from "../semconv/generated";
 import { boundKey } from "./keys";
 import { nanoToDate } from "./values";
 import type {
@@ -48,6 +49,22 @@ export interface CoreUsage {
   signal: SignalDraft;
 }
 
+/**
+ * The turn trace a `ctxflow.usage` span names (the adapter's rule: the span's own trace when it
+ * has a parent there, else the trace of its first span link), or undefined when the span is not
+ * a usage span. Whatever the span says, a turn it names has a verdict from the SDK or collector.
+ */
+export function usageSpanTurn(span: SpanPayload): string | undefined {
+  const isUsage =
+    span.name === USAGE_SPAN_NAME ||
+    span.attributes.some((a) => a.key.startsWith("ctxflow.usage."));
+  if (!isUsage) return undefined;
+  const link = span.links[0];
+  return span.parentSpanId === ""
+    ? (link?.traceId ?? span.traceId)
+    : span.traceId;
+}
+
 /** An OTLP attribute value as the scorer reads it: an integer is a `bigint`, a list is a list. */
 function nativeValue(value: PayloadAnyValue): unknown {
   if (value.stringValue !== undefined) return value.stringValue;
@@ -82,11 +99,13 @@ function nativeAttributes(
 /**
  * The verdict of the turn of `traceId` from its spans and their stored text; undefined when the
  * text gives no answer (the project does not store text, or the answer was not sent): the turn
- * then keeps no verdict, as before.
+ * then keeps no verdict, as before. `truncated`: some text was cut or left out, so the turn is
+ * incomplete.
  */
 export function coreUsage(
   traceId: string,
   spans: readonly CoreUsageSpan[],
+  truncated: boolean,
 ): CoreUsage | undefined {
   const bySpanId = new Map(spans.map((s) => [s.span.spanId, s]));
   const records = spans.map(({ span, texts }) =>
@@ -107,7 +126,7 @@ export function coreUsage(
     records,
     findRoot(records),
     DEFAULT_THRESHOLD,
-    false,
+    truncated,
   );
   // Nothing scored (no item has text): no verdict, the turn stays as it is.
   if (result === undefined || result.items.length === 0) return undefined;

@@ -5,7 +5,10 @@ import {
   evaluate,
   findRoot,
 } from "../../server/normalize/usage-score/evaluate.ts";
-import { extract } from "../../server/normalize/usage-score/extract.ts";
+import {
+  extract,
+  parseJsonKeepingIntegers,
+} from "../../server/normalize/usage-score/extract.ts";
 import {
   DEFAULT_THRESHOLD,
   METHOD,
@@ -18,22 +21,26 @@ function load<T extends z.ZodType>(name: string, schema: T): z.infer<T> {
     `../../server/semconv/conformance/${name}`,
     import.meta.url,
   );
-  return schema.parse(JSON.parse(readFileSync(url, "utf8")));
+  // Parsed like the core parses a JSON attribute: an integer literal is a bigint, a float a number.
+  return schema.parse(parseJsonKeepingIntegers(readFileSync(url, "utf8")));
 }
+
+/** A number of the vector file: its integers are `bigint` (see `load`). */
+const num = z.coerce.number();
 
 const scoreFile = load(
   "usage-score.json",
   z.object({
     method: z.string(),
-    default_threshold: z.number(),
+    default_threshold: num,
     cases: z.array(
       z.object({
         name: z.string(),
         answer: z.string(),
-        threshold: z.number().optional(),
+        threshold: num.optional(),
         items: z.array(z.object({ id: z.string(), text: z.string() })),
         expected: z.array(
-          z.object({ id: z.string(), score: z.number(), used: z.boolean() }),
+          z.object({ id: z.string(), score: num, used: z.boolean() }),
         ),
       }),
     ),
@@ -43,22 +50,22 @@ const scoreFile = load(
 const expectedTurn = z.object({
   parent_span_id: z.string(),
   chunk_ids: z.array(z.string()),
-  scores: z.array(z.number()),
+  scores: z.array(num),
   used_chunk_ids: z.array(z.string()),
-  threshold: z.number(),
+  threshold: num,
   complete: z.boolean(),
-  expected_retrievals: z.number(),
-  found_retrievals: z.number(),
+  expected_retrievals: num,
+  found_retrievals: num,
   session_id: z.string().nullable(),
   user_id: z.string().nullable(),
-  turn: z.number().nullable(),
+  turn: num.nullable(),
 });
 
 const turnsFile = load(
   "usage-turns.json",
   z.object({
     method: z.string(),
-    default_threshold: z.number(),
+    default_threshold: num,
     cases: z.array(
       z.object({
         name: z.string(),
@@ -67,14 +74,14 @@ const turnsFile = load(
             span_id: z.string(),
             parent_id: z.string(),
             name: z.string(),
-            end_ns: z.number(),
+            end_ns: z.coerce.bigint(),
             remote_parent: z.boolean().optional(),
             attributes: z.record(z.string(), z.unknown()),
           }),
         ),
         truncated: z.boolean().optional(),
         tool_results: z.boolean().optional(),
-        threshold: z.number().optional(),
+        threshold: num.optional(),
         expected: expectedTurn.nullable(),
       }),
     ),
@@ -117,7 +124,7 @@ describe("usage-turns.json: turn evaluation", () => {
       extract({
         spanId: s.span_id,
         parentId: s.parent_id,
-        endNs: BigInt(s.end_ns),
+        endNs: s.end_ns,
         name: s.name,
         remoteParent: s.remote_parent ?? false,
         attrs: s.attributes,

@@ -3,7 +3,7 @@
  * them. A port of the SDK and collector evaluation; the turn vectors pin it. Pure.
  */
 import type { Identity, SpanRecord } from "./extract";
-import { scoreItems, type Doc, type ItemScore } from "./score";
+import { scoreItems, trimStartBlank, type Doc, type ItemScore } from "./score";
 
 /** The result for one turn: ids and scores only, no text. */
 export interface TurnUsage {
@@ -44,7 +44,7 @@ export function findRoot(
 }
 
 function isJson(text: string): boolean {
-  const t = text.trimStart();
+  const t = trimStartBlank(text);
   return t.startsWith("{") || t.startsWith("[");
 }
 

@@ -4,8 +4,8 @@
  * OpenLLMetry, OTel GenAI). A port of the SDK and collector extraction; the turn vectors
  * (`server/semconv/conformance/usage-turns.json`) pin it. Pure.
  *
- * Attribute values are plain JSON values, with an integer as a `bigint` (or a whole `number`):
- * the type tells an integer id from a string id.
+ * Attribute values are plain JSON values, with an integer as a `bigint` and a float as a
+ * `number`: the type tells an integer id from a float, which is no id, and from a string id.
  */
 import { asText, type Doc } from "./score";
 
@@ -83,9 +83,6 @@ function asId(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "bigint") {
     return value >= INT64_MIN && value <= INT64_MAX ? value.toString() : "";
-  }
-  if (typeof value === "number" && Number.isSafeInteger(value)) {
-    return value.toString();
   }
   return "";
 }
@@ -201,21 +198,27 @@ function indexedDocs(attrs: Readonly<Record<string, unknown>>): Doc[] {
   return docs;
 }
 
-/** Reviver that keeps an integer literal as a `bigint`, so a large integer id keeps its digits. */
+/**
+ * Reviver that turns an integer literal into a `bigint` (so a large id keeps its digits) and
+ * leaves any other number (`1.0`, `1e3`) a float, which is no id. A runtime that gives no source
+ * text of the literal reads a whole safe number as an integer.
+ */
 function keepIntegers(
   _key: string,
   value: unknown,
   context?: { source?: string },
 ): unknown {
+  if (typeof value !== "number") return value;
   const source = context?.source;
-  if (
-    typeof value === "number" &&
-    source !== undefined &&
-    /^-?\d+$/.test(source)
-  ) {
-    return BigInt(source);
+  if (source === undefined) {
+    return Number.isSafeInteger(value) ? BigInt(value) : value;
   }
-  return value;
+  return /^-?\d+$/.test(source) ? BigInt(source) : value;
+}
+
+/** Parses JSON with every integer literal as a `bigint`; throws like `JSON.parse`. */
+export function parseJsonKeepingIntegers(text: string): unknown {
+  return JSON.parse(text, keepIntegers);
 }
 
 /** The documents of `gen_ai.retrieval.documents` (a JSON string or a native list). */
@@ -223,7 +226,7 @@ function genaiDocs(raw: unknown): Doc[] {
   let parsed: unknown = raw;
   if (typeof raw === "string") {
     try {
-      parsed = JSON.parse(raw, keepIntegers);
+      parsed = parseJsonKeepingIntegers(raw);
     } catch {
       return [];
     }
@@ -242,9 +245,7 @@ function genaiDocs(raw: unknown): Doc[] {
 
 /** The turn number: an integer attribute, else undefined. */
 function turnOf(value: unknown): number | undefined {
-  if (typeof value === "bigint") return Number(value);
-  if (typeof value === "number" && Number.isSafeInteger(value)) return value;
-  return undefined;
+  return typeof value === "bigint" ? Number(value) : undefined;
 }
 
 /** A session or user id kept as is, or undefined when it is empty or over the limit. */
