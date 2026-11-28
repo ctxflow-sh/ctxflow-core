@@ -44,7 +44,7 @@ function hasCombiningClass(ch: string): boolean {
  * Lowercases, strips accents (NFKD, drops combining marks) and splits into runs of [a-z0-9].
  * Combining marks are removed before splitting, so they never separate a word.
  */
-export function words(text: string): string[] {
+function words(text: string): string[] {
   const plain = text.toLowerCase().normalize("NFKD");
   const out: string[] = [];
   let cur = "";
@@ -63,7 +63,7 @@ export function words(text: string): string[] {
 }
 
 /** Every run of three consecutive words (the whole text if it is shorter). */
-export function shingles(tokens: readonly string[]): Set<string> {
+function shingles(tokens: readonly string[]): Set<string> {
   const out = new Set<string>();
   if (tokens.length === 0) return out;
   if (tokens.length <= SHINGLE_SIZE) {
@@ -81,8 +81,8 @@ export function shingles(tokens: readonly string[]): Set<string> {
  * `round(x, 4)`. `toFixed` is exact too, but it breaks a tie upward, so the double is taken
  * apart and rounded in integers.
  */
-export function round4(x: number): number {
-  if (!(x > 0)) return 0;
+function round4(x: number): number {
+  if (x <= 0 || Number.isNaN(x)) return 0;
   if (x >= 1) return 1;
   const view = new DataView(new ArrayBuffer(8));
   view.setFloat64(0, x);
@@ -129,7 +129,7 @@ const BLANK =
   /^[\t-\r\u001c-\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
 
 /** True when `text` is empty or only whitespace. */
-export function isBlank(text: string): boolean {
+function isBlank(text: string): boolean {
   return BLANK.test(text);
 }
 

@@ -27,8 +27,8 @@ import { DEFAULT_THRESHOLD, METHOD } from "./usage-score/score";
 export const CORE_USAGE_SPAN_REF = "ctxflow-core-usage";
 
 /** Adapter name and version of the provenance of a core verdict; the version replays the ledger. */
-export const CORE_USAGE_ADAPTER = "ctxflow-core-usage";
-export const CORE_USAGE_VERSION = "1";
+const CORE_USAGE_ADAPTER = "ctxflow-core-usage";
+const CORE_USAGE_VERSION = "1";
 
 /** `name@version` in the version tag of the registry: a new version replays every chain. */
 export const CORE_USAGE_TAG = `${CORE_USAGE_ADAPTER}@${CORE_USAGE_VERSION}`;

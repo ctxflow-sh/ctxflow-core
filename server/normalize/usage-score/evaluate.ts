@@ -70,7 +70,7 @@ function pickAnswer(
 }
 
 /** The first value found per identity field, looking at the root first. */
-export function turnIdentity(
+function turnIdentity(
   records: readonly SpanRecord[],
   root: SpanRecord | undefined,
 ): Identity {
@@ -85,7 +85,7 @@ export function turnIdentity(
 }
 
 /** One doc per id in first-seen order; a later duplicate only fills a missing text. */
-export function mergeDocs(docs: readonly Doc[]): Doc[] {
+function mergeDocs(docs: readonly Doc[]): Doc[] {
   const merged = new Map<string, Doc>();
   for (const d of docs) {
     const known = merged.get(d.id);

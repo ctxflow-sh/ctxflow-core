@@ -79,7 +79,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The id rule of the SDK: a string as stored, an integer as its digits, anything else no id (""). */
-export function asId(value: unknown): string {
+function asId(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "bigint") {
     return value >= INT64_MIN && value <= INT64_MAX ? value.toString() : "";
@@ -97,19 +97,32 @@ function asIndex(digits: string | undefined): number | undefined {
   return Number.isSafeInteger(n) ? n : undefined;
 }
 
-/** Texts by (i, j) joined in that order with newlines. */
-function orderedText(
-  found: ReadonlyMap<string, string>,
-  order: Map<string, [number, number]>,
-): string {
-  return [...found.keys()]
-    .sort((a, b) => {
-      const [ai = 0, aj = 0] = order.get(a) ?? [];
-      const [bi = 0, bj = 0] = order.get(b) ?? [];
-      return ai - bi || aj - bj;
-    })
-    .map((k) => found.get(k) ?? "")
+/** A text at position (i, j) of the model output. */
+interface Positioned {
+  i: number;
+  j: number;
+  text: string;
+}
+
+/** The texts in order of (i, j), joined with newlines; a repeated position keeps the last text. */
+function orderedText(found: readonly Positioned[]): string {
+  const byPosition = new Map<string, Positioned>();
+  for (const p of found) byPosition.set(`${p.i},${p.j}`, p);
+  return [...byPosition.values()]
+    .sort((a, b) => a.i - b.i || a.j - b.j)
+    .map((p) => p.text)
     .join("\n");
+}
+
+/** The text parts of one GenAI output message: its `parts` contents, or its own content. */
+function messageTexts(message: unknown): string[] {
+  if (!isRecord(message)) return [];
+  const contents: unknown[] = Array.isArray(message.parts)
+    ? message.parts.map((part: unknown) =>
+        isRecord(part) ? part.content : undefined,
+      )
+    : [message.content];
+  return contents.map(asText).filter((text) => text !== "");
 }
 
 /** The text parts of `gen_ai.output.messages` (a JSON string or a structured value). */
@@ -123,52 +136,25 @@ function genaiText(raw: unknown): string {
     }
   }
   const messages: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
-  const texts: string[] = [];
-  for (const message of messages) {
-    if (!isRecord(message)) continue;
-    const parts = message.parts;
-    if (Array.isArray(parts)) {
-      for (const part of parts) {
-        if (!isRecord(part)) continue;
-        const text = asText(part.content);
-        if (text !== "") texts.push(text);
-      }
-    } else {
-      const text = asText(message.content);
-      if (text !== "") texts.push(text);
-    }
-  }
-  return texts.join("\n");
+  return messages.flatMap(messageTexts).join("\n");
 }
 
 /** The model output text: message content, legacy completions or GenAI messages. */
 function llmAnswer(attrs: Readonly<Record<string, unknown>>): string {
-  const found = new Map<string, string>();
-  const legacy = new Map<string, string>();
-  const order = new Map<string, [number, number]>();
+  const found: Positioned[] = [];
+  const legacy: Positioned[] = [];
   for (const [key, value] of Object.entries(attrs)) {
     const text = asText(value);
     if (text === "") continue;
     const oi = OI_CONTENT.exec(key);
-    if (oi !== null) {
-      const i = asIndex(oi[1]);
-      const j = oi[2] === undefined ? 0 : (asIndex(oi[2]) ?? 0);
-      if (i !== undefined) {
-        order.set(`o${i},${j}`, [i, j]);
-        found.set(`o${i},${j}`, text);
-      }
-      continue;
-    }
-    const oll = OLL_CONTENT.exec(key);
-    const i = asIndex(oll?.[1]);
-    if (i !== undefined) {
-      order.set(`l${i}`, [i, 0]);
-      legacy.set(`l${i}`, text);
-    }
+    const i = asIndex((oi ?? OLL_CONTENT.exec(key))?.[1]);
+    if (i === undefined) continue;
+    if (oi === null) legacy.push({ i, j: 0, text });
+    else found.push({ i, j: asIndex(oi[2]) ?? 0, text });
   }
   return (
-    orderedText(found, order) ||
-    orderedText(legacy, order) ||
+    orderedText(found) ||
+    orderedText(legacy) ||
     genaiText(attrs["gen_ai.output.messages"])
   );
 }
@@ -176,6 +162,11 @@ function llmAnswer(attrs: Readonly<Record<string, unknown>>): string {
 function outputValue(attrs: Readonly<Record<string, unknown>>): string {
   if (NON_ANSWER_KINDS.has(attrs[SPAN_KIND])) return "";
   return asText(attrs["output.value"]);
+}
+
+function compareText(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
 }
 
 /** Items of `retrieval.documents.N.*` and `reranker.output_documents.N.*`, ordered by key group and index. */
@@ -199,8 +190,8 @@ function indexedDocs(attrs: Readonly<Record<string, unknown>>): Doc[] {
     slot.fields.set(field, value);
     slots.set(id, slot);
   }
-  const ordered = [...slots.values()].sort((a, b) =>
-    a.prefix === b.prefix ? a.index - b.index : a.prefix < b.prefix ? -1 : 1,
+  const ordered = [...slots.values()].sort(
+    (a, b) => compareText(a.prefix, b.prefix) || a.index - b.index,
   );
   const docs: Doc[] = [];
   for (const slot of ordered) {
@@ -249,21 +240,26 @@ function genaiDocs(raw: unknown): Doc[] {
   return docs;
 }
 
+/** The turn number: an integer attribute, else undefined. */
+function turnOf(value: unknown): number | undefined {
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "number" && Number.isSafeInteger(value)) return value;
+  return undefined;
+}
+
+/** A session or user id kept as is, or undefined when it is empty or over the limit. */
+function keptId(value: string): string | undefined {
+  if (value === "" || [...value].length > MAX_IDENTITY_LENGTH) return undefined;
+  return value;
+}
+
 function identityOf(attrs: Readonly<Record<string, unknown>>): Identity {
-  const session = asText(attrs[SESSION_ID]) || asText(attrs[CONVERSATION_ID]);
-  const user = asText(attrs[USER_ID]);
-  const turn = attrs[TURN];
-  const kept = (value: string): string | undefined =>
-    value === "" || [...value].length > MAX_IDENTITY_LENGTH ? undefined : value;
   return {
-    sessionId: kept(session),
-    userId: kept(user),
-    turn:
-      typeof turn === "bigint"
-        ? Number(turn)
-        : typeof turn === "number" && Number.isSafeInteger(turn)
-          ? turn
-          : undefined,
+    sessionId: keptId(
+      asText(attrs[SESSION_ID]) || asText(attrs[CONVERSATION_ID]),
+    ),
+    userId: keptId(asText(attrs[USER_ID])),
+    turn: turnOf(attrs[TURN]),
   };
 }
 

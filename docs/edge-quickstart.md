@@ -145,7 +145,7 @@ When a turn ends (its local root span: no parent, or a parent in another process
 
 - **Method**: `lexical-overlap-v1`: the share of the answer's word 3-grams (lowercase, no accents) that also occur in the item. An item counts as used at a score of 0.2 or more. Items without text are not scored and the turn is marked incomplete.
 - **Where the items come from**: retriever spans with OpenInference (`retrieval.documents.N.document.*`) or OTel GenAI (`gen_ai.retrieval.documents`) attributes, from your own code or an instrumentation in the same process. The answer is the plain-text `output.value` of the root span, or the output of the last model span (OpenInference, OTel GenAI or OpenLLMetry). For retrieval in **another process** (an MCP server), the agent scores the **result of the retrieval tool**: mark that tool span with `ctxflow.retrieval.tool=true` (or list the tool name in `CTXFLOW_USAGE_RETRIEVAL_TOOLS`), and make the result JSON with a list of `{id, text}` objects (also under `documents`, `results`, `items` or `chunks`, or inside the text of an MCP `CallToolResult`). Only entries with an id **and** a text count. The result of any other tool is never read: an order list is not retrieved context.
-- **Settings**: `CTXFLOW_USAGE=off` disables it (default `on`). The usage span carries the chunk ids as stored. `CTXFLOW_USAGE_RETRIEVAL_TOOLS` lists retrieval tool names (comma separated). `CTXFLOW_USAGE_THRESHOLD` sets the score, above 0 and up to 1, from which an item counts as used (default `0.2`). If the SDK already scored a trace, the collector's `usage` processor skips it (see [Usage analytics for third-party instrumentation](#usage-collector)).
+- **Settings**: `CTXFLOW_USAGE=off` disables it (default `on`). The usage span carries the chunk ids as stored. `CTXFLOW_USAGE_RETRIEVAL_TOOLS` lists retrieval tool names (comma separated). `CTXFLOW_USAGE_THRESHOLD` sets the score, above 0 and up to 1, from which an item counts as used (default `0.2`). If the SDK already scored a trace, the collector's `usage` processor skips it (see [Usage analytics for third-party instrumentation](#usage-collector)), and so does the core (see [Usage computed by the core](#usage-core)).
 
 Each retrieval span also gets, from the same moment, the identity of what the vector store returned: `ctxflow.retrieval.item_ids` (each chunk id as stored), `ctxflow.retrieval.item_hashes` (sha256 of the text after Unicode NFC and one space per whitespace run) and `ctxflow.retrieval.item_verifiable` (false for an item with neither id nor text). They are measured on the retriever span, so before any reranker, compressor or snippet step that runs after it. A retriever that wraps a compressor reports what it returns.
 
@@ -184,6 +184,17 @@ If the app is instrumented by someone else's library (OpenInference for LangChai
 - **Chunk ids:** they leave as stored.
 - **Not created here:** the per-item ID and hash of the read side (`ctxflow.retrieval.item_ids`, `item_hashes`) come from the SDK. The collector never creates them, so third-party spans give usage (S7) but no hash join for the index.
 - **When the score arrives:** after the root span ended and the trace was quiet for `settle` (8 s), or after `idle_timeout` (30 s) without a root (the turn is then marked incomplete). Memory is bounded (`max_traces`, `max_bytes`, `max_trace_bytes`, `ttl`); a trace evicted for size is never scored, and a turn that hit the per-trace limit is marked incomplete. Set `usage.enabled: false` in `config.gateway.yaml` to turn it off, or `usage.threshold` to change the cut (default 0.2).
+
+<a id="usage-core"></a>
+
+### Usage computed by the core
+
+An app that runs neither the ctxflow SDK nor the collector still gets usage (signal S7) when its project stores text («Store text» on, the default): the core runs the same scorer (`lexical-overlap-v1`, threshold 0.2, same shared conformance vectors) while it normalizes a trace, on the stored text of the answer and of the retrieved items (OpenInference, OTel GenAI or OpenLLMetry attributes). Nothing to install and nothing to set in the app beyond sending the text.
+
+- **The SDK verdict wins:** a turn that a `ctxflow.usage` span speaks for (from the SDK or the collector, before or after the turn's spans) keeps that verdict. The core's rows for it are removed when such a span arrives.
+- **No text, no verdict:** with «Store text» off, or when the answer or the item texts were not sent (or expired by the retention of the project), the core computes nothing and the turn stays without a verdict. It is not an error.
+- **Limits:** the core scores the text it stored, which is cut at 64 KiB per attribute. A retrieval tool in another process that only returns its result as a tool result (no retrieval span in the trace) is not scored by the core: use the SDK.
+- **Scope:** the text of a trace is read only from the environment of that trace.
 
 ### Run the collector
 
