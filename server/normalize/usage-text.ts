@@ -16,7 +16,7 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 
 /** Most bytes of scored text read for one trace. */
-export const MAX_TRACE_TEXT_BYTES = 8 * 1024 * 1024;
+const MAX_TRACE_TEXT_BYTES = 8 * 1024 * 1024;
 
 /**
  * Keys of the text the scorer reads (the answer and the item texts; `usage-score/extract.ts`
