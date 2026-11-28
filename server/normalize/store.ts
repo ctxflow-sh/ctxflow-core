@@ -44,6 +44,7 @@ import {
   unevaluatedKey,
   usageKey,
 } from "./usage";
+import { CORE_USAGE_SPAN_REF } from "./usage-core";
 import type { TraceEntities } from "./dedup";
 import {
   STUB_METHOD,
@@ -676,6 +677,28 @@ async function upsertUsage(
           ),
         ),
       });
+  }
+}
+
+/**
+ * Deletes the usage rows the core computed for the given turn traces: a span (the SDK, the
+ * collector) now gives the verdict of those turns, and it wins even where it scored fewer items.
+ */
+async function deleteSupersededCoreUsage(
+  tx: TenantTx,
+  chain: LedgerContext,
+  turnTraces: readonly string[],
+): Promise<void> {
+  for (const part of chunks(turnTraces, IN_CHUNK)) {
+    await tx
+      .delete(usageAssessment)
+      .where(
+        and(
+          inChain(usageAssessment, chain),
+          inArray(usageAssessment.turnTraceId, part),
+          eq(usageAssessment.sourceSpanRef, CORE_USAGE_SPAN_REF),
+        ),
+      );
   }
 }
 
@@ -1407,7 +1430,15 @@ export async function writeEntities(
   );
 
   // Usage rows: written for the spans of the touched traces, then pointed at the turns and items
-  // of every trace that was rebuilt or that a written row refers to.
+  // of every trace that was rebuilt or that a written row refers to. A verdict the core computed
+  // gives way to one read from a span (the SDK verdict wins).
+  await deleteSupersededCoreUsage(tx, chain, [
+    ...new Set(
+      [...usage, ...unevaluated]
+        .filter((d) => d.spanRef !== CORE_USAGE_SPAN_REF)
+        .map((d) => d.turnTraceId),
+    ),
+  ]);
   const usageRows = dedupUsage(usage);
   await upsertUsage(tx, chain, usageRows);
   await deleteStaleUsage(tx, chain, traceIds, usage);

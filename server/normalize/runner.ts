@@ -36,6 +36,8 @@ import { clearDerived } from "./reset";
 import type { SpanInfo } from "./trace-index";
 import { AdapterRegistry } from "./registry";
 import { writeEntities, type AggregateEntities } from "./store";
+import { CORE_USAGE_TAG, coreUsage, type CoreUsageSpan } from "./usage-core";
+import { loadScoredText, loadTurnsWithVerdict } from "./usage-text";
 import { nanoToDate } from "./values";
 import {
   Attributes,
@@ -54,11 +56,10 @@ import {
 } from "./types";
 
 /** Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5). */
-export const defaultRegistry = new AdapterRegistry([
-  ctxflowAdapter,
-  openInferenceAdapter,
-  otelGenAiAdapter,
-]);
+export const defaultRegistry = new AdapterRegistry(
+  [ctxflowAdapter, openInferenceAdapter, otelGenAiAdapter],
+  [CORE_USAGE_TAG],
+);
 
 export interface NormalizeOptions {
   /** Ledger events read per transaction. */
@@ -296,6 +297,52 @@ function draftEvent(
 }
 
 /**
+ * The usage the core computes (M14b T2) for the traces of the batch that have text and that no
+ * SDK verdict speaks for: not a `ctxflow.usage` span of this batch and not a row already stored
+ * from one. Also adds the S7 signal of a trace that has a new span. The text of a trace is read
+ * in the chain of the batch only.
+ */
+async function computeCoreUsage(
+  tx: TenantTx,
+  chain: LedgerContext,
+  after: number,
+  traceIds: readonly string[],
+  events: readonly SpanEventRow[],
+  drafted: Drafted,
+): Promise<UsageDraft[]> {
+  const speaks = new Set<string>();
+  for (const drafts of drafted.perTrace.values()) {
+    for (const d of drafts) {
+      for (const u of [...d.usage, ...d.unevaluated]) speaks.add(u.turnTraceId);
+    }
+  }
+  const candidates = traceIds.filter((t) => !speaks.has(t));
+  if (candidates.length === 0) return [];
+  const text = await loadScoredText(tx, chain, candidates);
+  if (text.size === 0) return [];
+  const withText = candidates.filter((t) => text.has(t));
+  const stored = await loadTurnsWithVerdict(tx, chain, withText, traceIds);
+  const out: UsageDraft[] = [];
+  for (const traceId of withText) {
+    if (stored.has(traceId)) continue;
+    const spans: CoreUsageSpan[] = events
+      .filter((e) => e.span.traceId === traceId)
+      .map((e) => ({
+        seq: e.seq,
+        span: e.span,
+        texts: text.get(traceId)?.get(e.span.spanId) ?? new Map(),
+      }));
+    const result = coreUsage(traceId, spans);
+    if (result === undefined) continue;
+    out.push(...result.usage);
+    if (spans.some((s) => s.seq > after)) {
+      drafted.aggregate.signals.push(result.signal);
+    }
+  }
+  return out;
+}
+
+/**
  * Normalizes the events of `batch` (consecutive after `after`) in the open transaction: rebuilds
  * the traces they touch, writes the entities. Does not move the cursor.
  */
@@ -387,6 +434,9 @@ async function processEvents(
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
   }
+  usage.push(
+    ...(await computeCoreUsage(tx, chain, after, traceIds, events, drafted)),
+  );
   const { aggregate } = drafted;
   await writeEntities(
     tx,
