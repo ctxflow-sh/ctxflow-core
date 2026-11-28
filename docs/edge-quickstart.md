@@ -189,7 +189,7 @@ If the app is instrumented by someone else's library (OpenInference for LangChai
 
 ### Usage computed by the core
 
-An app that runs neither the ctxflow SDK nor the collector still gets usage (signal S7) when its project stores text («Store text» on, the default): the core runs the same scorer (`lexical-overlap-v1`, threshold 0.2, same shared conformance vectors) while it normalizes a trace, on the stored text of the answer and of the retrieved items (OpenInference, OTel GenAI or OpenLLMetry attributes). Nothing to install and nothing to set in the app beyond sending the text.
+An app that runs neither the ctxflow SDK nor the collector still gets usage (signal S7) when its project stores text («Store text» on, the default): the core runs the same scorer (`lexical-overlap-v1`, threshold 0.2, same shared conformance vectors, except four SDK-only turn cases that read the result of a retrieval tool) while it normalizes a trace, on the stored text of the answer and of the retrieved items (OpenInference, OTel GenAI or OpenLLMetry attributes). Nothing to install and nothing to set in the app beyond sending the text.
 
 - **The SDK verdict wins:** a turn that a `ctxflow.usage` span speaks for (from the SDK or the collector, before or after the turn's spans) keeps that verdict. The core's rows for it are removed when such a span arrives.
 - **No text, no verdict:** with «Store text» off, or when the answer or the item texts were not sent (or expired by the retention of the project), the core computes nothing and the turn stays without a verdict. It is not an error.

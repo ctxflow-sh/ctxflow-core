@@ -336,18 +336,20 @@ async function scoreCoreUsage(
   after: number,
   traceIds: readonly string[],
   events: readonly SpanEventRow[],
+  verdictTurns: ReadonlySet<string>,
 ): Promise<CoreUsageResult> {
   const out: CoreUsageResult = { usage: [], signals: [] };
   const sizes = await scoredTextSizes(tx, chain, traceIds);
   const withText = traceIds.filter((t) => sizes.has(t));
   if (withText.length === 0) return out;
-  const spoken = await loadTurnsWithVerdict(tx, chain, withText);
+  const spoken = await loadTurnsWithVerdict(tx, chain, withText, traceIds);
   const byTrace = new Map<string, SpanEventRow[]>();
   for (const e of events) {
     byTrace.set(e.span.traceId, [...(byTrace.get(e.span.traceId) ?? []), e]);
   }
   for (const traceId of withText) {
-    if (spoken.has(traceId)) continue;
+    // `verdictTurns`: a usage span of this batch names the turn, whatever its name.
+    if (spoken.has(traceId) || verdictTurns.has(traceId)) continue;
     const text = await loadTraceText(
       tx,
       chain,
@@ -379,10 +381,11 @@ async function computeCoreUsage(
   after: number,
   traceIds: readonly string[],
   events: readonly SpanEventRow[],
+  verdictTurns: ReadonlySet<string>,
 ): Promise<CoreUsageResult> {
   try {
     return await tx.transaction((inner) =>
-      scoreCoreUsage(inner, chain, after, traceIds, events),
+      scoreCoreUsage(inner, chain, after, traceIds, events, verdictTurns),
     );
   } catch (error) {
     count("core_usage_failures");
@@ -492,14 +495,21 @@ async function processEvents(
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
   }
-  const core = await computeCoreUsage(tx, chain, after, traceIds, events);
-  usage.push(...core.usage);
-  drafted.aggregate.signals.push(...core.signals);
   const verdictTurns = new Set<string>();
   for (const { span } of events) {
     const turn = usageSpanTurn(span);
     if (turn !== undefined) verdictTurns.add(turn);
   }
+  const core = await computeCoreUsage(
+    tx,
+    chain,
+    after,
+    traceIds,
+    events,
+    verdictTurns,
+  );
+  usage.push(...core.usage);
+  drafted.aggregate.signals.push(...core.signals);
   const { aggregate } = drafted;
   await writeEntities(
     tx,

@@ -8,8 +8,14 @@
  * {@link MAX_TRACE_TEXT_BYTES} of one trace (in the order it arrived); a trace with more is
  * scored on what was read and reported as truncated.
  */
-import { and, eq, inArray, or, sql } from "drizzle-orm";
-import { evidenceEvent, spanText } from "../db/schema";
+import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
+import {
+  evidenceEvent,
+  spanText,
+  usageAssessment,
+  usageUnevaluated,
+} from "../db/schema";
+import { CORE_USAGE_SPAN_REF } from "./usage-core";
 import { inChain } from "../analytics/slice";
 import { OMITTED_TEXT_KEY } from "../ingest/text";
 import type { LedgerContext } from "../ledger";
@@ -134,11 +140,19 @@ const FIRST_LINK = sql`${evidenceEvent.payload} -> 'span' -> 'links' -> 0 ->> 't
  * does not depend on which rows the span gave. A span names the turn of its own trace when it has
  * a parent there (or no link), else the trace of its first span link. A dead-lettered span does
  * not count.
+ *
+ * Two sources, so that the rule matches the adapter's (a usage span is one named `ctxflow.usage`
+ * or with a `ctxflow.usage.*` attribute): the ledger, for the spans named `ctxflow.usage`
+ * (indexed), whatever they say; and the usage and not-evaluated rows read from a span, which any
+ * usage span with a verdict leaves, whatever its name. `rebuilt`: source traces rebuilt in the
+ * same batch; their rows are left out, the batch says what they now yield (see `usageSpanTurn`).
+ * Only a span with another name and no verdict, in an earlier batch, is not seen.
  */
 export async function loadTurnsWithVerdict(
   tx: TenantTx,
   chain: LedgerContext,
   turnTraces: readonly string[],
+  rebuilt: readonly string[],
 ): Promise<Set<string>> {
   const found = new Set<string>();
   const notSkipped = sql`not exists (select 1 from normalize_skipped s
@@ -179,6 +193,30 @@ export async function loadTurnsWithVerdict(
         ),
       );
     for (const row of linked) found.add(row.turn);
+    const notRebuilt = (column: Parameters<typeof notInArray>[0]) =>
+      rebuilt.length === 0 ? undefined : notInArray(column, [...rebuilt]);
+    const assessed = await tx
+      .selectDistinct({ turnTraceId: usageAssessment.turnTraceId })
+      .from(usageAssessment)
+      .where(
+        and(
+          ...inChain(usageAssessment, chain),
+          inArray(usageAssessment.turnTraceId, part),
+          sql`${usageAssessment.sourceSpanRef} <> ${CORE_USAGE_SPAN_REF}`,
+          notRebuilt(usageAssessment.sourceTraceId),
+        ),
+      );
+    const unevaluated = await tx
+      .selectDistinct({ turnTraceId: usageUnevaluated.turnTraceId })
+      .from(usageUnevaluated)
+      .where(
+        and(
+          ...inChain(usageUnevaluated, chain),
+          inArray(usageUnevaluated.turnTraceId, part),
+          notRebuilt(usageUnevaluated.sourceTraceId),
+        ),
+      );
+    for (const row of [...assessed, ...unevaluated]) found.add(row.turnTraceId);
   }
   return found;
 }
