@@ -67,7 +67,7 @@ The views:
 | Sources       | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs S10.                                                                                                                                 |
 | Data received | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                       |
 
-**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow.usage spans from the ctxflow SDK". Send that data and the figure appears; nothing else to configure. The signals:
+**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow.usage spans from the ctxflow SDK or the collector, or the text of the answer and of the retrieved items". Send that data and the figure appears; nothing else to configure. The signals:
 
 | Signal | Name               | Unlocked by                                                                                                                |
 | ------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
@@ -77,7 +77,7 @@ The views:
 | S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                               |
 | S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                                 |
 | S6     | Item content hash  | Item text hashes (`ctxflow.retrieval.item_hashes`) from the ctxflow SDK, or the collector for other libraries              |
-| S7     | Usage              | `ctxflow.usage` spans from the ctxflow SDK, or the collector for other libraries                                           |
+| S7     | Usage              | `ctxflow.usage` spans from the ctxflow SDK or the collector, or the text of the answer and of the items (core scores it)   |
 | S9     | Index writes       | `ingest.upsert` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/) |
 | S10    | Source reads       | `ingest.parse` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)  |
 
@@ -107,7 +107,7 @@ curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
 
 ### When data appears
 
-Data is not instant. The SDK (or the collector) sends spans after the turn ends; the collector, when it scores usage for third-party instrumentation, waits about 8 seconds for the last spans of a turn (the "settle" time). Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete, and the usage data (`used`, `assessed`, `no overlap detected`) comes last.
+Data is not instant. The SDK (or the collector) sends spans after the turn ends; the collector, when it scores usage for third-party instrumentation, waits about 8 seconds for the last spans of a turn (the "settle" time). Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete, and the usage data (`used`, `assessed`, `no overlap detected`) comes last. When the core scores usage itself (see below), it does it in the same background pass that builds the turn.
 
 To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11. An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
 
@@ -131,7 +131,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities
 #   "unlocks":[{"kind":"metric","id":"C6","label":"..."},{"kind":"view","id":"sources","label":"Source freshness"}]}, ...]}
 ```
 
-If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the agent does not run the ctxflow SDK (and no collector scores usage for it), or the text did not reach the usage scoring.
+If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the agent does not run the ctxflow SDK (and no collector scores usage for it) and the core has no text to score: the project's «Store text» is off, or the spans carry no answer or item text.
 
 ### Conversations, turns and turn detail
 
@@ -363,7 +363,7 @@ curl -G -H "Cookie: <cookie>" \
   "<core>/api/projects/<projectId>/catalog/chunks"
 ```
 
-`used` is the number of retrievals whose turn had overlap detected between the answer and the item (`lexical-overlap-v1`), and `assessed` the number that were checked at all. They need the usage spans (S7) of the ctxflow SDK, or of the collector for other libraries; without them they are 0. `coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts.
+`used` is the number of retrievals whose turn had overlap detected between the answer and the item (`lexical-overlap-v1`), and `assessed` the number that were checked at all. They need usage (S7): the `ctxflow.usage` spans of the ctxflow SDK or of the collector, or, when none speaks for a turn, the score the core computes from the stored text of the answer and of the items (a project with «Store text» off gets none); without it they are 0. `coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts.
 
 ## Operator notes
 

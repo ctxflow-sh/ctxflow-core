@@ -19,6 +19,7 @@
     "schemas:compile": "node scripts/compile-validators.ts && pnpm proto:compile",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "quality": "node scripts/quality.ts",

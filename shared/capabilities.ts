@@ -69,7 +69,7 @@ export const SIGNAL_CATALOG: Record<
     collected: true,
     name: "Usage",
     unlockedBy:
-      "ctxflow.usage spans from the ctxflow SDK, or the ctxflow collector for other instrumentation",
+      "ctxflow.usage spans from the ctxflow SDK or the ctxflow collector, or the text of the answer and of the retrieved items (the project stores text; the core scores it)",
   },
   S8: {
     collected: false,
