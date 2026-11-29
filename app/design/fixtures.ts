@@ -190,6 +190,7 @@ export function deliveredFor(state: DesignState): Delivered {
 const FULL_COUNTS: Record<(typeof OMISSION_KINDS)[number], number> = {
   no_retrieval: 4,
   tool_failed: 5,
+  retrieval_failed: 0,
   stale_context: 12,
 };
 
@@ -238,6 +239,7 @@ export function conversationsFor(state: DesignState): ConversationSummary[] {
     omissionsByKind: {
       no_retrieval: availableCount("no_retrieval", c),
       tool_failed: availableCount("tool_failed", c),
+      retrieval_failed: availableCount("retrieval_failed", c),
       stale_context: availableCount("stale_context", c),
     },
     omissionKindsUnavailable: omissionSummaryFor(state).kinds.flatMap((k) =>
@@ -273,6 +275,7 @@ function conv(
     omissionsByKind: {
       no_retrieval: 0,
       tool_failed: failed,
+      retrieval_failed: 0,
       stale_context: omissions,
     },
     omissionKindsUnavailable: [],
@@ -305,6 +308,7 @@ export const TURN: TurnDetail = {
   omissionsByKind: {
     no_retrieval: 0,
     tool_failed: 1,
+    retrieval_failed: 0,
     stale_context: 0,
   },
   seq: 4,

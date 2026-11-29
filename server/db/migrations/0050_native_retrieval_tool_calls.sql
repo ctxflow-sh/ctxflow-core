@@ -1,9 +1,16 @@
--- A tool that returns retrieved items is a tool call too. The `tool_failed` omission counted every
--- `tool_call` row, the generic `retrieval` span of a framework and `rerank` included, while the Tools
--- and Usage reads (and the Health denominator after this change) count one definition: kind `tool`,
--- or kind `retrieval` with a name of its own (a LlamaIndex `FunctionTool` or an MCP search tool
--- flagged `ctxflow.retrieval.tool`). Only the `tool_failed` branch changes; the rest is 0049.
--- Same columns: the view is replaced in place, so its grants stay. A view: no data to recompute.
+-- A tool that returns retrieved items is a tool call too. Tools, Usage and the Health denominator
+-- count one definition (`isToolCall`, server/analytics/slice.ts): kind `tool`, or kind `retrieval`
+-- with a name of its own (a LlamaIndex `FunctionTool` or an MCP search tool flagged
+-- `ctxflow.retrieval.tool`). The `tool_failed` omission counted every `tool_call` row, the generic
+-- `retrieval` span of a framework and `rerank` included. Now, per logical call (a client and server
+-- pair is one call, its rows are grouped first and then judged):
+--   * `tool_failed`: a failed call that has a tool-call row;
+--   * `retrieval_failed` (new kind): a failed call that has none (generic retrieval, rerank). Their
+--     failures stay visible, apart from the tools'.
+-- `metric_m4` (server calls of kind `tool`, parity with the spike golden) is not changed. The
+-- literal 'retrieval' is `RETRIEVAL_SPAN` (server/semconv/generated.ts), the name of the generic
+-- retriever span. Same columns: the view is replaced in place, so the grants stay. No data to
+-- recompute.
 CREATE OR REPLACE VIEW "omission" WITH (security_invoker = on) AS
 SELECT t.tenant_id, t.project_id, t.environment_id, t.id AS turn_id, t.conversation_id, t.agent_id,
        coalesce(t.started_at, t.ended_at, t.created_at) AS occurred_at,
@@ -51,18 +58,46 @@ SELECT t.tenant_id, t.project_id, t.environment_id, t.id, t.conversation_id, t.a
        'high'
 FROM turn t
 CROSS JOIN LATERAL (
+  -- One logical call (a client and server pair is one), all its rows together: whether it is a
+  -- tool call is decided on the call, not on each row, so a pair whose failing row is a generic
+  -- `retrieval` span still fails the tool call its client row names.
+  SELECT CASE WHEN c.pair_id IS NULL THEN 'call:' || c.id::text ELSE 'pair:' || c.pair_id END AS subject,
+         (array_agg(c.tool_name ORDER BY (coalesce(c.kind, 'tool') = 'tool' OR (c.kind = 'retrieval' AND c.tool_name <> 'retrieval')) DESC, (c.side = 'server') DESC, c.id))[1] AS tool_name,
+         string_agg(DISTINCT c.side, ' and ' ORDER BY c.side) FILTER (WHERE c.status = 'error') AS sides,
+         array_agg(c.id ORDER BY c.id)::bigint[] AS call_ids
+  FROM tool_call c
+  WHERE c.turn_id = t.id
+  GROUP BY CASE WHEN c.pair_id IS NULL THEN 'call:' || c.id::text ELSE 'pair:' || c.pair_id END
+  -- The one definition of a tool call (`isToolCall`, server/analytics/slice.ts): kind `tool`, or a
+  -- retrieval with a name of its own (a native or MCP tool that returns items). The literal
+  -- 'retrieval' is `RETRIEVAL_SPAN` (server/semconv/generated.ts), the name the adapters give the
+  -- generic retriever span of a framework; `rerank` is neither.
+  HAVING bool_or(c.status = 'error')
+     AND bool_or(coalesce(c.kind, 'tool') = 'tool' OR (c.kind = 'retrieval' AND c.tool_name <> 'retrieval'))
+) x
+UNION ALL
+SELECT t.tenant_id, t.project_id, t.environment_id, t.id, t.conversation_id, t.agent_id,
+       coalesce(t.started_at, t.ended_at, t.created_at),
+       'retrieval_failed', x.subject, 'retrieval_error',
+       format('Retrieval %s ended with status error (%s side)', x.tool_name, x.sides),
+       x.call_ids, '{}'::bigint[],
+       ARRAY(SELECT DISTINCT e FROM unnest(t.evidence_ids) e
+             UNION SELECT e FROM tool_call c2, unnest(c2.evidence_ids) e
+             WHERE c2.id = ANY (x.call_ids) ORDER BY e),
+       'high'
+FROM turn t
+CROSS JOIN LATERAL (
+  -- A failed logical call that is no tool call: the generic `retrieval` span of a framework or a
+  -- `rerank`. Same grouping as `tool_failed`, so a call is in one of the two kinds, never both.
   SELECT CASE WHEN c.pair_id IS NULL THEN 'call:' || c.id::text ELSE 'pair:' || c.pair_id END AS subject,
          (array_agg(c.tool_name ORDER BY (c.side = 'server') DESC, c.id))[1] AS tool_name,
          string_agg(DISTINCT c.side, ' and ' ORDER BY c.side) FILTER (WHERE c.status = 'error') AS sides,
          array_agg(c.id ORDER BY c.id)::bigint[] AS call_ids
   FROM tool_call c
   WHERE c.turn_id = t.id
-    -- The one definition of a tool call (`isToolCall`, server/analytics/slice.ts): kind `tool`, or a
-    -- retrieval that has a name of its own (a native or MCP tool that returns items). The generic
-    -- `retrieval` span of a framework is a retrieval, not a tool call; `rerank` is neither.
-    AND (coalesce(c.kind, 'tool') = 'tool' OR (c.kind = 'retrieval' AND c.tool_name <> 'retrieval'))
   GROUP BY CASE WHEN c.pair_id IS NULL THEN 'call:' || c.id::text ELSE 'pair:' || c.pair_id END
   HAVING bool_or(c.status = 'error')
+     AND NOT bool_or(coalesce(c.kind, 'tool') = 'tool' OR (c.kind = 'retrieval' AND c.tool_name <> 'retrieval'))
 ) x
 UNION ALL
 SELECT t.tenant_id, t.project_id, t.environment_id, t.id, t.conversation_id, t.agent_id,
@@ -90,17 +125,21 @@ CROSS JOIN LATERAL lineage_verdict(t.tenant_id, t.project_id, t.environment_id, 
 WHERE v.source_state = 'stale';
 --> statement-breakpoint
 DO $$
+DECLARE
+  f text;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public' AND c.relname = 'omission' AND c.relkind = 'v'
-      AND 'security_invoker=on' = ANY (c.reloptions)) THEN
-    RAISE EXCEPTION 'omission: view without security_invoker';
-  END IF;
-  IF NOT has_table_privilege('ctxflow_app', 'omission', 'SELECT')
-     OR has_table_privilege('ctxflow_app', 'omission', 'INSERT')
-     OR has_table_privilege('ctxflow_app', 'omission', 'UPDATE')
-     OR has_table_privilege('ctxflow_app', 'omission', 'DELETE') THEN
-    RAISE EXCEPTION 'omission: the view must be SELECT-only for ctxflow_app';
-  END IF;
+  FOREACH f IN ARRAY ARRAY['omission'] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname = f AND c.relkind = 'v'
+        AND 'security_invoker=on' = ANY (c.reloptions)) THEN
+      RAISE EXCEPTION '%: view without security_invoker', f;
+    END IF;
+    IF NOT has_table_privilege('ctxflow_app', f, 'SELECT')
+       OR has_table_privilege('ctxflow_app', f, 'INSERT')
+       OR has_table_privilege('ctxflow_app', f, 'UPDATE')
+       OR has_table_privilege('ctxflow_app', f, 'DELETE') THEN
+      RAISE EXCEPTION '%: the view must be SELECT-only for ctxflow_app', f;
+    END IF;
+  END LOOP;
 END $$;

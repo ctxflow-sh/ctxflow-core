@@ -113,7 +113,8 @@ const ACTIVE_RING: Record<string, string> = {
         The number on a chip counts conversations. Codes:
         <code class="font-mono text-xs">stale_context</code>,
         <code class="font-mono text-xs">no_retrieval</code>,
-        <code class="font-mono text-xs">tool_failed</code>.
+        <code class="font-mono text-xs">tool_failed</code>,
+        <code class="font-mono text-xs">retrieval_failed</code>.
       </p>
     </InfoPopover>
   </nav>

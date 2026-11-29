@@ -53,9 +53,14 @@ const ungrouped = computed(() => {
       :data-confidence="o.confidence"
     >
       <div class="flex flex-wrap items-center gap-2">
-        <Badge :variant="o.kind === 'tool_failed' ? 'destructive' : 'soft'">{{
-          OMISSION_CATALOG[o.kind].label
-        }}</Badge>
+        <Badge
+          :variant="
+            o.kind === 'tool_failed' || o.kind === 'retrieval_failed'
+              ? 'destructive'
+              : 'soft'
+          "
+          >{{ OMISSION_CATALOG[o.kind].label }}</Badge
+        >
         <Badge
           v-if="o.confidence === 'low'"
           variant="outline"

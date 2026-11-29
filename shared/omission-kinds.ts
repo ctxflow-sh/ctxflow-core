@@ -5,6 +5,7 @@
 export const OMISSION_KINDS = [
   "no_retrieval",
   "tool_failed",
+  "retrieval_failed",
   "stale_context",
 ] as const;
 export type OmissionKind = (typeof OMISSION_KINDS)[number];

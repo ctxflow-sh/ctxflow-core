@@ -18,8 +18,9 @@ export const HEALTH_TILES = [
 ] as const;
 export type HealthTileId = (typeof HEALTH_TILES)[number];
 
-/** Every figure of Health that can be "not measured": the tiles and two secondary figures. */
-export type HealthFigureId = HealthTileId | "context-delivered" | "index-lag";
+/** Every figure of Health that can be "not measured": the tiles and three secondary figures. */
+export type HealthFigureId =
+  HealthTileId | "failed-retrievals" | "context-delivered" | "index-lag";
 
 /** People-facing name of each figure: 2-3 plain words, never a code. */
 export const HEALTH_FIGURE_LABEL: Record<HealthFigureId, string> = {
@@ -27,6 +28,7 @@ export const HEALTH_FIGURE_LABEL: Record<HealthFigureId, string> = {
   "missing-retrieval": "Missing retrieval",
   "never-retrieved": "Never retrieved",
   "failed-tools": "Failed tools",
+  "failed-retrievals": "Failed retrievals",
   "context-delivered": "Chunks per turn",
   "index-lag": "Index lag",
 };
@@ -100,6 +102,11 @@ export interface HealthSummary {
   tiles: Record<HealthTileId, Figure<Ratio>>;
   /** Turns per UTC day, oldest first: the days up to the range end, or to the newest turn. */
   turnsByDay: { day: string; turns: number }[];
+  /**
+   * Failed retrieval calls (generic retrieval, rerank) over those calls: not tool calls, so they are
+   * not in the `failed-tools` tile. A native retrieval tool is a tool call and is counted there.
+   */
+  failedRetrievals: Figure<Ratio>;
   /** Chunks given to the model per turn (the delivered-context view). */
   contextDelivered: Figure<DeliveredSummary>;
   /** Source to index lag (median and p95 seconds), from the index health view. */

@@ -138,7 +138,7 @@ interface SecondaryStat {
   id: string;
   label: string;
   value: string;
-  to: string;
+  to: RouteLocationRaw;
   spark: number[] | null;
   tone: StateTone;
   /** Why there is no value ("—"): the (i) next to the label. */
@@ -162,6 +162,7 @@ const secondary = computed((): SecondaryStat[] => {
   const h = health.value;
   if (!h) return [];
   const delivered = h.contextDelivered.value;
+  const failedRetrievals = h.failedRetrievals.value;
   const lag = h.indexLag.value;
   return [
     {
@@ -172,6 +173,18 @@ const secondary = computed((): SecondaryStat[] => {
       spark: h.turnsByDay.map((d) => d.turns),
       tone: "neutral",
       why: null,
+    },
+    {
+      id: "failed-retrievals",
+      label: HEALTH_FIGURE_LABEL["failed-retrievals"],
+      value:
+        failedRetrievals === null
+          ? "—"
+          : `${failedRetrievals.numerator} of ${failedRetrievals.denominator}`,
+      to: conversations("failed-retrieval"),
+      spark: null,
+      tone: (failedRetrievals?.numerator ?? 0) > 0 ? "failed" : "neutral",
+      why: whyOf(h.failedRetrievals, "No retrieval calls in this range"),
     },
     {
       id: "context-delivered",
@@ -348,7 +361,7 @@ const alert = computed(() => {
         </div>
 
         <ul
-          class="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-4"
+          class="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-5"
           data-testid="health-secondary"
         >
           <li
@@ -359,6 +372,7 @@ const alert = computed(() => {
               i % 2 === 1 && 'border-l',
               i >= 2 && 'border-t sm:border-t-0',
               i === 2 && 'sm:border-l',
+              i === 4 && 'sm:border-l',
             ]"
           >
             <InfoPopover
@@ -381,6 +395,7 @@ const alert = computed(() => {
                   :class="[
                     'text-lg font-semibold tabular-nums',
                     s.tone === 'attention' && 'text-warning',
+                    s.tone === 'failed' && 'text-destructive',
                   ]"
                   data-testid="secondary-value"
                   >{{ s.value }}</span

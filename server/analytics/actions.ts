@@ -25,7 +25,12 @@ import {
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals, unavailableReason } from "./metrics";
-import { findPrincipal, isToolCall, logicalCallKey } from "./slice";
+import {
+  findPrincipal,
+  isToolCall,
+  logicalCallKey,
+  logicalToolCall,
+} from "./slice";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
 const NEEDS_CALLS = { requires: ["S3"] } as const;
@@ -73,7 +78,6 @@ function logicalCalls(
     eq(toolCall.tenantId, chain.tenantId),
     eq(toolCall.projectId, chain.projectId),
     eq(toolCall.environmentId, chain.environmentId),
-    isToolCall,
     ...(query.from === undefined
       ? []
       : [
@@ -100,7 +104,7 @@ function logicalCalls(
       occurredAt: sql<Date>`${occurredAt}`.as("occurred_at"),
       occurredAtText: sql<string>`${occurredAt}::text`.as("occurred_at_text"),
       toolName:
-        sql<string>`(array_agg(${toolCall.toolName} order by (${toolCall.side} = 'server') desc, ${toolCall.id}))[1]`.as(
+        sql<string>`(array_agg(${toolCall.toolName} order by ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1]`.as(
           "tool_name",
         ),
       sides:
@@ -137,7 +141,7 @@ function logicalCalls(
       occurredAt,
       callKey,
     )
-    .having(extra.having);
+    .having(and(logicalToolCall, extra.having));
 }
 
 interface TotalsRow {

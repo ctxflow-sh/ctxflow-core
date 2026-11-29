@@ -46,7 +46,14 @@ export interface CallRow {
   remote: boolean;
   /** Every span of the call (one, or client + server). */
   spans: ToolCallView[];
+  /** The call returned items or is a retrieval span: its chunks are delivered context. */
   retrieval: boolean;
+  /**
+   * The call is a tool call, by the one definition of the server (`isToolCall`): kind `tool`, or a
+   * retrieval with a name of its own. A native retrieval tool is both `tool` and `retrieval`; the
+   * generic retrieval span and a rerank are neither tool calls.
+   */
+  tool: boolean;
   chunks: ChunkRow[];
   truncated: boolean;
 }
@@ -100,6 +107,17 @@ function statusOf(spans: ToolCallView[]): CallStatus {
   return spans.some((s) => s.status !== null) ? "ok" : "unknown";
 }
 
+/** The generic name of the retriever span of a framework (`RETRIEVAL_SPAN` of the server). */
+const GENERIC_RETRIEVAL = "retrieval";
+
+/** A span of a tool call: kind `tool` (or none), or a retrieval with a name of its own. */
+function isToolSpan(s: ToolCallView): boolean {
+  return (
+    (s.kind ?? "tool") === "tool" ||
+    (s.kind === "retrieval" && s.toolName !== GENERIC_RETRIEVAL)
+  );
+}
+
 /** The calls of a turn in order, pairs merged, with their chunk rows. */
 export function callRows(turn: TurnDetail): CallRow[] {
   const groups: ToolCallView[][] = [];
@@ -125,6 +143,7 @@ export function callRows(turn: TurnDetail): CallRow[] {
         durationMs: durationOf(spans),
         remote: first.pairId !== null,
         spans,
+        tool: spans.some(isToolSpan),
         retrieval:
           withItems.contextItems.length > 0 ||
           spans.some((s) => s.kind === "retrieval"),
@@ -202,14 +221,24 @@ export function summaryOf(
         measured,
       )
     : [];
-  const tools = calls.filter((c) => !c.retrieval);
-  const failed = calls.filter((c) => c.status === "failed").length;
+  const tools = calls.filter((c) => c.tool);
+  const failed = tools.filter((c) => c.status === "failed").length;
+  // A failed call that is no tool call (generic retrieval, rerank): its own part, as on Health.
+  const failedRetrievals = calls.filter(
+    (c) => !c.tool && c.status === "failed",
+  ).length;
+  if (failedRetrievals > 0) {
+    parts.push({
+      text: `${failedRetrievals} ${failedRetrievals === 1 ? "retrieval" : "retrievals"} failed`,
+      tone: "failed",
+    });
+  }
   if (failed > 0) {
     parts.push({
       text: `${failed} ${failed === 1 ? "tool" : "tools"} failed`,
       tone: "failed",
     });
-  } else if (turn.status === "error") {
+  } else if (turn.status === "error" && failedRetrievals === 0) {
     parts.push({ text: "Turn failed", tone: "failed" });
   } else if (measured.tools && tools.length > 0) {
     parts.push({
@@ -221,13 +250,15 @@ export function summaryOf(
 }
 
 /**
- * State of a turn tab: red failed tool, amber stale or missing retrieval; null when the turn has
+ * State of a turn tab: red failed tool or retrieval, amber stale or missing retrieval; null when the turn has
  * nothing to show or the kinds are not measured (never a dot from a null).
  */
 export function tabTone(
   counts: OmissionCounts,
 ): Exclude<StateTone, "ok"> | null {
-  if ((counts.tool_failed ?? 0) > 0) return "failed";
+  if ((counts.tool_failed ?? 0) > 0 || (counts.retrieval_failed ?? 0) > 0) {
+    return "failed";
+  }
   if ((counts.stale_context ?? 0) > 0 || (counts.no_retrieval ?? 0) > 0) {
     return "attention";
   }
