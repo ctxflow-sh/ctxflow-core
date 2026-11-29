@@ -13,6 +13,8 @@ const RPC_UNAVAILABLE = 14;
  * `last_used_at`. Outside `/api/`, so the CSRF middleware does not apply (no cookies are read).
  */
 export default defineEventHandler(async (event) => {
+  // The answer is about one key and one moment: no cache or proxy may keep it.
+  setResponseHeader(event, "cache-control", "no-store");
   try {
     const key = await resolveBearerKey(
       getRequestHeader(event, "authorization"),
