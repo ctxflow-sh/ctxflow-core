@@ -349,7 +349,6 @@ function stale(
     evidence: {
       toolCallIds: [301],
       contextItemIds: [contextItemId],
-      usageAssessmentIds: [],
       evidenceIds,
     },
   };
@@ -394,7 +393,6 @@ export const TURN_OMISSIONS: Omission[] = [
     evidence: {
       toolCallIds: [302],
       contextItemIds: [],
-      usageAssessmentIds: [],
       evidenceIds: [20414],
     },
   },

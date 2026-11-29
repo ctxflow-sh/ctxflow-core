@@ -53,9 +53,14 @@ const ungrouped = computed(() => {
       :data-confidence="o.confidence"
     >
       <div class="flex flex-wrap items-center gap-2">
-        <Badge :variant="o.kind === 'tool_failed' ? 'destructive' : 'soft'">{{
-          OMISSION_CATALOG[o.kind].label
-        }}</Badge>
+        <Badge
+          :variant="
+            o.kind === 'tool_failed' || o.kind === 'retrieval_failed'
+              ? 'destructive'
+              : 'soft'
+          "
+          >{{ OMISSION_CATALOG[o.kind].label }}</Badge
+        >
         <Badge
           v-if="o.confidence === 'low'"
           variant="outline"
@@ -100,12 +105,6 @@ const ungrouped = computed(() => {
           :key="`c${id}`"
           title="Evidence: the retrieved chunk or record with this id"
           >context_item #{{ id }}</span
-        >
-        <span
-          v-for="id in o.evidence.usageAssessmentIds"
-          :key="`u${id}`"
-          title="Evidence: the usage verdict with this id"
-          >assessment #{{ id }}</span
         >
         <span title="Ids of the stored span events that prove this omission"
           >events {{ o.evidence.evidenceIds.join(", ") }}</span

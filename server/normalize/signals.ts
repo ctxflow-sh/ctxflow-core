@@ -1,8 +1,6 @@
 /**
  * Environment signals S1-S6 (M06 T7), derived from the canonical rows, that is, from the result of
- * `dedup` and not from raw adapter candidates (a CHAIN candidate that loses must not count). S7
- * is the exception: a usage span is not an entity, so it is read from the span (see the ctxflow
- * adapter) and merged like any aggregate.
+ * `dedup` and not from raw adapter candidates (a CHAIN candidate that loses must not count).
  *
  * Incremental and exact. A trace adds one `signal_contribution` row per signal it supports or
  * could support. After a batch only the touched traces are recomputed from their canonical rows;
@@ -17,7 +15,8 @@
  * - S1 turn: every turn. No coverage.
  * - S2 identity: turns whose trace names a conversation (`session.id`, `gen_ai.conversation.id`)
  *   or a principal (`user.id`). Coverage: such turns / turns.
- * - S3 tools: tool calls of kind `tool`. No coverage.
+ * - S3 tools: tool calls: kind `tool`, or kind `retrieval` with a name of its own (a native or MCP
+ *   tool that returns items; `isToolCall` in `analytics/slice.ts`). No coverage.
  * - S4 retrieval with ids: context items with `score`. Coverage: tool calls with a scored item /
  *   tool calls that have at least one context item or are of kind retrieval or rerank.
  * - S5 item metadata: context items with a non-empty `declared_c1` (the ledger keeps only C1 keys
@@ -31,6 +30,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { DERIVED_SIGNALS } from "../../shared/capabilities";
 import type { LedgerContext } from "../ledger";
+import { RETRIEVAL_SPAN } from "../semconv/generated";
 import type { TenantTx } from "../utils/tenant";
 
 const ADAPTER = "normalize";
@@ -85,7 +85,7 @@ function supportCtes(chain: LedgerContext, traces: readonly string[] | null) {
         coalesce(started_at, ended_at) as ts
       from turn x where ${chainWhere("x", chain)} ${only}),
     tc as (
-      select c.id, t.trace_id, t.ts, c.kind, c.evidence_ids
+      select c.id, t.trace_id, t.ts, c.kind, c.tool_name, c.evidence_ids
       from tool_call c join t on t.id = c.turn_id where ${chainWhere("c", chain)}),
     ci as (
       select i.tool_call_id, tc.trace_id, tc.ts, i.score, i.evidence_ids,
@@ -101,7 +101,8 @@ function supportCtes(chain: LedgerContext, traces: readonly string[] | null) {
       select 'S1'::text as sig, trace_id, ts, evidence_ids as ev from t
       union all select 'S2', trace_id, ts, evidence_ids from t
         where conversation_id is not null or principal_id is not null
-      union all select 'S3', trace_id, ts, evidence_ids from tc where coalesce(kind, 'tool') = 'tool'
+      union all select 'S3', trace_id, ts, evidence_ids from tc
+        where coalesce(kind, 'tool') = 'tool' or (kind = 'retrieval' and tool_name <> ${RETRIEVAL_SPAN})
       union all select 'S4', trace_id, ts, evidence_ids from ci where score is not null
       union all select 'S5', trace_id, ts, evidence_ids from ci where has_c1
       union all select 'S6', trace_id, ts, evidence_ids from ci where has_hash),

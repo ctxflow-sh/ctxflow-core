@@ -105,7 +105,7 @@ export function detectDialects(input: AdapterInput): Detection[] {
 
 /** Adapters by dialect and convention version. Immutable once built. */
 export class AdapterRegistry {
-  /** `stages`: `name@version` of the steps after the adapters that change what is written (see `usage-core.ts`). */
+  /** `stages`: `name@version` of the steps after the adapters that change what is written. */
   constructor(
     private readonly adapters: readonly Adapter[],
     private readonly stages: readonly string[] = [],

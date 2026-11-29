@@ -1,31 +1,22 @@
 <script setup lang="ts">
 /**
- * The issues of one conversation as icon + count, in the fixed state palette. "Unused context" is
- * left out unless `showUnused` (the Unused filter is on): it is a hint, not an issue.
+ * The issues of one conversation as icon + count, in the fixed state palette.
  */
 import type { OmissionCounts } from "#shared/agent-read";
 import { ISSUE_LIST } from "@/lib/issues";
 import { TONE_TEXT } from "@/lib/state-tone";
 
-const props = defineProps<{ counts: OmissionCounts; showUnused?: boolean }>();
+const props = defineProps<{ counts: OmissionCounts }>();
 
-/** The issues (not the hint) the environment cannot compute: "—" would be a false "no issues". */
+/** The issues the environment cannot compute: "—" would be a false "no issues". */
 const missingCount = computed(
-  () =>
-    ISSUE_LIST.filter((i) => i.actionable && props.counts[i.kind] === null)
-      .length,
+  () => ISSUE_LIST.filter((i) => props.counts[i.kind] === null).length,
 );
-const unmeasured = computed(
-  () => missingCount.value === ISSUE_LIST.filter((i) => i.actionable).length,
-);
+const unmeasured = computed(() => missingCount.value === ISSUE_LIST.length);
 const partial = computed(() => missingCount.value > 0 && !unmeasured.value);
 
 const shown = computed(() =>
-  ISSUE_LIST.filter(
-    (i) =>
-      (i.actionable || props.showUnused === true) &&
-      (props.counts[i.kind] ?? 0) > 0,
-  ),
+  ISSUE_LIST.filter((i) => (props.counts[i.kind] ?? 0) > 0),
 );
 </script>
 

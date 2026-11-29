@@ -86,20 +86,6 @@ export const evidenceEvent = pgTable(
       table.traceId,
       table.seq,
     ),
-    /**
-     * Normalizer (M14b T2): the `ctxflow.usage` spans that name a turn by their first span link,
-     * to know whether an SDK or collector verdict speaks for it.
-     */
-    index("evidence_event_usage_link_idx")
-      .on(
-        table.tenantId,
-        table.projectId,
-        table.environmentId,
-        sql`(${table.payload} -> 'span' -> 'links' -> 0 ->> 'traceId')`,
-      )
-      .where(
-        sql`${table.kind} = 'span' and ${table.payload} -> 'span' ->> 'name' = 'ctxflow.usage'`,
-      ),
   ],
 );
 

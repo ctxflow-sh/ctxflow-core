@@ -9,7 +9,6 @@ import {
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   type ContextItemView,
-  type ItemUsage,
   type OmissionCounts,
   type ToolCallView,
   type TurnDetail,
@@ -32,8 +31,6 @@ export interface ChunkRow {
   /** `ctxflow.source_id`, the document people know; null when the retriever declared none. */
   document: string | null;
   version: string | null;
-  /** Verdict; null when not scored or usage is not measured (then the row shows nothing). */
-  usage: ItemUsage | null;
   flag: ChunkFlag | null;
 }
 
@@ -49,7 +46,14 @@ export interface CallRow {
   remote: boolean;
   /** Every span of the call (one, or client + server). */
   spans: ToolCallView[];
+  /** The call returned items or is a retrieval span: its chunks are delivered context. */
   retrieval: boolean;
+  /**
+   * The call is a tool call, by the one definition of the server (`isToolCall`): kind `tool`, or a
+   * retrieval with a name of its own. A native retrieval tool is both `tool` and `retrieval`; the
+   * generic retrieval span and a rerank are neither tool calls.
+   */
+  tool: boolean;
   chunks: ChunkRow[];
   truncated: boolean;
 }
@@ -103,6 +107,14 @@ function statusOf(spans: ToolCallView[]): CallStatus {
   return spans.some((s) => s.status !== null) ? "ok" : "unknown";
 }
 
+/** The row that names a call: tool rows before the others, the server side first, then the first. */
+function nameRow(spans: ToolCallView[]): ToolCallView {
+  const rows = spans.some((s) => s.tool) ? spans.filter((s) => s.tool) : spans;
+  const row = rows.find((s) => s.side === "server") ?? rows[0] ?? spans[0];
+  if (row === undefined) throw new Error("call without spans");
+  return row;
+}
+
 /** The calls of a turn in order, pairs merged, with their chunk rows. */
 export function callRows(turn: TurnDetail): CallRow[] {
   const groups: ToolCallView[][] = [];
@@ -114,7 +126,6 @@ export function callRows(turn: TurnDetail): CallRow[] {
     if (pair) pair.push(c);
     else groups.push([c]);
   }
-  const verdicts = turn.usage?.items ?? [];
   return groups.flatMap((spans): CallRow[] => {
     const first = spans[0];
     if (first === undefined) return [];
@@ -123,12 +134,14 @@ export function callRows(turn: TurnDetail): CallRow[] {
     return [
       {
         id: first.id,
-        // Same pick as the Tools view (`analytics/actions.ts`): the server row names the call, else the first.
-        name: (spans.find((s) => s.side === "server") ?? first).toolName,
+        // Same pick as the Tools view (`analytics/actions.ts`): a tool row names the call (the
+        // server one first), else the server row, else the first.
+        name: nameRow(spans).toolName,
         status,
         durationMs: durationOf(spans),
         remote: first.pairId !== null,
         spans,
+        tool: spans.some((s) => s.tool),
         retrieval:
           withItems.contextItems.length > 0 ||
           spans.some((s) => s.kind === "retrieval"),
@@ -136,7 +149,6 @@ export function callRows(turn: TurnDetail): CallRow[] {
           item,
           document: item.declaredC1?.[DECLARED_SOURCE_ID] || null,
           version: item.declaredC1?.[DECLARED_SOURCE_VERSION] || null,
-          usage: verdicts.find((v) => v.ref === item.ref) ?? null,
           flag: flagOf(item),
         })),
         truncated: withItems.contextItemsTruncated,
@@ -162,11 +174,9 @@ export interface Measured {
   noRetrieval: boolean;
   /** A low-confidence `no_retrieval` is on this turn: it used tools but no retrieval (not counted, not amber). */
   noRetrievalLow: boolean;
-  /** The usage assessment of the turn is incomplete: its verdicts may change. */
-  usageProvisional: boolean;
 }
 
-/** The figures of the retrieval: chunks, how many used, how many stale. */
+/** The figures of the retrieval: chunks delivered and how many are stale. */
 function retrievalParts(
   retrievals: CallRow[],
   measured: Measured,
@@ -190,14 +200,6 @@ function retrievalParts(
       tone: "neutral",
     },
   ];
-  const scored = chunks.filter((c) => c.usage !== null);
-  // Verdicts of an incomplete assessment are provisional: no final figure.
-  if (scored.length > 0 && !measured.usageProvisional) {
-    parts.push({
-      text: `${scored.filter((c) => c.usage?.used === true).length} used`,
-      tone: "neutral",
-    });
-  }
   const stale = chunks.filter((c) => c.item.lineage.sourceState === "stale");
   if (stale.length > 0) {
     parts.push({ text: `${stale.length} stale`, tone: "attention" });
@@ -205,7 +207,7 @@ function retrievalParts(
   return parts;
 }
 
-/** "3 chunks · 0 used · 3 stale · 1 tool failed": figures first, colour only where it matters. */
+/** "3 chunks · 3 stale · 1 tool failed": figures first, colour only where it matters. */
 export function summaryOf(
   turn: TurnDetail,
   calls: CallRow[],
@@ -217,14 +219,24 @@ export function summaryOf(
         measured,
       )
     : [];
-  const tools = calls.filter((c) => !c.retrieval);
-  const failed = calls.filter((c) => c.status === "failed").length;
+  const tools = calls.filter((c) => c.tool);
+  const failed = tools.filter((c) => c.status === "failed").length;
+  // A failed call that is no tool call (generic retrieval, rerank): its own part, as on Health.
+  const failedRetrievals = calls.filter(
+    (c) => !c.tool && c.status === "failed",
+  ).length;
+  if (failedRetrievals > 0) {
+    parts.push({
+      text: `${failedRetrievals} ${failedRetrievals === 1 ? "retrieval" : "retrievals"} failed`,
+      tone: "failed",
+    });
+  }
   if (failed > 0) {
     parts.push({
       text: `${failed} ${failed === 1 ? "tool" : "tools"} failed`,
       tone: "failed",
     });
-  } else if (turn.status === "error") {
+  } else if (turn.status === "error" && failedRetrievals === 0) {
     parts.push({ text: "Turn failed", tone: "failed" });
   } else if (measured.tools && tools.length > 0) {
     parts.push({
@@ -236,18 +248,18 @@ export function summaryOf(
 }
 
 /**
- * State of a turn tab: red failed tool, amber stale or missing retrieval, grey unused context
- * only; null when the turn has nothing to show or the kinds are not measured (never a dot from
- * a null).
+ * State of a turn tab: red failed tool or retrieval, amber stale or missing retrieval; null when the turn has
+ * nothing to show or the kinds are not measured (never a dot from a null).
  */
 export function tabTone(
   counts: OmissionCounts,
 ): Exclude<StateTone, "ok"> | null {
-  if ((counts.tool_failed ?? 0) > 0) return "failed";
+  if ((counts.tool_failed ?? 0) > 0 || (counts.retrieval_failed ?? 0) > 0) {
+    return "failed";
+  }
   if ((counts.stale_context ?? 0) > 0 || (counts.no_retrieval ?? 0) > 0) {
     return "attention";
   }
-  if ((counts.context_ignored ?? 0) > 0) return "neutral";
   return null;
 }
 

@@ -344,6 +344,20 @@
       "when": 1796900000000,
       "tag": "0048_omission_action_turns",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0049_drop_usage_judgement",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0050_native_retrieval_tool_calls",
+      "breakpoints": true
     }
   ]
 }

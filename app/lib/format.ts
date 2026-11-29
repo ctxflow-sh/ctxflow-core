@@ -40,6 +40,11 @@ export function formatRatio(ratio: number | null): string | null {
   return ratio === null ? null : `${Math.round(ratio * 100)} %`;
 }
 
+/** `3.2` for chunks per turn: one decimal. */
+export function formatPerTurn(perTurn: number): string {
+  return perTurn.toFixed(1);
+}
+
 /** Span status as shown to people: in OpenTelemetry `unset` means the span reported no error. */
 export function statusLabel(status: string | null): string {
   if (status === null) return "unknown";

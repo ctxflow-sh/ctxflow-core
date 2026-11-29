@@ -3,7 +3,7 @@
  * Conversations (the API takes the kind). One spec per kind, in display order.
  */
 import type { Component } from "vue";
-import { CircleDashed, FileClock, SearchX, WrenchOff } from "@lucide/vue";
+import { FileClock, SearchSlash, SearchX, WrenchOff } from "@lucide/vue";
 import type { OmissionKind } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 
@@ -12,7 +12,7 @@ export const ISSUE_SLUGS = [
   "stale",
   "missing-retrieval",
   "failed-tool",
-  "unused",
+  "failed-retrieval",
 ] as const;
 export type IssueSlug = (typeof ISSUE_SLUGS)[number];
 
@@ -23,8 +23,6 @@ export interface IssueSpec {
   label: string;
   icon: Component;
   tone: Exclude<StateTone, "ok">;
-  /** False for "Unused context": shown, never counted as an issue nor badged by default. */
-  actionable: boolean;
   /** One sentence for the (i) popover. */
   info: string;
   /** What the environment must report to measure it, in plain words (no signal codes). */
@@ -38,7 +36,6 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     label: "Stale context",
     icon: FileClock,
     tone: "attention",
-    actionable: true,
     info: "The agent got a chunk whose source had changed or was deleted when it was retrieved.",
     needs: "source reads from the ingestion",
   },
@@ -48,7 +45,6 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     label: "Missing retrieval",
     icon: SearchX,
     tone: "attention",
-    actionable: true,
     info: "The agent answered a turn without retrieving any context.",
     needs: "retrieval and tool spans",
   },
@@ -58,19 +54,17 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     label: "Failed tool",
     icon: WrenchOff,
     tone: "failed",
-    actionable: true,
     info: "A tool call of the turn ended with an error.",
     needs: "tool spans",
   },
-  unused: {
-    slug: "unused",
-    kind: "context_ignored",
-    label: "Unused context",
-    icon: CircleDashed,
-    tone: "neutral",
-    actionable: false,
-    info: "Retrieved text with no overlap in the answer. A hint, not proof that the agent ignored it.",
-    needs: "usage scoring of the answers",
+  "failed-retrieval": {
+    slug: "failed-retrieval",
+    kind: "retrieval_failed",
+    label: "Failed retrieval",
+    icon: SearchSlash,
+    tone: "failed",
+    info: "A retrieval or rerank call of the turn ended with an error. A search tool the model called is a tool: its failure is a failed tool.",
+    needs: "retrieval spans",
   },
 };
 

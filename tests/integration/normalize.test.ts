@@ -57,7 +57,7 @@ interface Expected {
 
 type Unavailable = { unavailable: string };
 
-/** Spike figures of M3-M5, M8 and the omissions of one database (see `usage.note`). */
+/** Spike figures of M3-M5, C6 and the omissions of one database (see `usage.note`). */
 interface Usage {
   metrics: Record<
     string,
@@ -195,7 +195,7 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
     });
 
-    it(`${name}: M3-M5, M8 and the omissions match the spike (HTTP API, signed-in user)`, async () => {
+    it(`${name}: M3-M5, C6 and the omissions match the spike (HTTP API, signed-in user)`, async () => {
       const t = tenantOf();
       const cookie = await seedSession(admin, t);
       const base = `/api/environments/${t.environmentId}`;
@@ -533,7 +533,6 @@ async function resetDerived(t: Tenant): Promise<void> {
     await tx`insert into normalize_cursor (tenant_id, project_id, environment_id)
       values (${t.tenantId}, ${t.projectId}, ${env}) on conflict do nothing`;
     await tx`select last_seq from normalize_cursor where environment_id = ${env} for update`;
-    await tx`delete from usage_assessment where environment_id = ${env}`;
     await tx`delete from index_event where environment_id = ${env}`;
     await tx`delete from source_event where environment_id = ${env}`;
     await tx`delete from context_item where environment_id = ${env}`;

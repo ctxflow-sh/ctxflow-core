@@ -1,4 +1,4 @@
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, lte, sql } from "drizzle-orm";
 import {
   MAX_ITEMS_PER_CALL,
   turnParamsSchema,
@@ -14,7 +14,7 @@ import {
   toolCall,
   turn,
 } from "../../../../db/schema";
-import { inChain } from "../../../../analytics/slice";
+import { inChain, isToolCall } from "../../../../analytics/slice";
 import { itemLineages } from "../../../../analytics/lineage";
 import {
   conversationOmissionKinds,
@@ -22,7 +22,6 @@ import {
   turnOmissions,
 } from "../../../../analytics/omissions";
 import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
-import { turnUsage } from "../../../../analytics/usage";
 import { conversationContext } from "../../../../analytics/turn-context";
 
 /** One turn with its tool calls and the context items they returned. */
@@ -38,7 +37,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     async (tx, chain) => {
       // Stage 1: everything that needs only the turn id, queued together on the transaction's
       // connection (postgres.js pipelines them: one round trip for the lot). The calls, items,
-      // omissions and usage of a turn that does not exist come back empty and are dropped.
+      // omissions of a turn that does not exist come back empty and are dropped.
       const rowQuery = tx
         .select({
           turn,
@@ -54,7 +53,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         .leftJoin(principal, eq(principal.id, turn.principalId))
         .where(and(...inChain(turn, chain), eq(turn.id, turnId)));
       const callsQuery = tx
-        .select()
+        .select({ ...getTableColumns(toolCall), tool: isToolCall })
         .from(toolCall)
         .where(eq(toolCall.turnId, turnId))
         // Time order: the start of the span (milliseconds), then the order the spans arrived in
@@ -86,13 +85,12 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           asc(contextItem.rank),
           asc(contextItem.id),
         );
-      const [[row], calls, items, { omissions, unavailable }, usage] =
+      const [[row], calls, items, { omissions, unavailable }] =
         await Promise.all([
           rowQuery,
           callsQuery,
           itemsQuery,
           turnOmissions(tx, chain, turnId),
-          turnUsage(tx, chain, turnId),
           // Warms the memo the conversation context reads next.
           conversationOmissionKinds(tx, chain),
         ]);
@@ -126,7 +124,6 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         items,
         omissions,
         unavailable,
-        usage,
         lineage,
         context,
       };
@@ -136,8 +133,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const { row, calls, items, omissions, unavailable, usage, lineage, context } =
-    found;
+  const { row, calls, items, omissions, unavailable, lineage, context } = found;
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -177,6 +173,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     toolName: c.toolName,
     side: c.side,
     kind: c.kind,
+    tool: c.tool,
     status: c.status,
     pairId: c.pairId,
     startedAt: c.startedAt?.toISOString() ?? null,
@@ -201,6 +198,5 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     toolCalls,
     omissions,
     unavailableOmissions: unavailable,
-    usage,
   };
 });

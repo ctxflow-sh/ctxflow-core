@@ -21,12 +21,12 @@ const PAGES = [
   {
     path: "/design/catalog",
     title: "Consulted catalog",
-    note: "Documents and chunks with retrieved, assessed and used counts, plus the unknown-source bucket.",
+    note: "Documents and chunks with retrieved counts, plus the unknown-source bucket.",
   },
   {
     path: "/design/usage",
     title: "Usage overview",
-    note: "M3, M4, M5 and M8 as numerator, denominator and ratio; omissions by kind.",
+    note: "Chunks delivered to the model, per turn and by document; M3, M4, M5 and C6; omissions by kind.",
   },
   {
     path: "/design/lineage",

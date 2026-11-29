@@ -37,8 +37,8 @@ export interface ActionTotals {
   /** Logical calls (a client/server pair counts once). */
   calls: number;
   /**
-   * Calls with status `error` on either side. Only kind `tool` is counted: failed retrieval or
-   * rerank calls are `tool_failed` omissions, not failures here.
+   * Calls with status `error` on either side, among tool calls only (a native retrieval tool is
+   * one): a failed generic retrieval or rerank is a `retrieval_failed` omission, not a failure here.
    */
   failures: number;
   /**

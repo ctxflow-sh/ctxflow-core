@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * One row per retrieved chunk (M2): `# · document vN · score · used / not used · source mark`.
+ * One row per chunk delivered to the model (M2): `# · document vN · score · source mark`.
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
  * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
  */
-import { ArrowRight, Check, ChevronRight, Minus } from "@lucide/vue";
+import { ArrowRight, ChevronRight } from "@lucide/vue";
 import { DECLARED_SOURCE_HASH } from "#shared/agent-read";
 import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
@@ -19,8 +19,6 @@ const props = defineProps<{
   rows: ChunkRow[];
   /** Ref of a row open on load (deep link from an issue). */
   defaultOpen?: string | null;
-  /** The usage assessment is incomplete: verdicts are muted. */
-  provisional?: boolean;
   /** Text of each chunk by rank (ADR-014), shown in the detail; absent where text is not shown. */
   texts?: TextsOf<Map<number, TextValue>>;
 }>();
@@ -83,7 +81,7 @@ watch(
     >
       <button
         type="button"
-        class="grid w-full grid-cols-[1.25rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1.5 px-3 py-2.5 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40 sm:grid-cols-[1.25rem_minmax(0,1fr)_7.5rem_5.75rem_minmax(0,12.5rem)_1rem] sm:px-4"
+        class="grid w-full grid-cols-[1.25rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1.5 px-3 py-2.5 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40 sm:grid-cols-[1.25rem_minmax(0,1fr)_7.5rem_minmax(0,12.5rem)_1rem] sm:px-4"
         :aria-expanded="open.has(r.item.ref)"
         :aria-controls="detailId(r.item.ref)"
         data-testid="chunk-toggle"
@@ -125,24 +123,6 @@ watch(
             <span class="w-8 text-right text-sm tabular-nums">{{
               formatScore(r.item.score)
             }}</span>
-          </span>
-          <span
-            :class="['text-sm', provisional ? 'opacity-60' : '']"
-            data-testid="chunk-usage"
-            :data-usage="
-              r.usage === null ? 'unknown' : r.usage.used ? 'used' : 'unused'
-            "
-          >
-            <span
-              v-if="r.usage?.used === true"
-              class="inline-flex items-center gap-1 text-success"
-              ><Check class="size-3.5" aria-hidden="true" />Used</span
-            >
-            <span
-              v-else-if="r.usage !== null"
-              class="inline-flex items-center gap-1 text-muted-foreground"
-              ><Minus class="size-3.5" aria-hidden="true" />Not used</span
-            >
           </span>
           <span
             v-if="r.flag"
@@ -265,12 +245,6 @@ watch(
         <dl
           class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground"
         >
-          <div v-if="r.usage" class="flex gap-1.5">
-            <dt>Overlap</dt>
-            <dd class="text-foreground tabular-nums">
-              {{ formatScore(r.usage.overlap) }}
-            </dd>
-          </div>
           <div
             v-if="r.item.lineage.evidenceIds.length > 0"
             class="flex gap-1.5"

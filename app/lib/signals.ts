@@ -62,7 +62,7 @@ export const SIGNAL_CAUSE: Record<SignalId, string> = {
   S4: "reports no retriever spans with ids",
   S5: "reports no metadata on the retrieved items",
   S6: "reports no content hash of the items",
-  S7: "reports no usage spans",
+  S7: "is not measured (the usage judgement was removed)",
   S8: "reports no ingestion spans",
   S9: "has no index writes from the ingestion",
   S10: "has no source reads from the ingestion",

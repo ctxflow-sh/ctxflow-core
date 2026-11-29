@@ -3,6 +3,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import type { MetricsQuery } from "#shared/metrics";
 import { agent, principal, toolCall } from "../db/schema";
 import type { LedgerContext } from "../ledger";
+import { RETRIEVAL_SPAN } from "../semconv/generated";
 import type { TenantTx } from "../utils/tenant";
 
 /** Filters that pin a table with the chain-key columns to the environment `chain`. */
@@ -96,3 +97,21 @@ export async function findPrincipal(
  * `omission` view (migration 0025). Group by `(turn_id, key)`.
  */
 export const logicalCallKey = sql<string>`case when ${toolCall.pairId} is null then 'call:' || ${toolCall.id}::text else 'pair:' || ${toolCall.pairId} end`;
+
+/** `RETRIEVAL_SPAN` as an SQL literal (a constant, so a `group by` can repeat the expression). */
+export const RETRIEVAL_SPAN_SQL = sql.raw(`'${RETRIEVAL_SPAN}'`);
+
+/**
+ * The one definition of a tool call, for every count (Health, Tools, Usage, failed tools): a row of
+ * kind `tool`, or of kind `retrieval` with a name of its own (a native or MCP tool that returns
+ * items, shown as a tool and also as a retrieval). The generic `retrieval` span of a framework and
+ * `rerank` are not tool calls. `RETRIEVAL_SPAN` is the literal `'retrieval'` of the `omission` view
+ * and of `metric_m4` (migration 0050) and of the S3 signal (`normalize/signals.ts`).
+ *
+ * It is judged on the logical call, not on a row: use {@link logicalToolCall} in a `having` over
+ * `(turn_id, logicalCallKey)`, so a failing row that is no tool row still fails its call.
+ */
+export const isToolCall = sql<boolean>`(coalesce(${toolCall.kind}, 'tool') = 'tool' or (${toolCall.kind} = 'retrieval' and ${toolCall.toolName} <> ${RETRIEVAL_SPAN_SQL}))`;
+
+/** `having` of a group by `(turn_id, logicalCallKey)`: the logical call has a tool-call row. */
+export const logicalToolCall = sql<boolean>`bool_or(${isToolCall})`;

@@ -52,8 +52,7 @@ if (to !== null) {
           Context, <span class="text-gradient-brand">flowing.</span>
         </h1>
         <p class="text-muted-foreground">
-          What your agents read, what they used and what they did, from source
-          to answer.
+          What your agents read and what they did, from source to answer.
         </p>
       </div>
     </div>

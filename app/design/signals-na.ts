@@ -19,6 +19,7 @@ import { C6_METRIC } from "@/design/lineage";
 import type { HiddenItem } from "@/lib/signals";
 import {
   capabilitiesFor,
+  deliveredFor,
   metricsFor,
   missingSignals,
   omissionSummaryFor,
@@ -75,6 +76,9 @@ export const RAG_METRICS: EnvironmentMetrics = (() => {
   };
 })();
 
+/** `GET /data/delivered` of the RAG agent: retrieval does not need S3. */
+export const RAG_DELIVERED = deliveredFor("full");
+
 /** `GET /omissions/summary`: `no_retrieval` (S1, S3) and `tool_failed` (S3) are unavailable. */
 export const RAG_OMISSIONS: OmissionSummary = (() => {
   const full = omissionSummaryFor("full");
@@ -105,12 +109,12 @@ export const HIDDEN_METRICS: HiddenItem[] = RAG_METRICS.metrics
   .filter((m) => m.status === "unavailable")
   .map((m) => ({ code: m.id, label: m.label }));
 
-/** The turn of a RAG agent: the retrieval and the answer, no tool call; one omission kind left. */
+/** The turn of a RAG agent: the retrieval and the answer, no tool call and no omission. */
 export const RAG_TURN: TurnDetail = (() => {
   const t = turnFor("full");
   return {
     ...t,
     toolCalls: t.toolCalls.filter((c) => c.kind === "retriever"),
-    omissions: t.omissions.filter((o) => o.kind === "context_ignored"),
+    omissions: [],
   };
 })();

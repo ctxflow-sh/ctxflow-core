@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/** Usage overview of an environment: stale and used context, issues by kind and trace quality. */
+/** Usage overview of an environment: stale and delivered context, issues by kind and trace quality. */
 import type { IssueCounts } from "#shared/agent-read";
+import type { Delivered } from "#shared/data-views";
 import type { EnvironmentMetrics } from "#shared/metrics";
 import type { OmissionSummary } from "#shared/omissions";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -31,6 +32,14 @@ const {
   { query: env.range },
 );
 
+const {
+  data: delivered,
+  error: deliveredError,
+  refresh: refreshDelivered,
+} = await useFetch<Delivered>(`/api/environments/${eid}/data/delivered`, {
+  query: env.range,
+});
+
 // Conversations with each issue: the bars of the issue rows. A conversation counts when it has
 // activity in the range, the same slice the issue rows open in Conversations.
 const {
@@ -42,9 +51,19 @@ const {
   { query: computed(() => ({ ...env.range.value, dateMode: "active" })) },
 );
 
-env.refreshWhenReady(refreshMetrics, refreshOmissions, refreshCounts);
+env.refreshWhenReady(
+  refreshMetrics,
+  refreshOmissions,
+  refreshDelivered,
+  refreshCounts,
+);
 async function retry(): Promise<void> {
-  await Promise.all([refreshMetrics(), refreshOmissions(), refreshCounts()]);
+  await Promise.all([
+    refreshMetrics(),
+    refreshOmissions(),
+    refreshDelivered(),
+    refreshCounts(),
+  ]);
 }
 
 /** The applied range: the bounds the query gave, else "All time". */
@@ -74,14 +93,15 @@ const rangeLabel = computed(() => {
       @check="env.recheck"
     >
       <ViewError
-        v-if="metricsError || omissionsError"
+        v-if="metricsError || omissionsError || deliveredError"
         what="the usage figures"
         @retry="retry"
       />
       <UsageOverview
-        v-else-if="metrics && omissions"
+        v-else-if="metrics && omissions && delivered"
         :metrics="metrics"
         :omissions="omissions"
+        :delivered="delivered"
         :caps="env.caps.value"
         :issue-counts="issueCounts ?? null"
         :counts-failed="countsError !== undefined && countsError !== null"
