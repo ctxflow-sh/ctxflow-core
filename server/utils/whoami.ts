@@ -1,11 +1,12 @@
 import { and, desc, eq } from "drizzle-orm";
+import { environmentKindOf } from "#shared/environment-status";
 import { whoamiResponseSchema, type WhoamiResponse } from "#shared/whoami";
 import { environment, evidenceEvent, project } from "../db/schema";
 import type { ApiKeyContext } from "./api-key";
 import { withTenant } from "./tenant";
 
 /**
- * Project name, environment name and the time of the newest event of the key's environment.
+ * Project name, environment name and kind, and the time of the newest event of the key's environment.
  * The newest event is the last row of the chain's unique `(tenant, project, environment, seq)`
  * index: one index lookup, whatever the size of the ledger.
  */
@@ -15,7 +16,11 @@ export async function readWhoami(key: ApiKeyContext): Promise<WhoamiResponse> {
     async (tx) => {
       const [[env], [last]] = await Promise.all([
         tx
-          .select({ project: project.name, environment: environment.name })
+          .select({
+            project: project.name,
+            environment: environment.name,
+            slug: environment.slug,
+          })
           .from(environment)
           .innerJoin(
             project,
@@ -47,7 +52,10 @@ export async function readWhoami(key: ApiKeyContext): Promise<WhoamiResponse> {
       if (env === undefined) throw new Error("whoami: key without environment");
       return whoamiResponseSchema.parse({
         project: { name: env.project },
-        environment: { name: env.environment },
+        environment: {
+          name: env.environment,
+          kind: environmentKindOf(env.slug),
+        },
         lastEventAt: last?.receivedAt.toISOString() ?? null,
       });
     },
