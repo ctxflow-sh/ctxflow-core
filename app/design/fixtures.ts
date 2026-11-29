@@ -405,6 +405,23 @@ export const TURN: TurnDetail = {
         evidenceIds: [20405, 20424],
       },
     },
+    {
+      turnId: 87,
+      conversationId: FEATURED_CONVERSATION.id,
+      agentId: 1,
+      occurredAt: "2026-11-22T09:46:41.200Z",
+      kind: "no_retrieval",
+      subject: "",
+      reasonCode: "no_retrieval_tools_only",
+      reason: "The turn used tools but no retrieval",
+      confidence: "low",
+      evidence: {
+        toolCallIds: [305],
+        contextItemIds: [],
+        usageAssessmentIds: [],
+        evidenceIds: [20411],
+      },
+    },
   ],
 };
 

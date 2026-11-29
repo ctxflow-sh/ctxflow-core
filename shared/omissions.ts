@@ -3,18 +3,12 @@ import type { SignalId } from "./capabilities";
 import { pageQuerySchema, type Page } from "./agent-read";
 import { metricsQuerySchema } from "./metrics";
 import {
-  OMISSION_CONFIDENCES,
   OMISSION_KINDS,
   type OmissionConfidence,
   type OmissionKind,
 } from "./omission-kinds";
 
-export {
-  OMISSION_CONFIDENCES,
-  OMISSION_KINDS,
-  type OmissionConfidence,
-  type OmissionKind,
-};
+export { OMISSION_KINDS, type OmissionKind };
 
 /** What an omission kind is and what the environment must have for it to be computed. */
 interface OmissionSpec {

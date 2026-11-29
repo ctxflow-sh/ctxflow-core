@@ -59,7 +59,6 @@ const ungrouped = computed(() => {
         <Badge
           v-if="o.confidence === 'low'"
           variant="outline"
-          title="The evidence allows another reading; this omission is not counted"
           data-testid="omission-low-confidence"
           >Low confidence</Badge
         >
@@ -74,6 +73,9 @@ const ungrouped = computed(() => {
         "
       >
         {{ o.reason }}
+        <template v-if="o.confidence === 'low'">
+          (Not counted: the evidence allows another reading.)</template
+        >
       </p>
       <div
         class="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground"
