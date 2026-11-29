@@ -25,7 +25,8 @@ import {
 
 const NAME = "openinference";
 // 5: S6 `content_hash` from the hash the ingest derives from the document text (plain sha256).
-const VERSION = "5";
+// 6: no output change; replays the ledger for the dedup rule that merges sibling retrievals.
+const VERSION = "6";
 
 /** Document index segment; `docIndex` validates and bounds it. */
 const INDEX = String.raw`(\d+)`;

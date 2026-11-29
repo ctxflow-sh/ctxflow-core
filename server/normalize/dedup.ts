@@ -9,7 +9,10 @@
  *    Then clusters join (`cluster.ts`): a retrieval nested in a tool call or in another retrieval
  *    (LlamaIndex `retrieve` + `_retrieve`, a retrieval inside `execute_tool`; same side) is one
  *    tool call, as is an LLM span nested in an LLM span, when it is the only child and no other
- *    draft describes a span in between; and the same tool or LLM call written by two dialects:
+ *    draft describes a span in between; sibling retrievals of one parent call (same side,
+ *    overlapping in time by at least 0.8 of their union) that returned exactly the same content
+ *    hashes, none without a hash (a manual `retrieval` span next to the retriever span of a
+ *    framework instrumentation that is parented to its own dispatcher); and the same tool or LLM call written by two dialects:
  *    tools of the same name and kind (a generic name such as `retrieval` matches a real name only
  *    when one span encloses the other), LLM calls of compatible models (equal, or plus a version suffix). Without an enclosing
  *    span the two must overlap in time by at least 0.8 of their union when their content agrees
@@ -44,6 +47,7 @@ import {
   iou,
   mergeCrossDialect,
   mergeNested,
+  mergeSiblings,
   overlappingPairs,
   type Agreement,
   type Cluster,
@@ -57,6 +61,7 @@ import {
 } from "./dedup-merge";
 import { unionSeqs } from "./evidence";
 import {
+  hull,
   intervalOf,
   overlap,
   type Interval,
@@ -147,6 +152,19 @@ function resolveSides(
   });
 }
 
+/**
+ * The hashes of a retrieval's items as one sorted key, with the side; undefined when it has no
+ * items or one item has no content hash (nothing to tell two retrievals apart by).
+ */
+function hashSignature(
+  hashes: readonly (string | undefined)[],
+  side: string,
+): string | undefined {
+  const known = hashes.flatMap((h) => h ?? []);
+  if (known.length === 0 || known.length !== hashes.length) return undefined;
+  return `${side}\u0000${known.sort().join("\n")}`;
+}
+
 /** Tool calls, one per operation, and the final span of every span that was merged into one. */
 function mergeTools(
   rawDrafts: readonly ToolCallDraft[],
@@ -164,8 +182,32 @@ function mergeTools(
     list.push(item.itemRef);
     refsBySpan.set(item.toolSpanRef, list);
   }
-  const nested = mergeNested(
+  // Hashes of the items read from each span: the sibling rule compares what a retrieval returned.
+  const hashesBySpan = new Map<string, (string | undefined)[]>();
+  for (const item of items) {
+    const list = hashesBySpan.get(item.toolSpanRef) ?? [];
+    list.push(item.contentHash);
+    hashesBySpan.set(item.toolSpanRef, list);
+  }
+  const siblings = mergeSiblings(
     clusterBySpan(drafts, (d) => d.spanRef),
+    index,
+    {
+      key: (c) => {
+        const call = merged(c);
+        return call.kind === "retrieval"
+          ? hashSignature(
+              c.spans.flatMap((s) => hashesBySpan.get(s) ?? []),
+              call.side,
+            )
+          : undefined;
+      },
+      interval: (c) => hull(c.spans.map((s) => index.interval(s))),
+    },
+    described,
+  );
+  const nested = mergeNested(
+    siblings,
     index,
     {
       // A retrieval in a tool call, or a plain tool call in a tool call of the same name (an agent

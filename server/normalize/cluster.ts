@@ -6,6 +6,9 @@
  *
  * - nested: a child cluster joins the first ancestor described by any draft, when that ancestor
  *   is a fitting parent and the child is its only child (a retriever inside a retriever);
+ * - siblings: clusters under the same parent that the caller gives one key (same content) and
+ *   whose spans overlap in time are one operation seen twice (two instrumentations of one call
+ *   that the span tree does not nest);
  * - cross dialect: two clusters that no common adapter wrote, whose content agrees, that are
  *   related (one span encloses the other) or overlap a lot in time, join: two instrumentations
  *   on one call. Best matches first, ties by content, so parallel calls pair up one to one.
@@ -14,7 +17,7 @@
  * overlapping intervals and a walk up the parent links gives the enclosing spans.
  */
 import type { Provenance } from "./types";
-import { hull, type Interval, type SpanIndex } from "./trace-index";
+import { hull, overlap, type Interval, type SpanIndex } from "./trace-index";
 
 /** Drafts that are one operation, and the spans they come from. */
 export interface Cluster<T> {
@@ -85,6 +88,19 @@ function collapse<T>(
   return merged.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
 }
 
+/** The cluster that owns each span, and the spans a walk up the tree stops at (owned or described). */
+function spanOwners<T>(
+  clusters: readonly Cluster<T>[],
+  described: ReadonlySet<string>,
+): { ofSpan: Map<string, number>; stops: (span: string) => boolean } {
+  const ofSpan = new Map<string, number>();
+  clusters.forEach((c, i) => c.spans.forEach((s) => ofSpan.set(s, i)));
+  return {
+    ofSpan,
+    stops: (span) => ofSpan.has(span) || described.has(span),
+  };
+}
+
 /** Which clusters may nest: a `child` joins its parent when it is the only child. */
 export interface NestedRule<T> {
   isChild: (cluster: Cluster<T>) => boolean;
@@ -106,9 +122,7 @@ export function mergeNested<T>(
   rule: NestedRule<T>,
   described: ReadonlySet<string>,
 ): Cluster<T>[] {
-  const ofSpan = new Map<string, number>();
-  clusters.forEach((c, i) => c.spans.forEach((s) => ofSpan.set(s, i)));
-  const stops = (span: string) => ofSpan.has(span) || described.has(span);
+  const { ofSpan, stops } = spanOwners(clusters, described);
   const parentOf = new Map<number, number>();
   const children = new Map<number, number>();
   clusters.forEach((c, i) => {
@@ -133,6 +147,64 @@ export function mergeNested<T>(
   const groups = new Groups(clusters.length);
   for (const [child, parent] of parentOf) {
     if (children.get(parent) === 1) groups.union(child, parent);
+  }
+  return collapse(clusters, groups);
+}
+
+/** Which sibling clusters are one operation: same `key`, same parent, overlapping in time. */
+export interface SiblingRule<T> {
+  /** Content that must be equal; undefined when the cluster cannot be compared. */
+  key: (cluster: Cluster<T>) => string | undefined;
+  /** Time range of a cluster. */
+  interval: (cluster: Cluster<T>) => Interval | undefined;
+}
+
+/** Share of the union that two sibling clusters must overlap to be one operation. */
+const SIBLING_OVERLAP = 0.8;
+
+/**
+ * Clusters with the same key whose nearest ancestor that any draft describes (`described`) or
+ * another cluster owns is the same span, and whose intervals overlap by at least 0.8 of their
+ * union, join. This is for twin spans that are siblings: a manual span next to the span a
+ * framework instrumentation parents to its own dispatcher. Clusters without a parent never join.
+ */
+export function mergeSiblings<T>(
+  clusters: readonly Cluster<T>[],
+  index: SpanIndex,
+  rule: SiblingRule<T>,
+  described: ReadonlySet<string>,
+): Cluster<T>[] {
+  const { stops } = spanOwners(clusters, described);
+  interface Member {
+    at: number;
+    interval: Interval | undefined;
+  }
+  const byGroup = new Map<string, Member[]>();
+  clusters.forEach((c, at) => {
+    const key = rule.key(c);
+    const parent = c.spans
+      .map((s) => index.findAncestor(s, stops))
+      .reduce<string | undefined>(
+        (a, b) => (a === undefined || (b !== undefined && b < a) ? b : a),
+        undefined,
+      );
+    if (key === undefined || parent === undefined) return;
+    const group = `${parent}\u0000${key}`;
+    const member = { at, interval: rule.interval(c) };
+    const list = byGroup.get(group);
+    if (list === undefined) byGroup.set(group, [member]);
+    else list.push(member);
+  });
+  const groups = new Groups(clusters.length);
+  for (const list of byGroup.values()) {
+    const heads: Member[] = [];
+    for (const m of list) {
+      const head = heads.find(
+        (h) => overlap(h.interval, m.interval) >= SIBLING_OVERLAP,
+      );
+      if (head === undefined) heads.push(m);
+      else groups.union(head.at, m.at);
+    }
   }
   return collapse(clusters, groups);
 }

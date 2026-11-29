@@ -234,7 +234,8 @@ function mergeItems(ranked: readonly ContextItemDraft[]): ContextItemDraft {
 /**
  * Items of one tool call, whose spans were merged. The best source span (highest confidence,
  * then the outermost) fixes the ranks and the documents; another source only completes an item
- * that has the same `item_ref` at the same rank (score, C1, hash, evidence). A source that
+ * that has the same `item_ref` (or, when the refs differ, the same content hash) at the same
+ * rank (score, C1, hash, evidence). The ref is the best source's. A source that
  * lists other documents is ignored, so a retriever and its inner retriever never mix lists.
  */
 export function mergeItemSources(
@@ -263,6 +264,10 @@ export function mergeItemSources(
     );
     const top = atRank.find((d) => d.toolSpanRef === base);
     if (top === undefined) return [];
-    return [mergeItems(atRank.filter((d) => d.itemRef === top.itemRef))];
+    // The same item: the same ref, or (refs of two dialects differ: a source id, a chunk id) the same content hash.
+    const same = (d: ContextItemDraft): boolean =>
+      d.itemRef === top.itemRef ||
+      (top.contentHash !== undefined && d.contentHash === top.contentHash);
+    return [mergeItems(atRank.filter(same))];
   });
 }
