@@ -48,7 +48,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/oscarrollo/ctxflow-core
+          images: ghcr.io/ctxflow-sh/ctxflow-core
           tags: |
             type=raw,value=${{ steps.check.outputs.version }}
             type=raw,value=${{ steps.check.outputs.minor }}

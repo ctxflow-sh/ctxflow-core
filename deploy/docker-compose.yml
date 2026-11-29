@@ -14,7 +14,7 @@ x-logging: &logging
     max-file: "5"
 
 x-core: &core
-  image: ghcr.io/oscarrollo/ctxflow-core:${CTXFLOW_VERSION:?set CTXFLOW_VERSION in .env}
+  image: ghcr.io/ctxflow-sh/ctxflow-core:${CTXFLOW_VERSION:?set CTXFLOW_VERSION in .env}
   logging: *logging
 
 # The admin connection, as libpq variables (psql, pg_dump, pg_restore): no password in a command line.
