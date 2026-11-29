@@ -250,21 +250,23 @@ async function failedByTool(
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<{ tool: string; calls: number; turnId: number }[]> {
+  // The name of a logical call: its server row first, as in the Tools view (`actions.ts`).
+  const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (c.side = 'server') desc, c.id limit 1)`;
   const rows = await tx
     .select({
-      tool: toolCall.toolName,
+      tool,
       calls: count(),
       turnId: max(omission.turnId),
     })
     .from(omission)
-    .innerJoin(toolCall, eq(toolCall.id, sql`${omission.toolCallIds}[1]`))
     .where(
       and(
         ...sliceFilters(omission, chain, query),
         eq(omission.kind, "tool_failed"),
+        sql`${tool} is not null`,
       ),
     )
-    .groupBy(toolCall.toolName);
+    .groupBy(tool);
   return rows
     .flatMap((r) =>
       r.turnId === null
