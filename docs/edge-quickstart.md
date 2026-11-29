@@ -181,18 +181,18 @@ Ports: `4317` OTLP gRPC, `4318` OTLP HTTP, `13133` health check. The collector h
 **Docker image.** The release images are on GHCR (`linux/amd64` and `linux/arm64`). Pin the version tag:
 
 ```sh
-docker pull ghcr.io/oscarrollo/ctxflow-collector:0.2.0
+docker pull ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0
 docker run -d --name ctxflow-collector --memory 512m \
   -p 4317:4317 -p 4318:4318 -p 13133:13133 \
   -e CTXFLOW_CORE_ENDPOINT=https://core.example.com \
   -e CTXFLOW_API_KEY=API_KEY \
-  ghcr.io/oscarrollo/ctxflow-collector:0.2.0
+  ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0
 ```
 
 Alternative, without GHCR: build the image once from a checkout of this repository (the build runs Go inside Docker, you need no Go) and give it the same name, so the commands and the compose file work unchanged:
 
 ```sh
-docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2.0 .
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 .
 ```
 
 The image holds the config at `/etc/ctxflow/config.yaml`, loaded by default. The image has no shell, so check that no variable is empty before `docker run`. `--memory` is needed: the memory limiter works on a percentage of the container limit.
@@ -218,7 +218,7 @@ Save this as `docker-compose.yml` (it is `examples/compose/docker-compose.yml` o
 ```yaml
 services:
   collector:
-    image: ghcr.io/oscarrollo/ctxflow-collector:${CTXFLOW_TAG:-0.2.0}
+    image: ghcr.io/ctxflow-sh/ctxflow-collector:${CTXFLOW_TAG:-0.2.0}
     command: [--config=/etc/ctxflow/config.yaml]
     environment:
       CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
@@ -261,7 +261,7 @@ The text goes to the core as the app wrote it.
 
 ### Upgrading from pre-release builds: where did the edge worker go?
 
-Pre-release builds had an edge worker (`ctxflow-edge-worker`, image `ghcr.io/oscarrollo/ctxflow-edge-worker`). It is retired (ADR-013) and is not part of 0.2.0, nor are its three jobs:
+Pre-release builds had an edge worker (`ctxflow-edge-worker`, image `ghcr.io/ctxflow-sh/ctxflow-edge-worker`). It is retired (ADR-013) and is not part of 0.2.0, nor are its three jobs:
 
 - **Usage (`ctxflow-edge-worker usage`):** the usage judgement was removed: nothing replaces it. Remove the `worker` service and the `--config=/etc/ctxflow/worker.yaml` argument (that file is no longer in the image: the collector does not start with it).
 - **Observers (`observe index`, `observe source`) and signed adapters:** ctxflow no longer reads your database or your document store. The index is observed from what writes it: the ingestion extras of the SDK (`ingest.*` spans) and the vector store client spans of OpenInference and OpenLLMetry. Remove the observer services, their SQLite state volume, the view's read-only role and `CTXFLOW_ADAPTER_PUBLIC_KEY`.
@@ -297,7 +297,7 @@ docker run -d --name ctxflow-collector --memory 512m \
   -v "$PWD/config.local.yaml:/etc/ctxflow/config.local.yaml:ro" \
   -e CTXFLOW_CORE_ENDPOINT=https://host.docker.internal:3443 \
   -e CTXFLOW_API_KEY=API_KEY \
-  ghcr.io/oscarrollo/ctxflow-collector:0.2.0 \
+  ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 \
   --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/config.local.yaml
 ```
 
@@ -358,5 +358,5 @@ Troubleshooting:
 ## Distribution
 
 - **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0 on PyPI (install line in section 2). Local wheels: `make build`.
-- **Image**: `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). There is no edge worker image (retired, see [Upgrading from pre-release builds](#upgrade-pre-release)).
+- **Image**: `ghcr.io/ctxflow-sh/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). There is no edge worker image (retired, see [Upgrading from pre-release builds](#upgrade-pre-release)).
 - **Collector binaries** (Linux and macOS, amd64 and arm64): pending.
