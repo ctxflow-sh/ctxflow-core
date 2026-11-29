@@ -84,8 +84,25 @@ function count(input: AdapterInput, ...keys: string[]): number | undefined {
 /** `mcp.method.name` of an MCP tool call (client and server span). */
 const MCP_TOOLS_CALL = "tools/call";
 
-/** Span name of an MCP tool call: `MCP send tools/call <tool>` (client) or `tools/call <tool>` (server). */
-const MCP_TOOL_SPAN_NAME = /^(?:MCP\s+\w+\s+)?tools\/call\s+(.+)$/;
+/** Marker before the tool in an MCP tool call span name: `MCP send tools/call <tool>` (client) or `tools/call <tool>` (server). */
+const MCP_TOOL_MARK = "tools/call ";
+
+/** Tool of an MCP tool call span name; the prefix before the marker is empty or `MCP <verb> `. */
+function mcpToolOfSpanName(name: string): string | undefined {
+  const at = name.indexOf(MCP_TOOL_MARK);
+  if (at < 0) return undefined;
+  const prefix = name.slice(0, at);
+  const verb = prefix.slice("MCP ".length, -1);
+  const known =
+    prefix === "" ||
+    (prefix.startsWith("MCP ") &&
+      prefix.endsWith(" ") &&
+      verb !== "" &&
+      !verb.includes(" "));
+  return known
+    ? nonEmpty(name.slice(at + MCP_TOOL_MARK.length).trim())
+    : undefined;
+}
 
 /** True for an MCP `tools/call` span (client or server): such a span is a tool call without `gen_ai.operation.name`. */
 function isMcpToolCall(input: AdapterInput): boolean {
@@ -102,7 +119,7 @@ function toolName(input: AdapterInput): string {
       nonEmpty(name.slice(OPERATION_EXECUTE_TOOL.length).trim()) ?? "unknown"
     );
   }
-  return nonEmpty(MCP_TOOL_SPAN_NAME.exec(name)?.[1]?.trim()) ?? "unknown";
+  return mcpToolOfSpanName(name) ?? "unknown";
 }
 
 /**
