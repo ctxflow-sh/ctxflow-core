@@ -69,7 +69,7 @@ export interface Omission {
   kind: OmissionKind;
   /** What the omission is about: the item ref, the call pair, or empty for the whole turn. */
   subject: string;
-  /** Short machine code, e.g. `no_overlap`. */
+  /** Short machine code, e.g. `tool_error`. */
   reasonCode: string;
   /** The same reason for people. */
   reason: string;

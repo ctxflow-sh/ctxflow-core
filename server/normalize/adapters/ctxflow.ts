@@ -85,8 +85,7 @@ const NAME = "ctxflow";
 // 12: context items carry `source_key` (M12); 13: `ingest.*` spans (pipeline events) and the read-side
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
-// 15: `ctxflow.usage` spans are ignored (the usage judgement was removed): no S7, no usage rows.
-const VERSION = "15";
+const VERSION = "14";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;

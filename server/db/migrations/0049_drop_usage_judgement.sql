@@ -160,7 +160,30 @@ DROP TABLE "usage_unevaluated";
 --> statement-breakpoint
 DROP INDEX "evidence_event_usage_link_idx";
 --> statement-breakpoint
+-- The S7 rows. The migration role has no `app.tenant_id` and the policies are FORCEd, so a plain
+-- DELETE matches no row (as in 0013): FORCE is lifted on the two tables for the statements and set
+-- again right after, in the migration transaction (ALTER TABLE takes ACCESS EXCLUSIVE). The links
+-- that point at the S7 rows go first.
+ALTER TABLE "environment_signal" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "evidence_link" NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+DELETE FROM "evidence_link" WHERE "entity_kind" = 'environment_signal'
+  AND "entity_id" IN (SELECT "id" FROM "environment_signal" WHERE "signal" = 'S7');
+--> statement-breakpoint
 DELETE FROM "environment_signal" WHERE "signal" = 'S7';
+--> statement-breakpoint
+-- Guard, while FORCE is off (with it on, the owner sees no row and the check would pass for nothing).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM "environment_signal" WHERE "signal" = 'S7') THEN
+    RAISE EXCEPTION 'usage judgement: S7 rows were not deleted';
+  END IF;
+END $$;
+--> statement-breakpoint
+ALTER TABLE "evidence_link" FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "environment_signal" FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
 -- Guard: the views keep `security_invoker` and are read only for the app role; nothing of the
 -- judgement is left, and nothing the app reads still names it.
@@ -188,4 +211,10 @@ BEGIN
       AND c.relname IN ('usage_assessment', 'usage_unevaluated', 'metric_m8', 'evidence_event_usage_link_idx')) THEN
     RAISE EXCEPTION 'usage judgement: an object was not dropped';
   END IF;
+  FOREACH f IN ARRAY ARRAY['environment_signal', 'evidence_link'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                   WHERE n.nspname = 'public' AND c.relname = f AND c.relrowsecurity AND c.relforcerowsecurity) THEN
+      RAISE EXCEPTION '%: row level security is not enforced', f;
+    END IF;
+  END LOOP;
 END $$;

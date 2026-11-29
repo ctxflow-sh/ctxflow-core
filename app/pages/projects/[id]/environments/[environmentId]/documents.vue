@@ -126,7 +126,7 @@ function changePage(move: () => void): void {
   <div class="mx-auto max-w-6xl">
     <ViewHeader
       title="Documents"
-      info="Which documents and chunks the agent was handed, and how often the answer overlapped them."
+      info="Which documents and chunks the agent was handed, and how often."
     />
     <EnvironmentGate
       :state="env.state.value"

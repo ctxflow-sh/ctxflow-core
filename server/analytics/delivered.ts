@@ -45,20 +45,27 @@ const documentRow = z.object({
   turns: z.number().int(),
 });
 
-/** The turns of the range with the chunks each was delivered, as one CTE (`per_turn`). */
-function perTurn(chain: LedgerContext, query: DataViewQuery) {
+/** `turn` rows of the environment in the range, as a condition on the alias `t`. */
+function inRange(chain: LedgerContext, query: DataViewQuery) {
   const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
+  return sql`t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
+    and t.environment_id = ${chain.environmentId}
+    and (${query.from ?? null}::timestamptz is null or ${occurred} >= ${query.from ?? null}::timestamptz)
+    and (${query.to ?? null}::timestamptz is null or ${occurred} < ${query.to ?? null}::timestamptz)`;
+}
+
+/**
+ * The chunks delivered in the turns of the range, one row each (`first_in_turn` of
+ * `consulted_item`: a chunk counts once per turn). Every identified item counts, of any kind
+ * (chunk and record), so "chunks" here means items; only the ones in turns of the range. One pass over the items of the environment, joined once to the turns.
+ */
+function delivered(chain: LedgerContext, query: DataViewQuery) {
   return sql`
-    select t.id,
-      (select count(*) from consulted_item c
-        where c.tenant_id = t.tenant_id and c.project_id = t.project_id
-          and c.environment_id = t.environment_id and c.turn_id = t.id
-          and c.first_in_turn)::int as n
-    from turn t
-    where t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
-      and t.environment_id = ${chain.environmentId}
-      and (${query.from ?? null}::timestamptz is null or ${occurred} >= ${query.from ?? null}::timestamptz)
-      and (${query.to ?? null}::timestamptz is null or ${occurred} < ${query.to ?? null}::timestamptz)`;
+    select c.turn_id, c.source_id
+    from consulted_item c join turn t on t.id = c.turn_id
+    where c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId}
+      and c.environment_id = ${chain.environmentId} and c.first_in_turn
+      and ${inRange(chain, query)}`;
 }
 
 /**
@@ -97,20 +104,21 @@ export async function readDelivered(
   );
   const [totals, documents] = await Promise.all([
     tx.execute(sql`
-      with per_turn as (${perTurn(chain, query)})
+      with d as (${delivered(chain, query)}),
+      per_turn as (
+        select coalesce(x.n, 0)::int as n
+        from turn t
+        left join (select turn_id, count(*) as n from d group by turn_id) x on x.turn_id = t.id
+        where ${inRange(chain, query)})
       select count(*)::int as turns, coalesce(sum(n), 0)::int as chunks,
         array[${buckets}] as buckets
       from per_turn`),
     tx.execute(sql`
-      with per_turn as (${perTurn(chain, query)})
-      select c.source_id, (count(*) filter (where c.first_in_turn))::int as delivered,
-        count(distinct c.turn_id)::int as turns
-      from consulted_item c join per_turn p on p.id = c.turn_id
-      where c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId}
-        and c.environment_id = ${chain.environmentId} and c.source_id is not null
-      group by c.source_id
-      having count(*) filter (where c.first_in_turn) > 0
-      order by delivered desc, c.source_id
+      with d as (${delivered(chain, query)})
+      select source_id, count(*)::int as delivered, count(distinct turn_id)::int as turns
+      from d where source_id is not null
+      group by source_id
+      order by delivered desc, source_id
       limit ${DELIVERED_TOP_DOCUMENTS}`),
   ]);
   const row = totalsRow.parse(totals[0]);
