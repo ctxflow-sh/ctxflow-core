@@ -19,7 +19,7 @@ const coverageRow = z.object({
 /**
  * Documents the agents retrieved in a project, grouped by C1 `source_id`, most retrieved first
  * (keyset on retrieved, hash of the source id). Items with no `source_id` form one row with
- * `sourceId: null`. Only ids, versions and counts: never content.
+ * `sourceId: null`, sorted last on the last page whatever its count. Only ids, versions and counts: never content.
  */
 export default defineEventHandler(async (event): Promise<DocumentsPage> => {
   const { ctx, projectId, query, after, where } = await catalogRequest(
@@ -44,6 +44,7 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
             query.limit,
             where,
             sql`source_md5 = p.key_hash`,
+            sql`source_key = ''`,
           ),
         ),
         tx.execute(sql`

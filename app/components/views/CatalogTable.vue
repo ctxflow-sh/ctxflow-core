@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
  * Consulted catalog: documents (C1 `source_id`) with retrieved / used / assessed counts. A row
- * expands to its chunks. Retrievals with no declared source form their own bucket. "Retrieved"
- * and "Used" open the conversations that retrieved the document.
+ * expands to its chunks. Retrievals with no declared source form one "Unattributed" group, which
+ * the server lists after the attributed documents (last row of the last page); on the other pages
+ * a one-line summary from `coverage` tells how many there are. "Retrieved" and "Used" open the conversations that
+ * retrieved the document.
  */
 import type { RouteLocationRaw } from "vue-router";
-import { ChevronRight, CircleHelp } from "@lucide/vue";
+import { ChevronRight } from "@lucide/vue";
 import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
 import UnavailableBanner, {
   type MissingSignal,
@@ -20,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
+import UnattributedNote from "@/components/views/UnattributedNote.vue";
 
 type Doc = DocumentsPage["items"][number];
 
@@ -49,10 +52,10 @@ const open = ref<string | null>(
   props.chunks === null ? null : (props.chunks.sourceId ?? "__unknown__"),
 );
 const usageOn = computed(() => props.missingUsage.length === 0);
-const withoutSourcePct = computed(() =>
-  Math.round(
-    (props.page.coverage.withoutSource / props.page.coverage.retrieved) * 100,
-  ),
+
+/** The unattributed bucket is on this page (the server lists it last, on the last page). */
+const hasBucket = computed(() =>
+  props.page.items.some((d) => d.sourceId === null),
 );
 
 /** Row key of a document; the unknown bucket has no source id. */
@@ -84,21 +87,17 @@ function usedPct(c: { used: number; assessed: number }): string | null {
 
 <template>
   <div class="flex flex-col gap-4">
-    <p
-      v-if="page.coverage.withoutSource > 0"
-      class="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm"
-      data-testid="catalog-coverage"
+    <div
+      v-if="!hasBucket && page.coverage.withoutSource > 0"
+      class="rounded-lg border border-border bg-warning/5 px-4 py-3"
+      data-testid="catalog-unattributed-summary"
     >
-      <CircleHelp class="size-4 shrink-0 text-warning" aria-hidden="true" />
-      <span>
-        <strong class="tabular-nums">{{ page.coverage.withoutSource }}</strong>
-        of
-        <strong class="tabular-nums">{{ page.coverage.retrieved }}</strong>
-        retrievals declared no source ({{ withoutSourcePct }} %). They are
-        grouped as unknown source because the retriever did not say which
-        document each chunk came from.
-      </span>
-    </p>
+      <UnattributedNote
+        :count="page.coverage.withoutSource"
+        :retrieved="page.coverage.retrieved"
+        listed-last
+      />
+    </div>
     <UnavailableBanner
       v-if="!usageOn"
       what="Used and assessed counts"
@@ -123,6 +122,22 @@ function usedPct(c: { used: number; assessed: number }): string | null {
         <TableBody>
           <template v-for="d in page.items" :key="keyOf(d)">
             <TableRow
+              v-if="d.sourceId === null"
+              class="bg-warning/5 hover:bg-warning/5"
+              data-testid="catalog-unattributed-group"
+            >
+              <th
+                scope="rowgroup"
+                :colspan="usageOn ? 8 : 6"
+                class="px-2 py-3 text-left align-middle font-normal"
+              >
+                <UnattributedNote
+                  :count="d.retrieved"
+                  :retrieved="page.coverage.retrieved"
+                />
+              </th>
+            </TableRow>
+            <TableRow
               class="cursor-pointer"
               :class="d.sourceId === null ? 'bg-warning/5' : ''"
               data-testid="catalog-doc-row"
@@ -134,7 +149,7 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                   type="button"
                   class="grid size-6 place-items-center rounded hover:bg-accent"
                   :aria-expanded="open === keyOf(d)"
-                  :aria-label="`Toggle chunks of ${d.sourceId ?? 'unknown source'}`"
+                  :aria-label="`Toggle chunks of ${d.sourceId ?? 'unattributed retrievals'}`"
                   data-testid="catalog-toggle"
                   @click.stop="toggle(d)"
                 >
@@ -155,7 +170,7 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                   class="flex items-center gap-2 text-sm"
                   data-testid="catalog-unknown-bucket"
                 >
-                  Unknown source
+                  Unattributed
                   <Badge
                     variant="outline"
                     class="border-warning/50 text-warning"
@@ -261,7 +276,7 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                     {{ chunks.items.length }}
                     {{ chunks.items.length === 1 ? "chunk" : "chunks" }} of
                     <code class="font-mono">{{
-                      d.sourceId ?? "unknown source"
+                      d.sourceId ?? "unattributed retrievals"
                     }}</code>: chunk id, times retrieved<template
                       v-if="usageOn"
                     >

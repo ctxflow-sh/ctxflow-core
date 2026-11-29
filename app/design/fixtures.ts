@@ -643,7 +643,7 @@ export const ACTION_USERS: ActionUsersPage = {
 };
 
 export const DOCUMENTS: DocumentsPage = {
-  nextCursor: "eyJyIjoxMn0",
+  nextCursor: null,
   coverage: { retrieved: 190, withoutSource: 23 },
   items: [
     doc("kb/refunds-policy", 4, 62, 48, 31, "v14", 3, 58),
