@@ -361,6 +361,7 @@ export const TURN: TurnDetail = {
       subject: "issue_refund",
       reasonCode: "tool_error",
       reason: "The tool call issue_refund ended with status error.",
+      confidence: "high",
       evidence: {
         toolCallIds: [305],
         contextItemIds: [],
@@ -378,6 +379,7 @@ export const TURN: TurnDetail = {
       reasonCode: "no_overlap",
       reason:
         "Scored 0.04 by lexical-overlap-v1 (threshold 0.2): no overlap detected with the answer.",
+      confidence: "high",
       evidence: {
         toolCallIds: [301],
         contextItemIds: [3],
@@ -395,6 +397,7 @@ export const TURN: TurnDetail = {
       reasonCode: "no_overlap",
       reason:
         "Scored 0.00 by lexical-overlap-v1 (threshold 0.2): no overlap detected with the answer.",
+      confidence: "high",
       evidence: {
         toolCallIds: [301],
         contextItemIds: [5],

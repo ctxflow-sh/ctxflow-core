@@ -2,9 +2,19 @@ import { z } from "zod";
 import type { SignalId } from "./capabilities";
 import { pageQuerySchema, type Page } from "./agent-read";
 import { metricsQuerySchema } from "./metrics";
-import { OMISSION_KINDS, type OmissionKind } from "./omission-kinds";
+import {
+  OMISSION_CONFIDENCES,
+  OMISSION_KINDS,
+  type OmissionConfidence,
+  type OmissionKind,
+} from "./omission-kinds";
 
-export { OMISSION_KINDS, type OmissionKind };
+export {
+  OMISSION_CONFIDENCES,
+  OMISSION_KINDS,
+  type OmissionConfidence,
+  type OmissionKind,
+};
 
 /** What an omission kind is and what the environment must have for it to be computed. */
 interface OmissionSpec {
@@ -29,7 +39,7 @@ export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
   no_retrieval: {
     label: "Turn without retrieval",
     definition:
-      "An agent turn with no retrieval call, and no remote client call without a server twin (that call could have been the retrieval).",
+      "An agent turn with no retrieval call, and no remote client call without a server twin (that call could have been the retrieval). A turn that used tools but no retrieval is listed with low confidence (it may be an action that needs no documents) and is not counted.",
     requires: ["S1", "S3"],
     needsRetrieval: true,
   },
@@ -76,6 +86,8 @@ export interface Omission {
   reasonCode: string;
   /** The same reason for people. */
   reason: string;
+  /** `low`: listed here but not counted anywhere (see `OMISSION_CONFIDENCES`). */
+  confidence: OmissionConfidence;
   evidence: OmissionEvidence;
 }
 

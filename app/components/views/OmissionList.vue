@@ -50,11 +50,19 @@ const ungrouped = computed(() => {
       class="rounded-lg border border-border bg-card p-3"
       data-testid="omission-item"
       :data-kind="o.kind"
+      :data-confidence="o.confidence"
     >
       <div class="flex flex-wrap items-center gap-2">
         <Badge :variant="o.kind === 'tool_failed' ? 'destructive' : 'soft'">{{
           OMISSION_CATALOG[o.kind].label
         }}</Badge>
+        <Badge
+          v-if="o.confidence === 'low'"
+          variant="outline"
+          title="The evidence allows another reading; this omission is not counted"
+          data-testid="omission-low-confidence"
+          >Low confidence</Badge
+        >
         <code class="font-mono text-xs">{{ o.subject }}</code>
       </div>
       <p
