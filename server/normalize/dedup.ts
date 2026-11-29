@@ -9,7 +9,12 @@
  *    Then clusters join (`cluster.ts`): a retrieval nested in a tool call or in another retrieval
  *    (LlamaIndex `retrieve` + `_retrieve`, a retrieval inside `execute_tool`; same side) is one
  *    tool call, as is an LLM span nested in an LLM span, when it is the only child and no other
- *    draft describes a span in between; and the same tool or LLM call written by two dialects:
+ *    draft describes a span in between; sibling retrievals of one parent call (same side,
+ *    overlapping in time by at least 0.8 of their union, under any described ancestor, the turn
+ *    root included) that returned exactly the same content hashes, none without a hash, and that
+ *    carry the generic name `retrieval` and no pair id (a manual `retrieval` span next to the
+ *    retriever span of a framework instrumentation that is parented to its own dispatcher; a
+ *    named tool call is never merged this way); and the same tool or LLM call written by two dialects:
  *    tools of the same name and kind (a generic name such as `retrieval` matches a real name only
  *    when one span encloses the other), LLM calls of compatible models (equal, or plus a version suffix). Without an enclosing
  *    span the two must overlap in time by at least 0.8 of their union when their content agrees
@@ -44,6 +49,7 @@ import {
   iou,
   mergeCrossDialect,
   mergeNested,
+  mergeSiblings,
   overlappingPairs,
   type Agreement,
   type Cluster,
@@ -56,7 +62,9 @@ import {
   mergeTurns,
 } from "./dedup-merge";
 import { unionSeqs } from "./evidence";
+import { RETRIEVAL_SPAN } from "../semconv/generated";
 import {
+  hull,
   intervalOf,
   overlap,
   type Interval,
@@ -147,13 +155,30 @@ function resolveSides(
   });
 }
 
+/**
+ * The hashes of a retrieval's items as one sorted key, with the side; undefined when it has no
+ * items or one item has no content hash (nothing to tell two retrievals apart by).
+ */
+function hashSignature(
+  hashes: readonly (string | undefined)[],
+  side: string,
+): string | undefined {
+  const known = hashes.flatMap((h) => h ?? []);
+  if (known.length === 0 || known.length !== hashes.length) return undefined;
+  return `${side}\u0000${known.sort().join("\n")}`;
+}
+
 /** Tool calls, one per operation, and the final span of every span that was merged into one. */
 function mergeTools(
   rawDrafts: readonly ToolCallDraft[],
   items: readonly ContextItemDraft[],
   index: SpanIndex,
   described: ReadonlySet<string>,
-): { calls: ToolCallDraft[]; spanMap: Map<string, string> } {
+): {
+  calls: ToolCallDraft[];
+  spanMap: Map<string, string>;
+  twins: Map<string, string>;
+} {
   const drafts = resolveSides(rawDrafts, index);
   const merged = memoize((c: Cluster<ToolCallDraft>) =>
     mergeToolCalls(c.drafts, index),
@@ -164,8 +189,45 @@ function mergeTools(
     list.push(item.itemRef);
     refsBySpan.set(item.toolSpanRef, list);
   }
-  const nested = mergeNested(
+  // Hash of each item read from each span, once per (span, rank): a span that two adapters
+  // describe lists every item twice. The sibling rule compares what a retrieval returned.
+  const hashesBySpan = new Map<string, Map<number, string | undefined>>();
+  for (const item of items) {
+    const ranks = hashesBySpan.get(item.toolSpanRef) ?? new Map();
+    ranks.set(item.rank, ranks.get(item.rank) ?? item.contentHash);
+    hashesBySpan.set(item.toolSpanRef, ranks);
+  }
+  const siblings = mergeSiblings(
     clusterBySpan(drafts, (d) => d.spanRef),
+    index,
+    {
+      // Only the generic retriever span (`retrieval`) of a framework or SDK: a named tool call or
+      // one with a pair / tool call id is its own call, whatever it returned.
+      key: (c) => {
+        const call = merged(c);
+        return call.kind === "retrieval" &&
+          call.toolName === RETRIEVAL_SPAN &&
+          call.pairId === undefined
+          ? hashSignature(
+              c.spans.flatMap((s) => [
+                ...(hashesBySpan.get(s)?.values() ?? []),
+              ]),
+              call.side,
+            )
+          : undefined;
+      },
+      interval: (c) => hull(c.spans.map((s) => index.interval(s))),
+    },
+    described,
+  );
+  // Spans joined as siblings: their item lists are one list seen twice (see `mergeItemSources`).
+  const twins = new Map<string, string>();
+  for (const c of siblings) {
+    if (c.spans.length > 1)
+      for (const sp of c.spans) twins.set(sp, c.spans[0] ?? sp);
+  }
+  const nested = mergeNested(
+    siblings,
     index,
     {
       // A retrieval in a tool call, or a plain tool call in a tool call of the same name (an agent
@@ -220,7 +282,7 @@ function mergeTools(
   clusters.forEach((c, i) => {
     for (const s of c.spans) spanMap.set(s, calls[i]?.spanRef ?? s);
   });
-  return { calls, spanMap };
+  return { calls, spanMap, twins };
 }
 
 /** What a model name may add to be the same model: a date, a four digit revision, `@tag` or `-latest`. */
@@ -625,6 +687,7 @@ function remapItems(
   items: readonly ContextItemDraft[],
   spanMap: ReadonlyMap<string, string>,
   index: SpanIndex,
+  twins: ReadonlyMap<string, string>,
 ): ContextItemDraft[] {
   const byTool = new Map<string, ContextItemDraft[]>();
   for (const item of items) {
@@ -635,7 +698,10 @@ function remapItems(
     else list.push(item);
   }
   return [...byTool].flatMap(([tool, list]) =>
-    mergeItemSources(list, index).map((d) => ({ ...d, toolSpanRef: tool })),
+    mergeItemSources(list, index, twins).map((d) => ({
+      ...d,
+      toolSpanRef: tool,
+    })),
   );
 }
 
@@ -695,7 +761,12 @@ export function dedup(
     ...toolDrafts.map((t) => t.spanRef),
     ...llmDrafts.map((l) => l.spanId),
   ]);
-  const { calls, spanMap } = mergeTools(toolDrafts, items, index, described);
+  const { calls, spanMap, twins } = mergeTools(
+    toolDrafts,
+    items,
+    index,
+    described,
+  );
   const candidate = chooseTurn(turns, index);
   const chosen = candidate ?? synthesizeTurn(traceId, index, active);
   if (chosen === undefined) return NOTHING;
@@ -715,6 +786,9 @@ export function dedup(
   return {
     turns: [turn],
     toolCalls: paired,
-    contextItems: dedupPairItems(paired, remapItems(items, spanMap, index)),
+    contextItems: dedupPairItems(
+      paired,
+      remapItems(items, spanMap, index, twins),
+    ),
   };
 }
