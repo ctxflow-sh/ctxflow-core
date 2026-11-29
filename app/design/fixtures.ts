@@ -649,8 +649,6 @@ export const DOCUMENTS: DocumentsPage = {
     doc("kb/refunds-policy", 4, 62, 48, 31, "v14", 3, 58),
     doc("kb/shipping-times", 3, 41, 36, 12, "v9", 2, 33),
     doc("kb/returns-window", 2, 28, 24, 17, "v6", 1, 21),
-    doc("kb/gift-cards", 2, 19, 15, 3, "v3", 1, 17),
-    doc("kb/account-deletion", 1, 11, 9, 7, "v2", 1, 9),
     {
       sourceId: null,
       chunks: 6,
@@ -662,6 +660,8 @@ export const DOCUMENTS: DocumentsPage = {
       versions: [],
       versionsCount: 0,
     },
+    doc("kb/gift-cards", 2, 19, 15, 3, "v3", 1, 17),
+    doc("kb/account-deletion", 1, 11, 9, 7, "v2", 1, 9),
   ],
 };
 
