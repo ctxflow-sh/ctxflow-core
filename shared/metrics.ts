@@ -2,16 +2,8 @@ import { z } from "zod";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
 import type { C6Coverage } from "./lineage";
 
-/** Metrics of the usage analytics (M07, core-architecture P8). Single source of the wire contract. */
-export const METRIC_IDS = [
-  "M3",
-  "M4",
-  "M5",
-  "M8",
-  "M8_SCORED",
-  "M8_COMPLETE",
-  "C6",
-] as const;
+/** Metrics of the environment analytics (M07, core-architecture P8). Single source of the wire contract. */
+export const METRIC_IDS = ["M3", "M4", "M5", "C6"] as const;
 export type MetricId = (typeof METRIC_IDS)[number];
 
 /** What one metric is: its text, the unit of its numerator and denominator, and the signals it needs. */
@@ -27,7 +19,7 @@ interface MetricSpec {
   needsRetrieval?: true;
 }
 
-/** Catalog of the metrics. Wording: "no overlap detected", never "ignored" (precision unknown). */
+/** Catalog of the metrics. */
 export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
   M3: {
     label: "Retrieval calls with identified items",
@@ -52,27 +44,6 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
     definition:
       "Agent turns whose remote client tool calls (span kind CLIENT, MCP or RPC) all have a server twin and whose context items are all resolved, over all agent turns. In-process tools need no twin.",
     requires: ["S1", "S3"],
-  },
-  M8: {
-    label: "Retrieved context with overlap detected in the answer",
-    unit: "scored items",
-    definition:
-      "Scored context items whose text overlaps the answer (lexical-overlap-v1, 3-grams, threshold 0.2), over all scored items that are linked to a retrieved context item, in turns whose usage assessment is complete. The rest is 'no overlap detected', not 'ignored': the precision against human judgment is unknown. Scored items with no context item are counted apart (`unlinkedAssessments`).",
-    requires: ["S4", "S7"],
-  },
-  M8_SCORED: {
-    label: "Retrieved items scored for usage",
-    unit: "context items",
-    definition:
-      "Context items of the turn that the usage evaluator scored, over all context items of the turn, in turns whose usage assessment is complete.",
-    requires: ["S4", "S7"],
-  },
-  M8_COMPLETE: {
-    label: "Turns with a complete usage assessment",
-    unit: "turns",
-    definition:
-      "Turns whose usage assessment reports all the retrievals, over turns with a usage assessment. A turn that does not say it is complete counts as incomplete and is left out of M8.",
-    requires: ["S7"],
   },
   C6: {
     label: "Retrieved context whose source was no longer the published one",
@@ -142,11 +113,6 @@ export interface EnvironmentMetrics {
   range: { from: string | null; to: string | null };
   agentId: number | null;
   metrics: MetricResult[];
-  /**
-   * Scored usage assessments with no retrieved context item behind them, over all scored
-   * assessments (any turn): kept out of M8. Null when M8 is unavailable.
-   */
-  unlinkedAssessments: { numerator: number; denominator: number } | null;
 }
 
 /** Reason of a metric that needs retrieval calls the environment has not recorded. */

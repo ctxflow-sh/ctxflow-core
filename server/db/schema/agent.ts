@@ -371,7 +371,7 @@ export const contextItem = pgTable(
     /**
      * False when the item declared no id: its `item_ref` is then made from its text hash
      * (`hash:<hash>`) or from its position (`unverifiable:<span>:<rank>`). The catalog and the
-     * metrics of identified items (M3, M8 coverage) leave it out.
+     * metrics of identified items (M3 coverage) leave it out.
      */
     identified: boolean("identified").notNull().default(true),
     /**
@@ -404,123 +404,6 @@ export const contextItem = pgTable(
       "cascade",
     ),
     uniqueIndex("context_item_key_uq").on(t.toolCallId, t.rank),
-  ],
-);
-
-/** The usage span a usage row was read from (the winner among spans that report the same key). */
-const usageSource = {
-  sourceTraceId: text("source_trace_id").notNull(),
-  sourceSpanRef: text("source_span_ref").notNull(),
-  sourceStartedAt: timestamp("source_started_at", {
-    withTimezone: true,
-  }).notNull(),
-};
-
-/**
- * What the usage evaluator scored (M07, core-architecture §4.2): one row per context item of a
- * turn and scoring method. It comes from `ctxflow.usage` spans, which may sit in the turn's own
- * trace or in a trace of their own (the edge worker); the natural key is therefore the turn's
- * TRACE id, the raw `item_ref` and the scoring method, and `turn_id` / `context_item_id` are
- * resolved against the canonical rows and stay null while the turn (or the item) is unknown.
- * `scoring_method` is the evaluator's method (`lexical-overlap-v1`); `method` is the provenance.
- * `source_*` identify the usage span the row was read from, the winner among spans that score
- * the same key (latest start, then trace and span id). `evidence_ids` are the seqs of that span.
- */
-export const usageAssessment = pgTable(
-  "usage_assessment",
-  {
-    id: id(),
-    ...chainKey,
-    turnId: bigint("turn_id", { mode: "number" }),
-    contextItemId: bigint("context_item_id", { mode: "number" }),
-    /** Trace of the turn the usage refers to (the span's own trace unless it names another). */
-    turnTraceId: text("turn_trace_id").notNull(),
-    /** Span id of the turn as the usage span declared it; informational. */
-    turnSpanRef: text("turn_span_ref"),
-    /** chunk_id or record_key as the evaluator scored it. */
-    itemRef: text("item_ref").notNull(),
-    scoringMethod: text("scoring_method").notNull(),
-    score: doublePrecision("score"),
-    threshold: doublePrecision("threshold"),
-    used: boolean("used").notNull(),
-    /** All the retrievals the agent reported were found; null when the span does not say. */
-    complete: boolean("complete"),
-    ...usageSource,
-    ...derived,
-    ...perTraceEvidence,
-  },
-  (t) => [
-    environmentFk("usage_assessment_environment_fk", t),
-    check(
-      "usage_assessment_score_ck",
-      sql`${t.score} is null or (${t.score} >= 0 and ${t.score} <= 1)`,
-    ),
-    check(
-      "usage_assessment_threshold_ck",
-      sql`${t.threshold} is null or (${t.threshold} >= 0 and ${t.threshold} <= 1)`,
-    ),
-    parentFk("usage_assessment_turn_fk", t, t.turnId, turn),
-    parentFk(
-      "usage_assessment_context_item_fk",
-      t,
-      t.contextItemId,
-      contextItem,
-    ),
-    uniqueIndex("usage_assessment_key_uq").on(
-      t.tenantId,
-      t.projectId,
-      t.environmentId,
-      t.turnTraceId,
-      t.itemRef,
-      t.scoringMethod,
-    ),
-    index("usage_assessment_turn_idx").on(t.turnId),
-    index("usage_assessment_item_idx").on(t.contextItemId),
-    index("usage_assessment_source_idx").on(
-      t.tenantId,
-      t.projectId,
-      t.environmentId,
-      t.sourceTraceId,
-    ),
-  ],
-);
-
-/**
- * A turn the edge worker could not evaluate (M09 T3b): a `ctxflow.usage` span that says
- * `ctxflow.usage.not_evaluated` (today only `no_text`: the text was removed before the worker).
- * It is not a usage assessment: no item is scored, so the turn never counts as assessed or used.
- * One row per (turn trace, reason); `source_*` identify the span that reported it (latest wins).
- */
-export const usageUnevaluated = pgTable(
-  "usage_unevaluated",
-  {
-    id: id(),
-    ...chainKey,
-    /** Trace of the turn the span refers to (the span's own trace unless it names another). */
-    turnTraceId: text("turn_trace_id").notNull(),
-    reason: text("reason").notNull(),
-    /** Retrieved items the worker saw in the turn and did not score. */
-    skippedItems: integer("skipped_items").notNull(),
-    ...usageSource,
-    ...derived,
-    ...perTraceEvidence,
-  },
-  (t) => [
-    environmentFk("usage_unevaluated_environment_fk", t),
-    check("usage_unevaluated_items_ck", sql`${t.skippedItems} >= 0`),
-    uniqueIndex("usage_unevaluated_key_uq").on(
-      t.tenantId,
-      t.projectId,
-      t.environmentId,
-      t.turnTraceId,
-      t.reason,
-    ),
-    index("usage_unevaluated_source_idx").on(
-      t.tenantId,
-      t.projectId,
-      t.environmentId,
-      t.sourceTraceId,
-    ),
   ],
 );
 

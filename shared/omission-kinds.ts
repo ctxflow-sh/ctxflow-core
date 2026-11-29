@@ -3,7 +3,6 @@
  * `agent-read` and `omissions` can both use it without importing each other.
  */
 export const OMISSION_KINDS = [
-  "context_ignored",
   "no_retrieval",
   "tool_failed",
   "stale_context",

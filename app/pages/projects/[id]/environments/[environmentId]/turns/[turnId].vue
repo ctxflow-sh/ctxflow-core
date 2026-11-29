@@ -92,12 +92,11 @@ const title = computed(() => {
 useHead({ title: () => `${title.value} · ctxflow` });
 /** Stopped signals the turn surface needs: one warning, what the server computed stays. */
 const stopped = computed(() =>
-  stoppedSignals(view.caps.value, ["S3", "S4", "S5", "S7"]),
+  stoppedSignals(view.caps.value, ["S3", "S4", "S5"]),
 );
 const missing = computed(() => ({
   tools: view.missing(["S3"]),
   retrieval: view.missing(["S4"]),
-  usage: view.missing(["S7"]),
   metadata: view.missing(["S5"]),
 }));
 
@@ -110,10 +109,6 @@ const summary = computed(() =>
         tools: missing.value.tools.length === 0,
         noRetrieval: (turn.value.omissionsByKind.no_retrieval ?? 0) > 0,
         noRetrievalLow: lowNoRetrieval(turn.value) !== null,
-        usageProvisional:
-          turn.value.usage !== null &&
-          turn.value.usage.assessments > 0 &&
-          !turn.value.usage.complete,
       }),
 );
 /** Deep links: `?chunk=<ref>` opens a chunk row, `?call=<id>` a tool row. */

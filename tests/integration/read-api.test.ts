@@ -238,55 +238,22 @@ async function seedCatalog(): Promise<CatalogSeed> {
     if (row === undefined) throw new Error("context_item");
     return row.id;
   }
-  async function assess(
-    turnId: number,
-    n: number,
-    itemRef: string,
-    itemId: number,
-    used: boolean,
-    method = "lexical-overlap-v1",
-  ) {
-    await admin`
-      insert into usage_assessment ${admin({
-        ...chain,
-        ...derived,
-        turn_id: turnId,
-        context_item_id: itemId,
-        turn_trace_id: `trace-${n}`,
-        item_ref: itemRef,
-        scoring_method: method,
-        score: used ? 0.9 : 0.1,
-        threshold: 0.5,
-        used,
-        complete: true,
-        source_trace_id: `trace-${n}`,
-        source_span_ref: `usage-${n}-${itemRef}-${method}`,
-        source_started_at: startedAt,
-      })}`;
-  }
-
   const [t1, t2, t3] = [await turn(1), await turn(2), await turn(3)];
   // T1: one retrieval returns a1, a2, b1; a rerank in the same turn returns a1 again.
   const t1Search = await call(t1, "s1", "retrieval");
-  const a1 = await item(t1Search, 0, "a1", "doc://a");
-  const a2 = await item(t1Search, 1, "a2", "doc://a");
-  const b1 = await item(t1Search, 2, "b1", "doc://b");
+  await item(t1Search, 0, "a1", "doc://a");
+  await item(t1Search, 1, "a2", "doc://a");
+  await item(t1Search, 2, "b1", "doc://b");
   await item(await call(t1, "s2", "rerank"), 0, "a1", "doc://a");
   // T2: a1 and b1.
   const t2Search = await call(t2, "s1", "retrieval");
-  const a1t2 = await item(t2Search, 0, "a1", "doc://a");
-  const b1t2 = await item(t2Search, 1, "b1", "doc://b");
+  await item(t2Search, 0, "a1", "doc://a");
+  await item(t2Search, 1, "b1", "doc://b");
   // T3: a1 and a record with no source.
   const t3Search = await call(t3, "s1", "retrieval");
   await item(t3Search, 0, "a1", "doc://a");
   await item(t3Search, 1, "x1", null);
 
-  await assess(t1, 1, "a1", a1, true);
-  await assess(t1, 1, "a2", a2, false);
-  await assess(t1, 1, "b1", b1, false);
-  await assess(t2, 2, "a1", a1t2, false);
-  // Another scoring method is ignored; b1 of T2 stays not assessed.
-  await assess(t2, 2, "b1", b1t2, true, "other-method-v1");
   return { tenant };
 }
 
@@ -327,19 +294,12 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
     throw new Error("pagination did not end");
   }
 
-  const counts = (c: {
-    retrieved: number;
-    turns: number;
-    used: number;
-    assessed: number;
-  }) => ({
+  const counts = (c: { retrieved: number; turns: number }) => ({
     retrieved: c.retrieved,
     turns: c.turns,
-    used: c.used,
-    assessed: c.assessed,
   });
 
-  it("counts retrieved, used and assessed per document", async () => {
+  it("counts retrieved per document", async () => {
     const res = await getJson<DocumentsPage>(server, cookie, documentsPath());
     expect(res.nextCursor).toBeNull();
     expect(res.coverage).toEqual({ retrieved: 7, withoutSource: 1 });
@@ -355,29 +315,23 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
         chunks: 2,
         retrieved: 4,
         turns: 3,
-        used: 1,
-        assessed: 3,
       },
       {
         sourceId: "doc://b",
         chunks: 1,
         retrieved: 2,
         turns: 2,
-        used: 0,
-        assessed: 1,
       },
       {
         sourceId: null,
         chunks: 1,
         retrieved: 1,
         turns: 1,
-        used: 0,
-        assessed: 0,
       },
     ]);
   });
 
-  it("counts retrieved, used and assessed per chunk", async () => {
+  it("counts retrieved per chunk", async () => {
     const own = async (query: string) =>
       (
         await getJson<CatalogPage<CatalogChunk>>(
@@ -387,14 +341,14 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
         )
       ).items.map((c) => ({ itemRef: c.itemRef, ...counts(c) }));
     expect(await own("source=doc%3A%2F%2Fa")).toEqual([
-      { itemRef: "a1", retrieved: 3, turns: 3, used: 1, assessed: 2 },
-      { itemRef: "a2", retrieved: 1, turns: 1, used: 0, assessed: 1 },
+      { itemRef: "a1", retrieved: 3, turns: 3 },
+      { itemRef: "a2", retrieved: 1, turns: 1 },
     ]);
     expect(await own("source=doc%3A%2F%2Fb")).toEqual([
-      { itemRef: "b1", retrieved: 2, turns: 2, used: 0, assessed: 1 },
+      { itemRef: "b1", retrieved: 2, turns: 2 },
     ]);
     expect(await own("unknownSource=true")).toEqual([
-      { itemRef: "x1", retrieved: 1, turns: 1, used: 0, assessed: 0 },
+      { itemRef: "x1", retrieved: 1, turns: 1 },
     ]);
   });
 

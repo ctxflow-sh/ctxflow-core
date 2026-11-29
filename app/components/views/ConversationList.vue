@@ -13,8 +13,6 @@ import { formatDateTime } from "@/lib/format";
 defineProps<{
   rows: ConversationSummary[];
   rowTo: (row: ConversationSummary) => RouteLocationRaw;
-  /** Show "Unused context" icons (only while that filter is on). */
-  showUnused: boolean;
 }>();
 
 const { copy, copied, text } = useClipboard({ copiedDuring: 1500 });
@@ -72,7 +70,6 @@ const agentName = (r: ConversationSummary): string =>
         >
         <IssueIcons
           :counts="r.omissionsByKind"
-          :show-unused="showUnused"
           class="justify-end md:justify-start"
         />
         <button

@@ -13,13 +13,12 @@ import {
   noIgnoredAttributes,
   type EnvironmentCapabilities,
   type IgnoredAttributes,
-  type NotEvaluatedReason,
   type SignalCapability,
   type SignalId,
   type SignalState,
 } from "./capabilities";
 import { unlocksOf } from "./data-views";
-import { DOCS, signalGuidePath } from "./docs";
+import { signalGuidePath } from "./docs";
 
 /** A row of `environment_signal`. */
 export interface SignalSeen {
@@ -30,13 +29,6 @@ export interface SignalSeen {
   den: number | null;
 }
 
-/** Turns reported as not evaluated for one reason, from `usage_unevaluated`. */
-export interface UnevaluatedSeen {
-  reason: NotEvaluatedReason;
-  turns: number;
-  lastSeen: Date;
-}
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Signals that send events only when something changes: a quiet period is not a stop. */
@@ -44,7 +36,7 @@ const ON_CHANGE: readonly SignalId[] = ["S9", "S10"];
 
 /**
  * Whole days a signal has been silent while turns keep arriving, when that is over
- * `STOPPED_AFTER_DAYS` (S2-S7 only: S9 and S10 have no heartbeat, so a quiet observer and a dead
+ * `STOPPED_AFTER_DAYS` (S2-S6 only: S9 and S10 have no heartbeat, so a quiet observer and a dead
  * one look the same); null otherwise.
  */
 function stoppedDays(
@@ -80,12 +72,10 @@ function stateOf(
 export function buildCapabilities(
   environmentId: string,
   rows: readonly SignalSeen[],
-  unevaluated: readonly UnevaluatedSeen[] = [],
   ignoredAttributes: IgnoredAttributes = noIgnoredAttributes(),
 ): EnvironmentCapabilities {
   const seen = new Map(rows.map((r) => [r.signal, r]));
   const turnsLastSeen = seen.get("S1")?.lastSeen ?? null;
-  const skipped = unevaluated.find((u) => u.turns > 0);
   return {
     environmentId,
     ignoredAttributes,
@@ -113,15 +103,6 @@ export function buildCapabilities(
         emitsOnChange: ON_CHANGE.includes(signal),
         docsPath: active || !collected ? null : signalGuidePath(signal),
         unlocks: unlocksOf(signal),
-        unevaluated:
-          signal === "S7" && skipped !== undefined
-            ? {
-                reason: skipped.reason,
-                turns: skipped.turns,
-                lastSeen: skipped.lastSeen.toISOString(),
-                docsPath: DOCS.contextUsage,
-              }
-            : null,
       };
     }),
   };

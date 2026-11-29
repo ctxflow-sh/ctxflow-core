@@ -32,17 +32,13 @@ export const chunksQuerySchema = catalogQuerySchema
 /**
  * Counters shared by the documents and the chunks of the catalog. A chunk counts once per turn,
  * however many tool calls (search, rerank, a repeated search) returned it in that turn, so
- * `used <= assessed <= retrieved <= turns x chunks` always holds.
+ * `retrieved <= turns x chunks` always holds.
  */
 interface CatalogCounts {
   /** Distinct (turn, `item_ref`) pairs: how many times the agent was handed the item(s). */
   retrieved: number;
   /** Distinct turns that retrieved it. */
   turns: number;
-  /** Retrievals whose turn has a `lexical-overlap-v1` assessment that marks the item as used (overlap detected). */
-  used: number;
-  /** Retrievals whose turn has a `lexical-overlap-v1` assessment (`used / assessed` is the usage rate). */
-  assessed: number;
   /** ISO 8601 time of the latest retrieval. */
   lastRetrievedAt: string;
   /** At most the 20 latest C1 `source_version` values seen, newest first. */

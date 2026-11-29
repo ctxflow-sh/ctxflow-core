@@ -10,8 +10,6 @@ import { withTenant } from "./tenant";
 const rowCounts = {
   retrieved: z.number().int(),
   turns: z.number().int(),
-  used: z.number().int(),
-  assessed: z.number().int(),
   last_retrieved_at: z.coerce.date(),
   versions: z.array(z.string()),
   versions_count: z.number().int(),
@@ -37,8 +35,6 @@ export const chunkRowSchema = z.object({
 export const countsSelect = sql`
   (count(*) filter (where first_in_turn))::int as retrieved,
   count(distinct turn_id)::int as turns,
-  (sum(used) filter (where first_in_turn))::int as used,
-  (sum(assessed) filter (where first_in_turn))::int as assessed,
   max(retrieved_at) as last_retrieved_at,
   max(max(context_item_id)) over ()::text as as_of`;
 
@@ -158,8 +154,6 @@ export function toCounts(r: z.infer<z.ZodObject<typeof rowCounts>>) {
   return {
     retrieved: r.retrieved,
     turns: r.turns,
-    used: r.used,
-    assessed: r.assessed,
     lastRetrievedAt: r.last_retrieved_at.toISOString(),
     versions: r.versions,
     versionsCount: r.versions_count,

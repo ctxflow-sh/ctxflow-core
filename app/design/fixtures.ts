@@ -8,10 +8,10 @@ import {
   DECLARED_SOURCE_VERSION,
   type ConversationSummary,
   type TurnDetail,
-  type TurnUsage,
 } from "#shared/agent-read";
 import type { EnvironmentCapabilities, SignalId } from "#shared/capabilities";
 import type { CatalogChunk, CatalogPage, DocumentsPage } from "#shared/catalog";
+import { available, unavailable, type Delivered } from "#shared/data-views";
 import {
   METRIC_CATALOG,
   METRIC_IDS,
@@ -64,7 +64,7 @@ export const USERS = [
 
 /** Signals present in each scenario. `unavailable` is an environment that only sends agent spans. */
 const PRESENT: Record<DesignState, readonly SignalId[]> = {
-  full: ["S1", "S2", "S3", "S4", "S5", "S6", "S7"],
+  full: ["S1", "S2", "S3", "S4", "S5", "S6"],
   unavailable: ["S1"],
   empty: [],
   waiting: [],
@@ -90,7 +90,7 @@ export function capabilitiesFor(state: DesignState): EnvironmentCapabilities {
   return buildCapabilities(
     ENVIRONMENT_ID,
     PRESENT[state].map((signal) => {
-      const denominator = signal === "S7" ? 41 : 48;
+      const denominator = 48;
       return {
         signal,
         firstSeen: new Date("2026-11-15T08:12:00Z"),
@@ -108,9 +108,6 @@ const FULL_FIGURES: Record<MetricId, [number, number]> = {
   M3: [37, 41],
   M4: [58, 61],
   M5: [44, 48],
-  M8: [96, 163],
-  M8_SCORED: [163, 190],
-  M8_COMPLETE: [38, 41],
   C6: [12, 61],
 };
 
@@ -122,7 +119,6 @@ export function metricsFor(state: DesignState): EnvironmentMetrics {
     environmentId: ENVIRONMENT_ID,
     range: { from: "2026-11-15T00:00:00Z", to: "2026-11-22T00:00:00Z" },
     agentId: null,
-    unlinkedAssessments: available ? { numerator: 4, denominator: 167 } : null,
     metrics: METRIC_IDS.map((id) => {
       const spec = METRIC_CATALOG[id];
       const missing = spec.requires.filter((s) => !hasSignals(caps, [s]));
@@ -146,8 +142,52 @@ export function metricsFor(state: DesignState): EnvironmentMetrics {
   };
 }
 
+/** `GET /data/delivered` of a scenario: chunks given to the model; without S4 the figure is unavailable. */
+export function deliveredFor(state: DesignState): Delivered {
+  const caps = capabilitiesFor(state);
+  const base = {
+    environmentId: ENVIRONMENT_ID,
+    range: {
+      from: "2026-11-15T00:00:00Z",
+      to: "2026-11-22T00:00:00Z",
+      defaulted: false,
+      label: "15 to 22 Nov",
+    },
+  };
+  if (!hasSignals(caps, ["S4"])) {
+    return {
+      ...base,
+      result: unavailable(
+        missingSignalsReason(["S4"]),
+        missingSignalsUnlockedBy(["S4"]),
+      ),
+    };
+  }
+  return {
+    ...base,
+    result: available({
+      chunks: 190,
+      turns: 48,
+      perTurn: 190 / 48,
+      distribution: [
+        { label: "0", turns: 7 },
+        { label: "1", turns: 6 },
+        { label: "2-3", turns: 14 },
+        { label: "4-6", turns: 15 },
+        { label: "7+", turns: 6 },
+      ],
+      topDocuments: [
+        { sourceId: "kb/refunds-policy", delivered: 62, turns: 58 },
+        { sourceId: "kb/shipping-times", delivered: 41, turns: 33 },
+        { sourceId: "kb/returns-window", delivered: 28, turns: 21 },
+        { sourceId: "kb/gift-cards", delivered: 19, turns: 17 },
+        { sourceId: "kb/account-deletion", delivered: 11, turns: 9 },
+      ],
+    }),
+  };
+}
+
 const FULL_COUNTS: Record<(typeof OMISSION_KINDS)[number], number> = {
-  context_ignored: 67,
   no_retrieval: 4,
   tool_failed: 5,
   stale_context: 12,
@@ -196,7 +236,6 @@ export function conversationsFor(state: DesignState): ConversationSummary[] {
     ...c,
     principalRef: s2 ? c.principalRef : null,
     omissionsByKind: {
-      context_ignored: availableCount("context_ignored", c),
       no_retrieval: availableCount("no_retrieval", c),
       tool_failed: availableCount("tool_failed", c),
       stale_context: availableCount("stale_context", c),
@@ -230,12 +269,11 @@ function conv(
     ),
     lastSeen: last,
     turnCount: turns,
-    // Sample split: the tool failures as given, the rest half stale and half with no overlap.
+    // Sample split: the tool failures as given, the rest stale.
     omissionsByKind: {
-      context_ignored: Math.floor(omissions / 2),
       no_retrieval: 0,
       tool_failed: failed,
-      stale_context: Math.ceil(omissions / 2),
+      stale_context: omissions,
     },
     omissionKindsUnavailable: [],
   };
@@ -262,11 +300,9 @@ export const TURN: TurnDetail = {
   id: 87,
   conversationId: FEATURED_CONVERSATION.id,
   conversationKey: FEATURED_CONVERSATION.key,
-  usage: null,
   unavailableOmissions: [],
   conversation: null,
   omissionsByKind: {
-    context_ignored: 0,
     no_retrieval: 0,
     tool_failed: 1,
     stale_context: 0,
@@ -365,44 +401,7 @@ export const TURN: TurnDetail = {
       evidence: {
         toolCallIds: [305],
         contextItemIds: [],
-        usageAssessmentIds: [],
         evidenceIds: [20411, 20418],
-      },
-    },
-    {
-      turnId: 87,
-      conversationId: FEATURED_CONVERSATION.id,
-      agentId: 1,
-      occurredAt: "2026-11-22T09:46:41.200Z",
-      kind: "context_ignored",
-      subject: "kb/shipping-times#c1",
-      reasonCode: "no_overlap",
-      reason:
-        "Scored 0.04 by lexical-overlap-v1 (threshold 0.2): no overlap detected with the answer.",
-      confidence: "high",
-      evidence: {
-        toolCallIds: [301],
-        contextItemIds: [3],
-        usageAssessmentIds: [55],
-        evidenceIds: [20405, 20422],
-      },
-    },
-    {
-      turnId: 87,
-      conversationId: FEATURED_CONVERSATION.id,
-      agentId: 1,
-      occurredAt: "2026-11-22T09:46:41.200Z",
-      kind: "context_ignored",
-      subject: "kb/gift-cards#c1",
-      reasonCode: "no_overlap",
-      reason:
-        "Scored 0.00 by lexical-overlap-v1 (threshold 0.2): no overlap detected with the answer.",
-      confidence: "high",
-      evidence: {
-        toolCallIds: [301],
-        contextItemIds: [5],
-        usageAssessmentIds: [57],
-        evidenceIds: [20405, 20424],
       },
     },
     {
@@ -418,7 +417,6 @@ export const TURN: TurnDetail = {
       evidence: {
         toolCallIds: [305],
         contextItemIds: [],
-        usageAssessmentIds: [],
         evidenceIds: [20411],
       },
     },
@@ -467,21 +465,6 @@ function item(
     },
   };
 }
-
-/** Usage assessment of the featured turn: lexical-overlap-v1, complete; item 6 is not scored. */
-export const TURN_USAGE: TurnUsage = {
-  method: "lexical-overlap-v1",
-  threshold: 0.2,
-  assessments: 5,
-  complete: true,
-  items: [
-    { ref: "kb/refunds-policy#c3", used: true, overlap: 0.61 },
-    { ref: "kb/refunds-policy#c4", used: true, overlap: 0.34 },
-    { ref: "kb/shipping-times#c1", used: false, overlap: 0.04 },
-    { ref: "kb/returns-window#c2", used: true, overlap: 0.22 },
-    { ref: "kb/gift-cards#c1", used: false, overlap: 0 },
-  ],
-};
 
 /** Other turns of the featured conversation, for the turn switcher. */
 export const TURN_TABS = [
@@ -666,18 +649,16 @@ export const DOCUMENTS: DocumentsPage = {
   nextCursor: null,
   coverage: { retrieved: 190, withoutSource: 23 },
   items: [
-    doc("kb/refunds-policy", 4, 62, 48, 31, "v14", 3, 58),
-    doc("kb/shipping-times", 3, 41, 36, 12, "v9", 2, 33),
-    doc("kb/returns-window", 2, 28, 24, 17, "v6", 1, 21),
-    doc("kb/gift-cards", 2, 19, 15, 3, "v3", 1, 17),
-    doc("kb/account-deletion", 1, 11, 9, 7, "v2", 1, 9),
+    doc("kb/refunds-policy", 4, 62, "v14", 3, 58),
+    doc("kb/shipping-times", 3, 41, "v9", 2, 33),
+    doc("kb/returns-window", 2, 28, "v6", 1, 21),
+    doc("kb/gift-cards", 2, 19, "v3", 1, 17),
+    doc("kb/account-deletion", 1, 11, "v2", 1, 9),
     {
       sourceId: null,
       chunks: 6,
       retrieved: 23,
       turns: 17,
-      used: 0,
-      assessed: 0,
       lastRetrievedAt: "2026-11-22T09:46:44Z",
       versions: [],
       versionsCount: 0,
@@ -689,8 +670,6 @@ function doc(
   sourceId: string,
   chunks: number,
   retrieved: number,
-  assessed: number,
-  used: number,
   version: string,
   versionsCount: number,
   turns: number,
@@ -700,8 +679,6 @@ function doc(
     chunks,
     retrieved,
     turns,
-    used,
-    assessed,
     lastRetrievedAt: "2026-11-22T09:46:44Z",
     versions: [version],
     versionsCount,
@@ -712,33 +689,26 @@ function doc(
 export const CHUNKS: CatalogPage<CatalogChunk> = {
   nextCursor: null,
   items: [
-    chunk("kb/refunds-policy#c3", 24, 20, 18),
-    chunk("kb/refunds-policy#c4", 17, 14, 8),
-    chunk("kb/refunds-policy#c1", 13, 9, 4),
-    chunk("kb/refunds-policy#c2", 8, 5, 1),
+    chunk("kb/refunds-policy#c3", 24),
+    chunk("kb/refunds-policy#c4", 17),
+    chunk("kb/refunds-policy#c1", 13),
+    chunk("kb/refunds-policy#c2", 8),
   ],
 };
 
-function chunk(
-  itemRef: string,
-  retrieved: number,
-  assessed: number,
-  used: number,
-): CatalogChunk {
+function chunk(itemRef: string, retrieved: number): CatalogChunk {
   return {
     itemRef,
     kind: "chunk",
     retrieved,
     turns: retrieved - 2,
-    used,
-    assessed,
     lastRetrievedAt: "2026-11-22T09:46:44Z",
     versions: ["v14", "v13"],
     versionsCount: 2,
   };
 }
 
-/** Turn detail of a scenario: without S3 there are no tool calls, without S2 no user, without S7 no usage. */
+/** Turn detail of a scenario: without S3 there are no tool calls, without S2 no user. */
 export function turnFor(state: DesignState): TurnDetail {
   const caps = capabilitiesFor(state);
   const full = state === "full";
@@ -747,6 +717,5 @@ export function turnFor(state: DesignState): TurnDetail {
     principalRef: hasSignals(caps, ["S2"]) ? TURN.principalRef : null,
     toolCalls: hasSignals(caps, ["S3"]) ? TURN.toolCalls : [],
     omissions: full ? TURN.omissions : [],
-    usage: hasSignals(caps, ["S7"]) ? TURN_USAGE : null,
   };
 }

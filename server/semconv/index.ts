@@ -49,19 +49,3 @@ export function pickC1(value: unknown): DeclaredC1 | undefined {
   }
   return Object.keys(out).length === 0 ? undefined : out;
 }
-
-/**
- * Not in the registry since ADR-016 (their only producer was the SDK with custody on), kept for the
- * core's `usage_unevaluated` rows: an unknown `ctxflow.*` key is left out by the ingest, so nothing
- * reads {@link USAGE_NOT_EVALUATED} until a producer declares it again or the core scores usage.
- */
-export const USAGE_NOT_EVALUATED = "ctxflow.usage.not_evaluated";
-export const USAGE_SKIPPED_ITEMS = "ctxflow.usage.skipped_items";
-
-/** Reasons a turn was not evaluated for usage. */
-export const UsageNotEvaluated = {
-  /** The text did not reach the usage evaluator. */
-  NO_TEXT: "no_text",
-} as const;
-export type UsageNotEvaluated =
-  (typeof UsageNotEvaluated)[keyof typeof UsageNotEvaluated];

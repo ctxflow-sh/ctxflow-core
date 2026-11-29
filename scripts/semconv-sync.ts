@@ -1,4 +1,4 @@
-// Copies the generated semantic-convention files and the usage conformance vectors from
+// Copies the generated semantic-convention files and the SDK conformance golden from
 // ctxflow-edge into server/semconv.
 // Usage: pnpm semconv:sync <ref>   (ref = tag, branch or SHA)
 import { execFileSync } from "node:child_process";
@@ -18,8 +18,6 @@ const SOURCES = {
   ts: `${SRC}/generated/ts/semconv.ts`,
   schema: `${SRC}/src/ctxflow_semconv/schema/ctxflow-attributes.schema.json`,
   keys: `${SRC}/src/ctxflow_semconv/schema/content-keys.json`,
-  usageScore: `${SRC}/src/ctxflow_semconv/conformance/usage-score.json`,
-  usageTurns: `${SRC}/src/ctxflow_semconv/conformance/usage-turns.json`,
   // The golden of the rag-turn scenario of the SDK conformance (sdk-spec section 7.6).
   ragTurnGolden: "conformance/scenarios/rag-turn.golden.json",
 } as const;
@@ -90,8 +88,6 @@ const fetchAt = (path: string): string =>
 const tsBody = fetchAt(SOURCES.ts);
 const schemaBody = fetchAt(SOURCES.schema);
 const keysBody = fetchAt(SOURCES.keys);
-const usageScoreBody = fetchAt(SOURCES.usageScore);
-const usageTurnsBody = fetchAt(SOURCES.usageTurns);
 const ragTurnGoldenBody = fetchAt(SOURCES.ragTurnGolden);
 
 // Validate that the three files agree on one semconv version.
@@ -110,20 +106,6 @@ if (typeof schema.$id !== "string" || !schema.$id.includes(`:${version}:`)) {
   );
 }
 
-// The usage vectors must describe the one method and threshold the core's scorer implements.
-for (const [label, body] of [
-  ["usage-score.json", usageScoreBody],
-  ["usage-turns.json", usageTurnsBody],
-] as const) {
-  const vectors = parseJson(label, body);
-  if (vectors.method !== "lexical-overlap-v1") {
-    fail(
-      `${label} method is ${String(vectors.method)}, expected lexical-overlap-v1`,
-    );
-  }
-  if (!Array.isArray(vectors.cases)) fail(`${label} has no cases list`);
-}
-
 if (
   !Array.isArray(
     parseJson("rag-turn.golden.json", ragTurnGoldenBody).resourceSpans,
@@ -137,8 +119,6 @@ const files: readonly [string, string][] = [
   ["generated.ts", header + tsBody],
   ["attributes.schema.json", schemaBody],
   ["content-keys.json", keysBody],
-  ["conformance/usage-score.json", usageScoreBody],
-  ["conformance/usage-turns.json", usageTurnsBody],
   ["conformance/rag-turn.golden.json", ragTurnGoldenBody],
   ["VERSION", `ref: ${ref}\nsha: ${sha}\nsemconv: ${version}\nrepo: ${REPO}\n`],
 ];

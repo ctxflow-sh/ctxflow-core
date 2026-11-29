@@ -1,5 +1,5 @@
 /**
- * Usage analytics (M07 T6): M3, M4, M5 and M8 of an environment, as numerator and denominator
+ * Environment analytics (M07 T6): M3, M4 and M5 of an environment, as numerator and denominator
  * (P8), from the SQL views of migration 0021 (derived tables only). A metric whose signals
  * (S1-S11, `environment_signal`) are missing is `unavailable`, never 0. Pure function of the
  * database: no state, the caller opens the tenant transaction (`withTenant`, with the project).
@@ -35,7 +35,7 @@ interface Sum {
 /** The metrics read from `metric_turn`; C6 has its own path (`c6Aggregate`). */
 const VIEW_METRIC_IDS = METRIC_IDS.filter((id) => id !== "C6");
 
-/** Sums per metric id (and `M8_UNLINKED`) over the turns that match the filters. */
+/** Sums per metric id over the turns that match the filters. */
 async function sums(
   tx: TenantTx,
   chain: LedgerContext,
@@ -45,7 +45,7 @@ async function sums(
   const view = metricTurn;
   const filters = sliceFilters(view, chain, query);
   // One plain aggregate with FILTER (no GROUP BY): no sort of the per-turn rows.
-  const picks = [...VIEW_METRIC_IDS, "M8_UNLINKED"] as const;
+  const picks = VIEW_METRIC_IDS;
   const columns = Object.fromEntries(
     picks.flatMap((id) => [
       [
@@ -138,7 +138,7 @@ async function c6Result(
 }
 
 /**
- * M3, M4, M5 and M8 (with its two companions) and C6 of the environment `chain`, filtered by the
+ * M3, M4, M5 and C6 of the environment `chain`, filtered by the
  * event time of the turn (`from` inclusive, `to` exclusive) and by agent. Reads in one snapshot
  * when the caller's transaction is a snapshot.
  */
@@ -195,10 +195,6 @@ export async function environmentMetrics(
     range: { from: query.from ?? null, to: query.to ?? null },
     agentId: query.agent ?? null,
     metrics,
-    unlinkedAssessments:
-      metrics.find((m) => m.id === "M8")?.status === "available"
-        ? (totals.get("M8_UNLINKED") ?? { numerator: 0, denominator: 0 })
-        : null,
   };
 }
 

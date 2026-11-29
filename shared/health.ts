@@ -19,7 +19,7 @@ export const HEALTH_TILES = [
 export type HealthTileId = (typeof HEALTH_TILES)[number];
 
 /** Every figure of Health that can be "not measured": the tiles and two secondary figures. */
-export type HealthFigureId = HealthTileId | "context-used" | "index-lag";
+export type HealthFigureId = HealthTileId | "context-delivered" | "index-lag";
 
 /** People-facing name of each figure: 2-3 plain words, never a code. */
 export const HEALTH_FIGURE_LABEL: Record<HealthFigureId, string> = {
@@ -27,7 +27,7 @@ export const HEALTH_FIGURE_LABEL: Record<HealthFigureId, string> = {
   "missing-retrieval": "Missing retrieval",
   "never-retrieved": "Never retrieved",
   "failed-tools": "Failed tools",
-  "context-used": "Context used",
+  "context-delivered": "Chunks per turn",
   "index-lag": "Index lag",
 };
 
@@ -42,6 +42,14 @@ export const healthQuerySchema = z
   .object(rangeFields)
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type HealthQuery = z.infer<typeof healthQuerySchema>;
+
+/** The headline of the delivered context: chunks over turns. */
+export interface DeliveredSummary {
+  chunks: number;
+  turns: number;
+  /** Chunks over turns. */
+  perTurn: number;
+}
 
 /** One "Needs attention" row. The server ranks them (red first, then by count). */
 export type AttentionItem =
@@ -92,8 +100,8 @@ export interface HealthSummary {
   tiles: Record<HealthTileId, Figure<Ratio>>;
   /** Turns per UTC day, oldest first: the days up to the range end, or to the newest turn. */
   turnsByDay: { day: string; turns: number }[];
-  /** Retrieved items with overlap detected in the answer (M8). */
-  contextUsed: Figure<Ratio>;
+  /** Chunks given to the model per turn (the delivered-context view). */
+  contextDelivered: Figure<DeliveredSummary>;
   /** Source to index lag (median and p95 seconds), from the index health view. */
   indexLag: Figure<Pick<LagStats, "medianS" | "p95S">>;
   /** Signals `active` over the signals this version collects. */

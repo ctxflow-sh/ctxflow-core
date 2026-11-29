@@ -37,7 +37,6 @@ export const TYPICAL: EnvironmentCapabilities = buildCapabilities(ENV, [
   seen("S4", FIRST, LAST, [41, 48]),
   seen("S5", FIRST, LAST, [41, 41]),
   seen("S6", FIRST, LAST, [38, 41]),
-  seen("S7", FIRST, LAST, [38, 41]),
   seen("S9", "2026-11-15T08:00:00Z", "2026-11-24T07:40:00Z"),
   seen("S10", "2026-11-15T08:00:00Z", "2026-11-23T14:02:00Z"),
 ]);

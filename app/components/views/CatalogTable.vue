@@ -1,17 +1,14 @@
 <script setup lang="ts">
 /**
- * Consulted catalog: documents (C1 `source_id`) with retrieved / used / assessed counts. A row
+ * Consulted catalog: documents (C1 `source_id`) with their retrieved counts. A row
  * expands to its chunks. Retrievals with no declared source form one "Unattributed" group, which
  * the server lists after the attributed documents (last row of the last page); on the other pages
- * a one-line summary from `coverage` tells how many there are. "Retrieved" and "Used" open the conversations that
+ * a one-line summary from `coverage` tells how many there are. "Retrieved" opens the conversations that
  * retrieved the document.
  */
 import type { RouteLocationRaw } from "vue-router";
 import { ChevronRight } from "@lucide/vue";
 import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
-import UnavailableBanner, {
-  type MissingSignal,
-} from "@/components/views/UnavailableBanner.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -34,8 +31,6 @@ const props = defineProps<{
     items: CatalogChunk[];
     hasMore?: boolean;
   } | null;
-  /** Signals missing for the usage columns; empty when S7 is present. */
-  missingUsage: MissingSignal[];
   /** A page of chunks is loading: "More chunks" is disabled meanwhile. */
   loadingMore?: boolean;
   /** Conversations list of the environment: the counts open it as `?document=`. */
@@ -51,7 +46,6 @@ const emit = defineEmits<{
 const open = ref<string | null>(
   props.chunks === null ? null : (props.chunks.sourceId ?? "__unknown__"),
 );
-const usageOn = computed(() => props.missingUsage.length === 0);
 
 /** The unattributed bucket is on this page (the server lists it last, on the last page). */
 const hasBucket = computed(() =>
@@ -76,13 +70,6 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
     ? null
     : { path: props.conversationsPath, query: { document: d.sourceId } };
 }
-
-/** `used / assessed` as a percentage; null when nothing was assessed (never 0 %). */
-function usedPct(c: { used: number; assessed: number }): string | null {
-  return c.assessed === 0
-    ? null
-    : `${Math.round((c.used / c.assessed) * 100)} %`;
-}
 </script>
 
 <template>
@@ -98,12 +85,6 @@ function usedPct(c: { used: number; assessed: number }): string | null {
         listed-last
       />
     </div>
-    <UnavailableBanner
-      v-if="!usageOn"
-      what="Used and assessed counts"
-      :missing="missingUsage"
-      testid="unavailable-catalog-usage"
-    />
 
     <div class="rounded-lg border border-border bg-card">
       <Table data-testid="catalog-table">
@@ -113,8 +94,6 @@ function usedPct(c: { used: number; assessed: number }): string | null {
             <TableHead>Document</TableHead>
             <TableHead class="text-right">Chunks</TableHead>
             <TableHead class="text-right">Retrieved</TableHead>
-            <TableHead v-if="usageOn" class="text-right">Assessed</TableHead>
-            <TableHead v-if="usageOn" class="text-right">Used</TableHead>
             <TableHead>Versions</TableHead>
             <TableHead>Last retrieved</TableHead>
           </TableRow>
@@ -128,7 +107,7 @@ function usedPct(c: { used: number; assessed: number }): string | null {
             >
               <th
                 scope="rowgroup"
-                :colspan="usageOn ? 8 : 6"
+                :colspan="6"
                 class="px-2 py-3 text-left align-middle font-normal"
               >
                 <UnattributedNote
@@ -200,41 +179,6 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                   >in {{ d.turns }} turns</span
                 >
               </TableCell>
-              <TableCell
-                v-if="usageOn"
-                class="text-right tabular-nums"
-                data-testid="cell-assessed"
-              >
-                <template v-if="d.assessed > 0">{{ d.assessed }}</template>
-                <span v-else class="text-xs text-muted-foreground"
-                  >not assessed</span
-                >
-              </TableCell>
-              <TableCell
-                v-if="usageOn"
-                class="text-right"
-                data-testid="cell-used"
-              >
-                <template v-if="d.assessed > 0">
-                  <NuxtLink
-                    v-if="conversationsOf(d)"
-                    :to="conversationsOf(d) ?? ''"
-                    class="tabular-nums text-primary underline-offset-2 hover:underline"
-                    title="Conversations that retrieved this document (not only those that used it)"
-                    :aria-label="`${d.used} used: conversations that retrieved ${d.sourceId}`"
-                    data-testid="link-used"
-                    @click.stop
-                    >{{ d.used }}</NuxtLink
-                  >
-                  <span v-else class="tabular-nums">{{ d.used }}</span>
-                  <span
-                    class="ml-1 text-xs text-muted-foreground tabular-nums"
-                    title="Share of the assessed retrievals where overlap was detected"
-                    >({{ usedPct(d) }})</span
-                  >
-                </template>
-                <span v-else class="text-xs text-muted-foreground">n/a</span>
-              </TableCell>
               <TableCell>
                 <span v-if="d.versions[0]" class="font-mono text-xs">{{
                   d.versions[0]
@@ -260,7 +204,7 @@ function usedPct(c: { used: number; assessed: number }): string | null {
               data-testid="catalog-chunks"
             >
               <TableCell />
-              <TableCell :colspan="usageOn ? 7 : 5" class="py-3">
+              <TableCell :colspan="5" class="py-3">
                 <template v-if="chunks && chunks.sourceId === d.sourceId">
                   <p
                     v-if="chunks.items.length === 0"
@@ -277,11 +221,7 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                     {{ chunks.items.length === 1 ? "chunk" : "chunks" }} of
                     <code class="font-mono">{{
                       d.sourceId ?? "unattributed retrievals"
-                    }}</code>: chunk id, times retrieved<template
-                      v-if="usageOn"
-                    >
-                      , times used of times assessed</template
-                    >, version.
+                    }}</code>: chunk id, times retrieved, version.
                   </p>
                   <ul
                     v-if="chunks.items.length > 0"
@@ -290,7 +230,7 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                     <li
                       v-for="c in chunks.items"
                       :key="c.itemRef"
-                      class="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-6 px-3 py-2 text-sm"
+                      class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-6 px-3 py-2 text-sm"
                       data-testid="catalog-chunk-row"
                     >
                       <code class="truncate font-mono text-[13px]">{{
@@ -299,13 +239,6 @@ function usedPct(c: { used: number; assessed: number }): string | null {
                       <span class="tabular-nums"
                         >{{ c.retrieved }} retrieved</span
                       >
-                      <span
-                        v-if="usageOn"
-                        class="tabular-nums text-muted-foreground"
-                      >
-                        {{ c.used }} used of {{ c.assessed }} assessed ·
-                        {{ usedPct(c) ?? "not assessed" }}
-                      </span>
                       <span class="font-mono text-xs text-muted-foreground">{{
                         c.versions[0]
                       }}</span>
@@ -335,10 +268,9 @@ function usedPct(c: { used: number; assessed: number }): string | null {
         </TableBody>
       </Table>
     </div>
-    <p v-if="usageOn" class="text-xs text-muted-foreground">
-      Used = the answer shares text with the chunk. Retrieved and Used open the
-      conversations that retrieved the document. A chunk counts once per turn.
-      Rates show only where at least one retrieval was assessed.
+    <p class="text-xs text-muted-foreground">
+      Retrieved opens the conversations that retrieved the document. A chunk
+      counts once per turn.
     </p>
   </div>
 </template>

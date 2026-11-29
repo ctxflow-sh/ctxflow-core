@@ -30,6 +30,7 @@ import {
   MAX_ATTENTION,
   TURNS_SPARK_DAYS,
   type AttentionItem,
+  type DeliveredSummary,
   type HealthFigureId,
   type HealthQuery,
   type HealthSummary,
@@ -48,6 +49,7 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { indexHealth, sourceFreshness } from "./data-views";
 import { readNeverRetrieved } from "./data-views-retrieval";
+import { readDelivered } from "./delivered";
 import { c6Aggregate } from "./lineage";
 import {
   anyRetrievalCall,
@@ -68,14 +70,14 @@ const FIGURE_REQUIRES: Record<HealthFigureId, readonly SignalId[]> = {
   "missing-retrieval": OMISSION_CATALOG.no_retrieval.requires,
   "never-retrieved": DATA_VIEW_CATALOG["never-retrieved"].requires,
   "failed-tools": OMISSION_CATALOG.tool_failed.requires,
-  "context-used": METRIC_CATALOG.M8.requires,
+  "context-delivered": DATA_VIEW_CATALOG.delivered.requires,
   "index-lag": DATA_VIEW_CATALOG["index-health"].requires,
 };
 
 /** Every figure that can be "not measured", in display order. */
 const FIGURE_IDS: readonly HealthFigureId[] = [
   ...HEALTH_TILES,
-  "context-used",
+  "context-delivered",
   "index-lag",
 ];
 
@@ -355,6 +357,7 @@ export async function environmentHealth(
     index,
     caps,
     sources,
+    delivered,
   ] = await Promise.all([
     c6.then((given) => environmentMetrics(tx, chain, query, given)),
     turnsOf(tx, chain, query),
@@ -367,6 +370,7 @@ export async function environmentHealth(
     sourcesKnown
       ? sourceFreshness(tx, chain, { ...query, limit: MAX_ATTENTION })
       : null,
+    readDelivered(tx, chain, query),
   ]);
   const stale = metricFigure(metrics.metrics, "C6");
   const staleDocs = (await c6)?.staleSources ?? { rows: [], total: 0 };
@@ -389,7 +393,16 @@ export async function environmentHealth(
     index.lag,
     (v) => ({ medianS: v.medianS, p95S: v.p95S }),
   );
-  const contextUsed = metricFigure(metrics.metrics, "M8");
+  const deliveredFigure = delivered.result;
+  const contextDelivered: Figure<DeliveredSummary> =
+    deliveredFigure.status !== "unavailable" &&
+    deliveredFigure.value.perTurn === null
+      ? unavailable("No turns in this range", null)
+      : mapFigure(deliveredFigure, (v): DeliveredSummary => ({
+          chunks: v.chunks,
+          turns: v.turns,
+          perTurn: v.perTurn ?? 0,
+        }));
 
   const collected = caps.signals.filter((s) => s.collected);
   const attention: AttentionItem[] = [
@@ -437,7 +450,7 @@ export async function environmentHealth(
     lastTurnAt: turns.lastTurnAt?.toISOString() ?? null,
     tiles,
     turnsByDay: turns.byDay,
-    contextUsed,
+    contextDelivered,
     indexLag,
     dataReceived: {
       active: collected.filter((s) => s.state === "active").length,
@@ -449,7 +462,11 @@ export async function environmentHealth(
       Math.max(0, attention.length - MAX_ATTENTION) +
       (staleDocs.total - staleDocs.rows.length),
     notMeasured: notMeasuredOf(
-      { ...tiles, "context-used": contextUsed, "index-lag": indexLag },
+      {
+        ...tiles,
+        "context-delivered": contextDelivered,
+        "index-lag": indexLag,
+      },
       present,
     ),
   };

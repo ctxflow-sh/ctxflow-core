@@ -140,6 +140,7 @@ export const DATA_VIEW_IDS = [
   "index-health",
   "sources",
   "never-retrieved",
+  "delivered",
 ] as const;
 export type DataViewId = (typeof DATA_VIEW_IDS)[number];
 
@@ -162,6 +163,12 @@ export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
     definition:
       "Live chunks and documents that no agent retrieved in the range.",
     requires: ["S4", "S9"],
+  },
+  delivered: {
+    label: "Context delivered",
+    definition:
+      "Chunks given to the model: the items a retrieval or tool call of the turn returned, counted once per turn. Says what the model was handed, not what it did with it.",
+    requires: ["S4"],
   },
 };
 
@@ -399,4 +406,46 @@ export interface NeverRetrieved {
   environmentId: string;
   range: AppliedRange;
   result: Figure<NeverRetrievedContent>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// delivered: `GET /api/environments/:environmentId/data/delivered`
+// ---------------------------------------------------------------------------------------------
+
+/** Turns that were delivered a number of chunks in the range `label` (`0`, `1`, `2-3`, `4-6`, `7+`). */
+export interface DeliveredBucket {
+  label: string;
+  turns: number;
+}
+
+/** A document (C1 `source_id`) and how many times its chunks were delivered. */
+export interface DeliveredDocument {
+  sourceId: string;
+  /** Distinct (turn, chunk) pairs of the document. */
+  delivered: number;
+  /** Distinct turns that were delivered one of its chunks. */
+  turns: number;
+}
+
+/** Most documents {@link DeliveredContent.topDocuments} lists. */
+export const DELIVERED_TOP_DOCUMENTS = 5;
+
+export interface DeliveredContent {
+  /** Chunks delivered in the range: distinct (turn, chunk) pairs. */
+  chunks: number;
+  /** Turns in the range, with or without delivered chunks. */
+  turns: number;
+  /** Chunks over turns; null when the range has no turn. */
+  perTurn: number | null;
+  /** Turns by chunks delivered, in bucket order; the buckets add up to `turns`. */
+  distribution: DeliveredBucket[];
+  /** Documents with most chunks delivered, at most {@link DELIVERED_TOP_DOCUMENTS}; chunks with no `source_id` are not listed. */
+  topDocuments: DeliveredDocument[];
+}
+
+/** Response of `GET .../data/delivered`. */
+export interface Delivered {
+  environmentId: string;
+  range: AppliedRange;
+  result: Figure<DeliveredContent>;
 }

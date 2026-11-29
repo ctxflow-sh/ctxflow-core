@@ -18,7 +18,6 @@ export const DOCS = {
   ragTurn: docsUrl("/instrument/retrieval/#a-complete-rag-turn"),
   sourceIdentity: docsUrl("/instrument/retrieval/#source-identity"),
   ingestion: docsUrl("/instrument/ingestion/"),
-  contextUsage: docsUrl("/concepts/context-usage/"),
   collectorDeploy: docsUrl("/collector/deploy/"),
 } as const;
 
@@ -40,7 +39,6 @@ const SIGNAL_GUIDE: Partial<Record<SignalId, string>> = {
   S4: DOCS.ragTurn,
   S5: DOCS.sourceIdentity,
   S6: DOCS.sourceIdentity,
-  S7: DOCS.contextUsage,
   S9: DOCS.ingestion,
   S10: DOCS.ingestion,
 };

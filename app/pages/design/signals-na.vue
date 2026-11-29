@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   HIDDEN_METRICS,
   RAG_CAPS,
+  RAG_DELIVERED,
   RAG_METRICS,
   RAG_OMISSIONS,
   RAG_TURN,
@@ -108,6 +109,7 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
           >
             <UsageOverview
               :metrics="RAG_METRICS"
+              :delivered="RAG_DELIVERED"
               :omissions="RAG_OMISSIONS"
               :issue-counts="null"
               :range="{}"
@@ -124,6 +126,7 @@ const turnUnavailable = RAG_OMISSIONS.kinds.filter(
           >
             <UsageOverview
               :metrics="RAG_METRICS"
+              :delivered="RAG_DELIVERED"
               :omissions="RAG_OMISSIONS"
               :caps="RAG_CAPS"
               :issue-counts="null"

@@ -119,7 +119,7 @@ const DOT: Record<C6State, string> = {
               <span>{{ c.state }}</span>
             </span>
           </p>
-          <ChunkList :items="LINEAGE_CHUNKS" :usage="null" />
+          <ChunkList :items="LINEAGE_CHUNKS" />
           <p class="mt-3 max-w-2xl text-xs text-muted-foreground">
             The source state (C6) and the index validity (C4) are separate. The
             gift-cards chunk is not in the index and its source is deleted. The

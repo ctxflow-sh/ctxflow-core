@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Chunks of one retrieval: rank, score, provenance (source id and version), usage and lineage
+ * Chunks of one retrieval: rank, score, provenance (source id and version) and lineage
  * (C6 source state and C4 index validity at the retrieval time, each with its reason and evidence).
  */
 import { ChevronRight, CircleHelp, PlugZap } from "@lucide/vue";
@@ -9,28 +9,17 @@ import {
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   type ContextItemView,
-  type ItemUsage,
 } from "#shared/agent-read";
 import LatestSource from "@/components/views/LatestSource.vue";
 import LineageBadge from "@/components/views/LineageBadge.vue";
-import UsageBadge from "@/components/views/UsageBadge.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatClock, formatScore, shortHash } from "@/lib/format";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { C4_LABEL } from "@/lib/lineage";
 
-const props = defineProps<{
+defineProps<{
   items: ContextItemView[];
-  /** Usage verdicts by item ref; null when S7 is absent (usage column hidden). */
-  usage: ItemUsage[] | null;
-  /** The turn's assessment is incomplete: verdicts are shown muted. */
-  provisional?: boolean;
 }>();
-
-/** Verdict of an item, null when not scored. */
-function usageOf(ref: string): ItemUsage | null {
-  return props.usage?.find((u) => u.ref === ref) ?? null;
-}
 
 interface EvidenceRow {
   label: string;
@@ -112,7 +101,7 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
     <li
       v-for="c in items"
       :key="c.ref"
-      class="grid grid-cols-[1.5rem_1fr] items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:grid-cols-[1.5rem_minmax(0,1fr)_7rem_auto]"
+      class="grid grid-cols-[1.5rem_1fr] items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:grid-cols-[1.5rem_minmax(0,1fr)_7rem]"
       data-testid="chunk-row"
       :data-ref="c.ref"
     >
@@ -169,12 +158,6 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
         <span class="w-9 text-right font-mono text-xs tabular-nums">{{
           formatScore(c.score)
         }}</span>
-      </div>
-      <div
-        v-if="usage !== null"
-        class="col-start-2 sm:col-start-auto sm:justify-self-end"
-      >
-        <UsageBadge :usage="usageOf(c.ref)" :provisional="provisional" />
       </div>
 
       <div class="col-span-full mt-1 sm:pl-9" data-testid="lineage">

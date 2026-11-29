@@ -9,7 +9,6 @@ import {
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   type ContextItemView,
-  type ItemUsage,
   type OmissionCounts,
   type ToolCallView,
   type TurnDetail,
@@ -32,8 +31,6 @@ export interface ChunkRow {
   /** `ctxflow.source_id`, the document people know; null when the retriever declared none. */
   document: string | null;
   version: string | null;
-  /** Verdict; null when not scored or usage is not measured (then the row shows nothing). */
-  usage: ItemUsage | null;
   flag: ChunkFlag | null;
 }
 
@@ -114,7 +111,6 @@ export function callRows(turn: TurnDetail): CallRow[] {
     if (pair) pair.push(c);
     else groups.push([c]);
   }
-  const verdicts = turn.usage?.items ?? [];
   return groups.flatMap((spans): CallRow[] => {
     const first = spans[0];
     if (first === undefined) return [];
@@ -136,7 +132,6 @@ export function callRows(turn: TurnDetail): CallRow[] {
           item,
           document: item.declaredC1?.[DECLARED_SOURCE_ID] || null,
           version: item.declaredC1?.[DECLARED_SOURCE_VERSION] || null,
-          usage: verdicts.find((v) => v.ref === item.ref) ?? null,
           flag: flagOf(item),
         })),
         truncated: withItems.contextItemsTruncated,
@@ -162,11 +157,9 @@ export interface Measured {
   noRetrieval: boolean;
   /** A low-confidence `no_retrieval` is on this turn: it used tools but no retrieval (not counted, not amber). */
   noRetrievalLow: boolean;
-  /** The usage assessment of the turn is incomplete: its verdicts may change. */
-  usageProvisional: boolean;
 }
 
-/** The figures of the retrieval: chunks, how many used, how many stale. */
+/** The figures of the retrieval: chunks delivered and how many are stale. */
 function retrievalParts(
   retrievals: CallRow[],
   measured: Measured,
@@ -190,14 +183,6 @@ function retrievalParts(
       tone: "neutral",
     },
   ];
-  const scored = chunks.filter((c) => c.usage !== null);
-  // Verdicts of an incomplete assessment are provisional: no final figure.
-  if (scored.length > 0 && !measured.usageProvisional) {
-    parts.push({
-      text: `${scored.filter((c) => c.usage?.used === true).length} used`,
-      tone: "neutral",
-    });
-  }
   const stale = chunks.filter((c) => c.item.lineage.sourceState === "stale");
   if (stale.length > 0) {
     parts.push({ text: `${stale.length} stale`, tone: "attention" });
@@ -205,7 +190,7 @@ function retrievalParts(
   return parts;
 }
 
-/** "3 chunks · 0 used · 3 stale · 1 tool failed": figures first, colour only where it matters. */
+/** "3 chunks · 3 stale · 1 tool failed": figures first, colour only where it matters. */
 export function summaryOf(
   turn: TurnDetail,
   calls: CallRow[],
@@ -236,9 +221,8 @@ export function summaryOf(
 }
 
 /**
- * State of a turn tab: red failed tool, amber stale or missing retrieval, grey unused context
- * only; null when the turn has nothing to show or the kinds are not measured (never a dot from
- * a null).
+ * State of a turn tab: red failed tool, amber stale or missing retrieval; null when the turn has
+ * nothing to show or the kinds are not measured (never a dot from a null).
  */
 export function tabTone(
   counts: OmissionCounts,
@@ -247,7 +231,6 @@ export function tabTone(
   if ((counts.stale_context ?? 0) > 0 || (counts.no_retrieval ?? 0) > 0) {
     return "attention";
   }
-  if ((counts.context_ignored ?? 0) > 0) return "neutral";
   return null;
 }
 

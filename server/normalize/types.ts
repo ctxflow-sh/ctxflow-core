@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import type { JsonValue } from "../ledger";
-import type { DeclaredC1, UsageNotEvaluated } from "../semconv";
+import type { DeclaredC1 } from "../semconv";
 
 // --- Ledger payloads, read back from jsonb with zod (no casts) ---
 
@@ -275,40 +275,6 @@ export interface ContextItemDraft {
   prov: Provenance;
 }
 /**
- * What a `ctxflow.usage` span says about one context item (M07 T5). `traceId` and `spanRef` are
- * the usage span's own; `turnTraceId` is the trace of the turn the usage refers to (the span's own
- * trace unless the span names another), `turnSpanRef` the turn span it declares, if any.
- * Natural key: `turnTraceId`, `itemRef`, `scoringMethod` (see `usage.ts`).
- */
-export interface UsageDraft {
-  traceId: string;
-  spanRef: string;
-  startedAt: Date;
-  turnTraceId: string;
-  turnSpanRef?: string;
-  itemRef: string;
-  scoringMethod: string;
-  score?: number;
-  threshold?: number;
-  used: boolean;
-  complete?: boolean;
-  prov: Provenance;
-}
-/**
- * A `ctxflow.usage` span that says the turn was not evaluated (M09 T3b). Not a usage draft: no
- * item is scored. `turnTraceId` as in `UsageDraft`. Natural key: `turnTraceId`, `reason`.
- */
-export interface UnevaluatedDraft {
-  traceId: string;
-  spanRef: string;
-  startedAt: Date;
-  turnTraceId: string;
-  reason: UsageNotEvaluated;
-  skippedItems: number;
-  prov: Provenance;
-}
-
-/**
  * An `index.change` or `source.version` span the core cannot use: a required attribute is missing
  * or one is invalid. `message` is the attribute key only, never a value (the runner logs it).
  */
@@ -388,7 +354,7 @@ export interface PipelineSpanDraft {
   embedModel?: string;
   prov: Provenance;
 }
-/** A signal read from one span (S7, S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */
+/** A signal read from one span (S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;
   seenAt: Date;
@@ -404,8 +370,6 @@ export interface Entities {
   toolCalls: ToolCallDraft[];
   contextItems: ContextItemDraft[];
   llmCalls: LlmCallDraft[];
-  usage: UsageDraft[];
-  unevaluated: UnevaluatedDraft[];
   indexEvents: IndexEventDraft[];
   sourceEvents: SourceEventDraft[];
   pipelineSpans: PipelineSpanDraft[];
@@ -422,8 +386,6 @@ export function emptyEntities(): Entities {
     toolCalls: [],
     contextItems: [],
     llmCalls: [],
-    usage: [],
-    unevaluated: [],
     indexEvents: [],
     sourceEvents: [],
     pipelineSpans: [],

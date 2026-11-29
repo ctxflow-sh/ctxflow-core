@@ -44,7 +44,7 @@ Save as `agent.py`. It uses a fake LLM, so it needs no model key.
 import ctxflow_otel
 from opentelemetry import trace
 
-provider = ctxflow_otel.init()  # identity + usage, exporter from OTEL_* variables
+provider = ctxflow_otel.init()  # identity, exporter from OTEL_* variables
 tracer = trace.get_tracer("my-agent")
 
 
@@ -70,7 +70,7 @@ The core links turns to a conversation and a user through `session.id` (or `gen_
 
 ### Instrument retrieval, tools and the answer (RAG)
 
-The minimal agent shows only a model call. To see which documents the agent retrieved, whether it used them, tool failures and tokens, the turn needs this shape: one trace per user turn, with a root span `agent.turn`, a retriever span, a tool span and a model span. `rag_agent.py` below is a complete example with a fake LLM (about 50 lines). It uses the public constants of `ctxflow_semconv` (imported as `sc`); there are no other helpers.
+The minimal agent shows only a model call. To see which documents the agent retrieved, tool failures and tokens, the turn needs this shape: one trace per user turn, with a root span `agent.turn`, a retriever span, a tool span and a model span. `rag_agent.py` below is a complete example with a fake LLM (about 50 lines). It uses the public constants of `ctxflow_semconv` (imported as `sc`); there are no other helpers.
 
 ```python
 import json
@@ -121,7 +121,7 @@ def answer(question: str) -> str:
         reply = "Shipping takes 3 to 5 days."  # fake LLM answer
         turn.set_attribute(
             "output.value", reply
-        )  # plain-text answer: usage compares it with the items
+        )  # plain-text answer
         return reply
 
 
@@ -137,17 +137,11 @@ What each part does:
 - **Tool span** (`execute_tool <name>`, kind `TOOL`, `tool.name`): the failure is the **span status ERROR**. An exception that leaves the `with tracer.start_as_current_span(...)` block sets it for you; otherwise call `span.set_status(StatusCode.ERROR)`. `ctxflow.tool.status` (`OK` or `ERROR`) is **optional**: the core reads it first if present, and falls back to the span status. You do not need it.
 - **Tokens and model**: on the model span set `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), `gen_ai.request.model` (or `gen_ai.response.model`) and `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`. The core recognizes a model call by `gen_ai.operation.name`; without it the usage attributes are ignored and the turn shows tokens and model as "n/a".
 
-<a id="usage-sdk"></a>
+### Item identity in the SDK
 
-### Usage analytics in the SDK (signal S7)
+The usage of the context is no longer scored (the SDK stopped in 0.3). The core only states which chunks were delivered to the model; a `ctxflow.usage` span from an older SDK or collector is accepted and ignored.
 
-When a turn ends (its local root span: no parent, or a parent in another process), the SDK compares the answer with the text of the items the turn retrieved and emits one `ctxflow.usage` span with **ids and scores only**. The text is read in your process. Nothing else to install: it works with `init()`, `attach()` and `ctxflow-instrument`.
-
-- **Method**: `lexical-overlap-v1`: the share of the answer's word 3-grams (lowercase, no accents) that also occur in the item. An item counts as used at a score of 0.2 or more. Items without text are not scored and the turn is marked incomplete.
-- **Where the items come from**: retriever spans with OpenInference (`retrieval.documents.N.document.*`) or OTel GenAI (`gen_ai.retrieval.documents`) attributes, from your own code or an instrumentation in the same process. The answer is the plain-text `output.value` of the root span, or the output of the last model span (OpenInference, OTel GenAI or OpenLLMetry). For retrieval in **another process** (an MCP server), the agent scores the **result of the retrieval tool**: mark that tool span with `ctxflow.retrieval.tool=true` (or list the tool name in `CTXFLOW_USAGE_RETRIEVAL_TOOLS`), and make the result JSON with a list of `{id, text}` objects (also under `documents`, `results`, `items` or `chunks`, or inside the text of an MCP `CallToolResult`). Only entries with an id **and** a text count. The result of any other tool is never read: an order list is not retrieved context.
-- **Settings**: `CTXFLOW_USAGE=off` disables it (default `on`). The usage span carries the chunk ids as stored. `CTXFLOW_USAGE_RETRIEVAL_TOOLS` lists retrieval tool names (comma separated). `CTXFLOW_USAGE_THRESHOLD` sets the score, above 0 and up to 1, from which an item counts as used (default `0.2`). If the SDK already scored a trace, the collector's `usage` processor skips it (see [Usage analytics for third-party instrumentation](#usage-collector)), and so does the core (see [Usage computed by the core](#usage-core)).
-
-Each retrieval span also gets, from the same moment, the identity of what the vector store returned: `ctxflow.retrieval.item_ids` (each chunk id as stored), `ctxflow.retrieval.item_hashes` (sha256 of the text after Unicode NFC and one space per whitespace run) and `ctxflow.retrieval.item_verifiable` (false for an item with neither id nor text). They are measured on the retriever span, so before any reranker, compressor or snippet step that runs after it. A retriever that wraps a compressor reports what it returns.
+Each retrieval span also gets the identity of what the vector store returned: `ctxflow.retrieval.item_ids` (each chunk id as stored), `ctxflow.retrieval.item_hashes` (sha256 of the text after Unicode NFC and one space per whitespace run) and `ctxflow.retrieval.item_verifiable` (false for an item with neither id nor text). They are measured on the retriever span, so before any reranker, compressor or snippet step that runs after it. A retriever that wraps a compressor reports what it returns.
 
 The ingestion extras give the write side the same identity: `ctxflow.chunks.ids` with `ctxflow.chunks.text_hashes` (same hash as `item_hashes`, over the chunk text as stored) on the chunk, embed and upsert spans, and `source_id`, `source_version` and `source_hash` on every document read, changed or not. Example: `examples/usage/ingest_and_read.py` (`ingest` and `read` steps).
 
@@ -172,30 +166,6 @@ Without `ctxflow.source_hash` every retrieved item shows C6 as `unknown` with re
 Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinference-instrumentation-langchain` or `-llama-index`, calling its `Instrumentor().instrument()` after `ctxflow_otel.init()`) these spans, with these attributes, are created for you. You only add the identity (`ctxflow_otel.conversation(...)`) and, for the catalog and C6, the `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` keys in the document metadata.
 
 ## 4A. Topology A: SDK → collector → core
-
-<a id="usage-collector"></a>
-
-### Usage analytics for third-party instrumentation (collector)
-
-If the app is instrumented by someone else's library (OpenInference for LangChain or LlamaIndex, OTel GenAI, OpenLLMetry) and does **not** run the ctxflow SDK, the collector scores usage (signal S7) for you. The `usage` processor of the gateway config groups the spans of each trace, takes the answer and the retrieved items out of the same attributes the SDK reads, computes the same score (`lexical-overlap-v1`, same threshold, same shared conformance vectors) and emits the `ctxflow.usage` span (ids, scores, flags). Nothing to install: the processor is in the image and in `make collector`, and the config lists it.
-
-- **Set in the app:** nothing if there is no SDK. Point the app's OTLP exporter at the collector (`http://collector:4318`). The app must send the text: a turn without text is not scored.
-- **Skipped when the SDK already scored it:** a trace that carries a `ctxflow.usage` span is not scored again. Apps with the ctxflow SDK need nothing here.
-- **Chunk ids:** they leave as stored.
-- **Not created here:** the per-item ID and hash of the read side (`ctxflow.retrieval.item_ids`, `item_hashes`) come from the SDK. The collector never creates them, so third-party spans give usage (S7) but no hash join for the index.
-- **When the score arrives:** after the root span ended and the trace was quiet for `settle` (8 s), or after `idle_timeout` (30 s) without a root (the turn is then marked incomplete). Memory is bounded (`max_traces`, `max_bytes`, `max_trace_bytes`, `ttl`); a trace evicted for size is never scored, and a turn that hit the per-trace limit is marked incomplete. Set `usage.enabled: false` in `config.gateway.yaml` to turn it off, or `usage.threshold` to change the cut (default 0.2).
-
-<a id="usage-core"></a>
-
-### Usage computed by the core
-
-An app that runs neither the ctxflow SDK nor the collector still gets usage (signal S7) when its project stores text («Store text» on, the default): the core runs the same scorer (`lexical-overlap-v1`, threshold 0.2, same shared conformance vectors, except four SDK-only turn cases that read the result of a retrieval tool) while it normalizes a trace, on the stored text of the answer and of the retrieved items (OpenInference, OTel GenAI or OpenLLMetry attributes). Nothing to install and nothing to set in the app beyond sending the text.
-
-- **The SDK verdict wins:** a turn that a `ctxflow.usage` span speaks for (from the SDK or the collector, before or after the turn's spans) keeps that verdict. The core's rows for it are removed when such a span arrives.
-- **No text, no verdict:** with «Store text» off, or when the answer or the item texts were not sent (or expired by the retention of the project), the core computes nothing and the turn stays without a verdict. It is not an error.
-- **Expired text:** when the text of a turn has expired (retention) and a later span of that turn makes the core rebuild it, the core rows of that turn are removed, because they can no longer be computed.
-- **Limits:** the core scores the text it stored, which is cut at 64 KiB per attribute; a turn whose text was cut or left out is marked incomplete. A retrieval tool in another process that only returns its result as a tool result (no retrieval span in the trace) is not scored by the core: use the SDK.
-- **Scope:** the text of a trace is read only from the environment of that trace.
 
 ### Run the collector
 
@@ -293,7 +263,7 @@ The text goes to the core as the app wrote it.
 
 Pre-release builds had an edge worker (`ctxflow-edge-worker`, image `ghcr.io/oscarrollo/ctxflow-edge-worker`). It is retired (ADR-013) and is not part of 0.2.0, nor are its three jobs:
 
-- **Usage (`ctxflow-edge-worker usage`):** the SDK scores each turn in your process, and the collector's `usage` processor scores third-party instrumentation. Remove the `worker` service and the `--config=/etc/ctxflow/worker.yaml` argument (that file is no longer in the image: the collector does not start with it).
+- **Usage (`ctxflow-edge-worker usage`):** the usage judgement was removed: nothing replaces it. Remove the `worker` service and the `--config=/etc/ctxflow/worker.yaml` argument (that file is no longer in the image: the collector does not start with it).
 - **Observers (`observe index`, `observe source`) and signed adapters:** ctxflow no longer reads your database or your document store. The index is observed from what writes it: the ingestion extras of the SDK (`ingest.*` spans) and the vector store client spans of OpenInference and OpenLLMetry. Remove the observer services, their SQLite state volume, the view's read-only role and `CTXFLOW_ADAPTER_PUBLIC_KEY`.
 - **Health check (`ctxflow-edge-worker check`):** now `ctxflow-otel check` in the SDK (section 6).
 
@@ -355,7 +325,7 @@ The collector health check (`curl localhost:13133`) only says the collector proc
 ```sh
 # topology B, on the agent host
 OTEL_EXPORTER_OTLP_ENDPOINT=https://core.example.com OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20API_KEY" ctxflow-otel check
-# ok: config: usage on
+# ok: config: ok
 # ok: exporter sends to the ctxflow core at https://core.example.com/v1/traces, key accepted
 # ok: identity: key targets project "Support Bot", environment "Development", last event 3 min ago
 

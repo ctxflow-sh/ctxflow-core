@@ -796,7 +796,7 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
       id: "never-retrieved",
       label: "Never retrieved",
     });
-    expect(s4.unlocks.map((u) => u.id)).toContain("M8");
+    expect(s4.unlocks.map((u) => u.id)).toContain("C6");
 
     // Collected but never seen: the integration and the guide section.
     const s10 = signalOf(caps, "S10");
@@ -812,8 +812,8 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     expect(s10.unlockedBy).toContain("ingest.parse");
     expect(s10.unlocks.map((u) => u.id)).toContain("C6");
 
-    // S8 and S11 are never recorded by this version: no unlock that cannot happen.
-    for (const id of ["S8", "S11"]) {
+    // S7, S8 and S11 are never recorded by this version: no unlock that cannot happen.
+    for (const id of ["S7", "S8", "S11"]) {
       const s = signalOf(caps, id);
       expect(s).toMatchObject({
         present: false,
@@ -826,7 +826,7 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     }
   });
 
-  it("marks S2-S7 as stopped when they were last seen over 7 days before the last turn", async () => {
+  it("marks S2-S6 as stopped when they were last seen over 7 days before the last turn", async () => {
     const t = await seedTenant(admin, "caps-stopped");
     const cookie = await seedSession(admin, t);
     // Turn 1 (2027-01-01) has identity, a tool call and a retrieval; turn 2 (2027-01-15) is an agent span only.

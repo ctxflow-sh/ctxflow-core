@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Omissions as compact linked rows: icon · name · count · bar, each opening Conversations filtered
- * by that issue. "Unused context" comes last, grey, and stays out of the issue total. A kind the
+ * by that issue. A kind the
  * environment cannot compute is a row with "n/a" and its reason, never a 0.
  */
 import { ChevronRight } from "@lucide/vue";
@@ -41,12 +41,10 @@ const rows = computed(() =>
   }),
 );
 const total = computed(() =>
-  rows.value
-    .filter((r) => r.spec.actionable)
-    .reduce((n, r) => n + (r.kind.count ?? 0), 0),
+  rows.value.reduce((n, r) => n + (r.kind.count ?? 0), 0),
 );
 const measured = computed(() =>
-  rows.value.some((r) => r.spec.actionable && r.kind.status === "available"),
+  rows.value.some((r) => r.kind.status === "available"),
 );
 </script>
 
@@ -78,8 +76,7 @@ const measured = computed(() =>
           {{ r.spec.info }}
         </p>
         <p class="text-muted-foreground">
-          Count: items. Bar: share of conversations with the issue. "Unused
-          context" is not added to the total.
+          Count: items. Bar: share of conversations with the issue.
         </p>
       </InfoPopover>
     </h3>
@@ -102,7 +99,6 @@ const measured = computed(() =>
       <li
         v-for="r in rows"
         :key="r.spec.slug"
-        :class="!r.spec.actionable ? 'border-t border-border' : ''"
         :data-testid="`issue-row-${r.spec.slug}`"
         :data-status="r.kind.status"
       >
@@ -117,15 +113,11 @@ const measured = computed(() =>
             :class="['size-4', TONE_TEXT[r.spec.tone]]"
             aria-hidden="true"
           />
-          <span
-            class="truncate text-sm"
-            :class="r.spec.actionable ? '' : 'text-muted-foreground'"
-            >{{ r.spec.label }}</span
-          >
+          <span class="truncate text-sm">{{ r.spec.label }}</span>
           <span
             class="text-right text-sm font-semibold tabular-nums"
             :class="
-              r.spec.actionable && (r.kind.count ?? 0) > 0
+              (r.kind.count ?? 0) > 0
                 ? TONE_TEXT[r.spec.tone]
                 : 'text-muted-foreground'
             "
