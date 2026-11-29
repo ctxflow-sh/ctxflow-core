@@ -1,8 +1,6 @@
 /**
  * Environment signals S1-S6 (M06 T7), derived from the canonical rows, that is, from the result of
- * `dedup` and not from raw adapter candidates (a CHAIN candidate that loses must not count). S7
- * is the exception: a usage span is not an entity, so it is read from the span (see the ctxflow
- * adapter) and merged like any aggregate.
+ * `dedup` and not from raw adapter candidates (a CHAIN candidate that loses must not count).
  *
  * Incremental and exact. A trace adds one `signal_contribution` row per signal it supports or
  * could support. After a batch only the touched traces are recomputed from their canonical rows;

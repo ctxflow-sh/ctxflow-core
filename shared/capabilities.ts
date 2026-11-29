@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { UsageNotEvaluated } from "../server/semconv";
 import type { SignalUnlock } from "./data-views";
 
 /** Signals of core-architecture §2.5, in order. Single source: the `signal_kind` DB enum is built from it. */
@@ -18,7 +17,7 @@ export const SIGNALS = [
 ] as const;
 export type SignalId = (typeof SIGNALS)[number];
 
-/** Signals the normalizer derives from the canonical rows; S7 is aggregated from spans. */
+/** Signals the normalizer derives from the canonical rows. */
 export const DERIVED_SIGNALS = ["S1", "S2", "S3", "S4", "S5", "S6"] as const;
 
 /** What each signal is and the integration that unlocks it (core-architecture §2.5). */
@@ -28,7 +27,7 @@ export const SIGNAL_CATALOG: Record<
     name: string;
     /** The integration that unlocks it; for a signal this version does not collect, the release that brings it. */
     unlockedBy: string;
-    /** False when this version of the core never records the signal (S8, S11). */
+    /** False when this version of the core never records the signal (S7, S8, S11). */
     collected: boolean;
   }
 > = {
@@ -66,10 +65,10 @@ export const SIGNAL_CATALOG: Record<
       "Item text hashes (ctxflow.retrieval.item_hashes) from the ctxflow SDK, or the text of the retrieved documents (retrieval.documents.{i}.document.content) on the retriever spans",
   },
   S7: {
-    collected: true,
+    collected: false,
     name: "Usage",
     unlockedBy:
-      "ctxflow.usage spans from the ctxflow SDK or the ctxflow collector, or the text of the answer and of the retrieved items (the project stores text; the core scores it)",
+      "Not collected by this version: the context-usage judgement was removed, and ctxflow.usage spans are accepted and ignored",
   },
   S8: {
     collected: false,
@@ -109,9 +108,9 @@ interface SignalCoverage {
 }
 
 /**
- * `active`: arriving. `stopped`: S2-S7 seen, then silent while turns (S1) keep arriving (the last
+ * `active`: arriving. `stopped`: S2-S6 seen, then silent while turns (S1) keep arriving (the last
  * time it was seen is over 7 days before the last turn). `never_seen`: collected, never arrived.
- * `not_collected`: this version of the core never records it (S8, S11).
+ * `not_collected`: this version of the core never records it (S7, S8, S11).
  */
 export type SignalState = "active" | "stopped" | "never_seen" | "not_collected";
 
@@ -122,29 +121,10 @@ export const STOPPABLE_SIGNALS: readonly SignalId[] = [
   "S4",
   "S5",
   "S6",
-  "S7",
 ];
 
 /** A signal is `stopped` when its last event is more than this many days before the last turn. */
 export const STOPPED_AFTER_DAYS = 7;
-
-/** Why the usage evaluator did not evaluate a turn (`ctxflow.usage.not_evaluated` of the semconv registry). */
-export type NotEvaluatedReason = UsageNotEvaluated;
-
-/**
- * Turns the usage evaluator reported as not evaluated for `reason` (S7). They are not assessments: no
- * metric counts them, so `used` and `assessed` do not move. Only on S7, and only when there is at
- * least one.
- */
-interface SignalUnevaluated {
-  reason: NotEvaluatedReason;
-  /** Turns reported, all time (the count stops growing once the cause is fixed). */
-  turns: number;
-  /** ISO 8601, start time of the latest span that reported one. */
-  lastSeen: string;
-  /** Section of the guide that explains the fix (the context-usage guide). */
-  docsPath: string;
-}
 
 export interface SignalCapability {
   signal: SignalId;
@@ -157,7 +137,7 @@ export interface SignalCapability {
   coverage: SignalCoverage | null;
   /** The integration that unlocks the signal; null whenever it is present (also when `stopped`). */
   unlockedBy: string | null;
-  /** False in S8 and S11: this version of the core never records them. */
+  /** False in S7, S8 and S11: this version of the core never records them. */
   collected: boolean;
   state: SignalState;
   /** Whole days between this signal's `lastSeen` and the last turn; only when `stopped`. */
@@ -168,8 +148,6 @@ export interface SignalCapability {
   docsPath: string | null;
   /** Metrics, omission kinds and views that need this signal, derived from the catalogs. */
   unlocks: SignalUnlock[];
-  /** Turns the usage evaluator could not evaluate; null when there are none and for every signal but S7. */
-  unevaluated: SignalUnevaluated | null;
 }
 
 /**

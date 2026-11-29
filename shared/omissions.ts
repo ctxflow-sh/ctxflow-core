@@ -22,14 +22,8 @@ interface OmissionSpec {
   needsKnownC6?: true;
 }
 
-/** Catalog of the kinds. Wording: "no overlap detected", never "ignored" (precision unknown). */
+/** Catalog of the kinds. */
 export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
-  context_ignored: {
-    label: "Retrieved context with no overlap detected",
-    definition:
-      "A retrieved item scored by lexical-overlap-v1 (3-grams, threshold 0.2) whose text does not overlap the answer, in a turn whose usage assessment is complete. It is 'no overlap detected', not proof that the agent ignored the item: the precision against human judgment is unknown.",
-    requires: ["S4", "S7"],
-  },
   no_retrieval: {
     label: "Turn without retrieval",
     definition:
@@ -62,7 +56,6 @@ export type OmissionsQuery = z.infer<typeof omissionsQuerySchema>;
 interface OmissionEvidence {
   toolCallIds: number[];
   contextItemIds: number[];
-  usageAssessmentIds: number[];
   /** `evidence_event.seq` of those rows and of the turn, sorted, without repeats. */
   evidenceIds: number[];
 }

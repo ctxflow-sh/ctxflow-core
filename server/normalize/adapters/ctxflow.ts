@@ -1,10 +1,4 @@
-import {
-  SEMCONV_VERSION,
-  USAGE_NOT_EVALUATED,
-  USAGE_SKIPPED_ITEMS,
-  UsageNotEvaluated,
-  pickC1,
-} from "../../semconv";
+import { SEMCONV_VERSION, pickC1 } from "../../semconv";
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
@@ -43,15 +37,7 @@ import {
   SOURCE_ID,
   SOURCE_VERSION,
   SOURCE_VERSION_SPAN,
-  USAGE_CHUNK_IDS,
-  USAGE_COMPLETE,
-  USAGE_METHOD,
-  USAGE_RECORD_IDS,
-  USAGE_SCORES,
   USAGE_SPAN_NAME,
-  USAGE_THRESHOLD,
-  USAGE_USED_CHUNK_IDS,
-  USAGE_USED_RECORD_IDS,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
 import {
@@ -91,8 +77,7 @@ import {
  * Span -> entity: `agent.turn` turn; `agent.tool_call` client tool call; `mcp.tool {name}` and
  * `tool.{name}` tool calls; a span with `retrieval.documents.{i}.*` that is not a tool call is a
  * `retrieval` tool call (`dedup` joins it to the tool call that encloses it); those keys give
- * the context items of the span's own tool call; `ctxflow.usage` S7 and one usage draft per
- * scored id (M07 T5, `usage.ts` explains the join to the turn); `index.change` and
+ * the context items of the span's own tool call; `index.change` and
  * `source.version` (M11 T4) the observer events (S9, S10), see `addObserverEvent`.
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
@@ -100,7 +85,8 @@ const NAME = "ctxflow";
 // 12: context items carry `source_key` (M12); 13: `ingest.*` spans (pipeline events) and the read-side
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
-const VERSION = "14";
+// 15: `ctxflow.usage` spans are ignored (the usage judgement was removed): no S7, no usage rows.
+const VERSION = "15";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -165,28 +151,10 @@ function documentKeys(a: AdapterInput["spanAttributes"]): DocumentKeys {
   return { indexes: [...indexes].sort((x, y) => x - y), hashes };
 }
 
-/** A list attribute as non-empty strings (empty and non-string members dropped). */
-function stringList(a: AdapterInput["spanAttributes"], key: string): string[] {
-  const value = a.json(key);
-  if (!Array.isArray(value)) return [];
-  return value.filter((v): v is string => typeof v === "string" && v !== "");
-}
-
 /** The members of a list attribute as they came (empty when it is not a list): positions matter. */
 function rawList(a: AdapterInput["spanAttributes"], key: string): unknown[] {
   const value = a.json(key);
   return Array.isArray(value) ? value : [];
-}
-
-/**
- * A score or threshold of an attribute member: a double, or an int (the ledger keeps ints as
- * strings), finite and inside [0, 1]; anything else is absent.
- */
-function unitNumber(value: unknown): number | undefined {
-  const n = typeof value === "string" && value !== "" ? Number(value) : value;
-  return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1
-    ? n
-    : undefined;
 }
 
 /** What a span is, from its name and keys. */
@@ -460,110 +428,6 @@ function addItems(ctx: Ctx, docs: DocumentKeys): void {
     const item = itemAt(ctx, docs, identity, j, aligned);
     if (item !== undefined) ctx.out.contextItems.push(item);
   }
-}
-
-/**
- * One usage draft per scored id of a `ctxflow.usage` span (`chunk_ids` and `record_ids`, with
- * their `scores` in the same order). `used` is membership in the used list; a span that sends no
- * used list falls back to `score >= threshold`. A span without a method says nothing usable.
- * The first occurrence of an id wins.
- */
-function addUsage(ctx: Ctx): void {
-  const { span, spanAttributes: a } = ctx.input;
-  const method = nonEmpty(a.string(USAGE_METHOD));
-  if (method === undefined) return;
-  // Scores pair with ids by their raw position (chunk ids, then record ids): an invalid id is
-  // skipped without shifting the ones after it.
-  const ids = [...rawList(a, USAGE_CHUNK_IDS), ...rawList(a, USAGE_RECORD_IDS)];
-  const scores = rawList(a, USAGE_SCORES).map(unitNumber);
-  const hasUsedList =
-    a.has(USAGE_USED_CHUNK_IDS) || a.has(USAGE_USED_RECORD_IDS);
-  const usedIds = new Set([
-    ...stringList(a, USAGE_USED_CHUNK_IDS),
-    ...stringList(a, USAGE_USED_RECORD_IDS),
-  ]);
-  const threshold = unitNumber(a.json(USAGE_THRESHOLD));
-  const complete = a.bool(USAGE_COMPLETE);
-  const { turnTraceId, turnSpanRef } = usageTurn(ctx);
-  const seen = new Set<string>();
-  ids.forEach((itemRef, i) => {
-    if (typeof itemRef !== "string" || itemRef === "" || seen.has(itemRef))
-      return;
-    seen.add(itemRef);
-    const score = scores[i];
-    const used = hasUsedList
-      ? usedIds.has(itemRef)
-      : score !== undefined && threshold !== undefined && score >= threshold;
-    ctx.out.usage.push({
-      traceId: span.traceId,
-      spanRef: span.spanId,
-      startedAt: ctx.startedAt,
-      turnTraceId,
-      ...(turnSpanRef === undefined ? {} : { turnSpanRef }),
-      itemRef,
-      scoringMethod: method,
-      ...(score === undefined ? {} : { score }),
-      ...(threshold === undefined ? {} : { threshold }),
-      used,
-      ...(complete === undefined ? {} : { complete }),
-      prov: ctx.prov,
-    });
-  });
-}
-
-/** Largest value of a Postgres `integer` column (`usage_unevaluated.skipped_items`). */
-const MAX_INT4 = 2_147_483_647;
-
-/** Whether `value` is a reason the registry enum gives for not evaluating a turn. */
-function isNotEvaluatedReason(value: string): value is UsageNotEvaluated {
-  return Object.values<string>(UsageNotEvaluated).includes(value);
-}
-
-/**
- * The turn a usage span refers to: the turn of its own trace when the span has a parent there;
- * a root usage span (the worker's own trace) names it by its first span link.
- */
-function usageTurn(ctx: Ctx): {
-  turnTraceId: string;
-  turnSpanRef: string | undefined;
-} {
-  const { span } = ctx.input;
-  const link = span.links[0];
-  const useLink = span.parentSpanId === "" || link?.traceId === span.traceId;
-  const turnTraceId =
-    span.parentSpanId === "" ? (link?.traceId ?? span.traceId) : span.traceId;
-  const turnSpanRef = useLink ? link?.spanId : undefined;
-  return { turnTraceId, turnSpanRef };
-}
-
-/**
- * A `ctxflow.usage` span that reports the turn as not evaluated (`ctxflow.usage.not_evaluated`):
- * one draft with the reason and the count of items skipped. A reason the registry does not know
- * is ignored. Returns whether the span declares the attribute, so the caller does not read it as
- * an evaluation (no assessment and no S7 signal: nothing was scored).
- */
-function addUnevaluated(ctx: Ctx): boolean {
-  const { span, spanAttributes: a } = ctx.input;
-  const reason = nonEmpty(a.string(USAGE_NOT_EVALUATED));
-  if (reason === undefined) return false;
-  if (!isNotEvaluatedReason(reason)) return true;
-  const skipped = a.number(USAGE_SKIPPED_ITEMS);
-  ctx.out.unevaluated.push({
-    traceId: span.traceId,
-    spanRef: span.spanId,
-    startedAt: ctx.startedAt,
-    turnTraceId: usageTurn(ctx).turnTraceId,
-    reason,
-    skippedItems:
-      skipped !== undefined &&
-      Number.isInteger(skipped) &&
-      skipped >= 0 &&
-      skipped <= MAX_INT4
-        ? skipped
-        : 0,
-    prov: ctx.prov,
-  });
-  return true;
 }
 
 /** Calendar date and time with an explicit offset (`Z` or `+hh:mm`), as the edge writes them. */
@@ -891,6 +755,9 @@ export const ctxflowAdapter: Adapter = {
           : undefined,
       ),
     };
+    // A `ctxflow.usage` span (an SDK or collector before 0.3) says nothing the core reads: it is
+    // accepted and left out, so it is no tool call, retrieval, identity or signal.
+    if (shape.isUsage) return ctx.out;
     // Observer spans are root spans of the worker: no identity, turn or tool call.
     if (span.name === INDEX_CHANGE_SPAN || span.name === SOURCE_VERSION_SPAN) {
       addObserverEvent(ctx, span.name === INDEX_CHANGE_SPAN);
@@ -931,17 +798,6 @@ export const ctxflowAdapter: Adapter = {
       ctx.out.toolCalls.push(call);
     }
     addItems(ctx, docs);
-    // S7 is the only signal read from a span: usage spans are not entities (S1-S6 are derived
-    // from the canonical rows, see `signals.ts`).
-    // A usage span that reports the turn as not evaluated scored nothing: no S7 either.
-    if (shape.isUsage && !addUnevaluated(ctx)) {
-      addUsage(ctx);
-      ctx.out.signals.push({
-        signal: "S7",
-        seenAt: ctx.startedAt,
-        prov: { ...prov, confidence: "observed", method: "span" },
-      });
-    }
     return ctx.out;
   },
 };

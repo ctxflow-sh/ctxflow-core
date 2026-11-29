@@ -103,9 +103,8 @@ export interface ConversationSummary {
   lastSeen: string;
   turnCount: number;
   /**
-   * Omissions of the conversation by kind (`context_ignored` is "no overlap detected", a hint,
-   * not an issue: a reader does not add it to the others). Null for a kind the environment
-   * cannot compute, never 0.
+   * Omissions of the conversation by kind. Null for a kind the environment cannot compute,
+   * never 0.
    */
   omissionsByKind: OmissionCounts;
   /** The kinds that are null in `omissionsByKind`, each with its reason (the same as `TurnDetail.unavailableOmissions`). */
@@ -135,7 +134,7 @@ export interface TurnSummary {
   status: string | null;
   /**
    * Omissions of the turn by kind, for the state dot of a turn tab. Null for a kind the environment
-   * cannot compute, never 0 (`context_ignored` is "no overlap detected": a hint, not an issue).
+   * cannot compute, never 0.
    */
   omissionsByKind: OmissionCounts;
 }
@@ -177,35 +176,6 @@ export interface ToolCallView {
   contextItemsTruncated: boolean;
 }
 
-/** Usage method whose verdicts the API reports (the one metric M8 and the omissions use). */
-export const USAGE_METHOD = "lexical-overlap-v1";
-
-/** Verdict of the usage evaluator on one retrieved item of a turn. */
-export interface ItemUsage {
-  /** The item ref the verdict is about (the `ref` of a `ContextItemView`). */
-  ref: string;
-  /** True when the item text overlaps the answer (overlap detected). */
-  used: boolean;
-  /** Overlap measure, 0..1. */
-  overlap: number;
-}
-
-/** Usage assessment of a turn: only the items that were scored have a verdict. */
-export interface TurnUsage {
-  method: typeof USAGE_METHOD;
-  /** Overlap threshold the evaluator applied; null when it did not say. */
-  threshold: number | null;
-  /** Assessments of the turn (scored or not, linked or not). 0: the turn was not assessed. */
-  assessments: number;
-  /**
-   * True when the turn has assessments and every one reports all the retrievals (the M8 rule).
-   * When false with `assessments > 0` the verdicts are provisional: M8 and the omissions leave the turn out.
-   */
-  complete: boolean;
-  /** Items scored and linked to a retrieved item, one per ref. */
-  items: ItemUsage[];
-}
-
 /**
  * Where a turn sits in its conversation, computed by the server for the open turn (turns are
  * ordered by start time, then id). The totals and prev/next of a view come from here, never from
@@ -242,6 +212,4 @@ export interface TurnDetail extends TurnSummary {
   omissions: Omission[];
   /** Omission kinds left out because the environment lacks their signals, each with the reason (never a 0). */
   unavailableOmissions: UnavailableOmissionKind[];
-  /** Usage verdicts of the retrieved items; null when the environment has no S7 (usage). */
-  usage: TurnUsage | null;
 }

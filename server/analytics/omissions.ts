@@ -147,7 +147,6 @@ function toOmission(row: OmissionRow): Omission {
     evidence: {
       toolCallIds: row.toolCallIds,
       contextItemIds: row.contextItemIds,
-      usageAssessmentIds: row.usageAssessmentIds,
       evidenceIds: row.evidenceIds,
     },
   };
@@ -439,7 +438,6 @@ export function omissionCountsOf(
   const of = (kind: OmissionKind): number | null =>
     available.has(kind) ? (counts?.get(kind) ?? 0) : null;
   return {
-    context_ignored: of("context_ignored"),
     no_retrieval: of("no_retrieval"),
     tool_failed: of("tool_failed"),
     stale_context: of("stale_context"),
