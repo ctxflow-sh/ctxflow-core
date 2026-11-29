@@ -122,7 +122,8 @@ export function callRows(turn: TurnDetail): CallRow[] {
     return [
       {
         id: first.id,
-        name: first.toolName,
+        // Same pick as the Tools view (`analytics/actions.ts`): the server row names the call, else the first.
+        name: (spans.find((s) => s.side === "server") ?? first).toolName,
         status,
         durationMs: durationOf(spans),
         remote: first.pairId !== null,

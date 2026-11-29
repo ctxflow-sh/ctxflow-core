@@ -18,7 +18,7 @@ The ctxflow core: ingestion, normalizer, reconciler, analytics, API, control pla
 | `server/log.ts`      | Logger: JSON lines in production (`log`)                 |
 | `server/auth/`       | Better Auth config and magic-link sender                 |
 | `server/db/schema/`  | Drizzle schema; migrations go to `server/db/migrations/` |
-| `server/routes/v1/`  | OTLP ingestion endpoint (`POST /v1/traces`)              |
+| `server/routes/v1/`  | OTLP ingestion (`POST /v1/traces`), `GET /v1/whoami`     |
 | `server/ingest/`     | OTLP decoding, text split, content checks and semconv    |
 | `server/ledger/`     | Append-only evidence ledger (the only reader/writer)     |
 | `server/normalize/`  | Normalizer: ledger spans to canonical entities           |

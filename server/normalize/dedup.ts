@@ -168,9 +168,16 @@ function mergeTools(
     clusterBySpan(drafts, (d) => d.spanRef),
     index,
     {
-      isChild: (c) => merged(c).kind === "retrieval",
+      // A retrieval in a tool call, or a plain tool call in a tool call of the same name (an agent
+      // framework's `execute_tool X` around the MCP client span `MCP send tools/call X`).
+      isChild: (c) => merged(c).kind !== "rerank",
       isParent: (c) => merged(c).kind !== "rerank",
-      fits: (child, parent) => merged(child).side === merged(parent).side,
+      fits: (child, parent) => {
+        const [x, y] = [merged(child), merged(parent)];
+        if (x.side !== y.side) return false;
+        if (x.kind === "retrieval") return true;
+        return y.kind === "tool" && x.toolName === y.toolName;
+      },
     },
     described,
   );
@@ -191,7 +198,24 @@ function mergeTools(
     spanOf: (d) => d.spanRef,
     draftInterval: (d) => intervalOf(d.startedAt, d.endedAt),
   });
-  const calls = clusters.map((c) => mergeToolCalls(c.drafts, index));
+  // A server call's pair id is the one its client twin must keep: when nested client spans carry
+  // different ids (the wrapper's `gen_ai.tool.call.id`, the MCP `session:rpc`), the shared one wins.
+  const serverIds = new Set(
+    drafts.flatMap((d) =>
+      d.side === "server" && d.pairId !== undefined ? [d.pairId] : [],
+    ),
+  );
+  const calls = clusters.map((c) => {
+    const call = mergeToolCalls(c.drafts, index);
+    if (call.side !== "client" || call.pairId === undefined) return call;
+    if (serverIds.has(call.pairId)) return call;
+    const shared = c.drafts.find(
+      (d) => d.pairId !== undefined && serverIds.has(d.pairId),
+    );
+    return shared?.pairId === undefined
+      ? call
+      : { ...call, pairId: shared.pairId };
+  });
   const spanMap = new Map<string, string>();
   clusters.forEach((c, i) => {
     for (const s of c.spans) spanMap.set(s, calls[i]?.spanRef ?? s);
@@ -515,6 +539,36 @@ function groupCandidates(
   });
 }
 
+/**
+ * Candidates of a call with a generic name (`unknown`: an MCP client span named only
+ * `MCP send tools/call`) and a differently named call of the other side, only when one span
+ * encloses the other (the rule of `agreeTools`). They rank below the pairs of one name.
+ */
+function genericCandidates(
+  calls: readonly ToolCallDraft[],
+  index: SpanIndex,
+): PairCandidate[] {
+  const pool = calls.filter((c) => c.kind !== "rerank");
+  const nodes = pool.map((c) => ({
+    spans: [c.spanRef],
+    interval: callInterval(c, index),
+  }));
+  return enclosingPairs(nodes, index).flatMap(([p, q]) => {
+    const [x, y] = [pool[p], pool[q]];
+    if (x === undefined || y === undefined || x.toolName === y.toolName)
+      return [];
+    if (
+      !GENERIC_TOOL_NAMES.has(x.toolName) &&
+      !GENERIC_TOOL_NAMES.has(y.toolName)
+    )
+      return [];
+    const pair = pairOf(x, y, true, index);
+    return pair === undefined
+      ? []
+      : [{ ...pair, score: 1 + (pair.score - 2) / 2 }];
+  });
+}
+
 /** Client/server candidates of the calls whose explicit pair id does not already settle them. */
 function pairCandidates(
   calls: readonly ToolCallDraft[],
@@ -536,14 +590,16 @@ function pairCandidates(
     if (list === undefined) groups.set(key, [c]);
     else list.push(c);
   }
-  return [...groups.values()]
-    .flatMap((g) => groupCandidates(g, index))
-    .sort(
-      (x, y) =>
-        y.score - x.score ||
-        x.client.spanRef.localeCompare(y.client.spanRef) ||
-        x.server.spanRef.localeCompare(y.server.spanRef),
-    );
+  const open = [...groups.values()].flat();
+  return [
+    ...[...groups.values()].flatMap((g) => groupCandidates(g, index)),
+    ...genericCandidates(open, index),
+  ].sort(
+    (x, y) =>
+      y.score - x.score ||
+      x.client.spanRef.localeCompare(y.client.spanRef) ||
+      x.server.spanRef.localeCompare(y.server.spanRef),
+  );
 }
 
 /** Gives one `pair_id` to the client and server side of the same call. */
