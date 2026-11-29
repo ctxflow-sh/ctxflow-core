@@ -196,13 +196,13 @@ Query (all optional): `from` (inclusive) and `to` (exclusive), ISO 8601 with a t
 | Id   | What it counts (numerator / denominator)                                                                                                   | Unit            |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
 | `M3` | Retrieval calls that returned at least one item with an id / all retrieval calls                                                           | retrieval calls |
-| `M4` | **Server** tool calls whose turn names a conversation and a user / all server tool calls                                                   | tool calls      |
+| `M4` | Tool calls seen by the **server** whose turn names a conversation and a user / all of them                                                 | tool calls      |
 | `M5` | Turns whose remote client tool calls all have a server twin and whose context items are all resolved / all agent turns                     | turns           |
 | `C6` | Retrieved items whose source was deleted or had another hash when retrieved (stale) / items whose source state is known (current or stale) | retrieved items |
 
 Notes:
 
-- **M4 is the share of server tool calls tied to a user and a conversation.** It counts **server tool calls only**. A tool that runs inside your agent process and sends no span from a server (for example a client-only function tool) is a client call and is not in M4: with only such calls M4 is `0` of `0`. M4 is about calls the server side saw and could tie to a user and a conversation.
+- **M4 is the share of server-seen tool calls tied to a user and a conversation.** It counts **calls the server saw only** (a client and server pair counts once; a tool that returns retrieved items is a tool call). A tool that runs inside your agent process and sends no span from a server (for example a client-only function tool) is a client call and is not in M4: with only such calls M4 is `0` of `0`. M4 is about calls the server side saw and could tie to a user and a conversation.
 - **C6 is the stale-context rate, and it has a coverage.** Items whose state is `unknown` or `ambiguous` are never counted as current or stale: they are in `coverage` (see "Is the context current?"). Its `status` is `available` (every item has a known state), `partial` (the figures cover the known items only) or `unavailable` (no item has a known state: no figure, never 0). It needs S4 and S10; S9 and `ctxflow.source_hash` raise the share of known items.
 - **`unavailable`.** A metric whose signals are missing in the environment comes with `"status":"unavailable"`, `numerator`, `denominator` and `ratio` as `null`, and a `reason` that names the missing signal and what unlocks it. It is never `0`. `M3` is unavailable only when the environment has recorded no retrieval call at all. An available metric with denominator 0 has `ratio: null` and a `reason`.
 

@@ -33,7 +33,7 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
     label: "Tool calls attributed to a user and a conversation",
     unit: "tool calls",
     definition:
-      "Server tool calls (kind tool) whose turn names a conversation and a user, over all server tool calls.",
+      "Tool calls seen by the server (a client and server pair counts once; a tool that returns retrieved items is a tool call) whose turn names a conversation and a user, over all of them.",
     requires: ["S2", "S3"],
     emptyReason:
       "No server tool calls seen. Tools that run inside the agent have no server span, so there is nothing to attribute.",

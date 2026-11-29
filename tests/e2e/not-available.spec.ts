@@ -91,6 +91,12 @@ async function unlockedByApi(
   };
 }
 
+const CODE = {
+  stale: "stale_context",
+  "missing-retrieval": "no_retrieval",
+  "failed-tool": "tool_failed",
+} as const;
+
 test("views say what is not available and which integration unlocks it, never a fake zero", async ({
   page,
   context,
@@ -194,17 +200,24 @@ test("views say what is not available and which integration unlocks it, never a 
       await expect(card.getByTestId("card-drilldown")).toHaveCount(0);
       await expect(card).not.toContainText(/\b0 ?%/);
     }
-    for (const slug of ["stale", "missing-retrieval", "failed-tool"]) {
-      const row = page.getByTestId(`issue-row-${slug}`);
-      await expect(row).toHaveAttribute("data-status", "unavailable");
-      await expect(row.getByTestId("issue-count")).toHaveCount(0);
-      await expect(row.getByTestId("issue-row-link")).toHaveCount(0);
-      await expect(row.getByTestId("issue-row-reason")).toContainText(
-        "Not measured here",
-      );
-      await row.getByTestId(`issue-row-${slug}-info`).click();
-      await expect(page.getByTestId("info-text").last()).toContainText("Needs");
-      await page.keyboard.press("Escape");
+    // Failed retrieval needs only S1: it is measured (a row, no count of failures). The other kinds
+    // fold into one line per missing signal, each "n/a" with what unlocks it.
+    await expect(
+      page.getByTestId("issue-row-failed-retrieval"),
+    ).toHaveAttribute("data-status", "available");
+    for (const [signal, codes] of [
+      ["S3", ["missing-retrieval", "failed-tool"]],
+      ["S4", ["stale"]],
+    ] as const) {
+      const group = page.getByTestId(`group-usage-omissions-${signal}`);
+      await group.locator("summary").click();
+      for (const code of codes) {
+        await expect(
+          group.locator(`[data-code="${CODE[code]}"]`),
+        ).toContainText("n/a");
+        await expect(page.getByTestId(`issue-row-${code}`)).toHaveCount(0);
+      }
+      await expect(group).toContainText(unlockedBy(signal));
     }
 
     // Turn: tools and retrieval each name their integration; no chunk, no user.

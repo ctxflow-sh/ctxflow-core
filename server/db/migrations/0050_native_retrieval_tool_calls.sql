@@ -7,10 +7,30 @@
 --   * `tool_failed`: a failed call that has a tool-call row;
 --   * `retrieval_failed` (new kind): a failed call that has none (generic retrieval, rerank). Their
 --     failures stay visible, apart from the tools'.
--- `metric_m4` (server calls of kind `tool`, parity with the spike golden) is not changed. The
--- literal 'retrieval' is `RETRIEVAL_SPAN` (server/semconv/generated.ts), the name of the generic
--- retriever span. Same columns: the view is replaced in place, so the grants stay. No data to
--- recompute.
+-- `metric_m4` (tool calls linked) counts the same logical calls: those that have a server row and
+-- a tool-call row, one per call (it counted server rows of kind `tool`, so a retrieval tool was out
+-- of it and a pair counted by its server row alone). The literal 'retrieval' is `RETRIEVAL_SPAN`
+-- (server/semconv/generated.ts), the name of the generic retriever span. Same columns in both
+-- views: replaced in place, so the grants stay. No data to recompute.
+CREATE OR REPLACE VIEW "metric_m4" WITH (security_invoker = on) AS
+SELECT t.tenant_id, t.project_id, t.environment_id, 'M4'::text AS metric,
+       t.id AS turn_id, t.agent_id,
+       coalesce(t.started_at, t.ended_at, t.created_at) AS occurred_at,
+       (CASE WHEN t.conversation_id IS NOT NULL AND t.principal_id IS NOT NULL
+             THEN x.n ELSE 0 END)::bigint AS numerator,
+       x.n::bigint AS denominator
+FROM turn t
+CROSS JOIN LATERAL (
+  SELECT count(*) AS n FROM (
+    SELECT 1 FROM tool_call c
+    WHERE c.turn_id = t.id
+    GROUP BY CASE WHEN c.pair_id IS NULL THEN 'call:' || c.id::text ELSE 'pair:' || c.pair_id END
+    HAVING bool_or(c.side = 'server')
+       AND bool_or(coalesce(c.kind, 'tool') = 'tool' OR (c.kind = 'retrieval' AND c.tool_name <> 'retrieval'))
+  ) g
+) x
+WHERE x.n > 0;
+--> statement-breakpoint
 CREATE OR REPLACE VIEW "omission" WITH (security_invoker = on) AS
 SELECT t.tenant_id, t.project_id, t.environment_id, t.id AS turn_id, t.conversation_id, t.agent_id,
        coalesce(t.started_at, t.ended_at, t.created_at) AS occurred_at,
@@ -129,7 +149,7 @@ DO $$
 DECLARE
   f text;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['omission'] LOOP
+  FOREACH f IN ARRAY ARRAY['metric_m4', 'omission'] LOOP
     IF NOT EXISTS (
       SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relname = f AND c.relkind = 'v'
