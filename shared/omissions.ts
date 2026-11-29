@@ -42,7 +42,6 @@ export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
     definition:
       "A retrieval call (the generic retrieval span of a framework or SDK, or a rerank) with status error, client or server side. The client and the server call of one pair count once. A tool that returns retrieved items (a native or MCP search tool) is a tool call: its failure is `tool_failed`.",
     requires: ["S1"],
-    needsRetrieval: true,
   },
   stale_context: {
     label: "Retrieved context from a stale source",

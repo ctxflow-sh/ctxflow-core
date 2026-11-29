@@ -28,7 +28,8 @@ CROSS JOIN LATERAL (
          ARRAY(SELECT DISTINCT e FROM tool_call c2, unnest(c2.evidence_ids) e
                WHERE c2.turn_id = t.id ORDER BY e) AS evidence_ids,
          coalesce(bool_or(c.kind = 'retrieval'), false) AS has_retrieval,
-         coalesce(bool_or(c.kind = 'tool'), false) AS has_action,
+         -- Same tool definition as `tool_failed` below (a kind NULL row is a tool).
+         coalesce(bool_or(coalesce(c.kind, 'tool') = 'tool' OR (c.kind = 'retrieval' AND c.tool_name <> 'retrieval')), false) AS has_action,
          coalesce(bool_or(c.side = 'client'), false) AS has_client,
          coalesce(bool_or(c.side = 'client' AND c.remote AND NOT EXISTS (
             SELECT 1 FROM tool_call s

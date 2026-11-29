@@ -165,6 +165,11 @@ export interface ToolCallView {
   toolName: string;
   side: string;
   kind: string | null;
+  /**
+   * The row is a tool call by the one definition of the server (`isToolCall`): kind `tool` (or
+   * none), or a retrieval with a name of its own. The generic retrieval span and a rerank are not.
+   */
+  tool: boolean;
   status: string | null;
   /** Links the client and server side of the same call. */
   pairId: string | null;

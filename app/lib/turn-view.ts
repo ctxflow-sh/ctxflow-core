@@ -107,15 +107,12 @@ function statusOf(spans: ToolCallView[]): CallStatus {
   return spans.some((s) => s.status !== null) ? "ok" : "unknown";
 }
 
-/** The generic name of the retriever span of a framework (`RETRIEVAL_SPAN` of the server). */
-const GENERIC_RETRIEVAL = "retrieval";
-
-/** A span of a tool call: kind `tool` (or none), or a retrieval with a name of its own. */
-function isToolSpan(s: ToolCallView): boolean {
-  return (
-    (s.kind ?? "tool") === "tool" ||
-    (s.kind === "retrieval" && s.toolName !== GENERIC_RETRIEVAL)
-  );
+/** The row that names a call: tool rows before the others, the server side first, then the first. */
+function nameRow(spans: ToolCallView[]): ToolCallView {
+  const rows = spans.some((s) => s.tool) ? spans.filter((s) => s.tool) : spans;
+  const row = rows.find((s) => s.side === "server") ?? rows[0] ?? spans[0];
+  if (row === undefined) throw new Error("call without spans");
+  return row;
 }
 
 /** The calls of a turn in order, pairs merged, with their chunk rows. */
@@ -137,13 +134,14 @@ export function callRows(turn: TurnDetail): CallRow[] {
     return [
       {
         id: first.id,
-        // Same pick as the Tools view (`analytics/actions.ts`): the server row names the call, else the first.
-        name: (spans.find((s) => s.side === "server") ?? first).toolName,
+        // Same pick as the Tools view (`analytics/actions.ts`): a tool row names the call (the
+        // server one first), else the server row, else the first.
+        name: nameRow(spans).toolName,
         status,
         durationMs: durationOf(spans),
         remote: first.pairId !== null,
         spans,
-        tool: spans.some(isToolSpan),
+        tool: spans.some((s) => s.tool),
         retrieval:
           withItems.contextItems.length > 0 ||
           spans.some((s) => s.kind === "retrieval"),

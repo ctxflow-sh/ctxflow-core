@@ -1,4 +1,4 @@
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, lte, sql } from "drizzle-orm";
 import {
   MAX_ITEMS_PER_CALL,
   turnParamsSchema,
@@ -14,7 +14,7 @@ import {
   toolCall,
   turn,
 } from "../../../../db/schema";
-import { inChain } from "../../../../analytics/slice";
+import { inChain, isToolCall } from "../../../../analytics/slice";
 import { itemLineages } from "../../../../analytics/lineage";
 import {
   conversationOmissionKinds,
@@ -53,7 +53,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         .leftJoin(principal, eq(principal.id, turn.principalId))
         .where(and(...inChain(turn, chain), eq(turn.id, turnId)));
       const callsQuery = tx
-        .select()
+        .select({ ...getTableColumns(toolCall), tool: isToolCall })
         .from(toolCall)
         .where(eq(toolCall.turnId, turnId))
         // Time order: the start of the span (milliseconds), then the order the spans arrived in
@@ -173,6 +173,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     toolName: c.toolName,
     side: c.side,
     kind: c.kind,
+    tool: c.tool,
     status: c.status,
     pairId: c.pairId,
     startedAt: c.startedAt?.toISOString() ?? null,

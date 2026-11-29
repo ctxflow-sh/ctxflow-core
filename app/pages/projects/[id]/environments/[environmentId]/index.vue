@@ -184,7 +184,10 @@ const secondary = computed((): SecondaryStat[] => {
       to: conversations("failed-retrieval"),
       spark: null,
       tone: (failedRetrievals?.numerator ?? 0) > 0 ? "failed" : "neutral",
-      why: whyOf(h.failedRetrievals, "No retrieval calls in this range"),
+      why: whyOf(
+        h.failedRetrievals,
+        "No generic retrieval or rerank calls were seen in this range",
+      ),
     },
     {
       id: "context-delivered",

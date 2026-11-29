@@ -434,7 +434,7 @@ export async function environmentHealth(
       ? ratioFigure(
           retrievalFailed,
           retrievalCalls,
-          "No retrieval calls in this range",
+          "No generic retrieval or rerank calls were seen in this range",
         )
       : unavailable(retrievalFailedWhy.reason, retrievalFailedWhy.unlockedBy);
   const indexLag: Figure<Pick<LagStats, "medianS" | "p95S">> = mapFigure(
