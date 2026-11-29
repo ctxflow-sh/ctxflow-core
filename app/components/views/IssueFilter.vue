@@ -54,11 +54,6 @@ const ACTIVE_RING: Record<string, string> = {
     >
     <template v-for="i in ISSUE_LIST" :key="i.slug">
       <span
-        v-if="!i.actionable"
-        class="mx-1 h-4 w-px shrink-0 bg-border"
-        aria-hidden="true"
-      />
-      <span
         v-if="counts !== null && counts[i.kind] === null"
         class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1 text-sm text-muted-foreground opacity-70"
         title="Not available in this environment"
@@ -93,7 +88,7 @@ const ACTIVE_RING: Record<string, string> = {
           v-if="counts !== null"
           class="tabular-nums"
           :class="
-            (counts[i.kind] ?? 0) > 0 && i.actionable
+            (counts[i.kind] ?? 0) > 0
               ? TONE_TEXT[i.tone]
               : 'text-muted-foreground'
           "
@@ -118,8 +113,7 @@ const ACTIVE_RING: Record<string, string> = {
         The number on a chip counts conversations. Codes:
         <code class="font-mono text-xs">stale_context</code>,
         <code class="font-mono text-xs">no_retrieval</code>,
-        <code class="font-mono text-xs">tool_failed</code>,
-        <code class="font-mono text-xs">context_ignored</code>.
+        <code class="font-mono text-xs">tool_failed</code>.
       </p>
     </InfoPopover>
   </nav>

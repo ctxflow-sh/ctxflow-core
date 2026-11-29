@@ -93,7 +93,7 @@ const CASES = [
     <KitSection title="Turn timeline · retrieval with the proposed line">
       <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div data-testid="stale-now-chunks">
-          <ChunkList :items="CHUNKS_WITH_LATEST" :usage="null" />
+          <ChunkList :items="CHUNKS_WITH_LATEST" />
         </div>
         <aside class="lg:sticky lg:top-6 lg:self-start">
           <h2

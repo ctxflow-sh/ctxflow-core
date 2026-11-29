@@ -1,12 +1,15 @@
 <script setup lang="ts">
 /**
- * Usage overview on the card pattern: stale context and context used first, the issues as linked
- * rows, and the trace quality figures. Every count with a list behind it opens Conversations (or
+ * Usage overview on the card pattern: stale context and the context delivered to the model first
+ * (chunks, per turn, turns by chunks, documents delivered most), the issues as linked rows, and the
+ * trace quality figures. Every count with a list behind it opens Conversations (or
  * Documents) filtered; codes and the "how far to trust it" figures live behind the (i).
  */
+import { ChevronRight } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
 import type { IssueCounts } from "#shared/agent-read";
 import type { EnvironmentCapabilities } from "#shared/capabilities";
+import type { Delivered } from "#shared/data-views";
 import {
   METRIC_CATALOG,
   type EnvironmentMetrics,
@@ -18,9 +21,8 @@ import IssueRows from "@/components/views/IssueRows.vue";
 import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
 import StateCard from "@/components/views/StateCard.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
-import UnevaluatedSignals from "@/components/views/UnevaluatedSignals.vue";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
-import { formatRatio } from "@/lib/format";
+import { formatPerTurn, formatRatio } from "@/lib/format";
 import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
 import type { StateTone } from "@/lib/state-tone";
 
@@ -28,6 +30,8 @@ const emit = defineEmits<{ retryCounts: [] }>();
 const props = defineProps<{
   metrics: EnvironmentMetrics;
   omissions: OmissionSummary;
+  /** Chunks given to the model in the range. */
+  delivered: Delivered;
   /**
    * Signals of the environment. With it, the items that miss a signal fold into one line per
    * signal (unless the whole part is unavailable, which keeps the full cards).
@@ -41,22 +45,14 @@ const props = defineProps<{
   conversationsPath: string;
   /** The applied range (ISO 8601 bounds, either may be absent): the links carry it, so the list is the slice the figure counts. */
   range: { from?: string; to?: string };
-  /** Documents of the environment: "Context used" links to it. */
+  /** Documents of the environment: "Chunks delivered" links to it. */
   documentsPath: string;
 }>();
 
 /** At or above this share a trace-quality figure is ok (green); below it needs attention (amber). */
 const OK_FROM = 0.95;
 
-const SHOWN: MetricId[] = [
-  "M3",
-  "M4",
-  "M5",
-  "M8",
-  "M8_SCORED",
-  "M8_COMPLETE",
-  "C6",
-];
+const SHOWN: MetricId[] = ["M3", "M4", "M5", "C6"];
 const byId = computed(
   () => new Map(props.metrics.metrics.map((m) => [m.id, m])),
 );
@@ -119,9 +115,22 @@ function cardOf(id: MetricId): MetricResult | null {
   return hiddenMetrics.value.has(id) ? null : (byId.value.get(id) ?? null);
 }
 const stale = computed(() => cardOf("C6"));
-const used = computed(() => cardOf("M8"));
-const scored = computed(() => byId.value.get("M8_SCORED") ?? null);
-const complete = computed(() => byId.value.get("M8_COMPLETE") ?? null);
+const content = computed(() => props.delivered.result.value);
+const noDelivered = computed(() =>
+  props.delivered.result.status === "unavailable"
+    ? { reason: props.delivered.result.reason }
+    : undefined,
+);
+/** Turns that were delivered at least one chunk, over the turns of the range. */
+const withContext = computed(() => {
+  const c = content.value;
+  const none = c?.distribution.find((b) => b.label === "0")?.turns ?? 0;
+  return c === null || c.turns === 0 ? 0 : (c.turns - none) / c.turns;
+});
+/** Widest bucket, the full width of the bars of "Turns by chunks". */
+const widest = computed(() =>
+  Math.max(1, ...(content.value?.distribution.map((b) => b.turns) ?? [])),
+);
 const QUALITY = [
   { id: "M3", title: "Retrievals with IDs", unit: "calls" },
   { id: "M4", title: "Tool calls linked", unit: "calls" },
@@ -138,12 +147,10 @@ const kinds = computed(() =>
 );
 /** An issue kind is not available, shown or folded into a line: the issue total is partial. */
 const partialIssues = computed(() =>
-  ISSUE_LIST.some(
-    (i) =>
-      i.actionable &&
-      props.omissions.kinds.some(
-        (k) => k.kind === i.kind && k.status === "unavailable",
-      ),
+  ISSUE_LIST.some((i) =>
+    props.omissions.kinds.some(
+      (k) => k.kind === i.kind && k.status === "unavailable",
+    ),
   ),
 );
 
@@ -154,6 +161,9 @@ const unavailableOf = (
 ): { reason: string | null } | undefined =>
   measured(m) ? undefined : { reason: m.reason };
 const pct = (m: MetricResult): string => formatRatio(m.ratio) ?? "n/a";
+/** "3.2 per turn": chunks over turns, one decimal. */
+const perTurn = (n: number | null): string =>
+  n === null ? "n/a" : `${formatPerTurn(n)} per turn`;
 /** "12 of 61 chunks": the figure behind a ratio, "n/a" when it was not measured. */
 function of(m: MetricResult | null, unit: string): string {
   if (m === null || !measured(m)) return "n/a";
@@ -179,16 +189,20 @@ const toDocuments = computed<RouteLocationRaw>(() => ({
   path: props.documentsPath,
   query: rangeQuery.value,
 }));
+/** The conversations that were delivered a chunk of the document. */
+const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
+  path: props.conversationsPath,
+  query: { document: sourceId, ...rangeQuery.value, dateMode: "active" },
+});
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
     <StoppedSignals :signals="stopped" />
-    <UnevaluatedSignals :caps="caps" />
     <div class="grid gap-4 lg:grid-cols-3" data-testid="usage-grid">
       <div class="flex flex-col gap-4 lg:col-span-2">
         <div
-          v-if="stale || used"
+          v-if="stale || delivered"
           class="grid grid-cols-2 gap-3 sm:gap-4"
           data-testid="usage-cards"
         >
@@ -230,37 +244,28 @@ const toDocuments = computed<RouteLocationRaw>(() => ({
             </template>
           </StateCard>
           <StateCard
-            v-if="used"
-            title="Context used"
-            :value="pct(used)"
+            title="Chunks delivered"
+            :value="content === null ? undefined : String(content.chunks)"
             tone="neutral"
-            :sub="of(used, 'chunks')"
-            :to="measured(used) ? toDocuments : undefined"
-            :ratio="used.ratio ?? 0"
-            :unavailable="unavailableOf(used)"
-            testid="card-used"
+            :sub="
+              content === null
+                ? undefined
+                : `${perTurn(content.perTurn)} · ${content.turns} ${content.turns === 1 ? 'turn' : 'turns'}`
+            "
+            :to="content === null ? undefined : toDocuments"
+            :ratio="withContext"
+            :unavailable="noDelivered"
+            testid="card-delivered"
           >
             <template #info>
               <p>
-                Retrieved chunks whose text shows up in the answer. A hint, not
-                proof: the method's precision is unknown.
+                Chunks that a retrieval or tool call of the turn gave to the
+                model, counted once per turn. It says what the model was given,
+                not what it did with it.
               </p>
-              <p class="font-medium">How far to trust it</p>
-              <dl
-                class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-muted-foreground tabular-nums"
-              >
-                <dt>Chunks scored</dt>
-                <dd data-testid="trust-scored">{{ of(scored, "") }}</dd>
-                <dt>Turns fully assessed</dt>
-                <dd data-testid="trust-complete">{{ of(complete, "") }}</dd>
-                <dt>Scores with no chunk</dt>
-                <dd data-testid="trust-unlinked">
-                  {{ metrics.unlinkedAssessments?.numerator ?? "n/a" }}
-                </dd>
-              </dl>
               <p class="text-xs text-muted-foreground">
-                Code <code class="font-mono">M8</code>, method
-                <code class="font-mono">lexical-overlap-v1</code>.
+                The bar is the share of turns that were given at least one
+                chunk.
               </p>
             </template>
           </StateCard>
@@ -271,6 +276,69 @@ const toDocuments = computed<RouteLocationRaw>(() => ({
           part="metrics"
           testid="group-usage-metrics"
         />
+        <section
+          v-if="content !== null && content.turns > 0"
+          class="rounded-lg border border-border bg-card"
+          data-testid="delivered-detail"
+        >
+          <h3 class="px-4 pt-4 pb-2 text-sm font-medium sm:px-5">
+            Turns by chunks delivered
+          </h3>
+          <ul class="px-4 pb-3 sm:px-5" data-testid="delivered-distribution">
+            <li
+              v-for="b in content.distribution"
+              :key="b.label"
+              class="grid grid-cols-[2.5rem_minmax(0,1fr)_3rem] items-center gap-3 py-1 text-sm"
+              :data-testid="`delivered-bucket-${b.label}`"
+            >
+              <span class="text-muted-foreground tabular-nums">{{
+                b.label
+              }}</span>
+              <span class="h-1 overflow-hidden rounded-full bg-muted">
+                <span
+                  class="block h-full rounded-full bg-foreground/50"
+                  :style="{ width: `${Math.round((b.turns / widest) * 100)}%` }"
+                />
+              </span>
+              <span class="text-right tabular-nums">{{ b.turns }}</span>
+            </li>
+          </ul>
+          <template v-if="content.topDocuments.length > 0">
+            <h3
+              class="border-t border-border px-4 pt-4 pb-2 text-sm font-medium sm:px-5"
+            >
+              Documents delivered most
+            </h3>
+            <ul data-testid="delivered-documents">
+              <li
+                v-for="d in content.topDocuments"
+                :key="d.sourceId"
+                data-testid="delivered-document"
+                :data-source-id="d.sourceId"
+              >
+                <NuxtLink
+                  :to="toDocumentConversations(d.sourceId)"
+                  class="group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/30 sm:px-5"
+                >
+                  <span class="truncate font-mono text-[13px]">{{
+                    d.sourceId
+                  }}</span>
+                  <span class="text-sm tabular-nums"
+                    >{{ d.delivered }}
+                    <span class="text-xs text-muted-foreground"
+                      >in {{ d.turns }}
+                      {{ d.turns === 1 ? "turn" : "turns" }}</span
+                    ></span
+                  >
+                  <ChevronRight
+                    class="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                    aria-hidden="true"
+                  />
+                </NuxtLink>
+              </li>
+            </ul>
+          </template>
+        </section>
         <IssueRows
           v-if="kinds.length > 0"
           :kinds="kinds"

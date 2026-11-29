@@ -32,7 +32,7 @@ const SCENARIOS = [
           New per signal: <code>collected</code> (false in S8, S11),
           <code>state</code> (<code>active</code> | <code>stopped</code> |
           <code>never_seen</code> | <code>not_collected</code>),
-          <code>stoppedDaysAgo</code> (S2 to S7, last seen over 7 days before
+          <code>stoppedDaysAgo</code> (S2 to S6, last seen over 7 days before
           S1), <code>emitsOnChange</code> (S9, S10, no "stopped"),
           <code>unlocks[]</code> (derived from the catalogs),
           <code>docsPath</code>.

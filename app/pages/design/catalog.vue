@@ -21,7 +21,7 @@ const available = computed(() => hasSignals(caps.value, ["S4"]));
   <div class="mx-auto max-w-6xl">
     <ViewHeader
       title="Consulted catalog"
-      info="Which documents and chunks the agent was handed, and how often the answer overlapped them."
+      info="Which documents and chunks the agent was handed, and how often."
     />
     <StateSwitcher :state="state" />
     <EnvironmentGate :state="state" :caps="caps" keys-href="/projects">
@@ -35,7 +35,6 @@ const available = computed(() => hasSignals(caps.value, ["S4"]));
         v-else
         :page="DOCUMENTS"
         :chunks="{ sourceId: 'kb/refunds-policy', items: CHUNKS.items }"
-        :missing-usage="missingSignals(caps, ['S7'])"
         conversations-path="/design/conversations"
       />
     </EnvironmentGate>

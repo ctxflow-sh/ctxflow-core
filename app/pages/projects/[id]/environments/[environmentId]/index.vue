@@ -24,7 +24,12 @@ import {
   type HealthTileId,
 } from "#shared/health";
 import { ISSUES } from "@/lib/issues";
-import { formatDateTime, formatRatio, formatSeconds } from "@/lib/format";
+import {
+  formatDateTime,
+  formatPerTurn,
+  formatRatio,
+  formatSeconds,
+} from "@/lib/format";
 import type { StateTone } from "@/lib/state-tone";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
@@ -156,7 +161,7 @@ function whyOf(f: Figure<unknown>, empty: string): SecondaryStat["why"] {
 const secondary = computed((): SecondaryStat[] => {
   const h = health.value;
   if (!h) return [];
-  const used = h.contextUsed.value;
+  const delivered = h.contextDelivered.value;
   const lag = h.indexLag.value;
   return [
     {
@@ -169,13 +174,13 @@ const secondary = computed((): SecondaryStat[] => {
       why: null,
     },
     {
-      id: "context-used",
-      label: HEALTH_FIGURE_LABEL["context-used"],
-      value: used === null ? "—" : (formatRatio(used.ratio) ?? "—"),
+      id: "context-delivered",
+      label: HEALTH_FIGURE_LABEL["context-delivered"],
+      value: delivered === null ? "—" : formatPerTurn(delivered.perTurn),
       to: env.pathOf("usage"),
       spark: null,
       tone: "neutral",
-      why: whyOf(h.contextUsed, "Nothing scored in this range"),
+      why: whyOf(h.contextDelivered, "No chunks delivered in this range"),
     },
     {
       id: "index-lag",

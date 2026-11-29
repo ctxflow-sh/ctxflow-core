@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * Turn tabs with a state dot (M3): red failed tool, amber stale or missing retrieval, grey
- * unused context only, no dot when the turn is clean. Previous / next buttons and the keys
+ * Turn tabs with a state dot (M3): red failed tool, amber stale or missing retrieval, no dot
+ * when the turn is clean. Previous / next buttons and the keys
  * ← → (also k j) move between turns.
  */
 import { ChevronLeft, ChevronRight } from "@lucide/vue";

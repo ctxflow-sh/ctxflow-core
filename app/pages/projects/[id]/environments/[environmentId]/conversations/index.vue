@@ -199,7 +199,7 @@ const missingParts = computed(() => {
     signals.some((s) => s !== "S2") ? "some issues" : null,
   ].filter((p) => p !== null);
 });
-const missing = computed(() => view.missing(["S2", "S3", "S4", "S7"]));
+const missing = computed(() => view.missing(["S2", "S3", "S4"]));
 /** The count line says "0 conversations" only for a list that loaded and was filtered: not under an error, a not-measured state or an empty environment. */
 const showPagination = computed(
   () =>
@@ -263,7 +263,6 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         v-else-if="rows.length > 0"
         :rows="rows"
         :row-to="(r) => view.pathOf(`conversations/${r.id}`)"
-        :show-unused="filters.issue === 'unused'"
       />
       <PlainUnavailable
         v-else-if="missingIdentity.length > 0"

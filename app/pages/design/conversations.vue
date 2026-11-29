@@ -44,9 +44,7 @@ const rows = computed(() =>
     (pageIndex.value + 1) * PAGE_SIZE,
   ),
 );
-const missing = computed(() =>
-  missingSignals(caps.value, ["S2", "S3", "S4", "S7"]),
-);
+const missing = computed(() => missingSignals(caps.value, ["S2", "S3", "S4"]));
 </script>
 
 <template>
@@ -71,7 +69,6 @@ const missing = computed(() =>
         v-if="rows.length > 0"
         :rows="rows"
         :row-to="() => to('/design/turn')"
-        :show-unused="false"
       />
       <p
         v-else

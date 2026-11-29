@@ -11,13 +11,13 @@ import { capabilitiesFor, metricsFor, missingSignals } from "@/design/fixtures";
 useHead({ title: "Partial states · design · ctxflow" });
 const caps = capabilitiesFor("unavailable");
 const metrics = metricsFor("unavailable").metrics.filter((m) =>
-  ["M3", "M4", "M8"].includes(m.id),
+  ["M3", "M4", "C6"].includes(m.id),
 );
 
 const BANNERS = [
   { what: "Actions per user", needs: ["S2", "S3"] },
   { what: "The consulted catalog", needs: ["S4"] },
-  { what: "Used and assessed counts", needs: ["S7"] },
+  { what: "Source freshness", needs: ["S10"] },
   { what: "Tool calls", needs: ["S3"] },
 ] as const;
 </script>

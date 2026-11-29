@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
- * The answer in one line (M2): tokens and how many scored chunks overlap it, with one segment
- * per chunk. The method, the threshold and the caveat live in the (i). The model shows only
- * when it is known.
+ * The answer in one line (M2): tokens out; the tokens in and the model live in the (i), the model
+ * shows in the line only when it is known.
  */
 import { Bot, ChevronRight } from "@lucide/vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
@@ -11,10 +10,8 @@ import type { TurnDetail } from "#shared/agent-read";
 import type { TextValue } from "#shared/turn-text";
 import type { TextsOf } from "@/lib/turn-text";
 
-const props = defineProps<{
+defineProps<{
   turn: TurnDetail;
-  /** Chunks the turn retrieved: when more than the scored ones, the line says "scored". */
-  retrieved: number;
   /** Prompt and answer text (ADR-014), behind the "Text" toggle; absent where text is not shown. */
   texts?: TextsOf<{ prompt: TextValue; answer: TextValue }>;
 }>();
@@ -22,15 +19,6 @@ const props = defineProps<{
 const showText = ref(false);
 const textId = useId();
 
-const usage = computed(() => props.turn.usage);
-const items = computed(() => props.turn.usage?.items ?? []);
-const used = computed(() => items.value.filter((i) => i.used).length);
-const provisional = computed(
-  () =>
-    props.turn.usage !== null &&
-    props.turn.usage.assessments > 0 &&
-    !props.turn.usage.complete,
-);
 const fmt = new Intl.NumberFormat("en-GB");
 </script>
 
@@ -49,30 +37,6 @@ const fmt = new Intl.NumberFormat("en-GB");
         data-testid="answer-tokens"
         >{{ fmt.format(turn.tokensOut) }} tokens</span
       >
-      <span
-        v-if="usage !== null && !usage.complete"
-        class="text-sm text-muted-foreground"
-        data-testid="answer-usage-incomplete"
-        >Usage scoring incomplete</span
-      >
-      <span
-        v-else-if="items.length > 0"
-        class="inline-flex items-center gap-2 text-sm tabular-nums"
-        data-testid="answer-usage"
-      >
-        <span class="flex w-16 gap-0.5" aria-hidden="true">
-          <span
-            v-for="i in items"
-            :key="i.ref"
-            :class="[
-              'h-1.5 flex-1 rounded-full',
-              i.used ? 'bg-success' : 'bg-muted-foreground/30',
-            ]"
-          />
-        </span>
-        {{ used }} of {{ items.length }}
-        {{ retrieved > items.length ? "scored chunks" : "chunks" }} used
-      </span>
       <span class="ml-auto inline-flex items-center gap-2">
         <button
           v-if="texts"
@@ -97,30 +61,11 @@ const fmt = new Intl.NumberFormat("en-GB");
           >{{ turn.model }}</span
         >
         <InfoPopover label="the answer" testid="answer-info">
-          <p v-if="turn.usage">
-            "Used" means the chunk text overlaps the answer (3-word
-            sequences<template
-              v-if="
-                turn.usage?.threshold !== null &&
-                turn.usage?.threshold !== undefined
-              "
-              >, threshold {{ turn.usage.threshold }}</template
-            >). "Not used" is a hint, not proof.
-          </p>
-          <p v-if="provisional" class="text-warning">
-            The assessment is incomplete: the verdicts may change.
-          </p>
           <p class="text-muted-foreground tabular-nums">
             <template v-if="turn.tokensIn !== null"
               >{{ fmt.format(turn.tokensIn) }} tokens in.
             </template>
             <template v-if="turn.model">Model {{ turn.model }}. </template>
-            <template v-if="turn.usage"
-              >Method
-              <code class="font-mono text-xs">{{
-                turn.usage.method
-              }}</code>.</template
-            >
           </p>
         </InfoPopover>
       </span>
