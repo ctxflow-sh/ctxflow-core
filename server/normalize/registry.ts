@@ -22,6 +22,9 @@ export interface Detection {
 /** Prefix of the MCP server tool span name (`mcp.tool {name}`). */
 export const MCP_TOOL_SPAN_PREFIX = MCP_TOOL_SPAN_FMT.replace("{name}", "");
 
+/** OTel MCP semconv attribute that marks an MCP span; the span may carry no `gen_ai.*` key (Python SDK client side). */
+const MCP_METHOD_NAME = "mcp.method.name";
+
 /** Dialect that owns a schema URL, by host: its version only means something for that dialect. */
 function schemaUrlDialect(url: URL): DialectId | null {
   const host = url.hostname.toLowerCase();
@@ -88,7 +91,8 @@ export function detectDialects(input: AdapterInput): Detection[] {
   let hasDocuments = false;
   for (const key of input.spanAttributes.keys()) {
     if (key === "openinference.span.kind") found.add("openinference");
-    else if (key.startsWith("gen_ai.")) found.add("otel-genai");
+    else if (key.startsWith("gen_ai.") || key === MCP_METHOD_NAME)
+      found.add("otel-genai");
     else if (key.startsWith("ctxflow.")) found.add("ctxflow");
     else if (key.startsWith("retrieval.documents.")) hasDocuments = true;
   }

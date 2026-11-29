@@ -46,7 +46,9 @@ import {
  * - The conversation carries no agent: a span cannot tell whether it is the outermost agent
  *   (multi-agent traces would let the last sub-agent win). The store derives it from the turn.
  * - Tool call `side`: span kind SERVER (2) is `server`, else `client`. `pairId` is
- *   `gen_ai.tool.call.id`, else for MCP `jsonrpc.request.id` (prefixed by `mcp.session.id`).
+ *   `gen_ai.tool.call.id`, else for MCP `mcp.session.id` + `jsonrpc.request.id`
+ *   (a bare JSON-RPC id is not a pair id; `dedup` pairs the sides by the span tree). An MCP `tools/call`
+ *   span without `gen_ai.operation.name` (the client side of the Python SDK) is a tool call too.
  * - Tokens: `gen_ai.usage.input_tokens` / `output_tokens` (deprecated `prompt_tokens` /
  *   `completion_tokens` as fallback), only safe non-negative integers. An `invoke_*` span maps its
  *   own usage; a `chat` span is an LLM call that `dedup` sums into the turn when the turn span has
@@ -56,7 +58,7 @@ import {
  */
 
 const ADAPTER = "otel-genai";
-const VERSION = "5";
+const VERSION = "6";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
@@ -79,27 +81,45 @@ function count(input: AdapterInput, ...keys: string[]): number | undefined {
   return undefined;
 }
 
-/** Name of the tool of an `execute_tool` span: the attribute, else the span name suffix. */
+/** `mcp.method.name` of an MCP tool call (client and server span). */
+const MCP_TOOLS_CALL = "tools/call";
+
+/** Span name of an MCP tool call: `MCP send tools/call <tool>` (client) or `tools/call <tool>` (server). */
+const MCP_TOOL_SPAN_NAME = /^(?:MCP\s+\w+\s+)?tools\/call\s+(.+)$/;
+
+/** True for an MCP `tools/call` span (client or server): such a span is a tool call without `gen_ai.operation.name`. */
+function isMcpToolCall(input: AdapterInput): boolean {
+  return str(input, "mcp.method.name") === MCP_TOOLS_CALL;
+}
+
+/** Name of the tool of a tool span: the attribute, else the span name (`execute_tool <tool>` or an MCP `tools/call <tool>` form). */
 function toolName(input: AdapterInput): string {
   const named = str(input, "gen_ai.tool.name");
   if (named !== undefined) return named;
   const { name } = input.span;
-  if (!/^execute_tool\s/.test(name)) return "unknown";
-  return (
-    nonEmpty(name.slice(OPERATION_EXECUTE_TOOL.length).trim()) ?? "unknown"
-  );
+  if (/^execute_tool\s/.test(name)) {
+    return (
+      nonEmpty(name.slice(OPERATION_EXECUTE_TOOL.length).trim()) ?? "unknown"
+    );
+  }
+  return nonEmpty(MCP_TOOL_SPAN_NAME.exec(name)?.[1]?.trim()) ?? "unknown";
 }
 
-/** Id that pairs the tool call with its twin: the model's call id, else the MCP JSON-RPC id. */
+/**
+ * Id that pairs the tool call with its twin: the model's call id, else the MCP JSON-RPC id
+ * together with the MCP session id. A JSON-RPC id is unique only inside one session (a client that
+ * opens a session per call sends id 2 every time), so without a session id there is no explicit
+ * pair id and `dedup` pairs the client and server sides by the span tree.
+ */
 function pairId(input: AdapterInput): string | undefined {
   const callId = str(input, "gen_ai.tool.call.id");
   if (callId !== undefined) return callId;
+  const session = str(input, "mcp.session.id");
+  if (session === undefined) return undefined;
   const rpc =
     str(input, "jsonrpc.request.id") ??
     count(input, "jsonrpc.request.id")?.toString();
-  if (rpc === undefined) return undefined;
-  const session = str(input, "mcp.session.id");
-  return session === undefined ? rpc : `${session}:${rpc}`;
+  return rpc === undefined ? undefined : `${session}:${rpc}`;
 }
 
 function spanStatus(input: AdapterInput): "ok" | "error" | "unset" {
@@ -273,7 +293,11 @@ export const otelGenAiAdapter: Adapter = {
     const isTurn = op?.startsWith("invoke_") === true;
     const conversationKey = addIdentity(ctx, isTurn);
     if (isTurn) addTurn(ctx, conversationKey);
-    else if (op === OPERATION_EXECUTE_TOOL) addTool(ctx, "tool");
+    else if (
+      op === OPERATION_EXECUTE_TOOL ||
+      (op === undefined && isMcpToolCall(input))
+    )
+      addTool(ctx, "tool");
     else if (op === "retrieval") addTool(ctx, "retrieval");
     else if (op !== undefined && LLM_OPERATIONS.has(op)) addLlm(ctx);
     return out;
