@@ -6,7 +6,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REPO = "OscarRoLlo/ctxflow-edge";
+const REPO = "ctxflow-sh/ctxflow-edge";
 const SRC = "packages/semconv";
 const OUT_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),

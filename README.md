@@ -50,24 +50,24 @@ The internal pages `/ui-kit` and `/design/*` (component showcase, design mockups
 
 For a server, use the deployment kit in [`deploy/`](deploy/README.md): a compose stack (core, Postgres, Caddy with automatic TLS), external Postgres mode, daily S3 backups with `restore`, a Cloudflare mode, and the runbook (first deploy, upgrade, secret rotation). The rest of this section explains the image commands that the kit uses.
 
-The image `ghcr.io/oscarrollo/ctxflow-core:<version>` (amd64 and arm64; Node 24, runs as a non-root user) has three commands, no checkout needed: the default starts the server, `bootstrap-roles` creates the database roles and `migrate` applies the migrations.
+The image `ghcr.io/ctxflow-sh/ctxflow-core:<version>` (amd64 and arm64; Node 24, runs as a non-root user) has three commands, no checkout needed: the default starts the server, `bootstrap-roles` creates the database roles and `migrate` applies the migrations.
 
 ```sh
-docker pull ghcr.io/oscarrollo/ctxflow-core:<version>
+docker pull ghcr.io/ctxflow-sh/ctxflow-core:<version>
 # 1. Roles (once; safe to repeat). The database `ctxflow` must exist already; the admin URL must point at it.
 #    Needs a Postgres superuser, or (16+) an admin with CREATEROLE, BYPASSRLS and CREATEDB (BYPASSRLS roles; see Database roles). Passwords in URLs must be %-encoded.
 docker run --rm -e CTXFLOW_ADMIN_URL=postgres://postgres:<admin password>@<host>:5432/ctxflow \
   -e CTXFLOW_OWNER_PASSWORD=<owner password> -e CTXFLOW_APP_PASSWORD=<app password> \
-  ghcr.io/oscarrollo/ctxflow-core:<version> bootstrap-roles
+  ghcr.io/ctxflow-sh/ctxflow-core:<version> bootstrap-roles
 # 2. Migrations (first start and after each upgrade), as the owner role.
 docker run --rm -e DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow \
-  ghcr.io/oscarrollo/ctxflow-core:<version> migrate
+  ghcr.io/ctxflow-sh/ctxflow-core:<version> migrate
 # 3. Server on port 3000.
 docker run -d -p 3000:3000 \
   -e NUXT_DATABASE_URL=postgres://ctxflow_app:<app password>@<host>:5432/ctxflow \
   -e BETTER_AUTH_SECRET=<openssl rand -base64 32> -e BETTER_AUTH_URL=https://ctxflow.example.com \
   -e CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465 -e CTXFLOW_MAIL_FROM=ctxflow@example.com \
-  ghcr.io/oscarrollo/ctxflow-core:<version>
+  ghcr.io/ctxflow-sh/ctxflow-core:<version>
 ```
 
 - **`bootstrap-roles`.** Runs `docker/initdb/01-roles.sh` (the same script compose uses) with `CTXFLOW_ADMIN_URL`. Idempotent: roles that exist are kept, then their attributes, passwords and grants are set again to the exact values, and the database is handed to `ctxflow`. `CTXFLOW_OWNER_PASSWORD` and `CTXFLOW_APP_PASSWORD` are required here (no defaults; the dev defaults apply only to the compose initdb), so re-running with other values changes the passwords. The command does not create the database: on an external Postgres create `ctxflow` first and point `CTXFLOW_ADMIN_URL` at it (another name: set `CTXFLOW_DB` too); it stops if the connection points at a different database (`/postgres`, `/defaultdb`) or the admin is one of the four roles. The admin must be a superuser, or (PostgreSQL 16+, as on Neon, whose `neondb_owner` has `CREATEROLE`, `CREATEDB` and `BYPASSRLS`) a role with `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to `ctxflow` (a non-superuser can only change an attribute it has itself); the script then grants itself `SET` on the roles and `INHERIT` on `ctxflow`. The whole script runs in one transaction. It checks first what the admin may change and, if it cannot do what is needed (a role with `SUPERUSER`, `CREATEDB` or `REPLICATION` that the admin may not change), stops with a message before any change (see Database roles). It enforces `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION` on the four roles and checks the final state. Passwords go through the environment, not the command line; the script needs `psql` 15+ (the image has it). Without `CTXFLOW_ADMIN_URL` (and without `POSTGRES_USER`) it reads the admin connection from the libpq variables (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`), which keeps the admin password out of the command line (the deploy kit uses this). It also revokes `TEMPORARY` on the database from `PUBLIC` (a restored database needs it). Percent-encode special characters of passwords in every `postgres://` URL.
