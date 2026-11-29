@@ -10,7 +10,7 @@ import ConversationHeader from "@/components/views/ConversationHeader.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
 import { formatDateTime } from "@/lib/format";
 import { stoppedSignals } from "@/lib/signals";
-import { callRows, summaryOf } from "@/lib/turn-view";
+import { callRows, lowNoRetrieval, summaryOf } from "@/lib/turn-view";
 import { TONE_TEXT } from "@/lib/state-tone";
 import TurnTabs from "@/components/views/TurnTabs.vue";
 import TurnTimeline from "@/components/views/TurnTimeline.vue";
@@ -109,6 +109,7 @@ const summary = computed(() =>
         retrieval: missing.value.retrieval.length === 0,
         tools: missing.value.tools.length === 0,
         noRetrieval: (turn.value.omissionsByKind.no_retrieval ?? 0) > 0,
+        noRetrievalLow: lowNoRetrieval(turn.value) !== null,
         usageProvisional:
           turn.value.usage !== null &&
           turn.value.usage.assessments > 0 &&

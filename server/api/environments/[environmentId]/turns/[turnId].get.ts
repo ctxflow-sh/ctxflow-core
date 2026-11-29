@@ -164,10 +164,13 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   const unavailableKinds = new Set(unavailable.map((u) => u.kind));
   const counts = omissionCountsOf(
     new Set(OMISSION_KINDS.filter((k) => !unavailableKinds.has(k))),
-    omissions.reduce(
-      (m, o) => m.set(o.kind, (m.get(o.kind) ?? 0) + 1),
-      new Map<OmissionKind, number>(),
-    ),
+    // Low-confidence omissions are listed in `omissions` but never counted (see `countedOmission`).
+    omissions
+      .filter((o) => o.confidence === "high")
+      .reduce(
+        (m, o) => m.set(o.kind, (m.get(o.kind) ?? 0) + 1),
+        new Map<OmissionKind, number>(),
+      ),
   );
   const toolCalls: ToolCallView[] = calls.map((c) => ({
     id: c.id,

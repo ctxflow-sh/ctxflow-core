@@ -14,6 +14,7 @@ import {
   type ToolCallView,
   type TurnDetail,
 } from "#shared/agent-read";
+import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 
 /** The one state mark of a chunk row; null when the source is current. */
@@ -122,7 +123,8 @@ export function callRows(turn: TurnDetail): CallRow[] {
     return [
       {
         id: first.id,
-        name: first.toolName,
+        // Same pick as the Tools view (`analytics/actions.ts`): the server row names the call, else the first.
+        name: (spans.find((s) => s.side === "server") ?? first).toolName,
         status,
         durationMs: durationOf(spans),
         remote: first.pairId !== null,
@@ -143,12 +145,23 @@ export function callRows(turn: TurnDetail): CallRow[] {
   });
 }
 
+/** The turn has a low-confidence `no_retrieval` omission (listed, not counted). */
+export function lowNoRetrieval(turn: TurnDetail): Omission | null {
+  return (
+    turn.omissions.find(
+      (o) => o.kind === "no_retrieval" && o.confidence === "low",
+    ) ?? null
+  );
+}
+
 /** What the environment measures for a turn: a part it does not measure is left out of the summary. */
 export interface Measured {
   retrieval: boolean;
   tools: boolean;
   /** The server's `no_retrieval` omission is on this turn. */
   noRetrieval: boolean;
+  /** A low-confidence `no_retrieval` is on this turn: it used tools but no retrieval (not counted, not amber). */
+  noRetrievalLow: boolean;
   /** The usage assessment of the turn is incomplete: its verdicts may change. */
   usageProvisional: boolean;
 }
@@ -161,8 +174,13 @@ function retrievalParts(
   if (retrievals.length === 0) {
     // Amber only on the server verdict: it leaves out agents that never retrieve and calls
     // without a server twin, so a turn with no retrieval call is not always an omission.
-    return measured.noRetrieval
-      ? [{ text: "No retrieval", tone: "attention" }]
+    if (measured.noRetrieval)
+      return [{ text: "No retrieval", tone: "attention" }];
+    return measured.noRetrievalLow
+      ? [
+          { text: "No retrieval call", tone: "neutral" },
+          { text: "low confidence", tone: "neutral" },
+        ]
       : [{ text: "No retrieval call", tone: "neutral" }];
   }
   const chunks = retrievals.flatMap((c) => c.chunks);
