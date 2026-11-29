@@ -165,7 +165,7 @@ const SIBLING_OVERLAP = 0.8;
 /**
  * Clusters with the same key whose nearest ancestor that any draft describes (`described`) or
  * another cluster owns is the same span, and whose intervals overlap by at least 0.8 of their
- * union, join. This is for twin spans that are siblings: a manual span next to the span a
+ * union of the earliest member of the group (its anchor), join. This is for twin spans that are siblings: a manual span next to the span a
  * framework instrumentation parents to its own dispatcher. Clusters without a parent never join.
  */
 export function mergeSiblings<T>(
@@ -177,6 +177,7 @@ export function mergeSiblings<T>(
   const { stops } = spanOwners(clusters, described);
   interface Member {
     at: number;
+    key: string;
     interval: Interval | undefined;
   }
   const byGroup = new Map<string, Member[]>();
@@ -190,13 +191,20 @@ export function mergeSiblings<T>(
       );
     if (key === undefined || parent === undefined) return;
     const group = `${parent}\u0000${key}`;
-    const member = { at, interval: rule.interval(c) };
+    const member = { at, key: keyOf(c), interval: rule.interval(c) };
     const list = byGroup.get(group);
     if (list === undefined) byGroup.set(group, [member]);
     else list.push(member);
   });
   const groups = new Groups(clusters.length);
   for (const list of byGroup.values()) {
+    // Earliest start first (ties by span id), so the result does not depend on arrival order: a
+    // member joins the first anchor it overlaps with, else it becomes an anchor itself.
+    list.sort(
+      (a, b) =>
+        (a.interval?.start ?? Infinity) - (b.interval?.start ?? Infinity) ||
+        (a.key < b.key ? -1 : 1),
+    );
     const heads: Member[] = [];
     for (const m of list) {
       const head = heads.find(

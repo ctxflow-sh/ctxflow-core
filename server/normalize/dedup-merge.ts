@@ -234,13 +234,19 @@ function mergeItems(ranked: readonly ContextItemDraft[]): ContextItemDraft {
 /**
  * Items of one tool call, whose spans were merged. The best source span (highest confidence,
  * then the outermost) fixes the ranks and the documents; another source only completes an item
- * that has the same `item_ref` (or, when the refs differ, the same content hash) at the same
- * rank (score, C1, hash, evidence). The ref is the best source's. A source that
+ * that has the same `item_ref` at the same rank (score, C1, hash, evidence). A source that
  * lists other documents is ignored, so a retriever and its inner retriever never mix lists.
+ *
+ * `twins` maps the spans that were joined as sibling retrievals (two instrumentations of one call,
+ * same content hashes) to their group. Only a twin of the best source is matched by content hash:
+ * each item takes the first unused item of the twin with an equal hash, at any rank. Refs: the
+ * best source's, unless they repeat within the list (two chunks of one document share a source
+ * id) and a twin's are all distinct, which then give the refs (chunk-level joins need unique refs).
  */
 export function mergeItemSources(
   items: readonly ContextItemDraft[],
   index: SpanIndex,
+  twins: ReadonlyMap<string, string> = new Map(),
 ): ContextItemDraft[] {
   const sources = rank(
     items,
@@ -252,22 +258,61 @@ export function mergeItemSources(
     .filter((s, i, all) => all.indexOf(s) === i);
   const base = sources[0];
   if (base === undefined) return [];
+  const group = twins.get(base);
+  const twinSources = sources.filter(
+    (s) => s !== base && group !== undefined && twins.get(s) === group,
+  );
+  // One ref per rank (a span two adapters describe lists each item twice); all distinct.
+  const unique = (source: string): boolean => {
+    const byRank = new Map(
+      items
+        .filter((d) => d.toolSpanRef === source)
+        .map((d) => [d.rank, d.itemRef]),
+    );
+    return new Set(byRank.values()).size === byRank.size;
+  };
+  const refSource = [base, ...twinSources].find(unique) ?? base;
+  const used = new Set<ContextItemDraft>();
+  const twinMatch = (top: ContextItemDraft): ContextItemDraft[] =>
+    top.contentHash === undefined
+      ? []
+      : twinSources.flatMap((s) => {
+          const hit = items
+            .filter(
+              (d) =>
+                d.toolSpanRef === s &&
+                d.contentHash === top.contentHash &&
+                !used.has(d),
+            )
+            .sort((a, b) => a.rank - b.rank)[0];
+          if (hit === undefined) return [];
+          used.add(hit);
+          return [hit];
+        });
   const ranks = [
     ...new Set(items.filter((d) => d.toolSpanRef === base).map((d) => d.rank)),
   ].sort((a, b) => a - b);
   return ranks.flatMap((r) => {
     const atRank = rank(
-      items.filter((d) => d.rank === r),
+      items.filter((d) => d.rank === r && !twinSources.includes(d.toolSpanRef)),
       index,
       (d) => d.toolSpanRef,
       () => undefined,
     );
     const top = atRank.find((d) => d.toolSpanRef === base);
     if (top === undefined) return [];
-    // The same item: the same ref, or (refs of two dialects differ: a source id, a chunk id) the same content hash.
-    const same = (d: ContextItemDraft): boolean =>
-      d.itemRef === top.itemRef ||
-      (top.contentHash !== undefined && d.contentHash === top.contentHash);
-    return [mergeItems(atRank.filter(same))];
+    const same = [
+      ...atRank.filter((d) => d.itemRef === top.itemRef),
+      ...twinMatch(top),
+    ];
+    const ranked = rank(
+      same,
+      index,
+      (d) => d.toolSpanRef,
+      () => undefined,
+    );
+    const out = mergeItems(ranked);
+    const refItem = same.find((d) => d.toolSpanRef === refSource);
+    return [refItem === undefined ? out : { ...out, itemRef: refItem.itemRef }];
   });
 }
