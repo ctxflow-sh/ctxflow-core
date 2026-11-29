@@ -56,18 +56,18 @@ A new environment shows one of two screens instead of the views:
 
 The views:
 
-| View          | What you find                                                                                                                                                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Conversations | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                               |
-| Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side), tokens and usage. |
-| Tools         | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                        |
-| Documents     | The documents your agent retrieved (by `source_id`): times retrieved, turns, how many times the answer overlapped them, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                         |
-| Usage         | The metrics M3, M4, M5, M8 and C6 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                                                                                                |
-| Index         | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs S9.                                                                                                                       |
-| Sources       | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs S10.                                                                                                                                 |
-| Data received | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                       |
+| View          | What you find                                                                                                                                                                                                                                                                                                                                |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Conversations | Conversations of the environment, newest first, with filters by user, agent and dates (started in the range, or active in it), 20 per page. Open one to see its turns.                                                                                                                                                                       |
+| Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side) and tokens. The chunks are the context delivered to the model in the turn. |
+| Tools         | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                                                                                |
+| Documents     | The documents your agent retrieved (by `source_id`): times retrieved, turns, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                                                                                                                            |
+| Usage         | The chunks delivered to the model (total, per turn, turns by chunks delivered, documents delivered most), the metrics M3, M4, M5 and C6 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                                                  |
+| Index         | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs S9.                                                                                                                                                                               |
+| Sources       | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs S10.                                                                                                                                                                                         |
+| Data received | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                                                                               |
 
-**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S7 Usage: "ctxflow.usage spans from the ctxflow SDK or the collector, or the text of the answer and of the retrieved items". Send that data and the figure appears; nothing else to configure. The signals:
+**"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S4 Retrieval with ids: "Retriever spans with document.id and score". Send that data and the figure appears; nothing else to configure. The signals:
 
 | Signal | Name               | Unlocked by                                                                                                                |
 | ------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
@@ -77,7 +77,7 @@ The views:
 | S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                               |
 | S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                                 |
 | S6     | Item content hash  | Item text hashes (`ctxflow.retrieval.item_hashes`) from the ctxflow SDK, or the collector for other libraries              |
-| S7     | Usage              | `ctxflow.usage` spans from the ctxflow SDK or the collector, or the text of the answer and of the items (core scores it)   |
+| S7     | Usage              | Not collected: the usage judgement was removed (`ctxflow.usage` spans are accepted and ignored)                            |
 | S9     | Index writes       | `ingest.upsert` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/) |
 | S10    | Source reads       | `ingest.parse` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)  |
 
@@ -107,7 +107,7 @@ curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
 
 ### When data appears
 
-Data is not instant. The SDK (or the collector) sends spans after the turn ends; the collector, when it scores usage for third-party instrumentation, waits about 8 seconds for the last spans of a turn (the "settle" time). Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete, and the usage data (`used`, `assessed`, `no overlap detected`) comes last. When the core scores usage itself (see below), it does it in the same background pass that builds the turn.
+Data is not instant. The SDK (or the collector) sends spans after the turn ends. Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete.
 
 To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11. An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
 
@@ -115,7 +115,7 @@ To check what has arrived, ask the capabilities endpoint. It lists signals S1 to
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `present`, `firstSeen`, `lastSeen`, `coverage` | Whether the signal arrived, when, and over how many units (null when it has no denominator)                                                          |
 | `collected`                                    | `false` for S8 and S11: this version never records them                                                                                              |
-| `state`                                        | `active`, `stopped` (S2-S7 seen, then silent while turns keep arriving: last seen over 7 days before the last turn), `never_seen` or `not_collected` |
+| `state`                                        | `active`, `stopped` (S2-S6 seen, then silent while turns keep arriving: last seen over 7 days before the last turn), `never_seen` or `not_collected` |
 | `stoppedDaysAgo`                               | Days between the signal's `lastSeen` and the last turn; only when `stopped`                                                                          |
 | `emitsOnChange`                                | `true` for S9 and S10: they arrive only when the ingestion runs, so a quiet ingestion is not a stopped one                                           |
 | `unlockedBy`, `docsPath`                       | What unlocks an absent signal, and the guide on the docs site (`https://docs.ctxflow.sh/...`); null while the signal is present                      |
@@ -131,7 +131,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities
 #   "unlocks":[{"kind":"metric","id":"C6","label":"..."},{"kind":"view","id":"sources","label":"Source freshness"}]}, ...]}
 ```
 
-If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log). If S4 is present but S7 (Usage) is not, the agent does not run the ctxflow SDK (and no collector scores usage for it) and the core has no text to score: the project's «Store text» is off, or the spans carry no answer or item text.
+If S1 stays absent after a minute, the spans did not arrive (check the key, the endpoint and the collector log).
 
 ### Conversations, turns and turn detail
 
@@ -181,46 +181,40 @@ curl -H "Cookie: <cookie>" \
 
 ### Metrics
 
-Usage metrics of an environment. Every metric is a numerator over a denominator; the `ratio` is only a convenience and is `null` when the denominator is 0.
+Metrics of an environment. Every metric is a numerator over a denominator; the `ratio` is only a convenience and is `null` when the denominator is 0.
 
 ```sh
 curl -H "Cookie: <cookie>" \
   "<core>/api/environments/<environmentId>/metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&agent=3"
 # {"environmentId":"...","range":{"from":"...","to":"..."},"agentId":3,
 #  "metrics":[{"id":"M3","label":"...","unit":"retrieval calls","definition":"...","status":"available",
-#              "numerator":3,"denominator":4,"ratio":0.75,"reason":null}, ...],
-#  "unlinkedAssessments":{"numerator":0,"denominator":9}}
+#              "numerator":3,"denominator":4,"ratio":0.75,"reason":null}, ...]}
 ```
 
 Query (all optional): `from` (inclusive) and `to` (exclusive), ISO 8601 with a time zone offset or `Z`, on the start time of the turn (`from` must be before `to`, else `400`); `agent`, the numeric agent id (`agent.id` of the conversations list; an agent of another environment answers `404`). On a large environment always send a time range.
 
-| Id            | What it counts (numerator / denominator)                                                                                                                     | Unit            |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| `M3`          | Retrieval calls that returned at least one item with an id / all retrieval calls                                                                             | retrieval calls |
-| `M4`          | **Server** tool calls whose turn names a conversation and a user / all server tool calls                                                                     | tool calls      |
-| `M5`          | Turns whose remote client tool calls all have a server twin and whose context items are all resolved / all agent turns                                       | turns           |
-| `M8`          | Scored items with overlap detected between the item text and the answer / scored items linked to a retrieved item, in turns with a complete usage assessment | scored items    |
-| `M8_SCORED`   | Items the usage evaluator scored / all context items of the turn, in turns with a complete usage assessment                                                  | context items   |
-| `M8_COMPLETE` | Turns whose usage assessment reports all the retrievals / turns with a usage assessment                                                                      | turns           |
-| `C6`          | Retrieved items whose source was deleted or had another hash when retrieved (stale) / items whose source state is known (current or stale)                   | retrieved items |
+| Id   | What it counts (numerator / denominator)                                                                                                   | Unit            |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| `M3` | Retrieval calls that returned at least one item with an id / all retrieval calls                                                           | retrieval calls |
+| `M4` | **Server** tool calls whose turn names a conversation and a user / all server tool calls                                                   | tool calls      |
+| `M5` | Turns whose remote client tool calls all have a server twin and whose context items are all resolved / all agent turns                     | turns           |
+| `C6` | Retrieved items whose source was deleted or had another hash when retrieved (stale) / items whose source state is known (current or stale) | retrieved items |
 
 Notes:
 
 - **M4 is the share of server tool calls tied to a user and a conversation.** It counts **server tool calls only**. A tool that runs inside your agent process and sends no span from a server (for example a client-only function tool) is a client call and is not in M4: with only such calls M4 is `0` of `0`. M4 is about calls the server side saw and could tie to a user and a conversation.
-- **M8 says "overlap detected", never "ignored".** The check is `lexical-overlap-v1` (3-grams, threshold 0.2); how well it matches a human judgment is unknown. `unlinkedAssessments` counts scored items with no retrieved item behind them; they are not in M8.
 - **C6 is the stale-context rate, and it has a coverage.** Items whose state is `unknown` or `ambiguous` are never counted as current or stale: they are in `coverage` (see "Is the context current?"). Its `status` is `available` (every item has a known state), `partial` (the figures cover the known items only) or `unavailable` (no item has a known state: no figure, never 0). It needs S4 and S10; S9 and `ctxflow.source_hash` raise the share of known items.
 - **`unavailable`.** A metric whose signals are missing in the environment comes with `"status":"unavailable"`, `numerator`, `denominator` and `ratio` as `null`, and a `reason` that names the missing signal and what unlocks it. It is never `0`. `M3` is unavailable only when the environment has recorded no retrieval call at all. An available metric with denominator 0 has `ratio: null` and a `reason`.
 
 ### Omissions
 
-What a turn shows it lacks. There are four kinds today. Each comes with a reason and the ids of the evidence behind it. One more kind of the architecture (`unattributed`) is not computed.
+What a turn shows it lacks. There are three kinds today. Each comes with a reason and the ids of the evidence behind it. One more kind of the architecture (`unattributed`) is not computed.
 
-| Kind              | Definition                                                                                                                                                                                                                                                                                                                             | Needs                                                                             |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `context_ignored` | A retrieved item scored by `lexical-overlap-v1` whose text does **not overlap** the answer, in a turn with a complete usage assessment. Read it as "no overlap detected", not as proof that the agent ignored it.                                                                                                                      | S4 retrieval with ids, S7 usage                                                   |
-| `no_retrieval`    | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval). A turn that used tools but no retrieval is listed with `confidence: low` (it may be an action that needs no documents) and is not counted. | S1 turn, S3 tools, and retrieval calls in the environment                         |
-| `tool_failed`     | A tool call, client or server side, with status `error`. The client and the server call of one pair count once.                                                                                                                                                                                                                        | S3 tools                                                                          |
-| `stale_context`   | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                                                                                                                                      | S4 retrieval with ids, S10 source reads, and at least one item with a known state |
+| Kind            | Definition                                                                                                                                                                                                                                                                                                                             | Needs                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `no_retrieval`  | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval). A turn that used tools but no retrieval is listed with `confidence: low` (it may be an action that needs no documents) and is not counted. | S1 turn, S3 tools, and retrieval calls in the environment                         |
+| `tool_failed`   | A tool call, client or server side, with status `error`. The client and the server call of one pair count once.                                                                                                                                                                                                                        | S3 tools                                                                          |
+| `stale_context` | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                                                                                                                                      | S4 retrieval with ids, S10 source reads, and at least one item with a known state |
 
 **Availability.** A kind whose signals are missing is `unavailable` with a `reason`. It is never counted as 0, and its rows are not listed (without the signals they would be false: with no retrieval recorded, every turn would lack one). `no_retrieval` also needs retrieval calls to exist in the environment.
 
@@ -230,7 +224,7 @@ Summary of the kinds, with the count of each in the slice (`count` is `null` whe
 curl -H "Cookie: <cookie>" \
   "<core>/api/environments/<environmentId>/omissions/summary?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
 # {"environmentId":"...","range":{...},"agentId":null,
-#  "kinds":[{"kind":"context_ignored","label":"...","definition":"...","status":"available","count":2,"reason":null}, ...]}
+#  "kinds":[{"kind":"no_retrieval","label":"...","definition":"...","status":"available","count":2,"reason":null}, ...]}
 ```
 
 The list, newest first:
@@ -240,11 +234,11 @@ curl -H "Cookie: <cookie>" \
   "<core>/api/environments/<environmentId>/omissions?kind=tool_failed&limit=20"
 # {"items":[{"turnId":7,"conversationId":2,"agentId":3,"occurredAt":"...","kind":"tool_failed",
 #   "subject":"pair:...","reasonCode":"tool_error","reason":"...","confidence":"high",
-#   "evidence":{"toolCallIds":[5],"contextItemIds":[],"usageAssessmentIds":[],"evidenceIds":[41,42]}}],
+#   "evidence":{"toolCallIds":[5],"contextItemIds":[],"evidenceIds":[41,42]}}],
 #  "nextCursor":null,"unavailable":[{"kind":"...","reason":"..."}]}
 ```
 
-Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`context_ignored`, `no_retrieval`, `tool_failed` or `stale_context`), `limit` and `cursor`. The omissions of one turn are also inside its detail (`omissions`), for the available kinds only. Every omission has `confidence`: `high`, or `low` when the evidence allows another reading. Low-confidence omissions appear in the list and in the turn detail, but not in the counts (summary, conversation and turn counters, Health). There is no per-conversation omissions endpoint.
+Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`no_retrieval`, `tool_failed` or `stale_context`), `limit` and `cursor`. The omissions of one turn are also inside its detail (`omissions`), for the available kinds only. Every omission has `confidence`: `high`, or `low` when the evidence allows another reading. Low-confidence omissions appear in the list and in the turn detail, but not in the counts (summary, conversation and turn counters, Health). There is no per-conversation omissions endpoint.
 
 ### Is the context current? (C4, C6)
 
@@ -348,12 +342,12 @@ A document is listed when at least one of its live chunks was never retrieved in
 
 ### Consulted catalog
 
-What the agent retrieves and uses, per project: the documents (grouped by the `source_id` of your C1 metadata) with how many times they were retrieved, in how many turns, in how many of those the answer used them, and the versions seen. A chunk counts once per turn, however many searches or reranks returned it. Add `environment`, `from` and `to` to narrow it:
+What the agent retrieves (the context delivered to the model), per project: the documents (grouped by the `source_id` of your C1 metadata) with how many times they were retrieved, in how many turns, and the versions seen. A chunk counts once per turn, however many searches or reranks returned it. Add `environment`, `from` and `to` to narrow it:
 
 ```sh
 curl -H "Cookie: <cookie>" \
   "<core>/api/projects/<projectId>/catalog/documents?environment=<environmentId>&limit=20"
-# {"items":[{"sourceId":"kb/refunds","chunks":2,"retrieved":3,"turns":3,"used":1,"assessed":3,
+# {"items":[{"sourceId":"kb/refunds","chunks":2,"retrieved":3,"turns":3
 #            "lastRetrievedAt":"...","versions":["v2"],"versionsCount":1}],"nextCursor":null,
 #  "coverage":{"retrieved":6,"withoutSource":0}}
 
@@ -363,7 +357,7 @@ curl -G -H "Cookie: <cookie>" \
   "<core>/api/projects/<projectId>/catalog/chunks"
 ```
 
-`used` is the number of retrievals whose turn had overlap detected between the answer and the item (`lexical-overlap-v1`), and `assessed` the number that were checked at all. They need usage (S7): the `ctxflow.usage` spans of the ctxflow SDK or of the collector, or, when none speaks for a turn, the score the core computes from the stored text of the answer and of the items (a project with «Store text» off gets none); without it they are 0. `coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts.
+`coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts. The core states which chunks were delivered to the model (retrieved in the turn); it does not judge whether the model used them.
 
 ## Operator notes
 

@@ -188,7 +188,6 @@ const analyticViews = [
   "metric_m3",
   "metric_m4",
   "metric_m5",
-  "metric_m8",
   "metric_turn",
   "omission",
   "consulted_item",

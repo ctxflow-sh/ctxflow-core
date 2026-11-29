@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures.ts";
 
-/** Conversation of the `ctxobs` spike fixture: turn 1 retrieves 3 chunks (2 used), turn 2 calls `write_note`. */
+/** Conversation of the `ctxobs` spike fixture: turn 1 retrieves 3 chunks, turn 2 calls `write_note`. */
 const CONVERSATION_KEY = "fb2f01c6-52f2-422d-9fe3-ec88c544abfa";
 
 test("a user walks from the app entry to the timeline of a turn", async ({
@@ -44,7 +44,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     .getByTestId("conversation-link")
     .click();
 
-  // The conversation opens on its first turn: one retrieval step with its 3 chunks and usage.
+  // The conversation opens on its first turn: one retrieval step with its 3 chunks.
   await expect(page).toHaveURL(new RegExp(`/turns/${first?.id}$`));
   await expect(page.getByTestId(`turn-tab-${first?.id}`)).toHaveAttribute(
     "aria-current",
@@ -62,15 +62,6 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       context_.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`),
     ).toBeVisible();
   }
-  await expect(
-    context_.locator('[data-testid="chunk-usage"][data-usage="used"]'),
-  ).toHaveCount(2);
-  await expect(
-    context_.locator('[data-testid="chunk-usage"][data-usage="unused"]'),
-  ).toHaveCount(1);
-  await expect(page.getByTestId("answer-usage")).toContainText(
-    "2 of 3 chunks used",
-  );
 
   // The next turn, through the tabs: a tool call and no chunks.
   await page.getByTestId(`turn-tab-${second?.id}`).click();
