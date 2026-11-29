@@ -57,6 +57,7 @@ import {
   unavailableWhy,
 } from "./metrics";
 import { inChain, logicalCallKey, sliceFilters } from "./slice";
+import { countedOmission } from "./omissions";
 import { omission } from "./views";
 
 const DAY_MS = 86_400_000;
@@ -220,6 +221,7 @@ async function noRetrievalByAgent(
       and(
         ...sliceFilters(omission, chain, query),
         eq(omission.kind, "no_retrieval"),
+        countedOmission,
       ),
     )
     .groupBy(omission.agentId);

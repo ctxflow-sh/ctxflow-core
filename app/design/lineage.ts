@@ -345,6 +345,7 @@ function stale(
     subject,
     reasonCode,
     reason,
+    confidence: "high",
     evidence: {
       toolCallIds: [301],
       contextItemIds: [contextItemId],
@@ -389,6 +390,7 @@ export const TURN_OMISSIONS: Omission[] = [
     subject: "issue_refund",
     reasonCode: "status_error",
     reason: "The tool call issue_refund ended with status error.",
+    confidence: "high",
     evidence: {
       toolCallIds: [302],
       contextItemIds: [],
