@@ -9,7 +9,6 @@ server/semconv/conformance/*.json
 .quality
 test-results
 playwright-report
-docs/edge-quickstart.md
 
 server/semconv/*.generated.mjs
 server/ingest/otlp.generated.*

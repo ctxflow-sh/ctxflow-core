@@ -29,7 +29,7 @@ Core modules (`ingest`, `ledger`, `normalize`, `reconcile`, `analytics`, `contro
 
 ### Customer docs
 
-The customer documentation is the docs site, `https://docs.ctxflow.sh`. The app links to it with absolute URLs, all built in `shared/docs.ts` (`DOCS`, `signalGuidePath`; the reason-code links in `app/lib/docs-links.ts`), and no longer serves guides itself: `server/middleware/legacy-docs-routes.ts` redirects the old `/docs`, `/docs/onboarding` and `/docs/quickstart` (301) to the site. `docs/onboarding.md` (written here) and `docs/edge-quickstart.md` (a vendored copy of `ctxflow-edge/docs/quickstart.md`: do not edit it here; refresh it with `cp ../ctxflow-edge/docs/quickstart.md docs/edge-quickstart.md` and keep the first line, the HTML comment that names the source) stay in the repo as the operator reference.
+The customer documentation is the docs site, `https://docs.ctxflow.sh`. The app links to it with absolute URLs, all built in `shared/docs.ts` (`DOCS`, `signalGuidePath`; the reason-code links in `app/lib/docs-links.ts`), and no longer serves guides itself: `server/middleware/legacy-docs-routes.ts` redirects the old `/docs`, `/docs/onboarding` and `/docs/quickstart` (301) to the site. `docs/onboarding.md` (written here) stays in the repo as the operator reference; the quickstart for customers is on the site, at `https://docs.ctxflow.sh/getting-started/quickstart/`.
 
 ### Run locally
 
