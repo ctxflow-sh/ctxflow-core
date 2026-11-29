@@ -44,7 +44,7 @@ const columns = {
 export const metricTurn = pgView("metric_turn", columns).existing();
 
 /**
- * Read-only view `omission` (migrations 0025_omission_view, 0031_stale_context, 0048_omission_action_turns, 0049_drop_usage_judgement): one row per (turn, kind, subject) with
+ * Read-only view `omission` (migrations 0025_omission_view, 0031_stale_context, 0048_omission_action_turns, 0049_drop_usage_judgement, 0050_native_retrieval_tool_calls): one row per (turn, kind, subject) with
  * the reason and the evidence. Same rules as `metricTurn` (derived tables only, `security_invoker`,
  * `.existing()`).
  */

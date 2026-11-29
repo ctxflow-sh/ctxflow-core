@@ -34,7 +34,7 @@ export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
   tool_failed: {
     label: "Tool call failed",
     definition:
-      "A tool call (any kind, client or server side) with status error. The client and the server call of one pair count once.",
+      "A tool call (client or server side, a tool that returns retrieved items included) with status error. The client and the server call of one pair count once.",
     requires: ["S3"],
   },
   stale_context: {

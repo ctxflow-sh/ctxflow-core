@@ -25,7 +25,7 @@ import {
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals, unavailableReason } from "./metrics";
-import { findPrincipal, logicalCallKey } from "./slice";
+import { findPrincipal, isToolCall, logicalCallKey } from "./slice";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
 const NEEDS_CALLS = { requires: ["S3"] } as const;
@@ -73,7 +73,7 @@ function logicalCalls(
     eq(toolCall.tenantId, chain.tenantId),
     eq(toolCall.projectId, chain.projectId),
     eq(toolCall.environmentId, chain.environmentId),
-    sql`coalesce(${toolCall.kind}, 'tool') = 'tool'`,
+    isToolCall,
     ...(query.from === undefined
       ? []
       : [

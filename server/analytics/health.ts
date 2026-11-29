@@ -58,7 +58,7 @@ import {
   signalRows,
   unavailableWhy,
 } from "./metrics";
-import { inChain, logicalCallKey, sliceFilters } from "./slice";
+import { inChain, isToolCall, logicalCallKey, sliceFilters } from "./slice";
 import { countedOmission } from "./omissions";
 import { omission } from "./views";
 
@@ -192,7 +192,7 @@ async function turnsOf(
   return { total, byDay, lastTurnAt: row?.last ?? null };
 }
 
-/** Logical tool calls in the range (a client and server pair counts once), any kind. */
+/** Logical tool calls in the range (a client and server pair counts once), see `isToolCall`. */
 async function logicalCalls(
   tx: TenantTx,
   chain: LedgerContext,
@@ -206,7 +206,7 @@ async function logicalCalls(
     })
     .from(toolCall)
     .innerJoin(turn, eq(turn.id, toolCall.turnId))
-    .where(and(...inChain(toolCall, chain), ...turnRange(query)));
+    .where(and(...inChain(toolCall, chain), ...turnRange(query), isToolCall));
   return row?.n ?? 0;
 }
 

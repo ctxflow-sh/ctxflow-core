@@ -3,6 +3,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import type { MetricsQuery } from "#shared/metrics";
 import { agent, principal, toolCall } from "../db/schema";
 import type { LedgerContext } from "../ledger";
+import { RETRIEVAL_SPAN } from "../semconv/generated";
 import type { TenantTx } from "../utils/tenant";
 
 /** Filters that pin a table with the chain-key columns to the environment `chain`. */
@@ -96,3 +97,12 @@ export async function findPrincipal(
  * `omission` view (migration 0025). Group by `(turn_id, key)`.
  */
 export const logicalCallKey = sql<string>`case when ${toolCall.pairId} is null then 'call:' || ${toolCall.id}::text else 'pair:' || ${toolCall.pairId} end`;
+
+/**
+ * The one definition of a tool call, for every count (Health, Tools, Usage, failed tools): a row of
+ * kind `tool`, or of kind `retrieval` with a name of its own (a native or MCP tool that returns
+ * items, shown as a tool and also as a retrieval). The generic `retrieval` span of a framework and
+ * `rerank` are not tool calls. The same predicate as the `tool_failed` branch of the `omission`
+ * view (migration 0050).
+ */
+export const isToolCall = sql<boolean>`(coalesce(${toolCall.kind}, 'tool') = 'tool' or (${toolCall.kind} = 'retrieval' and ${toolCall.toolName} <> ${RETRIEVAL_SPAN}))`;
