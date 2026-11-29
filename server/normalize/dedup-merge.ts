@@ -259,14 +259,28 @@ export function mergeItemSources(
   const base = sources[0];
   if (base === undefined) return [];
   const group = twins.get(base);
-  // The twins of the best source, and the spans nested under them (an inner `_retrieve`).
-  const twinSources = sources.filter(
-    (s) =>
-      s !== base &&
-      group !== undefined &&
-      (twins.get(s) === group ||
-        index.findAncestor(s, (a) => twins.get(a) === group) !== undefined),
-  );
+  // Hash and ref of a source's items, one per rank, sorted: undefined when one item has no hash.
+  const signature = (source: string): string | undefined => {
+    const byRank = new Map(
+      items
+        .filter((d) => d.toolSpanRef === source)
+        .map((d) => [d.rank, `${d.contentHash ?? ""}\u0000${d.itemRef}`]),
+    );
+    const parts = [...byRank.values()];
+    return parts.some((p) => p.startsWith("\u0000"))
+      ? undefined
+      : parts.sort().join("\n");
+  };
+  // The twins of the best source, and the spans nested under one of them that list the same
+  // documents (same hashes and refs: an inner `_retrieve`; a nested retriever of other documents
+  // is not a twin, even with the same text).
+  const twinSources = sources.filter((s) => {
+    if (s === base || group === undefined) return false;
+    if (twins.get(s) === group) return true;
+    const outer = index.findAncestor(s, (a) => twins.get(a) === group);
+    const own = signature(s);
+    return outer !== undefined && own !== undefined && own === signature(outer);
+  });
   // One ref per rank (a span two adapters describe lists each item twice); all distinct.
   const unique = (source: string): boolean => {
     const byRank = new Map(
