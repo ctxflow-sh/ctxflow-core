@@ -1,4 +1,4 @@
-ref: 45680f8f10eeeec7b54a448b0a59abad9aced0bd
-sha: 45680f8f10eeeec7b54a448b0a59abad9aced0bd
+ref: chore/release-0.2.2-wording
+sha: e8a3a78c0e430c030d08a01b7e64268d8ff32f7f
 semconv: 0.2.1
 repo: OscarRoLlo/ctxflow-edge
