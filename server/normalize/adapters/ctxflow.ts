@@ -754,7 +754,7 @@ export const ctxflowAdapter: Adapter = {
           : undefined,
       ),
     };
-    // A `ctxflow.usage` span (an SDK or collector before 0.3) says nothing the core reads: it is
+    // A `ctxflow.usage` span (an SDK or collector before 0.2.2) says nothing the core reads: it is
     // accepted and left out, so it is no tool call, retrieval, identity or signal.
     if (shape.isUsage) return ctx.out;
     // Observer spans are root spans of the worker: no identity, turn or tool call.
