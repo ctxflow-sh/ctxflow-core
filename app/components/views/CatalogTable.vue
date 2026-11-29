@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
  * Consulted catalog: documents (C1 `source_id`) with retrieved / used / assessed counts. A row
- * expands to its chunks. Retrievals with no declared source form one "Unattributed" group, always
- * listed after the attributed documents. "Retrieved" and "Used" open the conversations that
+ * expands to its chunks. Retrievals with no declared source form one "Unattributed" group, which
+ * the server lists after the attributed documents (last row of the last page); on the other pages
+ * a one-line summary from `coverage` tells how many there are. "Retrieved" and "Used" open the conversations that
  * retrieved the document.
  */
 import type { RouteLocationRaw } from "vue-router";
-import { ChevronRight, CircleHelp } from "@lucide/vue";
+import { ChevronRight } from "@lucide/vue";
 import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
 import UnavailableBanner, {
   type MissingSignal,
@@ -21,7 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
-import { DOCS } from "#shared/docs";
+import UnattributedNote from "@/components/views/UnattributedNote.vue";
 
 type Doc = DocumentsPage["items"][number];
 
@@ -51,17 +52,11 @@ const open = ref<string | null>(
   props.chunks === null ? null : (props.chunks.sourceId ?? "__unknown__"),
 );
 const usageOn = computed(() => props.missingUsage.length === 0);
-const withoutSourcePct = computed(() =>
-  Math.round(
-    (props.page.coverage.withoutSource / props.page.coverage.retrieved) * 100,
-  ),
-);
 
-/** Attributed documents first (server order kept), the unattributed group last. */
-const rows = computed(() => [
-  ...props.page.items.filter((d) => d.sourceId !== null),
-  ...props.page.items.filter((d) => d.sourceId === null),
-]);
+/** The unattributed bucket is on this page (the server lists it last, on the last page). */
+const hasBucket = computed(() =>
+  props.page.items.some((d) => d.sourceId === null),
+);
 
 /** Row key of a document; the unknown bucket has no source id. */
 function keyOf(d: Doc): string {
@@ -92,6 +87,17 @@ function usedPct(c: { used: number; assessed: number }): string | null {
 
 <template>
   <div class="flex flex-col gap-4">
+    <div
+      v-if="!hasBucket && page.coverage.withoutSource > 0"
+      class="rounded-lg border border-border bg-warning/5 px-4 py-3"
+      data-testid="catalog-unattributed-summary"
+    >
+      <UnattributedNote
+        :count="page.coverage.withoutSource"
+        :retrieved="page.coverage.retrieved"
+        listed-last
+      />
+    </div>
     <UnavailableBanner
       v-if="!usageOn"
       what="Used and assessed counts"
@@ -114,43 +120,22 @@ function usedPct(c: { used: number; assessed: number }): string | null {
           </TableRow>
         </TableHeader>
         <TableBody>
-          <template v-for="d in rows" :key="keyOf(d)">
+          <template v-for="d in page.items" :key="keyOf(d)">
             <TableRow
               v-if="d.sourceId === null"
               class="bg-warning/5 hover:bg-warning/5"
               data-testid="catalog-unattributed-group"
             >
-              <TableCell :colspan="usageOn ? 8 : 6" class="py-3">
-                <div class="flex items-start gap-2 text-sm">
-                  <CircleHelp
-                    class="mt-0.5 size-4 shrink-0 text-warning"
-                    aria-hidden="true"
-                  />
-                  <p>
-                    <strong class="font-medium">Unattributed</strong>:
-                    <strong
-                      class="tabular-nums"
-                      data-testid="catalog-unattributed-count"
-                      >{{ d.retrieved }}</strong
-                    >
-                    of
-                    <strong class="tabular-nums">{{
-                      page.coverage.retrieved
-                    }}</strong>
-                    retrievals ({{ withoutSourcePct }} %) declare no source.
-                    <span class="text-muted-foreground"
-                      >Re-ingest with ctxflow-otel ingestion to attribute them
-                      (<NuxtLink
-                        :to="DOCS.ingestion"
-                        target="_blank"
-                        class="underline underline-offset-2 hover:text-primary"
-                        data-testid="catalog-unattributed-guide"
-                        >guide</NuxtLink
-                      >).</span
-                    >
-                  </p>
-                </div>
-              </TableCell>
+              <th
+                scope="rowgroup"
+                :colspan="usageOn ? 8 : 6"
+                class="px-2 py-3 text-left align-middle font-normal"
+              >
+                <UnattributedNote
+                  :count="d.retrieved"
+                  :retrieved="page.coverage.retrieved"
+                />
+              </th>
             </TableRow>
             <TableRow
               class="cursor-pointer"

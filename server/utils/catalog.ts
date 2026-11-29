@@ -46,7 +46,9 @@ export const countsSelect = sql`
  * Wraps the grouped rows `groups` (columns `key_hash` and the counters) into the page query:
  * keyset filter, sort, limit, and the versions of each row of the page (latest 20 by retrieval
  * time and their number). `sameKey` tells which `consulted_item` rows (alias `ci`) belong to the
- * group `g`.
+ * group `g`. `tail` (a predicate over `g`) marks the one group that sorts after all others whatever
+ * its count; it is never part of a cursor (it is the last row of the last page), so every page
+ * after the first still includes it and the keyset stays strict.
  */
 export function pageSql(
   groups: SQL,
@@ -54,7 +56,10 @@ export function pageSql(
   limit: number,
   where: SQL,
   sameKey: SQL,
+  tail: SQL | null = null,
 ): SQL {
+  const tailFirst = tail === null ? sql`` : sql`(${tail}), `;
+  const tailOr = tail === null ? sql`` : sql`${tail} or `;
   return sql`
     with g as (${groups}),
     p as (
@@ -62,10 +67,10 @@ export function pageSql(
       where ${
         after === null
           ? sql`true`
-          : sql`(retrieved < ${after.count}
+          : sql`(${tailOr}retrieved < ${after.count}
               or (retrieved = ${after.count} and key_hash > ${after.key}))`
       }
-      order by retrieved desc, key_hash
+      order by ${tailFirst}retrieved desc, key_hash
       limit ${limit + 1}
     )
     select p.*, v.versions, v.versions_count from p
@@ -79,7 +84,7 @@ export function pageSql(
         group by 1
       ) s
     ) v
-    order by p.retrieved desc, p.key_hash`;
+    order by ${tailFirst}p.retrieved desc, p.key_hash`;
 }
 
 /**

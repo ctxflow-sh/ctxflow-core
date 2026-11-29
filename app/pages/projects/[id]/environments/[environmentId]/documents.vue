@@ -190,7 +190,7 @@ function changePage(move: () => void): void {
             <PaginationBar
               :shown="page.items.length"
               noun="documents"
-              order="most retrieved first"
+              order="most retrieved first, unattributed last"
               :has-newer="pager.hasNewer.value"
               :has-older="page.nextCursor !== null"
               @newer="changePage(pager.newer)"
