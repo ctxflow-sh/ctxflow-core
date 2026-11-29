@@ -94,6 +94,9 @@ async function scopeC6(
   return c6Availability(tx, chain, scope);
 }
 
+/** Rows that count: low-confidence omissions are listed (list, turn detail) but never counted (counters, Health). */
+export const countedOmission = eq(omission.confidence, "high");
+
 /** md5 of the subject: the last tie-break of the order and of the cursor, so the cursor stays small. */
 const subjectKey = sql<string>`md5(${omission.subject})`;
 
@@ -140,6 +143,7 @@ function toOmission(row: OmissionRow): Omission {
     reasonCode: row.reasonCode,
     // The reason of a stale item is the sentence of its C6 code, as the lineage shows it.
     reason: staleReason(kind, row),
+    confidence: row.confidence,
     evidence: {
       toolCallIds: row.toolCallIds,
       contextItemIds: row.contextItemIds,
@@ -265,6 +269,7 @@ export async function omissionSummary(
               and(
                 ...sliceFilters(omission, chain, query),
                 inArray(omission.kind, fromView),
+                countedOmission,
               ),
             )
             .groupBy(omission.kind)
@@ -382,6 +387,7 @@ export function withOmissionConversations(
       and(
         ...sliceFilters(omission, chain, {}),
         inArray(omission.kind, [...kinds]),
+        countedOmission,
         isNotNull(omission.conversationId),
       ),
     );
@@ -408,6 +414,7 @@ export async function turnOmissionCounts(
         ...sliceFilters(omission, chain, {}),
         inArray(omission.turnId, turnIds),
         inArray(omission.kind, [...available]),
+        countedOmission,
       ),
     )
     .groupBy(omission.turnId, omission.kind);
@@ -465,6 +472,7 @@ export async function conversationOmissionCounts(
         ...sliceFilters(omission, chain, {}),
         inArray(omission.conversationId, conversationIds),
         inArray(omission.kind, [...available]),
+        countedOmission,
       ),
     )
     .groupBy(omission.conversationId, omission.kind);

@@ -215,12 +215,12 @@ Notes:
 
 What a turn shows it lacks. There are four kinds today. Each comes with a reason and the ids of the evidence behind it. One more kind of the architecture (`unattributed`) is not computed.
 
-| Kind              | Definition                                                                                                                                                                                                        | Needs                                                                             |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `context_ignored` | A retrieved item scored by `lexical-overlap-v1` whose text does **not overlap** the answer, in a turn with a complete usage assessment. Read it as "no overlap detected", not as proof that the agent ignored it. | S4 retrieval with ids, S7 usage                                                   |
-| `no_retrieval`    | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval).                       | S1 turn, S3 tools, and retrieval calls in the environment                         |
-| `tool_failed`     | A tool call, client or server side, with status `error`. The client and the server call of one pair count once.                                                                                                   | S3 tools                                                                          |
-| `stale_context`   | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                 | S4 retrieval with ids, S10 source reads, and at least one item with a known state |
+| Kind              | Definition                                                                                                                                                                                                                                                                                                                             | Needs                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `context_ignored` | A retrieved item scored by `lexical-overlap-v1` whose text does **not overlap** the answer, in a turn with a complete usage assessment. Read it as "no overlap detected", not as proof that the agent ignored it.                                                                                                                      | S4 retrieval with ids, S7 usage                                                   |
+| `no_retrieval`    | An agent turn with no retrieval call, of an agent that makes retrieval calls in the environment, and no remote client call without a server twin (that call could have been the retrieval). A turn that used tools but no retrieval is listed with `confidence: low` (it may be an action that needs no documents) and is not counted. | S1 turn, S3 tools, and retrieval calls in the environment                         |
+| `tool_failed`     | A tool call, client or server side, with status `error`. The client and the server call of one pair count once.                                                                                                                                                                                                                        | S3 tools                                                                          |
+| `stale_context`   | A retrieved item whose source was deleted (`source_deleted`) or had another hash than the item (`hash_mismatch`) when it was retrieved. Items with an unknown or ambiguous state are not counted.                                                                                                                                      | S4 retrieval with ids, S10 source reads, and at least one item with a known state |
 
 **Availability.** A kind whose signals are missing is `unavailable` with a `reason`. It is never counted as 0, and its rows are not listed (without the signals they would be false: with no retrieval recorded, every turn would lack one). `no_retrieval` also needs retrieval calls to exist in the environment.
 
@@ -239,12 +239,12 @@ The list, newest first:
 curl -H "Cookie: <cookie>" \
   "<core>/api/environments/<environmentId>/omissions?kind=tool_failed&limit=20"
 # {"items":[{"turnId":7,"conversationId":2,"agentId":3,"occurredAt":"...","kind":"tool_failed",
-#   "subject":"pair:...","reasonCode":"tool_error","reason":"...",
+#   "subject":"pair:...","reasonCode":"tool_error","reason":"...","confidence":"high",
 #   "evidence":{"toolCallIds":[5],"contextItemIds":[],"usageAssessmentIds":[],"evidenceIds":[41,42]}}],
 #  "nextCursor":null,"unavailable":[{"kind":"...","reason":"..."}]}
 ```
 
-Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`context_ignored`, `no_retrieval`, `tool_failed` or `stale_context`), `limit` and `cursor`. The omissions of one turn are also inside its detail (`omissions`), for the available kinds only. There is no per-conversation omissions endpoint.
+Both take `from`, `to` and `agent` as in Metrics; the list also takes `kind` (`context_ignored`, `no_retrieval`, `tool_failed` or `stale_context`), `limit` and `cursor`. The omissions of one turn are also inside its detail (`omissions`), for the available kinds only. Every omission has `confidence`: `high`, or `low` when the evidence allows another reading. Low-confidence omissions appear in the list and in the turn detail, but not in the counts (summary, conversation and turn counters, Health). There is no per-conversation omissions endpoint.
 
 ### Is the context current? (C4, C6)
 

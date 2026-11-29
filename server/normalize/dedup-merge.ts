@@ -259,8 +259,13 @@ export function mergeItemSources(
   const base = sources[0];
   if (base === undefined) return [];
   const group = twins.get(base);
+  // The twins of the best source, and the spans nested under them (an inner `_retrieve`).
   const twinSources = sources.filter(
-    (s) => s !== base && group !== undefined && twins.get(s) === group,
+    (s) =>
+      s !== base &&
+      group !== undefined &&
+      (twins.get(s) === group ||
+        index.findAncestor(s, (a) => twins.get(a) === group) !== undefined),
   );
   // One ref per rank (a span two adapters describe lists each item twice); all distinct.
   const unique = (source: string): boolean => {
@@ -272,7 +277,8 @@ export function mergeItemSources(
     return new Set(byRank.values()).size === byRank.size;
   };
   const refSource = [base, ...twinSources].find(unique) ?? base;
-  const used = new Set<ContextItemDraft>();
+  // Taken (twin span, rank) pairs: a span described by two adapters has two drafts per rank.
+  const used = new Set<string>();
   const twinMatch = (top: ContextItemDraft): ContextItemDraft[] =>
     top.contentHash === undefined
       ? []
@@ -282,12 +288,14 @@ export function mergeItemSources(
               (d) =>
                 d.toolSpanRef === s &&
                 d.contentHash === top.contentHash &&
-                !used.has(d),
+                !used.has(`${s}\u0000${d.rank}`),
             )
             .sort((a, b) => a.rank - b.rank)[0];
           if (hit === undefined) return [];
-          used.add(hit);
-          return [hit];
+          used.add(`${s}\u0000${hit.rank}`);
+          return items.filter(
+            (d) => d.toolSpanRef === s && d.rank === hit.rank,
+          );
         });
   const ranks = [
     ...new Set(items.filter((d) => d.toolSpanRef === base).map((d) => d.rank)),

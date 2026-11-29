@@ -361,6 +361,7 @@ export const TURN: TurnDetail = {
       subject: "issue_refund",
       reasonCode: "tool_error",
       reason: "The tool call issue_refund ended with status error.",
+      confidence: "high",
       evidence: {
         toolCallIds: [305],
         contextItemIds: [],
@@ -378,6 +379,7 @@ export const TURN: TurnDetail = {
       reasonCode: "no_overlap",
       reason:
         "Scored 0.04 by lexical-overlap-v1 (threshold 0.2): no overlap detected with the answer.",
+      confidence: "high",
       evidence: {
         toolCallIds: [301],
         contextItemIds: [3],
@@ -395,11 +397,29 @@ export const TURN: TurnDetail = {
       reasonCode: "no_overlap",
       reason:
         "Scored 0.00 by lexical-overlap-v1 (threshold 0.2): no overlap detected with the answer.",
+      confidence: "high",
       evidence: {
         toolCallIds: [301],
         contextItemIds: [5],
         usageAssessmentIds: [57],
         evidenceIds: [20405, 20424],
+      },
+    },
+    {
+      turnId: 87,
+      conversationId: FEATURED_CONVERSATION.id,
+      agentId: 1,
+      occurredAt: "2026-11-22T09:46:41.200Z",
+      kind: "no_retrieval",
+      subject: "",
+      reasonCode: "no_retrieval_tools_only",
+      reason: "The turn used tools but no retrieval",
+      confidence: "low",
+      evidence: {
+        toolCallIds: [305],
+        contextItemIds: [],
+        usageAssessmentIds: [],
+        evidenceIds: [20411],
       },
     },
   ],
@@ -643,7 +663,7 @@ export const ACTION_USERS: ActionUsersPage = {
 };
 
 export const DOCUMENTS: DocumentsPage = {
-  nextCursor: "eyJyIjoxMn0",
+  nextCursor: null,
   coverage: { retrieved: 190, withoutSource: 23 },
   items: [
     doc("kb/refunds-policy", 4, 62, 48, 31, "v14", 3, 58),

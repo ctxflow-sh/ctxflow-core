@@ -5,13 +5,14 @@
  * measure is one plain line, never an empty list that reads as "none".
  */
 import type { TurnDetail } from "#shared/agent-read";
+import { Badge } from "@/components/ui/badge";
 import AnswerLine from "@/components/views/AnswerLine.vue";
 import CallRows from "@/components/views/CallRows.vue";
 import ChunkRows from "@/components/views/ChunkRows.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
-import { formatMs, type CallRow } from "@/lib/turn-view";
+import { formatMs, lowNoRetrieval, type CallRow } from "@/lib/turn-view";
 import type { TurnText } from "#shared/turn-text";
 import {
   DEFAULT_TEXT_SETTINGS,
@@ -86,6 +87,8 @@ const hasChunks = computed(() =>
 const noRetrieval = computed(
   () => (props.turn.omissionsByKind.no_retrieval ?? 0) > 0,
 );
+/** Used tools but no retrieval: listed with low confidence, neutral, not counted. */
+const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
 const provisional = computed(
   () =>
     props.turn.usage !== null &&
@@ -150,10 +153,18 @@ const provisional = computed(
       </template>
       <p
         v-else-if="!noRetrieval"
-        class="text-sm text-muted-foreground"
+        class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
         data-testid="no-retrieval-call"
       >
         No retrieval call in this turn.
+        <template v-if="lowRetrieval !== null">
+          <Badge variant="outline" data-testid="no-retrieval-low-confidence"
+            >Low confidence</Badge
+          >
+          <span data-testid="no-retrieval-low-reason">{{
+            lowRetrieval.reason
+          }}</span>
+        </template>
       </p>
       <p
         v-else

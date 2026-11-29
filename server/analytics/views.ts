@@ -15,6 +15,7 @@ import {
   LINEAGE_CONFIDENCES,
   OBSERVER_LEVELS,
 } from "#shared/lineage";
+import { OMISSION_CONFIDENCES } from "#shared/omission-kinds";
 
 /**
  * Read-only view `metric_turn` (migration 0024_metric_views): the union of `metric_m3`,
@@ -43,7 +44,7 @@ const columns = {
 export const metricTurn = pgView("metric_turn", columns).existing();
 
 /**
- * Read-only view `omission` (migrations 0025_omission_view, 0031_stale_context): one row per (turn, kind, subject) with
+ * Read-only view `omission` (migrations 0025_omission_view, 0031_stale_context, 0048_omission_action_turns): one row per (turn, kind, subject) with
  * the reason and the evidence. Same rules as `metricTurn` (derived tables only, `security_invoker`,
  * `.existing()`).
  */
@@ -65,6 +66,8 @@ export const omission = pgView("omission", {
     .array()
     .notNull(),
   evidenceIds: bigint("evidence_ids", { mode: "number" }).array().notNull(),
+  /** `low` rows (migration 0048) are listed but not counted. */
+  confidence: text("confidence", { enum: OMISSION_CONFIDENCES }).notNull(),
 }).existing();
 
 /**
