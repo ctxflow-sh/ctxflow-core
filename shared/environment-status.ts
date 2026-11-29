@@ -15,8 +15,13 @@ export type IngestState =
 export const SILENT_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** Kind of an environment: Development is quiet by design, so its silence is not a warning. */
-export type EnvironmentKind =
-  "development" | "staging" | "production" | "other";
+export const ENVIRONMENT_KINDS = [
+  "development",
+  "staging",
+  "production",
+  "other",
+] as const;
+export type EnvironmentKind = (typeof ENVIRONMENT_KINDS)[number];
 
 /** Kind of an environment from its slug (`dev`, `staging`, `prod` are the defaults of every project). */
 export function environmentKindOf(slug: string): EnvironmentKind {
