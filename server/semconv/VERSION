@@ -1,4 +1,4 @@
-ref: integration/f1
-sha: 16e5508dcb8fe44bd0c5408afe04a5967d12788d
-semconv: 0.2.0
+ref: fb4f3ce927be2adc24a077c2da2d44c84e10cfe1
+sha: fb4f3ce927be2adc24a077c2da2d44c84e10cfe1
+semconv: 0.2.1
 repo: OscarRoLlo/ctxflow-edge
