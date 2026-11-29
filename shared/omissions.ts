@@ -34,8 +34,14 @@ export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
   tool_failed: {
     label: "Tool call failed",
     definition:
-      "A tool call (any kind, client or server side) with status error. The client and the server call of one pair count once.",
+      "A tool call (client or server side, a tool that returns retrieved items included) with status error. The client and the server call of one pair count once.",
     requires: ["S3"],
+  },
+  retrieval_failed: {
+    label: "Retrieval failed",
+    definition:
+      "A retrieval call (the generic retrieval span of a framework or SDK, or a rerank) with status error, client or server side. The client and the server call of one pair count once. A tool that returns retrieved items (a native or MCP search tool) is a tool call: its failure is `tool_failed`.",
+    requires: ["S1"],
   },
   stale_context: {
     label: "Retrieved context from a stale source",

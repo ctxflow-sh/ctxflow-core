@@ -3,7 +3,7 @@
  * Conversations (the API takes the kind). One spec per kind, in display order.
  */
 import type { Component } from "vue";
-import { FileClock, SearchX, WrenchOff } from "@lucide/vue";
+import { FileClock, SearchSlash, SearchX, WrenchOff } from "@lucide/vue";
 import type { OmissionKind } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 
@@ -12,6 +12,7 @@ export const ISSUE_SLUGS = [
   "stale",
   "missing-retrieval",
   "failed-tool",
+  "failed-retrieval",
 ] as const;
 export type IssueSlug = (typeof ISSUE_SLUGS)[number];
 
@@ -55,6 +56,15 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     tone: "failed",
     info: "A tool call of the turn ended with an error.",
     needs: "tool spans",
+  },
+  "failed-retrieval": {
+    slug: "failed-retrieval",
+    kind: "retrieval_failed",
+    label: "Failed retrieval",
+    icon: SearchSlash,
+    tone: "failed",
+    info: "A retrieval or rerank call of the turn ended with an error. A search tool the model called is a tool: its failure is a failed tool.",
+    needs: "retrieval spans",
   },
 };
 

@@ -58,7 +58,13 @@ import {
   signalRows,
   unavailableWhy,
 } from "./metrics";
-import { inChain, logicalCallKey, sliceFilters } from "./slice";
+import {
+  inChain,
+  logicalCallKey,
+  logicalToolCall,
+  RETRIEVAL_SPAN_SQL,
+  sliceFilters,
+} from "./slice";
 import { countedOmission } from "./omissions";
 import { omission } from "./views";
 
@@ -70,6 +76,7 @@ const FIGURE_REQUIRES: Record<HealthFigureId, readonly SignalId[]> = {
   "missing-retrieval": OMISSION_CATALOG.no_retrieval.requires,
   "never-retrieved": DATA_VIEW_CATALOG["never-retrieved"].requires,
   "failed-tools": OMISSION_CATALOG.tool_failed.requires,
+  "failed-retrievals": OMISSION_CATALOG.retrieval_failed.requires,
   "context-delivered": DATA_VIEW_CATALOG.delivered.requires,
   "index-lag": DATA_VIEW_CATALOG["index-health"].requires,
 };
@@ -77,6 +84,7 @@ const FIGURE_REQUIRES: Record<HealthFigureId, readonly SignalId[]> = {
 /** Every figure that can be "not measured", in display order. */
 const FIGURE_IDS: readonly HealthFigureId[] = [
   ...HEALTH_TILES,
+  "failed-retrievals",
   "context-delivered",
   "index-lag",
 ];
@@ -192,21 +200,26 @@ async function turnsOf(
   return { total, byDay, lastTurnAt: row?.last ?? null };
 }
 
-/** Logical tool calls in the range (a client and server pair counts once), any kind. */
+/**
+ * Logical calls in the range, a client and server pair counting once: the tool calls (see
+ * `isToolCall`) or, with `tool` false, the others (generic retrieval, rerank). Every call is in
+ * one of the two.
+ */
 async function logicalCalls(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
+  tool: boolean,
 ): Promise<number> {
-  const [row] = await tx
-    .select({
-      n: sql`count(distinct (${toolCall.turnId}, ${logicalCallKey}))`.mapWith(
-        Number,
-      ),
-    })
+  const calls = tx
+    .select({ one: sql`1`.as("one") })
     .from(toolCall)
     .innerJoin(turn, eq(turn.id, toolCall.turnId))
-    .where(and(...inChain(toolCall, chain), ...turnRange(query)));
+    .where(and(...inChain(toolCall, chain), ...turnRange(query)))
+    .groupBy(toolCall.turnId, logicalCallKey)
+    .having(tool ? logicalToolCall : sql`not ${logicalToolCall}`)
+    .as("calls");
+  const [row] = await tx.select({ n: count() }).from(calls);
   return row?.n ?? 0;
 }
 
@@ -254,8 +267,8 @@ async function failedByTool(
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<{ tool: string; calls: number; turnId: number }[]> {
-  // The name of a logical call: its server row first, as in the Tools view (`actions.ts`).
-  const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (c.side = 'server') desc, c.id limit 1)`;
+  // The name of a logical call: its tool-call row first, then its server row, as in the Tools view (`actions.ts`).
+  const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (coalesce(c.kind, 'tool') = 'tool' or (c.kind = 'retrieval' and c.tool_name <> ${RETRIEVAL_SPAN_SQL})) desc, (c.side = 'server') desc, c.id limit 1)`;
   const rows = await tx
     .select({
       tool,
@@ -278,6 +291,24 @@ async function failedByTool(
         : [{ tool: r.tool, calls: r.calls, turnId: r.turnId }],
     )
     .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
+}
+
+/** Failed logical calls that are no tool call (`retrieval_failed` omissions) in the range. */
+async function failedRetrievals(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: HealthQuery,
+): Promise<number> {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(omission)
+    .where(
+      and(
+        ...sliceFilters(omission, chain, query),
+        eq(omission.kind, "retrieval_failed"),
+      ),
+    );
+  return row?.n ?? 0;
 }
 
 /** Signals active over the signals this version collects, and the stopped ones. */
@@ -338,6 +369,11 @@ export async function environmentHealth(
     present,
     hasRetrieval,
   );
+  const retrievalFailedWhy = unavailableWhy(
+    OMISSION_CATALOG.retrieval_failed,
+    present,
+    hasRetrieval,
+  );
   const sourcesKnown = DATA_VIEW_CATALOG.sources.requires
     .concat(DATA_VIEW_CATALOG["index-health"].requires)
     .every((s) => present.has(s));
@@ -351,6 +387,8 @@ export async function environmentHealth(
     metrics,
     turns,
     calls,
+    retrievalCalls,
+    retrievalFailed,
     noRetrieval,
     failed,
     never,
@@ -361,7 +399,9 @@ export async function environmentHealth(
   ] = await Promise.all([
     c6.then((given) => environmentMetrics(tx, chain, query, given)),
     turnsOf(tx, chain, query),
-    failedWhy === null ? logicalCalls(tx, chain, query) : 0,
+    failedWhy === null ? logicalCalls(tx, chain, query, true) : 0,
+    retrievalFailedWhy === null ? logicalCalls(tx, chain, query, false) : 0,
+    retrievalFailedWhy === null ? failedRetrievals(tx, chain, query) : 0,
     noRetrievalWhy === null ? noRetrievalByAgent(tx, chain, query) : [],
     failedWhy === null ? failedByTool(tx, chain, query) : [],
     readNeverRetrieved(tx, chain, { ...query, level: "documents", limit: 1 }),
@@ -389,6 +429,14 @@ export async function environmentHealth(
         ? ratioFigure(failedCalls, calls, "No tool calls in this range")
         : unavailable(failedWhy.reason, failedWhy.unlockedBy),
   };
+  const failedRetrievalsFigure: Figure<Ratio> =
+    retrievalFailedWhy === null
+      ? ratioFigure(
+          retrievalFailed,
+          retrievalCalls,
+          "No generic retrieval or rerank calls were seen in this range",
+        )
+      : unavailable(retrievalFailedWhy.reason, retrievalFailedWhy.unlockedBy);
   const indexLag: Figure<Pick<LagStats, "medianS" | "p95S">> = mapFigure(
     index.lag,
     (v) => ({ medianS: v.medianS, p95S: v.p95S }),
@@ -450,6 +498,7 @@ export async function environmentHealth(
     lastTurnAt: turns.lastTurnAt?.toISOString() ?? null,
     tiles,
     turnsByDay: turns.byDay,
+    failedRetrievals: failedRetrievalsFigure,
     contextDelivered,
     indexLag,
     dataReceived: {
@@ -464,6 +513,7 @@ export async function environmentHealth(
     notMeasured: notMeasuredOf(
       {
         ...tiles,
+        "failed-retrievals": failedRetrievalsFigure,
         "context-delivered": contextDelivered,
         "index-lag": indexLag,
       },

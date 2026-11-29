@@ -440,6 +440,7 @@ export function omissionCountsOf(
   return {
     no_retrieval: of("no_retrieval"),
     tool_failed: of("tool_failed"),
+    retrieval_failed: of("retrieval_failed"),
     stale_context: of("stale_context"),
   };
 }

@@ -78,7 +78,12 @@ const answerTexts = computed(() => {
 });
 
 const retrievals = computed(() => props.calls.filter((c) => c.retrieval));
-const tools = computed(() => props.calls.filter((c) => !c.retrieval));
+/** Tool calls by the server's definition: a native retrieval tool is here and in the context. */
+const tools = computed(() => props.calls.filter((c) => c.tool));
+/** Failed calls that are neither a retrieval row nor a tool (a rerank): listed with the retrievals. */
+const failedOthers = computed(() =>
+  props.calls.filter((c) => !c.tool && !c.retrieval && c.status === "failed"),
+);
 const hasChunks = computed(() =>
   retrievals.value.some((r) => r.chunks.length > 0),
 );
@@ -99,7 +104,7 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       >
         Context delivered
         <span
-          v-for="r in retrievals"
+          v-for="r in [...retrievals, ...failedOthers]"
           :key="r.id"
           class="font-normal text-muted-foreground tabular-nums"
           data-testid="retrieval-call"

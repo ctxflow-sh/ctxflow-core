@@ -52,11 +52,13 @@ import {
 } from "./types";
 
 /** Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5). */
-export const defaultRegistry = new AdapterRegistry([
-  ctxflowAdapter,
-  openInferenceAdapter,
-  otelGenAiAdapter,
-]);
+export const defaultRegistry = new AdapterRegistry(
+  [ctxflowAdapter, openInferenceAdapter, otelGenAiAdapter],
+  // Steps after the adapters whose output is part of the version tag: changing one replays every
+  // chain once after the deploy. `ctxflow-core-tool-calls@1`: S3 (tools) counts a retrieval tool
+  // with a name of its own as a tool call (`normalize/signals.ts`).
+  ["ctxflow-core-tool-calls@1"],
+);
 
 export interface NormalizeOptions {
   /** Ledger events read per transaction. */
