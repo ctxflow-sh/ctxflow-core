@@ -115,6 +115,21 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     const chunkNodes = graph.locator(
       '[data-testid="graph-node"][data-kind="chunk"]',
     );
+    // Reduced motion: the entrance is on (the graph is inside its 1.3 s window) yet nothing
+    // animates and the node is fully drawn. One read, no retry: a retry would pass once the
+    // window is over, with or without the media rule.
+    await expect(
+      page.locator('[data-testid="lineage-graph-section"].lg-animating'),
+    ).toBeVisible();
+    const probe = await chunkNodes.first().evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        entrance: el.closest(".lg-animating") !== null,
+        animation: style.animationName,
+        opacity: style.opacity,
+      };
+    });
+    expect(probe).toEqual({ entrance: true, animation: "none", opacity: "1" });
     await expect(chunkNodes).toHaveCount(3);
     for (const ref of refs) {
       await expect(
@@ -123,9 +138,6 @@ test("a user walks from the app entry to the timeline of a turn", async ({
         ),
       ).toHaveAttribute("data-state", states.get(ref) ?? "");
     }
-    // Reduced motion: no animation is set and the node is fully drawn on arrival.
-    await expect(chunkNodes.first()).toHaveCSS("animation-name", "none");
-    await expect(chunkNodes.first()).toHaveCSS("opacity", "1");
     await page.emulateMedia({ reducedMotion: null });
   });
 

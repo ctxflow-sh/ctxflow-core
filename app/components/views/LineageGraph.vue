@@ -17,7 +17,7 @@ import {
   Split,
   Trash2,
 } from "@lucide/vue";
-import { useElementSize, useMediaQuery } from "@vueuse/core";
+import { useElementSize, useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
 import type { TurnDetail } from "#shared/agent-read";
 import InfoPopover from "@/components/views/InfoPopover.vue";
@@ -38,8 +38,13 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ openChunk: [ref: string] }>();
 
-/** Phone width (Tailwind `sm`): the graph turns vertical and groups the chunks by document. */
-const phone = useMediaQuery("(max-width: 639px)");
+/**
+ * Phone width (Tailwind `sm`): the graph turns vertical and groups the chunks by document. It
+ * only counts once mounted, so the first client render equals the server render.
+ */
+const mounted = useMounted();
+const phoneQuery = useMediaQuery("(max-width: 639px)");
+const phone = computed(() => mounted.value && phoneQuery.value);
 const expanded = ref<ReadonlySet<string>>(new Set());
 const graph = computed(() =>
   buildLineageGraph(props.turn, props.calls, {
@@ -49,6 +54,7 @@ const graph = computed(() =>
 );
 
 const scroller = ref<HTMLElement | null>(null);
+const canvas = ref<HTMLElement | null>(null);
 const { width: room } = useElementSize(scroller, { width: 880, height: 0 });
 const orientation = computed(() => (phone.value ? "vertical" : "horizontal"));
 const layout = computed(() => {
@@ -57,6 +63,10 @@ const layout = computed(() => {
     ? null
     : layoutGraph(g, orientation.value, Math.max(room.value, 280));
 });
+/** The canvas is wider than its box: the box scrolls sideways and the keyboard can reach it. */
+const scrolls = computed(
+  () => layout.value !== null && layout.value.width > room.value + 1,
+);
 
 /** Open on its own with a stale or unclear chunk, and always on a phone; the reader can toggle. */
 const userOpen = ref<boolean | null>(null);
@@ -65,16 +75,74 @@ const open = computed(
 );
 const bodyId = useId();
 
-function toggleDocument(key: string): void {
+/** One tab stop for the whole graph (roving tabindex); the arrow keys move between nodes. */
+const active = ref<string | null>(null);
+const activeId = computed(() => {
+  const nodes = layout.value?.nodes ?? [];
+  return nodes.some((n) => n.node.id === active.value)
+    ? active.value
+    : (nodes[0]?.node.id ?? null);
+});
+async function focusNode(id: string): Promise<void> {
+  active.value = id;
+  await nextTick();
+  await nextTick();
+  canvas.value
+    ?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`)
+    ?.focus();
+}
+type Placed = NonNullable<(typeof layout)["value"]>["nodes"][number];
+const DIRECTIONS: Record<string, [number, number]> = {
+  ArrowRight: [1, 0],
+  ArrowLeft: [-1, 0],
+  ArrowDown: [0, 1],
+  ArrowUp: [0, -1],
+};
+/** The nearest node in the direction of the key, favouring the one in line with the current. */
+function neighbour(from: Placed, [dx, dy]: [number, number]): string | null {
+  let best: string | null = null;
+  let bestScore = Infinity;
+  for (const p of layout.value?.nodes ?? []) {
+    const ax = p.x + p.width / 2 - (from.x + from.width / 2);
+    const ay = p.y + p.height / 2 - (from.y + from.height / 2);
+    const along = ax * dx + ay * dy;
+    const across = Math.abs(ax * dy) + Math.abs(ay * dx);
+    const score = along + 2 * across;
+    if (along > 1 && score < bestScore) {
+      best = p.node.id;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+function onKey(e: KeyboardEvent): void {
+  const nodes = layout.value?.nodes ?? [];
+  const here = nodes.find((p) => p.node.id === activeId.value);
+  let next: string | null | undefined = null;
+  if (e.key === "Home") next = nodes[0]?.node.id;
+  else if (e.key === "End") next = nodes.at(-1)?.node.id;
+  else if (here !== undefined && e.key in DIRECTIONS) {
+    next = neighbour(here, DIRECTIONS[e.key] ?? [0, 0]);
+  }
+  if (next === null || next === undefined) return;
+  e.preventDefault();
+  void focusNode(next);
+}
+
+async function toggleDocument(key: string): Promise<void> {
   const next = new Set(expanded.value);
   if (next.has(key)) next.delete(key);
   else next.add(key);
   expanded.value = next;
+  // The group node may be gone: the focus goes to the document node, never to the body.
+  await focusNode(`source:${key}`);
 }
 function press(n: GraphNode): void {
   if (n.ref !== null) emit("openChunk", n.ref);
-  else if (n.toggles !== null) toggleDocument(n.toggles);
+  else if (n.toggles !== null) void toggleDocument(n.toggles);
 }
+const pressable = (n: GraphNode): boolean =>
+  n.ref !== null || n.toggles !== null;
 
 const ICON: Record<NodeState, Component> = {
   current: CircleCheck,
@@ -115,19 +183,20 @@ const signature = computed(() => {
   const nodes = (graph.value?.nodes ?? []).map((n) => `${n.id}:${n.state}`);
   return [props.turn.ref, ...nodes].join("|");
 });
-const animating = ref(!played.value.includes(signature.value));
-const settled = ref(false);
+/** Never set on the server: the server paints the final state and the entrance starts after mount. */
+const animating = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
+function play(): void {
+  if (played.value.includes(signature.value)) return;
+  played.value = [...played.value, signature.value];
+  animating.value = true;
+  timer = setTimeout(() => (animating.value = false), 1300);
+}
 onMounted(() => {
-  if (animating.value) {
-    played.value = [...played.value, signature.value];
-    timer = setTimeout(() => {
-      animating.value = false;
-      settled.value = true;
-    }, 1300);
-  } else {
-    timer = setTimeout(() => (settled.value = true), 200);
-  }
+  if (open.value) play();
+});
+watch(open, (now) => {
+  if (now && mounted.value) play();
 });
 onBeforeUnmount(() => clearTimeout(timer));
 </script>
@@ -135,11 +204,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 <template>
   <section
     v-if="graph && layout"
-    :class="[
-      'lg-root mb-3',
-      animating ? 'lg-animating' : '',
-      settled ? 'lg-settled' : '',
-    ]"
+    :class="['lg-root mb-3', animating ? 'lg-animating' : '']"
     data-testid="lineage-graph-section"
   >
     <div class="flex items-center gap-1.5">
@@ -174,14 +239,21 @@ onBeforeUnmount(() => clearTimeout(timer));
     <div v-if="open" :id="bodyId" class="mt-1">
       <div
         ref="scroller"
-        class="overflow-x-auto rounded-lg border border-border bg-card p-3"
+        class="overflow-x-auto rounded-lg border border-border bg-card p-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        :tabindex="scrolls ? 0 : undefined"
+        :role="scrolls ? 'region' : undefined"
+        :aria-label="
+          scrolls ? 'Lineage graph, scrolls sideways (arrow keys)' : undefined
+        "
       >
         <div
+          ref="canvas"
           class="relative mx-auto"
           :style="{ width: `${layout.width}px`, height: `${layout.height}px` }"
           role="group"
           :aria-label="`Lineage of the context delivered: ${graph.summary}`"
           data-testid="lineage-graph"
+          @keydown="onKey"
         >
           <svg
             class="absolute inset-0"
@@ -197,7 +269,7 @@ onBeforeUnmount(() => clearTimeout(timer));
                 :d="e.d"
                 pathLength="1"
                 fill="none"
-                stroke-width="1.5"
+                stroke-width="2"
                 :class="[
                   'lg-edge',
                   EDGE[e.edge.tone],
@@ -223,26 +295,13 @@ onBeforeUnmount(() => clearTimeout(timer));
           </TransitionGroup>
           <TransitionGroup name="lg" tag="div" class="absolute inset-0">
             <component
-              :is="
-                n.node.ref !== null || n.node.toggles !== null
-                  ? 'button'
-                  : 'div'
-              "
+              :is="pressable(n.node) ? 'button' : 'div'"
               v-for="n in layout.nodes"
               :key="n.node.id"
-              :type="
-                n.node.ref !== null || n.node.toggles !== null
-                  ? 'button'
-                  : undefined
-              "
-              :tabindex="
-                n.node.ref !== null || n.node.toggles !== null ? undefined : 0
-              "
-              :role="
-                n.node.ref !== null || n.node.toggles !== null
-                  ? undefined
-                  : 'group'
-              "
+              :type="pressable(n.node) ? 'button' : undefined"
+              :tabindex="n.node.id === activeId ? 0 : -1"
+              :role="pressable(n.node) ? undefined : 'img'"
+              :data-node-id="n.node.id"
               :aria-label="n.node.aria"
               :aria-expanded="
                 n.node.toggles !== null ? n.node.expanded : undefined
@@ -251,9 +310,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               :class="[
                 'lg-node absolute flex flex-col justify-center gap-0.5 rounded-md border bg-card px-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
                 LOOK[n.node.state],
-                n.node.ref !== null || n.node.toggles !== null
-                  ? 'cursor-pointer hover:bg-accent/30'
-                  : '',
+                pressable(n.node) ? 'cursor-pointer hover:bg-accent/30' : '',
               ]"
               :style="{
                 left: `${n.x}px`,
@@ -267,9 +324,12 @@ onBeforeUnmount(() => clearTimeout(timer));
               :data-kind="n.node.kind"
               :data-state="n.node.state"
               :data-ref="n.node.ref ?? undefined"
+              @focus="active = n.node.id"
               @click="press(n.node)"
             >
-              <span class="flex min-w-0 items-center gap-1.5 text-sm">
+              <span
+                class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm"
+              >
                 <component
                   :is="iconOf(n.node)"
                   :class="['size-3.5 shrink-0', TONE_TEXT[TONE[n.node.state]]]"
@@ -338,12 +398,6 @@ onBeforeUnmount(() => clearTimeout(timer));
 </template>
 
 <style scoped>
-.lg-settled .lg-node {
-  transition:
-    left 0.25s ease,
-    top 0.25s ease,
-    width 0.25s ease;
-}
 .lg-enter-active,
 .lg-leave-active {
   transition: opacity 0.25s ease;

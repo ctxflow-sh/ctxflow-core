@@ -7,29 +7,24 @@
  */
 import { DECLARED_SOURCE_ID, type TurnDetail } from "#shared/agent-read";
 import type { C6State } from "#shared/lineage";
+import { statusLabel } from "@/lib/format";
 import { formatMs, nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
-export type NodeKind =
+type NodeKind =
   "source" | "version" | "chunk" | "retrieval" | "answer" | "group";
 export type NodeState = C6State | "not_measured" | "failed";
 
 /** Columns from the source to the answer. */
-export const COLUMNS = [
-  "source",
-  "version",
-  "chunk",
-  "retrieval",
-  "answer",
-] as const;
+const COLUMNS = ["source", "version", "chunk", "retrieval", "answer"] as const;
 type Column = (typeof COLUMNS)[number];
 
 /** A chunk-level view paints at most this many nodes (spec 5-4, "Escala"). */
-export const MAX_NODES = 40;
+const MAX_NODES = 40;
 /** Above this many chunks the chunks of each document are grouped. */
-export const GROUP_ABOVE = 24;
+const GROUP_ABOVE = 24;
 /** The longest label of a node; longer ones are cut with an ellipsis. */
-export const MAX_LABEL = 24;
+const MAX_LABEL = 24;
 
 export interface GraphNode {
   id: string;
@@ -57,7 +52,7 @@ export interface GraphNode {
   deleted: boolean;
 }
 
-export interface GraphEdge {
+interface GraphEdge {
   id: string;
   from: string;
   to: string;
@@ -67,7 +62,7 @@ export interface GraphEdge {
   tone: "neutral" | "attention" | "failed";
 }
 
-export interface LineageGraph {
+interface LineageGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
   /** Chunks of the turn and chunks left out by the node budget. */
@@ -80,7 +75,7 @@ export interface LineageGraph {
   attention: boolean;
 }
 
-export interface GraphOptions {
+interface GraphOptions {
   /** Phone: the chunks of a document with two or more are grouped. */
   compact: boolean;
   /** Documents (source keys) the reader opened. */
@@ -95,7 +90,7 @@ const SEVERITY: Record<C6State, number> = {
 };
 
 /** The worst state of a set: stale > ambiguous > unknown > current. */
-export function worstState(states: readonly C6State[]): C6State {
+function worstState(states: readonly C6State[]): C6State {
   return states.reduce<C6State>(
     (w, s) => (SEVERITY[s] > SEVERITY[w] ? s : w),
     "current",
@@ -103,7 +98,7 @@ export function worstState(states: readonly C6State[]): C6State {
 }
 
 /** Cut at `MAX_LABEL` characters with an ellipsis. */
-export function cut(text: string): string {
+function cut(text: string): string {
   return text.length <= MAX_LABEL ? text : `${text.slice(0, MAX_LABEL - 1)}…`;
 }
 
@@ -118,6 +113,8 @@ interface ChunkEntry {
   row: ChunkRow;
   /** Ids of the retrieval calls that delivered it. */
   calls: number[];
+  /** The rank it had in each of them. */
+  ranks: number[];
   sourceKey: string;
   versionKey: string;
   deleted: boolean;
@@ -146,12 +143,14 @@ function chunkEntries(retrievals: CallRow[]): ChunkEntry[] {
       const seen = byRef.get(row.item.ref);
       if (seen) {
         seen.calls.push(call.id);
+        seen.ranks.push(row.item.rank);
         continue;
       }
       const l = row.item.lineage;
       byRef.set(row.item.ref, {
         row,
         calls: [call.id],
+        ranks: [row.item.rank],
         sourceKey: sourceKeyOf(row),
         versionKey: row.versionRaw ?? "",
         deleted:
@@ -198,10 +197,14 @@ function counts(states: readonly C6State[]): string {
 }
 
 /** "3 chunks, 1 stale, 1 unknown" (the states other than current), plus failed calls. */
-function summaryOf(entries: ChunkEntry[], failedCalls: number): string {
-  const parts = [
-    `${entries.length} ${entries.length === 1 ? "chunk" : "chunks"}`,
-  ];
+function summaryOf(
+  entries: ChunkEntry[],
+  rows: number,
+  failedCalls: number,
+): string {
+  // A chunk delivered by two retrievals is one node: say so when the list has more rows.
+  const noun = rows > entries.length ? "distinct chunks" : "chunks";
+  const parts = [`${entries.length} ${entries.length === 1 ? "chunk" : noun}`];
   for (const s of ["stale", "ambiguous", "unknown"] as const) {
     const n = entries.filter(
       (e) => e.row.item.lineage.sourceState === s,
@@ -265,7 +268,7 @@ function chunkNode(e: ChunkEntry): GraphNode {
     label: cut(r.ordinal ?? r.document),
     sub: `#${r.item.rank} · ${stateWord(state, e.deleted)}`,
     title: `${name} · ${r.item.ref}`,
-    aria: `${name}, rank ${r.item.rank}, ${detail.join(", ")}`,
+    aria: `${name}, ${e.ranks.length > 1 ? "ranks" : "rank"} ${e.ranks.join(", ")}, ${detail.join(", ")}`,
     ref: r.item.ref,
     dotted: e.sourceKey === "",
     changedAfter,
@@ -303,6 +306,16 @@ class Collector {
   }
 }
 
+/** A version is stale (amber) when its source moved; else the worst state of its chunks. */
+function versionState(
+  v: VersionEntry,
+  unknownDoc: boolean,
+  states: C6State[],
+): NodeState {
+  if (unknownDoc) return "unknown";
+  return v.chunks.some((c) => c.moved) ? "stale" : worstState(states);
+}
+
 /** The node of one version served from a source. */
 function versionNode(
   v: VersionEntry,
@@ -326,7 +339,8 @@ function versionNode(
   return makeNode({
     id: `version:${s.key}:${v.key}`,
     kind: "version",
-    state: unknownDoc ? "unknown" : worstState(states),
+    // Amber when the source moved since the retrieval, whatever the verdict of its chunks.
+    state: versionState(v, unknownDoc, states),
     column: "version",
     label: cut(label),
     sub: indexes === "" ? null : cut(indexes),
@@ -361,18 +375,49 @@ function addVersions(
   }
 }
 
-/** One document: its source node, versions and either its chunks or one group node. */
+/** How a document is drawn: all its chunks, one group node, or (dense) no version nodes at all. */
+type Mode = "chunks" | "group" | "dense";
+
+/** The links from a node that stands for chunks to the retrievals that delivered them. */
+function linkToRetrievals(
+  out: Collector,
+  from: string,
+  chunks: ChunkEntry[],
+): void {
+  for (const id of new Set(chunks.flatMap((c) => c.calls))) {
+    out.edge(from, `retrieval:${id}`);
+  }
+}
+
+/** The node that stands for all the chunks of a document. */
+function groupNode(s: SourceEntry, name: string): GraphNode {
+  const summary = counts(s.chunks.map((c) => c.row.item.lineage.sourceState));
+  const versions = plural(s.versions.length, "version", "versions");
+  return makeNode({
+    id: `group:${s.key}`,
+    kind: "group",
+    state: worstState(s.chunks.map((c) => c.row.item.lineage.sourceState)),
+    column: "chunk",
+    label: `${s.chunks.length} chunks`,
+    sub: cut(summary),
+    title: `${s.chunks.length} chunks of ${name}, ${versions}: ${summary}`,
+    aria: `${s.chunks.length} chunks of ${name}, ${versions}, ${summary}`,
+    toggles: s.key,
+    dotted: s.key === "",
+  });
+}
+
+/** One document: its source node and, by `mode`, versions with chunks or a group node. */
 function addSource(
   out: Collector,
   s: SourceEntry,
-  asGroup: boolean,
+  mode: Mode,
   toggleable: boolean,
 ): void {
   const states = s.chunks.map((c) => c.row.item.lineage.sourceState);
   const unknownDoc = s.key === "";
   const name = s.chunks[0]?.row.document ?? "Unknown document";
-  const open = toggleable && !asGroup;
-  const groupId = `group:${s.key}`;
+  const open = toggleable && mode === "chunks";
   out.nodes.push(
     makeNode({
       id: `source:${s.key}`,
@@ -387,32 +432,30 @@ function addSource(
       dotted: unknownDoc,
     }),
   );
-  addVersions(out, s, name, asGroup ? groupId : null);
+  const asGroup = mode !== "chunks";
+  if (mode === "dense") {
+    // Versions collapse into the document: source → group (or its only chunk).
+    const only = s.chunks.length === 1 ? s.chunks[0] : undefined;
+    const target = only ? chunkNode(only) : groupNode(s, name);
+    out.nodes.push(target);
+    const moved = movedLabel({ key: "", chunks: s.chunks });
+    out.edge(`source:${s.key}`, target.id, {
+      label: moved,
+      dotted: unknownDoc,
+      tone: moved === null ? "neutral" : "attention",
+    });
+    linkToRetrievals(out, target.id, s.chunks);
+    return;
+  }
+  addVersions(out, s, name, asGroup ? `group:${s.key}` : null);
   if (asGroup) {
-    const summary = counts(states);
-    out.nodes.push(
-      makeNode({
-        id: groupId,
-        kind: "group",
-        state: worstState(states),
-        column: "chunk",
-        label: `${s.chunks.length} chunks`,
-        sub: cut(summary),
-        title: `${s.chunks.length} chunks of ${name}: ${summary}`,
-        aria: `${s.chunks.length} chunks of ${name}, ${summary}`,
-        toggles: s.key,
-        dotted: unknownDoc,
-      }),
-    );
-    for (const id of new Set(s.chunks.flatMap((c) => c.calls))) {
-      out.edge(groupId, `retrieval:${id}`);
-    }
+    out.nodes.push(groupNode(s, name));
+    linkToRetrievals(out, `group:${s.key}`, s.chunks);
     return;
   }
   for (const c of s.chunks) {
     out.nodes.push(chunkNode(c));
-    for (const id of c.calls)
-      out.edge(`chunk:${c.row.item.ref}`, `retrieval:${id}`);
+    linkToRetrievals(out, `chunk:${c.row.item.ref}`, [c]);
   }
 }
 
@@ -444,16 +487,17 @@ function retrievalNode(c: CallRow): GraphNode {
   });
 }
 
+/** Tokens and the status of the turn, both only as measured; never red (red is a failed call). */
 function answerNode(turn: TurnDetail): GraphNode {
   const tokens = turn.tokensOut;
   let state: NodeState = "current";
-  let sub = "answered";
-  if (turn.status === "error") {
-    state = "failed";
-    sub = "Turn failed";
-  } else if (tokens === null) {
+  let sub: string | null =
+    turn.status === null ? null : statusLabel(turn.status);
+  if (tokens === null) {
     state = "not_measured";
     sub = "not measured";
+  } else if (turn.status === "error") {
+    state = "unknown";
   }
   const spoken = tokens === null ? "tokens not measured" : `${tokens} tokens`;
   return makeNode({
@@ -465,13 +509,20 @@ function answerNode(turn: TurnDetail): GraphNode {
       tokens === null ? "Answer" : `${tokens.toLocaleString("en-GB")} tokens`,
     sub,
     title: "Answer",
-    aria: `Answer, ${spoken}, ${sub}`,
+    aria: sub === null ? `Answer, ${spoken}` : `Answer, ${spoken}, ${sub}`,
   });
 }
 
+/** Nodes a document takes in each mode. */
+function sizeOf(s: SourceEntry, mode: Mode): number {
+  if (mode === "dense") return 2;
+  return 1 + s.versions.length + (mode === "group" ? 1 : s.chunks.length);
+}
+
 /**
- * Adds the sources that fit the node budget. Chunks of a document group when `group` is on (or
- * when the flat graph would pass the budget); the documents the budget leaves out are counted.
+ * Adds the sources that fit the node budget, with up to three levels of grouping: all chunks,
+ * one group per document, and (dense) no version nodes. Documents the budget still leaves out
+ * are counted for "+N more".
  */
 function addSources(
   out: Collector,
@@ -480,39 +531,32 @@ function addSources(
   group: boolean,
   expanded: ReadonlySet<string>,
 ): { hiddenChunks: number; hiddenDocuments: number } {
-  // How many nodes a source takes, as chunks or as one group.
-  const size = (s: SourceEntry, grouped: boolean): number =>
-    1 + s.versions.length + (grouped ? 1 : s.chunks.length);
-  const flat = sources.reduce((n, s) => n + size(s, false), fixed);
-  const grouping = group || flat > MAX_NODES;
+  const total = (mode: (s: SourceEntry) => Mode): number =>
+    sources.reduce((n, s) => n + sizeOf(s, mode(s)), fixed);
+  const grouping = group || total(() => "chunks") > MAX_NODES;
   // A document groups when grouping is on and it has two or more chunks; the reader can open it.
   const groupable = (s: SourceEntry): boolean =>
     grouping && s.chunks.length > 1;
+  const level1 = (s: SourceEntry): Mode => (groupable(s) ? "group" : "chunks");
+  const dense = grouping && total(level1) > MAX_NODES;
 
-  // An opened document that no longer fits the budget stays grouped.
-  const plan = (
-    s: SourceEntry,
-    used: number,
-  ): "group" | "chunks" | "hidden" => {
-    const opened = groupable(s) && expanded.has(s.key);
-    const asGroup =
-      groupable(s) && !(opened && used + size(s, false) <= MAX_NODES);
-    if (used + size(s, asGroup) > MAX_NODES) return "hidden";
-    return asGroup ? "group" : "chunks";
+  // The richest mode that still fits; an opened document is the richest.
+  const modes = (s: SourceEntry): Mode[] => {
+    const rest: Mode[] = dense ? ["dense"] : [level1(s), "dense"];
+    return groupable(s) && expanded.has(s.key) ? ["chunks", ...rest] : rest;
   };
-
   let used = fixed;
   let hiddenChunks = 0;
   let hiddenDocuments = 0;
   for (const s of sources) {
-    const how = plan(s, used);
-    if (how === "hidden") {
+    const mode = modes(s).find((m) => used + sizeOf(s, m) <= MAX_NODES);
+    if (mode === undefined) {
       hiddenChunks += s.chunks.length;
       hiddenDocuments += 1;
       continue;
     }
-    used += size(s, how === "group");
-    addSource(out, s, how === "group", groupable(s));
+    used += sizeOf(s, mode);
+    addSource(out, s, mode, groupable(s));
   }
   return { hiddenChunks, hiddenDocuments };
 }
@@ -530,12 +574,10 @@ export function buildLineageGraph(
   if (retrievals.length === 0 || (entries.length === 0 && failedCalls === 0)) {
     return null;
   }
-  const sources = sourcesOf(entries);
   const out = new Collector();
-
   const { hiddenChunks, hiddenDocuments } = addSources(
     out,
-    sources,
+    sourcesOf(entries),
     retrievals.length + 1,
     options.compact || entries.length > GROUP_ABOVE,
     options.expanded,
@@ -556,15 +598,19 @@ export function buildLineageGraph(
     chunks: entries.length,
     hiddenChunks,
     hiddenDocuments,
-    summary: summaryOf(entries, failedCalls),
+    summary: summaryOf(
+      entries,
+      retrievals.reduce((n, c) => n + c.chunks.length, 0),
+      failedCalls,
+    ),
     attention: entries.some((e) =>
       ["stale", "ambiguous"].includes(e.row.item.lineage.sourceState),
     ),
   };
 }
 
-/** Where a node sits: its box and the point where its edges leave and enter. */
-export interface Placed {
+/** Where a node sits: its box. */
+interface Placed {
   node: GraphNode;
   x: number;
   y: number;
@@ -575,7 +621,7 @@ export interface Placed {
   column: number;
 }
 
-export interface PlacedEdge {
+interface PlacedEdge {
   edge: GraphEdge;
   /** SVG path in canvas pixels. */
   d: string;
@@ -586,59 +632,147 @@ export interface PlacedEdge {
   column: number;
 }
 
-export interface Layout {
+interface Layout {
   width: number;
   height: number;
   nodes: Placed[];
   edges: PlacedEdge[];
 }
 
-export type Orientation = "horizontal" | "vertical";
+type Orientation = "horizontal" | "vertical";
 
 const NODE_H = 52;
 const GAP_SLOT = 12;
-const GAP_COL = 56;
-const GAP_COL_LABEL = 112;
 const GAP_ROW = 40;
-const MIN_W = 112;
-const MAX_W = 168;
-const PHONE_W = 104;
+/** Horizontal gap between columns, with and without an edge label; the minimum when short of room. */
+const GAP_COL = 44;
+const GAP_COL_LABEL = 96;
+const GAP_MIN = 28;
+const GAP_MIN_LABEL = 72;
+const MIN_W = 96;
+const MAX_W = 250;
+const PHONE_PITCH = 100;
+/** Approximate width of a character at the label and the sub-label size. */
+const LABEL_CHAR = 8.6;
+const SUB_CHAR = 7.2;
 
-/** Slot (position along the minor axis, in node units) of every node. */
-function slotsOf(graph: LineageGraph): Map<string, number> {
-  const slot = new Map<string, number>();
-  const chunks = graph.nodes.filter((n) => n.column === "chunk");
-  chunks.forEach((n, i) => slot.set(n.id, i));
-  const mean = (ids: string[]): number | null => {
-    const v = ids.flatMap((id) => {
-      const s = slot.get(id);
-      return s === undefined ? [] : [s];
+type Slots = Map<string, number>;
+
+const meanSlot = (slot: Slots, ids: string[]): number =>
+  ids.reduce((a, id) => a + (slot.get(id) ?? 0), 0) / Math.max(1, ids.length);
+
+/**
+ * Gives the nodes of one document their slots, from `cursor`; returns the next free slot. The
+ * chunks (or the group) take the chunk column in order; versions and the source sit at the mean of
+ * what is below them. The versions of a group each get a slot of their own, the group in the middle.
+ */
+function slotDocument(
+  slot: Slots,
+  kids: (id: string) => GraphNode[],
+  source: GraphNode,
+  from: number,
+): number {
+  let cursor = from;
+  const below = kids(source.id);
+  if (below.some((n) => n.column === "chunk")) {
+    // Dense: the document points at its group (or chunk) directly.
+    for (const n of below) slot.set(n.id, cursor++);
+  } else {
+    const group = below
+      .flatMap((v) => kids(v.id))
+      .find((n) => n.kind === "group");
+    below.forEach((v, i) => {
+      if (group) {
+        slot.set(v.id, from + i);
+        return;
+      }
+      const chunks = kids(v.id);
+      for (const c of chunks) slot.set(c.id, cursor++);
+      slot.set(
+        v.id,
+        meanSlot(
+          slot,
+          chunks.map((c) => c.id),
+        ),
+      );
     });
-    return v.length === 0 ? null : v.reduce((a, b) => a + b, 0) / v.length;
-  };
-  const children = (id: string): string[] =>
-    graph.edges.filter((e) => e.from === id).map((e) => e.to);
-  for (const col of ["version", "source"] as const) {
-    for (const n of graph.nodes.filter((x) => x.column === col)) {
-      const m = mean(children(n.id));
-      if (m !== null) slot.set(n.id, m);
+    if (group) {
+      slot.set(group.id, from + (below.length - 1) / 2);
+      cursor += below.length;
     }
   }
-  const span = Math.max(1, chunks.length) - 1;
+  slot.set(
+    source.id,
+    meanSlot(
+      slot,
+      below.map((n) => n.id),
+    ),
+  );
+  return cursor;
+}
+
+/** Slot (position along the minor axis, in node units) of every node, and how many slots there are. */
+function slotsOf(
+  graph: LineageGraph,
+  visible: number,
+): { slot: Slots; count: number } {
+  const slot: Slots = new Map();
+  const kids = (id: string): GraphNode[] =>
+    graph.edges
+      .filter((e) => e.from === id)
+      .flatMap((e) => graph.nodes.filter((n) => n.id === e.to));
+  let cursor = 0;
+  for (const s of graph.nodes.filter((n) => n.column === "source")) {
+    cursor = slotDocument(slot, kids, s, cursor);
+  }
+  const span = Math.max(1, Math.min(cursor, visible)) - 1;
   const retrievals = graph.nodes.filter((n) => n.column === "retrieval");
   const step =
     retrievals.length > 1 ? Math.max(1, span / (retrievals.length - 1)) : 0;
   const start = span / 2 - (step * (retrievals.length - 1)) / 2;
   retrievals.forEach((n, i) => slot.set(n.id, start + i * step));
   slot.set("answer", span / 2);
-  // Retrievals can start above the first chunk when they are many: shift everything down.
+  // Retrievals can start above the first slot when they are many: shift everything down.
   const min = Math.min(...slot.values());
   if (min < 0) for (const [k, v] of slot) slot.set(k, v - min);
-  return slot;
+  return { slot, count: Math.ceil(Math.max(0, ...slot.values()) + 1) };
+}
+
+/** Width of a column from its longest label, so a label of up to 24 characters is not cut. */
+function columnWidth(nodes: GraphNode[]): number {
+  const w = nodes.map((n) =>
+    Math.max(
+      n.label.length * LABEL_CHAR + 44 + (n.changedAfter ? 10 : 0),
+      (n.sub?.length ?? 0) * SUB_CHAR + 18,
+    ),
+  );
+  return Math.min(MAX_W, Math.max(MIN_W, Math.ceil(Math.max(0, ...w))));
+}
+
+/** Widths and gaps of the columns for `room` pixels: gaps absorb the slack, then widths shrink. */
+function fitColumns(
+  widths: number[],
+  labelled: boolean[],
+  room: number,
+): { widths: number[]; gaps: number[] } {
+  const gaps = labelled.map((l) => (l ? GAP_COL_LABEL : GAP_COL));
+  const sum = (a: number[]): number => a.reduce((x, y) => x + y, 0);
+  const slack = room - sum(widths) - sum(gaps);
+  if (slack >= 0) {
+    const extra = Math.min(80, slack / Math.max(1, gaps.length));
+    return { widths, gaps: gaps.map((g) => g + extra) };
+  }
+  const tight = labelled.map((l) => (l ? GAP_MIN_LABEL : GAP_MIN));
+  const left = room - sum(tight);
+  const scale = Math.min(1, left / sum(widths));
+  return {
+    widths: widths.map((w) => Math.max(MIN_W, Math.floor(w * scale))),
+    gaps: tight,
+  };
 }
 
 /**
- * Pixel layout. `horizontal`: columns left to right, `width` is the room of the canvas.
+ * Pixel layout. `horizontal`: columns left to right in `room` pixels, sized by their content.
  * `vertical` (phone): the columns become rows, source on top, answer at the bottom.
  */
 export function layoutGraph(
@@ -650,9 +784,11 @@ export function layoutGraph(
     graph.nodes.some((n) => n.column === c),
   );
   const columnIndex = new Map(present.map((c, i) => [c, i]));
-  const slots = slotsOf(graph);
-  const extent = Math.max(0, ...slots.values()) + 1;
-
+  const phoneCapacity = Math.max(1, Math.floor(room / PHONE_PITCH));
+  const { slot: slots, count } = slotsOf(
+    graph,
+    orientation === "vertical" ? phoneCapacity : Number.MAX_SAFE_INTEGER,
+  );
   const labelled = (c: Column): boolean =>
     graph.edges.some(
       (e) =>
@@ -660,65 +796,68 @@ export function layoutGraph(
         graph.nodes.find((n) => n.id === e.from)?.column === c,
     );
   const placed: Placed[] = [];
+  const put = (
+    n: GraphNode,
+    index: number,
+    box: Omit<Placed, "node" | "index" | "column">,
+  ): void => {
+    placed.push({
+      node: n,
+      index,
+      column: columnIndex.get(n.column) ?? 0,
+      ...box,
+    });
+  };
 
   if (orientation === "horizontal") {
-    const gaps = present
-      .slice(0, -1)
-      .map((c) => (labelled(c) ? GAP_COL_LABEL : GAP_COL));
-    const gapSum = gaps.reduce((a, b) => a + b, 0);
-    const w = Math.min(
-      MAX_W,
-      Math.max(MIN_W, Math.floor((room - gapSum) / present.length)),
+    const fit = fitColumns(
+      present.map((c) =>
+        columnWidth(graph.nodes.filter((n) => n.column === c)),
+      ),
+      present.slice(0, -1).map(labelled),
+      room,
     );
-    const xOf = (i: number): number =>
-      i * w + gaps.slice(0, i).reduce((a, b) => a + b, 0);
-    const width = present.length * w + gapSum;
+    const xs = fit.widths.map(
+      (_, i) =>
+        fit.widths.slice(0, i).reduce((a, b) => a + b, 0) +
+        fit.gaps.slice(0, i).reduce((a, b) => a + b, 0),
+    );
     graph.nodes.forEach((n, index) => {
       const col = columnIndex.get(n.column) ?? 0;
-      placed.push({
-        node: n,
-        x: xOf(col),
+      put(n, index, {
+        x: xs[col] ?? 0,
         y: (slots.get(n.id) ?? 0) * (NODE_H + GAP_SLOT),
-        width: w,
+        width: fit.widths[col] ?? MIN_W,
         height: NODE_H,
-        index,
-        column: col,
       });
     });
+    const width = (xs.at(-1) ?? 0) + (fit.widths.at(-1) ?? 0);
     return finish(
       graph,
       placed,
       width,
-      extent * (NODE_H + GAP_SLOT) - GAP_SLOT,
+      count * (NODE_H + GAP_SLOT) - GAP_SLOT,
       orientation,
     );
   }
 
-  const w = Math.max(
-    PHONE_W,
-    Math.floor(room / Math.max(1, Math.ceil(extent))) - GAP_SLOT,
-  );
-  const pitch = w + GAP_SLOT;
+  const pitch = Math.max(PHONE_PITCH, Math.floor(room / count));
   const rowGaps = present
     .slice(0, -1)
     .map((c) => (labelled(c) ? GAP_ROW + 8 : GAP_ROW));
   const yOf = (i: number): number =>
     i * NODE_H + rowGaps.slice(0, i).reduce((a, b) => a + b, 0);
-  const height = present.length * NODE_H + rowGaps.reduce((a, b) => a + b, 0);
-  const width = Math.max(room, extent * pitch - GAP_SLOT);
-  const offset = (width - (extent * pitch - GAP_SLOT)) / 2;
+  const width = Math.max(room, count * pitch);
+  const offset = (width - count * pitch) / 2;
   graph.nodes.forEach((n, index) => {
-    const col = columnIndex.get(n.column) ?? 0;
-    placed.push({
-      node: n,
+    put(n, index, {
       x: offset + (slots.get(n.id) ?? 0) * pitch,
-      y: yOf(col),
-      width: w,
+      y: yOf(columnIndex.get(n.column) ?? 0),
+      width: pitch - GAP_SLOT,
       height: NODE_H,
-      index,
-      column: col,
     });
   });
+  const height = present.length * NODE_H + rowGaps.reduce((a, b) => a + b, 0);
   return finish(graph, placed, width, height, orientation);
 }
 
@@ -735,29 +874,22 @@ function finish(
     const a = byId.get(e.from);
     const b = byId.get(e.to);
     if (a === undefined || b === undefined) continue;
-    let d: string;
-    let mx: number;
-    let my: number;
-    if (orientation === "horizontal") {
-      const x1 = a.x + a.width;
-      const y1 = a.y + a.height / 2;
-      const x2 = b.x;
-      const y2 = b.y + b.height / 2;
-      const c = (x2 - x1) / 2;
-      d = `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`;
-      mx = (x1 + x2) / 2;
-      my = (y1 + y2) / 2;
-    } else {
-      const x1 = a.x + a.width / 2;
-      const y1 = a.y + a.height;
-      const x2 = b.x + b.width / 2;
-      const y2 = b.y;
-      const c = (y2 - y1) / 2;
-      d = `M${x1} ${y1} C${x1} ${y1 + c} ${x2} ${y2 - c} ${x2} ${y2}`;
-      mx = (x1 + x2) / 2;
-      my = (y1 + y2) / 2;
-    }
-    edges.push({ edge: e, d, mx, my, column: a.column });
+    const h = orientation === "horizontal";
+    const x1 = h ? a.x + a.width : a.x + a.width / 2;
+    const y1 = h ? a.y + a.height / 2 : a.y + a.height;
+    const x2 = h ? b.x : b.x + b.width / 2;
+    const y2 = h ? b.y + b.height / 2 : b.y;
+    const c = h ? (x2 - x1) / 2 : (y2 - y1) / 2;
+    const d = h
+      ? `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`
+      : `M${x1} ${y1} C${x1} ${y1 + c} ${x2} ${y2 - c} ${x2} ${y2}`;
+    edges.push({
+      edge: e,
+      d,
+      mx: (x1 + x2) / 2,
+      my: (y1 + y2) / 2,
+      column: a.column,
+    });
   }
   return { width, height, nodes: placed, edges };
 }
