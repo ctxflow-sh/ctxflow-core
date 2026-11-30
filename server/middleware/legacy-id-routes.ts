@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { conversation, turn } from "../db/schema";
 import { inChain } from "../analytics/slice";
+import type { TenantContext } from "../utils/require-permission";
 
 /**
  * `/projects/:id/environments/:environmentId/(conversations|turns)/<numeric id>[/rest]`: the URL
@@ -30,7 +31,7 @@ export default defineEventHandler(async (event) => {
   ) {
     return;
   }
-  let ctx;
+  let ctx: TenantContext;
   try {
     ctx = await requirePermission(event, { environment: ["read"] });
   } catch (error) {
@@ -38,26 +39,31 @@ export default defineEventHandler(async (event) => {
     throw error;
   }
   const id = Number(digits);
-  const ref = await withEnvironment(
-    ctx,
-    decodeURIComponent(environmentId),
-    async (tx, chain) => {
-      if (chain.projectId !== decodeURIComponent(projectId)) return null;
-      const [row] =
-        segment === "turns"
-          ? await tx
-              .select({ ref: turn.ref })
-              .from(turn)
-              .where(and(...inChain(turn, chain), eq(turn.id, id)))
-          : await tx
-              .select({ ref: conversation.ref })
-              .from(conversation)
-              .where(
-                and(...inChain(conversation, chain), eq(conversation.id, id)),
-              );
-      return row?.ref ?? null;
-    },
-  );
+  let environment: string;
+  let project: string;
+  try {
+    environment = decodeURIComponent(environmentId);
+    project = decodeURIComponent(projectId);
+  } catch {
+    // A malformed percent escape names no environment.
+    throw createError({ statusCode: 404, statusMessage: "Not found" });
+  }
+  const ref = await withEnvironment(ctx, environment, async (tx, chain) => {
+    if (chain.projectId !== project) return null;
+    const [row] =
+      segment === "turns"
+        ? await tx
+            .select({ ref: turn.ref })
+            .from(turn)
+            .where(and(...inChain(turn, chain), eq(turn.id, id)))
+        : await tx
+            .select({ ref: conversation.ref })
+            .from(conversation)
+            .where(
+              and(...inChain(conversation, chain), eq(conversation.id, id)),
+            );
+    return row?.ref ?? null;
+  });
   if (ref === null) {
     throw createError({
       statusCode: 404,

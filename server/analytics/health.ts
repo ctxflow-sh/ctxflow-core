@@ -45,7 +45,7 @@ import {
 import { OMISSION_CATALOG } from "#shared/omissions";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import { agent, toolCall, turn } from "../db/schema";
-import { turnRefs } from "./refs";
+import { requireTurnRef, turnRefs } from "./refs";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { indexHealth, sourceFreshness } from "./data-views";
@@ -291,12 +291,18 @@ async function failedByTool(
     rows.flatMap((r) => (r.turnId === null ? [] : [r.turnId])),
   );
   return rows
-    .flatMap((r) => {
-      const turnRef = r.turnId === null ? undefined : refs.get(r.turnId);
-      return r.turnId === null || turnRef === undefined
+    .flatMap((r) =>
+      r.turnId === null
         ? []
-        : [{ tool: r.tool, calls: r.calls, turnId: r.turnId, turnRef }];
-    })
+        : [
+            {
+              tool: r.tool,
+              calls: r.calls,
+              turnId: r.turnId,
+              turnRef: requireTurnRef(refs, r.turnId),
+            },
+          ],
+    )
     .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
 }
 

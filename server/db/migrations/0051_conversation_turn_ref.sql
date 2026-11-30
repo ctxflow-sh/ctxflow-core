@@ -27,6 +27,18 @@ UPDATE "conversation" SET "ref" = translate(
 UPDATE "turn" SET "ref" = "trace_id" || '-' || "root_span_id";--> statement-breakpoint
 ALTER TABLE "conversation" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "turn" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+-- Guard: the migration fails if row level security is not enforced on both tables.
+DO $$
+DECLARE
+  t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['conversation', 'turn'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                   WHERE n.nspname = 'public' AND c.relname = t AND c.relrowsecurity AND c.relforcerowsecurity) THEN
+      RAISE EXCEPTION '%: row level security is not enforced', t;
+    END IF;
+  END LOOP;
+END $$;--> statement-breakpoint
 ALTER TABLE "conversation" ALTER COLUMN "ref" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "turn" ALTER COLUMN "ref" SET NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "conversation_ref_uq" ON "conversation" USING btree ("tenant_id","project_id","environment_id","ref");--> statement-breakpoint

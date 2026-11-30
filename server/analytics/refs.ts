@@ -35,6 +35,16 @@ export async function turnIdByRef(
   return row?.id ?? null;
 }
 
+/** The ref of a turn read in the same transaction; a missing one is a broken invariant, so it throws. */
+export function requireTurnRef(
+  refs: ReadonlyMap<number, string>,
+  turnId: number,
+): string {
+  const ref = refs.get(turnId);
+  if (ref === undefined) throw new Error(`turn ${turnId} has no ref`);
+  return ref;
+}
+
 /** Runs `read` with the id of the turn `ref`; null when the environment has no such turn. */
 export async function withTurnId<T>(
   tx: TenantTx,
