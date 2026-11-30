@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** One turn: its context as rows, its tools, the answer in a line, and the turns of its conversation. */
+/** One turn: its context as rows, its tools, the answer in a line, and the turns of its conversation as one thread. */
 import { ChevronLeft } from "@lucide/vue";
 import { isAbort, isNotFound } from "@/lib/errors";
 import type { TurnSummary } from "#shared/agent-read";
@@ -12,7 +12,7 @@ import { turnLabel } from "#shared/display-name";
 import { stoppedSignals } from "@/lib/signals";
 import { callRows, lowNoRetrieval, summaryOf } from "@/lib/turn-view";
 import { TONE_TEXT } from "@/lib/state-tone";
-import TurnTabs from "@/components/views/TurnTabs.vue";
+import TurnThread from "@/components/views/TurnThread.vue";
 import TurnTimeline from "@/components/views/TurnTimeline.vue";
 import ViewError from "@/components/views/ViewError.vue";
 
@@ -52,9 +52,9 @@ const failed = computed(
 );
 
 /**
- * A window of turns around the open one, for the tabs only. The totals, the previous and next
- * turn come from `turn.conversation`, so a failed request here leaves the header and the keys
- * right and only the tab strip empty.
+ * A window of turns around the open one, for the thread rows only. The totals, the previous and
+ * next turn come from `turn.conversation`, so a failed request here leaves the header and the
+ * keys right and only the rows empty.
  */
 const { data: tabs } = await useAsyncData(
   // The turn count is in the key: a new turn in the conversation fetches the window again.
@@ -148,53 +148,53 @@ function queryString(v: unknown): string | null {
             turn.conversation?.omissionsByKind ?? turn.omissionsByKind
           "
         />
-        <TurnTabs
-          v-if="turn.conversation && turn.conversation.turnCount > 1"
+        <TurnThread
           class="mt-3"
           :turns="tabs ?? []"
           :current-id="turn.id"
-          :prev-ref="turn.conversation.prevTurnRef"
-          :next-ref="turn.conversation.nextTurnRef"
-          :position="turn.conversation.position"
-          :turn-count="turn.conversation.turnCount"
+          :prev-ref="turn.conversation?.prevTurnRef ?? null"
+          :next-ref="turn.conversation?.nextTurnRef ?? null"
+          :position="turn.conversation?.position ?? 1"
+          :turn-count="turn.conversation?.turnCount ?? 1"
           :turn-to="(ref) => view.pathOf(`turns/${ref}`)"
-        />
-        <StoppedSignals :signals="stopped" class="mt-3" />
-        <div :key="turn.id" class="mt-6 flex flex-col gap-6">
-          <header>
-            <h1
-              class="text-2xl font-semibold tracking-[-0.02em]"
-              data-testid="view-title"
-            >
-              {{ title }}
-            </h1>
-            <p
-              v-if="summary.length > 0"
-              class="mt-1 tabular-nums"
-              data-testid="turn-summary"
-            >
-              <template v-for="(p, i) in summary" :key="p.text"
-                ><span v-if="i > 0" class="text-muted-foreground"> · </span
-                ><span
-                  :class="
-                    p.tone === 'neutral'
-                      ? 'text-muted-foreground'
-                      : ['font-medium', TONE_TEXT[p.tone]]
-                  "
-                  >{{ p.text }}</span
-                ></template
+        >
+          <StoppedSignals :signals="stopped" />
+          <div :key="turn.id" class="mt-6 flex flex-col gap-6">
+            <header>
+              <h1
+                class="text-2xl font-semibold tracking-[-0.02em]"
+                data-testid="view-title"
               >
-            </p>
-          </header>
-          <TurnTimeline
-            :turn="turn"
-            :calls="calls"
-            :missing="missing"
-            :open-chunk="openChunk"
-            :open-call="openCall"
-            :text="text"
-          />
-        </div>
+                {{ title }}
+              </h1>
+              <p
+                v-if="summary.length > 0"
+                class="mt-1 tabular-nums"
+                data-testid="turn-summary"
+              >
+                <template v-for="(p, i) in summary" :key="p.text"
+                  ><span v-if="i > 0" class="text-muted-foreground"> · </span
+                  ><span
+                    :class="
+                      p.tone === 'neutral'
+                        ? 'text-muted-foreground'
+                        : ['font-medium', TONE_TEXT[p.tone]]
+                    "
+                    >{{ p.text }}</span
+                  ></template
+                >
+              </p>
+            </header>
+            <TurnTimeline
+              :turn="turn"
+              :calls="calls"
+              :missing="missing"
+              :open-chunk="openChunk"
+              :open-call="openCall"
+              :text="text"
+            />
+          </div>
+        </TurnThread>
       </template>
     </EnvironmentGate>
   </div>

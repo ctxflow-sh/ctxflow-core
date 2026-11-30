@@ -123,6 +123,5 @@ export function activeNavId(path: string): string | null {
   if (path === "/members" || path.startsWith("/members/")) return "members";
   if (path === "/" || path === "/projects" || path.startsWith("/projects/"))
     return "projects";
-  if (path === "/ui-kit") return "ui-kit";
   return null;
 }
