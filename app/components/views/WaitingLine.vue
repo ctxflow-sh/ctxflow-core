@@ -3,7 +3,6 @@
  * Waiting for the first data: one line, the four first signals as dots, and the how-to behind an
  * (i). No signal codes on screen.
  */
-import { toast } from "vue-sonner";
 import { BookOpen, Copy, RefreshCw } from "@lucide/vue";
 import type { EnvironmentCapabilities } from "#shared/capabilities";
 import AgentPrompt from "@/components/app/AgentPrompt.vue";
@@ -11,22 +10,13 @@ import CopyId from "@/components/app/CopyId.vue";
 import { Button } from "@/components/ui/button";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { agentPrompt } from "@/lib/agent-prompt";
+import { copyText } from "@/lib/clipboard";
 import { DOCS_HREF, otlpEndpoint } from "@/lib/otlp";
 
 const props = defineProps<{ caps: EnvironmentCapabilities }>();
 defineEmits<{ check: [] }>();
 
 const endpoint = otlpEndpoint(useRequestURL().origin);
-
-/** Copies the coding-agent prompt to the clipboard. */
-async function copyPrompt(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(agentPrompt());
-    toast.success("Copied to the clipboard.");
-  } catch {
-    toast.error("Could not copy. Open the (i) and copy the text by hand.");
-  }
-}
 
 /** The signals a first trace usually carries, in the order they show up. */
 const AWAITED = ["S1", "S2", "S3", "S4"] as const;
@@ -93,7 +83,7 @@ const rows = computed(() =>
       class="mt-3"
       type="button"
       data-testid="waiting-copy-prompt"
-      @click="copyPrompt"
+      @click="copyText(agentPrompt())"
     >
       <Copy /> Copy prompt for your coding agent
     </Button>

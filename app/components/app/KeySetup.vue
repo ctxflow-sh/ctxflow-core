@@ -75,8 +75,8 @@ const collectorVars = computed(() => collectorSnippet(origin, props.secret));
           :code="directSnippet"
           :testid="`key-snippet-direct-${slug}`"
         />
+        <AgentPrompt />
       </TabsContent>
     </Tabs>
-    <AgentPrompt />
   </div>
 </template>

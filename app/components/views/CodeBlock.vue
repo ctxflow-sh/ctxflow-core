@@ -1,19 +1,14 @@
 <script setup lang="ts">
 /** Terminal-style code block with a copy button. */
 import { Copy } from "@lucide/vue";
-import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/lib/clipboard";
 
 const props = defineProps<{ code: string; testid: string }>();
 
 /** Copies the code to the clipboard. */
-async function copy(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(props.code);
-    toast.success("Copied to the clipboard.");
-  } catch {
-    toast.error("Could not copy. Select the text and copy it by hand.");
-  }
+function copy(): Promise<void> {
+  return copyText(props.code);
 }
 </script>
 
