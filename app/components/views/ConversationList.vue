@@ -20,6 +20,11 @@ defineProps<{
 const { copy, copied, text } = useClipboard({ copiedDuring: 1500 });
 const agentName = (r: ConversationSummary): string =>
   r.agent?.name ?? r.agent?.serviceName ?? "Unknown agent";
+/** The fallback "Conversation · date": no declared title and nothing the conversation was about. */
+const isFallback = (r: ConversationSummary): boolean =>
+  nameOf(r).origin === "derived" &&
+  r.topics.documents.length === 0 &&
+  r.topics.tools.length === 0;
 const nameOf = (r: ConversationSummary) =>
   displayName({
     kind: "conversation",
@@ -52,6 +57,7 @@ const nameOf = (r: ConversationSummary) =>
           <NuxtLink
             :to="rowTo(r)"
             class="line-clamp-2 font-medium break-words outline-none after:absolute after:inset-0 focus-visible:underline"
+            :class="isFallback(r) ? 'text-muted-foreground' : ''"
             data-testid="conversation-link"
           >
             <span

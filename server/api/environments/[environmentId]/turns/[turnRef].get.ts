@@ -67,6 +67,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           agentName: agent.name,
           principalRef: principal.userRef,
           conversationKey: conversation.conversationKey,
+          conversationFirstSeen: conversation.firstSeen,
         })
         .from(turn)
         .leftJoin(conversation, eq(conversation.id, turn.conversationId))
@@ -154,13 +155,18 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
             );
           },
         ),
-        row.turn.conversationId === null
+        row.turn.conversationId === null || row.conversationFirstSeen === null
           ? null
-          : conversationContext(tx, chain, {
-              id: row.turn.id,
-              conversationId: row.turn.conversationId,
-              startedAt: row.turn.startedAt,
-            }),
+          : conversationContext(
+              tx,
+              chain,
+              {
+                id: row.turn.id,
+                conversationId: row.turn.conversationId,
+                startedAt: row.turn.startedAt,
+              },
+              row.conversationFirstSeen,
+            ),
         // Display facts: the chunk numbers and version numbers of the documents of the turn.
         chunkOrdinals(
           tx,

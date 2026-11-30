@@ -8,6 +8,7 @@ import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import ConversationHeader from "@/components/views/ConversationHeader.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
 import { formatDateTime } from "@/lib/format";
+import { turnLabel } from "#shared/display-name";
 import { stoppedSignals } from "@/lib/signals";
 import { callRows, lowNoRetrieval, summaryOf } from "@/lib/turn-view";
 import { TONE_TEXT } from "@/lib/state-tone";
@@ -72,7 +73,7 @@ const { data: tabs } = await useAsyncData(
 const title = computed(() => {
   const t = turn.value;
   if (t === null) return "Turn";
-  const label = `Turn ${t.seq ?? t.id}`;
+  const label = turnLabel(t.seq);
   return t.startedAt === null
     ? label
     : `${label} · ${formatDateTime(t.startedAt)}`;

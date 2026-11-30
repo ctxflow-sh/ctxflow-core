@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Tool calls by end user: identity, tool, status, locality, conversation (its name) and turn
- * ("Turn N", the number the turn page shows).
+ * ("Turn N" as the turn page shows it, plain "Turn" for a turn with no conversation).
  */
 import type { RouteLocationRaw } from "vue-router";
 import type { ActionCall } from "#shared/actions";
@@ -15,9 +15,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime, statusHint, statusLabel } from "@/lib/format";
-import { displayName } from "#shared/display-name";
+import { displayName, turnLabel } from "#shared/display-name";
 
-defineProps<{
+const props = defineProps<{
   rows: ActionCall[];
   /** Link to the turn timeline of a row. */
   turnTo: (row: ActionCall) => RouteLocationRaw;
@@ -25,18 +25,23 @@ defineProps<{
   conversationTo?: (row: ActionCall) => RouteLocationRaw | null;
 }>();
 
-/** The conversation name of a call; null when it has no conversation. */
-function conversationName(a: ActionCall): string | null {
-  if (a.conversationTopics === null || a.conversationFirstSeen === null) {
-    return null;
-  }
-  return displayName({
-    kind: "conversation",
-    sdkTitle: a.conversationTitle,
-    topics: a.conversationTopics,
-    startedAt: a.conversationFirstSeen,
-  }).label;
-}
+/** The conversation name of each call by call id; a call with no conversation has none. */
+const names = computed(
+  () =>
+    new Map(
+      props.rows.map((a): [number, string | null] => [
+        a.id,
+        a.conversationTopics === null || a.conversationFirstSeen === null
+          ? null
+          : displayName({
+              kind: "conversation",
+              sdkTitle: a.conversationTitle,
+              topics: a.conversationTopics,
+              startedAt: a.conversationFirstSeen,
+            }).label,
+      ]),
+    ),
+);
 </script>
 
 <template>
@@ -98,16 +103,16 @@ function conversationName(a: ActionCall): string | null {
           }}</TableCell>
           <TableCell class="max-w-72 text-sm text-muted-foreground">
             <NuxtLink
-              v-if="conversationTo && conversationTo(a) !== null"
+              v-if="
+                conversationTo && conversationTo(a) !== null && names.get(a.id)
+              "
               :to="conversationTo(a) ?? ''"
               class="block truncate text-primary hover:underline"
-              :title="conversationName(a) ?? undefined"
+              :title="names.get(a.id) ?? undefined"
               data-testid="action-conversation-link"
-              >{{ conversationName(a) }}</NuxtLink
+              >{{ names.get(a.id) }}</NuxtLink
             >
-            <span v-else-if="conversationName(a) !== null">{{
-              conversationName(a)
-            }}</span>
+            <span v-else-if="names.get(a.id)">{{ names.get(a.id) }}</span>
             <span v-else class="font-mono text-xs">none</span>
           </TableCell>
           <TableCell class="text-right">
@@ -116,7 +121,7 @@ function conversationName(a: ActionCall): string | null {
               class="font-mono text-[13px] text-primary hover:underline"
               data-testid="action-turn-link"
             >
-              Turn {{ a.turnSeq ?? a.turnId }}
+              {{ turnLabel(a.turnSeq) }}
             </NuxtLink>
           </TableCell>
         </TableRow>

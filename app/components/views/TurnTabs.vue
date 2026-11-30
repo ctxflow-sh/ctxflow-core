@@ -11,6 +11,7 @@ import { ISSUE_LIST } from "@/lib/issues";
 import { TONE_BAR } from "@/lib/state-tone";
 import { tabTone } from "@/lib/turn-view";
 import type { TurnSummary } from "#shared/agent-read";
+import { turnLabel } from "#shared/display-name";
 
 const props = defineProps<{
   /** A window of turns around the open one, for the tabs; empty when it could not be loaded. */
@@ -154,7 +155,7 @@ useEventListener(
             ]"
             aria-hidden="true"
           />
-          Turn {{ t.seq ?? t.id }}
+          {{ turnLabel(t.seq) }}
           <span class="sr-only">: {{ issuesOf(t) }}</span>
         </NuxtLink>
       </li>

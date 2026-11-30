@@ -156,3 +156,8 @@ export function displayName(entity: DisplayEntity): DisplayName {
       return versionName(entity);
   }
 }
+
+/** The label of a turn: "Turn N" with its order in the conversation, plain "Turn" with none. Never an id. */
+export function turnLabel(seq: number | null): string {
+  return seq === null ? "Turn" : `Turn ${seq}`;
+}

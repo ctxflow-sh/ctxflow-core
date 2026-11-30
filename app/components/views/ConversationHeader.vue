@@ -50,6 +50,15 @@ const nameLabel = computed(() =>
       }),
 );
 
+/** The fallback "Conversation · date": no declared title and nothing the conversation was about. */
+const nameIsFallback = computed(
+  () =>
+    props.name !== null &&
+    nameLabel.value?.origin === "derived" &&
+    props.name.topics.documents.length === 0 &&
+    props.name.topics.tools.length === 0,
+);
+
 const duration = computed(() =>
   props.startedAt === null || props.endedAt === null
     ? null
@@ -67,7 +76,10 @@ const duration = computed(() =>
     <div class="min-w-0 basis-full sm:basis-0 sm:flex-1">
       <p
         v-if="nameLabel"
-        class="line-clamp-2 font-medium break-words"
+        :class="[
+          'line-clamp-2 font-medium break-words',
+          nameIsFallback ? 'text-muted-foreground' : '',
+        ]"
         :data-origin="nameLabel.origin"
         data-testid="conversation-name"
       >
