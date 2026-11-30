@@ -62,6 +62,7 @@ function lineage(v: VerdictInput): ItemLineage {
       sourceName: null,
       hash: null,
       version: null,
+      versionFacts: null,
       level: null,
       ...v.published,
     },

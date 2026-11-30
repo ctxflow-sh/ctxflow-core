@@ -474,7 +474,13 @@ function item(
       sourceReasonCode: "no_source_signal",
       sourceReason: LINEAGE_REASON_TEXT.no_source_signal,
       sourceUnlockedBy: LINEAGE_UNLOCKED_BY.no_source_signal ?? null,
-      published: { sourceName: null, hash: null, version: null, level: null },
+      published: {
+        sourceName: null,
+        hash: null,
+        version: null,
+        versionFacts: null,
+        level: null,
+      },
       hashOrigin: null,
       latest: null,
       confidence: "unresolved",
@@ -695,6 +701,7 @@ export const DOCUMENTS: DocumentsPage = {
       versionsCount: 0,
       sourceTitle: null,
       versionFacts: [],
+      versionsLookedUp: true,
     },
   ],
 };
@@ -717,6 +724,7 @@ function doc(
     versionsCount,
     sourceTitle: null,
     versionFacts: [null],
+    versionsLookedUp: true,
   };
 }
 

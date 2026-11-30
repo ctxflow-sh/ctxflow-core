@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { catalogQuerySchema, type DocumentsPage } from "#shared/catalog";
+import { versionKey } from "#shared/version-key";
 import {
   catalogPage,
   catalogRequest,
@@ -80,10 +81,11 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
       sourceId: r.source_key === "" ? null : r.source_key,
       chunks: r.chunks,
       sourceTitle: null,
+      versionsLookedUp: query.environment !== undefined,
       versionFacts: r.versions.map((v) =>
         r.source_key === ""
           ? null
-          : versionFactsOf(versions.get(r.source_key), v),
+          : versionFactsOf(versions.get(r.source_key), versionKey(v, null)),
       ),
       ...toCounts(r),
     })),

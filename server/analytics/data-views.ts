@@ -38,6 +38,7 @@ import {
   missingSignalsReason,
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
+import { versionKey } from "#shared/version-key";
 import { decodeJsonCursor } from "../utils/page";
 import { presentSignals } from "./metrics";
 import { withoutJit } from "./lineage";
@@ -734,7 +735,10 @@ export async function sourceFreshness(
     sourceName: r.source_name,
     sourceId: r.source_id,
     version: r.version,
-    versionFacts: versionFactsOf(series.get(r.source_id), r.version ?? r.hash),
+    versionFacts: versionFactsOf(
+      series.get(r.source_id),
+      versionKey(r.version, r.hash),
+    ),
     hash: r.hash,
     level: r.level,
     op: r.op,

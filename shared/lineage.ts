@@ -222,6 +222,8 @@ export interface ItemLineage {
     sourceName: string | null;
     hash: string | null;
     version: string | null;
+    /** Facts of that version (by version, else hash) in the series of its source; null when not in it. */
+    versionFacts: VersionFacts | null;
     level: ObserverLevel | null;
   };
   hashOrigin: (typeof HASH_ORIGINS)[number] | null;

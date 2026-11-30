@@ -185,7 +185,11 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
                   class="text-xs"
                   :title="d.versions[0]"
                   >{{
-                    versionLabel(d.versions[0], d.versionFacts[0] ?? null)
+                    versionLabel(
+                      d.versions[0],
+                      d.versionFacts[0] ?? null,
+                      d.versionsLookedUp,
+                    )
                   }}</span
                 >
                 <span

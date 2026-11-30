@@ -8,15 +8,18 @@ export { formatDateTime, formatDay } from "#shared/format-time";
 /**
  * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
  * span or the observer sent it, and the facts of its place in the series the ingestion read.
+ * `searched`: the series was looked up, so no facts means the ingestion never read the value.
  */
 export function versionLabel(
   declared: string | null,
   facts: VersionFacts | null,
+  searched: boolean,
 ): string {
   return displayName({
     kind: "version",
     declared,
     versionOrdinal: facts?.versionOrdinal ?? null,
+    searched,
     firstSeenAt: facts?.firstSeenAt ?? null,
   }).label;
 }
@@ -93,6 +96,11 @@ export function formatClock(iso: string): string {
 /** Short form of a content hash for display; `none` when absent. */
 export function shortHash(hash: string | null | undefined): string {
   return hash ? hash.slice(0, 8) : "none";
+}
+
+/** `8a1f03c9`, or `no hash` when the event sent none. */
+export function hashLabel(hash: string | null | undefined): string {
+  return hash ? hash.slice(0, 8) : "no hash";
 }
 
 /** `42 s`, `6 min`, `2 h 14 min`, `3 d 4 h` from a number of seconds (rounded, two units at most). */

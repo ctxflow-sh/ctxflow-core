@@ -11,6 +11,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { TOPICS_SHOWN, type ConversationTopics } from "#shared/agent-read";
 import type { VersionFacts } from "#shared/lineage";
+import { NO_VERSION } from "#shared/version-key";
 import { contextItem, sourceEvent, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { boundKey } from "../normalize/keys";
@@ -193,11 +194,13 @@ const versionRow = z.object({
   by_version: z.boolean(),
   ordinal: z.number().int(),
   first_at: z.coerce.date().nullable(),
-  hashes: z.string(),
+  hashes: z.array(z.string()),
 });
 
-/** `unversioned` is what an observer sends when it knows no version: no version at all. */
-const NO_VERSION = "unversioned";
+/** SQL of `versionKey` (`shared/version-key.ts`) for a version and a hash column. */
+function versionKeySql(version: SQL, hash: SQL): SQL {
+  return sql`coalesce(nullif(nullif(${version}, ''), ${NO_VERSION}), nullif(${hash}, ''))`;
+}
 
 /**
  * Version series of the sources `sourceIds` (C1 `source_id`s), by source id, in one environment
@@ -222,7 +225,7 @@ export async function sourceVersions(
     with ingested as (
       select ${sourceEvent.sourceId} as source_key,
         nullif(nullif(${sourceEvent.version}, ''), ${NO_VERSION}) as version,
-        ${sourceEvent.sourceHash} as hash,
+        nullif(${sourceEvent.sourceHash}, '') as hash,
         ${sourceEvent.observedAt}::timestamptz as at
       from ${sourceEvent}
       where ${sourceEvent.tenantId} = ${scope.tenantId}
@@ -252,11 +255,23 @@ export async function sourceVersions(
       union all
       select * from retrieved
       where source_key not in (select source_key from ingested)),
+    -- A hash-only event takes the version its hash belongs to in the same source; a hash under two
+    -- versions belongs to the earliest.
+    owner as (
+      select distinct on (source_key, hash) source_key, hash, version
+      from seen where version is not null and hash is not null
+      order by source_key, hash, at nulls last, version),
+    keyed as (
+      select s.source_key, s.hash, s.at,
+        coalesce(s.version, o.version) as version,
+        ${versionKeySql(sql`coalesce(s.version, o.version)`, sql`s.hash`)} as val
+      from seen s
+      left join owner o on s.version is null and o.source_key = s.source_key and o.hash = s.hash),
     firsts as (
-      select source_key, coalesce(version, hash) as val, min(at) as first_at, bool_or(version is not null) as by_version,
-        coalesce(string_agg(distinct hash, ',') filter (where version is not null), '') as hashes
-      from seen
-      where coalesce(version, hash) is not null
+      select source_key, val, min(at) as first_at, bool_or(version is not null) as by_version,
+        coalesce(array_agg(distinct hash) filter (where version is not null and hash is not null), '{}') as hashes
+      from keyed
+      where val is not null
       group by 1, 2)
     select source_key, val, by_version, first_at, hashes,
       (row_number() over (partition by source_key order by first_at nulls last, val))::int as ordinal
@@ -275,14 +290,13 @@ export async function sourceVersions(
     const forSource = facts.get(id) ?? new Map<string, VersionFacts>();
     forSource.set(row.val, fact);
     facts.set(id, forSource);
-    const hashes = row.hashes === "" ? [] : row.hashes.split(",");
     aliases.set(id, [
       ...(aliases.get(id) ?? []),
-      ...hashes.map((h): [string, VersionFacts] => [h, fact]),
+      ...row.hashes.map((h): [string, VersionFacts] => [h, fact]),
     ]);
   }
   for (const [id, map] of facts) {
-    // A hash of a version points at that version, unless it is itself the key of another one.
+    // A hash of a version points at that version (the earliest one when it is under two), unless it is itself the key of another one.
     for (const [hash, fact] of aliases.get(id) ?? []) {
       if (!map.has(hash)) map.set(hash, fact);
     }
@@ -296,6 +310,6 @@ export function versionFactsOf(
   source: SourceVersions | undefined,
   key: string | null,
 ): VersionFacts | null {
-  if (source === undefined || key === null || key === NO_VERSION) return null;
+  if (source === undefined || key === null) return null;
   return source.get(key) ?? null;
 }

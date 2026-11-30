@@ -1,5 +1,6 @@
 import { formatDateTime, formatDay } from "./format-time";
 import type { ConversationTopics } from "./agent-read";
+import { NO_VERSION } from "./version-key";
 
 /**
  * The one place that composes the visible name of a conversation, document, chunk or version
@@ -46,8 +47,13 @@ interface VersionEntity {
   kind: "version";
   /** The declared `ctxflow.source_version` as received; null when none. */
   declared: string | null;
-  /** `VersionFacts.versionOrdinal`; null when the ingestion never read the version. */
+  /** `VersionFacts.versionOrdinal`; null when the version is not in the series. */
   versionOrdinal: number | null;
+  /**
+   * The series of the source was looked up (an environment was known). False: nobody looked, so
+   * the raw value is shown and nothing is said about the ingestion.
+   */
+  searched: boolean;
   /** `VersionFacts.firstSeenAt` (ISO 8601). */
   firstSeenAt: string | null;
 }
@@ -77,9 +83,6 @@ function validTime(iso: string | null): string | null {
 
 /** A version the reader understands as is: `v3`, `12`, `2.1.0`; not a hash or a timestamp (D6). */
 const READABLE_VERSION = /^v?\d{1,5}(\.\d{1,5}){0,3}$/;
-
-/** What an observer sends when it knows no version: the same as none. */
-const UNVERSIONED = "unversioned";
 
 /** A served value the ingestion never read has no number; the raw value stays in the tooltip and the detail (D10). */
 const NOT_READ = "version not read by the ingestion";
@@ -121,26 +124,40 @@ function conversationName(e: ConversationEntity): DisplayName {
   };
 }
 
-function chunkName(e: ChunkEntity): DisplayName {
-  const doc = documentLabel(e.sdkTitle, e.sourceId);
+/** The parts of a chunk name: the document, the chunk number (null with none) and both joined. */
+export function chunkParts(entity: Extract<DisplayEntity, { kind: "chunk" }>): {
+  document: string;
+  chunk: string | null;
+  label: string;
+  origin: DisplayName["origin"];
+} {
+  const doc = documentLabel(entity.sdkTitle, entity.sourceId);
+  const chunk =
+    entity.chunkOrdinal === null ? null : `chunk ${entity.chunkOrdinal}`;
   return {
-    label:
-      e.chunkOrdinal === null
-        ? doc.label
-        : `${doc.label} · chunk ${e.chunkOrdinal}`,
+    document: doc.label,
+    chunk,
+    label: chunk === null ? doc.label : `${doc.label} · ${chunk}`,
     origin: doc.origin,
   };
 }
 
+function chunkName(e: ChunkEntity): DisplayName {
+  const { label, origin } = chunkParts(e);
+  return { label, origin };
+}
+
 function versionName(e: VersionEntity): DisplayName {
   const raw = declared(e.declared);
-  const value = raw === UNVERSIONED ? null : raw;
+  const value = raw === NO_VERSION ? null : raw;
   if (value !== null && READABLE_VERSION.test(value)) {
     return { label: value, origin: "derived" };
   }
   if (e.versionOrdinal === null) {
+    // Looked up and absent: not read by the ingestion. Not looked up: the raw value, nothing more.
+    const unread = e.searched ? NOT_READ : (value ?? "");
     return {
-      label: value === null ? "no version" : NOT_READ,
+      label: value === null ? "no version" : unread,
       origin: "derived",
     };
   }

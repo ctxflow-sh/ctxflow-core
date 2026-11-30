@@ -55,6 +55,8 @@ interface CatalogDocument extends CatalogCounts {
   sourceTitle: string | null;
   /** Facts of each entry of `versions`, same order; null where not computable (the unknown source). */
   versionFacts: (VersionFacts | null)[];
+  /** The series of the source was looked up (the request named an environment): a null fact then means "not read by the ingestion". */
+  versionsLookedUp: boolean;
   /** Distinct chunks (`item_ref`) seen. */
   chunks: number;
 }

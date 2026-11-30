@@ -15,7 +15,8 @@ import {
 } from "#shared/agent-read";
 import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
-import { displayName } from "#shared/display-name";
+import { chunkParts } from "#shared/display-name";
+import { declaredVersion } from "#shared/version-key";
 import { versionLabel } from "@/lib/format";
 
 /** The one state mark of a chunk row; null when the source is current. */
@@ -36,6 +37,8 @@ export interface ChunkRow {
   ordinal: string | null;
   /** The version label of the value the span declared; null when it declared none. */
   version: string | null;
+  /** The label of the version served, for the detail: `no version` when the span named none. */
+  servedVersion: string;
   /** The declared `ctxflow.source_version` as received, for the tooltip and the detail. */
   versionRaw: string | null;
   flag: ChunkFlag | null;
@@ -78,12 +81,14 @@ export interface SummaryPart {
 export function nowVersion(l: ContextItemView["lineage"]): string | null {
   const now = l.latest;
   if (now === null) {
-    return l.published.version === null
+    return declaredVersion(l.published.version) === null &&
+      l.published.versionFacts === null
       ? null
-      : versionLabel(l.published.version, null);
+      : versionLabel(l.published.version, l.published.versionFacts, true);
   }
-  if (now.version === null && now.versionFacts === null) return null;
-  return versionLabel(now.version, now.versionFacts);
+  if (declaredVersion(now.version) === null && now.versionFacts === null)
+    return null;
+  return versionLabel(now.version, now.versionFacts, true);
 }
 
 /** The mark of a chunk row: stale or unclear sources are marked, an unknown one says so quietly. */
@@ -114,30 +119,22 @@ function flagOf(item: ContextItemView): ChunkFlag | null {
   return null;
 }
 
-/** The row of one chunk: its names come from `displayName`, split into the document and the ordinal. */
+/** The row of one chunk: its names come from `displayName`. */
 function chunkRowOf(item: ContextItemView): ChunkRow {
-  const sourceId = item.declaredC1?.[DECLARED_SOURCE_ID] || null;
-  const declared = item.declaredC1?.[DECLARED_SOURCE_VERSION] || null;
-  const document = displayName({
-    kind: "document",
-    sdkTitle: item.sourceTitle,
-    sourceId,
-  }).label;
-  const full = displayName({
+  const parts = chunkParts({
     kind: "chunk",
     sdkTitle: item.sourceTitle,
-    sourceId,
+    sourceId: item.declaredC1?.[DECLARED_SOURCE_ID] || null,
     chunkOrdinal: item.chunkOrdinal,
-  }).label;
-  const ordinal = full.slice(document.length).replace(/^ · /, "");
+  });
+  const declared = declaredVersion(item.declaredC1?.[DECLARED_SOURCE_VERSION]);
   return {
     item,
-    document,
-    ordinal: ordinal === "" ? null : ordinal,
+    document: parts.document,
+    ordinal: parts.chunk,
     version:
-      declared === null && item.version === null
-        ? null
-        : versionLabel(declared, item.version),
+      declared === null ? null : versionLabel(declared, item.version, true),
+    servedVersion: versionLabel(declared, item.version, true),
     versionRaw: declared,
     flag: flagOf(item),
   };

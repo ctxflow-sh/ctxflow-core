@@ -132,6 +132,7 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
                 versionLabel(
                   c.declaredC1[DECLARED_SOURCE_VERSION] ?? null,
                   c.version,
+                  true,
                 )
               }}</Badge
             >

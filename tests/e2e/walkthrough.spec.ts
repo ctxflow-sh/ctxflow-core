@@ -1,3 +1,4 @@
+import { NO_VERSION } from "../../shared/version-key.ts";
 import { expect, test } from "./fixtures.ts";
 
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
@@ -109,7 +110,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       select count(*)::int as versioned
       from context_item i join tool_call c on c.id = i.tool_call_id
       where c.turn_id = ${first?.id ?? "0"}
-        and nullif(nullif(i.declared_c1 ->> 'ctxflow.source_version', ''), 'unversioned') is not null`;
+        and nullif(nullif(i.declared_c1 ->> 'ctxflow.source_version', ''), ${NO_VERSION}) is not null`;
     expect(versioned).toBeGreaterThan(0);
     const labels = context_.getByTestId("chunk-version");
     await expect(labels).toHaveCount(versioned);
@@ -137,17 +138,29 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await page.getByTestId("back-to-conversations").click();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
 
-  // Documents: the versions column carries the label, not the declared value.
+  // Documents: the versions column carries the label, not the declared value. The step relies on
+  // the default range (the whole fixture) and on the first page of 50 rows holding every document.
+  // A cell shows `versions[0]`, the version of the document's latest retrieval; it has a version
+  // when that value is neither empty nor `NO_VERSION`, the same rule as the UI (`declaredVersion`).
   await test.step("5-1 documents versions", async () => {
     const [{ documents, versioned }] = await admin<
       { documents: number; versioned: number }[]
     >`
-      select count(distinct coalesce(source_id, ''))::int as documents,
-        count(distinct source_id) filter (where version is not null)::int as versioned
+      select count(*)::int as documents,
+        count(*) filter (where top is not null and top <> ${NO_VERSION})::int as versioned
       from (
-        select nullif(i.declared_c1 ->> 'ctxflow.source_id', '') as source_id,
-          nullif(nullif(i.declared_c1 ->> 'ctxflow.source_version', ''), 'unversioned') as version
-        from context_item i where i.environment_id = ${tenant.environmentId}) d`;
+        select d.source_id,
+          (array_agg(v.version order by v.last_at desc, v.version) filter (where v.version is not null))[1] as top
+        from (
+          select distinct coalesce(nullif(i.declared_c1 ->> 'ctxflow.source_id', ''), '') as source_id
+          from context_item i where i.environment_id = ${tenant.environmentId}) d
+        left join (
+          select coalesce(nullif(ci.declared_c1 ->> 'ctxflow.source_id', ''), '') as source_id,
+            nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') as version,
+            max(coalesce(c.started_at, t.started_at)) as last_at
+          from context_item ci join tool_call c on c.id = ci.tool_call_id join turn t on t.id = c.turn_id
+          where ci.environment_id = ${tenant.environmentId} group by 1, 2) v using (source_id)
+        group by d.source_id) docs`;
     expect(documents).toBeGreaterThan(0);
     await page.getByTestId("nav-documents").click();
     await expect(page.getByTestId("catalog-doc-row")).toHaveCount(documents);

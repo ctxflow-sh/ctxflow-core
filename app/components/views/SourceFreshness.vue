@@ -175,7 +175,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
                 class="text-xs"
                 :title="versionTitle(r)"
                 data-testid="cell-version"
-                >{{ versionLabel(r.version, r.versionFacts) }}</span
+                >{{ versionLabel(r.version, r.versionFacts, true) }}</span
               >
             </TableCell>
             <TableCell

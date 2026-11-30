@@ -13,8 +13,13 @@ import type { ChunkRow } from "@/lib/turn-view";
 import type { TextValue } from "#shared/turn-text";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
-import { formatDateTime, formatScore, shortHash } from "@/lib/format";
-import { nowVersion } from "@/lib/turn-view";
+import {
+  formatDateTime,
+  formatScore,
+  hashLabel,
+  versionLabel,
+} from "@/lib/format";
+import { declaredVersion } from "#shared/version-key";
 
 const props = defineProps<{
   rows: ChunkRow[];
@@ -46,7 +51,8 @@ function moved(r: ChunkRow): boolean {
   return (
     l.sourceState === "stale" ||
     l.latest.deleted ||
-    (l.latest.version !== null && l.latest.version !== r.versionRaw)
+    (declaredVersion(l.latest.version) !== null &&
+      declaredVersion(l.latest.version) !== r.versionRaw)
   );
 }
 /** Unique per list: the same ref can appear in two retrievals of one turn. */
@@ -211,14 +217,14 @@ watch(
           data-testid="chunk-served-now"
         >
           <span class="text-muted-foreground">Served</span>
-          <span class="font-medium">{{ r.version ?? "no version" }}</span>
+          <span class="font-medium">{{ r.servedVersion }}</span>
           <code
-            v-if="r.versionRaw !== null && r.versionRaw !== r.version"
+            v-if="r.versionRaw !== null && r.versionRaw !== r.servedVersion"
             class="font-mono text-xs text-muted-foreground"
             >{{ r.versionRaw }}</code
           >
           <code class="font-mono text-xs text-muted-foreground">{{
-            shortHash(r.item.declaredC1?.[DECLARED_SOURCE_HASH])
+            hashLabel(r.item.declaredC1?.[DECLARED_SOURCE_HASH])
           }}</code>
           <ArrowRight
             class="size-3.5 text-muted-foreground"
@@ -230,18 +236,27 @@ watch(
           </template>
           <template v-else>
             <span class="font-medium text-warning">{{
-              nowVersion(r.item.lineage) ?? "no version"
+              versionLabel(
+                r.item.lineage.latest.version,
+                r.item.lineage.latest.versionFacts,
+                true,
+              )
             }}</span>
             <code
               v-if="
                 r.item.lineage.latest.version !== null &&
-                r.item.lineage.latest.version !== nowVersion(r.item.lineage)
+                r.item.lineage.latest.version !==
+                  versionLabel(
+                    r.item.lineage.latest.version,
+                    r.item.lineage.latest.versionFacts,
+                    true,
+                  )
               "
               class="font-mono text-xs text-muted-foreground"
               >{{ r.item.lineage.latest.version }}</code
             >
             <code class="font-mono text-xs text-muted-foreground">{{
-              shortHash(r.item.lineage.latest.hash)
+              hashLabel(r.item.lineage.latest.hash)
             }}</code>
           </template>
           <span class="text-muted-foreground"

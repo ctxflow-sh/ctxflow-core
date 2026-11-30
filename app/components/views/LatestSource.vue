@@ -76,7 +76,7 @@ function label(
   hash: string | null,
   level?: string,
 ): string {
-  const v = versionLabel(version, facts);
+  const v = versionLabel(version, facts, true);
   if (hash !== null) return `${v} · ${shortHash(hash)}`;
   return level === "N1" ? `${v} · no hash at N1` : `${v} · no hash`;
 }
@@ -112,7 +112,7 @@ function label(
     <template v-if="atT">
       <span class="text-muted-foreground">at retrieval</span>
       <span data-testid="latest-at-t">{{
-        label(atT.version, null, atT.hash, atT.level ?? undefined)
+        label(atT.version, atT.versionFacts, atT.hash, atT.level ?? undefined)
       }}</span>
       <ArrowRight class="size-3.5 text-muted-foreground" aria-hidden="true" />
     </template>

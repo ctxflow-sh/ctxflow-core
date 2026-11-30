@@ -1,5 +1,6 @@
 import { and, asc, eq, getTableColumns, lte, sql } from "drizzle-orm";
 import {
+  DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   MAX_ITEMS_PER_CALL,
@@ -8,6 +9,7 @@ import {
   type ToolCallView,
   type TurnDetail,
 } from "#shared/agent-read";
+import { versionKey } from "#shared/version-key";
 import {
   agent,
   contextItem,
@@ -145,11 +147,11 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           chain,
           turnId,
           kept.map(({ item }) => item.id),
-          (itemId, latest) => {
+          (itemId, key) => {
             const sourceId = sourceOf.get(itemId) ?? null;
             return versionFactsOf(
               sourceId === null ? undefined : versions.get(sourceId),
-              latest.version ?? latest.hash,
+              key,
             );
           },
         ),
@@ -233,7 +235,10 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         : null,
       version: versionFactsOf(
         source,
-        declaredOf(item.declaredC1, DECLARED_SOURCE_VERSION),
+        versionKey(
+          declaredOf(item.declaredC1, DECLARED_SOURCE_VERSION),
+          declaredOf(item.declaredC1, DECLARED_SOURCE_HASH),
+        ),
       ),
       sourceTitle: null,
       lineage: itemLineage,
