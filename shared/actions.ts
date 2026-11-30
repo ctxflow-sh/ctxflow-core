@@ -110,7 +110,11 @@ export interface ActionCall {
   userRef: string | null;
   agentId: number | null;
   conversationId: number | null;
+  /** Stable id of the conversation for links (`conversation.ref`); null with no conversation. */
+  conversationRef: string | null;
   turnId: number;
+  /** Stable id of the turn for links (`turn.ref`). */
+  turnRef: string;
   /** The conversation id as emitted by the instrumentation; null with no conversation. */
   conversationKey: string | null;
   /** ISO 8601, event time of the turn. */

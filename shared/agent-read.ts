@@ -61,21 +61,26 @@ export interface IssueCounts {
   unavailable: UnavailableOmissionKind[];
 }
 
-const id = z.coerce.number().int().positive();
+/**
+ * A ref in a path: the opaque id of a conversation or a turn (`conversation.ref`, `turn.ref`), the
+ * same after a replay. A numeric row id is not a ref: it matches nothing here (404). The web
+ * redirects an old numeric URL to its ref (`server/middleware/legacy-id-routes.ts`).
+ */
+const ref = z.string().min(1).max(200);
 
 /** Params of `GET /api/environments/:environmentId/conversations`. */
 export const environmentParamsSchema = z.object({
   environmentId: z.string().min(1),
 });
 
-/** Params of `GET .../conversations/:conversationId/turns`. */
+/** Params of `GET .../conversations/:conversationRef/turns`. */
 export const conversationParamsSchema = environmentParamsSchema.extend({
-  conversationId: id,
+  conversationRef: ref,
 });
 
-/** Params of `GET .../turns/:turnId`. */
+/** Params of `GET .../turns/:turnRef`. */
 export const turnParamsSchema = environmentParamsSchema.extend({
-  turnId: id,
+  turnRef: ref,
 });
 
 /** One page of a list; `nextCursor` is null on the last page. */
@@ -111,6 +116,8 @@ export const TOPICS_SHOWN = 2;
 
 export interface ConversationSummary {
   id: number;
+  /** Stable id for URLs and the read API paths: the same after a replay, unlike `id`. */
+  ref: string;
   /** The conversation id as emitted by the instrumentation. */
   key: string;
   agent: AgentRef | null;
@@ -147,6 +154,8 @@ export interface ConversationPage extends Page<ConversationSummary> {
 
 export interface TurnSummary {
   id: number;
+  /** Stable id for URLs and the read API paths: `<trace_id>-<root_span_id>`, the same after a replay. */
+  ref: string;
   conversationId: number | null;
   /** Order inside the conversation. */
   seq: number | null;
@@ -225,8 +234,8 @@ export interface ConversationContext {
   turnCount: number;
   /** 1-based position of the turn among the turns of the conversation. */
   position: number;
-  prevTurnId: number | null;
-  nextTurnId: number | null;
+  prevTurnRef: string | null;
+  nextTurnRef: string | null;
   /** First start and last end among the turns of the conversation (ISO 8601). */
   startedAt: string | null;
   endedAt: string | null;
@@ -234,7 +243,7 @@ export interface ConversationContext {
   omissionsByKind: OmissionCounts;
 }
 
-/** Query of `GET .../turns/:turnId/neighbours`: how many turns to return on each side. */
+/** Query of `GET .../turns/:turnRef/neighbours`: how many turns to return on each side. */
 export const neighboursQuerySchema = z.object({
   radius: z.coerce.number().int().min(1).max(20).default(10),
 });

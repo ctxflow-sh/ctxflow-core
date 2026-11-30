@@ -7,11 +7,12 @@ import {
   findOpenTurn,
   turnNeighbours,
 } from "../../../../../analytics/turn-context";
+import { turnIdByRef } from "../../../../../analytics/refs";
 
 /** The turns around one turn of its conversation (up to `radius` each side), for the turn tabs. */
 export default defineEventHandler(async (event): Promise<TurnSummary[]> => {
   const ctx = await requirePermission(event, { environment: ["read"] });
-  const { environmentId, turnId } = await getValidatedRouterParams(
+  const { environmentId, turnRef } = await getValidatedRouterParams(
     event,
     turnParamsSchema.parse,
   );
@@ -23,6 +24,8 @@ export default defineEventHandler(async (event): Promise<TurnSummary[]> => {
     ctx,
     environmentId,
     async (tx, chain) => {
+      const turnId = await turnIdByRef(tx, chain, turnRef);
+      if (turnId === null) return null;
       const open = await findOpenTurn(tx, chain, turnId);
       if (!open) return null;
       if (open.conversationId === null) return [];

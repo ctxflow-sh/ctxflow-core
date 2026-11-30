@@ -354,14 +354,17 @@ export async function listActionCalls(
       userRef: principal.userRef,
       agentId: sq.agentId,
       conversationId: sq.conversationId,
+      conversationRef: conversation.ref,
       conversationKey: conversation.conversationKey,
       turnId: sq.turnId,
+      turnRef: turn.ref,
       occurredAt: sq.occurredAt,
       occurredAtText: sq.occurredAtText,
     })
     .from(sq)
     .leftJoin(principal, eq(principal.id, sq.principalId))
     .leftJoin(conversation, eq(conversation.id, sq.conversationId))
+    .innerJoin(turn, eq(turn.id, sq.turnId))
     .orderBy(desc(sq.occurredAt), desc(sq.id));
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
@@ -375,8 +378,10 @@ export async function listActionCalls(
       userRef: r.userRef,
       agentId: r.agentId,
       conversationId: r.conversationId,
+      conversationRef: r.conversationRef,
       conversationKey: r.conversationKey,
       turnId: r.turnId,
+      turnRef: r.turnRef,
       occurredAt: new Date(r.occurredAtText).toISOString(),
     })),
     nextCursor:

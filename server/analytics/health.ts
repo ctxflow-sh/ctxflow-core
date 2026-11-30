@@ -45,6 +45,7 @@ import {
 import { OMISSION_CATALOG } from "#shared/omissions";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import { agent, toolCall, turn } from "../db/schema";
+import { turnRefs } from "./refs";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { indexHealth, sourceFreshness } from "./data-views";
@@ -266,7 +267,7 @@ async function failedByTool(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
-): Promise<{ tool: string; calls: number; turnId: number }[]> {
+): Promise<{ tool: string; calls: number; turnId: number; turnRef: string }[]> {
   // The name of a logical call: its tool-call row first, then its server row, as in the Tools view (`actions.ts`).
   const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (coalesce(c.kind, 'tool') = 'tool' or (c.kind = 'retrieval' and c.tool_name <> ${RETRIEVAL_SPAN_SQL})) desc, (c.side = 'server') desc, c.id limit 1)`;
   const rows = await tx
@@ -284,12 +285,18 @@ async function failedByTool(
       ),
     )
     .groupBy(tool);
+  const refs = await turnRefs(
+    tx,
+    chain,
+    rows.flatMap((r) => (r.turnId === null ? [] : [r.turnId])),
+  );
   return rows
-    .flatMap((r) =>
-      r.turnId === null
+    .flatMap((r) => {
+      const turnRef = r.turnId === null ? undefined : refs.get(r.turnId);
+      return r.turnId === null || turnRef === undefined
         ? []
-        : [{ tool: r.tool, calls: r.calls, turnId: r.turnId }],
-    )
+        : [{ tool: r.tool, calls: r.calls, turnId: r.turnId, turnRef }];
+    })
     .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
 }
 

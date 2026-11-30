@@ -5,7 +5,8 @@ import {
   type Page,
   type TurnSummary,
 } from "#shared/agent-read";
-import { conversation, turn } from "../../../../../db/schema";
+import { turn } from "../../../../../db/schema";
+import { conversationIdByRef } from "../../../../../analytics/refs";
 import {
   conversationOmissionKinds,
   omissionCountsOf,
@@ -18,7 +19,7 @@ const startedKey = sql`coalesce(${turn.startedAt}, ${EPOCH.toISOString()}::times
 /** Turns of a conversation in time order (keyset on started_at, id). */
 export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
   const ctx = await requirePermission(event, { environment: ["read"] });
-  const { environmentId, conversationId } = await getValidatedRouterParams(
+  const { environmentId, conversationRef } = await getValidatedRouterParams(
     event,
     conversationParamsSchema.parse,
   );
@@ -28,24 +29,19 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
   );
   const after = cursor === undefined ? null : decodeCursor(cursor, false);
   const found = await withEnvironment(ctx, environmentId, async (tx, chain) => {
+    const conversationId = await conversationIdByRef(
+      tx,
+      chain,
+      conversationRef,
+    );
+    if (conversationId === null) return null;
     const scope = and(
       eq(turn.tenantId, chain.tenantId),
       eq(turn.projectId, chain.projectId),
       eq(turn.environmentId, chain.environmentId),
       eq(turn.conversationId, conversationId),
     );
-    // The existence check, the page and the signals are independent reads: queued together.
-    const convQuery = tx
-      .select({ id: conversation.id })
-      .from(conversation)
-      .where(
-        and(
-          eq(conversation.tenantId, chain.tenantId),
-          eq(conversation.projectId, chain.projectId),
-          eq(conversation.environmentId, chain.environmentId),
-          eq(conversation.id, conversationId),
-        ),
-      );
+    // The page and the signals are independent reads: queued together.
     const rowsQuery = tx
       .select()
       .from(turn)
@@ -65,12 +61,10 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
       )
       .orderBy(asc(startedKey), asc(turn.id))
       .limit(limit + 1);
-    const [[conv], rows, { available }] = await Promise.all([
-      convQuery,
+    const [rows, { available }] = await Promise.all([
       rowsQuery,
       conversationOmissionKinds(tx, chain),
     ]);
-    if (!conv) return null;
     // Same kinds as the conversation list, so the icons of a conversation add up to its tabs.
     const counts = await turnOmissionCounts(
       tx,

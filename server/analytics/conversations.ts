@@ -141,6 +141,7 @@ export async function listConversations(
   const rows = await tx
     .select({
       id: conversation.id,
+      ref: conversation.ref,
       key: conversation.conversationKey,
       firstSeen: conversation.firstSeen,
       lastSeen: conversation.lastSeen,
@@ -168,6 +169,7 @@ export async function listConversations(
   return {
     items: page.map((r) => ({
       id: r.id,
+      ref: r.ref,
       key: r.key,
       agent:
         r.agentId === null || r.serviceName === null

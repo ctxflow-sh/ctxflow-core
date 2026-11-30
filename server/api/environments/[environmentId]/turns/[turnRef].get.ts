@@ -32,6 +32,7 @@ import {
   versionFactsOf,
 } from "../../../../analytics/display-facts";
 import { conversationContext } from "../../../../analytics/turn-context";
+import { turnIdByRef } from "../../../../analytics/refs";
 
 /** A non-empty value the span declared for `key` (C1), else null. */
 function declaredOf(
@@ -45,7 +46,7 @@ function declaredOf(
 /** One turn with its tool calls and the context items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
   const ctx = await requirePermission(event, { environment: ["read"] });
-  const { environmentId, turnId } = await getValidatedRouterParams(
+  const { environmentId, turnRef } = await getValidatedRouterParams(
     event,
     turnParamsSchema.parse,
   );
@@ -53,6 +54,8 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     ctx,
     environmentId,
     async (tx, chain) => {
+      const turnId = await turnIdByRef(tx, chain, turnRef);
+      if (turnId === null) return null;
       // Stage 1: everything that needs only the turn id, queued together on the transaction's
       // connection (postgres.js pipelines them: one round trip for the lot). The calls, items,
       // omissions of a turn that does not exist come back empty and are dropped.
@@ -208,7 +211,9 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     }
     const itemLineage = lineage.get(item.id);
     if (itemLineage === undefined) {
-      throw new Error(`turn ${turnId}: no lineage for context item ${item.id}`);
+      throw new Error(
+        `turn ${turnRef}: no lineage for context item ${item.id}`,
+      );
     }
     const sourceId = declaredOf(item.declaredC1, DECLARED_SOURCE_ID);
     const source = sourceId === null ? undefined : versions.get(sourceId);

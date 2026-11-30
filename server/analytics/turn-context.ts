@@ -115,8 +115,8 @@ export async function conversationContext(
   return {
     turnCount: totals?.turnCount ?? 1,
     position: (totals?.before ?? 0) + 1,
-    prevTurnId: before[0]?.id ?? null,
-    nextTurnId: after[0]?.id ?? null,
+    prevTurnRef: before[0]?.ref ?? null,
+    nextTurnRef: after[0]?.ref ?? null,
     startedAt: times(totals?.startedAt ?? null),
     endedAt: times(totals?.endedAt ?? null),
     omissionsByKind: omissionCountsOf(

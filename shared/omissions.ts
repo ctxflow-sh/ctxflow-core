@@ -68,7 +68,11 @@ interface OmissionEvidence {
 
 export interface Omission {
   turnId: number;
+  /** Stable id of the turn for links (`turn.ref`). */
+  turnRef: string;
   conversationId: number | null;
+  /** Stable id of the conversation for links (`conversation.ref`); null with no conversation. */
+  conversationRef: string | null;
   agentId: number | null;
   /** ISO 8601, event time of the turn. */
   occurredAt: string;
