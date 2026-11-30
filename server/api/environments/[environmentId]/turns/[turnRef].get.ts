@@ -1,6 +1,5 @@
 import { and, asc, eq, getTableColumns, lte, sql } from "drizzle-orm";
 import {
-  DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   MAX_ITEMS_PER_CALL,
@@ -129,7 +128,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         item,
         sourceId: declaredOf(item.declaredC1, DECLARED_SOURCE_ID),
       }));
-      // Version numbers of the documents of the turn, needed to number the newest source version.
+      // Version series of the documents of the turn, in this environment: they number the served and the newest version.
       const versions = await sourceVersions(
         tx,
         chain,
@@ -150,8 +149,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
             const sourceId = sourceOf.get(itemId) ?? null;
             return versionFactsOf(
               sourceId === null ? undefined : versions.get(sourceId),
-              latest.version,
-              latest.hash,
+              latest.version ?? latest.hash,
             );
           },
         ),
@@ -236,7 +234,6 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       version: versionFactsOf(
         source,
         declaredOf(item.declaredC1, DECLARED_SOURCE_VERSION),
-        declaredOf(item.declaredC1, DECLARED_SOURCE_HASH),
       ),
       sourceTitle: null,
       lineage: itemLineage,

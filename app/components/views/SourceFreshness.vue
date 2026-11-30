@@ -14,10 +14,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime, shortHash } from "@/lib/format";
+import { formatDateTime, shortHash, versionLabel } from "@/lib/format";
 import type {
   Figure,
   SourceFreshness,
+  SourceRow,
   SourcesTotals,
 } from "#shared/data-views";
 
@@ -27,6 +28,14 @@ const props = defineProps<{
   hasNewer?: boolean;
 }>();
 defineEmits<{ newer: []; older: [] }>();
+
+/** The raw version and the hash the label stands for, for the tooltip. */
+function versionTitle(r: SourceRow): string | undefined {
+  const parts = [r.version, r.hash === null ? null : shortHash(r.hash)].filter(
+    (p): p is string => p !== null,
+  );
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
 
 const TOTALS: { key: keyof SourcesTotals; label: string; hint: string }[] = [
   { key: "observed", label: "Observed", hint: "Sources seen at any time." },
@@ -163,14 +172,10 @@ function fig(k: keyof SourcesTotals): Figure<number> {
             </TableCell>
             <TableCell>
               <span
-                class="font-mono text-xs"
-                :title="r.version ?? undefined"
+                class="text-xs"
+                :title="versionTitle(r)"
                 data-testid="cell-version"
-                >{{
-                  r.hash !== null
-                    ? shortHash(r.hash)
-                    : (r.version?.slice(0, 14) ?? "n/a")
-                }}</span
+                >{{ versionLabel(r.version, r.versionFacts) }}</span
               >
             </TableCell>
             <TableCell

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * One row per chunk delivered to the model (M2): `# · document vN · score · source mark`.
+ * One row per chunk delivered to the model (M2): `# · document · chunk N · version · score · source mark`.
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
  * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
  */
 import { ArrowRight, ChevronRight } from "@lucide/vue";
-import { DECLARED_SOURCE_HASH } from "#shared/agent-read";
+import { DECLARED_SOURCE_HASH, DECLARED_SOURCE_ID } from "#shared/agent-read";
 import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
@@ -14,6 +14,7 @@ import type { TextValue } from "#shared/turn-text";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
 import { formatDateTime, formatScore, shortHash } from "@/lib/format";
+import { nowVersion } from "@/lib/turn-view";
 
 const props = defineProps<{
   rows: ChunkRow[];
@@ -45,7 +46,7 @@ function moved(r: ChunkRow): boolean {
   return (
     l.sourceState === "stale" ||
     l.latest.deleted ||
-    (l.latest.version !== null && l.latest.version !== r.version)
+    (l.latest.version !== null && l.latest.version !== r.versionRaw)
   );
 }
 /** Unique per list: the same ref can appear in two retrievals of one turn. */
@@ -90,14 +91,25 @@ watch(
         <span class="text-sm text-muted-foreground tabular-nums">{{
           r.item.rank
         }}</span>
-        <span class="min-w-0 truncate" data-testid="chunk-document">
-          <template v-if="r.document">{{ r.document }}</template>
-          <span v-else class="text-muted-foreground italic"
-            >Unknown document</span
-          >
+        <span
+          class="min-w-0 truncate"
+          :title="r.item.declaredC1?.[DECLARED_SOURCE_ID] ?? undefined"
+        >
+          <span data-testid="chunk-document">{{ r.document }}</span>
+          <template v-if="r.ordinal">
+            <span class="text-sm text-muted-foreground" aria-hidden="true">
+              ·
+            </span>
+            <span
+              class="text-sm text-muted-foreground"
+              data-testid="chunk-ordinal"
+              >{{ r.ordinal }}</span
+            >
+          </template>
           <span
             v-if="r.version"
             class="ml-1.5 text-sm text-muted-foreground"
+            :title="r.versionRaw ?? undefined"
             data-testid="chunk-version"
             >{{ r.version }}</span
           >
@@ -200,6 +212,11 @@ watch(
         >
           <span class="text-muted-foreground">Served</span>
           <span class="font-medium">{{ r.version ?? "no version" }}</span>
+          <code
+            v-if="r.versionRaw !== null && r.versionRaw !== r.version"
+            class="font-mono text-xs text-muted-foreground"
+            >{{ r.versionRaw }}</code
+          >
           <code class="font-mono text-xs text-muted-foreground">{{
             shortHash(r.item.declaredC1?.[DECLARED_SOURCE_HASH])
           }}</code>
@@ -213,8 +230,16 @@ watch(
           </template>
           <template v-else>
             <span class="font-medium text-warning">{{
-              r.item.lineage.latest.version ?? "no version"
+              nowVersion(r.item.lineage) ?? "no version"
             }}</span>
+            <code
+              v-if="
+                r.item.lineage.latest.version !== null &&
+                r.item.lineage.latest.version !== nowVersion(r.item.lineage)
+              "
+              class="font-mono text-xs text-muted-foreground"
+              >{{ r.item.lineage.latest.version }}</code
+            >
             <code class="font-mono text-xs text-muted-foreground">{{
               shortHash(r.item.lineage.latest.hash)
             }}</code>
@@ -258,6 +283,9 @@ watch(
             <dt>Chunk</dt>
             <dd class="min-w-0 [&_code]:text-xs [&_code]:break-all">
               <CopyId :value="r.item.ref" label="chunk id" testid="chunk-id" />
+              <span v-if="r.ordinal" class="ml-2 text-muted-foreground"
+                >{{ r.ordinal }} of this document, by order of appearance</span
+              >
             </dd>
           </div>
         </dl>

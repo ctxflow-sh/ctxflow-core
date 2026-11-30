@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, versionLabel } from "@/lib/format";
 import UnattributedNote from "@/components/views/UnattributedNote.vue";
 
 type Doc = DocumentsPage["items"][number];
@@ -179,10 +179,15 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
                   >in {{ d.turns }} turns</span
                 >
               </TableCell>
-              <TableCell>
-                <span v-if="d.versions[0]" class="font-mono text-xs">{{
-                  d.versions[0]
-                }}</span>
+              <TableCell data-testid="cell-versions">
+                <span
+                  v-if="d.versions[0]"
+                  class="text-xs"
+                  :title="d.versions[0]"
+                  >{{
+                    versionLabel(d.versions[0], d.versionFacts[0] ?? null)
+                  }}</span
+                >
                 <span
                   v-if="d.versionsCount > 1"
                   class="ml-1 text-xs text-muted-foreground"

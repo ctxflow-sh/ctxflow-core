@@ -1,5 +1,8 @@
 import { expect, test } from "./fixtures.ts";
 
+/** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
+const NOT_A_VERSION_LABEL = /\d{4}-\d{2}-\d{2}|\.\d{6}|[0-9a-f]{8}/;
+
 /** Conversation of the `ctxobs` spike fixture: turn 1 retrieves 3 chunks, turn 2 calls `write_note`. */
 const CONVERSATION_KEY = "fb2f01c6-52f2-422d-9fe3-ec88c544abfa";
 
@@ -86,6 +89,36 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     ).toBeVisible();
   }
 
+  // Two chunks of one document are told apart by their number in the document.
+  await test.step("5-1 chunks are distinguishable", async () => {
+    const rows = await context_.getByTestId("chunk-row").all();
+    const pairs = new Set<string>();
+    for (const chunk of rows) {
+      const document = await chunk.getByTestId("chunk-document").innerText();
+      const ordinal = await chunk.getByTestId("chunk-ordinal").innerText();
+      expect(ordinal).toMatch(/^chunk \d+$/i);
+      pairs.add(`${document}|${ordinal}`);
+    }
+    expect(pairs.size).toBe(3);
+  });
+
+  // The version of a chunk is a label, never a timestamp or a hash; the rows that show one are
+  // the rows whose span declared a version.
+  await test.step("5-1 readable version", async () => {
+    const [{ versioned }] = await admin<{ versioned: number }[]>`
+      select count(*)::int as versioned
+      from context_item i join tool_call c on c.id = i.tool_call_id
+      where c.turn_id = ${first?.id ?? "0"}
+        and nullif(nullif(i.declared_c1 ->> 'ctxflow.source_version', ''), 'unversioned') is not null`;
+    expect(versioned).toBeGreaterThan(0);
+    const labels = context_.getByTestId("chunk-version");
+    await expect(labels).toHaveCount(versioned);
+    for (const label of await labels.all()) {
+      await expect(label).toHaveText(/^v\d+/);
+      await expect(label).not.toHaveText(NOT_A_VERSION_LABEL);
+    }
+  });
+
   // The next turn, through the tabs: a tool call and no chunks.
   await page.getByTestId(`turn-tab-${second?.ref}`).click();
   await expect(page).toHaveURL(new RegExp(`/turns/${second?.ref}$`));
@@ -103,4 +136,26 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // The way back keeps the list.
   await page.getByTestId("back-to-conversations").click();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
+
+  // Documents: the versions column carries the label, not the declared value.
+  await test.step("5-1 documents versions", async () => {
+    const [{ documents, versioned }] = await admin<
+      { documents: number; versioned: number }[]
+    >`
+      select count(distinct coalesce(source_id, ''))::int as documents,
+        count(distinct source_id) filter (where version is not null)::int as versioned
+      from (
+        select nullif(i.declared_c1 ->> 'ctxflow.source_id', '') as source_id,
+          nullif(nullif(i.declared_c1 ->> 'ctxflow.source_version', ''), 'unversioned') as version
+        from context_item i where i.environment_id = ${tenant.environmentId}) d`;
+    expect(documents).toBeGreaterThan(0);
+    await page.getByTestId("nav-documents").click();
+    await expect(page.getByTestId("catalog-doc-row")).toHaveCount(documents);
+    const cells = page.getByTestId("cell-versions");
+    await expect(cells).toHaveCount(documents);
+    await expect(cells.filter({ hasText: /^v\d+/ })).toHaveCount(versioned);
+    for (const cell of await cells.all()) {
+      await expect(cell).not.toHaveText(NOT_A_VERSION_LABEL);
+    }
+  });
 });

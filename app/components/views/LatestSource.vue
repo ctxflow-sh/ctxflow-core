@@ -10,7 +10,8 @@ import {
   DECLARED_SOURCE_VERSION,
 } from "#shared/agent-read";
 import type { ContextItemView } from "#shared/agent-read";
-import { formatDateTime, shortHash } from "@/lib/format";
+import { formatDateTime, shortHash, versionLabel } from "@/lib/format";
+import type { VersionFacts } from "#shared/lineage";
 
 const props = defineProps<{ item: ContextItemView }>();
 
@@ -68,13 +69,14 @@ const tone = computed(() =>
     : "border-border bg-muted/30",
 );
 
-/** `v1 · 8a1f03c9`, `v3 · hash not visible at N1`, or `no version`. */
+/** `v1 · 8a1f03c9`, `v3 · hash not visible at N1`, or `no version`: the version label, then the hash. */
 function label(
   version: string | null,
+  facts: VersionFacts | null,
   hash: string | null,
   level?: string,
 ): string {
-  const v = version ?? "no version";
+  const v = versionLabel(version, facts);
   if (hash !== null) return `${v} · ${shortHash(hash)}`;
   return level === "N1" ? `${v} · no hash at N1` : `${v} · no hash`;
 }
@@ -104,13 +106,13 @@ function label(
   >
     <span class="text-muted-foreground">served</span>
     <span data-testid="latest-served">{{
-      label(served.version, served.hash)
+      label(served.version, props.item.version, served.hash)
     }}</span>
     <ArrowRight class="size-3.5 text-muted-foreground" aria-hidden="true" />
     <template v-if="atT">
       <span class="text-muted-foreground">at retrieval</span>
       <span data-testid="latest-at-t">{{
-        label(atT.version, atT.hash, atT.level ?? undefined)
+        label(atT.version, null, atT.hash, atT.level ?? undefined)
       }}</span>
       <ArrowRight class="size-3.5 text-muted-foreground" aria-hidden="true" />
     </template>
@@ -122,7 +124,7 @@ function label(
       ><Trash2 class="size-3" aria-hidden="true" /> deleted</span
     >
     <span v-else class="font-medium" data-testid="latest-now">{{
-      label(latest.version, latest.hash, latest.level)
+      label(latest.version, latest.versionFacts, latest.hash, latest.level)
     }}</span>
     <span class="text-muted-foreground" data-testid="latest-observed"
       >· {{ latest.deleted ? "deleted" : "seen" }}

@@ -1,6 +1,25 @@
 /** Display helpers for the data views. All times render in UTC so server and client agree. */
 
+import { displayName } from "#shared/display-name";
+import type { VersionFacts } from "#shared/lineage";
+
 export { formatDateTime, formatDay } from "#shared/format-time";
+
+/**
+ * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
+ * span or the observer sent it, and the facts of its place in the series the ingestion read.
+ */
+export function versionLabel(
+  declared: string | null,
+  facts: VersionFacts | null,
+): string {
+  return displayName({
+    kind: "version",
+    declared,
+    versionOrdinal: facts?.versionOrdinal ?? null,
+    firstSeenAt: facts?.firstSeenAt ?? null,
+  }).label;
+}
 
 /** Milliseconds between two ISO 8601 times; null when either is missing. */
 function msBetween(from: string | null, to: string | null): number | null {

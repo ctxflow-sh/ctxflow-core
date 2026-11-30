@@ -13,7 +13,12 @@ import {
 import LatestSource from "@/components/views/LatestSource.vue";
 import LineageBadge from "@/components/views/LineageBadge.vue";
 import { Badge } from "@/components/ui/badge";
-import { formatClock, formatScore, shortHash } from "@/lib/format";
+import {
+  formatClock,
+  formatScore,
+  shortHash,
+  versionLabel,
+} from "@/lib/format";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { C4_LABEL } from "@/lib/lineage";
 
@@ -120,9 +125,15 @@ function evidenceRows(c: ContextItemView): EvidenceRow[] {
             <Badge
               v-if="c.declaredC1[DECLARED_SOURCE_VERSION]"
               variant="outline"
-              class="px-1.5 py-0 font-mono text-[10px]"
+              class="px-1.5 py-0 text-[10px]"
+              :title="c.declaredC1[DECLARED_SOURCE_VERSION]"
               data-testid="chunk-version"
-              >{{ c.declaredC1[DECLARED_SOURCE_VERSION] }}</Badge
+              >{{
+                versionLabel(
+                  c.declaredC1[DECLARED_SOURCE_VERSION] ?? null,
+                  c.version,
+                )
+              }}</Badge
             >
           </template>
           <Badge

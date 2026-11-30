@@ -15,6 +15,8 @@ import {
 } from "#shared/agent-read";
 import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
+import { displayName } from "#shared/display-name";
+import { versionLabel } from "@/lib/format";
 
 /** The one state mark of a chunk row; null when the source is current. */
 export interface ChunkFlag {
@@ -28,9 +30,14 @@ export interface ChunkFlag {
 
 export interface ChunkRow {
   item: ContextItemView;
-  /** `ctxflow.source_id`, the document people know; null when the retriever declared none. */
-  document: string | null;
+  /** The document name (`displayName`): the declared title, else the `source_id`; never empty. */
+  document: string;
+  /** `chunk N` (order of appearance in its document); null for an item with no id of its own. */
+  ordinal: string | null;
+  /** The version label of the value the span declared; null when it declared none. */
   version: string | null;
+  /** The declared `ctxflow.source_version` as received, for the tooltip and the detail. */
+  versionRaw: string | null;
   flag: ChunkFlag | null;
 }
 
@@ -64,6 +71,21 @@ export interface SummaryPart {
   tone: StateTone;
 }
 
+/**
+ * The version label of the source now, the same label the rows use; null when no version is known
+ * (a source read with no version and no series entry).
+ */
+export function nowVersion(l: ContextItemView["lineage"]): string | null {
+  const now = l.latest;
+  if (now === null) {
+    return l.published.version === null
+      ? null
+      : versionLabel(l.published.version, null);
+  }
+  if (now.version === null && now.versionFacts === null) return null;
+  return versionLabel(now.version, now.versionFacts);
+}
+
 /** The mark of a chunk row: stale or unclear sources are marked, an unknown one says so quietly. */
 function flagOf(item: ContextItemView): ChunkFlag | null {
   const l = item.lineage;
@@ -71,7 +93,7 @@ function flagOf(item: ContextItemView): ChunkFlag | null {
     if (l.sourceReasonCode === "source_deleted" || l.latest?.deleted === true) {
       return { tone: "attention", icon: Trash2, label: "Source deleted" };
     }
-    const now = l.latest?.version ?? l.published.version;
+    const now = nowVersion(l);
     return {
       tone: "attention",
       icon: FileClock,
@@ -90,6 +112,35 @@ function flagOf(item: ContextItemView): ChunkFlag | null {
     };
   }
   return null;
+}
+
+/** The row of one chunk: its names come from `displayName`, split into the document and the ordinal. */
+function chunkRowOf(item: ContextItemView): ChunkRow {
+  const sourceId = item.declaredC1?.[DECLARED_SOURCE_ID] || null;
+  const declared = item.declaredC1?.[DECLARED_SOURCE_VERSION] || null;
+  const document = displayName({
+    kind: "document",
+    sdkTitle: item.sourceTitle,
+    sourceId,
+  }).label;
+  const full = displayName({
+    kind: "chunk",
+    sdkTitle: item.sourceTitle,
+    sourceId,
+    chunkOrdinal: item.chunkOrdinal,
+  }).label;
+  const ordinal = full.slice(document.length).replace(/^ · /, "");
+  return {
+    item,
+    document,
+    ordinal: ordinal === "" ? null : ordinal,
+    version:
+      declared === null && item.version === null
+        ? null
+        : versionLabel(declared, item.version),
+    versionRaw: declared,
+    flag: flagOf(item),
+  };
 }
 
 /** First start to last end of the spans of a call; null when no span has both times. */
@@ -145,12 +196,7 @@ export function callRows(turn: TurnDetail): CallRow[] {
         retrieval:
           withItems.contextItems.length > 0 ||
           spans.some((s) => s.kind === "retrieval"),
-        chunks: withItems.contextItems.map((item) => ({
-          item,
-          document: item.declaredC1?.[DECLARED_SOURCE_ID] || null,
-          version: item.declaredC1?.[DECLARED_SOURCE_VERSION] || null,
-          flag: flagOf(item),
-        })),
+        chunks: withItems.contextItems.map((item) => chunkRowOf(item)),
         truncated: withItems.contextItemsTruncated,
       },
     ];

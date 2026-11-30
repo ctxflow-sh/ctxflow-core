@@ -46,7 +46,7 @@ interface VersionEntity {
   kind: "version";
   /** The declared `ctxflow.source_version` as received; null when none. */
   declared: string | null;
-  /** `VersionFacts.versionOrdinal`; null when the version is not known to ctxflow. */
+  /** `VersionFacts.versionOrdinal`; null when the ingestion never read the version. */
   versionOrdinal: number | null;
   /** `VersionFacts.firstSeenAt` (ISO 8601). */
   firstSeenAt: string | null;
@@ -75,8 +75,14 @@ function validTime(iso: string | null): string | null {
   return iso !== null && !Number.isNaN(new Date(iso).getTime()) ? iso : null;
 }
 
-/** A version the reader understands as is: `2.1.0`, `v3.2`, not a hash or a timestamp. */
-const READABLE_VERSION = /^v?\d+(\.\d+){1,3}$/;
+/** A version the reader understands as is: `v3`, `12`, `2.1.0`; not a hash or a timestamp (D6). */
+const READABLE_VERSION = /^v?\d{1,5}(\.\d{1,5}){0,3}$/;
+
+/** What an observer sends when it knows no version: the same as none. */
+const UNVERSIONED = "unversioned";
+
+/** A served value the ingestion never read has no number; the raw value stays in the tooltip and the detail (D10). */
+const NOT_READ = "version not read by the ingestion";
 
 function documentLabel(sdkTitle: string | null, sourceId: string | null) {
   const title = declared(sdkTitle);
@@ -127,12 +133,17 @@ function chunkName(e: ChunkEntity): DisplayName {
 }
 
 function versionName(e: VersionEntity): DisplayName {
-  const value = declared(e.declared);
+  const raw = declared(e.declared);
+  const value = raw === UNVERSIONED ? null : raw;
   if (value !== null && READABLE_VERSION.test(value)) {
     return { label: value, origin: "derived" };
   }
-  if (e.versionOrdinal === null)
-    return { label: "no version", origin: "derived" };
+  if (e.versionOrdinal === null) {
+    return {
+      label: value === null ? "no version" : NOT_READ,
+      origin: "derived",
+    };
+  }
   const seen = validTime(e.firstSeenAt);
   return {
     label:

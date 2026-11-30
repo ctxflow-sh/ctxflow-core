@@ -172,37 +172,41 @@ export async function chunkOrdinals(
   return result;
 }
 
-/** Where to look for the versions of a source: the project, and one environment or all of them. */
+/** Where to look for the versions of a source: the project and one environment. */
 export interface VersionScope {
   tenantId: string;
   projectId: string;
+  /** Null when the caller has no environment: there is no series, so no numbers (raw values). */
   environmentId: string | null;
 }
 
 /**
- * Versions of one source, numbered. A source whose events declare any `ctxflow.source_version`
- * tells its versions apart by that value; otherwise by `ctxflow.source_hash`.
+ * The version series of one source in an environment: facts by key. The key is a version the
+ * ingestion read, or the hash of a version it read (a hash points at the facts of the version it
+ * belongs to; a hash-only version is keyed by its hash).
  */
-export interface SourceVersions {
-  byVersion: boolean;
-  /** Facts by key: the declared version, or the hash (never exposed) of a hash-keyed source. */
-  facts: ReadonlyMap<string, VersionFacts>;
-}
+export type SourceVersions = ReadonlyMap<string, VersionFacts>;
 
 const versionRow = z.object({
   source_key: z.string(),
-  by_version: z.boolean(),
   val: z.string(),
+  by_version: z.boolean(),
   ordinal: z.number().int(),
   first_at: z.coerce.date().nullable(),
+  hashes: z.string(),
 });
 
+/** `unversioned` is what an observer sends when it knows no version: no version at all. */
+const NO_VERSION = "unversioned";
+
 /**
- * Versions of the sources `sourceIds` (C1 `source_id`s), by source id: every distinct version, in
- * the order ctxflow first saw it, from the retrievals (`ctxflow.source_version` /
- * `ctxflow.source_hash` of the items) and the source events (`version`, `source_hash`), with the
- * time of that first sight. One window statement, scoped to those sources. A source never seen
- * has no entry.
+ * Version series of the sources `sourceIds` (C1 `source_id`s), by source id, in one environment
+ * (5.1 spec, D10). The series is the versions the ingestion read: the `source_event` rows of the
+ * lineage rule (`origin = 'pipeline'`, or any origin while the environment has no pipeline), keyed
+ * by `version`, else by `source_hash`, ordered by first `observed_at` then by value. Retrievals add
+ * no value; a source with no `source_event` in the environment takes its series from the values
+ * its retrievals declared. One window statement scoped to those sources. A source never seen has
+ * no entry; with no environment the result is empty.
  */
 export async function sourceVersions(
   tx: TenantTx,
@@ -211,17 +215,25 @@ export async function sourceVersions(
 ): Promise<Map<string, SourceVersions>> {
   const result = new Map<string, SourceVersions>();
   const ids = [...new Set(sourceIds)];
-  if (ids.length === 0) return result;
+  if (ids.length === 0 || scope.environmentId === null) return result;
   const byKey = new Map(ids.map((id) => [boundKey(id), id]));
   const keys = [...byKey.keys()];
-  const inEnv = (column: SQL): SQL =>
-    scope.environmentId === null
-      ? sql`true`
-      : sql`${column} = ${scope.environmentId}`;
   const rows = await tx.execute(sql`
-    with seen as (
+    with ingested as (
+      select ${sourceEvent.sourceId} as source_key,
+        nullif(nullif(${sourceEvent.version}, ''), ${NO_VERSION}) as version,
+        ${sourceEvent.sourceHash} as hash,
+        ${sourceEvent.observedAt}::timestamptz as at
+      from ${sourceEvent}
+      where ${sourceEvent.tenantId} = ${scope.tenantId}
+        and ${sourceEvent.projectId} = ${scope.projectId}
+        and ${sourceEvent.environmentId} = ${scope.environmentId}
+        and ${sourceEvent.sourceId} in ${inList(keys)}
+        and (${sourceEvent.origin} = 'pipeline'
+          or not (select env_has_pipeline(${scope.tenantId}, ${scope.projectId}, ${scope.environmentId})))),
+    retrieved as (
       select ${contextItem.sourceKey} as source_key,
-        nullif(${contextItem.declaredC1} ->> 'ctxflow.source_version', '') as version,
+        nullif(nullif(${contextItem.declaredC1} ->> 'ctxflow.source_version', ''), ${NO_VERSION}) as version,
         nullif(${contextItem.declaredC1} ->> 'ctxflow.source_hash', '') as hash,
         coalesce(${toolCall.startedAt}, ${turn.startedAt}) as at
       from ${contextItem}
@@ -229,65 +241,61 @@ export async function sourceVersions(
       join ${turn} on ${turn.id} = ${toolCall.turnId}
       where ${contextItem.tenantId} = ${scope.tenantId}
         and ${contextItem.projectId} = ${scope.projectId}
-        and ${inEnv(sql`${contextItem.environmentId}`)}
+        and ${contextItem.environmentId} = ${scope.environmentId}
         and ${contextItem.sourceMd5} in ${sql`(${sql.join(
           ids.map((id) => sql`md5(${id})`),
           sql`, `,
         )})`}
-        and ${contextItem.sourceKey} in ${inList(keys)}
+        and ${contextItem.sourceKey} in ${inList(keys)}),
+    seen as (
+      select * from ingested
       union all
-      select ${sourceEvent.sourceId}, ${sourceEvent.version}, ${sourceEvent.sourceHash},
-        ${sourceEvent.observedAt}::timestamptz
-      from ${sourceEvent}
-      where ${sourceEvent.tenantId} = ${scope.tenantId}
-        and ${sourceEvent.projectId} = ${scope.projectId}
-        and ${inEnv(sql`${sourceEvent.environmentId}`)}
-        and ${sourceEvent.sourceId} in ${inList(keys)}),
-    basis as (
-      select source_key, bool_or(version is not null) as by_version
-      from seen group by 1),
+      select * from retrieved
+      where source_key not in (select source_key from ingested)),
     firsts as (
-      select s.source_key, b.by_version,
-        case when b.by_version then s.version else s.hash end as val,
-        min(s.at) as first_at
-      from seen s join basis b using (source_key)
-      where case when b.by_version then s.version else s.hash end is not null
-      group by 1, 2, 3)
-    select source_key, by_version, val,
-      (row_number() over (partition by source_key order by first_at nulls last, val))::int as ordinal,
-      first_at
-    from firsts`);
+      select source_key, coalesce(version, hash) as val, min(at) as first_at, bool_or(version is not null) as by_version,
+        coalesce(string_agg(distinct hash, ',') filter (where version is not null), '') as hashes
+      from seen
+      where coalesce(version, hash) is not null
+      group by 1, 2)
+    select source_key, val, by_version, first_at, hashes,
+      (row_number() over (partition by source_key order by first_at nulls last, val))::int as ordinal
+    from firsts
+    order by source_key, ordinal`);
   const facts = new Map<string, Map<string, VersionFacts>>();
-  const basisOf = new Map<string, boolean>();
+  const aliases = new Map<string, [string, VersionFacts][]>();
   for (const row of rows.map((r) => versionRow.parse(r))) {
     const id = byKey.get(row.source_key);
     if (id === undefined) continue;
-    const forSource = facts.get(id) ?? new Map<string, VersionFacts>();
-    forSource.set(row.val, {
+    const fact: VersionFacts = {
       value: row.by_version ? row.val : null,
       versionOrdinal: row.ordinal,
       firstSeenAt: row.first_at?.toISOString() ?? null,
-    });
+    };
+    const forSource = facts.get(id) ?? new Map<string, VersionFacts>();
+    forSource.set(row.val, fact);
     facts.set(id, forSource);
-    basisOf.set(id, row.by_version);
+    const hashes = row.hashes === "" ? [] : row.hashes.split(",");
+    aliases.set(id, [
+      ...(aliases.get(id) ?? []),
+      ...hashes.map((h): [string, VersionFacts] => [h, fact]),
+    ]);
   }
   for (const [id, map] of facts) {
-    result.set(id, { byVersion: basisOf.get(id) ?? true, facts: map });
+    // A hash of a version points at that version, unless it is itself the key of another one.
+    for (const [hash, fact] of aliases.get(id) ?? []) {
+      if (!map.has(hash)) map.set(hash, fact);
+    }
+    result.set(id, map);
   }
   return result;
 }
 
-/**
- * Facts of the version an event carries, given its source's versions: looked up by the declared
- * `version`, or by the `hash` when the source tells its versions apart by hash. Null when the
- * source is unknown or the event names no such version.
- */
+/** Facts of the version `key` (a declared version or a hash) in a series; null when not in it. */
 export function versionFactsOf(
   source: SourceVersions | undefined,
-  version: string | null,
-  hash: string | null,
+  key: string | null,
 ): VersionFacts | null {
-  if (source === undefined) return null;
-  const key = source.byVersion ? version : hash;
-  return key === null ? null : (source.facts.get(key) ?? null);
+  if (source === undefined || key === null || key === NO_VERSION) return null;
+  return source.get(key) ?? null;
 }

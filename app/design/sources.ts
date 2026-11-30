@@ -28,7 +28,10 @@ const NEEDS_N2_UP_TO_DATE =
   "Needs the source observer at N2: at N1 the version is an ETag or mtime and cannot be compared with the content the index has.";
 
 function row(
-  r: Omit<SourceRow, "liveChunks" | "indexUpToDate" | "deletedStillIndexed"> & {
+  r: Omit<
+    SourceRow,
+    "liveChunks" | "indexUpToDate" | "deletedStillIndexed" | "versionFacts"
+  > & {
     chunks: number;
     upToDate: boolean | "unknown";
   },
@@ -37,6 +40,7 @@ function row(
   const deleted = r.op === "delete" && chunks > 0;
   return {
     ...rest,
+    versionFacts: null,
     liveChunks: available(chunks),
     indexUpToDate:
       upToDate === "unknown"

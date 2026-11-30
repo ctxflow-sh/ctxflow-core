@@ -83,7 +83,7 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
       versionFacts: r.versions.map((v) =>
         r.source_key === ""
           ? null
-          : versionFactsOf(versions.get(r.source_key), v, null),
+          : versionFactsOf(versions.get(r.source_key), v),
       ),
       ...toCounts(r),
     })),

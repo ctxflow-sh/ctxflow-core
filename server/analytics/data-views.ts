@@ -41,6 +41,7 @@ import {
 import { decodeJsonCursor } from "../utils/page";
 import { presentSignals } from "./metrics";
 import { withoutJit } from "./lineage";
+import { sourceVersions, versionFactsOf } from "./display-facts";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 
@@ -723,10 +724,17 @@ export async function sourceFreshness(
       from ranked where rn > ${offset} order by rn limit ${query.limit + 1}`)
   ).map((r) => sourceRow.parse(r));
   const page = pageRows.slice(0, query.limit);
+  // Display facts: the number of the version the observer last read, in the series the ingestion read.
+  const series = await sourceVersions(
+    tx,
+    chain,
+    page.map((r) => r.source_id),
+  );
   const items: SourceRow[] = page.map((r) => ({
     sourceName: r.source_name,
     sourceId: r.source_id,
     version: r.version,
+    versionFacts: versionFactsOf(series.get(r.source_id), r.version ?? r.hash),
     hash: r.hash,
     level: r.level,
     op: r.op,

@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
+import type { VersionFacts } from "./lineage";
 import { signalGuidePath } from "./docs";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
 import {
@@ -304,6 +305,8 @@ export interface SourceRow {
   sourceId: string;
   /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1; null when the observer sent none. */
   version: string | null;
+  /** Facts of the version the observer read (by `version`, else by hash); null when the ingestion never read it. */
+  versionFacts: VersionFacts | null;
   /** Null at N1. */
   hash: string | null;
   level: ObserverLevel;

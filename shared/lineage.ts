@@ -165,10 +165,10 @@ export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
 
 /**
  * Facts of one version of a source, the input of the version name (`displayName`, kind `version`).
- * Computed at read time from event times only. `value` is the declared `ctxflow.source_version`;
- * null when the source declares none and its versions are told apart by hash (the hash itself is
- * not exposed). `versionOrdinal` is the 1-based order in which ctxflow first saw the version of
- * that source (retrieval or observer event), not the client's version. `firstSeenAt` is ISO 8601,
+ * Computed at read time from event times only. `value` is the declared version; null when the
+ * version is told apart by its hash only (the hash itself is not exposed). `versionOrdinal` is the
+ * 1-based position in the series of the source in the environment: the versions the ingestion
+ * read, ordered by first `observed_at` (not the client's version). `firstSeenAt` is ISO 8601,
  * null when no event that saw it has a time.
  */
 export interface VersionFacts {
