@@ -153,18 +153,18 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/agents"
 
 List pages use `limit` (1-100, default 50) and `cursor`: pass the previous `nextCursor` to get the next page; it is `null` on the last page.
 
-Turns of a conversation, in time order (`conversationId` is the numeric `id`, not the `key`):
+Turns of a conversation, in time order (`conversationRef` is the `ref` of the conversation from the list, not its numeric `id` and not its `key`; a `ref` is the same after the core derives the data again, an `id` is not, and an `id` in the path answers `404`):
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/conversations/<conversationId>/turns"
+  "<core>/api/environments/<environmentId>/conversations/<conversationRef>/turns"
 ```
 
 One turn with its tokens, model, status, tool calls (`side` client or server, `kind`, `pairId` linking both sides of a call), the context items they returned (`ref`, `score`, `declaredC1`, `hasContentHash`) and its `omissions` (see below):
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/turns/<turnId>"
+  "<core>/api/environments/<environmentId>/turns/<turnRef>"
 ```
 
 Two turn fields need a note:
@@ -176,7 +176,7 @@ The text of a turn (prompt, answer, the input, result and error of each tool cal
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/turns/<turnId>/text"
+  "<core>/api/environments/<environmentId>/turns/<turnRef>/text"
 ```
 
 ### Metrics
@@ -233,7 +233,7 @@ The list, newest first:
 ```sh
 curl -H "Cookie: <cookie>" \
   "<core>/api/environments/<environmentId>/omissions?kind=tool_failed&limit=20"
-# {"items":[{"turnId":7,"conversationId":2,"agentId":3,"occurredAt":"...","kind":"tool_failed",
+# {"items":[{"turnId":7,"turnRef":"<trace id>-<span id>","conversationId":2,"conversationRef":"...","agentId":3,"occurredAt":"...","kind":"tool_failed",
 #   "subject":"pair:...","reasonCode":"tool_error","reason":"...","confidence":"high",
 #   "evidence":{"toolCallIds":[5],"contextItemIds":[],"evidenceIds":[41,42]}}],
 #  "nextCursor":null,"unavailable":[{"kind":"...","reason":"..."}]}
@@ -282,7 +282,7 @@ The calls themselves, newest first. `user=<id>` keeps one user, `unattributed=tr
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/calls?user=luis&limit=20"
 # {"items":[{"id":5,"toolName":"write_note","status":"error","remote":true,"sides":["client","server"],
-#            "userRef":"luis","agentId":3,"conversationId":2,"turnId":7,"conversationKey":"...","occurredAt":"..."}],
+#            "userRef":"luis","agentId":3,"conversationId":2,"conversationRef":"...","turnId":7,"turnRef":"...","conversationKey":"...","occurredAt":"..."}],
 #  "nextCursor":null,"unavailable":null}
 ```
 
