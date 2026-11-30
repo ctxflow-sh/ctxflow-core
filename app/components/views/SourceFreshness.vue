@@ -197,13 +197,13 @@ function fig(k: keyof SourcesTotals): Figure<number> {
             :data-source-id="r.sourceId"
             :data-level="r.level"
           >
-            <TableCell
-              :class="[CARD_CELL, 'whitespace-nowrap max-md:truncate']"
-            >
-              <span class="font-mono text-[13px]">{{ r.sourceId }}</span>
-              <span class="ml-2 text-xs text-muted-foreground">{{
-                r.sourceName
-              }}</span>
+            <TableCell :class="[CARD_CELL, 'whitespace-nowrap']">
+              <span class="max-md:block max-md:truncate">
+                <span class="font-mono text-[13px]">{{ r.sourceId }}</span>
+                <span class="ml-2 text-xs text-muted-foreground">{{
+                  r.sourceName
+                }}</span>
+              </span>
             </TableCell>
             <TableCell :class="[CARD_CELL, CARD_LABELLED]" data-label="Version">
               <span

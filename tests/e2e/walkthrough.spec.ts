@@ -304,27 +304,38 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await test.step("5-1 phone width, no page scroll", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const env = page.url().replace(/\/(sources|documents)(\?.*)?$/, "");
-    const views = [
-      "",
-      "/conversations",
-      "/tools",
-      "/documents",
-      "/documents?tab=never-retrieved",
-      "/sources",
-      "/index-health",
-      "/data-received",
-      "/keys",
+    // Each view, and the rows it must show: an empty page cannot pass.
+    const views: { path: string; rows: string | null }[] = [
+      { path: "", rows: null },
+      { path: "/conversations", rows: "conversation-row" },
+      { path: `/turns/${first?.ref}`, rows: "chunk-row" },
+      { path: "/tools", rows: "action-row" },
+      { path: "/documents", rows: "catalog-doc-row" },
+      { path: "/documents?tab=never-retrieved", rows: "never-doc-row" },
+      { path: "/sources", rows: "source-row" },
+      { path: "/index-health", rows: null },
+      { path: "/data-received", rows: null },
+      { path: "/keys", rows: null },
     ];
-    for (const view of views) {
-      await page.goto(`${env}${view}`);
-      await expect(page.getByTestId("view-title")).toBeVisible();
+    for (const { path, rows } of views) {
+      await page.goto(`${env}${path}`);
+      if (rows !== null) {
+        await expect(page.getByTestId(rows).first(), path).toBeVisible();
+      } else {
+        await expect(page.getByTestId("view-title"), path).toBeVisible();
+      }
       const width = await page.evaluate(
         () => document.documentElement.scrollWidth,
       );
-      expect(width, view).toBeLessThanOrEqual(390);
+      expect(width, path).toBeLessThanOrEqual(390);
     }
     await page.goto(`${env}/conversations`);
     await expect(page.getByTestId("filters-open")).toBeVisible();
+    await expect(page.getByTestId("issue-filter")).toHaveCount(1);
     await expect(page.getByTestId("issue-filter")).toBeHidden();
+    await page.getByTestId("filters-open").click();
+    await expect(page.getByTestId("filters-sheet")).toBeVisible();
+    await expect(page.getByTestId("issue-filter")).toHaveCount(1);
+    await expect(page.getByTestId("issue-filter")).toBeVisible();
   });
 });

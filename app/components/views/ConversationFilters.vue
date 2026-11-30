@@ -102,8 +102,27 @@ function remove(key: string): void {
   }
 }
 
-/** The sheet below `md`; while it is open the inline fields are not in the page. */
+/**
+ * The sheet below `md`. The inline fields leave the page when it opens and come back only once its
+ * content has left too, so the page never holds two copies of a field (same testids).
+ */
 const sheetOpen = ref(false);
+const inlineShown = ref(true);
+watch(sheetOpen, async (open) => {
+  if (open) {
+    inlineShown.value = false;
+    return;
+  }
+  // Presence keeps the sheet content in the page until its leave animation ends.
+  for (
+    let i = 0;
+    i < 120 && document.querySelector('[data-testid="filters-sheet"]') !== null;
+    i++
+  ) {
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  if (!sheetOpen.value) inlineShown.value = true;
+});
 /** Active filters, the Issues one included: the number on the Filters button. */
 const activeCount = computed(
   () => chips.value.length + (filters.value.issue === null ? 0 : 1),
@@ -120,7 +139,7 @@ const BUTTON =
 <template>
   <div class="mb-3 flex flex-col gap-3" data-testid="conversation-filters">
     <IssueFilter
-      v-if="!sheetOpen"
+      v-if="inlineShown"
       class="max-md:hidden"
       :active="filters.issue"
       :counts="issueCounts?.byKind ?? null"
@@ -232,7 +251,7 @@ const BUTTON =
           </div>
         </SheetContent>
       </Sheet>
-      <div v-if="!sheetOpen" class="contents max-md:hidden">
+      <div v-if="inlineShown" class="contents max-md:hidden">
         <Popover>
           <PopoverTrigger as-child>
             <button

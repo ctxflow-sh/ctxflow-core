@@ -25,6 +25,7 @@ import {
   CARD_CELL,
   CARD_HEAD,
   CARD_LABELLED,
+  CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
 
@@ -124,13 +125,17 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
               </th>
             </TableRow>
             <TableRow
-              class="cursor-pointer max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:gap-x-2 max-md:gap-y-1 max-md:px-4 max-md:py-2.5"
-              :class="d.sourceId === null ? 'bg-warning/5' : ''"
+              class="cursor-pointer"
+              :class="[
+                CARD_ROW,
+                'max-md:grid-cols-[auto_minmax(0,1fr)]',
+                d.sourceId === null ? 'bg-warning/5' : '',
+              ]"
               data-testid="catalog-doc-row"
               :data-source-id="d.sourceId ?? 'unknown'"
               @click="toggle(d)"
             >
-              <TableCell :class="CARD_CELL" class="max-md:row-span-1">
+              <TableCell :class="CARD_CELL">
                 <button
                   type="button"
                   class="grid size-6 place-items-center rounded hover:bg-accent"
