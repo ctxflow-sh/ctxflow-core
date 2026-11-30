@@ -93,6 +93,9 @@ function chunk(
     kind: "chunk",
     ref,
     score,
+    chunkOrdinal: null,
+    version: null,
+    sourceTitle: null,
     declaredC1:
       declared === null
         ? null

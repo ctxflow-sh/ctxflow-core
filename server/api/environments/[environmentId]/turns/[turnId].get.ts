@@ -1,5 +1,8 @@
 import { and, asc, eq, getTableColumns, lte, sql } from "drizzle-orm";
 import {
+  DECLARED_SOURCE_HASH,
+  DECLARED_SOURCE_ID,
+  DECLARED_SOURCE_VERSION,
   MAX_ITEMS_PER_CALL,
   turnParamsSchema,
   type ContextItemView,
@@ -22,7 +25,22 @@ import {
   turnOmissions,
 } from "../../../../analytics/omissions";
 import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
+import {
+  chunkKey,
+  chunkOrdinals,
+  sourceVersions,
+  versionFactsOf,
+} from "../../../../analytics/display-facts";
 import { conversationContext } from "../../../../analytics/turn-context";
+
+/** A non-empty value the span declared for `key` (C1), else null. */
+function declaredOf(
+  declared: Record<string, string> | null,
+  key: string,
+): string | null {
+  const value = declared?.[key];
+  return value === undefined || value === "" ? null : value;
+}
 
 /** One turn with its tool calls and the context items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
@@ -103,7 +121,11 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         perCall.set(item.toolCallId, n);
         return n <= MAX_ITEMS_PER_CALL;
       });
-      const [lineage, context] = await Promise.all([
+      const declared = kept.map(({ item }) => ({
+        item,
+        sourceId: declaredOf(item.declaredC1, DECLARED_SOURCE_ID),
+      }));
+      const [lineage, context, ordinals, versions] = await Promise.all([
         itemLineages(
           tx,
           chain,
@@ -117,6 +139,24 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
               conversationId: row.turn.conversationId,
               startedAt: row.turn.startedAt,
             }),
+        // Display facts: the chunk numbers and version numbers of the documents of the turn.
+        chunkOrdinals(
+          tx,
+          chain,
+          declared
+            .filter(({ item }) => item.identified)
+            .map(({ item, sourceId }) => ({
+              sourceId,
+              itemRef: item.itemRef,
+            })),
+        ),
+        sourceVersions(
+          tx,
+          chain,
+          declared.flatMap(({ sourceId }) =>
+            sourceId === null ? [] : [sourceId],
+          ),
+        ),
       ]);
       return {
         row,
@@ -126,6 +166,8 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         unavailable,
         lineage,
         context,
+        ordinals,
+        versions,
       };
     },
     { snapshot: true },
@@ -133,7 +175,17 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const { row, calls, items, omissions, unavailable, lineage, context } = found;
+  const {
+    row,
+    calls,
+    items,
+    omissions,
+    unavailable,
+    lineage,
+    context,
+    ordinals,
+    versions,
+  } = found;
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -146,6 +198,9 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     if (itemLineage === undefined) {
       throw new Error(`turn ${turnId}: no lineage for context item ${item.id}`);
     }
+    const sourceId = declaredOf(item.declaredC1, DECLARED_SOURCE_ID);
+    const source = sourceId === null ? undefined : versions.get(sourceId);
+    const latest = itemLineage.latest;
     list.push({
       rank: item.rank,
       kind: item.kind,
@@ -153,7 +208,29 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       score: item.score,
       declaredC1: item.declaredC1 ?? null,
       hasContentHash: item.contentHash !== null,
-      lineage: itemLineage,
+      chunkOrdinal: item.identified
+        ? (ordinals.get(chunkKey(sourceId, item.itemRef)) ?? null)
+        : null,
+      version: versionFactsOf(
+        source,
+        declaredOf(item.declaredC1, DECLARED_SOURCE_VERSION),
+        declaredOf(item.declaredC1, DECLARED_SOURCE_HASH),
+      ),
+      sourceTitle: null,
+      lineage:
+        latest === null
+          ? itemLineage
+          : {
+              ...itemLineage,
+              latest: {
+                ...latest,
+                versionFacts: versionFactsOf(
+                  source,
+                  latest.version,
+                  latest.hash,
+                ),
+              },
+            },
     });
     byCall.set(item.toolCallId, list);
   }

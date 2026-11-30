@@ -271,6 +271,8 @@ function conv(
     ),
     lastSeen: last,
     turnCount: turns,
+    topics: { documents: [], documentCount: 0, tools: [], toolCount: 0 },
+    title: null,
     // Sample split: the tool failures as given, the rest stale.
     omissionsByKind: {
       no_retrieval: 0,
@@ -452,6 +454,9 @@ function item(
             [DECLARED_SOURCE_VERSION]: version ?? "",
           },
     hasContentHash: sourceId !== null && rank !== 4,
+    chunkOrdinal: null,
+    version: null,
+    sourceTitle: null,
     lineage: {
       t: "2026-11-22T09:46:42.000Z",
       tOrigin: "tool_call",
@@ -671,6 +676,8 @@ export const DOCUMENTS: DocumentsPage = {
       lastRetrievedAt: "2026-11-22T09:46:44Z",
       versions: [],
       versionsCount: 0,
+      sourceTitle: null,
+      versionFacts: [],
     },
   ],
 };
@@ -691,6 +698,8 @@ function doc(
     lastRetrievedAt: "2026-11-22T09:46:44Z",
     versions: [version],
     versionsCount,
+    sourceTitle: null,
+    versionFacts: [null],
   };
 }
 

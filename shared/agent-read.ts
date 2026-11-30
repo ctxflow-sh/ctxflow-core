@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { metricsQuerySchema } from "./metrics";
-import type { ItemLineage } from "./lineage";
+import type { ItemLineage, VersionFacts } from "./lineage";
 import type { Omission, UnavailableOmissionKind } from "./omissions";
 import { OMISSION_KINDS, type OmissionKind } from "./omission-kinds";
 
@@ -91,6 +91,23 @@ export interface AgentRef {
   name: string | null;
 }
 
+/**
+ * What a conversation was about, as raw facts for its name (`displayName`, kind `conversation`).
+ * Documents are C1 `source_id`s of the chunks it retrieved, ordered by the turns that retrieved
+ * them (most first), then by first retrieval, then by `source_id`. Tools are the non-retrieval
+ * tools it called, most calls first, then by name (a logical call counts once). Each list holds at
+ * most `TOPICS_SHOWN` names; the count is of all.
+ */
+export interface ConversationTopics {
+  documents: string[];
+  documentCount: number;
+  tools: string[];
+  toolCount: number;
+}
+
+/** Names kept per list of `ConversationTopics`. */
+export const TOPICS_SHOWN = 2;
+
 export interface ConversationSummary {
   id: number;
   /** The conversation id as emitted by the instrumentation. */
@@ -102,6 +119,13 @@ export interface ConversationSummary {
   firstSeen: string;
   lastSeen: string;
   turnCount: number;
+  /** Raw facts for the conversation name. */
+  topics: ConversationTopics;
+  /**
+   * Title the instrumentation declared for the conversation. Always null until the SDK sends one
+   * (task 5-2); never a computed name.
+   */
+  title: string | null;
   /**
    * Omissions of the conversation by kind. Null for a kind the environment cannot compute,
    * never 0.
@@ -152,6 +176,16 @@ export interface ContextItemView {
   declaredC1: Record<string, string> | null;
   /** True when the edge sent a content hash (the hash itself is not exposed). */
   hasContentHash: boolean;
+  /**
+   * 1-based position of the item among the distinct `item_ref`s of its document (the C1
+   * `source_id`, or the items without one) in the environment, by first retrieval then `item_ref`:
+   * order of appearance, not position in the original. Null for an item with no id of its own.
+   */
+  chunkOrdinal: number | null;
+  /** Facts of the version the item declared (or of its source hash); null when it names none. */
+  version: VersionFacts | null;
+  /** Title the instrumentation declared for the item's document (task 5-2); null until then. */
+  sourceTitle: string | null;
   /**
    * State of the chunk in the index (C4) and of its source (C6) when it was retrieved. Read at
    * request time: a late observer event changes it on the next call. Never a default value: an

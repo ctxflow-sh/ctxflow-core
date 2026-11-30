@@ -67,6 +67,8 @@ function latestOf(
   }
   return {
     version: r.latestVersion,
+    // Filled by the caller that knows the source's versions (the turn detail).
+    versionFacts: null,
     hash: r.latestHash,
     observedAt: new Date(r.latestObservedAt).toISOString(),
     deleted: r.latestDeleted,

@@ -164,6 +164,20 @@ export const OBSERVER_LEVELS = ["N1", "N2"] as const;
 export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
 
 /**
+ * Facts of one version of a source, the input of the version name (`displayName`, kind `version`).
+ * Computed at read time from event times only. `value` is the declared `ctxflow.source_version`;
+ * null when the source declares none and its versions are told apart by hash (the hash itself is
+ * not exposed). `versionOrdinal` is the 1-based order in which ctxflow first saw the version of
+ * that source (retrieval or observer event), not the client's version. `firstSeenAt` is ISO 8601,
+ * null when no event that saw it has a time.
+ */
+export interface VersionFacts {
+  value: string | null;
+  versionOrdinal: number;
+  firstSeenAt: string | null;
+}
+
+/**
  * State of the source of an item NOW: its newest observer event, whatever the retrieval time. It
  * is context, not a verdict: C6 stays decided at t (`ItemLineage.sourceState`). The newest event
  * is taken across every source observer that names the source id (the verdict combines them too);
@@ -173,6 +187,8 @@ export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
 export interface LatestSource {
   /** Version of the source now; null when the observer sees none, or when it was deleted. */
   version: string | null;
+  /** Facts of `version` (or of the hash when the source declares no versions); null when not computable. */
+  versionFacts: VersionFacts | null;
   /** Source hash now (level N2); null at N1, or when it was deleted. */
   hash: string | null;
   /** When the source observer saw this state (ISO 8601). */

@@ -1,0 +1,158 @@
+import { formatDateTime, formatDay } from "./format-time";
+import type { ConversationTopics } from "./agent-read";
+
+/**
+ * The one place that composes the visible name of a conversation, document, chunk or version
+ * (5.1 spec, section 7). Pure and total: no data access, no clock, never throws, never returns an
+ * empty label, and never a uuid, a key or a hash. It runs in the view; the read API only carries
+ * the raw facts below.
+ */
+
+export interface DisplayName {
+  /** Never empty. */
+  label: string;
+  /** `sdk`: a title the instrumentation declared; `derived`: composed from the facts. */
+  origin: "sdk" | "derived";
+}
+
+/** Facts of a conversation. `sdkTitle` is `ConversationSummary.title`. */
+export interface ConversationEntity {
+  kind: "conversation";
+  sdkTitle: string | null;
+  topics: ConversationTopics;
+  /** ISO 8601 first time the conversation was seen. */
+  startedAt: string;
+}
+
+/** Facts of a document. `sdkTitle` is the document's `sourceTitle`. */
+export interface DocumentEntity {
+  kind: "document";
+  sdkTitle: string | null;
+  /** The C1 `source_id`; null when the retriever declared none. */
+  sourceId: string | null;
+}
+
+/** Facts of a chunk. `sdkTitle` is the `sourceTitle` of its document. */
+export interface ChunkEntity {
+  kind: "chunk";
+  sdkTitle: string | null;
+  sourceId: string | null;
+  /** `ContextItemView.chunkOrdinal`. */
+  chunkOrdinal: number | null;
+}
+
+/** Facts of a version (no title: the SDK defines no version attribute). */
+export interface VersionEntity {
+  kind: "version";
+  /** The declared `ctxflow.source_version` as received; null when none. */
+  declared: string | null;
+  /** `VersionFacts.versionOrdinal`; null when the version is not known to ctxflow. */
+  versionOrdinal: number | null;
+  /** `VersionFacts.firstSeenAt` (ISO 8601). */
+  firstSeenAt: string | null;
+}
+
+export type DisplayEntity =
+  ConversationEntity | DocumentEntity | ChunkEntity | VersionEntity;
+
+const UNKNOWN_DOCUMENT = "Unknown document";
+
+/** `title` when it has text after `trim`. */
+function declared(title: string | null): string | null {
+  const t = title?.trim() ?? "";
+  return t === "" ? null : t;
+}
+
+/** `a`, `a, b` or `a, b +N` for the names shown out of `total`. */
+function listOf(names: readonly string[], total: number): string {
+  const head = names.join(", ");
+  const more = total - names.length;
+  return more > 0 ? `${head} +${more}` : head;
+}
+
+/** A parseable ISO 8601 time, else null (the formatters throw on an invalid date). */
+function validTime(iso: string | null): string | null {
+  return iso !== null && !Number.isNaN(new Date(iso).getTime()) ? iso : null;
+}
+
+/** A version the reader understands as is: `2.1.0`, `v3.2`, not a hash or a timestamp. */
+const READABLE_VERSION = /^v?\d+(\.\d+){1,3}$/;
+
+function documentLabel(sdkTitle: string | null, sourceId: string | null) {
+  const title = declared(sdkTitle);
+  if (title !== null) return { label: title, origin: "sdk" } as const;
+  return {
+    label: declared(sourceId) ?? UNKNOWN_DOCUMENT,
+    origin: "derived",
+  } as const;
+}
+
+function conversationName(e: ConversationEntity): DisplayName {
+  const title = declared(e.sdkTitle);
+  if (title !== null) return { label: title, origin: "sdk" };
+  const { documents, documentCount, tools, toolCount } = e.topics;
+  const docs = documents.map((d) => d.trim()).filter((d) => d !== "");
+  if (docs.length > 0) {
+    return {
+      label: listOf(docs, Math.max(documentCount, docs.length)),
+      origin: "derived",
+    };
+  }
+  const names = tools.map((t) => t.trim()).filter((t) => t !== "");
+  if (names.length > 0) {
+    return {
+      label: listOf(names, Math.max(toolCount, names.length)),
+      origin: "derived",
+    };
+  }
+  const started = validTime(e.startedAt);
+  return {
+    label:
+      started === null
+        ? "Conversation"
+        : `Conversation · ${formatDateTime(started)}`,
+    origin: "derived",
+  };
+}
+
+function chunkName(e: ChunkEntity): DisplayName {
+  const doc = documentLabel(e.sdkTitle, e.sourceId);
+  return {
+    label:
+      e.chunkOrdinal === null
+        ? doc.label
+        : `${doc.label} · chunk ${e.chunkOrdinal}`,
+    origin: doc.origin,
+  };
+}
+
+function versionName(e: VersionEntity): DisplayName {
+  const value = declared(e.declared);
+  if (value !== null && READABLE_VERSION.test(value)) {
+    return { label: value, origin: "derived" };
+  }
+  if (e.versionOrdinal === null)
+    return { label: "no version", origin: "derived" };
+  const seen = validTime(e.firstSeenAt);
+  return {
+    label:
+      seen === null
+        ? `v${e.versionOrdinal}`
+        : `v${e.versionOrdinal} · ${formatDay(seen)}`,
+    origin: "derived",
+  };
+}
+
+/** The visible name of `entity`: the declared title when there is one, else the derived name. */
+export function displayName(entity: DisplayEntity): DisplayName {
+  switch (entity.kind) {
+    case "conversation":
+      return conversationName(entity);
+    case "document":
+      return documentLabel(entity.sdkTitle, entity.sourceId);
+    case "chunk":
+      return chunkName(entity);
+    case "version":
+      return versionName(entity);
+  }
+}

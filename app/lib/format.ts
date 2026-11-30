@@ -1,29 +1,6 @@
 /** Display helpers for the data views. All times render in UTC so server and client agree. */
 
-const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "2-digit",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-/** `22 Nov, 09:41` (UTC) from an ISO 8601 string. */
-export function formatDateTime(iso: string): string {
-  return DATE_TIME.format(new Date(iso));
-}
-
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "numeric",
-  month: "short",
-});
-
-/** `15 Nov` (UTC) from an ISO 8601 string. */
-export function formatDay(iso: string): string {
-  return DAY.format(new Date(iso));
-}
+export { formatDateTime, formatDay } from "#shared/format-time";
 
 /** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing. */
 export function formatDuration(

@@ -7,6 +7,7 @@ import { and, desc, eq, exists, gte, lt, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {
   ConversationListFilters,
+  ConversationTopics,
   ConversationsQuery,
   ConversationPage,
   IssueCounts,
@@ -30,6 +31,7 @@ import {
   omissionCountsOf,
   withOmissionConversations,
 } from "./omissions";
+import { conversationTopics } from "./display-facts";
 import { findPrincipal } from "./slice";
 
 /**
@@ -92,6 +94,13 @@ async function conversationFilters(
   return filters;
 }
 
+const NO_TOPICS: ConversationTopics = {
+  documents: [],
+  documentCount: 0,
+  tools: [],
+  toolCount: 0,
+};
+
 /** Conversations of the environment `chain` that match `query`. An unknown user gives an empty page. */
 export async function listConversations(
   tx: TenantTx,
@@ -151,7 +160,10 @@ export async function listConversations(
   const last = page.at(-1);
   // Facts of the page only: bounded by `limit` conversations, by the turn index.
   const ids = page.map((r) => r.id);
-  const omissions = await conversationOmissionCounts(tx, chain, ids, kinds);
+  const [omissions, topics] = await Promise.all([
+    conversationOmissionCounts(tx, chain, ids, kinds),
+    conversationTopics(tx, chain, ids),
+  ]);
   const available = new Set(kinds);
   return {
     items: page.map((r) => ({
@@ -165,6 +177,8 @@ export async function listConversations(
       firstSeen: r.firstSeen.toISOString(),
       lastSeen: r.lastSeen.toISOString(),
       turnCount: r.turnCount,
+      topics: topics.get(r.id) ?? NO_TOPICS,
+      title: null,
       omissionsByKind: omissionCountsOf(available, omissions.get(r.id)),
       omissionKindsUnavailable: unavailable,
     })),
