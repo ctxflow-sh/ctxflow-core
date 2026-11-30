@@ -24,6 +24,7 @@ import {
   validCursorTime,
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
+import { turnRefs } from "./refs";
 import { presentSignals, unavailableReason } from "./metrics";
 import {
   findPrincipal,
@@ -310,6 +311,13 @@ function callsAfter(cursor: string): SQL {
   return sql`(${occurredAt} < ${at} or (${occurredAt} = ${at} and min(${toolCall.id}) < ${id}))`;
 }
 
+/** The ref of a turn read in the same transaction; a missing one is a broken invariant. */
+function requireRef(refs: Map<number, string>, turnId: number): string {
+  const ref = refs.get(turnId);
+  if (ref === undefined) throw new Error(`turn ${turnId} has no ref`);
+  return ref;
+}
+
 /**
  * Logical calls of the environment `chain`, newest first (keyset on event time, call id), for a
  * user (`user`), the unattributed bucket (`unattributed`) or all. An unknown user gives an empty page.
@@ -354,20 +362,25 @@ export async function listActionCalls(
       userRef: principal.userRef,
       agentId: sq.agentId,
       conversationId: sq.conversationId,
-      conversationRef: conversation.ref,
+      conversationRef: sql<string | null>`${conversation.ref}`.as(
+        "conversation_ref",
+      ),
       conversationKey: conversation.conversationKey,
       turnId: sq.turnId,
-      turnRef: turn.ref,
       occurredAt: sq.occurredAt,
       occurredAtText: sq.occurredAtText,
     })
     .from(sq)
     .leftJoin(principal, eq(principal.id, sq.principalId))
     .leftJoin(conversation, eq(conversation.id, sq.conversationId))
-    .innerJoin(turn, eq(turn.id, sq.turnId))
     .orderBy(desc(sq.occurredAt), desc(sq.id));
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
+  const turnRefByTurn = await turnRefs(
+    tx,
+    chain,
+    page.map((r) => r.turnId),
+  );
   return {
     items: page.map((r): ActionCall => ({
       id: r.id,
@@ -381,7 +394,7 @@ export async function listActionCalls(
       conversationRef: r.conversationRef,
       conversationKey: r.conversationKey,
       turnId: r.turnId,
-      turnRef: r.turnRef,
+      turnRef: requireRef(turnRefByTurn, r.turnId),
       occurredAt: new Date(r.occurredAtText).toISOString(),
     })),
     nextCursor:

@@ -69,7 +69,8 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
 
   beforeAll(async () => {
     a = await ingestFixture(admin, server, "ctxobs");
-    b = await ingestFixture(admin, server, "ctxobs");
+    // Another fixture: the turn ref is the natural key, so the same trace would exist in both.
+    b = await ingestFixture(admin, server, "ctxobs_sql");
     cookieA = await seedSession(admin, a);
     [convA, turnA, convB, turnB] = await Promise.all([
       firstId("conversation", a),
@@ -214,7 +215,7 @@ async function seedCatalog(): Promise<CatalogSeed> {
 
   async function turn(n: number): Promise<number> {
     const [row] = await admin<{ id: number }[]>`
-      insert into turn ${admin({ ...chain, ...derived, trace_id: `trace-${n}`, root_span_id: `root-${n}`, started_at: startedAt })}
+      insert into turn ${admin({ ...chain, ...derived, trace_id: `trace-${n}`, root_span_id: `root-${n}`, ref: `trace-${n}-root-${n}`, started_at: startedAt })}
       returning id`;
     if (row === undefined) throw new Error("turn");
     return row.id;
