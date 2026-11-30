@@ -155,7 +155,7 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
         <TableBody>
           <TableRow
             v-for="d in page.items"
-            :key="d.sourceId ?? 'unknown'"
+            :key="d.sourceId === null ? 'null' : `id:${d.sourceId}`"
             :class="d.sourceId === null ? 'bg-warning/5' : ''"
             data-testid="never-doc-row"
             :data-source-id="d.sourceId ?? 'unknown'"
@@ -173,11 +173,11 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
                 Unknown source
               </span>
               <p
+                v-if="d.indexCount > 1"
                 class="text-xs text-muted-foreground"
                 data-testid="never-doc-indexes"
               >
-                in {{ d.indexCount }}
-                {{ d.indexCount === 1 ? "index" : "indexes" }}
+                in {{ d.indexCount }} indexes
               </p>
             </TableCell>
             <TableCell class="text-right tabular-nums"

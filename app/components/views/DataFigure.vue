@@ -49,6 +49,7 @@ defineProps<{
         class="ml-auto"
       >
         <p v-if="definition" class="text-muted-foreground">{{ definition }}</p>
+        <slot name="info" />
       </InfoPopover>
     </h3>
 

@@ -491,9 +491,8 @@ function retrievalNode(c: CallRow): GraphNode {
 function answerNode(turn: TurnDetail): GraphNode {
   const tokens = turn.tokensOut;
   let state: NodeState = "current";
-  let sub: string | null =
-    turn.status === null ? null : statusLabel(turn.status);
-  // `statusLabel` is null for an unset status: the node has no sub-label then.
+  // Only a failed turn is marked, in words and in the neutral tone (red is a failed call).
+  let sub: string | null = statusLabel(turn.status);
   if (tokens === null) {
     state = "not_measured";
     sub = "not measured";

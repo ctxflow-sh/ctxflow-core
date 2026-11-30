@@ -5,7 +5,6 @@
  */
 import type { RouteLocationRaw } from "vue-router";
 import type { ActionCall } from "#shared/actions";
-import { Badge } from "@/components/ui/badge";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import {
   Table,
@@ -87,18 +86,12 @@ const names = computed(
             /></span>
           </TableCell>
           <TableCell>
-            <Badge
+            <span
               v-if="statusLabel(a.status) !== null"
-              :variant="
-                a.status === 'error'
-                  ? 'destructive'
-                  : a.status === 'ok'
-                    ? 'soft'
-                    : 'outline'
-              "
+              class="text-sm text-destructive"
               :title="statusHint(a.status)"
               data-testid="action-status"
-              >{{ statusLabel(a.status) }}</Badge
+              >{{ statusLabel(a.status) }}</span
             >
           </TableCell>
           <TableCell class="text-muted-foreground">{{

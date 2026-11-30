@@ -52,6 +52,20 @@ const baselineDays = computed(
           definition="Live chunks that declare source_id and source_version, over live chunks, at the end of the range."
           testid="figure-coverage"
         >
+          <template #info>
+            <p
+              v-for="i in data.coverage.indexes"
+              :key="i.indexName"
+              class="flex justify-between gap-3"
+              :data-level="i.level"
+              data-testid="coverage-level-row"
+            >
+              <span class="font-mono text-xs">{{ i.indexName }}</span>
+              <span class="font-mono text-xs text-muted-foreground">{{
+                i.level
+              }}</span>
+            </p>
+          </template>
           <template v-if="data.coverage.total.value">
             <p class="flex items-baseline gap-2">
               <span
@@ -81,11 +95,6 @@ const baselineDays = computed(
                   :title="i.indexName"
                   >{{ i.indexName }}</code
                 >
-                <InfoPopover
-                  :label="`${i.indexName}`"
-                  :text="`Observer level ${i.level}.`"
-                  testid="coverage-index-info"
-                />
                 <div
                   v-if="i.coverage.value"
                   class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"

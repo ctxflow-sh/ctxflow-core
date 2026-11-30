@@ -153,7 +153,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
             <TableHead>
               <span class="inline-flex items-center gap-1"
                 >Index<InfoPopover
-                  label="the index column"
+                  label="Index"
                   text="Observer level of each source: N1 sees versions only, N2 also sees content hashes."
                   testid="sources-levels-info"
                   ><ul class="flex flex-col gap-1" data-testid="sources-levels">

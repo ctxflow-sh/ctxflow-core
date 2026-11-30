@@ -41,7 +41,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // Entry, as a new user would find it: the sidebar, then the project, then the environment.
   await page.goto("/");
   await page.getByTestId("nav-projects").click();
-  await page.getByTestId("project-row-ctxobs").getByRole("link").click();
+  // The whole row opens the project: click the slug cell, away from the name link.
+  await page
+    .getByTestId("project-row-ctxobs")
+    .getByRole("cell")
+    .nth(1)
+    .click({ force: true });
   await page.getByTestId("env-view-prod-conversations").click();
 
   // The 12 conversations of the fixture, newest first; open the one with a retrieval and a tool.
@@ -228,8 +233,10 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
   // A turn with stale chunks: the graph counts them like the list and opens one from the keyboard.
   // It needs observer events (the source state), so it runs on its own tenant and signs in last.
+  let observedEnvironmentId = "";
   await test.step("5-4 stale chunks in the graph", async () => {
     const observed = await seed.ingestedTenant("ctxobs", { observe: true });
+    observedEnvironmentId = observed.environmentId;
     await seed.signIn(context, observed);
     const [stale] = await admin<{ ref: string }[]>`
       select t.ref from omission o join turn t on t.id = o.turn_id
@@ -264,10 +271,29 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
   // Sources: the level of an observer is an (i) of the Index column, never a column or a pill.
   await test.step("5-1 sources without level", async () => {
+    // A source shows `vN` when the value of its latest read (the version, else the hash) is in
+    // the series the ingestion read (the `source_event` rows of the lineage rule).
+    const [{ sources, versioned }] = await admin<
+      { sources: number; versioned: number }[]
+    >`
+      with ev as (
+        select source_name, source_id, origin, observed_at, id,
+          coalesce(nullif(nullif(version, ''), ${NO_VERSION}), nullif(source_hash, '')) as val
+        from source_event where environment_id = ${observedEnvironmentId}),
+      latest as (
+        select distinct on (source_name, source_id) source_name, source_id, val
+        from ev order by source_name, source_id, observed_at desc, id desc)
+      select count(*)::int as sources,
+        count(*) filter (where val is not null and exists (
+          select 1 from ev e where e.source_id = latest.source_id and e.val = latest.val
+            and (e.origin = 'pipeline' or not exists (select 1 from ev p where p.origin = 'pipeline'))))::int as versioned
+      from latest`;
+    expect(versioned).toBeGreaterThan(0);
     await page.getByTestId("nav-sources").click();
-    const rows = page.getByTestId("source-row");
-    await expect(rows.first()).toBeVisible();
-    for (const cell of await page.getByTestId("cell-version").all()) {
+    await expect(page.getByTestId("source-row")).toHaveCount(sources);
+    const cells = page.getByTestId("cell-version");
+    await expect(cells.filter({ hasText: /^v\d+/ })).toHaveCount(versioned);
+    for (const cell of await cells.all()) {
       await expect(cell).not.toHaveText(NOT_A_VERSION_LABEL);
     }
     await expect(page.getByTestId("sources-table")).not.toContainText(
