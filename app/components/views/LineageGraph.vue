@@ -186,18 +186,29 @@ const signature = computed(() => {
 /** Never set on the server: the server paints the final state and the entrance starts after mount. */
 const animating = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
-function play(): void {
-  if (played.value.includes(signature.value)) return;
-  played.value = [...played.value, signature.value];
+/** Mounted while hydrating: the server painted the final state, so the page does not restart it. */
+let skipEntrance = useNuxtApp().isHydrating;
+/** The reader opened the graph: that always plays, the same data or not. */
+let opened = false;
+function play(force: boolean): void {
+  const seen = played.value.includes(signature.value);
+  if (!seen) played.value = [...played.value, signature.value];
+  if (!force && (seen || skipEntrance)) return;
   animating.value = true;
   timer = setTimeout(() => (animating.value = false), 1300);
 }
 onMounted(() => {
-  if (open.value) play();
+  if (open.value) play(false);
 });
 watch(open, (now) => {
-  if (now && mounted.value) play();
+  if (now && mounted.value) play(opened);
+  opened = false;
 });
+function toggle(): void {
+  skipEntrance = false;
+  opened = !open.value;
+  userOpen.value = !open.value;
+}
 onBeforeUnmount(() => clearTimeout(timer));
 </script>
 
@@ -214,7 +225,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         :aria-expanded="open"
         :aria-controls="bodyId"
         data-testid="lineage-graph-toggle"
-        @click="userOpen = !open"
+        @click="toggle"
       >
         <ChevronRight
           :class="[

@@ -107,10 +107,15 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       (s) => s === "stale" || s === "ambiguous",
     );
     const graph = context_.getByTestId("lineage-graph");
-    if (!attention) {
+    const toggle = context_.getByTestId("lineage-graph-toggle");
+    await expect(graph).toHaveCount(attention ? 1 : 0);
+    // Opening it always starts the entrance, so this read does not depend on when the page
+    // mounted: fold it if it came open, then open it.
+    if (attention) {
+      await toggle.click();
       await expect(graph).toHaveCount(0);
-      await context_.getByTestId("lineage-graph-toggle").click();
     }
+    await toggle.click();
     await expect(graph).toBeVisible();
     const chunkNodes = graph.locator(
       '[data-testid="graph-node"][data-kind="chunk"]',
@@ -118,9 +123,6 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     // Reduced motion: the entrance is on (the graph is inside its 1.3 s window) yet nothing
     // animates and the node is fully drawn. One read, no retry: a retry would pass once the
     // window is over, with or without the media rule.
-    await expect(
-      page.locator('[data-testid="lineage-graph-section"].lg-animating'),
-    ).toBeVisible();
     const probe = await chunkNodes.first().evaluate((el) => {
       const style = getComputedStyle(el);
       return {

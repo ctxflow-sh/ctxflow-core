@@ -7,7 +7,7 @@
  */
 import { DECLARED_SOURCE_ID, type TurnDetail } from "#shared/agent-read";
 import type { C6State } from "#shared/lineage";
-import { statusLabel } from "@/lib/format";
+import { statusHint, statusLabel } from "@/lib/format";
 import { formatMs, nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
@@ -500,6 +500,7 @@ function answerNode(turn: TurnDetail): GraphNode {
     state = "unknown";
   }
   const spoken = tokens === null ? "tokens not measured" : `${tokens} tokens`;
+  const hint = statusHint(turn.status);
   return makeNode({
     id: "answer",
     kind: "answer",
@@ -508,8 +509,9 @@ function answerNode(turn: TurnDetail): GraphNode {
     label:
       tokens === null ? "Answer" : `${tokens.toLocaleString("en-GB")} tokens`,
     sub,
-    title: "Answer",
-    aria: sub === null ? `Answer, ${spoken}` : `Answer, ${spoken}, ${sub}`,
+    // The hint of the status is the one the list shows; nothing new is said.
+    title: hint === undefined ? "Answer" : `Answer · ${hint}`,
+    aria: [`Answer, ${spoken}`, sub, hint].filter((x) => x != null).join(", "),
   });
 }
 
