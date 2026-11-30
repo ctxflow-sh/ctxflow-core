@@ -9,7 +9,7 @@ import { DECLARED_SOURCE_HASH, DECLARED_SOURCE_ID } from "#shared/agent-read";
 import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
-import type { ChunkRow } from "@/lib/turn-view";
+import { sourceMoved, type ChunkRow } from "@/lib/turn-view";
 import type { TextValue } from "#shared/turn-text";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
@@ -44,17 +44,6 @@ function toggle(ref: string): void {
   open.value = next;
 }
 
-/** The detail shows the served → now line when the source moved or the chunk is stale. */
-function moved(r: ChunkRow): boolean {
-  const l = r.item.lineage;
-  if (l.latest === null) return false;
-  return (
-    l.sourceState === "stale" ||
-    l.latest.deleted ||
-    (declaredVersion(l.latest.version) !== null &&
-      declaredVersion(l.latest.version) !== r.versionRaw)
-  );
-}
 /** Unique per list: the same ref can appear in two retrievals of one turn. */
 const uid = useId();
 const detailId = (ref: string): string => `chunk-detail-${uid}-${ref}`;
@@ -212,7 +201,7 @@ watch(
           />
         </p>
         <p
-          v-if="moved(r) && r.item.lineage.latest"
+          v-if="sourceMoved(r) && r.item.lineage.latest"
           class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
           data-testid="chunk-served-now"
         >

@@ -96,6 +96,21 @@ export function nowVersion(l: ContextItemView["lineage"]): string | null {
   return versionLabel(now.version, now.versionFacts, l.versionsLookedUp);
 }
 
+/**
+ * The source moved since the retrieval: the chunk is stale, the source was deleted, or its
+ * version now differs from the served one. The detail of a row and the lineage graph say so.
+ */
+export function sourceMoved(r: ChunkRow): boolean {
+  const l = r.item.lineage;
+  if (l.latest === null) return false;
+  return (
+    l.sourceState === "stale" ||
+    l.latest.deleted ||
+    (declaredVersion(l.latest.version) !== null &&
+      declaredVersion(l.latest.version) !== r.versionRaw)
+  );
+}
+
 /** The mark of a chunk row: stale or unclear sources are marked, an unknown one says so quietly. */
 function flagOf(item: ContextItemView): ChunkFlag | null {
   const l = item.lineage;

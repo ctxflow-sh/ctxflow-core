@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import AnswerLine from "@/components/views/AnswerLine.vue";
 import CallRows from "@/components/views/CallRows.vue";
 import ChunkRows from "@/components/views/ChunkRows.vue";
+import LineageGraph from "@/components/views/LineageGraph.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
@@ -77,6 +78,22 @@ const answerTexts = computed(() => {
   };
 });
 
+/** Chunk the reader picked in the lineage graph; opens its row in the list and takes the focus. */
+const picked = ref<string | null>(null);
+async function pickChunk(ref: string): Promise<void> {
+  // A second pick of the same chunk still opens it: the list reacts to a change of the prop.
+  picked.value = null;
+  await nextTick();
+  picked.value = ref;
+  await nextTick();
+  await nextTick();
+  document
+    .querySelector<HTMLElement>(
+      `[data-testid="chunk-row"][data-ref="${CSS.escape(ref)}"] [data-testid="chunk-toggle"]`,
+    )
+    ?.focus();
+}
+
 const retrievals = computed(() => props.calls.filter((c) => c.retrieval));
 /** Tool calls by the server's definition: a native retrieval tool is here and in the context. */
 const tools = computed(() => props.calls.filter((c) => c.tool));
@@ -125,11 +142,18 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
         :missing="missing.retrieval"
       />
       <template v-else-if="retrievals.length > 0">
+        <LineageGraph
+          :turn="turn"
+          :calls="calls"
+          list-href="#context-list"
+          @open-chunk="pickChunk"
+        />
         <ChunkRows
-          v-for="r in retrievals"
+          v-for="(r, i) in retrievals"
+          :id="i === 0 ? 'context-list' : undefined"
           :key="r.id"
           :rows="r.chunks"
-          :default-open="openChunk ?? null"
+          :default-open="picked ?? openChunk ?? null"
           :texts="chunkTexts(r)"
         />
         <p

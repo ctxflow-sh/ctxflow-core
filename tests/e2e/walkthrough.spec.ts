@@ -69,6 +69,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await expect(name).toContainText(firstDocument?.source_id ?? "");
     await expect(name).not.toContainText(CONVERSATION_KEY);
   });
+  // 5-4: the turn opens with reduced motion on, so the graph must show its final state at once.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await row.getByTestId("conversation-link").click();
 
   // The conversation opens on its first turn: one retrieval step with its 3 chunks.
@@ -89,6 +91,43 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       context_.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`),
     ).toBeVisible();
   }
+
+  // The lineage graph says what the list says: one chunk node per row, in the same state.
+  await test.step("5-4 lineage graph and reduced motion", async () => {
+    const rowOf = (ref: string) =>
+      context_.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`);
+    const states = new Map<string, string>();
+    for (const ref of refs) {
+      const state = await rowOf(ref).getAttribute("data-state");
+      expect(state).toBeTruthy();
+      states.set(ref, state ?? "");
+    }
+    // Open by itself with a stale or ambiguous chunk; folded behind its toggle otherwise.
+    const attention = [...states.values()].some(
+      (s) => s === "stale" || s === "ambiguous",
+    );
+    const graph = context_.getByTestId("lineage-graph");
+    if (!attention) {
+      await expect(graph).toHaveCount(0);
+      await context_.getByTestId("lineage-graph-toggle").click();
+    }
+    await expect(graph).toBeVisible();
+    const chunkNodes = graph.locator(
+      '[data-testid="graph-node"][data-kind="chunk"]',
+    );
+    await expect(chunkNodes).toHaveCount(3);
+    for (const ref of refs) {
+      await expect(
+        graph.locator(
+          `[data-testid="graph-node"][data-kind="chunk"][data-ref="${ref}"]`,
+        ),
+      ).toHaveAttribute("data-state", states.get(ref) ?? "");
+    }
+    // Reduced motion: no animation is set and the node is fully drawn on arrival.
+    await expect(chunkNodes.first()).toHaveCSS("animation-name", "none");
+    await expect(chunkNodes.first()).toHaveCSS("opacity", "1");
+    await page.emulateMedia({ reducedMotion: null });
+  });
 
   // Two chunks of one document are told apart by their number in the document.
   await test.step("5-1 chunks are distinguishable", async () => {
@@ -133,6 +172,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   );
   await expect(tools.getByTestId("call-status")).toHaveText("");
   await expect(page.getByTestId("chunk-row")).toHaveCount(0);
+  await expect(page.getByTestId("lineage-graph")).toHaveCount(0);
 
   // The way back keeps the list.
   await page.getByTestId("back-to-conversations").click();
@@ -170,5 +210,41 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     for (const cell of await cells.all()) {
       await expect(cell).not.toHaveText(NOT_A_VERSION_LABEL);
     }
+  });
+
+  // A turn with stale chunks: the graph counts them like the list and opens one from the keyboard.
+  // It needs observer events (the source state), so it runs on its own tenant and signs in last.
+  await test.step("5-4 stale chunks in the graph", async () => {
+    const observed = await seed.ingestedTenant("ctxobs", { observe: true });
+    await seed.signIn(context, observed);
+    const [stale] = await admin<{ ref: string }[]>`
+      select t.ref from omission o join turn t on t.id = o.turn_id
+      where o.environment_id = ${observed.environmentId} and o.kind = 'stale_context'
+      group by t.ref, t.started_at order by t.started_at, t.ref limit 1`;
+    expect(stale?.ref).toBeTruthy();
+    await page.goto(
+      `/projects/${observed.projectId}/environments/${observed.environmentId}/turns/${stale?.ref}`,
+    );
+    const graph = page.getByTestId("lineage-graph");
+    await expect(graph).toBeVisible();
+    const staleRows = page.locator(
+      '[data-testid="chunk-row"][data-state="stale"]',
+    );
+    const staleNodes = graph.locator(
+      '[data-testid="graph-node"][data-kind="chunk"][data-state="stale"]',
+    );
+    await expect(staleRows.first()).toBeVisible();
+    const staleCount = await staleRows.count();
+    expect(staleCount).toBeGreaterThan(0);
+    await expect(staleNodes).toHaveCount(staleCount);
+    const node = staleNodes.first();
+    const ref = await node.getAttribute("data-ref");
+    await node.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.locator(
+        `[data-testid="chunk-row"][data-ref="${ref}"] [data-testid="chunk-toggle"]`,
+      ),
+    ).toHaveAttribute("aria-expanded", "true");
   });
 });
