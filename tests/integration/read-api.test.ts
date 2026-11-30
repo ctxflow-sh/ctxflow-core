@@ -27,6 +27,12 @@ import type {
   DocumentsPage,
 } from "../../shared/catalog";
 
+/** A conversation or turn row as the tests read it: the id and the stable ref. */
+interface Row {
+  id: number;
+  ref: string;
+}
+
 let admin: postgres.Sql;
 let server: RunningServer;
 
@@ -44,18 +50,21 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
   let a: Tenant;
   let b: Tenant;
   let cookieA: string;
-  let convB: number;
-  let turnB: number;
-  let convA: number;
-  let turnA: number;
+  let convB: Row;
+  let turnB: Row;
+  let convA: Row;
+  let turnA: Row;
 
-  /** First id of `table` in the environment of the tenant (seeded by the real ingest). */
-  async function firstId(table: "conversation" | "turn", t: Tenant) {
-    const rows = await admin<{ id: number }[]>`
-      select id::int as id from ${admin(table)} where environment_id = ${t.environmentId} order by id limit 1`;
-    const id = rows[0]?.id;
-    if (id === undefined) throw new Error(`no ${table} for ${t.tenantId}`);
-    return id;
+  /** First row (id and ref) of `table` in the environment of the tenant (seeded by the real ingest). */
+  async function firstId(
+    table: "conversation" | "turn",
+    t: Tenant,
+  ): Promise<Row> {
+    const rows = await admin<Row[]>`
+      select id::int as id, ref from ${admin(table)} where environment_id = ${t.environmentId} order by id limit 1`;
+    const row = rows[0];
+    if (row === undefined) throw new Error(`no ${table} for ${t.tenantId}`);
+    return row;
   }
 
   beforeAll(async () => {
@@ -71,10 +80,10 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
   }, 300_000);
 
   /** Environment reads, as paths for the environment `e` with a conversation and a turn of it. */
-  const envPaths = (e: Tenant, conv: number, turn: number) => [
+  const envPaths = (e: Tenant, conv: Row, turn: Row) => [
     `/api/environments/${e.environmentId}/conversations`,
-    `/api/environments/${e.environmentId}/conversations/${conv}/turns`,
-    `/api/environments/${e.environmentId}/turns/${turn}`,
+    `/api/environments/${e.environmentId}/conversations/${conv.ref}/turns`,
+    `/api/environments/${e.environmentId}/turns/${turn.ref}`,
     `/api/environments/${e.environmentId}/capabilities`,
     `/api/environments/${e.environmentId}/metrics`,
     `/api/environments/${e.environmentId}/omissions`,
@@ -90,8 +99,8 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
 
   it("answers 404 for a conversation and a turn of org B asked through the environment of org A", async () => {
     for (const path of [
-      `/api/environments/${a.environmentId}/conversations/${convB}/turns`,
-      `/api/environments/${a.environmentId}/turns/${turnB}`,
+      `/api/environments/${a.environmentId}/conversations/${convB.ref}/turns`,
+      `/api/environments/${a.environmentId}/turns/${turnB.ref}`,
     ]) {
       const res = await getRaw(server, cookieA, path);
       expect([path, res.status]).toEqual([path, 404]);
@@ -119,23 +128,23 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
       `${base}/conversations?limit=100`,
     );
     expect(conversations.items.length).toBeGreaterThan(0);
-    expect(conversations.items.map((c) => c.id)).toContain(convA);
-    expect(conversations.items.map((c) => c.id)).not.toContain(convB);
+    expect(conversations.items.map((c) => c.id)).toContain(convA.id);
+    expect(conversations.items.map((c) => c.id)).not.toContain(convB.id);
 
     const turns = await getJson<Page<TurnSummary>>(
       server,
       cookieA,
-      `${base}/conversations/${convA}/turns`,
+      `${base}/conversations/${convA.ref}/turns`,
     );
     expect(turns.items.length).toBeGreaterThan(0);
-    expect(turns.items.every((t) => t.conversationId === convA)).toBe(true);
+    expect(turns.items.every((t) => t.conversationId === convA.id)).toBe(true);
 
     const detail = await getJson<TurnDetail>(
       server,
       cookieA,
-      `${base}/turns/${turnA}`,
+      `${base}/turns/${turnA.ref}`,
     );
-    expect(detail.id).toBe(turnA);
+    expect(detail.id).toBe(turnA.id);
 
     const capabilities = await getRaw(server, cookieA, `${base}/capabilities`);
     expect(capabilities.status).toBe(200);
@@ -376,7 +385,7 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
 describe("lineage tenant isolation (HTTP): observer events of another environment or tenant are never used", () => {
   let a: Tenant;
   let cookieA: string;
-  let turnId: number;
+  let turnRef: string;
   let item: { ref: string; sourceId: string };
 
   /** Inserts an index event and a source event of the given environment (as the superuser). */
@@ -402,7 +411,7 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
     const result = await getJson<TurnDetail>(
       server,
       cookieA,
-      `/api/environments/${a.environmentId}/turns/${turnId}`,
+      `/api/environments/${a.environmentId}/turns/${turnRef}`,
     );
     const found = result.toolCalls
       .flatMap((c) => c.contextItems)
@@ -415,15 +424,16 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
     a = await ingestFixture(admin, server, "ctxobs");
     cookieA = await seedSession(admin, a);
     const rows = await admin<
-      { turn_id: number; item_ref: string; source_id: string }[]
-    >`select tc.turn_id::int as turn_id, ci.item_ref, ci.declared_c1 ->> 'ctxflow.source_id' as source_id
+      { turn_ref: string; item_ref: string; source_id: string }[]
+    >`select t.ref as turn_ref, ci.item_ref, ci.declared_c1 ->> 'ctxflow.source_id' as source_id
       from context_item ci join tool_call tc on tc.id = ci.tool_call_id
+        join turn t on t.id = tc.turn_id
       where ci.environment_id = ${a.environmentId} and ci.kind = 'chunk'
         and nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') is not null
       order by ci.id limit 1`;
     const row = rows[0];
     if (row === undefined) throw new Error("no chunk with a source id");
-    turnId = row.turn_id;
+    turnRef = row.turn_ref;
     item = { ref: row.item_ref, sourceId: row.source_id };
     // S9 and S10 present in A: without them the answer would be "no signal", which proves nothing.
     for (const signal of ["S9", "S10"]) {

@@ -264,6 +264,14 @@ async function ingestRetrievals(
   );
 }
 
+/** The stable ref of a turn row, the id of the turn in the read API. */
+async function turnRefOf(turnId: number): Promise<string> {
+  const [row] = await admin<{ ref: string }[]>`
+    select ref from turn where id = ${turnId}`;
+  if (row === undefined) throw new Error(`no turn ${turnId}`);
+  return row.ref;
+}
+
 /** The lineage of the only context item of a turn, read from the turn detail over HTTP. */
 async function lineageOf(
   tenant: Tenant,
@@ -274,7 +282,7 @@ async function lineageOf(
   const detail = await getJson<TurnDetail>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/turns/${turnId}`,
+    `/api/environments/${tenant.environmentId}/turns/${await turnRefOf(turnId)}`,
   );
   const items = detail.toolCalls.flatMap((c) => c.contextItems);
   expect(items).toHaveLength(1);
@@ -1175,7 +1183,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/turns/${turnId}`,
+      `/api/environments/${tenant.environmentId}/turns/${turnId === undefined ? "" : await turnRefOf(turnId)}`,
     );
     expect(detail.unavailableOmissions).toEqual(
       expect.arrayContaining([expect.objectContaining(unavailable)]),

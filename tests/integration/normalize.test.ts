@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   getJson,
+  getRaw,
   ingestFixture,
   postTraces,
   startServer,
@@ -17,7 +18,11 @@ import {
   type Tenant,
 } from "./seed.ts";
 import type { EnvironmentCapabilities } from "../../shared/capabilities";
-import type { ConversationSummary, Page } from "../../shared/agent-read";
+import type {
+  ConversationSummary,
+  Page,
+  TurnSummary,
+} from "../../shared/agent-read";
 import type { EnvironmentMetrics } from "../../shared/metrics";
 import type {
   OmissionKind,
@@ -608,9 +613,61 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
     // Rebuild from the ledger gives the same rows as the incremental run: after the reset the
     // cursor is 0 and the scheduled `normalize:sweep` (every minute) rebuilds the environment.
     const incremental = await snapshot(tenant);
+
+    // 5-5: the refs are the ids of the links. Read them over the API, check them against the SQL
+    // formula of migration 0051 (the backfill of existing rows), and keep them over the rebuild.
+    const cookie = await seedSession(admin, tenant);
+    const base = `/api/environments/${tenant.environmentId}`;
+    const refsOf = async () => {
+      const [conversation] = (
+        await getJson<Page<ConversationSummary>>(
+          server,
+          cookie,
+          `${base}/conversations`,
+        )
+      ).items;
+      if (conversation === undefined) throw new Error("no conversation");
+      const [turn] = (
+        await getJson<Page<TurnSummary>>(
+          server,
+          cookie,
+          `${base}/conversations/${conversation.ref}/turns`,
+        )
+      ).items;
+      if (turn === undefined) throw new Error("no turn");
+      return { conversation, turn };
+    };
+    const before = await refsOf();
+    const [migrated] = await admin<{ conversation: string; turn: string }[]>`
+      select
+        translate(encode(substring(sha256(convert_to(c.environment_id, 'UTF8') || decode('00', 'hex')
+          || convert_to(c.conversation_key, 'UTF8')) from 1 for 16), 'base64'), '+/=', '-_') as conversation,
+        t.trace_id || '-' || t.root_span_id as turn
+      from conversation c join turn t on t.conversation_id = c.id
+      where c.environment_id = ${tenant.environmentId}`;
+    expect(before.conversation.ref).toBe(migrated?.conversation);
+    expect(before.turn.ref).toBe(migrated?.turn);
+
     await resetDerived(tenant);
     await waitNormalized(admin, tenant, 150_000);
     expect(await snapshot(tenant)).toEqual(incremental);
+
+    const after = await refsOf();
+    expect(after.conversation.id).not.toBe(before.conversation.id);
+    expect(after.conversation.ref).toBe(before.conversation.ref);
+    expect(after.turn.ref).toBe(before.turn.ref);
+    expect(
+      (await getRaw(server, cookie, `${base}/turns/${before.turn.ref}`)).status,
+    ).toBe(200);
+    expect(
+      (
+        await getRaw(
+          server,
+          cookie,
+          `${base}/conversations/${before.conversation.ref}/turns`,
+        )
+      ).status,
+    ).toBe(200);
   }, 180_000);
 
   it("merges a tool that wraps a retriever (OpenInference) with the ctxflow call whose documents are on the server span", async () => {

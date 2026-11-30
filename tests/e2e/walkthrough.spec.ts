@@ -13,20 +13,26 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   const tenant = await seed.ingestedTenant("ctxobs");
   await seed.signIn(context, tenant);
 
-  const [conversation] = await admin<{ id: string }[]>`
-    select id::text from conversation
-    where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
-  const turns = await admin<{ id: string; seq: number }[]>`
-    select t.id::text, t.seq from turn t
-    where t.conversation_id = ${conversation?.id ?? "0"} order by t.seq`;
-  const [first, second] = turns;
-  expect(turns).toHaveLength(2);
-  const refs = (
-    await admin<{ item_ref: string }[]>`
-      select i.item_ref from context_item i join tool_call c on c.id = i.tool_call_id
-      where c.turn_id = ${first?.id ?? "0"} order by i.rank`
-  ).map((r) => r.item_ref);
-  expect(refs).toHaveLength(3);
+  // Links use the stable `ref` of the conversation and the turns, not the row ids (a replay
+  // gives the rows new ids): the SQL reads the refs, and the ids only find the chunks.
+  const { conversation, first, second, refs } =
+    await test.step("5-5 refs of the conversation and its turns", async () => {
+      const [conversation] = await admin<{ id: string; ref: string }[]>`
+      select id::text, ref from conversation
+      where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
+      const turns = await admin<{ id: string; ref: string; seq: number }[]>`
+      select t.id::text, t.ref, t.seq from turn t
+      where t.conversation_id = ${conversation?.id ?? "0"} order by t.seq`;
+      const [first, second] = turns;
+      expect(turns).toHaveLength(2);
+      const refs = (
+        await admin<{ item_ref: string }[]>`
+        select i.item_ref from context_item i join tool_call c on c.id = i.tool_call_id
+        where c.turn_id = ${first?.id ?? "0"} order by i.rank`
+      ).map((r) => r.item_ref);
+      expect(refs).toHaveLength(3);
+      return { conversation, first, second, refs };
+    });
 
   // Entry, as a new user would find it: the sidebar, then the project, then the environment.
   await page.goto("/");
@@ -39,14 +45,14 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
   await page
     .locator(
-      `[data-testid="conversation-row"][data-conversation-id="${conversation?.id}"]`,
+      `[data-testid="conversation-row"][data-conversation-ref="${conversation?.ref}"]`,
     )
     .getByTestId("conversation-link")
     .click();
 
   // The conversation opens on its first turn: one retrieval step with its 3 chunks.
-  await expect(page).toHaveURL(new RegExp(`/turns/${first?.id}$`));
-  await expect(page.getByTestId(`turn-tab-${first?.id}`)).toHaveAttribute(
+  await expect(page).toHaveURL(new RegExp(`/turns/${first?.ref}$`));
+  await expect(page.getByTestId(`turn-tab-${first?.ref}`)).toHaveAttribute(
     "aria-current",
     "step",
   );
@@ -64,8 +70,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   }
 
   // The next turn, through the tabs: a tool call and no chunks.
-  await page.getByTestId(`turn-tab-${second?.id}`).click();
-  await expect(page).toHaveURL(new RegExp(`/turns/${second?.id}$`));
+  await page.getByTestId(`turn-tab-${second?.ref}`).click();
+  await expect(page).toHaveURL(new RegExp(`/turns/${second?.ref}$`));
   const tools = page.getByTestId("turn-tools");
   await expect(tools.getByTestId("call-row")).toHaveCount(1);
   await expect(tools).toContainText("write_note");
