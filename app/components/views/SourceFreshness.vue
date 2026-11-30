@@ -147,11 +147,32 @@ function fig(k: keyof SourcesTotals): Figure<number> {
           <TableRow>
             <TableHead>Source</TableHead>
             <TableHead>Version</TableHead>
-            <TableHead>Level</TableHead>
             <TableHead>Op</TableHead>
             <TableHead>Changed</TableHead>
             <TableHead class="text-right">Chunks</TableHead>
-            <TableHead>Index</TableHead>
+            <TableHead>
+              <span class="inline-flex items-center gap-1"
+                >Index<InfoPopover
+                  label="the index column"
+                  text="Observer level of each source: N1 sees versions only, N2 also sees content hashes."
+                  testid="sources-levels-info"
+                  ><ul class="flex flex-col gap-1" data-testid="sources-levels">
+                    <li
+                      v-for="r in data.items"
+                      :key="`${r.sourceName}/${r.sourceId}`"
+                      class="flex items-center justify-between gap-3"
+                      data-testid="sources-level-row"
+                    >
+                      <span class="truncate font-mono text-xs">{{
+                        r.sourceId
+                      }}</span><span class="font-mono text-xs">{{
+                        r.level
+                      }}</span>
+                    </li>
+                  </ul></InfoPopover
+                ></span
+              >
+            </TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -178,11 +199,6 @@ function fig(k: keyof SourcesTotals): Figure<number> {
                 >{{ versionLabel(r.version, r.versionFacts, true) }}</span
               >
             </TableCell>
-            <TableCell
-              ><Badge variant="outline" class="font-mono">{{
-                r.level
-              }}</Badge></TableCell
-            >
             <TableCell class="font-mono text-xs">{{ r.op }}</TableCell>
             <TableCell class="whitespace-nowrap" data-testid="cell-changed">
               <template v-if="r.lastChangedAt">{{
@@ -212,7 +228,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
                 v-else
                 kind="na"
                 icon-only
-                :label="r.level === 'N1' ? 'n/a, needs N2' : 'n/a'"
+                :label="r.level === 'N1' ? 'needs content hashes' : 'n/a'"
                 :data-testid="r.level === 'N1' ? 'cell-needs-n2' : undefined"
               />
             </TableCell>

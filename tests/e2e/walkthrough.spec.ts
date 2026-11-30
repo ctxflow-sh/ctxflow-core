@@ -261,4 +261,17 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       ),
     ).toHaveAttribute("aria-expanded", "true");
   });
+
+  // Sources: the level of an observer is an (i) of the Index column, never a column or a pill.
+  await test.step("5-1 sources without level", async () => {
+    await page.getByTestId("nav-sources").click();
+    const rows = page.getByTestId("source-row");
+    await expect(rows.first()).toBeVisible();
+    for (const cell of await page.getByTestId("cell-version").all()) {
+      await expect(cell).not.toHaveText(NOT_A_VERSION_LABEL);
+    }
+    await expect(page.getByTestId("sources-table")).not.toContainText(
+      /\bN[12]\b|Level/,
+    );
+  });
 });

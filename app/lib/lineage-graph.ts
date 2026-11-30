@@ -493,6 +493,7 @@ function answerNode(turn: TurnDetail): GraphNode {
   let state: NodeState = "current";
   let sub: string | null =
     turn.status === null ? null : statusLabel(turn.status);
+  // `statusLabel` is null for an unset status: the node has no sub-label then.
   if (tokens === null) {
     state = "not_measured";
     sub = "not measured";

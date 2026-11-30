@@ -143,7 +143,7 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
 }
 
 type DocumentSql = Totals & {
-  index_name: string;
+  index_count: number;
   source_id: string | null;
   live_chunks: number;
   never: number;
@@ -161,7 +161,7 @@ interface PageRead {
 }
 
 /**
- * Documents (index, `source_id`) with live chunks nobody retrieved, most such chunks first. A
+ * Documents (`source_id`, over all indexes) with live chunks nobody retrieved, most such chunks first. A
  * document that a retrieved item declares by `source_id` is retrieved: it is not listed and its
  * chunks count as retrieved at this level.
  */
@@ -189,11 +189,11 @@ async function readDocuments(
         (count(*) filter (where not retrieved and not doc_retrieved))::int as never_total
       from live),
     g as (
-      select l.index_name, l.source_id, count(*)::int as live_chunks,
+      select l.source_id, count(distinct l.index_name)::int as index_count, count(*)::int as live_chunks,
         (count(*) filter (where not l.retrieved and not l.doc_retrieved))::int as never,
         to_char(min(l.in_index_since) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
-        md5(jsonb_build_array(l.index_name, l.source_id)::text) as key
-      from live l group by l.index_name, l.source_id
+        md5(jsonb_build_array(l.source_id)::text) as key
+      from live l group by l.source_id
       having count(*) filter (where not l.retrieved and not l.doc_retrieved) > 0)
     select tot.total, tot.never_total, guard.retrieved, guard.matched, p.*
     from tot cross join guard left join (
@@ -204,7 +204,7 @@ async function readDocuments(
   const last = page.at(-1);
   const items: NeverDocumentRow[] = page.map((r) => ({
     sourceId: r.source_id,
-    indexName: r.index_name,
+    indexCount: r.index_count,
     liveChunks: r.live_chunks,
     neverRetrievedChunks: r.never,
     fullyNeverRetrieved: r.never === r.live_chunks,

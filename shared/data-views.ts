@@ -370,13 +370,14 @@ export interface MatchGuard {
 }
 
 /**
- * A document (`source_id` of the index C1) with live chunks nobody retrieved. A document that a
+ * A document (`source_id`, across the indexes of the environment) with live chunks nobody retrieved. A document that a
  * retrieved item declares by `source_id` is retrieved and is not listed.
  */
 export interface NeverDocumentRow {
   /** Null is the "unknown source" row: live chunks that declare no `source_id`. */
   sourceId: string | null;
-  indexName: string;
+  /** Indexes the document has live chunks in; its counts add them up. */
+  indexCount: number;
   liveChunks: number;
   neverRetrievedChunks: number;
   /** Every live chunk of the document was never retrieved (`neverRetrievedChunks` = `liveChunks`). */

@@ -30,7 +30,7 @@ const DOCS: NeverRetrievedItems = {
   items: [
     {
       sourceId: "kb/internal-hr",
-      indexName: "kb-main",
+      indexCount: 1,
       liveChunks: 41,
       neverRetrievedChunks: 41,
       fullyNeverRetrieved: true,
@@ -38,7 +38,7 @@ const DOCS: NeverRetrievedItems = {
     },
     {
       sourceId: "kb/legacy-faq",
-      indexName: "kb-main",
+      indexCount: 1,
       liveChunks: 3,
       neverRetrievedChunks: 3,
       fullyNeverRetrieved: true,
@@ -46,7 +46,7 @@ const DOCS: NeverRetrievedItems = {
     },
     {
       sourceId: "kb/pricing-tiers",
-      indexName: "kb-main",
+      indexCount: 1,
       liveChunks: 18,
       neverRetrievedChunks: 11,
       fullyNeverRetrieved: false,
@@ -54,7 +54,7 @@ const DOCS: NeverRetrievedItems = {
     },
     {
       sourceId: null,
-      indexName: "faq-v2",
+      indexCount: 2,
       liveChunks: 57,
       neverRetrievedChunks: 57,
       fullyNeverRetrieved: true,

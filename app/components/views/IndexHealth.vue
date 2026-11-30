@@ -74,11 +74,18 @@ const baselineDays = computed(
                 class="flex items-center gap-2 text-sm"
                 data-testid="coverage-index-row"
                 :data-index="i.indexName"
+                :data-level="i.level"
               >
-                <code class="w-20 shrink-0 truncate font-mono text-[13px]">{{
-                  i.indexName
-                }}</code>
-                <Badge variant="outline" class="font-mono">{{ i.level }}</Badge>
+                <code
+                  class="min-w-20 max-w-[45%] shrink-0 break-all font-mono text-[13px]"
+                  :title="i.indexName"
+                  >{{ i.indexName }}</code
+                >
+                <InfoPopover
+                  :label="`${i.indexName}`"
+                  :text="`Observer level ${i.level}.`"
+                  testid="coverage-index-info"
+                />
                 <div
                   v-if="i.coverage.value"
                   class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"

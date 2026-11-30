@@ -333,8 +333,8 @@ const INDEX_EVENTS: IndexChange[] = [
   },
 ];
 
-const bySourceThenIndex = (a: NeverDocumentRow, b: NeverDocumentRow) =>
-  `${a.indexName}/${a.sourceId}`.localeCompare(`${b.indexName}/${b.sourceId}`);
+const bySource = (a: NeverDocumentRow, b: NeverDocumentRow) =>
+  `${a.sourceId}`.localeCompare(`${b.sourceId}`);
 
 describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () => {
   let a: Tenant;
@@ -384,11 +384,11 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     if (content.page.level !== "documents") throw new Error("no document page");
     expect(content.page.nextCursor).toBeNull();
     const since = "2027-01-15T08:00:00.000Z";
-    expect([...content.page.items].sort(bySourceThenIndex)).toEqual(
+    expect([...content.page.items].sort(bySource)).toEqual(
       [
         {
           sourceId: "doc-c",
-          indexName: "faq",
+          indexCount: 1,
           liveChunks: 1,
           neverRetrievedChunks: 1,
           fullyNeverRetrieved: true,
@@ -396,7 +396,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
         },
         {
           sourceId: "doc-a",
-          indexName: "kb",
+          indexCount: 1,
           liveChunks: 2,
           neverRetrievedChunks: 1,
           fullyNeverRetrieved: false,
@@ -404,7 +404,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
         },
         {
           sourceId: "doc-b",
-          indexName: "kb",
+          indexCount: 1,
           liveChunks: 2,
           neverRetrievedChunks: 1,
           fullyNeverRetrieved: false,
@@ -412,13 +412,13 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
         },
         {
           sourceId: null,
-          indexName: "kb",
+          indexCount: 1,
           liveChunks: 1,
           neverRetrievedChunks: 1,
           fullyNeverRetrieved: true,
           inIndexSince: since,
         },
-      ].sort(bySourceThenIndex),
+      ].sort(bySource),
     );
 
     const chunks = await neverRetrieved(a, cookieA, "?level=chunks");
@@ -653,7 +653,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(docs.result.value?.page.items).toEqual([
       {
         sourceId: "doc-y",
-        indexName: "kb",
+        indexCount: 1,
         liveChunks: 2,
         neverRetrievedChunks: 2,
         fullyNeverRetrieved: true,

@@ -63,17 +63,18 @@ export function formatPerTurn(perTurn: number): string {
   return perTurn.toFixed(1);
 }
 
-/** Span status as shown to people: in OpenTelemetry `unset` means the span reported no error. */
-export function statusLabel(status: string | null): string {
+/**
+ * Span status as shown to people, or null when it has no mark. In OpenTelemetry `unset` means the
+ * span reported no error: it carries no label, only a failed call is marked.
+ */
+export function statusLabel(status: string | null): string | null {
+  if (status === "unset") return null;
   if (status === null) return "unknown";
-  return status === "unset" ? "no status (ok)" : status;
+  return status === "error" ? "Failed" : status;
 }
 
 /** Tooltip that explains a span status. */
 export function statusHint(status: string | null): string | undefined {
-  if (status === "unset") {
-    return "OpenTelemetry status unset: the code did not mark the call as failed or as ok. It is not an error.";
-  }
   if (status === "error") return "The call ended with status error.";
   if (status === "ok") return "The call was explicitly marked ok.";
   return undefined;

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
- * Tool calls by end user: identity, tool, status, locality, conversation (its name) and turn
+ * Tool calls by end user: identity, tool (with where it ran behind an (i)), status, time, conversation (its name) and turn
  * ("Turn N" as the turn page shows it, plain "Turn" for a turn with no conversation).
  */
 import type { RouteLocationRaw } from "vue-router";
 import type { ActionCall } from "#shared/actions";
 import { Badge } from "@/components/ui/badge";
+import InfoPopover from "@/components/views/InfoPopover.vue";
 import {
   Table,
   TableBody,
@@ -52,7 +53,6 @@ const names = computed(
           <TableHead>End user</TableHead>
           <TableHead>Tool</TableHead>
           <TableHead>Status</TableHead>
-          <TableHead>Where</TableHead>
           <TableHead>When</TableHead>
           <TableHead>Conversation</TableHead>
           <TableHead class="text-right">Turn</TableHead>
@@ -72,11 +72,23 @@ const names = computed(
               >unattributed</span
             >
           </TableCell>
-          <TableCell class="font-mono text-[13px]" data-testid="action-tool">{{
-            a.toolName
-          }}</TableCell>
+          <TableCell class="font-mono text-[13px]" data-testid="action-tool">
+            <span class="inline-flex items-center gap-1"
+              >{{ a.toolName
+              }}<InfoPopover
+                label="where the call ran"
+                :text="
+                  a.remote
+                    ? 'Remote: the call crossed a process boundary (client and server spans).'
+                    : 'Local: the tool ran inside the agent process; there is no server span.'
+                "
+                :data-where="a.remote ? 'remote' : 'local'"
+                testid="action-where"
+            /></span>
+          </TableCell>
           <TableCell>
             <Badge
+              v-if="statusLabel(a.status) !== null"
               :variant="
                 a.status === 'error'
                   ? 'destructive'
@@ -89,15 +101,6 @@ const names = computed(
               >{{ statusLabel(a.status) }}</Badge
             >
           </TableCell>
-          <TableCell
-            class="text-muted-foreground"
-            :title="
-              a.remote
-                ? 'Remote: the call crossed a process boundary (client and server spans).'
-                : 'Local: the tool ran inside the agent process; there is no server span.'
-            "
-            >{{ a.remote ? "remote" : "local" }}</TableCell
-          >
           <TableCell class="text-muted-foreground">{{
             formatDateTime(a.occurredAt)
           }}</TableCell>
