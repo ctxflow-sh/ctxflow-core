@@ -1,11 +1,16 @@
 <script setup lang="ts">
 /**
- * Conversation header (M3): who, which agent, when, how long, how many turns and the issue
- * icons of the whole conversation. The conversation and trace ids are behind one popover with
+ * Conversation header (M3): the conversation name, then who, which agent, when, how long, how many
+ * turns and the issue icons of the whole conversation. The conversation and trace ids are behind one popover with
  * copy buttons: never inline.
  */
 import { Fingerprint } from "@lucide/vue";
-import type { AgentRef, OmissionCounts } from "#shared/agent-read";
+import type {
+  AgentRef,
+  ConversationTopics,
+  OmissionCounts,
+} from "#shared/agent-read";
+import { displayName } from "#shared/display-name";
 import CopyId from "@/components/app/CopyId.vue";
 import IssueIcons from "@/components/views/IssueIcons.vue";
 import {
@@ -19,6 +24,12 @@ const props = defineProps<{
   user: string | null;
   agent: AgentRef | null;
   conversationKey: string | null;
+  /** Facts of the conversation name; null when the turn names no conversation (then no name). */
+  name: {
+    title: string | null;
+    topics: ConversationTopics;
+    firstSeen: string;
+  } | null;
   /** Trace id of the open turn. */
   traceId: string;
   /** Totals of the conversation, from the server (`TurnDetail.conversation`). */
@@ -27,6 +38,17 @@ const props = defineProps<{
   endedAt: string | null;
   omissionsByKind: OmissionCounts;
 }>();
+
+const nameLabel = computed(() =>
+  props.name === null
+    ? null
+    : displayName({
+        kind: "conversation",
+        sdkTitle: props.name.title,
+        topics: props.name.topics,
+        startedAt: props.name.firstSeen,
+      }),
+);
 
 const duration = computed(() =>
   props.startedAt === null || props.endedAt === null
@@ -43,25 +65,26 @@ const duration = computed(() =>
     data-testid="conversation-header"
   >
     <div class="min-w-0 basis-full sm:basis-0 sm:flex-1">
-      <p class="truncate">
-        <span v-if="user" class="font-medium" data-testid="conversation-user">{{
-          user
-        }}</span>
-        <span
-          v-else
-          class="text-muted-foreground italic"
-          data-testid="conversation-user-missing"
-          >No user</span
-        >
-        <span v-if="agent" class="text-muted-foreground">
-          · {{ agent.name ?? agent.serviceName }}</span
-        >
+      <p
+        v-if="nameLabel"
+        class="line-clamp-2 font-medium break-words"
+        :data-origin="nameLabel.origin"
+        data-testid="conversation-name"
+      >
+        {{ nameLabel.label }}
       </p>
       <p
-        class="text-sm text-muted-foreground tabular-nums"
+        class="truncate text-sm text-muted-foreground tabular-nums"
         data-testid="conversation-meta"
       >
-        <template v-if="startedAt">{{ formatDateTime(startedAt) }}</template>
+        <span v-if="user" data-testid="conversation-user">{{ user }}</span>
+        <span v-else class="italic" data-testid="conversation-user-missing"
+          >No user</span
+        >
+        <template v-if="agent">
+          · {{ agent.name ?? agent.serviceName }}</template
+        >
+        <template v-if="startedAt"> · {{ formatDateTime(startedAt) }}</template>
         <template v-if="duration"> · {{ duration }}</template>
         · {{ turnCount }} {{ turnCount === 1 ? "turn" : "turns" }}
       </p>

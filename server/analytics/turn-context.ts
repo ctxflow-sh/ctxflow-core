@@ -7,7 +7,8 @@
  */
 import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { ConversationContext, TurnSummary } from "#shared/agent-read";
-import { turn } from "../db/schema";
+import { conversation, turn } from "../db/schema";
+import { conversationTopics } from "./display-facts";
 import { inChain } from "./slice";
 import type { LedgerContext } from "../ledger";
 import { toTurnSummary } from "../utils/page";
@@ -93,7 +94,7 @@ export async function conversationContext(
 ): Promise<ConversationContext> {
   const scope = inConversation(chain, open);
   // Independent reads, queued together on the transaction's connection.
-  const [[totals], counts, before, after] = await Promise.all([
+  const [[totals], counts, before, after, [first], topics] = await Promise.all([
     tx
       .select({
         turnCount: sql<number>`count(*)::int`,
@@ -108,8 +109,22 @@ export async function conversationContext(
     ),
     around(tx, scope, open, "before", 1),
     around(tx, scope, open, "after", 1),
+    tx
+      .select({ firstSeen: conversation.firstSeen })
+      .from(conversation)
+      .where(
+        and(
+          ...inChain(conversation, chain),
+          eq(conversation.id, open.conversationId),
+        ),
+      ),
+    conversationTopics(tx, chain, [open.conversationId]),
   ]);
   const { available } = await conversationOmissionKinds(tx, chain);
+  const facts = topics.get(open.conversationId);
+  if (first === undefined || facts === undefined) {
+    throw new Error(`conversation ${open.conversationId} has no row`);
+  }
   const times = (d: Date | string | null): string | null =>
     d === null ? null : new Date(d).toISOString();
   return {
@@ -119,6 +134,9 @@ export async function conversationContext(
     nextTurnRef: after[0]?.ref ?? null,
     startedAt: times(totals?.startedAt ?? null),
     endedAt: times(totals?.endedAt ?? null),
+    firstSeen: first.firstSeen.toISOString(),
+    topics: facts,
+    title: null,
     omissionsByKind: omissionCountsOf(
       new Set(available),
       counts.get(open.conversationId),

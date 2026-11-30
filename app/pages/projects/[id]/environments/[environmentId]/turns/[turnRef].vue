@@ -132,6 +132,13 @@ function queryString(v: unknown): string | null {
           :user="turn.principalRef"
           :agent="turn.agent"
           :conversation-key="turn.conversationKey"
+          :name="
+            turn.conversation && {
+              title: turn.conversation.title,
+              topics: turn.conversation.topics,
+              firstSeen: turn.conversation.firstSeen,
+            }
+          "
           :trace-id="turn.traceId"
           :turn-count="turn.conversation?.turnCount ?? 1"
           :started-at="turn.conversation?.startedAt ?? turn.startedAt"

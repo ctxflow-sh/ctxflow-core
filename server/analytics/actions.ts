@@ -16,6 +16,7 @@ import type {
   ActionUsersQuery,
 } from "#shared/actions";
 import { conversation, principal, toolCall, turn } from "../db/schema";
+import { conversationTopics } from "./display-facts";
 import type { LedgerContext } from "../ledger";
 import {
   decodeCountCursor,
@@ -99,6 +100,7 @@ function logicalCalls(
     .select({
       id: sql<number>`min(${toolCall.id})`.mapWith(Number).as("call_id"),
       turnId: turn.id,
+      turnSeq: turn.seq,
       conversationId: turn.conversationId,
       agentId: turn.agentId,
       principalId: turn.principalId,
@@ -136,6 +138,7 @@ function logicalCalls(
     .where(and(...filters))
     .groupBy(
       turn.id,
+      turn.seq,
       turn.conversationId,
       turn.agentId,
       turn.principalId,
@@ -357,7 +360,9 @@ export async function listActionCalls(
       conversationId: sq.conversationId,
       conversationRef: conversation.ref,
       conversationKey: conversation.conversationKey,
+      conversationFirstSeen: conversation.firstSeen,
       turnId: sq.turnId,
+      turnSeq: sq.turnSeq,
       occurredAt: sq.occurredAt,
       occurredAtText: sq.occurredAtText,
     })
@@ -372,6 +377,14 @@ export async function listActionCalls(
     chain,
     page.map((r) => r.turnId),
   );
+  // One aggregate statement for the conversations of the page, never one per row.
+  const topics = await conversationTopics(tx, chain, [
+    ...new Set(
+      page.flatMap((r) =>
+        r.conversationId === null ? [] : [r.conversationId],
+      ),
+    ),
+  ]);
   return {
     items: page.map((r): ActionCall => ({
       id: r.id,
@@ -384,8 +397,15 @@ export async function listActionCalls(
       conversationId: r.conversationId,
       conversationRef: r.conversationRef,
       conversationKey: r.conversationKey,
+      conversationTopics:
+        r.conversationId === null
+          ? null
+          : (topics.get(r.conversationId) ?? null),
+      conversationFirstSeen: r.conversationFirstSeen?.toISOString() ?? null,
+      conversationTitle: null,
       turnId: r.turnId,
       turnRef: requireTurnRef(turnRefByTurn, r.turnId),
+      turnSeq: r.turnSeq,
       occurredAt: new Date(r.occurredAtText).toISOString(),
     })),
     nextCursor:

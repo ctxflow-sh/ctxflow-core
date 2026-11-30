@@ -16,7 +16,7 @@ export interface DisplayName {
 }
 
 /** Facts of a conversation. `sdkTitle` is `ConversationSummary.title`. */
-export interface ConversationEntity {
+interface ConversationEntity {
   kind: "conversation";
   sdkTitle: string | null;
   topics: ConversationTopics;
@@ -25,7 +25,7 @@ export interface ConversationEntity {
 }
 
 /** Facts of a document. `sdkTitle` is the document's `sourceTitle`. */
-export interface DocumentEntity {
+interface DocumentEntity {
   kind: "document";
   sdkTitle: string | null;
   /** The C1 `source_id`; null when the retriever declared none. */
@@ -33,7 +33,7 @@ export interface DocumentEntity {
 }
 
 /** Facts of a chunk. `sdkTitle` is the `sourceTitle` of its document. */
-export interface ChunkEntity {
+interface ChunkEntity {
   kind: "chunk";
   sdkTitle: string | null;
   sourceId: string | null;
@@ -42,7 +42,7 @@ export interface ChunkEntity {
 }
 
 /** Facts of a version (no title: the SDK defines no version attribute). */
-export interface VersionEntity {
+interface VersionEntity {
   kind: "version";
   /** The declared `ctxflow.source_version` as received; null when none. */
   declared: string | null;

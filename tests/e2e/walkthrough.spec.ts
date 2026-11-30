@@ -43,12 +43,29 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // The 12 conversations of the fixture, newest first; open the one with a retrieval and a tool.
   await expect(page.getByTestId("conversation-list")).toBeVisible();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
-  await page
-    .locator(
-      `[data-testid="conversation-row"][data-conversation-ref="${conversation?.ref}"]`,
-    )
-    .getByTestId("conversation-link")
-    .click();
+  const row = page.locator(
+    `[data-testid="conversation-row"][data-conversation-ref="${conversation?.ref}"]`,
+  );
+
+  // The row is named by its first document (spec 5-1 section 7: turns that retrieved it, first
+  // retrieval, `source_id`), never by the conversation key.
+  await test.step("5-1 derived name of the conversation", async () => {
+    const [firstDocument] = await admin<{ source_id: string }[]>`
+      select nullif(i.declared_c1 ->> 'ctxflow.source_id', '') as source_id
+      from context_item i
+      join tool_call c on c.id = i.tool_call_id
+      join turn t on t.id = c.turn_id
+      where t.conversation_id = ${conversation?.id ?? "0"}
+        and nullif(i.declared_c1 ->> 'ctxflow.source_id', '') is not null
+      group by 1
+      order by count(distinct t.id) desc, min(coalesce(c.started_at, t.started_at)) asc nulls last, 1 asc
+      limit 1`;
+    expect(firstDocument?.source_id).toBeTruthy();
+    const name = row.getByTestId("conversation-name");
+    await expect(name).toContainText(firstDocument?.source_id ?? "");
+    await expect(name).not.toContainText(CONVERSATION_KEY);
+  });
+  await row.getByTestId("conversation-link").click();
 
   // The conversation opens on its first turn: one retrieval step with its 3 chunks.
   await expect(page).toHaveURL(new RegExp(`/turns/${first?.ref}$`));

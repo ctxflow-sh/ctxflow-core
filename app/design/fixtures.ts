@@ -519,6 +519,15 @@ function action(
     conversationKey: `conv_${(conv * 7919).toString(16).padStart(6, "0")}`,
     turnId: turn,
     turnRef: `design-turn-${turn}`,
+    turnSeq: turn,
+    conversationTopics: {
+      documents: [],
+      documentCount: 0,
+      tools: [tool],
+      toolCount: 1,
+    },
+    conversationFirstSeen: at,
+    conversationTitle: null,
     occurredAt: at,
   };
 }

@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Tool calls by end user: identity, tool, status, locality, conversation and turn. */
+/**
+ * Tool calls by end user: identity, tool, status, locality, conversation (its name) and turn
+ * ("Turn N", the number the turn page shows).
+ */
 import type { RouteLocationRaw } from "vue-router";
 import type { ActionCall } from "#shared/actions";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime, statusHint, statusLabel } from "@/lib/format";
+import { displayName } from "#shared/display-name";
 
 defineProps<{
   rows: ActionCall[];
@@ -20,6 +24,19 @@ defineProps<{
   /** Link to the conversation of a row; null for a call with none. Without it the id is plain text. */
   conversationTo?: (row: ActionCall) => RouteLocationRaw | null;
 }>();
+
+/** The conversation name of a call; null when it has no conversation. */
+function conversationName(a: ActionCall): string | null {
+  if (a.conversationTopics === null || a.conversationFirstSeen === null) {
+    return null;
+  }
+  return displayName({
+    kind: "conversation",
+    sdkTitle: a.conversationTitle,
+    topics: a.conversationTopics,
+    startedAt: a.conversationFirstSeen,
+  }).label;
+}
 </script>
 
 <template>
@@ -79,15 +96,19 @@ defineProps<{
           <TableCell class="text-muted-foreground">{{
             formatDateTime(a.occurredAt)
           }}</TableCell>
-          <TableCell class="font-mono text-xs text-muted-foreground">
+          <TableCell class="max-w-72 text-sm text-muted-foreground">
             <NuxtLink
               v-if="conversationTo && conversationTo(a) !== null"
               :to="conversationTo(a) ?? ''"
-              class="text-primary hover:underline"
+              class="block truncate text-primary hover:underline"
+              :title="conversationName(a) ?? undefined"
               data-testid="action-conversation-link"
-              >{{ a.conversationKey }}</NuxtLink
+              >{{ conversationName(a) }}</NuxtLink
             >
-            <template v-else>{{ a.conversationKey ?? "none" }}</template>
+            <span v-else-if="conversationName(a) !== null">{{
+              conversationName(a)
+            }}</span>
+            <span v-else class="font-mono text-xs">none</span>
           </TableCell>
           <TableCell class="text-right">
             <NuxtLink
@@ -95,7 +116,7 @@ defineProps<{
               class="font-mono text-[13px] text-primary hover:underline"
               data-testid="action-turn-link"
             >
-              #{{ a.turnId }}
+              Turn {{ a.turnSeq ?? a.turnId }}
             </NuxtLink>
           </TableCell>
         </TableRow>

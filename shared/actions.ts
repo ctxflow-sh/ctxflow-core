@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { pageQuerySchema, type Page } from "./agent-read";
+import {
+  pageQuerySchema,
+  type ConversationTopics,
+  type Page,
+} from "./agent-read";
 import { metricsQuerySchema } from "./metrics";
 
 /**
@@ -115,8 +119,16 @@ export interface ActionCall {
   turnId: number;
   /** Stable id of the turn for links (`turn.ref`). */
   turnRef: string;
+  /** Order of the turn inside its conversation (`turn.seq`), the number "Turn N" shows; null when it has none. */
+  turnSeq: number | null;
   /** The conversation id as emitted by the instrumentation; null with no conversation. */
   conversationKey: string | null;
+  /** Raw facts for the conversation name (`displayName`); null with no conversation. */
+  conversationTopics: ConversationTopics | null;
+  /** ISO 8601 first time the conversation was seen; null with no conversation. */
+  conversationFirstSeen: string | null;
+  /** Title the instrumentation declared for the conversation; always null until task 5-2. */
+  conversationTitle: string | null;
   /** ISO 8601, event time of the turn. */
   occurredAt: string;
 }

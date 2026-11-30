@@ -239,6 +239,12 @@ export interface ConversationContext {
   /** First start and last end among the turns of the conversation (ISO 8601). */
   startedAt: string | null;
   endedAt: string | null;
+  /** ISO 8601 first time the conversation was seen (`ConversationSummary.firstSeen`). */
+  firstSeen: string;
+  /** Raw facts for the conversation name, the same as `ConversationSummary.topics`. */
+  topics: ConversationTopics;
+  /** Title the instrumentation declared; always null until task 5-2. */
+  title: string | null;
   /** Omissions of the whole conversation by kind (null: not measurable here, never 0). */
   omissionsByKind: OmissionCounts;
 }

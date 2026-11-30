@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Conversations as rows people can read: user, agent, time, turns and issue icons. The id is
- * behind a copy button only. A table on desktop, a card per conversation on mobile.
+ * Conversations as rows people can read: the name (`displayName`) is the row link; user and agent
+ * are secondary text, then time, turns and issue icons. The id is behind a copy button only, never
+ * the name. A table on desktop, a card per conversation on mobile.
  */
 import { Check, Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
@@ -9,6 +10,7 @@ import type { RouteLocationRaw } from "vue-router";
 import IssueIcons from "@/components/views/IssueIcons.vue";
 import type { ConversationSummary } from "#shared/agent-read";
 import { formatDateTime } from "@/lib/format";
+import { displayName } from "#shared/display-name";
 
 defineProps<{
   rows: ConversationSummary[];
@@ -18,6 +20,13 @@ defineProps<{
 const { copy, copied, text } = useClipboard({ copiedDuring: 1500 });
 const agentName = (r: ConversationSummary): string =>
   r.agent?.name ?? r.agent?.serviceName ?? "Unknown agent";
+const nameOf = (r: ConversationSummary) =>
+  displayName({
+    kind: "conversation",
+    sdkTitle: r.title,
+    topics: r.topics,
+    startedAt: r.firstSeen,
+  });
 </script>
 
 <template>
@@ -26,51 +35,52 @@ const agentName = (r: ConversationSummary): string =>
     data-testid="conversation-list"
   >
     <div
-      class="hidden grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] gap-4 border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid"
+      class="hidden grid-cols-[minmax(0,1fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] gap-4 border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid"
     >
-      <span>User</span><span>Agent</span><span>Last activity</span
+      <span>Conversation</span><span>Last activity</span
       ><span class="text-right">Turns</span><span>Issues</span><span />
     </div>
     <ul class="divide-y divide-border">
       <li
         v-for="r in rows"
         :key="r.id"
-        class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors md:py-2 hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] md:items-center md:gap-4"
+        class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors md:py-2 hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] md:items-center md:gap-4"
         data-testid="conversation-row"
         :data-conversation-ref="r.ref"
       >
-        <NuxtLink
-          :to="rowTo(r)"
-          class="min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
-          data-testid="conversation-link"
-        >
-          <template v-if="r.principalRef !== null">{{
-            r.principalRef
-          }}</template>
-          <span v-else class="font-normal text-muted-foreground italic"
-            >No user</span
+        <div class="flex min-w-0 flex-col">
+          <NuxtLink
+            :to="rowTo(r)"
+            class="line-clamp-2 font-medium break-words outline-none after:absolute after:inset-0 focus-visible:underline"
+            data-testid="conversation-link"
           >
-          <span class="font-normal text-muted-foreground md:hidden">
-            · {{ agentName(r) }}</span
+            <span
+              data-testid="conversation-name"
+              :data-origin="nameOf(r).origin"
+              >{{ nameOf(r).label }}</span
+            >
+          </NuxtLink>
+          <span
+            class="truncate text-sm text-muted-foreground"
+            data-testid="conversation-secondary"
           >
-        </NuxtLink>
-        <span class="hidden min-w-0 truncate text-muted-foreground md:block">{{
-          agentName(r)
-        }}</span>
+            <template v-if="r.principalRef !== null">{{
+              r.principalRef
+            }}</template><span v-else class="italic">No user</span> ·
+            {{ agentName(r)
+            }}<span class="md:hidden"> · {{ r.turnCount }} turns</span>
+          </span>
+        </div>
         <span
           class="text-right text-sm text-muted-foreground tabular-nums md:text-left"
           >{{ formatDateTime(r.lastSeen) }}</span
         >
-        <span
-          class="text-sm text-muted-foreground tabular-nums md:text-right md:text-foreground"
-          ><span class="md:hidden">{{ r.turnCount }} turns</span
-          ><span class="hidden md:inline"
-            >{{ r.turnCount }}<span class="sr-only"> turns</span></span
-          ></span
+        <span class="hidden text-right text-sm tabular-nums md:block"
+          >{{ r.turnCount }}<span class="sr-only"> turns</span></span
         >
         <IssueIcons
           :counts="r.omissionsByKind"
-          class="justify-end md:justify-start"
+          class="col-span-2 md:col-span-1"
         />
         <button
           type="button"
