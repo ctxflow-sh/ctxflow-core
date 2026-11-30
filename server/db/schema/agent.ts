@@ -209,6 +209,11 @@ export const conversation = pgTable(
     ...chainKey,
     /** The conversation id as emitted by the instrumentation. */
     conversationKey: text("conversation_key").notNull(),
+    /**
+     * Opaque id for URLs, stable across a replay (ids are not): `stableRef(environment_id,
+     * conversation_key)`, see `server/utils/ref.ts`. Migration 0051 fills it with the same formula.
+     */
+    ref: text("ref").notNull(),
     agentId: bigint("agent_id", { mode: "number" }),
     principalId: bigint("principal_id", { mode: "number" }),
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
@@ -226,6 +231,12 @@ export const conversation = pgTable(
       t.projectId,
       t.environmentId,
       t.conversationKey,
+    ),
+    uniqueIndex("conversation_ref_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.ref,
     ),
     // Serves the read API list: newest first within an environment.
     index("conversation_first_seen_idx").on(
@@ -269,6 +280,8 @@ export const turn = pgTable(
     seq: integer("seq"),
     traceId: text("trace_id").notNull(),
     rootSpanId: text("root_span_id").notNull(),
+    /** Opaque id for URLs, stable across a replay: `<trace_id>-<root_span_id>` (the natural key). */
+    ref: text("ref").notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     tokensIn: bigint("tokens_in", { mode: "number" }),
@@ -294,6 +307,12 @@ export const turn = pgTable(
       t.environmentId,
       t.traceId,
       t.rootSpanId,
+    ),
+    uniqueIndex("turn_ref_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.ref,
     ),
     index("turn_conversation_idx").on(t.conversationId, t.seq),
     index("turn_principal_idx").on(t.principalId),

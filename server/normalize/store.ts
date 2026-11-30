@@ -24,6 +24,7 @@ import {
   turn,
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
+import { stableRef, turnRef } from "../utils/ref";
 import type { TenantTx } from "../utils/tenant";
 import {
   aggregateAgents,
@@ -341,6 +342,7 @@ async function upsertConversations(
         part.map((d) => ({
           ...keyOf(chain),
           conversationKey: d.conversationKey,
+          ref: stableRef(chain.environmentId, d.conversationKey),
           principalId:
             d.userRef === undefined
               ? null
@@ -406,6 +408,7 @@ async function upsertTurns(
           ...keyOf(chain),
           traceId: d.traceId,
           rootSpanId: d.rootSpanId,
+          ref: turnRef(d.traceId, d.rootSpanId),
           conversationId:
             d.conversationKey === undefined
               ? null
