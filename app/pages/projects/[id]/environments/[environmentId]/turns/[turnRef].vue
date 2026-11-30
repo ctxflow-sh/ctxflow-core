@@ -56,9 +56,9 @@ const failed = computed(
  * next turn come from `turn.conversation`, so a failed request here leaves the header and the
  * keys right and only the rows empty.
  */
-const { data: tabs } = await useAsyncData(
+const { data: thread } = await useAsyncData(
   // The turn count is in the key: a new turn in the conversation fetches the window again.
-  `turn-tabs-${view.environmentId}-${turnRef}-${detail.value?.conversation?.turnCount ?? 0}`,
+  `turn-thread-${view.environmentId}-${turnRef}-${detail.value?.conversation?.turnCount ?? 0}`,
   async (): Promise<TurnSummary[]> => {
     try {
       return await requestFetch<TurnSummary[]>(
@@ -150,7 +150,7 @@ function queryString(v: unknown): string | null {
         />
         <TurnThread
           class="mt-3"
-          :turns="tabs ?? []"
+          :turns="thread ?? []"
           :current-id="turn.id"
           :prev-ref="turn.conversation?.prevTurnRef ?? null"
           :next-ref="turn.conversation?.nextTurnRef ?? null"

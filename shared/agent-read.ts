@@ -167,7 +167,7 @@ export interface TurnSummary {
   model: string | null;
   status: string | null;
   /**
-   * Omissions of the turn by kind, for the state dot of a turn tab. Null for a kind the environment
+   * Omissions of the turn by kind, for the state dot of a timeline row. Null for a kind the environment
    * cannot compute, never 0.
    */
   omissionsByKind: OmissionCounts;

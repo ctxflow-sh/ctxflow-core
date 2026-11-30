@@ -11,11 +11,12 @@ import { ChevronLeft, ChevronRight } from "@lucide/vue";
 import { useEventListener } from "@vueuse/core";
 import type { RouteLocationRaw } from "vue-router";
 import { ISSUE_LIST } from "@/lib/issues";
-import { TONE_BAR } from "@/lib/state-tone";
-import { formatClock, formatDuration } from "@/lib/format";
+import { formatSpan } from "@/lib/format";
 import { tabTone } from "@/lib/turn-view";
 import type { TurnSummary } from "#shared/agent-read";
-import { turnLabel } from "#shared/display-name";
+import TurnThreadRow, {
+  type ThreadRow,
+} from "@/components/views/TurnThreadRow.vue";
 
 const props = defineProps<{
   /** A window of turns around the open one, for the rows; empty when it could not be loaded. */
@@ -64,11 +65,11 @@ const steps = computed(() => [
 ]);
 
 /** Names of the issues of a turn, for its accessible label and tooltip; "Not measured" is not "No issues". */
-function issuesOf(tab: TurnSummary): string {
+function issuesOf(turn: TurnSummary): string {
   const names = ISSUE_LIST.filter(
-    (i) => (tab.omissionsByKind[i.kind] ?? 0) > 0,
+    (i) => (turn.omissionsByKind[i.kind] ?? 0) > 0,
   ).map((i) => i.label);
-  const kinds = Object.values(tab.omissionsByKind);
+  const kinds = Object.values(turn.omissionsByKind);
   const partial = kinds.some((n) => n === null);
   if (names.length > 0) {
     return partial
@@ -79,14 +80,9 @@ function issuesOf(tab: TurnSummary): string {
   return partial ? "No issues found; some kinds not measured" : "No issues";
 }
 
-/** Time from the end of the previous turn (or its start when it has no end) to this start. */
-function gapOf(i: number): string | null {
-  const prev = props.turns[i - 1];
-  const start = props.turns[i]?.startedAt ?? null;
-  const from = prev === undefined ? null : (prev.endedAt ?? prev.startedAt);
-  if (from === null || start === null) return null;
-  if (new Date(start).getTime() < new Date(from).getTime()) return null;
-  return `+${formatDuration(from, start) ?? ""}`;
+/** A row with the classes of its line. */
+interface Row extends ThreadRow {
+  line: string;
 }
 
 /** `1,204 in · 86 out`; a null side is left out. */
@@ -96,6 +92,54 @@ function tokensOf(t: TurnSummary): string | null {
     t.tokensOut === null ? null : `${fmt.format(t.tokensOut)} out`,
   ].filter((p): p is string => p !== null);
   return parts.length === 0 ? null : parts.join(" · ");
+}
+
+/** Line of an item: it starts at the dot when it is the first one and ends there when it is the last. */
+function lineOf(first: boolean, last: boolean): string {
+  return [
+    "relative pl-7 before:absolute before:left-[5px] before:w-px before:bg-border before:content-['']",
+    first ? "before:top-3.5" : "before:top-0",
+    last ? "before:bottom-[calc(100%-0.875rem)]" : "before:bottom-0",
+  ].join(" ");
+}
+
+/**
+ * The rows. The gap is the time from the end of the previous turn of the window to this start,
+ * so it needs that turn's `endedAt`; the first visible row has none, even when earlier turns are
+ * hidden, because their data is not loaded.
+ */
+const rows = computed<Row[]>(() =>
+  props.turns.map((t, i) => {
+    const tone = tabTone(t.omissionsByKind);
+    return {
+      turn: t,
+      tone,
+      issues: issuesOf(t),
+      gap: gapOf(props.turns[i - 1]?.endedAt ?? null, t.startedAt),
+      duration: formatSpan(t.startedAt, t.endedAt),
+      tokens: tokensOf(t),
+      current: t.id === props.currentId,
+      line: lineOf(
+        i === 0 && hiddenBefore.value === 0,
+        i === props.turns.length - 1 && hiddenAfter.value === 0,
+      ),
+    };
+  }),
+);
+/** Rows up to the open one (all of them when it is not in the window) and the rows after it. */
+const headRows = computed(() =>
+  index.value < 0 ? rows.value : rows.value.slice(0, index.value + 1),
+);
+const tailRows = computed(() =>
+  index.value < 0 ? [] : rows.value.slice(index.value + 1),
+);
+const lineBelow = computed(
+  () => tailRows.value.length > 0 || hiddenAfter.value > 0,
+);
+
+function gapOf(prevEnd: string | null, start: string | null): string | null {
+  const span = formatSpan(prevEnd, start);
+  return span === null ? null : `+${span}`;
 }
 
 /** Key to the turn it opens: previous or next. */
@@ -145,13 +189,8 @@ useEventListener(
 </script>
 
 <template>
-  <nav
-    v-if="threaded"
-    aria-label="Turns"
-    class="flex flex-col gap-3"
-    data-testid="turn-tabs"
-  >
-    <div class="flex items-center justify-end gap-1">
+  <div v-if="threaded" class="flex flex-col gap-3" data-testid="turn-tabs">
+    <nav aria-label="Turns" class="flex items-center justify-end gap-1">
       <template v-for="s in steps" :key="s.testid">
         <NuxtLink
           v-if="s.ref !== null"
@@ -172,90 +211,48 @@ useEventListener(
           <component :is="s.icon" class="size-4" />
         </span>
       </template>
-    </div>
-    <ol class="flex flex-col">
-      <li
-        v-if="hiddenBefore > 0"
-        class="relative pb-3 pl-7 text-sm text-muted-foreground tabular-nums before:absolute before:bottom-0 before:left-[5px] before:top-0 before:w-px before:bg-border"
-        data-testid="turns-hidden-before"
-      >
-        {{ hiddenBefore }} earlier
-      </li>
-      <li
-        v-for="(t, i) in turns"
-        :key="t.id"
-        class="relative pb-3 pl-7 before:absolute before:left-[5px] before:w-px before:bg-border before:content-[''] last:pb-0"
-        :class="[
-          i === 0 && hiddenBefore === 0 ? 'before:top-3.5' : 'before:top-0',
-          i === turns.length - 1 && hiddenAfter === 0
-            ? 'before:h-3.5'
-            : 'before:bottom-0',
-        ]"
-      >
-        <span
+    </nav>
+    <div>
+      <ol aria-label="Turns of the conversation" class="flex flex-col">
+        <li
+          v-if="hiddenBefore > 0"
           :class="[
-            'absolute left-0 top-2.5 size-[11px] rounded-full border',
-            tabTone(t.omissionsByKind)
-              ? [
-                  'border-transparent',
-                  TONE_BAR[tabTone(t.omissionsByKind) ?? 'neutral'],
-                ]
-              : 'border-muted-foreground/60 bg-background',
-            t.id === currentId
-              ? 'ring-2 ring-primary ring-offset-2 ring-offset-background'
-              : '',
+            lineOf(false, false),
+            'pb-3 text-sm text-muted-foreground tabular-nums',
           ]"
-          aria-hidden="true"
-        />
-        <NuxtLink
-          :to="turnTo(t.ref)"
-          :class="[
-            'flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-md border px-3 py-1.5 text-sm tabular-nums',
-            t.id === currentId
-              ? 'border-primary bg-accent text-accent-foreground'
-              : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
-          ]"
-          :aria-current="t.id === currentId ? 'step' : undefined"
-          :title="issuesOf(t)"
-          :data-testid="`turn-tab-${t.ref}`"
-          :data-tone="tabTone(t.omissionsByKind) ?? 'none'"
+          data-testid="turns-hidden-before"
         >
-          <span class="font-medium">{{ turnLabel(t.seq) }}</span>
-          <span v-if="t.startedAt !== null">{{
-            formatClock(t.startedAt)
-          }}</span>
-          <span v-if="gapOf(i) !== null" class="text-muted-foreground">{{
-            gapOf(i)
-          }}</span>
-          <span
-            v-if="formatDuration(t.startedAt, t.endedAt) !== null"
-            class="hidden sm:inline"
-            >{{ formatDuration(t.startedAt, t.endedAt) }}</span
-          >
-          <span v-if="tokensOf(t) !== null" class="hidden sm:inline">{{
-            tokensOf(t)
-          }}</span>
-          <span
-            v-if="t.model"
-            class="hidden text-muted-foreground/80 md:inline"
-            >{{ t.model }}</span
-          >
-          <span class="sr-only">: {{ issuesOf(t) }}</span>
-        </NuxtLink>
-        <div v-if="t.id === currentId" class="mt-4 mb-3">
-          <slot />
-        </div>
-      </li>
-      <li
-        v-if="hiddenAfter > 0"
-        class="relative pl-7 text-sm text-muted-foreground tabular-nums before:absolute before:left-[5px] before:top-0 before:h-3.5 before:w-px before:bg-border"
-        data-testid="turns-hidden-after"
+          {{ hiddenBefore }} earlier
+        </li>
+        <template v-for="r in headRows" :key="r.turn.id">
+          <li :class="[r.line, r.current && !lineBelow ? '' : 'pb-3']">
+            <TurnThreadRow :row="r" :to="turnTo(r.turn.ref)" />
+          </li>
+        </template>
+      </ol>
+      <div :class="[lineBelow ? lineOf(false, false) : 'pl-7', 'pb-3 pt-1']">
+        <slot />
+      </div>
+      <ol
+        v-if="lineBelow"
+        aria-label="Later turns of the conversation"
+        class="flex flex-col"
       >
-        {{ hiddenAfter }} later
-      </li>
-    </ol>
-    <!-- The window could not be loaded: the open turn still shows. -->
-    <div v-if="index < 0"><slot /></div>
-  </nav>
+        <li v-for="r in tailRows" :key="r.turn.id" :class="[r.line, 'pb-3']">
+          <TurnThreadRow :row="r" :to="turnTo(r.turn.ref)" />
+        </li>
+        <li
+          v-if="hiddenAfter > 0"
+          :class="[
+            lineOf(false, true),
+            'text-sm text-muted-foreground tabular-nums',
+          ]"
+          data-testid="turns-hidden-after"
+        >
+          {{ hiddenAfter }} later
+        </li>
+      </ol>
+    </div>
+  </div>
   <div v-else><slot /></div>
 </template>

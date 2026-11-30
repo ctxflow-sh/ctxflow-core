@@ -2,14 +2,33 @@
 
 export { formatDateTime, formatDay } from "#shared/format-time";
 
+/** Milliseconds between two ISO 8601 times; null when either is missing. */
+function msBetween(from: string | null, to: string | null): number | null {
+  if (from === null || to === null) return null;
+  return new Date(to).getTime() - new Date(from).getTime();
+}
+
 /** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing. */
 export function formatDuration(
   from: string | null,
   to: string | null,
 ): string | null {
-  if (from === null || to === null) return null;
-  const ms = new Date(to).getTime() - new Date(from).getTime();
+  const ms = msBetween(from, to);
+  if (ms === null) return null;
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+}
+
+/**
+ * Time between two ISO 8601 times for a row: `340 ms` or `1.2 s` below a minute, then
+ * `formatSeconds` (`6 min`, `1 h 5 min`). Null when either is missing or `to` is before `from`.
+ */
+export function formatSpan(
+  from: string | null,
+  to: string | null,
+): string | null {
+  const ms = msBetween(from, to);
+  if (ms === null || ms < 0) return null;
+  return ms < 60_000 ? formatDuration(from, to) : formatSeconds(ms / 1000);
 }
 
 /** `62 %` from a 0..1 ratio, rounded; null in, null out (callers show "not available"). */
