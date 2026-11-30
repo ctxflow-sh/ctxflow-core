@@ -37,7 +37,7 @@ const agentName = (r: ConversationSummary): string =>
         :key="r.id"
         class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors md:py-2 hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] md:items-center md:gap-4"
         data-testid="conversation-row"
-        :data-conversation-id="r.id"
+        :data-conversation-ref="r.ref"
       >
         <NuxtLink
           :to="rowTo(r)"

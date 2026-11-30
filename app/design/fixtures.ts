@@ -261,6 +261,7 @@ function conv(
 ): ConversationSummary {
   return {
     id,
+    ref: `design-conversation-${id}`,
     key: `conv_${(id * 7919).toString(16).padStart(6, "0")}`,
     agent,
     principalRef: user,
@@ -303,6 +304,7 @@ export const FEATURED_CONVERSATION = CONVERSATIONS[0] as ConversationSummary;
 /** Turn detail of the timeline: a retrieval, a remote tool pair, a failed refund tool and omissions. */
 export const TURN: TurnDetail = {
   id: 87,
+  ref: "design-turn-87",
   conversationId: FEATURED_CONVERSATION.id,
   conversationKey: FEATURED_CONVERSATION.key,
   unavailableOmissions: [],
@@ -401,7 +403,9 @@ export const TURN: TurnDetail = {
   omissions: [
     {
       turnId: 87,
+      turnRef: "design-turn-87",
       conversationId: FEATURED_CONVERSATION.id,
+      conversationRef: FEATURED_CONVERSATION.ref,
       agentId: 1,
       occurredAt: "2026-11-22T09:46:41.200Z",
       kind: "tool_failed",
@@ -417,7 +421,9 @@ export const TURN: TurnDetail = {
     },
     {
       turnId: 87,
+      turnRef: "design-turn-87",
       conversationId: FEATURED_CONVERSATION.id,
+      conversationRef: FEATURED_CONVERSATION.ref,
       agentId: 1,
       occurredAt: "2026-11-22T09:46:41.200Z",
       kind: "no_retrieval",
@@ -509,8 +515,10 @@ function action(
     sides: remote ? ["client", "server"] : ["client"],
     agentId: SUPPORT.id,
     conversationId: conv,
+    conversationRef: `design-conversation-${conv}`,
     conversationKey: `conv_${(conv * 7919).toString(16).padStart(6, "0")}`,
     turnId: turn,
+    turnRef: `design-turn-${turn}`,
     occurredAt: at,
   };
 }

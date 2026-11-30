@@ -57,7 +57,7 @@ function rowOf(a: AttentionItem): Row {
         code: true,
         what: "failed",
         count: plural(a.calls, "call"),
-        to: props.pathOf(`turns/${a.turnId}`),
+        to: props.pathOf(`turns/${a.turnRef}`),
       };
     case "stale_document":
       return {

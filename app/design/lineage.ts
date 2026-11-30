@@ -341,7 +341,9 @@ function stale(
 ): Omission {
   return {
     turnId: 85,
+    turnRef: "design-turn-85",
     conversationId: 12,
+    conversationRef: "design-conversation-12",
     agentId: 1,
     occurredAt: T,
     kind: "stale_context",
@@ -385,7 +387,9 @@ export const TURN_OMISSIONS: Omission[] = [
   ),
   {
     turnId: 85,
+    turnRef: "design-turn-85",
     conversationId: 12,
+    conversationRef: "design-conversation-12",
     agentId: 1,
     occurredAt: T,
     kind: "tool_failed",

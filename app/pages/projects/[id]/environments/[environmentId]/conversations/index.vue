@@ -262,7 +262,7 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       <ConversationList
         v-else-if="rows.length > 0"
         :rows="rows"
-        :row-to="(r) => view.pathOf(`conversations/${r.id}`)"
+        :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
       />
       <PlainUnavailable
         v-else-if="missingIdentity.length > 0"

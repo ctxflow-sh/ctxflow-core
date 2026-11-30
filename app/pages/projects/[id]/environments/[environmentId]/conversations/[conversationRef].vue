@@ -1,30 +1,18 @@
 <script setup lang="ts">
 /** A conversation opens on the timeline of its first turn. */
-import { z } from "zod";
 import ViewError from "@/components/views/ViewError.vue";
 import { isAbort, isNotFound } from "@/lib/errors";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const view = await useEnvironmentView();
 const route = useRoute();
-const parsed = z.coerce
-  .number()
-  .int()
-  .positive()
-  .safeParse(route.params.conversationId);
-if (!parsed.success) {
-  throw createError({
-    statusCode: 404,
-    statusMessage: "Conversation not found",
-    fatal: true,
-  });
-}
+const conversationRef = String(route.params.conversationRef);
 const {
   data: turns,
   error,
   refresh,
 } = await useFetch(
-  `/api/environments/${encodeURIComponent(view.environmentId)}/conversations/${parsed.data}/turns`,
+  `/api/environments/${encodeURIComponent(view.environmentId)}/conversations/${encodeURIComponent(conversationRef)}/turns`,
   { query: { limit: 1 } },
 );
 if (isNotFound(error.value)) {
@@ -38,7 +26,9 @@ const first = computed(() => turns.value?.items[0]);
 /** Opens the first turn; also after a retry that succeeds. */
 async function openFirst(): Promise<void> {
   if (first.value !== undefined) {
-    await navigateTo(view.pathOf(`turns/${first.value.id}`), { replace: true });
+    await navigateTo(view.pathOf(`turns/${first.value.ref}`), {
+      replace: true,
+    });
   }
 }
 await openFirst();

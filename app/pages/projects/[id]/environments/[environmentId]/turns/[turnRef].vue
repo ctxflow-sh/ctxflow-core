@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /** One turn: its context as rows, its tools, the answer in a line, and the turns of its conversation. */
 import { ChevronLeft } from "@lucide/vue";
-import { z } from "zod";
 import { isAbort, isNotFound } from "@/lib/errors";
 import type { TurnSummary } from "#shared/agent-read";
 import type { TurnText } from "#shared/turn-text";
@@ -20,24 +19,13 @@ const view = await useEnvironmentView();
 const route = useRoute();
 const requestFetch = useRequestFetch();
 const listQuery = useConversationsListQuery(view.environmentId);
-const parsed = z.coerce
-  .number()
-  .int()
-  .positive()
-  .safeParse(route.params.turnId);
-if (!parsed.success) {
-  throw createError({
-    statusCode: 404,
-    statusMessage: "Turn not found",
-    fatal: true,
-  });
-}
+const turnRef = encodeURIComponent(String(route.params.turnRef));
 const eid = encodeURIComponent(view.environmentId);
 const {
   data: detail,
   error,
   refresh,
-} = await useFetch(`/api/environments/${eid}/turns/${parsed.data}`);
+} = await useFetch(`/api/environments/${eid}/turns/${turnRef}`);
 if (isNotFound(error.value)) {
   throw createError({
     statusCode: 404,
@@ -48,7 +36,7 @@ if (isNotFound(error.value)) {
 const turn = computed(() => detail.value ?? null);
 /** The texts of the turn (ADR-014), loaded after the page: they never delay the turn. */
 const { data: textData, error: textError } = useLazyFetch<TurnText>(
-  `/api/environments/${eid}/turns/${parsed.data}/text`,
+  `/api/environments/${eid}/turns/${turnRef}/text`,
   { server: false },
 );
 const text = computed(() => ({
@@ -69,11 +57,11 @@ const failed = computed(
  */
 const { data: tabs } = await useAsyncData(
   // The turn count is in the key: a new turn in the conversation fetches the window again.
-  `turn-tabs-${view.environmentId}-${parsed.data}-${detail.value?.conversation?.turnCount ?? 0}`,
+  `turn-tabs-${view.environmentId}-${turnRef}-${detail.value?.conversation?.turnCount ?? 0}`,
   async (): Promise<TurnSummary[]> => {
     try {
       return await requestFetch<TurnSummary[]>(
-        `/api/environments/${eid}/turns/${parsed.data}/neighbours`,
+        `/api/environments/${eid}/turns/${turnRef}/neighbours`,
       );
     } catch {
       return [];
@@ -157,11 +145,11 @@ function queryString(v: unknown): string | null {
           class="mt-3"
           :turns="tabs ?? []"
           :current-id="turn.id"
-          :prev-id="turn.conversation.prevTurnId"
-          :next-id="turn.conversation.nextTurnId"
+          :prev-ref="turn.conversation.prevTurnRef"
+          :next-ref="turn.conversation.nextTurnRef"
           :position="turn.conversation.position"
           :turn-count="turn.conversation.turnCount"
-          :turn-to="(id) => view.pathOf(`turns/${id}`)"
+          :turn-to="(ref) => view.pathOf(`turns/${ref}`)"
         />
         <StoppedSignals :signals="stopped" class="mt-3" />
         <div :key="turn.id" class="mt-6 flex flex-col gap-6">

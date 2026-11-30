@@ -17,12 +17,12 @@ const props = defineProps<{
   turns: TurnSummary[];
   currentId: number;
   /** Previous and next turn, from the server: the tabs never decide them. */
-  prevId: number | null;
-  nextId: number | null;
+  prevRef: string | null;
+  nextRef: string | null;
   /** 1-based position of the open turn and the turns of the conversation. */
   position: number;
   turnCount: number;
-  turnTo: (turnId: number) => RouteLocationRaw;
+  turnTo: (turnRef: string) => RouteLocationRaw;
 }>();
 
 const index = computed(() =>
@@ -39,7 +39,7 @@ const hiddenAfter = computed(() =>
 );
 const steps = computed(() => [
   {
-    id: props.prevId,
+    ref: props.prevRef,
     icon: ChevronLeft,
     label: "Previous turn",
     keys: "ArrowLeft",
@@ -47,7 +47,7 @@ const steps = computed(() => [
     testid: "turn-prev",
   },
   {
-    id: props.nextId,
+    ref: props.nextRef,
     icon: ChevronRight,
     label: "Next turn",
     keys: "ArrowRight",
@@ -75,7 +75,7 @@ function issuesOf(tab: TurnSummary): string {
 /** Key to the turn it opens: previous or next. */
 const TARGET: Record<
   string,
-  (prev: number | null, next: number | null) => number | null
+  (prev: string | null, next: string | null) => string | null
 > = {
   ArrowLeft: (prev) => prev,
   k: (prev) => prev,
@@ -110,7 +110,7 @@ useEventListener(
   (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     if (typing(e.target) || inOverlay(e.target)) return;
-    const to = TARGET[e.key]?.(props.prevId, props.nextId) ?? null;
+    const to = TARGET[e.key]?.(props.prevRef, props.nextRef) ?? null;
     if (to === null) return;
     e.preventDefault();
     void navigateTo(props.turnTo(to));
@@ -134,7 +134,7 @@ useEventListener(
       </li>
       <li v-for="t in turns" :key="t.id">
         <NuxtLink
-          :to="turnTo(t.id)"
+          :to="turnTo(t.ref)"
           :class="[
             'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm tabular-nums',
             t.id === currentId
@@ -143,7 +143,7 @@ useEventListener(
           ]"
           :aria-current="t.id === currentId ? 'step' : undefined"
           :title="issuesOf(t)"
-          :data-testid="`turn-tab-${t.id}`"
+          :data-testid="`turn-tab-${t.ref}`"
           :data-tone="tabTone(t.omissionsByKind) ?? 'none'"
         >
           <span
@@ -169,8 +169,8 @@ useEventListener(
     <div class="flex gap-1">
       <template v-for="s in steps" :key="s.testid">
         <NuxtLink
-          v-if="s.id !== null"
-          :to="turnTo(s.id)"
+          v-if="s.ref !== null"
+          :to="turnTo(s.ref)"
           class="inline-flex size-8 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground"
           :aria-label="s.label"
           :aria-keyshortcuts="s.keys"

@@ -130,11 +130,11 @@ function clearFilter(): void {
   setFilter({});
 }
 
-const turnTo = (row: { turnId: number }) => env.pathOf(`turns/${row.turnId}`);
-const conversationTo = (row: { conversationId: number | null }) =>
-  row.conversationId === null
+const turnTo = (row: { turnRef: string }) => env.pathOf(`turns/${row.turnRef}`);
+const conversationTo = (row: { conversationRef: string | null }) =>
+  row.conversationRef === null
     ? null
-    : env.pathOf(`conversations/${row.conversationId}`);
+    : env.pathOf(`conversations/${row.conversationRef}`);
 </script>
 
 <template>
