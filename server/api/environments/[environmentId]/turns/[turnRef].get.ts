@@ -154,6 +154,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
               key,
             );
           },
+          (itemId) => (sourceOf.get(itemId) ?? null) !== null,
         ),
         row.turn.conversationId === null || row.conversationFirstSeen === null
           ? null

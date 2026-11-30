@@ -227,6 +227,12 @@ export interface ItemLineage {
     level: ObserverLevel | null;
   };
   hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  /**
+   * The server looked the versions of this item up in the series of its source (it knew the
+   * source). False: no lookup happened, so a null `versionFacts` (here, on `published`, on `latest`
+   * and on the item's own `version`) says nothing about the ingestion.
+   */
+  versionsLookedUp: boolean;
   /** Source state now, read at query time; null = the source was never observed or has no id. */
   latest: LatestSource | null;
   confidence: (typeof LINEAGE_CONFIDENCES)[number];

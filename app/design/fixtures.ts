@@ -482,6 +482,7 @@ function item(
         level: null,
       },
       hashOrigin: null,
+      versionsLookedUp: false,
       latest: null,
       confidence: "unresolved",
       indexNames: [],

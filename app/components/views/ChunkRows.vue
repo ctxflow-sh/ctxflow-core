@@ -239,17 +239,17 @@ watch(
               versionLabel(
                 r.item.lineage.latest.version,
                 r.item.lineage.latest.versionFacts,
-                true,
+                r.item.lineage.versionsLookedUp,
               )
             }}</span>
             <code
               v-if="
-                r.item.lineage.latest.version !== null &&
+                declaredVersion(r.item.lineage.latest.version) !== null &&
                 r.item.lineage.latest.version !==
                   versionLabel(
                     r.item.lineage.latest.version,
                     r.item.lineage.latest.versionFacts,
-                    true,
+                    r.item.lineage.versionsLookedUp,
                   )
               "
               class="font-mono text-xs text-muted-foreground"

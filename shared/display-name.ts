@@ -154,12 +154,9 @@ function versionName(e: VersionEntity): DisplayName {
     return { label: value, origin: "derived" };
   }
   if (e.versionOrdinal === null) {
+    if (value === null) return { label: "no version", origin: "derived" };
     // Looked up and absent: not read by the ingestion. Not looked up: the raw value, nothing more.
-    const unread = e.searched ? NOT_READ : (value ?? "");
-    return {
-      label: value === null ? "no version" : unread,
-      origin: "derived",
-    };
+    return { label: e.searched ? NOT_READ : value, origin: "derived" };
   }
   const seen = validTime(e.firstSeenAt);
   return {

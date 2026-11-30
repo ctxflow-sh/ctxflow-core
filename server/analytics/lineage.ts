@@ -92,6 +92,8 @@ export async function itemLineages(
     contextItemId: number,
     key: string | null,
   ) => VersionFacts | null,
+  /** The item's source is known, so `versionFacts` looked its series up. */
+  looksUp: (contextItemId: number) => boolean,
 ): Promise<Map<number, ItemLineage>> {
   const result = new Map<number, ItemLineage>();
   if (ids.length === 0) return result;
@@ -137,6 +139,7 @@ export async function itemLineages(
         level: r.publishedLevel,
       },
       hashOrigin: r.hashOrigin,
+      versionsLookedUp: looksUp(r.contextItemId),
       latest: latestOf(
         versionFacts(
           r.contextItemId,

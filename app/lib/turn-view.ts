@@ -6,6 +6,7 @@
 import type { Component } from "vue";
 import { CircleHelp, FileClock, Split, Trash2 } from "@lucide/vue";
 import {
+  DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   type ContextItemView,
@@ -84,11 +85,15 @@ export function nowVersion(l: ContextItemView["lineage"]): string | null {
     return declaredVersion(l.published.version) === null &&
       l.published.versionFacts === null
       ? null
-      : versionLabel(l.published.version, l.published.versionFacts, true);
+      : versionLabel(
+          l.published.version,
+          l.published.versionFacts,
+          l.versionsLookedUp,
+        );
   }
   if (declaredVersion(now.version) === null && now.versionFacts === null)
     return null;
-  return versionLabel(now.version, now.versionFacts, true);
+  return versionLabel(now.version, now.versionFacts, l.versionsLookedUp);
 }
 
 /** The mark of a chunk row: stale or unclear sources are marked, an unknown one says so quietly. */
@@ -128,13 +133,20 @@ function chunkRowOf(item: ContextItemView): ChunkRow {
     chunkOrdinal: item.chunkOrdinal,
   });
   const declared = declaredVersion(item.declaredC1?.[DECLARED_SOURCE_VERSION]);
+  const searched = item.lineage.versionsLookedUp;
+  const servedHash = item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
   return {
     item,
     document: parts.document,
     ordinal: parts.chunk,
     version:
-      declared === null ? null : versionLabel(declared, item.version, true),
-    servedVersion: versionLabel(declared, item.version, true),
+      declared === null ? null : versionLabel(declared, item.version, searched),
+    // A served hash that was looked up and is not in the series reads like an unread version.
+    servedVersion: versionLabel(
+      declared ?? (searched ? servedHash : null),
+      item.version,
+      searched,
+    ),
     versionRaw: declared,
     flag: flagOf(item),
   };

@@ -155,11 +155,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
           select distinct coalesce(nullif(i.declared_c1 ->> 'ctxflow.source_id', ''), '') as source_id
           from context_item i where i.environment_id = ${tenant.environmentId}) d
         left join (
-          select coalesce(nullif(ci.declared_c1 ->> 'ctxflow.source_id', ''), '') as source_id,
-            nullif(ci.declared_c1 ->> 'ctxflow.source_version', '') as version,
-            max(coalesce(c.started_at, t.started_at)) as last_at
-          from context_item ci join tool_call c on c.id = ci.tool_call_id join turn t on t.id = c.turn_id
-          where ci.environment_id = ${tenant.environmentId} group by 1, 2) v using (source_id)
+          select coalesce(source_id, '') as source_id, source_version as version,
+            max(retrieved_at) as last_at
+          from consulted_item
+          where environment_id = ${tenant.environmentId} and source_version is not null
+          group by 1, 2) v using (source_id)
         group by d.source_id) docs`;
     expect(documents).toBeGreaterThan(0);
     await page.getByTestId("nav-documents").click();

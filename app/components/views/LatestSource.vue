@@ -76,7 +76,7 @@ function label(
   hash: string | null,
   level?: string,
 ): string {
-  const v = versionLabel(version, facts, true);
+  const v = versionLabel(version, facts, l.value.versionsLookedUp);
   if (hash !== null) return `${v} · ${shortHash(hash)}`;
   return level === "N1" ? `${v} · no hash at N1` : `${v} · no hash`;
 }
