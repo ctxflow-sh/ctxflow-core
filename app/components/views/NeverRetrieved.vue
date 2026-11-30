@@ -2,7 +2,8 @@
 /**
  * The "Never retrieved" tab of Catalog: live chunks of the index that no agent retrieved in the
  * range, by document or by chunk. Renders one `NeverRetrieved` response; every figure, ratio and
- * status comes from the API. The tab links go in the `tabs` slot.
+ * status comes from the API. The tab links go in the `tabs` slot. The documents level is a table
+ * from `md` and a card per document below it.
  */
 import { CircleHelp, PartyPopper } from "@lucide/vue";
 import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
@@ -20,6 +21,14 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatRatio } from "@/lib/format";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_LABELLED,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 
 const props = defineProps<{
   data: NeverRetrieved;
@@ -143,8 +152,12 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
     </div>
 
     <div v-else-if="page" class="rounded-lg border border-border bg-card">
-      <Table v-if="page.level === 'documents'" data-testid="never-documents">
-        <TableHeader>
+      <Table
+        v-if="page.level === 'documents'"
+        :class="CARD_TABLE"
+        data-testid="never-documents"
+      >
+        <TableHeader :class="CARD_HEAD">
           <TableRow>
             <TableHead>Document</TableHead>
             <TableHead class="text-right">Never</TableHead>
@@ -152,18 +165,24 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             <TableHead>Since</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody :class="CARD_BODY">
           <TableRow
             v-for="d in page.items"
             :key="d.sourceId === null ? 'null' : `id:${d.sourceId}`"
-            :class="d.sourceId === null ? 'bg-warning/5' : ''"
+            :class="[
+              CARD_ROW,
+              'max-md:grid-cols-1',
+              d.sourceId === null ? 'bg-warning/5' : '',
+            ]"
             data-testid="never-doc-row"
             :data-source-id="d.sourceId ?? 'unknown'"
           >
-            <TableCell>
-              <span v-if="d.sourceId" class="font-mono text-[13px]">{{
-                d.sourceId
-              }}</span>
+            <TableCell :class="CARD_CELL">
+              <span
+                v-if="d.sourceId"
+                class="font-mono text-[13px] max-md:block max-md:truncate"
+                >{{ d.sourceId }}</span
+              >
               <span
                 v-else
                 class="flex items-center gap-2 text-sm"
@@ -180,7 +199,10 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
                 in {{ d.indexCount }} indexes
               </p>
             </TableCell>
-            <TableCell class="text-right tabular-nums"
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="text-right tabular-nums max-md:text-sm"
+              data-label="Never"
               ><StatusChip
                 v-if="d.fullyNeverRetrieved"
                 kind="never"
@@ -189,12 +211,18 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
                 data-testid="never-fully"
               /><strong>{{ d.neverRetrievedChunks }}</strong></TableCell
             >
-            <TableCell class="text-right tabular-nums text-muted-foreground">{{
-              d.liveChunks
-            }}</TableCell>
-            <TableCell class="text-muted-foreground">{{
-              formatDateTime(d.inIndexSince)
-            }}</TableCell>
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="text-right tabular-nums text-muted-foreground max-md:text-sm"
+              data-label="Live"
+              >{{ d.liveChunks }}</TableCell
+            >
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="text-muted-foreground max-md:text-sm"
+              data-label="Since"
+              >{{ formatDateTime(d.inIndexSince) }}</TableCell
+            >
           </TableRow>
         </TableBody>
       </Table>

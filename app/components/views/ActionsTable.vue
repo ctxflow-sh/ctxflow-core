@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * Tool calls by end user: identity, tool (with where it ran behind an (i)), status, time, conversation (its name) and turn
- * ("Turn N" as the turn page shows it, plain "Turn" for a turn with no conversation).
+ * ("Turn N" as the turn page shows it, plain "Turn" for a turn with no conversation). A table from
+ * `md`; below it a card of three lines: tool and status, end user and time, conversation and turn.
  */
 import type { RouteLocationRaw } from "vue-router";
 import type { ActionCall } from "#shared/actions";
@@ -16,6 +17,13 @@ import {
 } from "@/components/ui/table";
 import { formatDateTime, statusHint, statusLabel } from "@/lib/format";
 import { displayName, turnLabel } from "#shared/display-name";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 
 const props = defineProps<{
   rows: ActionCall[];
@@ -46,8 +54,8 @@ const names = computed(
 
 <template>
   <div class="rounded-lg border border-border bg-card">
-    <Table data-testid="actions-table">
-      <TableHeader>
+    <Table :class="CARD_TABLE" data-testid="actions-table">
+      <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>End user</TableHead>
           <TableHead>Tool</TableHead>
@@ -57,21 +65,30 @@ const names = computed(
           <TableHead class="text-right">Turn</TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody :class="CARD_BODY">
         <TableRow
           v-for="a in rows"
           :key="a.id"
+          :class="CARD_ROW"
           data-testid="action-row"
           :data-status="a.status ?? 'unknown'"
           :data-tool-call-id="a.id"
         >
-          <TableCell class="font-mono text-[13px]" data-testid="action-user">
+          <TableCell
+            :class="CARD_CELL"
+            class="font-mono text-[13px] max-md:col-start-1 max-md:row-start-2 max-md:truncate"
+            data-testid="action-user"
+          >
             <span v-if="a.userRef !== null">{{ a.userRef }}</span>
             <span v-else class="font-sans text-muted-foreground"
               >unattributed</span
             >
           </TableCell>
-          <TableCell class="font-mono text-[13px]" data-testid="action-tool">
+          <TableCell
+            :class="CARD_CELL"
+            class="font-mono text-[13px] max-md:col-start-1 max-md:row-start-1"
+            data-testid="action-tool"
+          >
             <span class="inline-flex items-center gap-1"
               >{{ a.toolName
               }}<InfoPopover
@@ -85,7 +102,10 @@ const names = computed(
                 testid="action-where"
             /></span>
           </TableCell>
-          <TableCell>
+          <TableCell
+            :class="CARD_CELL"
+            class="max-md:col-start-2 max-md:row-start-1 max-md:empty:hidden"
+          >
             <span
               v-if="statusLabel(a.status) !== null"
               class="text-sm text-destructive"
@@ -94,10 +114,15 @@ const names = computed(
               >{{ statusLabel(a.status) }}</span
             >
           </TableCell>
-          <TableCell class="text-muted-foreground">{{
-            formatDateTime(a.occurredAt)
-          }}</TableCell>
-          <TableCell class="max-w-72 text-sm text-muted-foreground">
+          <TableCell
+            :class="CARD_CELL"
+            class="text-muted-foreground max-md:col-start-2 max-md:row-start-2 max-md:text-right max-md:text-sm"
+            >{{ formatDateTime(a.occurredAt) }}</TableCell
+          >
+          <TableCell
+            :class="CARD_CELL"
+            class="max-w-72 text-sm text-muted-foreground max-md:col-start-1 max-md:row-start-3 max-md:max-w-none"
+          >
             <NuxtLink
               v-if="
                 conversationTo && conversationTo(a) !== null && names.get(a.id)
@@ -111,7 +136,10 @@ const names = computed(
             <span v-else-if="names.get(a.id)">{{ names.get(a.id) }}</span>
             <span v-else class="font-mono text-xs">none</span>
           </TableCell>
-          <TableCell class="text-right">
+          <TableCell
+            :class="CARD_CELL"
+            class="text-right max-md:col-start-2 max-md:row-start-3"
+          >
             <NuxtLink
               :to="turnTo(a)"
               class="font-mono text-[13px] text-primary hover:underline"

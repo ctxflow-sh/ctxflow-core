@@ -15,6 +15,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime, shortHash, versionLabel } from "@/lib/format";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_LABELLED,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 import type {
   Figure,
   SourceFreshness,
@@ -142,8 +150,8 @@ function fig(k: keyof SourcesTotals): Figure<number> {
     </div>
 
     <div v-else class="rounded-lg border border-border bg-card">
-      <Table data-testid="sources-table">
-        <TableHeader>
+      <Table :class="CARD_TABLE" data-testid="sources-table">
+        <TableHeader :class="CARD_HEAD">
           <TableRow>
             <TableHead>Source</TableHead>
             <TableHead>Version</TableHead>
@@ -176,31 +184,47 @@ function fig(k: keyof SourcesTotals): Figure<number> {
             <TableHead />
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody :class="CARD_BODY">
           <TableRow
             v-for="r in data.items"
             :key="`${r.sourceName}/${r.sourceId}`"
-            :class="r.deletedStillIndexed.value ? 'bg-destructive/5' : ''"
+            :class="[
+              CARD_ROW,
+              'max-md:grid-cols-1',
+              r.deletedStillIndexed.value ? 'bg-destructive/5' : '',
+            ]"
             data-testid="source-row"
             :data-source-id="r.sourceId"
             :data-level="r.level"
           >
-            <TableCell class="whitespace-nowrap">
+            <TableCell
+              :class="[CARD_CELL, 'whitespace-nowrap max-md:truncate']"
+            >
               <span class="font-mono text-[13px]">{{ r.sourceId }}</span>
               <span class="ml-2 text-xs text-muted-foreground">{{
                 r.sourceName
               }}</span>
             </TableCell>
-            <TableCell>
+            <TableCell :class="[CARD_CELL, CARD_LABELLED]" data-label="Version">
               <span
-                class="text-xs"
+                class="text-xs max-md:text-sm"
                 :title="versionTitle(r)"
                 data-testid="cell-version"
                 >{{ versionLabel(r.version, r.versionFacts, true) }}</span
               >
             </TableCell>
-            <TableCell class="font-mono text-xs">{{ r.op }}</TableCell>
-            <TableCell class="whitespace-nowrap" data-testid="cell-changed">
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="font-mono text-xs"
+              data-label="Op"
+              >{{ r.op }}</TableCell
+            >
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="whitespace-nowrap"
+              data-label="Changed"
+              data-testid="cell-changed"
+            >
               <template v-if="r.lastChangedAt">{{
                 formatDateTime(r.lastChangedAt)
               }}</template>
@@ -209,34 +233,43 @@ function fig(k: keyof SourcesTotals): Figure<number> {
               >
             </TableCell>
             <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
               class="text-right tabular-nums"
+              data-label="Chunks"
               data-testid="cell-chunks"
             >
               <template v-if="r.liveChunks.value !== null">{{
                 r.liveChunks.value
               }}</template>
-              <StatusChip v-else kind="na" icon-only />
+              <StatusChip v-else kind="na" icon-only word-below-md />
             </TableCell>
-            <TableCell data-testid="cell-current">
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              data-label="Index"
+              data-testid="cell-current"
+            >
               <StatusChip
                 v-if="r.indexUpToDate.value !== null"
                 :kind="r.indexUpToDate.value ? 'ok' : 'warning'"
                 icon-only
+                word-below-md
                 :label="r.indexUpToDate.value ? 'current' : 'behind'"
               />
               <StatusChip
                 v-else
                 kind="na"
                 icon-only
+                word-below-md
                 :label="r.level === 'N1' ? 'needs content hashes' : 'n/a'"
                 :data-testid="r.level === 'N1' ? 'cell-needs-n2' : undefined"
               />
             </TableCell>
-            <TableCell>
+            <TableCell :class="[CARD_CELL, 'max-md:empty:hidden']">
               <StatusChip
                 v-if="r.deletedStillIndexed.value"
                 kind="deleted"
                 icon-only
+                word-below-md
                 label="deleted in source, still in index"
                 data-testid="flag-deleted-indexed"
               />

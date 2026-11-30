@@ -46,6 +46,8 @@ const props = defineProps<{
   label?: string;
   /** Icon only; the word stays for screen readers. */
   iconOnly?: boolean;
+  /** With `iconOnly`, show the word below `md` (a card has room for it). */
+  wordBelowMd?: boolean;
 }>();
 const spec = computed(() => SPEC[props.kind]);
 const text = computed(() => props.label ?? spec.value.label);
@@ -61,6 +63,8 @@ const text = computed(() => props.label ?? spec.value.label);
     :title="iconOnly ? text : undefined"
   >
     <component :is="spec.icon" class="size-3.5 shrink-0" aria-hidden="true" />
-    <span :class="iconOnly ? 'sr-only' : ''">{{ text }}</span>
+    <span :class="iconOnly ? (wordBelowMd ? 'md:sr-only' : 'sr-only') : ''">{{
+      text
+    }}</span>
   </span>
 </template>

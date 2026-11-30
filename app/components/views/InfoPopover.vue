@@ -37,7 +37,11 @@ defineProps<{
     >
       <Info class="size-3.5" aria-hidden="true" />
     </PopoverTrigger>
-    <PopoverContent class="flex flex-col gap-2 text-[13px]" align="start">
+    <PopoverContent
+      class="flex flex-col gap-2 text-[13px]"
+      align="start"
+      :collision-padding="8"
+    >
       <slot />
       <p v-if="text" data-testid="info-text">{{ text }}</p>
       <p v-if="unlockedBy" data-testid="figure-unlocked-by">

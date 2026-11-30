@@ -300,4 +300,31 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       /\bN[12]\b|Level/,
     );
   });
+
+  await test.step("5-1 phone width, no page scroll", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const env = page.url().replace(/\/(sources|documents)(\?.*)?$/, "");
+    const views = [
+      "",
+      "/conversations",
+      "/tools",
+      "/documents",
+      "/documents?tab=never-retrieved",
+      "/sources",
+      "/index-health",
+      "/data-received",
+      "/keys",
+    ];
+    for (const view of views) {
+      await page.goto(`${env}${view}`);
+      await expect(page.getByTestId("view-title")).toBeVisible();
+      const width = await page.evaluate(
+        () => document.documentElement.scrollWidth,
+      );
+      expect(width, view).toBeLessThanOrEqual(390);
+    }
+    await page.goto(`${env}/conversations`);
+    await expect(page.getByTestId("filters-open")).toBeVisible();
+    await expect(page.getByTestId("issue-filter")).toBeHidden();
+  });
 });

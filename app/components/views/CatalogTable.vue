@@ -4,7 +4,7 @@
  * expands to its chunks. Retrievals with no declared source form one "Unattributed" group, which
  * the server lists after the attributed documents (last row of the last page); on the other pages
  * a one-line summary from `coverage` tells how many there are. "Retrieved" opens the conversations that
- * retrieved the document.
+ * retrieved the document. A table from `md`; below it a card per document.
  */
 import type { RouteLocationRaw } from "vue-router";
 import { ChevronRight } from "@lucide/vue";
@@ -20,6 +20,13 @@ import {
 } from "@/components/ui/table";
 import { formatDateTime, versionLabel } from "@/lib/format";
 import UnattributedNote from "@/components/views/UnattributedNote.vue";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_LABELLED,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 
 type Doc = DocumentsPage["items"][number];
 
@@ -87,8 +94,8 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
     </div>
 
     <div class="rounded-lg border border-border bg-card">
-      <Table data-testid="catalog-table">
-        <TableHeader>
+      <Table :class="CARD_TABLE" data-testid="catalog-table">
+        <TableHeader :class="CARD_HEAD">
           <TableRow>
             <TableHead class="w-8" />
             <TableHead>Document</TableHead>
@@ -98,17 +105,17 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
             <TableHead>Last retrieved</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody :class="CARD_BODY">
           <template v-for="d in page.items" :key="keyOf(d)">
             <TableRow
               v-if="d.sourceId === null"
-              class="bg-warning/5 hover:bg-warning/5"
+              class="bg-warning/5 hover:bg-warning/5 max-md:block"
               data-testid="catalog-unattributed-group"
             >
               <th
                 scope="rowgroup"
                 :colspan="6"
-                class="px-2 py-3 text-left align-middle font-normal"
+                class="px-2 py-3 text-left align-middle font-normal max-md:block max-md:px-4"
               >
                 <UnattributedNote
                   :count="d.retrieved"
@@ -117,13 +124,13 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
               </th>
             </TableRow>
             <TableRow
-              class="cursor-pointer"
+              class="cursor-pointer max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:gap-x-2 max-md:gap-y-1 max-md:px-4 max-md:py-2.5"
               :class="d.sourceId === null ? 'bg-warning/5' : ''"
               data-testid="catalog-doc-row"
               :data-source-id="d.sourceId ?? 'unknown'"
               @click="toggle(d)"
             >
-              <TableCell>
+              <TableCell :class="CARD_CELL" class="max-md:row-span-1">
                 <button
                   type="button"
                   class="grid size-6 place-items-center rounded hover:bg-accent"
@@ -140,7 +147,7 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
                   />
                 </button>
               </TableCell>
-              <TableCell>
+              <TableCell :class="CARD_CELL" class="max-md:truncate">
                 <span v-if="d.sourceId" class="font-mono text-[13px]">{{
                   d.sourceId
                 }}</span>
@@ -157,11 +164,16 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
                   >
                 </span>
               </TableCell>
-              <TableCell class="text-right tabular-nums">{{
-                d.chunks
-              }}</TableCell>
               <TableCell
-                class="text-right tabular-nums"
+                :class="[CARD_CELL, CARD_LABELLED]"
+                class="text-right tabular-nums max-md:col-start-2 max-md:text-sm"
+                data-label="Chunks"
+                >{{ d.chunks }}</TableCell
+              >
+              <TableCell
+                :class="[CARD_CELL, CARD_LABELLED]"
+                class="text-right tabular-nums max-md:col-start-2 max-md:text-sm"
+                data-label="Retrieved"
                 data-testid="cell-retrieved"
               >
                 <NuxtLink
@@ -179,7 +191,12 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
                   >in {{ d.turns }} turns</span
                 >
               </TableCell>
-              <TableCell data-testid="cell-versions">
+              <TableCell
+                :class="[CARD_CELL, CARD_LABELLED]"
+                class="max-md:col-start-2 max-md:text-sm"
+                data-label="Versions"
+                data-testid="cell-versions"
+              >
                 <span
                   v-if="d.versions[0]"
                   class="text-xs"
@@ -203,17 +220,20 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
                   >none declared</span
                 >
               </TableCell>
-              <TableCell class="text-muted-foreground">{{
-                formatDateTime(d.lastRetrievedAt)
-              }}</TableCell>
+              <TableCell
+                :class="[CARD_CELL, CARD_LABELLED]"
+                class="text-muted-foreground max-md:col-start-2 max-md:text-sm"
+                data-label="Last retrieved"
+                >{{ formatDateTime(d.lastRetrievedAt) }}</TableCell
+              >
             </TableRow>
             <TableRow
               v-if="open === keyOf(d)"
-              class="bg-muted/30 hover:bg-muted/30"
+              class="bg-muted/30 hover:bg-muted/30 max-md:block"
               data-testid="catalog-chunks"
             >
-              <TableCell />
-              <TableCell :colspan="5" class="py-3">
+              <TableCell class="max-md:hidden" />
+              <TableCell :colspan="5" class="py-3 max-md:block max-md:px-4">
                 <template v-if="chunks && chunks.sourceId === d.sourceId">
                   <p
                     v-if="chunks.items.length === 0"
