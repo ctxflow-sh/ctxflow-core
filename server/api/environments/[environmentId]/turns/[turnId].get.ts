@@ -125,12 +125,31 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         item,
         sourceId: declaredOf(item.declaredC1, DECLARED_SOURCE_ID),
       }));
-      const [lineage, context, ordinals, versions] = await Promise.all([
+      // Version numbers of the documents of the turn, needed to number the newest source version.
+      const versions = await sourceVersions(
+        tx,
+        chain,
+        declared.flatMap(({ sourceId }) =>
+          sourceId === null ? [] : [sourceId],
+        ),
+      );
+      const sourceOf = new Map(
+        declared.map(({ item, sourceId }) => [item.id, sourceId]),
+      );
+      const [lineage, context, ordinals] = await Promise.all([
         itemLineages(
           tx,
           chain,
           turnId,
           kept.map(({ item }) => item.id),
+          (itemId, latest) => {
+            const sourceId = sourceOf.get(itemId) ?? null;
+            return versionFactsOf(
+              sourceId === null ? undefined : versions.get(sourceId),
+              latest.version,
+              latest.hash,
+            );
+          },
         ),
         row.turn.conversationId === null
           ? null
@@ -149,13 +168,6 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
               sourceId,
               itemRef: item.itemRef,
             })),
-        ),
-        sourceVersions(
-          tx,
-          chain,
-          declared.flatMap(({ sourceId }) =>
-            sourceId === null ? [] : [sourceId],
-          ),
         ),
       ]);
       return {
@@ -200,7 +212,6 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     }
     const sourceId = declaredOf(item.declaredC1, DECLARED_SOURCE_ID);
     const source = sourceId === null ? undefined : versions.get(sourceId);
-    const latest = itemLineage.latest;
     list.push({
       rank: item.rank,
       kind: item.kind,
@@ -217,20 +228,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         declaredOf(item.declaredC1, DECLARED_SOURCE_HASH),
       ),
       sourceTitle: null,
-      lineage:
-        latest === null
-          ? itemLineage
-          : {
-              ...itemLineage,
-              latest: {
-                ...latest,
-                versionFacts: versionFactsOf(
-                  source,
-                  latest.version,
-                  latest.hash,
-                ),
-              },
-            },
+      lineage: itemLineage,
     });
     byCall.set(item.toolCallId, list);
   }

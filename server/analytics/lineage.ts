@@ -22,6 +22,7 @@ import {
   type C6ReasonCode,
   type ItemLineage,
   type LatestSource,
+  type VersionFacts,
   type ObserverLevel,
 } from "#shared/lineage";
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
@@ -49,6 +50,7 @@ function unlockedBy(
 
 /** The newest source event of a view row as `LatestSource`; null when the source was never observed. */
 function latestOf(
+  versionFacts: VersionFacts | null,
   r: Pick<
     typeof view.$inferSelect,
     | "latestObservedAt"
@@ -67,8 +69,7 @@ function latestOf(
   }
   return {
     version: r.latestVersion,
-    // Filled by the caller that knows the source's versions (the turn detail).
-    versionFacts: null,
+    versionFacts,
     hash: r.latestHash,
     observedAt: new Date(r.latestObservedAt).toISOString(),
     deleted: r.latestDeleted,
@@ -76,12 +77,20 @@ function latestOf(
   };
 }
 
-/** Lineage of the context items `ids` of the turn, by item id (items not in the environment are absent). */
+/**
+ * Lineage of the context items `ids` of the turn, by item id (items not in the environment are
+ * absent). `latestVersion` gives the facts of the newest source version of an item (its source's
+ * numbering is the caller's to know).
+ */
 export async function itemLineages(
   tx: TenantTx,
   chain: LedgerContext,
   turnId: number,
   ids: number[],
+  latestVersion: (
+    contextItemId: number,
+    latest: { version: string | null; hash: string | null },
+  ) => VersionFacts | null,
 ): Promise<Map<number, ItemLineage>> {
   const result = new Map<number, ItemLineage>();
   if (ids.length === 0) return result;
@@ -123,7 +132,13 @@ export async function itemLineages(
         level: r.publishedLevel,
       },
       hashOrigin: r.hashOrigin,
-      latest: latestOf(r),
+      latest: latestOf(
+        latestVersion(r.contextItemId, {
+          version: r.latestVersion,
+          hash: r.latestHash,
+        }),
+        r,
+      ),
       confidence: r.confidence,
       indexNames: r.indexNames,
       indexEventIds: r.indexEventIds,

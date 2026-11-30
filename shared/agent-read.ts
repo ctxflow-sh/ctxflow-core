@@ -95,7 +95,8 @@ export interface AgentRef {
  * What a conversation was about, as raw facts for its name (`displayName`, kind `conversation`).
  * Documents are C1 `source_id`s of the chunks it retrieved, ordered by the turns that retrieved
  * them (most first), then by first retrieval, then by `source_id`. Tools are the non-retrieval
- * tools it called, most calls first, then by name (a logical call counts once). Each list holds at
+ * tools it called (a call with a retrieval row, named or not, is left out), most calls first,
+ * then by name (a logical call counts once). Each list holds at
  * most `TOPICS_SHOWN` names; the count is of all.
  */
 export interface ConversationTopics {

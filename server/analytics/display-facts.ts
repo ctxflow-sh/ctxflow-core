@@ -15,7 +15,7 @@ import { contextItem, sourceEvent, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { boundKey } from "../normalize/keys";
 import type { TenantTx } from "../utils/tenant";
-import { isToolCall, logicalCallKey, logicalToolCall } from "./slice";
+import { logicalCallKey } from "./slice";
 
 /** `(a, b, c)` of bound values, for an `in` list. */
 function inList(values: readonly (string | number)[]): SQL {
@@ -54,6 +54,8 @@ export async function conversationTopics(
     and ${turn.environmentId} = ${chain.environmentId}
     and ${turn.conversationId} in ${inList(ids)}`;
   const sourceId = sql`nullif(${contextItem.declaredC1} ->> 'ctxflow.source_id', '')`;
+  // A row of kind `tool` (or none): not a retrieval, not a rerank.
+  const plainTool = sql`coalesce(${toolCall.kind}, 'tool') = 'tool'`;
   const rows = await tx.execute(sql`
     with docs as (
       select ${turn.conversationId} as conversation_id, ${sourceId} as name,
@@ -72,12 +74,13 @@ export async function conversationTopics(
       from docs),
     calls as (
       select ${turn.conversationId} as conversation_id,
-        min(${toolCall.toolName}) filter (where ${isToolCall}) as name
+        min(${toolCall.toolName}) filter (where ${plainTool}) as name
       from ${toolCall}
       join ${turn} on ${turn.id} = ${toolCall.turnId}
       where ${inScope}
       group by ${turn.conversationId}, ${turn.id}, ${logicalCallKey}
-      having ${logicalToolCall}),
+      -- A logical call with a retrieval row (a named retrieval tool, or the client side of one) is no topic tool.
+      having bool_or(${plainTool}) and not bool_or(${toolCall.kind} = 'retrieval')),
     tools as (
       select conversation_id, name, count(*) as n from calls group by 1, 2),
     ranked_tools as (
@@ -227,6 +230,10 @@ export async function sourceVersions(
       where ${contextItem.tenantId} = ${scope.tenantId}
         and ${contextItem.projectId} = ${scope.projectId}
         and ${inEnv(sql`${contextItem.environmentId}`)}
+        and ${contextItem.sourceMd5} in ${sql`(${sql.join(
+          ids.map((id) => sql`md5(${id})`),
+          sql`, `,
+        )})`}
         and ${contextItem.sourceKey} in ${inList(keys)}
       union all
       select ${sourceEvent.sourceId}, ${sourceEvent.version}, ${sourceEvent.sourceHash},
