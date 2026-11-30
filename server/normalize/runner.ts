@@ -222,6 +222,7 @@ function reportAdapterFailure(
   count(`adapter_failures.${adapter.name}@${adapter.version}`);
   if (drafted.adapterFailures > ADAPTER_LOG_CAP) return;
   logEvent(
+    "warn",
     "normalize.adapter_failed",
     {
       adapter: adapter.name,
@@ -253,7 +254,7 @@ function draftEvent(
   const scope = content.scopes.get(event.scope_hash);
   if (resource === undefined || scope === undefined) {
     if (isNew) {
-      logEvent("normalize.span_without_context", { seq: event.seq });
+      logEvent("warn", "normalize.span_without_context", { seq: event.seq });
       count("span_without_context");
     }
     return;
@@ -322,7 +323,7 @@ async function processEvents(
     const parsed = spanEventSchema.safeParse(row.payload);
     if (parsed.success) return [{ seq: row.seq, ...parsed.data }];
     if (row.seq > after) {
-      logEvent("normalize.span_unreadable", { seq: row.seq });
+      logEvent("warn", "normalize.span_unreadable", { seq: row.seq });
       count("span_unreadable");
     }
     return [];
@@ -349,7 +350,7 @@ async function processEvents(
   for (const event of events)
     draftEvent(event, content, options, after, drafted);
   if (drafted.adapterFailures > ADAPTER_LOG_CAP) {
-    logEvent("normalize.adapter_failed_more", {
+    logEvent("warn", "normalize.adapter_failed_more", {
       failures: drafted.adapterFailures,
       logged: ADAPTER_LOG_CAP,
     });
@@ -425,7 +426,7 @@ async function isolate(
         })
         .onConflictDoNothing();
       count("events_skipped");
-      logEvent("normalize.event_skipped", {
+      logEvent("error", "normalize.event_skipped", {
         tenantId: chain.tenantId,
         projectId: chain.projectId,
         environmentId: chain.environmentId,
@@ -500,7 +501,7 @@ async function resetIfStale(
           ),
         );
       count("adapter_replays");
-      logEvent("normalize.adapter_replay", {
+      logEvent("info", "normalize.adapter_replay", {
         tenantId: chain.tenantId,
         projectId: chain.projectId,
         environmentId: chain.environmentId,
@@ -641,6 +642,7 @@ async function recordFailure(
     );
     count("chain_failures");
     logEvent(
+      "error",
       "normalize.chain_failed",
       {
         tenantId: chain.tenantId,
@@ -652,7 +654,7 @@ async function recordFailure(
       error,
     );
   } catch (inner) {
-    logEvent("normalize.record_failure_failed", {
+    logEvent("error", "normalize.record_failure_failed", {
       tenantId: chain.tenantId,
       projectId: chain.projectId,
       environmentId: chain.environmentId,

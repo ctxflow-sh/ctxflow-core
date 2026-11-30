@@ -155,6 +155,7 @@ export async function sweepPending(): Promise<{
       failed += 1;
       count("sweep_failures");
       logEvent(
+        "error",
         "normalize.sweep_chain_failed",
         {
           tenantId: chain.tenantId,

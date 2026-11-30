@@ -1,4 +1,4 @@
-import { log } from "../log";
+import { log, type LogLevel } from "../log";
 
 /**
  * Logs and in-process counters of the normalizer. Logs carry names, ids and counts only, never
@@ -16,11 +16,12 @@ export function counterSnapshot(): Record<string, number> {
   return Object.fromEntries(counters);
 }
 
-/** One structured error line (see `server/log.ts`); `error` adds its name, code and stack frames. */
+/** One structured line at `level` (see `server/log.ts`); `error` adds its name, code and stack frames. */
 export function logEvent(
+  level: Exclude<LogLevel, "debug">,
   event: string,
   fields: Record<string, string | number | null>,
   error?: unknown,
 ): void {
-  log.error(event, fields, error);
+  log[level](event, fields, error);
 }
