@@ -1,7 +1,6 @@
-import { and, eq } from "drizzle-orm";
 import { createEnvironmentSchema } from "#shared/tenancy";
 import { slugify } from "#shared/slug";
-import { environment, project } from "../../../../db/schema";
+import { environment } from "../../../../db/schema";
 
 /** Creates an environment in a project of the active organization. */
 export default defineEventHandler(async (event) => {
@@ -21,18 +20,7 @@ export default defineEventHandler(async (event) => {
     return await withTenant(
       ctx,
       async (tx) => {
-        const [parent] = await tx
-          .select({ id: project.id })
-          .from(project)
-          .where(
-            and(eq(project.tenantId, ctx.tenantId), eq(project.id, projectId)),
-          );
-        if (!parent) {
-          throw createError({
-            statusCode: 404,
-            statusMessage: "Project not found",
-          });
-        }
+        await assertProjectInTenant(tx, ctx.tenantId, projectId);
         const [created] = await tx
           .insert(environment)
           .values({

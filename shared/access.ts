@@ -24,25 +24,24 @@ const viewerStatements = {
   apiKey: ["read"],
 } as const;
 
-/** Full control, including deleting the organization. */
-const owner = ac.newRole({
-  organization: ["update", "delete"],
-  member: ["create", "update", "delete"],
-  invitation: ["create", "cancel"],
-  project: ["create", "read", "update", "delete"],
-  environment: ["create", "read", "update", "delete"],
-  apiKey: ["create", "read", "revoke"],
-});
-
-/** Manages members, invitations, projects and environments; cannot delete the org. */
-const admin = ac.newRole({
+/** What an admin may do; the owner adds deleting the organization. */
+const adminStatements = {
   organization: ["update"],
   member: ["create", "update", "delete"],
   invitation: ["create", "cancel"],
   project: ["create", "read", "update", "delete"],
   environment: ["create", "read", "update", "delete"],
   apiKey: ["create", "read", "revoke"],
+} as const;
+
+/** Full control, including deleting the organization. */
+const owner = ac.newRole({
+  ...adminStatements,
+  organization: ["update", "delete"],
 });
+
+/** Manages members, invitations, projects and environments; cannot delete the org. */
+const admin = ac.newRole({ ...adminStatements });
 
 /** Reads everything; creates environments and manages API keys. */
 const member = ac.newRole({
