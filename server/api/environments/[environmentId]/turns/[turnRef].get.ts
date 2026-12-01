@@ -183,7 +183,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           tx,
           chain,
           declared
-            .filter(({ item }) => item.identified)
+            .filter(({ item }) => item.identified && item.kind === "chunk")
             .map(({ item, sourceId }) => ({
               sourceId,
               itemRef: item.itemRef,
