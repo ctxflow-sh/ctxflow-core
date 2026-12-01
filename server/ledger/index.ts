@@ -16,7 +16,7 @@ import {
   type JsonValue,
 } from "./canonical";
 
-export { canonicalJson, chainHash, type JsonValue } from "./canonical";
+export { type JsonValue } from "./canonical";
 
 /** Chain identity: where evidence is appended and read. */
 export interface LedgerContext {
@@ -26,7 +26,7 @@ export interface LedgerContext {
 }
 
 /** One span; `resource` and `scope` index into the batch lists. `span` holds its ids and times. */
-export interface LedgerSpan {
+interface LedgerSpan {
   resource: number;
   scope: number;
   span: JsonValue;
@@ -39,7 +39,7 @@ export interface LedgerBatch {
   spans: readonly LedgerSpan[];
 }
 
-export type ChainVerification =
+type ChainVerification =
   | { ok: true; length: number; headHash: string | null }
   | { ok: false; seq: number; reason: string };
 
@@ -47,7 +47,7 @@ export type ChainVerification =
 export class LedgerLimitError extends Error {}
 
 /** Cap on the canonical JSON of one append, so one request cannot hold the chain lock for long. */
-export const MAX_BATCH_CANONICAL_BYTES = 16 * 1024 * 1024;
+const MAX_BATCH_CANONICAL_BYTES = 16 * 1024 * 1024;
 
 type EventKind = "span" | "resource" | "scope";
 
@@ -300,6 +300,8 @@ export async function traceSpanTree(
  * every `hash` over the envelope (so `kind` and `received_at` are bound), the columns derived
  * from the payload (`trace_id`, `span_id`, `event_time`, `content_hash`), that every span
  * references a resource and a scope stored earlier, and the chain head. Read-only.
+ *
+ * @public Integrity verifier of the ledger API; no caller yet.
  */
 export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
   return withTenant(

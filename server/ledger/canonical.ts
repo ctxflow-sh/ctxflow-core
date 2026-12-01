@@ -64,7 +64,7 @@ export interface EnvelopeMeta {
 }
 
 /** Version of the hashed envelope; bump it if the envelope fields ever change. */
-export const ENVELOPE_VERSION = 1;
+const ENVELOPE_VERSION = 1;
 
 /**
  * Canonical JSON of the envelope `{v, tenant, project, environment, seq, kind, receivedAt,
