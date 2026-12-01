@@ -670,6 +670,7 @@ async function insertObserverEvents(
       ...keyOf(chain),
       sourceName: d.sourceName,
       sourceId: d.sourceId,
+      kind: d.kind,
       ...observedColumns(d),
       sourceHash: d.sourceHash,
       etag: d.etag,
@@ -680,7 +681,9 @@ async function insertObserverEvents(
   );
   const touched = new Set<string>();
   for (const d of sourceEvents) {
-    if (d.origin === "pipeline" && d.op === "delete") touched.add(d.sourceId);
+    if (d.origin === "pipeline" && d.kind === "document" && d.op === "delete") {
+      touched.add(d.sourceId);
+    }
   }
   for (const d of pipeline) {
     if (d.sourceId !== undefined) touched.add(d.sourceId);
@@ -731,7 +734,7 @@ async function expandDocumentDeletes(
         where l.op <> 'delete') c
       where sd.tenant_id = ${chain.tenantId} and sd.project_id = ${chain.projectId}
         and sd.environment_id = ${chain.environmentId} and sd.origin = 'pipeline'
-        and sd.op = 'delete' and sd.source_id in (${list})
+        and sd.kind = 'document' and sd.op = 'delete' and sd.source_id in (${list})
       on conflict (tenant_id, project_id, environment_id, event_id) do nothing`);
   }
 }

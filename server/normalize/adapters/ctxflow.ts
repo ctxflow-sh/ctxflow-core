@@ -555,6 +555,7 @@ function sourceEventOf(ctx: Ctx): SourceEventDraft {
     ...observedCommon(ctx),
     sourceName: required(a, OBSERVE_SOURCE),
     sourceId: required(a, SOURCE_ID),
+    kind: "document",
   };
   const sourceHash = nonEmpty(a.string(SOURCE_HASH));
   if (sourceHash !== undefined) draft.sourceHash = sourceHash;
@@ -686,6 +687,7 @@ function addSourceEvent(
     origin: "pipeline",
     sourceName: writerName(ctx),
     sourceId,
+    kind: "document",
     ...(sourceVersion === undefined ? {} : { version: sourceVersion }),
     ...(withHash ? { sourceHash } : {}),
     prov,

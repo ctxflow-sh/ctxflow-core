@@ -154,6 +154,14 @@ export const sourceEvent = pgTable(
     sourceName: text("source_name").notNull(),
     /** `ctxflow.source_id` (C1): the document id. */
     sourceId: text("source_id").notNull(),
+    /**
+     * What the source id names: a `document` (an original the observers and `ingest.*` report) or a
+     * `record` (a row a `data.write` reports). The same id can be both: every join with items
+     * matches the kind (D21).
+     */
+    kind: text("kind", { enum: ["document", "record"] })
+      .notNull()
+      .default("document"),
     ...observed,
     /** Hash of the original computed in the customer's network (level N2). */
     sourceHash: text("source_hash"),
@@ -174,6 +182,7 @@ export const sourceEvent = pgTable(
       "source_event_origin_ck",
       sql`${t.origin} in ('observer', 'pipeline')`,
     ),
+    check("source_event_kind_ck", sql`${t.kind} in ('document', 'record')`),
     uniqueIndex("source_event_event_uq").on(
       t.tenantId,
       t.projectId,

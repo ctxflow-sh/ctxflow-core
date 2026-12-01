@@ -323,6 +323,8 @@ export interface IndexEventDraft extends ObservedEventDraft {
 export interface SourceEventDraft extends ObservedEventDraft {
   sourceName: string;
   sourceId: string;
+  /** What the id names: an original (`document`) or a row (`record`); items match their own kind. */
+  kind: "document" | "record";
   /** Hash of the original (level N2). */
   sourceHash?: string;
   etag?: string;
