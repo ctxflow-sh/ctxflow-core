@@ -21,7 +21,7 @@ import { declaredVersion } from "#shared/version-key";
 import { versionLabel } from "@/lib/format";
 
 /** The one state mark of a chunk row; null when the source is current. */
-export interface ChunkFlag {
+interface ChunkFlag {
   tone: StateTone;
   icon: Component;
   /** 2-4 words: "Source changed · now v2". */
@@ -45,7 +45,7 @@ export interface ChunkRow {
   flag: ChunkFlag | null;
 }
 
-export type CallStatus = "ok" | "failed" | "unknown";
+type CallStatus = "ok" | "failed" | "unknown";
 
 /** One logical call: the client and server spans of a remote call are one row. */
 export interface CallRow {

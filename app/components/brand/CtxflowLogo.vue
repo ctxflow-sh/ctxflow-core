@@ -10,8 +10,8 @@
 import { useMediaQuery } from "@vueuse/core";
 import { computed, useId } from "vue";
 
-export type CtxflowLogoVariant = "auto" | "graph" | "node";
-export type CtxflowLogoTone = "color" | "mono";
+type CtxflowLogoVariant = "auto" | "graph" | "node";
+type CtxflowLogoTone = "color" | "mono";
 
 const props = withDefaults(
   defineProps<{

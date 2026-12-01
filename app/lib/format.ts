@@ -44,10 +44,7 @@ function msBetween(from: string | null, to: string | null): number | null {
 }
 
 /** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing. */
-export function formatDuration(
-  from: string | null,
-  to: string | null,
-): string | null {
+function formatDuration(from: string | null, to: string | null): string | null {
   const ms = msBetween(from, to);
   if (ms === null) return null;
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;

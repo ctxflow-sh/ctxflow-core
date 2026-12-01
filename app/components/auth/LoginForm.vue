@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 
-export type LoginErrorCode =
+type LoginErrorCode =
   | "cancelled"
   | "failed"
   | "email_failed"

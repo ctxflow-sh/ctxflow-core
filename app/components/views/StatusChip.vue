@@ -10,7 +10,7 @@ import {
 } from "@lucide/vue";
 import type { Component } from "vue";
 
-export type ChipKind =
+type ChipKind =
   | "ok"
   | "warning"
   | "partial"
