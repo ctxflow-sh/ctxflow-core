@@ -145,7 +145,7 @@
       }
     },
     "ctxobs_sql": {
-      "source": "reports/informe-sql-api.md: the agent reads records, not chunks: no retriever spans with chunk ids (the spike's M8 and context_ignored no longer exist). Since D23 a record read is retrieval with ids for S4, so the retrieval figures are not unavailable here. no_retrieval is 0 for the agent (it has record reads, which are retrieval tool calls): two turns without a read get a low-confidence no_retrieval (byConversation). tool_failed 2 here; the spike reported tool_failed 1 + permission_denied 1 (permission_denied is out of M07 scope: the core counts both as tool_failed)",
+      "source": "reports/informe-sql-api.md: the agent reads records, not chunks: no retriever spans with chunk ids (the spike's M8 and context_ignored no longer exist). Since D23 a record read is retrieval with ids for S4. no_retrieval is 0 for the agent (it has record reads, which are retrieval tool calls): two turns without a read get a low-confidence no_retrieval (byConversation). tool_failed 2 here; the spike reported tool_failed 1 + permission_denied 1 (permission_denied is out of M07 scope: the core counts both as tool_failed)",
       "metrics": {
         "C6": {
           "unavailable": "S10"
