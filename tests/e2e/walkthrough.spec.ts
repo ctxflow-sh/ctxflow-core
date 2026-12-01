@@ -1,4 +1,5 @@
 import { NO_VERSION } from "../../shared/version-key.ts";
+import { postTraces, waitNormalized } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
@@ -12,6 +13,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   context,
   seed,
   admin,
+  baseURL,
 }) => {
   test.setTimeout(240_000);
   const tenant = await seed.ingestedTenant("ctxobs");
@@ -382,6 +384,124 @@ test("a user walks from the app entry to the timeline of a turn", async ({
         .getByTestId("chunk-document");
       await expect(document).toContainText(documentTitle);
       await expect(document).not.toContainText(item.source_id);
+    }
+  });
+
+  // A tool that read two records of a data source (C7): the turn names them `<source> · <id>`,
+  // the graph draws their nodes, and the turn is no `no_retrieval` omission. Runs last, on the tenant of the walk: its retrieval gives the environment S4, which the turn view needs to show context at all.
+  await test.step("6-1 records of a tool in the turn and the graph", async () => {
+    const source = "orders";
+    const ids = ["A-1", "A-2"];
+    const records = tenant;
+    const str = (key: string, value: string) => ({
+      key,
+      value: { stringValue: value },
+    });
+    const list = (key: string, values: string[]) => ({
+      key,
+      value: {
+        arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+      },
+    });
+    const identity = [str("user.id", "carol"), str("session.id", "conv-rec")];
+    const nano = (ms: number) =>
+      String((1_800_000_000_000n + BigInt(ms)) * 1_000_000n);
+    const span = (
+      id: string,
+      parent: string,
+      name: string,
+      from: number,
+      to: number,
+      attributes: (ReturnType<typeof str> | ReturnType<typeof list>)[],
+    ) => ({
+      traceId: "6a".repeat(16),
+      spanId: id,
+      parentSpanId: parent,
+      name,
+      kind: 1,
+      startTimeUnixNano: nano(from),
+      endTimeUnixNano: nano(to),
+      attributes,
+      status: { code: 0 },
+    });
+    const res = await postTraces({ baseUrl: baseURL ?? "" }, records.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "records-agent")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span("6a00000000000001", "", "agent.turn", 0, 9_000, identity),
+                span(
+                  "6a00000000000002",
+                  "6a00000000000001",
+                  "agent.tool_call",
+                  1_000,
+                  2_000,
+                  [
+                    ...identity,
+                    str("tool.name", "lookup_orders"),
+                    str("ctxflow.data.kind", "sql"),
+                    str("ctxflow.data.source", source),
+                    list("ctxflow.data.record_ids", ids),
+                    list("ctxflow.data.record_versions", ["3", "4"]),
+                  ],
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    await waitNormalized(admin, records);
+
+    const [recordTurn] = await admin<{ ref: string; id: string }[]>`
+      select t.ref, t.id::text from turn t
+      join conversation c on c.id = t.conversation_id
+      where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-rec'`;
+    expect(recordTurn?.ref).toBeTruthy();
+    const [{ noRetrieval }] = await admin<{ noRetrieval: number }[]>`
+      select count(*)::int as "noRetrieval" from omission
+      where turn_id = ${recordTurn?.id ?? "0"} and kind = 'no_retrieval'`;
+    expect(noRetrieval).toBe(0);
+
+    // The phone step above left the page narrow, where the graph groups a source's items.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await seed.signIn(context, records);
+    await page.goto(
+      `/projects/${records.projectId}/environments/${records.environmentId}/turns/${recordTurn?.ref}`,
+    );
+    const rows = page.getByTestId("turn-context").getByTestId("chunk-row");
+    await expect(rows).toHaveCount(ids.length);
+    for (const id of ids) {
+      const row = page.locator(
+        `[data-testid="chunk-row"][data-kind="record"][data-ref="${source}/${id}"]`,
+      );
+      await expect(row.getByTestId("chunk-document")).toHaveText(
+        `${source} · ${id}`,
+      );
+    }
+    // No `no_retrieval` mark in the turn: the summary has no "No retrieval" part.
+    await expect(page.getByTestId("turn-summary")).not.toContainText(
+      /No retrieval/,
+    );
+
+    const graph = page.getByTestId("lineage-graph");
+    if ((await graph.count()) === 0) {
+      await page.getByTestId("lineage-graph-toggle").click();
+    }
+    await expect(graph).toBeVisible();
+    await expect(
+      graph.locator('[data-testid="graph-node"][data-kind="record"]'),
+    ).toHaveCount(ids.length);
+    for (const id of ids) {
+      await expect(
+        graph.locator(
+          `[data-testid="graph-node"][data-kind="record"][data-ref="${source}/${id}"]`,
+        ),
+      ).toHaveCount(1);
     }
   });
 });
