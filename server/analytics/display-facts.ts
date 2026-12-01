@@ -201,7 +201,7 @@ const titleRow = z.object({ source_key: z.string(), title: z.string() });
 
 /**
  * The declared title of each source of `sourceIds` (C1 `source_id`s), by source id: the last
- * `ctxflow.source_title` a retrieval declared for it (event time, then item id), in one
+ * `ctxflow.source_title` a retrieval declared for it (event time, then item ref), in one
  * environment or, with no environment, in the whole project. A source that never declared one has
  * no entry. One statement scoped to those sources; never a computed name.
  */
@@ -234,7 +234,7 @@ export async function sourceTitles(
       and ${contextItem.sourceKey} in ${inList([...byKey.keys()])}
       and nullif(${contextItem.declaredC1} ->> 'ctxflow.source_title', '') is not null
     order by ${contextItem.sourceKey},
-      coalesce(${toolCall.startedAt}, ${turn.startedAt}) desc nulls last, ${contextItem.id} desc`);
+      coalesce(${toolCall.startedAt}, ${turn.startedAt}) desc nulls last, ${contextItem.itemRef} desc`);
   for (const row of rows.map((r) => titleRow.parse(r))) {
     const id = byKey.get(row.source_key);
     if (id !== undefined) result.set(id, row.title);

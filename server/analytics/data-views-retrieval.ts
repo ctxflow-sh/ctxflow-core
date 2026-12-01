@@ -32,6 +32,7 @@ import { environmentSignal } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
+import { sourceTitles } from "./display-facts";
 import { withoutJit } from "./lineage";
 import { presentSignals } from "./metrics";
 
@@ -279,10 +280,17 @@ async function readChunks(
   const found = rows.filter(isRow);
   const page = found.slice(0, query.limit);
   const last = page.at(-1);
+  const titles = await sourceTitles(
+    tx,
+    chain,
+    page.flatMap((r) => (r.source_id === null ? [] : [r.source_id])),
+  );
   const items: NeverChunkRow[] = page.map((r) => ({
     chunkId: r.chunk_id,
     indexName: r.index_name,
     sourceId: r.source_id,
+    sourceTitle:
+      r.source_id === null ? null : (titles.get(r.source_id) ?? null),
     version: r.source_version,
     inIndexSince: iso(r.since),
   }));

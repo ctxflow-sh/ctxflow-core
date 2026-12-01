@@ -169,31 +169,58 @@ function filteredValue(value: AnyValue | undefined): string | null {
 }
 
 /**
- * The list without the `gated` keys (semconv): the top-level attributes marked `gated`, and the
- * `gated` members of a `filter` value (the metadata of a retrieved document). Used when the
- * project does not store text, so the value never reaches the ledger.
+ * `value` without the `gated` members of the `filter` values it holds, walking the same paths as
+ * `visit` (every nested key-value entry and array item, the key path tested with `kindOf`).
+ * Returns the same object when nothing changed, and undefined when a `filter` value is left empty.
+ */
+function gatedOut(
+  key: string,
+  value: AnyValue | undefined,
+  parents: readonly string[],
+): AnyValue | undefined {
+  const keys = [...parents, key];
+  if (kindOf(keys) === "filter") {
+    const members = parseObject(value);
+    if (members === null || !Object.keys(members).some(isGatedKey))
+      return value;
+    const rest = Object.entries(members).filter(([m]) => !isGatedKey(m));
+    return rest.length === 0
+      ? undefined
+      : { stringValue: JSON.stringify(Object.fromEntries(rest)) };
+  }
+  if (value?.kvlistValue !== undefined) {
+    const entries = value.kvlistValue.values ?? [];
+    const rewritten = entries.flatMap((child) => {
+      const next = gatedOut(child.key, child.value, keys);
+      return next === undefined ? [] : [{ key: child.key, value: next }];
+    });
+    const changed =
+      rewritten.length !== entries.length ||
+      rewritten.some((e, i) => e.value !== entries[i]?.value);
+    return changed ? { ...value, kvlistValue: { values: rewritten } } : value;
+  }
+  if (value?.arrayValue !== undefined) {
+    const items = value.arrayValue.values ?? [];
+    const rewritten = items.map(
+      (item, i) => gatedOut(String(i), item, keys) ?? {},
+    );
+    const changed = rewritten.some((item, i) => item !== items[i]);
+    return changed ? { ...value, arrayValue: { values: rewritten } } : value;
+  }
+  return value;
+}
+
+/**
+ * The list without the `gated` keys (semconv): top-level attributes marked `gated`, and the
+ * `gated` members of any `filter` value at any depth (the metadata of a retrieved document).
+ * Used when the project does not store text, so the value never reaches the ledger.
  */
 export function withoutGated(list: readonly KeyValue[]): KeyValue[] {
-  const out: KeyValue[] = [];
-  for (const attribute of list) {
-    if (isGatedKey(attribute.key)) continue;
-    const members =
-      kindOf([attribute.key]) === "filter"
-        ? parseObject(attribute.value)
-        : null;
-    if (members === null || !Object.keys(members).some(isGatedKey)) {
-      out.push(attribute);
-      continue;
-    }
-    const rest = Object.entries(members).filter(([key]) => !isGatedKey(key));
-    if (rest.length > 0) {
-      out.push({
-        key: attribute.key,
-        value: { stringValue: JSON.stringify(Object.fromEntries(rest)) },
-      });
-    }
-  }
-  return out;
+  return list.flatMap((attribute) => {
+    if (isGatedKey(attribute.key)) return [];
+    const value = gatedOut(attribute.key, attribute.value, []);
+    return value === undefined ? [] : [{ key: attribute.key, value }];
+  });
 }
 
 /** Running count of attribute entries in a request. */

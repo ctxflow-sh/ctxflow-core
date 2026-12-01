@@ -390,6 +390,8 @@ export interface NeverChunkRow {
   chunkId: string;
   indexName: string;
   sourceId: string | null;
+  /** Title the instrumentation declared for the chunk's document; null when none. */
+  sourceTitle: string | null;
   version: string | null;
   inIndexSince: string;
 }
