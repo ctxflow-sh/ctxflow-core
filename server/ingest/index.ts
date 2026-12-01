@@ -39,9 +39,8 @@ import {
   type TraceRequest,
 } from "./otlp-schema";
 
-export { MAX_SPANS, Rejection, TooLarge } from "./attributes";
+export { Rejection, TooLarge } from "./attributes";
 export {
-  OTLP_PROTO_VERSION,
   encodeRpcStatusProto,
   encodeTraceResponseProto,
 } from "./otlp-proto";

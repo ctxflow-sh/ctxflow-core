@@ -21,14 +21,14 @@ export class Rejection extends Error {}
 export class TooLarge extends Rejection {}
 
 /** Deepest nesting of `AnyValue` (array and key-value list levels) that is accepted. */
-export const MAX_VALUE_DEPTH = 32;
+const MAX_VALUE_DEPTH = 32;
 /** Most spans in one request. */
 export const MAX_SPANS = 20_000;
 /** Most span events, and most span links, in one request. */
 export const MAX_EVENTS = 200_000;
 export const MAX_LINKS = 200_000;
 /** Most attribute entries (all levels, all lists) in one request. */
-export const MAX_ATTRIBUTES = 200_000;
+const MAX_ATTRIBUTES = 200_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -413,7 +413,7 @@ export function attributesToJson(
  * bool, int as a decimal string, double, base64 bytes, array, key-value list) and the span can
  * be exported again faithfully. Exactly one member is set; an empty value is `{}`.
  */
-export function anyValueToPayload(
+function anyValueToPayload(
   value: AnyValue | undefined,
   depth = 1,
 ): JsonValue {

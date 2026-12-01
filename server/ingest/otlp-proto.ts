@@ -3,7 +3,7 @@ import { otlp } from "./otlp.generated.js";
 import { assertRawCounts } from "./attributes";
 
 /** Version of the opentelemetry-proto the messages in `otlp.proto` are copied from. */
-export const OTLP_PROTO_VERSION = "v1.5.0";
+const OTLP_PROTO_VERSION = "v1.5.0";
 
 /*
  * The plain `Reader`/`Writer` are used on purpose: `Reader.create`/`Writer.create` pick the
