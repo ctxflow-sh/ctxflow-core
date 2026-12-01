@@ -177,6 +177,8 @@ export interface TurnSummary {
 export const DECLARED_SOURCE_ID = "ctxflow.source_id";
 export const DECLARED_SOURCE_VERSION = "ctxflow.source_version";
 export const DECLARED_SOURCE_HASH = "ctxflow.source_hash";
+/** C7 key of a record item: the data source the tool read from (the group of Records). */
+export const DECLARED_DATA_SOURCE = "ctxflow.data.source";
 
 export interface ContextItemView {
   rank: number;

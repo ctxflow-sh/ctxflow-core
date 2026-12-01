@@ -6,6 +6,7 @@
 import type { Component } from "vue";
 import { CircleHelp, FileClock, Split, Trash2 } from "@lucide/vue";
 import {
+  DECLARED_DATA_SOURCE,
   DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
@@ -16,7 +17,7 @@ import {
 } from "#shared/agent-read";
 import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
-import { chunkParts } from "#shared/display-name";
+import { chunkParts, displayName } from "#shared/display-name";
 import { declaredVersion } from "#shared/version-key";
 import { versionLabel } from "@/lib/format";
 
@@ -32,9 +33,16 @@ interface ChunkFlag {
 
 export interface ChunkRow {
   item: ContextItemView;
-  /** The document name (`displayName`): the declared title, else the `source_id`; never empty. */
+  /** A row is a chunk of a document, or a record a tool read (D9: no chunk number, no index row). */
+  kind: "chunk" | "record";
+  /**
+   * The name of the item (`displayName`): for a chunk the document (the declared title, else the
+   * `source_id`); for a record `<data.source> · <id>` or its declared title. Never empty.
+   */
   document: string;
-  /** `chunk N` (order of appearance in its document); null for an item with no id of its own. */
+  /** The data source of a record (C7); null for a chunk. */
+  dataSource: string | null;
+  /** `chunk N` (order of appearance in its document); null for a record and for an item with no id of its own. */
   ordinal: string | null;
   /** The version label of the value the span declared; null when it declared none. */
   version: string | null;
@@ -139,21 +147,45 @@ function flagOf(item: ContextItemView): ChunkFlag | null {
   return null;
 }
 
-/** The row of one chunk: its names come from `displayName`. */
-function chunkRowOf(item: ContextItemView): ChunkRow {
+/** The name of an item and its chunk number: a record has a name of its own and no number. */
+function namesOf(item: ContextItemView): {
+  document: string;
+  ordinal: string | null;
+  dataSource: string | null;
+} {
+  const sourceId = item.declaredC1?.[DECLARED_SOURCE_ID] || null;
+  if (item.kind === "record") {
+    const dataSource = item.declaredC1?.[DECLARED_DATA_SOURCE] || null;
+    return {
+      document: displayName({
+        kind: "record",
+        sdkTitle: item.sourceTitle,
+        sourceId,
+        dataSource,
+      }).label,
+      ordinal: null,
+      dataSource,
+    };
+  }
   const parts = chunkParts({
     kind: "chunk",
     sdkTitle: item.sourceTitle,
-    sourceId: item.declaredC1?.[DECLARED_SOURCE_ID] || null,
+    sourceId,
     chunkOrdinal: item.chunkOrdinal,
   });
+  return { document: parts.document, ordinal: parts.chunk, dataSource: null };
+}
+
+/** The row of one chunk or record: its names come from `displayName`. */
+function chunkRowOf(item: ContextItemView): ChunkRow {
+  const names = namesOf(item);
   const declared = declaredVersion(item.declaredC1?.[DECLARED_SOURCE_VERSION]);
   const searched = item.lineage.versionsLookedUp;
   const servedHash = item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
   return {
     item,
-    document: parts.document,
-    ordinal: parts.chunk,
+    kind: item.kind === "record" ? "record" : "chunk",
+    ...names,
     version:
       declared === null ? null : versionLabel(declared, item.version, searched),
     // A served hash that was looked up and is not in the series reads like an unread version.
@@ -263,14 +295,24 @@ function retrievalParts(
         ]
       : [{ text: "No retrieval call", tone: "neutral" }];
   }
-  const chunks = retrievals.flatMap((c) => c.chunks);
-  const parts: SummaryPart[] = [
-    {
-      text: `${chunks.length} ${chunks.length === 1 ? "chunk" : "chunks"}`,
+  const items = retrievals.flatMap((c) => c.chunks);
+  const chunks = items.filter((c) => c.kind === "chunk").length;
+  const records = items.length - chunks;
+  const parts: SummaryPart[] = [];
+  // A record is never counted as a chunk: each kind has its own figure.
+  if (chunks > 0 || records === 0) {
+    parts.push({
+      text: `${chunks} ${chunks === 1 ? "chunk" : "chunks"}`,
       tone: "neutral",
-    },
-  ];
-  const stale = chunks.filter((c) => c.item.lineage.sourceState === "stale");
+    });
+  }
+  if (records > 0) {
+    parts.push({
+      text: `${records} ${records === 1 ? "record" : "records"}`,
+      tone: "neutral",
+    });
+  }
+  const stale = items.filter((c) => c.item.lineage.sourceState === "stale");
   if (stale.length > 0) {
     parts.push({ text: `${stale.length} stale`, tone: "attention" });
   }

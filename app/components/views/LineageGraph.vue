@@ -13,6 +13,7 @@ import {
   CircleHelp,
   CircleMinus,
   CircleX,
+  Database,
   FileClock,
   Split,
   Trash2,
@@ -346,6 +347,12 @@ onBeforeUnmount(() => clearTimeout(timer));
                   :class="['size-3.5 shrink-0', TONE_TEXT[TONE[n.node.state]]]"
                   aria-hidden="true"
                 />
+                <Database
+                  v-if="n.node.kind === 'record'"
+                  class="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                  data-testid="graph-record-mark"
+                />
                 <span class="min-w-0 truncate" aria-hidden="true">{{
                   n.node.label
                 }}</span>
@@ -373,9 +380,26 @@ onBeforeUnmount(() => clearTimeout(timer));
         data-testid="graph-more"
       >
         +{{ graph.hiddenChunks }} more
-        {{ graph.hiddenChunks === 1 ? "chunk" : "chunks" }} in
-        {{ graph.hiddenDocuments }}
-        {{ graph.hiddenDocuments === 1 ? "document" : "documents" }} ·
+        {{
+          graph.hiddenRecords > 0
+            ? graph.hiddenChunks === 1
+              ? "item"
+              : "items"
+            : graph.hiddenChunks === 1
+              ? "chunk"
+              : "chunks"
+        }}
+        in {{ graph.hiddenDocuments }}
+        {{
+          graph.hiddenRecords > 0
+            ? graph.hiddenDocuments === 1
+              ? "source"
+              : "sources"
+            : graph.hiddenDocuments === 1
+              ? "document"
+              : "documents"
+        }}
+        ·
         <a
           :href="listHref"
           class="text-primary underline-offset-2 hover:underline"
