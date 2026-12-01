@@ -338,4 +338,50 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await expect(page.getByTestId("issue-filter")).toHaveCount(1);
     await expect(page.getByTestId("issue-filter")).toBeVisible();
   });
+  // A declared title wins over the derived name, in the conversation row and in the chunk rows.
+  // The SQL runs last: before, it would break the derived-name assertions above.
+  await test.step("5-2 declared titles win over derived names", async () => {
+    const conversationTitle = "Declared conversation title";
+    const documentTitle = "Declared document title";
+    await admin`
+      update conversation set title = ${conversationTitle}
+      where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
+    const items = await admin<{ item_ref: string; source_id: string | null }[]>`
+      select i.item_ref, nullif(i.declared_c1 ->> 'ctxflow.source_id', '') as source_id
+      from context_item i join tool_call c on c.id = i.tool_call_id
+      where c.turn_id = ${first?.id ?? "0"} order by i.rank`;
+    const sources = items.flatMap((i) =>
+      i.source_id === null ? [] : [i.source_id],
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    await admin`
+      update context_item
+      set declared_c1 = declared_c1 || jsonb_build_object('ctxflow.source_title', ${documentTitle}::text)
+      where environment_id = ${tenant.environmentId}
+        and declared_c1 ->> 'ctxflow.source_id' in ${admin(sources)}`;
+
+    // The 5-4 step signed in to the observed tenant: come back to the one the SQL changed.
+    await seed.signIn(context, tenant);
+    const env = `/projects/${tenant.projectId}/environments/${tenant.environmentId}`;
+    await page.goto(`${env}/conversations`);
+    const name = page
+      .locator(
+        `[data-testid="conversation-row"][data-conversation-ref="${conversation?.ref}"]`,
+      )
+      .getByTestId("conversation-name");
+    await expect(name).toContainText(conversationTitle);
+    await expect(name).not.toContainText(CONVERSATION_KEY);
+    for (const source of sources) await expect(name).not.toContainText(source);
+
+    await page.goto(`${env}/turns/${first?.ref}`);
+    for (const item of items) {
+      if (item.source_id === null) continue;
+      const document = page
+        .getByTestId("turn-context")
+        .locator(`[data-testid="chunk-row"][data-ref="${item.item_ref}"]`)
+        .getByTestId("chunk-document");
+      await expect(document).toContainText(documentTitle);
+      await expect(document).not.toContainText(item.source_id);
+    }
+  });
 });
