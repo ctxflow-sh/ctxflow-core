@@ -12,8 +12,10 @@ export function agentPrompt(): string {
    PHP: ${DOCS.instrumentPhp}
 2. Detect the language (Python, JavaScript/TypeScript or PHP). Install the matching ctxflow SDK.
 3. Initialise the SDK once at app start, as the guide shows.
-4. Configuration comes from environment variables only: OTEL_EXPORTER_OTLP_ENDPOINT and
-   OTEL_EXPORTER_OTLP_HEADERS. Read them from the environment or a .env file.
+4. Configuration comes from environment variables only: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+   OTEL_EXPORTER_OTLP_TRACES_HEADERS and OTEL_EXPORTER_OTLP_PROTOCOL. Use the values ctxflow
+   shows next to the key, as given. With a collector, follow the guide instead.
+   Read them from the environment or a .env file.
    Do not ask me to paste the API key in chat. Do not write it in any file you commit.
 5. Add .env to .gitignore if it is missing. Add a .env.example with empty values.
 6. Tell me which variables I must set. I will add the key myself.

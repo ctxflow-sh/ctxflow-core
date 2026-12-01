@@ -20,7 +20,7 @@ function viewPath(tenant: Tenant, segment: string): string {
 async function expectAgentPrompt(page: Page, secrets: string[]): Promise<void> {
   const prompt = page.getByTestId("agent-prompt");
   await expect(prompt).toContainText(DOCS.quickstart);
-  await expect(prompt).toContainText("OTEL_EXPORTER_OTLP_HEADERS");
+  await expect(prompt).toContainText("OTEL_EXPORTER_OTLP_TRACES_HEADERS");
   const text = await prompt.innerText();
   for (const secret of ["ctx_", ...secrets]) expect(text).not.toContain(secret);
   await page.getByTestId("agent-prompt-copy").click();
