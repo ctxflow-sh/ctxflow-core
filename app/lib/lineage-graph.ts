@@ -138,12 +138,12 @@ interface SourceEntry {
 /** The source key: the `source_id` of a document, or the data source of the records (`record:`). */
 function sourceKeyOf(r: ChunkRow): string {
   if (r.kind === "record") {
-    return r.dataSource === null ? "" : `record:${r.dataSource}`;
+    return `record:${r.dataSource ?? ""}`;
   }
   return r.item.declaredC1?.[DECLARED_SOURCE_ID] || "";
 }
 
-/** The source holds records (a source never mixes the two kinds: the key says which). */
+/** The source holds records (the `record:` prefix of the key keeps it apart from documents, also without a data source). */
 const isRecords = (s: SourceEntry): boolean =>
   s.chunks[0]?.row.kind === "record";
 
@@ -468,7 +468,8 @@ function sourceNode(
       : worstState(s.chunks.map((c) => c.row.item.lineage.sourceState)),
     column: "source",
     label: cut(name),
-    title: unknownDoc ? name : `${name} · ${s.key}`,
+    // The key of a record source is internal: its title is the name alone.
+    title: unknownDoc || isRecords(s) ? name : `${name} · ${s.key}`,
     aria: `${isRecords(s) ? "Source" : "Document"} ${name}, ${items}${open ? ", opened" : ""}`,
     toggles: toggleable ? s.key : null,
     expanded: open,
