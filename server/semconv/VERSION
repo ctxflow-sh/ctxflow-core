@@ -1,5 +1,4 @@
-ref: local edge branch feat/data-records HEAD (not pushed; re-sync from the pushed commit before the PR)
+ref: 197e866d2200f8479a581cd09a141c6eee7c4f27
 sha: 197e866d2200f8479a581cd09a141c6eee7c4f27
 semconv: 0.2.4
-ctxflow.semconv.version
 repo: ctxflow-sh/ctxflow-edge
