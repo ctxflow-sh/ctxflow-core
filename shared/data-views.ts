@@ -64,7 +64,7 @@ export interface AppliedRange {
 }
 
 /** Level of an observer: N1 sees versions only, N2 also sees content hashes. */
-export type ObserverLevel = "N1" | "N2";
+type ObserverLevel = "N1" | "N2";
 
 /** An `available` figure: the value, no reason. */
 export function available<T>(value: T): Figure<T> {
@@ -124,8 +124,6 @@ export const OBSERVER_DOCS = {
 
 const unlock = (id: SignalId): string =>
   `${id} ${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
-export const S9_UNLOCK = unlock("S9");
-export const S10_UNLOCK = unlock("S10");
 export const S4_UNLOCK = unlock("S4");
 export const N2_UNLOCK =
   "ctxflow.source_hash on the source reads and on the chunks the ingestion writes (the ctxflow SDK sends both)";
@@ -137,7 +135,7 @@ interface DataViewSpec {
   requires: readonly SignalId[];
 }
 
-export const DATA_VIEW_IDS = [
+const DATA_VIEW_IDS = [
   "index-health",
   "sources",
   "never-retrieved",
@@ -346,7 +344,7 @@ export interface SourceFreshness {
 // never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved` (M13 T3)
 // ---------------------------------------------------------------------------------------------
 
-export const NEVER_RETRIEVED_LEVELS = ["documents", "chunks"] as const;
+const NEVER_RETRIEVED_LEVELS = ["documents", "chunks"] as const;
 export type NeverRetrievedLevel = (typeof NEVER_RETRIEVED_LEVELS)[number];
 
 /** Query of `GET .../data/never-retrieved`: `from` inclusive, `to` exclusive, keyset pagination. */
@@ -423,13 +421,13 @@ export interface NeverRetrieved {
 // ---------------------------------------------------------------------------------------------
 
 /** Turns that were delivered a number of chunks in the range `label` (`0`, `1`, `2-3`, `4-6`, `7+`). */
-export interface DeliveredBucket {
+interface DeliveredBucket {
   label: string;
   turns: number;
 }
 
 /** A document (C1 `source_id`) and how many times its chunks were delivered. */
-export interface DeliveredDocument {
+interface DeliveredDocument {
   sourceId: string;
   /** Title the instrumentation declared for the document; null when none. */
   sourceTitle: string | null;

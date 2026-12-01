@@ -12,7 +12,7 @@ export const statement = {
 export const ac = createAccessControl(statement);
 
 /** Roles in descending privilege order. */
-export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
+const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
 export type OrgRole = (typeof ORG_ROLES)[number];
 
 const viewerStatements = {
@@ -25,7 +25,7 @@ const viewerStatements = {
 } as const;
 
 /** Full control, including deleting the organization. */
-export const owner = ac.newRole({
+const owner = ac.newRole({
   organization: ["update", "delete"],
   member: ["create", "update", "delete"],
   invitation: ["create", "cancel"],
@@ -35,7 +35,7 @@ export const owner = ac.newRole({
 });
 
 /** Manages members, invitations, projects and environments; cannot delete the org. */
-export const admin = ac.newRole({
+const admin = ac.newRole({
   organization: ["update"],
   member: ["create", "update", "delete"],
   invitation: ["create", "cancel"],
@@ -45,14 +45,14 @@ export const admin = ac.newRole({
 });
 
 /** Reads everything; creates environments and manages API keys. */
-export const member = ac.newRole({
+const member = ac.newRole({
   ...viewerStatements,
   environment: ["create", "read"],
   apiKey: ["create", "read", "revoke"],
 });
 
 /** Read-only access. */
-export const viewer = ac.newRole({ ...viewerStatements });
+const viewer = ac.newRole({ ...viewerStatements });
 
 export const roles = { owner, admin, member, viewer };
 
