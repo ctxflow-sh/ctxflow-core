@@ -23,7 +23,7 @@
   "ignoreDependencies": ["esbuild", "wrangler", "jscpd", "vue-tsc"],
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
-    "server/db/schema/control.ts": ["exports"]
+    "server/db/schema/*.ts": ["exports"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",
