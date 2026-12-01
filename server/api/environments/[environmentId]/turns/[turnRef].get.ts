@@ -245,9 +245,10 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       score: item.score,
       declaredC1: item.declaredC1 ?? null,
       hasContentHash: item.contentHash !== null,
-      chunkOrdinal: item.identified
-        ? (ordinals.get(chunkKey(sourceId, item.itemRef)) ?? null)
-        : null,
+      chunkOrdinal:
+        item.kind === "chunk" && item.identified
+          ? (ordinals.get(chunkKey(sourceId, item.itemRef)) ?? null)
+          : null,
       version: versionFactsOf(
         source,
         versionKey(
