@@ -203,15 +203,10 @@ async function readDocuments(
   const found = rows.filter(isRow);
   const page = found.slice(0, query.limit);
   const last = page.at(-1);
-  const titles = await sourceTitles(
-    tx,
-    chain,
-    page.flatMap((r) => (r.source_id === null ? [] : [r.source_id])),
-  );
+  const titleOf = await titlesOf(tx, chain, page);
   const items: NeverDocumentRow[] = page.map((r) => ({
     sourceId: r.source_id,
-    sourceTitle:
-      r.source_id === null ? null : (titles.get(r.source_id) ?? null),
+    sourceTitle: titleOf(r.source_id),
     indexCount: r.index_count,
     liveChunks: r.live_chunks,
     neverRetrievedChunks: r.never,
@@ -252,6 +247,20 @@ type ChunkSql = Totals & {
   key: string | null;
 };
 
+/** The declared title of a `source_id` (null for none or for no source), for the rows of one page. */
+async function titlesOf(
+  tx: TenantTx,
+  chain: LedgerContext,
+  rows: readonly { source_id: string | null }[],
+): Promise<(id: string | null) => string | null> {
+  const titles = await sourceTitles(
+    tx,
+    chain,
+    rows.flatMap((r) => (r.source_id === null ? [] : [r.source_id])),
+  );
+  return (id) => (id === null ? null : (titles.get(id) ?? null));
+}
+
 /** Live chunks nobody retrieved, in the index the longest first. */
 async function readChunks(
   tx: TenantTx,
@@ -287,17 +296,12 @@ async function readChunks(
   const found = rows.filter(isRow);
   const page = found.slice(0, query.limit);
   const last = page.at(-1);
-  const titles = await sourceTitles(
-    tx,
-    chain,
-    page.flatMap((r) => (r.source_id === null ? [] : [r.source_id])),
-  );
+  const chunkTitle = await titlesOf(tx, chain, page);
   const items: NeverChunkRow[] = page.map((r) => ({
     chunkId: r.chunk_id,
     indexName: r.index_name,
     sourceId: r.source_id,
-    sourceTitle:
-      r.source_id === null ? null : (titles.get(r.source_id) ?? null),
+    sourceTitle: chunkTitle(r.source_id),
     version: r.source_version,
     inIndexSince: iso(r.since),
   }));
