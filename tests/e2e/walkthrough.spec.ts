@@ -387,12 +387,13 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     }
   });
 
-  // A tool that read two records of a data source (C7): the turn names them `<source> · <id>`,
-  // the graph draws their nodes, and the turn is no `no_retrieval` omission. Runs last, on the tenant of the walk: its retrieval gives the environment S4, which the turn view needs to show context at all.
+  // A tool that read two records of a data source (C7), on a tenant whose only retrieval is that
+  // read (S4 comes from records): the turn names them `<source> · <id>`, the graph draws their
+  // nodes, and the turn is no `no_retrieval` omission. The same agent's turn with no read is one.
   await test.step("6-1 records of a tool in the turn and the graph", async () => {
     const source = "orders";
     const ids = ["A-1", "A-2"];
-    const records = tenant;
+    const records = await seed.emptyTenant("records");
     const str = (key: string, value: string) => ({
       key,
       value: { stringValue: value },
@@ -403,7 +404,10 @@ test("a user walks from the app entry to the timeline of a turn", async ({
         arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
       },
     });
-    const identity = [str("user.id", "carol"), str("session.id", "conv-rec")];
+    const identity = (conversation: string) => [
+      str("user.id", "carol"),
+      str("session.id", conversation),
+    ];
     const nano = (ms: number) =>
       String((1_800_000_000_000n + BigInt(ms)) * 1_000_000n);
     const span = (
@@ -413,8 +417,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       from: number,
       to: number,
       attributes: (ReturnType<typeof str> | ReturnType<typeof list>)[],
+      trace = "6a",
     ) => ({
-      traceId: "6a".repeat(16),
+      traceId: trace.repeat(16),
       spanId: id,
       parentSpanId: parent,
       name,
@@ -432,7 +437,14 @@ test("a user walks from the app entry to the timeline of a turn", async ({
             {
               scope: { name: "ctxflow-otel" },
               spans: [
-                span("6a00000000000001", "", "agent.turn", 0, 9_000, identity),
+                span(
+                  "6a00000000000001",
+                  "",
+                  "agent.turn",
+                  0,
+                  9_000,
+                  identity("conv-rec"),
+                ),
                 span(
                   "6a00000000000002",
                   "6a00000000000001",
@@ -440,7 +452,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   1_000,
                   2_000,
                   [
-                    ...identity,
+                    ...identity("conv-rec"),
                     str("tool.name", "lookup_orders"),
                     str("ctxflow.data.kind", "sql"),
                     str("ctxflow.data.source", source),
@@ -455,6 +467,31 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       ],
     });
     expect(res.status).toBe(200);
+    // The same agent, later, answers without reading anything.
+    const none = await postTraces({ baseUrl: baseURL ?? "" }, records.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "records-agent")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span(
+                  "6b00000000000001",
+                  "",
+                  "agent.turn",
+                  20_000,
+                  29_000,
+                  identity("conv-none"),
+                  "6b",
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(none.status).toBe(200);
     await waitNormalized(admin, records);
 
     const [recordTurn] = await admin<{ ref: string; id: string }[]>`
@@ -462,10 +499,19 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       join conversation c on c.id = t.conversation_id
       where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-rec'`;
     expect(recordTurn?.ref).toBeTruthy();
-    const [{ noRetrieval }] = await admin<{ noRetrieval: number }[]>`
-      select count(*)::int as "noRetrieval" from omission
-      where turn_id = ${recordTurn?.id ?? "0"} and kind = 'no_retrieval'`;
-    expect(noRetrieval).toBe(0);
+    const [bareTurn] = await admin<{ id: string }[]>`
+      select t.id::text from turn t
+      join conversation c on c.id = t.conversation_id
+      where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-none'`;
+    expect(bareTurn?.id).toBeTruthy();
+    const noRetrievalOf = async (turnId: string | undefined) => {
+      const [row] = await admin<{ n: number }[]>`
+        select count(*)::int as n from omission
+        where turn_id = ${turnId ?? "0"} and kind = 'no_retrieval'`;
+      return row?.n;
+    };
+    expect(await noRetrievalOf(recordTurn?.id)).toBe(0);
+    expect(await noRetrievalOf(bareTurn?.id)).toBe(1);
 
     // The phone step above left the page narrow, where the graph groups a source's items.
     await page.setViewportSize({ width: 1280, height: 720 });
