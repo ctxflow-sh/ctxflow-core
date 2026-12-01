@@ -65,8 +65,16 @@ const errorMessage = computed(() => {
     ? ERROR_MESSAGES[props.error as LoginErrorCode]
     : "Something went wrong during sign-in. Please try again.";
 });
+/** `local@name.tld` shape: no whitespace, one `@`, a dot inside the domain (linear, no regex backtracking). */
+function looksLikeEmail(text: string): boolean {
+  const [local, domain, ...rest] = text.split("@");
+  if (/\s/.test(text) || !local || domain === undefined || rest.length > 0)
+    return false;
+  return domain.slice(1, -1).includes(".");
+}
+
 const canSend = computed(
-  () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()) && !props.pending,
+  () => looksLikeEmail(email.value.trim()) && !props.pending,
 );
 
 function submit(): void {
