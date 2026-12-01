@@ -12,23 +12,16 @@ import {
 
 export {
   CONVERSATION_TITLE,
-  DIALECTS,
   FILTER_ALLOWED_KEYS,
   FILTER_ALLOWED_KEY_PATTERNS,
   SEMCONV_VERSION,
   contentKind,
-  isContentKey,
   isGatedKey,
 } from "./generated";
-export type {
-  ContentKind,
-  ContentKey,
-  Dialect,
-  DialectName,
-} from "./generated";
+export type { ContentKind } from "./generated";
 
 /** C1 (source identity and version) keys a context item can declare about the content it got. */
-export const C1_KEYS = [
+const C1_KEYS = [
   SOURCE_ID,
   SOURCE_VERSION,
   SOURCE_HASH,
@@ -36,7 +29,7 @@ export const C1_KEYS = [
   CHUNKER_VERSION,
   EMBED_MODEL,
 ] as const;
-export type C1Key = (typeof C1_KEYS)[number];
+type C1Key = (typeof C1_KEYS)[number];
 
 /** What a span declared about a retrieved item: only C1 keys, string values. */
 export type DeclaredC1 = Partial<Record<C1Key, string>>;
