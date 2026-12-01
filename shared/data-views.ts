@@ -343,7 +343,7 @@ export const recordsQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
 export type RecordsQuery = z.infer<typeof recordsQuerySchema>;
 
 /** A data source (C7 `ctxflow.data.source`) and the distinct records its tool reads returned. */
-export interface RecordSourceRow {
+interface RecordSourceRow {
   dataSource: string;
   /** Distinct records (`item_ref`) read from the source in the range. */
   records: number;

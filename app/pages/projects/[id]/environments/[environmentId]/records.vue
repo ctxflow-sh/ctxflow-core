@@ -9,25 +9,13 @@ import ViewHeader from "@/components/views/ViewHeader.vue";
 const env = await useEnvironmentView();
 useHead({ title: () => `Records · ${env.environmentName} · ctxflow` });
 
-const pager = useKeysetPager();
 const {
   data: records,
   error,
   refresh,
-} = await useFetch<RecordsRead>(
-  `/api/environments/${encodeURIComponent(env.environmentId)}/data/records`,
-  {
-    query: computed(() => ({ ...env.range.value, cursor: pager.cursor.value })),
-  },
-);
-// A new range starts again from the first page.
-watch(env.rangeKey, () => pager.reset());
-env.refreshWhenReady(refresh);
-
-function older(): void {
-  const next = records.value?.nextCursor;
-  if (next) pager.older(next);
-}
+  pager,
+  older,
+} = await usePagedDataView<RecordsRead>(env, "records");
 </script>
 
 <template>

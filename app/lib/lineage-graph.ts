@@ -451,6 +451,31 @@ function groupNode(s: SourceEntry, name: string): GraphNode {
   });
 }
 
+/** The node of a source: a document, or the data source of records. */
+function sourceNode(
+  s: SourceEntry,
+  name: string,
+  toggleable: boolean,
+  open: boolean,
+): GraphNode {
+  const unknownDoc = s.key === "";
+  const items = itemsOf(s.chunks.map((c) => c.row));
+  return makeNode({
+    id: `source:${s.key}`,
+    kind: "source",
+    state: unknownDoc
+      ? "unknown"
+      : worstState(s.chunks.map((c) => c.row.item.lineage.sourceState)),
+    column: "source",
+    label: cut(name),
+    title: unknownDoc ? name : `${name} · ${s.key}`,
+    aria: `${isRecords(s) ? "Source" : "Document"} ${name}, ${items}${open ? ", opened" : ""}`,
+    toggles: toggleable ? s.key : null,
+    expanded: open,
+    dotted: unknownDoc,
+  });
+}
+
 /** One document: its source node and, by `mode`, versions with chunks or a group node. */
 function addSource(
   out: Collector,
@@ -458,24 +483,10 @@ function addSource(
   mode: Mode,
   toggleable: boolean,
 ): void {
-  const states = s.chunks.map((c) => c.row.item.lineage.sourceState);
   const unknownDoc = s.key === "";
   const name = sourceName(s);
   const open = toggleable && mode === "chunks";
-  out.nodes.push(
-    makeNode({
-      id: `source:${s.key}`,
-      kind: "source",
-      state: unknownDoc ? "unknown" : worstState(states),
-      column: "source",
-      label: cut(name),
-      title: unknownDoc ? name : `${name} · ${s.key}`,
-      aria: `${isRecords(s) ? "Source" : "Document"} ${name}, ${itemsOf(s.chunks.map((c) => c.row))}${open ? ", opened" : ""}`,
-      toggles: toggleable ? s.key : null,
-      expanded: open,
-      dotted: unknownDoc,
-    }),
-  );
+  out.nodes.push(sourceNode(s, name, toggleable, open));
   const asGroup = mode !== "chunks";
   if (mode === "dense") {
     // Versions collapse into the document: source → group (or its only chunk).
