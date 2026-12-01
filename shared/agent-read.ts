@@ -177,13 +177,10 @@ export interface TurnSummary {
 export const DECLARED_SOURCE_ID = "ctxflow.source_id";
 export const DECLARED_SOURCE_VERSION = "ctxflow.source_version";
 export const DECLARED_SOURCE_HASH = "ctxflow.source_hash";
-/** C7 keys of a `record` item: the data source it was read from (a table or endpoint) and its kind (`sql`, `api`). */
-export const DECLARED_DATA_SOURCE = "ctxflow.data.source";
-export const DECLARED_DATA_KIND = "ctxflow.data.kind";
 
 export interface ContextItemView {
   rank: number;
-  /** `chunk`, or `record` (a row read by a tool: `declaredC1` then has `DECLARED_DATA_SOURCE`, and the item `ref` and `DECLARED_SOURCE_ID` are `<source>/<id>`). */
+  /** `chunk`, or `record` (a row read by a tool: `declaredC1` then has `ctxflow.data.source` and `ctxflow.data.kind`, and the item `ref` and `ctxflow.source_id` are `<source>/<id>`). */
   kind: string;
   ref: string;
   score: number | null;
