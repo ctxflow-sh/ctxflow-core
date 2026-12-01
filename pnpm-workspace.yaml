@@ -8,3 +8,6 @@ overrides:
 
   # GHSA-ghv9-86vm-4v8m: transitive cross-spawn (via @nuxt/devtools > execa) was resolved below the patched 7.1.0.
   cross-spawn: ^7.1.0
+
+  # GHSA-37g9-w4hg-h9qr: transitive ws (via wrangler > miniflare) was resolved below the patched 8.23.0.
+  ws: ^8.23.0
