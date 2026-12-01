@@ -35,7 +35,7 @@ const topicRow = z.object({
 
 /**
  * What each conversation of `ids` was about, by conversation id: the documents it retrieved
- * (turns that retrieved them desc, first retrieval, `source_id`) and the non-retrieval tools it
+ * (chunks only, never records; turns that retrieved them desc, first retrieval, `source_id`) and the non-retrieval tools it
  * called (logical calls desc, name). One aggregate statement for the whole page.
  */
 export async function conversationTopics(
@@ -65,7 +65,7 @@ export async function conversationTopics(
       from ${contextItem}
       join ${toolCall} on ${toolCall.id} = ${contextItem.toolCallId}
       join ${turn} on ${turn.id} = ${toolCall.turnId}
-      where ${inScope} and ${sourceId} is not null
+      where ${inScope} and ${sourceId} is not null and ${contextItem.kind} = 'chunk'
       group by 1, 2),
     ranked_docs as (
       select conversation_id, name,
@@ -131,7 +131,7 @@ export interface ChunkRef {
  * `item_ref` among the distinct `item_ref`s of the document in the environment, by first
  * retrieval (call start, else turn start; no time sorts last) then `item_ref`. One window
  * statement, scoped to the documents of `refs`. Items with no id of their own are not chunks of
- * the catalog (`identified`) and get no number.
+ * the catalog (`identified`) and get no number; a record is no chunk and is never numbered.
  */
 export async function chunkOrdinals(
   tx: TenantTx,
@@ -157,6 +157,7 @@ export async function chunkOrdinals(
           and ${contextItem.projectId} = ${chain.projectId}
           and ${contextItem.environmentId} = ${chain.environmentId}
           and ${contextItem.identified}
+          and ${contextItem.kind} = 'chunk'
           and ${contextItem.sourceMd5} in ${sql`(${sql.join(
             sources.map((s) => sql`md5(${s})`),
             sql`, `,
