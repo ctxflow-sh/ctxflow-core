@@ -31,6 +31,8 @@ import {
   chunkOrdinals,
   sourceTitles,
   sourceVersions,
+  type SourceEventKind,
+  type SourceVersions,
   versionFactsOf,
 } from "../../../../analytics/display-facts";
 import { conversationContext } from "../../../../analytics/turn-context";
@@ -46,6 +48,18 @@ function declaredOf(
 }
 
 /** One turn with its tool calls and the context items they returned. */
+type VersionsByKind = Record<SourceEventKind, Map<string, SourceVersions>>;
+
+/** The series of the source of an item: a `record` reads the record series, any other item the document one. */
+function seriesOf(
+  versions: VersionsByKind,
+  itemKind: string | undefined,
+  sourceId: string | null,
+): SourceVersions | undefined {
+  if (sourceId === null) return undefined;
+  return versions[itemKind === "record" ? "record" : "document"].get(sourceId);
+}
+
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
   const ctx = await requirePermission(event, { environment: ["read"] });
   const { environmentId, turnRef } = await getValidatedRouterParams(
@@ -133,15 +147,17 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         sourceId: declaredOf(item.declaredC1, DECLARED_SOURCE_ID),
       }));
       // Titles and version series cover records too (a record's declared title and version are shown,
-      // D13); only the chunk numbers below are chunk-only.
-      // Version series of the documents of the turn, in this environment: they number the served and the newest version.
-      const versions = await sourceVersions(
-        tx,
-        chain,
-        declared.flatMap(({ sourceId }) =>
-          sourceId === null ? [] : [sourceId],
-        ),
-      );
+      // D13); only the chunk numbers below are chunk-only. A record reads the series of `record`
+      // events and a document the one of `document` events: the same id can be both (D21).
+      // Version series of the sources of the turn, in this environment: they number the served and the newest version.
+      const idsOf = (record: boolean) =>
+        declared
+          .filter(({ item }) => (item.kind === "record") === record)
+          .flatMap(({ sourceId }) => (sourceId === null ? [] : [sourceId]));
+      const versions: VersionsByKind = {
+        document: await sourceVersions(tx, chain, idsOf(false), "document"),
+        record: await sourceVersions(tx, chain, idsOf(true), "record"),
+      };
       const titles = await sourceTitles(
         tx,
         chain,
@@ -152,6 +168,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       const sourceOf = new Map(
         declared.map(({ item, sourceId }) => [item.id, sourceId]),
       );
+      const kindOf = new Map(declared.map(({ item }) => [item.id, item.kind]));
       const [lineage, context, ordinals] = await Promise.all([
         itemLineages(
           tx,
@@ -161,7 +178,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           (itemId, key) => {
             const sourceId = sourceOf.get(itemId) ?? null;
             return versionFactsOf(
-              sourceId === null ? undefined : versions.get(sourceId),
+              seriesOf(versions, kindOf.get(itemId), sourceId),
               key,
             );
           },
@@ -237,7 +254,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       );
     }
     const sourceId = declaredOf(item.declaredC1, DECLARED_SOURCE_ID);
-    const source = sourceId === null ? undefined : versions.get(sourceId);
+    const source = seriesOf(versions, item.kind, sourceId);
     list.push({
       rank: item.rank,
       kind: item.kind,

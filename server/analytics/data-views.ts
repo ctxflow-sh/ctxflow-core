@@ -562,7 +562,8 @@ function sourcesQuery(
               or (e.version, e.source_hash, e.op = 'delete') is distinct from
                  (lag(e.version) over w, lag(e.source_hash) over w, lag(e.op = 'delete') over w)) as chg
       from source_event e
-      where ${eventFilter("e", chain)} and e.observed_at < ${at}::timestamptz
+      where ${eventFilter("e", chain)} and e.kind = 'document'
+        and e.observed_at < ${at}::timestamptz
       window w as (partition by e.source_name, e.source_id order by e.observed_at, e.id)),
     last as (
       select distinct on (source_name, source_id) source_name, source_id, op, version,
@@ -732,6 +733,7 @@ export async function sourceFreshness(
     tx,
     chain,
     page.map((r) => r.source_id),
+    "document",
   );
   const titles = await sourceTitles(
     tx,
