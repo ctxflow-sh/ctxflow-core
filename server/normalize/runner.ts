@@ -56,8 +56,9 @@ export const defaultRegistry = new AdapterRegistry(
   [ctxflowAdapter, openInferenceAdapter, otelGenAiAdapter],
   // Steps after the adapters whose output is part of the version tag: changing one replays every
   // chain once after the deploy. `ctxflow-core-tool-calls@1`: S3 (tools) counts a retrieval tool
-  // with a name of its own as a tool call (`normalize/signals.ts`).
-  ["ctxflow-core-tool-calls@1"],
+  // with a name of its own as a tool call (`normalize/signals.ts`). `ctxflow-core-signals-s4@1`:
+  // S4 (retrieval with ids) counts a `record` item like a scored item.
+  ["ctxflow-core-tool-calls@1", "ctxflow-core-signals-s4@1"],
 );
 
 export interface NormalizeOptions {

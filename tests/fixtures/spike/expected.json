@@ -148,14 +148,14 @@
       "source": "reports/informe-sql-api.md: no retriever spans with ids, so M8, M3 and context_ignored are unavailable. no_retrieval is 0 for the agent (it has record reads, which are retrieval tool calls): two turns without a read get a low-confidence no_retrieval (byConversation). tool_failed 2 here; the spike reported tool_failed 1 + permission_denied 1 (permission_denied is out of M07 scope: the core counts both as tool_failed)",
       "metrics": {
         "C6": {
-          "unavailable": "S4"
+          "unavailable": "S10"
         }
       },
       "omissions": {
         "no_retrieval": 0,
         "tool_failed": 2,
         "stale_context": {
-          "unavailable": "S4"
+          "unavailable": "S10"
         }
       },
       "byConversation": {
