@@ -172,6 +172,13 @@ function filteredValue(value: AnyValue | undefined): string | null {
  * `value` without the `gated` members of the `filter` values it holds, walking the same paths as
  * `visit` (every nested key-value entry and array item, the key path tested with `kindOf`).
  * Returns the same object when nothing changed, and undefined when a `filter` value is left empty.
+ *
+ * Invariants that keep this walk safe and separate from `visit` (which throws and counts):
+ * - `visit` (via `splitContent`) runs on a list before this does, so depth is already bounded by
+ *   `MAX_VALUE_DEPTH` and the recursion here cannot run away.
+ * - `oneMember` (in `attributesToPayload`, the first step of `trimmed`) already rejected a value
+ *   that sets both `kvlistValue` and `arrayValue`, so the two branches below never apply to the
+ *   same value.
  */
 function gatedOut(
   key: string,
@@ -413,10 +420,7 @@ export function attributesToJson(
  * bool, int as a decimal string, double, base64 bytes, array, key-value list) and the span can
  * be exported again faithfully. Exactly one member is set; an empty value is `{}`.
  */
-function anyValueToPayload(
-  value: AnyValue | undefined,
-  depth = 1,
-): JsonValue {
+function anyValueToPayload(value: AnyValue | undefined, depth = 1): JsonValue {
   if (depth > MAX_VALUE_DEPTH)
     throw new Rejection("attribute value is nested too deeply");
   if (value === undefined) return {};

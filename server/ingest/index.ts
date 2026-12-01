@@ -40,10 +40,7 @@ import {
 } from "./otlp-schema";
 
 export { Rejection, TooLarge } from "./attributes";
-export {
-  encodeRpcStatusProto,
-  encodeTraceResponseProto,
-} from "./otlp-proto";
+export { encodeRpcStatusProto, encodeTraceResponseProto } from "./otlp-proto";
 
 export type WireFormat = "protobuf" | "json";
 

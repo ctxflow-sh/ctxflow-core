@@ -135,13 +135,8 @@ interface DataViewSpec {
   requires: readonly SignalId[];
 }
 
-const DATA_VIEW_IDS = [
-  "index-health",
-  "sources",
-  "never-retrieved",
-  "delivered",
-] as const;
-export type DataViewId = (typeof DATA_VIEW_IDS)[number];
+export type DataViewId =
+  "index-health" | "sources" | "never-retrieved" | "delivered";
 
 /** Catalog of the data views, the twin of `METRIC_CATALOG`. */
 export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
