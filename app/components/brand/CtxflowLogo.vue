@@ -35,13 +35,10 @@ const grad = `cf-grad-${uid}`;
 const glow = `cf-glow-${uid}`;
 const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
 
-const kind = computed(() =>
-  props.variant === "auto"
-    ? props.size >= 32
-      ? "graph"
-      : "node"
-    : props.variant,
-);
+const kind = computed(() => {
+  if (props.variant !== "auto") return props.variant;
+  return props.size >= 32 ? "graph" : "node";
+});
 const isMono = computed(() => props.tone === "mono");
 const xPaint = computed(() =>
   isMono.value ? "currentColor" : `url(#${grad})`,

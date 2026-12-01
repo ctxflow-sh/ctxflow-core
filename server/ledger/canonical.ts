@@ -84,11 +84,7 @@ export function envelopeCanonical(
   );
 }
 
-/**
- * Hash of a ledger event: lowercase hex SHA-256 of `prev_hash || canonical_json(envelope)`
- * (UTF-8), where `prev_hash` is the 64 hex characters of the previous event and the empty
- * string for the first event of a chain.
- */
+/** Hash of a ledger event: hex SHA-256 of `prev_hash || canonical_json(envelope)`; no `prev_hash` is "". */
 export function chainHash(
   prevHash: string | null,
   envelopeCanonicalText: string,

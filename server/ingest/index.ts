@@ -58,9 +58,8 @@ export function decodeTraceRequest(
     const parsed = traceRequestSchema.safeParse(raw);
     if (parsed.success) return parsed.data;
     const issue = parsed.error.issues[0];
-    throw new Rejection(
-      `invalid ExportTraceServiceRequest${issue ? ` at ${issue.path.join(".")}` : ""}`,
-    );
+    const where = issue ? ` at ${issue.path.join(".")}` : "";
+    throw new Rejection(`invalid ExportTraceServiceRequest${where}`);
   } catch (error) {
     if (error instanceof Rejection) throw error;
     // Malformed input, or nesting so deep that a parser ran out of stack.

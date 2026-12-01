@@ -88,13 +88,7 @@ function schedule(chain: LedgerContext): Promise<void> {
   });
 }
 
-/**
- * Hook after a successful append: normalizes the chain in the background and returns at once.
- * A failure is recorded on the cursor (error name and code only) with a backoff; the sweep
- * retries when it expires. The `running` flag covers this process; the cursor lock
- * (`SKIP LOCKED`) keeps more than one process safe, and an append that finds the lock held by
- * another process is picked up by the next sweep.
- */
+/** Hook after an append: normalizes the chain in the background; a failure backs off on the cursor. */
 export function requestNormalize(chain: LedgerContext): void {
   schedule(chain).catch(() => {});
 }
