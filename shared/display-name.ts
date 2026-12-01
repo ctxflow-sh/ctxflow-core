@@ -174,8 +174,7 @@ function recordName(e: RecordEntity): DisplayName {
   if (title !== null) return { label: title, origin: "sdk" };
   const source = declared(e.dataSource);
   const sourceId = declared(e.sourceId);
-  if (source === null)
-    return { label: sourceId ?? UNKNOWN_RECORD, origin: "derived" };
+  if (source === null) return { label: UNKNOWN_RECORD, origin: "derived" };
   // The exact declared value: it is what the prefix of `source_id` was built from.
   const prefix = `${e.dataSource ?? ""}/`;
   const id =
@@ -183,7 +182,7 @@ function recordName(e: RecordEntity): DisplayName {
       ? declared(sourceId.slice(prefix.length))
       : null;
   return {
-    label: id === null ? (sourceId ?? source) : `${source} · ${id}`,
+    label: id === null ? source : `${source} · ${id}`,
     origin: "derived",
   };
 }

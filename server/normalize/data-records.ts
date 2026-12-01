@@ -17,7 +17,7 @@ import type { Attributes, ContextItemDraft, Provenance } from "./types";
 
 /** An id the app declared: text as is, an integer in decimal; anything else is not an id. */
 function idOf(value: unknown): string | undefined {
-  if (typeof value === "string") return value === "" ? undefined : value;
+  if (typeof value === "string") return value.trim() === "" ? undefined : value;
   if (typeof value === "number" && Number.isSafeInteger(value)) {
     return String(value);
   }
@@ -27,7 +27,7 @@ function idOf(value: unknown): string | undefined {
 /** The declared source of the read, or undefined when it is absent or empty. */
 function sourceOf(a: Attributes): string | undefined {
   const source = a.string(DATA_SOURCE);
-  return source === undefined || source === "" ? undefined : source;
+  return source === undefined || source.trim() === "" ? undefined : source;
 }
 
 /** The declared id list, or undefined when `record_ids` is absent or not a list (C7 is ignored). */
