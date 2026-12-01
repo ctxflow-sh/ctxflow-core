@@ -189,10 +189,15 @@ watch(
           <template v-if="r.item.lineage.sourceState === 'unknown'"
             >Source state not known.
           </template>
-          {{ r.item.lineage.sourceReason }}.
+          <template
+            v-if="
+              r.kind === 'chunk' || r.item.lineage.sourceState !== 'unknown'
+            "
+            >{{ r.item.lineage.sourceReason }}.</template
+          >
         </p>
         <p
-          v-if="r.item.lineage.sourceUnlockedBy"
+          v-if="r.kind === 'chunk' && r.item.lineage.sourceUnlockedBy"
           class="text-muted-foreground"
           data-testid="chunk-unlocked-by"
         >
