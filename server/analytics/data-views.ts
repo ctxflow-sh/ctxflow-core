@@ -29,6 +29,8 @@ import {
   type IndexCoverage,
   type IndexHealth,
   type LagStats,
+  type RecordsQuery,
+  type RecordsRead,
   type Ratio,
   type SourceFreshness,
   type SourceRow,
@@ -772,6 +774,57 @@ export async function sourceFreshness(
         ? Buffer.from(JSON.stringify([last.rn, asOf.getTime()])).toString(
             "base64url",
           )
+        : null,
+  };
+}
+
+const recordSourceRow = z.object({
+  data_source: z.string(),
+  records: z.number().int(),
+});
+
+/**
+ * The records read in the turns of the range, grouped by the declared `ctxflow.data.source`, with
+ * the distinct records of each (6-1, D13). Only `record` items count. Ids and counts, never rows.
+ * Paged by offset in the order `records desc, data_source`; the cursor carries the instant, so the pages of a list agree.
+ */
+export async function recordsRead(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: RecordsQuery,
+): Promise<RecordsRead> {
+  const cursor =
+    query.cursor === undefined ? null : decodeSourcesCursor(query.cursor);
+  const asOf = cursor?.asOf ?? new Date();
+  const offset = cursor?.offset ?? 0;
+  const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
+  const rows = (
+    await tx.execute(sql`
+      select ci.declared_c1 ->> 'ctxflow.data.source' as data_source,
+             count(distinct ci.item_ref)::int as records
+      from context_item ci
+      join tool_call tc on tc.id = ci.tool_call_id
+      join turn t on t.id = tc.turn_id
+      where ci.tenant_id = ${chain.tenantId} and ci.project_id = ${chain.projectId}
+        and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
+        and nullif(ci.declared_c1 ->> 'ctxflow.data.source', '') is not null
+        and ci.created_at <= ${asOf.toISOString()}::timestamptz
+        and (${query.from ?? null}::timestamptz is null or ${occurred} >= ${query.from ?? null}::timestamptz)
+        and (${query.to ?? null}::timestamptz is null or ${occurred} < ${query.to ?? null}::timestamptz)
+      group by 1
+      order by records desc, data_source
+      offset ${offset} limit ${query.limit + 1}`)
+  ).map((r) => recordSourceRow.parse(r));
+  const page = rows.slice(0, query.limit);
+  return {
+    environmentId: chain.environmentId,
+    range: appliedRange(query.from ?? null, query.to ?? null),
+    items: page.map((r) => ({ dataSource: r.data_source, records: r.records })),
+    nextCursor:
+      rows.length > query.limit
+        ? Buffer.from(
+            JSON.stringify([offset + query.limit, asOf.getTime()]),
+          ).toString("base64url")
         : null,
   };
 }

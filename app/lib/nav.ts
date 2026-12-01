@@ -8,6 +8,7 @@ import type { Component } from "vue";
 import {
   Activity,
   BookOpen,
+  Database,
   FileText,
   FolderKanban,
   Gauge,
@@ -60,6 +61,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         label: "Documents",
         icon: FileText,
       },
+      { id: "records", segment: "records", label: "Records", icon: Database },
       { id: "sources", segment: "sources", label: "Sources", icon: RefreshCw },
       // Segment `index-health`, not `index`: a Nuxt page named `index` is the route of the parent.
       { id: "index", segment: "index-health", label: "Index", icon: Activity },

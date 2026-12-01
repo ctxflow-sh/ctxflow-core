@@ -336,6 +336,29 @@ export interface SourceFreshness {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Records: GET /api/environments/:environmentId/data/records?from&to&cursor&limit (6-1)
+// ---------------------------------------------------------------------------------------------
+
+export const recordsQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
+export type RecordsQuery = z.infer<typeof recordsQuerySchema>;
+
+/** A data source (C7 `ctxflow.data.source`) and the distinct records its tool reads returned. */
+export interface RecordSourceRow {
+  dataSource: string;
+  /** Distinct records (`item_ref`) read from the source in the range. */
+  records: number;
+}
+
+/** Response of `GET .../data/records`: the records read in the range, by data source. */
+export interface RecordsRead {
+  environmentId: string;
+  range: AppliedRange;
+  /** Most records first, then the source name. */
+  items: RecordSourceRow[];
+  nextCursor: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved` (M13 T3)
 // ---------------------------------------------------------------------------------------------
 
