@@ -155,6 +155,7 @@ const BUTTON =
           >
             <SlidersHorizontal class="size-4" aria-hidden="true" />Filters
             <span
+              v-if="activeCount > 0"
               class="rounded-full bg-accent px-1.5 text-xs text-primary"
               data-testid="filters-count"
               >{{ activeCount }}</span
