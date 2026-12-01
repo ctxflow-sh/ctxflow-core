@@ -1309,17 +1309,18 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     );
   }, 180_000);
 
-  it("gives stale_context to a record read at v7 after the pipeline wrote v8 (data.write, C-E)", async () => {
+  it("gives stale_context to a record read at v7 after the pipeline wrote v8, and current to one read at the written v8 (data.write, C-E)", async () => {
     const tenant = await seedTenant(admin, "lineage-record-write");
     const cookie = await seedSession(admin, tenant);
     const source = "GET /customers/{id}";
-    // The writer says it changed record 1003 to v8; the read of v7 comes after it.
+    // The writer says it changed records 1003 and 1004 to v8; the read (1003 at v7, 1004 at v8)
+    // comes after it.
     expect(
       (
         await postTraces(
           server,
           tenant.secret,
-          recordWriteBody(source, ["1003"], ["8"], "08:00:00"),
+          recordWriteBody(source, ["1003", "1004"], ["8", "8"], "08:00:00"),
         )
       ).status,
     ).toBe(200);
@@ -1328,18 +1329,40 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         await postTraces(
           server,
           tenant.secret,
-          recordReadBody("rec", "08:05:00", source, ["1003"], ["7"]),
+          recordReadBody(
+            "rec",
+            "08:05:00",
+            source,
+            ["1003", "1004"],
+            ["7", "8"],
+          ),
         )
       ).status,
     ).toBe(200);
     await waitNormalized(admin, tenant);
-    const [row] = await admin<{ id: number }[]>`
+    const rows = await admin<{ id: number }[]>`
       select id::int as id from turn where environment_id = ${tenant.environmentId}`;
-    expect(row).toBeDefined();
-    const lineage = await lineageOf(tenant, cookie, row?.id);
-    expect(lineage).toMatchObject({
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    if (row === undefined) throw new Error("no turn");
+    const detail = await getJson<TurnDetail>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/turns/${await turnRefOf(row.id)}`,
+    );
+    const lineages = Object.fromEntries(
+      detail.toolCalls
+        .flatMap((c) => c.contextItems)
+        .map((i) => [i.ref, i.lineage]),
+    );
+    expect(Object.keys(lineages)).toHaveLength(2);
+    expect(lineages[`${source}/1003`]).toMatchObject({
       sourceState: "stale",
       sourceReasonCode: "version_mismatch",
+    });
+    expect(lineages[`${source}/1004`]).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "version_match",
     });
     const stale = await staleOmissions(tenant, cookie);
     expect(stale.items).toHaveLength(1);
