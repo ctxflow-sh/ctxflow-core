@@ -177,9 +177,13 @@ export interface TurnSummary {
 export const DECLARED_SOURCE_ID = "ctxflow.source_id";
 export const DECLARED_SOURCE_VERSION = "ctxflow.source_version";
 export const DECLARED_SOURCE_HASH = "ctxflow.source_hash";
+/** C7 keys of a `record` item: the data source it was read from (a table or endpoint) and its kind (`sql`, `api`). */
+export const DECLARED_DATA_SOURCE = "ctxflow.data.source";
+export const DECLARED_DATA_KIND = "ctxflow.data.kind";
 
 export interface ContextItemView {
   rank: number;
+  /** `chunk`, or `record` (a row read by a tool: `declaredC1` then has `DECLARED_DATA_SOURCE`, and the item `ref` and `DECLARED_SOURCE_ID` are `<source>/<id>`). */
   kind: string;
   ref: string;
   score: number | null;
@@ -189,12 +193,13 @@ export interface ContextItemView {
   /**
    * 1-based position of the item among the distinct `item_ref`s of its document (the C1
    * `source_id`, or the items without one) in the environment, by first retrieval then `item_ref`:
-   * order of appearance, not position in the original. Null for an item with no id of its own.
+   * order of appearance, not position in the original. Null for an item with no id of its own and
+   * for a record (it is no chunk).
    */
   chunkOrdinal: number | null;
   /** Facts of the version the item declared (or of its source hash); null when it names none. */
   version: VersionFacts | null;
-  /** Title the instrumentation declared for the item's document; null when none. */
+  /** Title the instrumentation declared for the item's document or record; null when none. */
   sourceTitle: string | null;
   /**
    * State of the chunk in the index (C4) and of its source (C6) when it was retrieved. Read at
