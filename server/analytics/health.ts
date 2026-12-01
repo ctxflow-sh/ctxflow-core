@@ -5,6 +5,7 @@
  * links to. A figure whose signals are missing is `unavailable` with the reason, never 0. Pure
  * function of the database: the caller opens the tenant transaction (`withEnvironment`).
  */
+import { sourceTitles } from "./display-facts";
 import { and, count, eq, inArray, max, sql, type SQL } from "drizzle-orm";
 import type { AgentRef } from "#shared/agent-read";
 import {
@@ -466,11 +467,16 @@ export async function environmentHealth(
         }));
 
   const collected = caps.signals.filter((s) => s.collected);
+  const titles = await sourceTitles(tx, chain, [
+    ...staleDocs.rows.map((d) => d.sourceId),
+    ...(sources?.items ?? []).map((s) => s.sourceId),
+  ]);
   const attention: AttentionItem[] = [
     ...failed.map((f): AttentionItem => ({ kind: "failed_tool", ...f })),
     ...staleDocs.rows.map((d): AttentionItem => ({
       kind: "stale_document",
       documentRef: d.sourceId,
+      sourceTitle: titles.get(d.sourceId) ?? null,
       deleted: d.deleted,
       turns: d.turns,
     })),
@@ -485,6 +491,7 @@ export async function environmentHealth(
             {
               kind: "deleted_still_indexed",
               documentRef: s.sourceId,
+              sourceTitle: titles.get(s.sourceId) ?? null,
               chunks: s.liveChunks.value,
             },
           ]

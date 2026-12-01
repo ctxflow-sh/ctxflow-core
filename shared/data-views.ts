@@ -303,6 +303,8 @@ export type SourcesQuery = z.infer<typeof sourcesQuerySchema>;
 export interface SourceRow {
   sourceName: string;
   sourceId: string;
+  /** Title the instrumentation declared for the document; null when none. */
+  sourceTitle: string | null;
   /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1; null when the observer sent none. */
   version: string | null;
   /** Facts of the version the observer read (by `version`, else by hash); null when the ingestion never read it. */
@@ -376,6 +378,8 @@ export interface MatchGuard {
 export interface NeverDocumentRow {
   /** Null is the "unknown source" row: live chunks that declare no `source_id`. */
   sourceId: string | null;
+  /** Title the instrumentation declared for the document; null when none. */
+  sourceTitle: string | null;
   /** Indexes the document has live chunks in; its counts add them up. */
   indexCount: number;
   liveChunks: number;
@@ -427,6 +431,8 @@ export interface DeliveredBucket {
 /** A document (C1 `source_id`) and how many times its chunks were delivered. */
 export interface DeliveredDocument {
   sourceId: string;
+  /** Title the instrumentation declared for the document; null when none. */
+  sourceTitle: string | null;
   /** Distinct (turn, chunk) pairs of the document. */
   delivered: number;
   /** Distinct turns that were delivered one of its chunks. */

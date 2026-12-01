@@ -54,6 +54,7 @@ const ITEMS: SourceRow[] = [
   row({
     sourceName: "kb-git",
     sourceId: "kb/legacy-faq",
+    sourceTitle: null,
     version: H("a1"),
     hash: H("a1"),
     level: "N2",
@@ -66,6 +67,7 @@ const ITEMS: SourceRow[] = [
   row({
     sourceName: "kb-git",
     sourceId: "kb/internal-hr",
+    sourceTitle: null,
     version: H("b2"),
     hash: H("b2"),
     level: "N2",
@@ -78,6 +80,7 @@ const ITEMS: SourceRow[] = [
   row({
     sourceName: "kb-git",
     sourceId: "kb/shipping-times",
+    sourceTitle: null,
     version: H("c3"),
     hash: H("c3"),
     level: "N2",
@@ -90,6 +93,7 @@ const ITEMS: SourceRow[] = [
   row({
     sourceName: "kb-git",
     sourceId: "kb/refunds-policy",
+    sourceTitle: null,
     version: H("d4"),
     hash: H("d4"),
     level: "N2",
@@ -102,6 +106,7 @@ const ITEMS: SourceRow[] = [
   row({
     sourceName: "drive-docs",
     sourceId: "drive/pricing-sheet",
+    sourceTitle: null,
     version: H("e5"),
     hash: H("e5"),
     level: "N2",
@@ -114,6 +119,7 @@ const ITEMS: SourceRow[] = [
   row({
     sourceName: "wiki",
     sourceId: "wiki/onboarding",
+    sourceTitle: null,
     version: "1731923400123456789:48211",
     hash: null,
     level: "N1",
@@ -126,6 +132,7 @@ const ITEMS: SourceRow[] = [
   row({
     sourceName: "wiki",
     sourceId: "wiki/old-runbook",
+    sourceTitle: null,
     version: '"33a64df5"',
     hash: null,
     level: "N1",

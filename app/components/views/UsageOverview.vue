@@ -22,7 +22,12 @@ import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
 import StateCard from "@/components/views/StateCard.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
-import { formatPerTurn, formatRatio } from "@/lib/format";
+import {
+  documentName,
+  documentNameClass,
+  formatPerTurn,
+  formatRatio,
+} from "@/lib/format";
 import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
 import type { StateTone } from "@/lib/state-tone";
 
@@ -320,9 +325,16 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
                   :to="toDocumentConversations(d.sourceId)"
                   class="group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/30 sm:px-5"
                 >
-                  <span class="truncate font-mono text-[13px]">{{
-                    d.sourceId
-                  }}</span>
+                  <span
+                    :class="[
+                      'truncate',
+                      documentNameClass(
+                        documentName(d.sourceTitle, d.sourceId),
+                      ),
+                    ]"
+                    :title="d.sourceId"
+                    >{{ documentName(d.sourceTitle, d.sourceId).label }}</span
+                  >
                   <span class="text-sm tabular-nums"
                     >{{ d.delivered }}
                     <span class="text-xs text-muted-foreground"

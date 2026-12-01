@@ -20,7 +20,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime, formatRatio } from "@/lib/format";
+import {
+  documentName,
+  documentNameClass,
+  formatDateTime,
+  formatRatio,
+} from "@/lib/format";
 import {
   CARD_BODY,
   CARD_CELL,
@@ -180,8 +185,12 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             <TableCell :class="CARD_CELL">
               <span
                 v-if="d.sourceId"
-                class="font-mono text-[13px] max-md:block max-md:truncate"
-                >{{ d.sourceId }}</span
+                :class="[
+                  documentNameClass(documentName(d.sourceTitle, d.sourceId)),
+                  'max-md:block max-md:truncate',
+                ]"
+                :title="d.sourceId"
+                >{{ documentName(d.sourceTitle, d.sourceId).label }}</span
               >
               <span
                 v-else
@@ -245,9 +254,14 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             <TableCell class="font-mono text-[13px]">{{ c.chunkId }}</TableCell>
             <TableCell class="font-mono text-xs">{{ c.indexName }}</TableCell>
             <TableCell>
-              <span v-if="c.sourceId" class="font-mono text-[13px]">{{
-                c.sourceId
-              }}</span>
+              <span
+                v-if="c.sourceId"
+                :class="
+                  documentNameClass(documentName(c.sourceTitle, c.sourceId))
+                "
+                :title="c.sourceId"
+                >{{ documentName(c.sourceTitle, c.sourceId).label }}</span
+              >
               <span v-else class="text-sm text-muted-foreground">unknown</span>
             </TableCell>
             <TableCell class="font-mono text-xs">{{

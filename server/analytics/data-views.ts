@@ -42,7 +42,7 @@ import { versionKey } from "#shared/version-key";
 import { decodeJsonCursor } from "../utils/page";
 import { presentSignals } from "./metrics";
 import { withoutJit } from "./lineage";
-import { sourceVersions, versionFactsOf } from "./display-facts";
+import { sourceTitles, sourceVersions, versionFactsOf } from "./display-facts";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 
@@ -731,9 +731,15 @@ export async function sourceFreshness(
     chain,
     page.map((r) => r.source_id),
   );
+  const titles = await sourceTitles(
+    tx,
+    chain,
+    page.map((r) => r.source_id),
+  );
   const items: SourceRow[] = page.map((r) => ({
     sourceName: r.source_name,
     sourceId: r.source_id,
+    sourceTitle: titles.get(r.source_id) ?? null,
     version: r.version,
     versionFacts: versionFactsOf(
       series.get(r.source_id),

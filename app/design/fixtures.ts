@@ -177,11 +177,36 @@ export function deliveredFor(state: DesignState): Delivered {
         { label: "7+", turns: 6 },
       ],
       topDocuments: [
-        { sourceId: "kb/refunds-policy", delivered: 62, turns: 58 },
-        { sourceId: "kb/shipping-times", delivered: 41, turns: 33 },
-        { sourceId: "kb/returns-window", delivered: 28, turns: 21 },
-        { sourceId: "kb/gift-cards", delivered: 19, turns: 17 },
-        { sourceId: "kb/account-deletion", delivered: 11, turns: 9 },
+        {
+          sourceId: "kb/refunds-policy",
+          sourceTitle: null,
+          delivered: 62,
+          turns: 58,
+        },
+        {
+          sourceId: "kb/shipping-times",
+          sourceTitle: null,
+          delivered: 41,
+          turns: 33,
+        },
+        {
+          sourceId: "kb/returns-window",
+          sourceTitle: null,
+          delivered: 28,
+          turns: 21,
+        },
+        {
+          sourceId: "kb/gift-cards",
+          sourceTitle: null,
+          delivered: 19,
+          turns: 17,
+        },
+        {
+          sourceId: "kb/account-deletion",
+          sourceTitle: null,
+          delivered: 11,
+          turns: 9,
+        },
       ],
     }),
   };

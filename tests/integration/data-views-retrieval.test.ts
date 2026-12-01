@@ -388,6 +388,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
       [
         {
           sourceId: "doc-c",
+          sourceTitle: null,
           indexCount: 1,
           liveChunks: 1,
           neverRetrievedChunks: 1,
@@ -396,6 +397,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
         },
         {
           sourceId: "doc-a",
+          sourceTitle: null,
           indexCount: 1,
           liveChunks: 2,
           neverRetrievedChunks: 1,
@@ -404,6 +406,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
         },
         {
           sourceId: "doc-b",
+          sourceTitle: null,
           indexCount: 1,
           liveChunks: 2,
           neverRetrievedChunks: 1,
@@ -412,6 +415,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
         },
         {
           sourceId: null,
+          sourceTitle: null,
           indexCount: 1,
           liveChunks: 1,
           neverRetrievedChunks: 1,
@@ -657,6 +661,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(docs.result.value?.page.items).toEqual([
       {
         sourceId: "doc-y",
+        sourceTitle: null,
         indexCount: 1,
         liveChunks: 2,
         neverRetrievedChunks: 2,

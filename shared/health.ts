@@ -67,12 +67,19 @@ export type AttentionItem =
       kind: "stale_document";
       /** The C1 `source_id` of the document (the `?document=` filter of Conversations). */
       documentRef: string;
+      /** Title the instrumentation declared for the document; null when none. */
+      sourceTitle: string | null;
       /** True when the source was deleted, false when it changed after the version served. */
       deleted: boolean;
       turns: number;
     }
   | { kind: "no_retrieval"; agent: AgentRef; turns: number }
-  | { kind: "deleted_still_indexed"; documentRef: string; chunks: number }
+  | {
+      kind: "deleted_still_indexed";
+      documentRef: string;
+      sourceTitle: string | null;
+      chunks: number;
+    }
   | { kind: "stopped_signal"; signal: SignalId; name: string; daysAgo: number };
 
 /**

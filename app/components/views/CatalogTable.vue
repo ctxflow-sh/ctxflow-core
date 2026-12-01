@@ -18,8 +18,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { displayName } from "#shared/display-name";
-import { formatDateTime, versionLabel } from "@/lib/format";
+import {
+  documentName,
+  documentNameClass,
+  formatDateTime,
+  versionLabel,
+} from "@/lib/format";
 import UnattributedNote from "@/components/views/UnattributedNote.vue";
 import {
   CARD_BODY,
@@ -62,14 +66,8 @@ const hasBucket = computed(() =>
 );
 
 /** Row key of a document; the unknown bucket has no source id. */
-/** The visible name of a document: its declared title, else its `source_id`. */
-function nameOf(d: Doc) {
-  return displayName({
-    kind: "document",
-    sdkTitle: d.sourceTitle,
-    sourceId: d.sourceId,
-  });
-}
+/** The visible name of a document row. */
+const nameOf = (d: Doc) => documentName(d.sourceTitle, d.sourceId);
 
 function keyOf(d: Doc): string {
   return d.sourceId ?? "__unknown__";
@@ -165,11 +163,7 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
               <TableCell :class="CARD_CELL" class="max-md:truncate">
                 <span
                   v-if="d.sourceId"
-                  :class="
-                    nameOf(d).origin === 'derived'
-                      ? 'font-mono text-[13px]'
-                      : 'text-sm'
-                  "
+                  :class="documentNameClass(nameOf(d))"
                   :title="d.sourceId"
                   >{{ nameOf(d).label }}</span
                 >

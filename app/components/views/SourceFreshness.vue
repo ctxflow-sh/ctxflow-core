@@ -14,7 +14,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime, shortHash, versionLabel } from "@/lib/format";
+import {
+  documentName,
+  documentNameClass,
+  formatDateTime,
+  shortHash,
+  versionLabel,
+} from "@/lib/format";
 import {
   CARD_BODY,
   CARD_CELL,
@@ -199,7 +205,13 @@ function fig(k: keyof SourcesTotals): Figure<number> {
           >
             <TableCell :class="[CARD_CELL, 'whitespace-nowrap']">
               <span class="max-md:block max-md:truncate">
-                <span class="font-mono text-[13px]">{{ r.sourceId }}</span>
+                <span
+                  :class="
+                    documentNameClass(documentName(r.sourceTitle, r.sourceId))
+                  "
+                  :title="r.sourceId"
+                  >{{ documentName(r.sourceTitle, r.sourceId).label }}</span
+                >
                 <span class="ml-2 text-xs text-muted-foreground">{{
                   r.sourceName
                 }}</span>

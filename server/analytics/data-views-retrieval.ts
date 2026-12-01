@@ -203,8 +203,15 @@ async function readDocuments(
   const found = rows.filter(isRow);
   const page = found.slice(0, query.limit);
   const last = page.at(-1);
+  const titles = await sourceTitles(
+    tx,
+    chain,
+    page.flatMap((r) => (r.source_id === null ? [] : [r.source_id])),
+  );
   const items: NeverDocumentRow[] = page.map((r) => ({
     sourceId: r.source_id,
+    sourceTitle:
+      r.source_id === null ? null : (titles.get(r.source_id) ?? null),
     indexCount: r.index_count,
     liveChunks: r.live_chunks,
     neverRetrievedChunks: r.never,

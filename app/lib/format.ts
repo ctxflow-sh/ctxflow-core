@@ -1,6 +1,6 @@
 /** Display helpers for the data views. All times render in UTC so server and client agree. */
 
-import { displayName } from "#shared/display-name";
+import { displayName, type DisplayName } from "#shared/display-name";
 import type { VersionFacts } from "#shared/lineage";
 
 export { formatDateTime, formatDay } from "#shared/format-time";
@@ -22,6 +22,19 @@ export function versionLabel(
     searched,
     firstSeenAt: facts?.firstSeenAt ?? null,
   }).label;
+}
+
+/** The visible name of a document: its declared title, else its `source_id`. */
+export function documentName(
+  sourceTitle: string | null,
+  sourceId: string | null,
+): DisplayName {
+  return displayName({ kind: "document", sdkTitle: sourceTitle, sourceId });
+}
+
+/** Classes of a document name: mono only when it is the derived `source_id`. */
+export function documentNameClass(name: DisplayName): string {
+  return name.origin === "derived" ? "font-mono text-[13px]" : "text-sm";
 }
 
 /** Milliseconds between two ISO 8601 times; null when either is missing. */

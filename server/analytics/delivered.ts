@@ -4,6 +4,7 @@
  * `first_in_turn`). It states what the model was handed, never what it did with it. Pure function
  * of the database: the caller opens the tenant transaction (`withEnvironment`).
  */
+import { sourceTitles } from "./display-facts";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -122,6 +123,11 @@ export async function readDelivered(
       limit ${DELIVERED_TOP_DOCUMENTS}`),
   ]);
   const row = totalsRow.parse(totals[0]);
+  const titles = await sourceTitles(
+    tx,
+    chain,
+    documents.map((r) => documentRow.parse(r).source_id),
+  );
   return {
     ...base,
     result: available<DeliveredContent>({
@@ -136,6 +142,7 @@ export async function readDelivered(
         const d = documentRow.parse(r);
         return {
           sourceId: d.source_id,
+          sourceTitle: titles.get(d.source_id) ?? null,
           delivered: d.delivered,
           turns: d.turns,
         };
