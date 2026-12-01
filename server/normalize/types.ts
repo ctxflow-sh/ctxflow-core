@@ -3,6 +3,7 @@
  * returns and the adapter contract. Adapters are pure: same input, same output, no I/O.
  */
 import { z } from "zod";
+import type { sourceEvent } from "../db/schema";
 import type { JsonValue } from "../ledger";
 import type { DeclaredC1 } from "../semconv";
 
@@ -319,12 +320,14 @@ export interface IndexEventDraft extends ObservedEventDraft {
   chunkerVersion?: string;
   embedModel?: string;
 }
+/** What a source id names: an original or a row (`source_event.kind`). */
+type SourceEventKind = (typeof sourceEvent.$inferSelect)["kind"];
 /** A publication of an original seen by the source observer (`source.version`, C6). */
 export interface SourceEventDraft extends ObservedEventDraft {
   sourceName: string;
   sourceId: string;
   /** What the id names: an original (`document`) or a row (`record`); items match their own kind. */
-  kind: "document" | "record";
+  kind: SourceEventKind;
   /** Hash of the original (level N2). */
   sourceHash?: string;
   etag?: string;

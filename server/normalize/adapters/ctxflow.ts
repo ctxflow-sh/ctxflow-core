@@ -7,6 +7,7 @@ import {
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
+  DATA_WRITE_SPAN,
   CHUNKER_VERSION,
   CHUNKS_IDS,
   CHUNKS_TEXT_HASHES,
@@ -45,7 +46,11 @@ import {
   USAGE_SPAN_NAME,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
-import { declaresRecordRead, recordItems } from "../data-records";
+import {
+  declaredRecords,
+  declaresRecordRead,
+  recordItems,
+} from "../data-records";
 import {
   emptyEntities,
   type Adapter,
@@ -92,7 +97,7 @@ const NAME = "ctxflow";
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
 // 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
-const VERSION = "15";
+const VERSION = "16";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -695,6 +700,41 @@ function addSourceEvent(
   ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
 }
 
+/**
+ * Record write of a `data.write` span (D18): the writer declares the new version of the records
+ * it changed, as a list like a read does. One `record` source event per valid id (the id rules of
+ * a read, `data-records.ts`), plus S10 for each. No hash, so the version decides. A write that
+ * failed changed nothing: it is no event.
+ */
+function addRecordWrite(ctx: Ctx): void {
+  const { span, spanAttributes: a } = ctx.input;
+  if (span.status.code === SPAN_STATUS_ERROR) return;
+  const declared = declaredRecords(a);
+  if (declared === null) return;
+  const prov: Provenance = {
+    ...ctx.prov,
+    confidence: "observed",
+    method: "data-write-span",
+  };
+  const observedAt = nanoToTimestamp(span.endTimeUnixNano, 1);
+  for (const { id, version } of declared.records) {
+    ctx.out.sourceEvents.push({
+      eventId: `pipeline:${span.traceId}:${span.spanId}:${id}`,
+      op: "update",
+      level: "N1",
+      observedAt,
+      resync: false,
+      origin: "pipeline",
+      sourceName: writerName(ctx),
+      sourceId: `${declared.source}/${id}`,
+      kind: "record",
+      ...(version === undefined ? {} : { version }),
+      prov,
+    });
+    ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+  }
+}
+
 /** The ids (and text hashes) a chunk, upsert or delete span names, for the per-trace join. */
 function addPipelineSpan(
   ctx: Ctx,
@@ -779,6 +819,11 @@ export const ctxflowAdapter: Adapter = {
     // Ingestion spans: pipeline events, no identity, turn or tool call.
     if (INGEST_WRITE_SPANS.has(span.name)) {
       addIngestSpan(ctx);
+      return ctx.out;
+    }
+    // Record writes: pipeline events, no identity, turn or tool call.
+    if (span.name === DATA_WRITE_SPAN) {
+      addRecordWrite(ctx);
       return ctx.out;
     }
     const conversationKey = addIdentity(ctx);

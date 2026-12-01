@@ -51,10 +51,47 @@ function versionsOf(a: Attributes, count: number): (string | undefined)[] {
   return raw.map((v) => idOf(v));
 }
 
+/** A record a span declared: its valid id, its position in `record_ids` and its version, if any. */
+export interface DeclaredRecord {
+  id: string;
+  position: number;
+  version: string | undefined;
+}
+
+/**
+ * The records of a span by the C7 rules (D22), for readers and writers alike: one entry per valid
+ * id; a repeated id keeps its first position; versions by position only when the lists match in
+ * length. Empty when the span has no source or no list of ids.
+ */
+export function declaredRecords(a: Attributes): {
+  source: string;
+  kind: string | undefined;
+  records: DeclaredRecord[];
+} | null {
+  const source = sourceOf(a);
+  const ids = idListOf(a);
+  if (source === undefined || ids === undefined) return null;
+  const versions = versionsOf(a, ids.length);
+  const kind = a.string(DATA_KIND);
+  const seen = new Set<string>();
+  const records: DeclaredRecord[] = [];
+  ids.forEach((raw, position) => {
+    const id = idOf(raw);
+    if (id === undefined || seen.has(id)) return;
+    seen.add(id);
+    records.push({ id, position, version: versions[position] });
+  });
+  return {
+    source,
+    kind: kind === undefined || kind === "" ? undefined : kind,
+    records,
+  };
+}
+
 /**
  * One `record` item per valid id of the span, on the span's own tool call. `rank` is the
- * position in `record_ids` (holes where an element is not an id); a repeated id keeps its first
- * position. `item_ref` and `source_id` are `<source>/<id>`; no text hash, no content hash.
+ * position in `record_ids` (holes where an element is not an id). `item_ref` and `source_id` are
+ * `<source>/<id>`; no text hash, no content hash.
  */
 export function recordItems(
   a: Attributes,
@@ -62,20 +99,12 @@ export function recordItems(
   spanId: string,
   prov: Provenance,
 ): ContextItemDraft[] {
-  const source = sourceOf(a);
-  const ids = idListOf(a);
-  if (source === undefined || ids === undefined) return [];
-  const versions = versionsOf(a, ids.length);
-  const kind = a.string(DATA_KIND);
-  const seen = new Set<string>();
-  const items: ContextItemDraft[] = [];
-  ids.forEach((raw, position) => {
-    const id = idOf(raw);
-    if (id === undefined || seen.has(id)) return;
-    seen.add(id);
+  const declared = declaredRecords(a);
+  if (declared === null) return [];
+  const { source, kind, records } = declared;
+  return records.map(({ id, position, version }) => {
     const ref = `${source}/${id}`;
-    const version = versions[position];
-    items.push({
+    return {
       traceId,
       toolSpanRef: spanId,
       rank: position,
@@ -85,10 +114,9 @@ export function recordItems(
         [SOURCE_ID]: ref,
         ...(version === undefined ? {} : { [SOURCE_VERSION]: version }),
         [DATA_SOURCE]: source,
-        ...(kind === undefined || kind === "" ? {} : { [DATA_KIND]: kind }),
+        ...(kind === undefined ? {} : { [DATA_KIND]: kind }),
       },
       prov,
-    });
+    };
   });
-  return items;
 }

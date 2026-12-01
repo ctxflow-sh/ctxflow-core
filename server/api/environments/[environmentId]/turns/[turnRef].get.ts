@@ -47,19 +47,19 @@ function declaredOf(
   return value === undefined || value === "" ? null : value;
 }
 
-/** One turn with its tool calls and the context items they returned. */
 type VersionsByKind = Record<SourceEventKind, Map<string, SourceVersions>>;
 
 /** The series of the source of an item: a `record` reads the record series, any other item the document one. */
 function seriesOf(
   versions: VersionsByKind,
-  itemKind: string | undefined,
+  itemKind: ContextItemView["kind"] | undefined,
   sourceId: string | null,
 ): SourceVersions | undefined {
   if (sourceId === null) return undefined;
   return versions[itemKind === "record" ? "record" : "document"].get(sourceId);
 }
 
+/** One turn with its tool calls and the context items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
   const ctx = await requirePermission(event, { environment: ["read"] });
   const { environmentId, turnRef } = await getValidatedRouterParams(

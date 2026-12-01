@@ -238,6 +238,125 @@ function retrievalBody(r: Retrieval, trace: string) {
   };
 }
 
+/** An OTLP string-array attribute. */
+function stringList(key: string, values: string[]) {
+  return {
+    key,
+    value: {
+      arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+    },
+  };
+}
+
+/** A `data.write` span of the pipeline: the writer declares the new version of its records (6-1). */
+function recordWriteBody(
+  source: string,
+  ids: string[],
+  versions: string[],
+  endsAt: string,
+) {
+  const id = spanId();
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [attribute("service.name", "orders-pipeline")],
+        },
+        scopeSpans: [
+          {
+            scope: { name: "ctxflow-otel" },
+            spans: [
+              {
+                traceId: id.padStart(32, "c"),
+                spanId: id,
+                parentSpanId: "",
+                name: "data.write",
+                kind: 1,
+                startTimeUnixNano: nano(endsAt, -50),
+                endTimeUnixNano: nano(endsAt),
+                attributes: [
+                  attribute("ctxflow.data.source", source),
+                  stringList("ctxflow.data.record_ids", ids),
+                  stringList("ctxflow.data.record_versions", versions),
+                ],
+                status: { code: 0 },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** One turn whose tool call read the records `ids` (at `versions`) from `source`, starting at `t`. */
+function recordReadBody(
+  label: string,
+  t: string,
+  source: string,
+  ids: string[],
+  versions: string[],
+) {
+  const turn = `e${String(++spanCounter).padStart(15, "0")}`;
+  const call = `f${String(++spanCounter).padStart(15, "0")}`;
+  const identity = { "session.id": `s-${label}`, "user.id": "golden-user" };
+  const span = (
+    id: string,
+    name: string,
+    from: number,
+    to: number,
+    attrs: Record<string, Attr>,
+    parent = "",
+    lists: ReturnType<typeof stringList>[] = [],
+  ) => ({
+    traceId: `8${"0".repeat(31)}`,
+    spanId: id,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: nano(t, from),
+    endTimeUnixNano: nano(t, to),
+    attributes: [
+      ...Object.entries(attrs).map(([k, v]) => attribute(k, v)),
+      ...lists,
+    ],
+    status: { code: 0 },
+  });
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [attribute("service.name", "records-agent")] },
+        scopeSpans: [
+          {
+            scope: { name: "ctxflow-otel" },
+            spans: [
+              span(turn, "agent.turn", -1000, 3000, identity),
+              span(
+                call,
+                "agent.tool_call",
+                0,
+                2000,
+                {
+                  ...identity,
+                  "tool.name": "get_customer",
+                  "ctxflow.tool.status": "OK",
+                  "ctxflow.data.kind": "api",
+                  "ctxflow.data.source": source,
+                },
+                turn,
+                [
+                  stringList("ctxflow.data.record_ids", ids),
+                  stringList("ctxflow.data.record_versions", versions),
+                ],
+              ),
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
 /** Posts the retrievals as one turn each and returns the turn id of each label. */
 async function ingestRetrievals(
   tenant: Tenant,
@@ -1188,5 +1307,46 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     expect(detail.unavailableOmissions).toEqual(
       expect.arrayContaining([expect.objectContaining(unavailable)]),
     );
+  }, 180_000);
+
+  it("gives stale_context to a record read at v7 after the pipeline wrote v8 (data.write, C-E)", async () => {
+    const tenant = await seedTenant(admin, "lineage-record-write");
+    const cookie = await seedSession(admin, tenant);
+    const source = "GET /customers/{id}";
+    // The writer says it changed record 1003 to v8; the read of v7 comes after it.
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          recordWriteBody(source, ["1003"], ["8"], "08:00:00"),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          recordReadBody("rec", "08:05:00", source, ["1003"], ["7"]),
+        )
+      ).status,
+    ).toBe(200);
+    await waitNormalized(admin, tenant);
+    const [row] = await admin<{ id: number }[]>`
+      select id::int as id from turn where environment_id = ${tenant.environmentId}`;
+    expect(row).toBeDefined();
+    const lineage = await lineageOf(tenant, cookie, row?.id);
+    expect(lineage).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "version_mismatch",
+    });
+    const stale = await staleOmissions(tenant, cookie);
+    expect(stale.items).toHaveLength(1);
+    expect(stale.items[0]).toMatchObject({
+      kind: "stale_context",
+      reasonCode: "version_mismatch",
+      turnId: row?.id,
+    });
   }, 180_000);
 });

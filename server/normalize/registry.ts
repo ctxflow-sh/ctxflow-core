@@ -1,6 +1,7 @@
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
+  DATA_WRITE_SPAN,
   INDEX_CHANGE_SPAN,
   INGEST_CHUNK_SPAN,
   INGEST_DELETE_SPAN,
@@ -73,6 +74,7 @@ function isCtxflowSpan(name: string, hasDocuments: boolean): boolean {
     name === AGENT_TURN_SPAN ||
     name === AGENT_TOOL_CALL_SPAN ||
     name === USAGE_SPAN_NAME ||
+    name === DATA_WRITE_SPAN ||
     name === INDEX_CHANGE_SPAN ||
     name === SOURCE_VERSION_SPAN ||
     name.startsWith(MCP_TOOL_SPAN_PREFIX) ||

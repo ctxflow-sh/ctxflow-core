@@ -89,6 +89,36 @@ function missingSignals(
   };
 }
 
+const eventKindsRow = z.object({
+  has_document: z.boolean(),
+  has_record: z.boolean(),
+});
+
+/**
+ * The signals of the environment as the document views read them. S10 has no type, but a
+ * `record` event gives it too: the sources and the lag are about documents, so S10 counts here
+ * only when a `document` event exists, or when S10 is there and no `record` event is (the same
+ * rule as `has_s10` for a document item in SQL, 6-1 T14).
+ */
+async function documentSignals(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<Set<SignalId>> {
+  const present = await presentSignals(tx, chain);
+  const [row] = (
+    await tx.execute(sql`
+      select exists (select 1 from source_event e where ${chainFilter("e", chain)} and e.kind = 'document') as has_document,
+             exists (select 1 from source_event e where ${chainFilter("e", chain)} and e.kind = 'record') as has_record`)
+  ).map((r) => eventKindsRow.parse(r));
+  if (row === undefined) return present;
+  if (row.has_document || (present.has("S10") && !row.has_record)) {
+    present.add("S10");
+  } else {
+    present.delete("S10");
+  }
+  return present;
+}
+
 /** Why a figure is `unavailable`: the reason, what unlocks it and the guide section. */
 interface Why {
   reason: string;
@@ -464,7 +494,7 @@ export async function indexHealth(
   query: DataViewQuery,
 ): Promise<IndexHealth> {
   await withoutJit(tx);
-  const present = await presentSignals(tx, chain);
+  const present = await documentSignals(tx, chain);
   const now = new Date();
   const asOf = query.to === undefined ? now : new Date(query.to);
   const base = {
@@ -681,7 +711,7 @@ export async function sourceFreshness(
   query: SourcesQuery,
 ): Promise<SourceFreshness> {
   await withoutJit(tx);
-  const present = await presentSignals(tx, chain);
+  const present = await documentSignals(tx, chain);
   const cursor =
     query.cursor === undefined ? null : decodeSourcesCursor(query.cursor);
   const asOf = cursor?.asOf ?? (query.to ? new Date(query.to) : new Date());
