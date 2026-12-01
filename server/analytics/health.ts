@@ -467,10 +467,11 @@ export async function environmentHealth(
         }));
 
   const collected = caps.signals.filter((s) => s.collected);
-  const titles = await sourceTitles(tx, chain, [
-    ...staleDocs.rows.map((d) => d.sourceId),
-    ...(sources?.items ?? []).map((s) => s.sourceId),
-  ]);
+  const titles = await sourceTitles(
+    tx,
+    chain,
+    staleDocs.rows.map((d) => d.sourceId),
+  );
   const attention: AttentionItem[] = [
     ...failed.map((f): AttentionItem => ({ kind: "failed_tool", ...f })),
     ...staleDocs.rows.map((d): AttentionItem => ({
@@ -491,7 +492,7 @@ export async function environmentHealth(
             {
               kind: "deleted_still_indexed",
               documentRef: s.sourceId,
-              sourceTitle: titles.get(s.sourceId) ?? null,
+              sourceTitle: s.sourceTitle,
               chunks: s.liveChunks.value,
             },
           ]
