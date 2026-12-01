@@ -84,7 +84,7 @@ const DEFAULT_BATCH = 500;
  */
 const MAX_BATCHES_PER_CALL = 20;
 /** Consecutive failed attempts at one cursor position before the failing batch is bisected. */
-export const DEAD_LETTER_AFTER = 5;
+const DEAD_LETTER_AFTER = 5;
 /** Events per batch in dead-letter mode: bounds the savepoints (subtransactions) of one transaction. */
 const DEAD_LETTER_BATCH = 50;
 /** Hashes per `IN` list. */

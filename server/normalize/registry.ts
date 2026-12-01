@@ -14,7 +14,7 @@ import {
 import type { Adapter, AdapterInput, DialectId } from "./types";
 
 /** A dialect found in a span and the version of its convention, when the producer declares one. */
-export interface Detection {
+interface Detection {
   dialect: DialectId;
   conventionVersion: string | null;
 }
@@ -86,7 +86,7 @@ function isCtxflowSpan(name: string, hasDocuments: boolean): boolean {
  * match more than one (two instrumentations writing on the same span); every match is reported
  * and the `dedup` stage unites what they say.
  */
-export function detectDialects(input: AdapterInput): Detection[] {
+function detectDialects(input: AdapterInput): Detection[] {
   const found = new Set<DialectId>();
   let hasDocuments = false;
   for (const key of input.spanAttributes.keys()) {

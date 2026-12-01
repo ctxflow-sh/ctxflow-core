@@ -17,18 +17,10 @@ import { Semaphore } from "./limit";
 import { count, logEvent } from "./metrics";
 import { defaultRegistry, normalizeChain } from "./runner";
 
-export {
-  defaultRegistry,
-  normalizeChain,
-  type NormalizeOptions,
-  type NormalizeResult,
-} from "./runner";
-export { AdapterRegistry, detectDialects } from "./registry";
 export { counterSnapshot } from "./metrics";
 export { resetNormalization } from "./reset";
 export { verifySignals } from "./verify";
-export { listBlockedChains, type BlockedChain } from "./blocked";
-export type { Adapter, AdapterInput, Entities } from "./types";
+export { listBlockedChains } from "./blocked";
 
 /**
  * Background normalizations of this process that run at once (hook and sweep together): each

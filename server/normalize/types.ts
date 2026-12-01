@@ -39,7 +39,7 @@ const keyValue: z.ZodType<PayloadKeyValue> = z.lazy(() =>
 );
 const attributeList = z.array(keyValue);
 
-export const spanPayloadSchema = z.object({
+const spanPayloadSchema = z.object({
   traceId: z.string(),
   spanId: z.string(),
   parentSpanId: z.string(),

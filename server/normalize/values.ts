@@ -4,7 +4,7 @@
  */
 
 /** Documents read per span; a document index at or above this is ignored. */
-export const MAX_DOC_INDEX = 10_000;
+const MAX_DOC_INDEX = 10_000;
 
 const DOC_INDEX = /^(0|[1-9]\d{0,8})$/;
 
