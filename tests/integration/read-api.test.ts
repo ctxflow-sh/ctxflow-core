@@ -239,7 +239,7 @@ async function seedCatalog(): Promise<CatalogSeed> {
         ...derived,
         tool_call_id: callId,
         rank,
-        kind: source === null ? "record" : "chunk",
+        kind: "chunk",
         item_ref: itemRef,
         declared_c1:
           source === null ? null : admin.json({ "ctxflow.source_id": source }),
@@ -259,7 +259,7 @@ async function seedCatalog(): Promise<CatalogSeed> {
   const t2Search = await call(t2, "s1", "retrieval");
   await item(t2Search, 0, "a1", "doc://a");
   await item(t2Search, 1, "b1", "doc://b");
-  // T3: a1 and a record with no source.
+  // T3: a1 and an item with no source.
   const t3Search = await call(t3, "s1", "retrieval");
   await item(t3Search, 0, "a1", "doc://a");
   await item(t3Search, 1, "x1", null);
