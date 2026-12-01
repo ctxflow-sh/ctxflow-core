@@ -45,6 +45,7 @@ import {
   USAGE_SPAN_NAME,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
+import { declaresRecordRead, recordItems } from "../data-records";
 import {
   emptyEntities,
   type Adapter,
@@ -90,7 +91,8 @@ const NAME = "ctxflow";
 // 12: context items carry `source_key` (M12); 13: `ingest.*` spans (pipeline events) and the read-side
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
-const VERSION = "14";
+// 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
+const VERSION = "15";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -323,7 +325,10 @@ function addTool(ctx: Ctx, tool: string): void {
     toolCallOf(ctx, {
       toolName: tool,
       // A tool whose result lists retrieved items (remote retrieval, e.g. an MCP search tool).
-      kind: a.bool(RETRIEVAL_TOOL) === true ? "retrieval" : "tool",
+      kind:
+        a.bool(RETRIEVAL_TOOL) === true || declaresRecordRead(a)
+          ? "retrieval"
+          : "tool",
       side,
       status: declared ?? statusOfCode(span.status.code),
       prov: ctx.shape.toolDeclared ? ctx.prov : ctx.nameProv,
@@ -782,7 +787,9 @@ export const ctxflowAdapter: Adapter = {
     // tool call that encloses it, if any.
     if (
       shape.tool === undefined &&
-      (docs.indexes.length > 0 || itemIdentityOf(a) !== undefined)
+      (docs.indexes.length > 0 ||
+        itemIdentityOf(a) !== undefined ||
+        declaresRecordRead(a))
     ) {
       const call = toolCallOf(ctx, {
         toolName: RETRIEVAL_SPAN,
@@ -804,6 +811,9 @@ export const ctxflowAdapter: Adapter = {
       ctx.out.toolCalls.push(call);
     }
     addItems(ctx, docs);
+    ctx.out.contextItems.push(
+      ...recordItems(a, span.traceId, span.spanId, prov),
+    );
     return ctx.out;
   },
 };

@@ -14,6 +14,7 @@ import {
   tokenCount,
 } from "../values";
 import { titleOf } from "../../semconv";
+import { declaresRecordRead } from "../data-records";
 import {
   CONVERSATION_TITLE,
   GEN_AI_AGENT_ID,
@@ -60,7 +61,8 @@ import {
  */
 
 const ADAPTER = "otel-genai";
-const VERSION = "6";
+// 7: a tool span that declares a C7 record read (`ctxflow.data.*`) is a retrieval call.
+const VERSION = "7";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
@@ -252,14 +254,14 @@ function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
   });
 }
 
-function addTool(ctx: Ctx, kind: ToolKind): void {
+function addTool(ctx: Ctx, kind: ToolKind, named = false): void {
   const { input } = ctx;
   const pair = pairId(input);
   ctx.out.toolCalls.push({
     traceId: input.span.traceId,
     spanRef: input.span.spanId,
     parentSpanId: input.span.parentSpanId,
-    toolName: kind === "retrieval" ? RETRIEVAL_SPAN : toolName(input),
+    toolName: kind === "retrieval" && !named ? RETRIEVAL_SPAN : toolName(input),
     kind,
     side: input.span.kind === 2 ? "server" : "client",
     remote: isRemoteCall(input.span.kind, input.spanAttributes.keys()),
@@ -318,7 +320,11 @@ export const otelGenAiAdapter: Adapter = {
       op === OPERATION_EXECUTE_TOOL ||
       (op === undefined && isMcpToolCall(input))
     )
-      addTool(ctx, "tool");
+      addTool(
+        ctx,
+        declaresRecordRead(input.spanAttributes) ? "retrieval" : "tool",
+        true,
+      );
     else if (op === "retrieval") addTool(ctx, "retrieval");
     else if (op !== undefined && LLM_OPERATIONS.has(op)) addLlm(ctx);
     return out;
