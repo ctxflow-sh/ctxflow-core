@@ -1,9 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "app/pages/**/*.vue",
-    "app/layouts/**/*.vue",
-    "app/middleware/**/*.ts",
     "server/api/**/*.ts",
     "server/routes/**/*.ts",
     "server/middleware/**/*.ts",
