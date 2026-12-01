@@ -132,6 +132,8 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         item,
         sourceId: declaredOf(item.declaredC1, DECLARED_SOURCE_ID),
       }));
+      // Titles and version series cover records too (a record's declared title and version are shown,
+      // D13); only the chunk numbers below are chunk-only.
       // Version series of the documents of the turn, in this environment: they number the served and the newest version.
       const versions = await sourceVersions(
         tx,
