@@ -38,31 +38,37 @@ function items(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** The object entries of a decoded JSON list; anything else in it is skipped. */
+function records(value: unknown): Record<string, unknown>[] {
+  return items(value).filter(isRecord);
+}
+
 /**
  * Counts spans, events and links of an untrusted decoded request (JSON-mapping field names)
  * before any schema validation, so an amplified body fails fast with {@link TooLarge}.
  */
 export function assertRawCounts(raw: unknown): void {
-  let spans = 0;
-  let events = 0;
-  let links = 0;
+  const tally = { spans: 0, events: 0, links: 0 };
   if (!isRecord(raw)) return;
-  for (const rs of items(raw.resourceSpans)) {
-    if (!isRecord(rs)) continue;
-    for (const ss of items(rs.scopeSpans)) {
-      if (!isRecord(ss)) continue;
-      const list = items(ss.spans);
-      spans += list.length;
-      if (spans > MAX_SPANS) throw new TooLarge("too many spans");
-      for (const span of list) {
-        if (!isRecord(span)) continue;
-        events += items(span.events).length;
-        links += items(span.links).length;
-      }
-      if (events > MAX_EVENTS) throw new TooLarge("too many span events");
-      if (links > MAX_LINKS) throw new TooLarge("too many span links");
-    }
+  for (const rs of records(raw.resourceSpans)) {
+    for (const ss of records(rs.scopeSpans)) countScope(ss, tally);
   }
+}
+
+/** Adds the spans, events and links of one `scopeSpans` entry to `tally`, throwing over a cap. */
+function countScope(
+  ss: Record<string, unknown>,
+  tally: { spans: number; events: number; links: number },
+): void {
+  const list = items(ss.spans);
+  tally.spans += list.length;
+  if (tally.spans > MAX_SPANS) throw new TooLarge("too many spans");
+  for (const span of records(list)) {
+    tally.events += items(span.events).length;
+    tally.links += items(span.links).length;
+  }
+  if (tally.events > MAX_EVENTS) throw new TooLarge("too many span events");
+  if (tally.links > MAX_LINKS) throw new TooLarge("too many span links");
 }
 
 const ALLOWED_PATTERNS = FILTER_ALLOWED_KEY_PATTERNS.map((p) => new RegExp(p));
@@ -174,8 +180,9 @@ function filteredValue(value: AnyValue | undefined): string | null {
  * Returns the same object when nothing changed, and undefined when a `filter` value is left empty.
  *
  * Invariants that keep this walk safe and separate from `visit` (which throws and counts):
- * - `visit` (via `splitContent`) runs on a list before this does, so depth is already bounded by
- *   `MAX_VALUE_DEPTH` and the recursion here cannot run away.
+ * - A depth check runs on the list before this does (`attributesToPayload` in `trimmed`, ahead of
+ *   `visit` or `assertNoContent`), so depth is bounded by `MAX_VALUE_DEPTH` and the recursion
+ *   here cannot run away.
  * - `oneMember` (in `attributesToPayload`, the first step of `trimmed`) already rejected a value
  *   that sets both `kvlistValue` and `arrayValue`, so the two branches below never apply to the
  *   same value.
@@ -294,10 +301,8 @@ function visit(
 }
 
 /**
- * Rejects content at any depth of an attribute list: every suffix of the key path of each nested
- * key-value list entry and array item (`a.b.c`, `b.c`, `c`, `<i>` for items) is tested, so
- * `wrapper.input.value` is caught as `input.value`. Also rejected: duplicate keys in a list,
- * non-ASCII or format-character keys, and `ctxflow.*` keys below the top level.
+ * Rejects content at any depth: every suffix of each nested key path is tested (`wrapper.input.value`
+ * as `input.value`), and duplicate, non-ASCII or nested `ctxflow.*` keys.
  */
 export function assertNoContent(
   list: readonly KeyValue[],
