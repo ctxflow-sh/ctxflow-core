@@ -65,10 +65,10 @@ const hasBucket = computed(() =>
   props.page.items.some((d) => d.sourceId === null),
 );
 
-/** Row key of a document; the unknown bucket has no source id. */
 /** The visible name of a document row. */
 const nameOf = (d: Doc) => documentName(d.sourceTitle, d.sourceId);
 
+/** Row key of a document; the unknown bucket has no source id. */
 function keyOf(d: Doc): string {
   return d.sourceId ?? "__unknown__";
 }
