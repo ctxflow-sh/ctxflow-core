@@ -3,6 +3,8 @@
 
 import {
   CHUNKER_VERSION,
+  DATA_KIND,
+  DATA_SOURCE,
   EMBED_MODEL,
   SOURCE_HASH,
   SOURCE_TITLE,
@@ -20,7 +22,7 @@ export {
 } from "./generated";
 export type { ContentKind } from "./generated";
 
-/** C1 (source identity and version) keys a context item can declare about the content it got. */
+/** C1 (source identity and version) keys a context item can declare about the content it got, plus the C7 source and kind of a record. */
 const C1_KEYS = [
   SOURCE_ID,
   SOURCE_VERSION,
@@ -28,6 +30,8 @@ const C1_KEYS = [
   SOURCE_TITLE,
   CHUNKER_VERSION,
   EMBED_MODEL,
+  DATA_SOURCE,
+  DATA_KIND,
 ] as const;
 type C1Key = (typeof C1_KEYS)[number];
 
