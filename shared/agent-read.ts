@@ -130,8 +130,8 @@ export interface ConversationSummary {
   /** Raw facts for the conversation name. */
   topics: ConversationTopics;
   /**
-   * Title the instrumentation declared for the conversation. Always null until the SDK sends one
-   * (task 5-2); never a computed name.
+   * Title the instrumentation declared for the conversation (`conversation.title`); null when
+   * none. Never a computed name.
    */
   title: string | null;
   /**
@@ -194,7 +194,7 @@ export interface ContextItemView {
   chunkOrdinal: number | null;
   /** Facts of the version the item declared (or of its source hash); null when it names none. */
   version: VersionFacts | null;
-  /** Title the instrumentation declared for the item's document (task 5-2); null until then. */
+  /** Title the instrumentation declared for the item's document; null when none. */
   sourceTitle: string | null;
   /**
    * State of the chunk in the index (C4) and of its source (C6) when it was retrieved. Read at
@@ -243,7 +243,7 @@ export interface ConversationContext {
   firstSeen: string;
   /** Raw facts for the conversation name, the same as `ConversationSummary.topics`. */
   topics: ConversationTopics;
-  /** Title the instrumentation declared; always null until task 5-2. */
+  /** Title the instrumentation declared; null when none. */
   title: string | null;
   /** Omissions of the whole conversation by kind (null: not measurable here, never 0). */
   omissionsByKind: OmissionCounts;

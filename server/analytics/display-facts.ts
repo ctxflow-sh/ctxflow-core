@@ -197,6 +197,51 @@ const versionRow = z.object({
   hashes: z.array(z.string()),
 });
 
+const titleRow = z.object({ source_key: z.string(), title: z.string() });
+
+/**
+ * The declared title of each source of `sourceIds` (C1 `source_id`s), by source id: the last
+ * `ctxflow.source_title` a retrieval declared for it (event time, then item id), in one
+ * environment or, with no environment, in the whole project. A source that never declared one has
+ * no entry. One statement scoped to those sources; never a computed name.
+ */
+export async function sourceTitles(
+  tx: TenantTx,
+  scope: VersionScope,
+  sourceIds: readonly string[],
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const ids = [...new Set(sourceIds)];
+  if (ids.length === 0) return result;
+  const byKey = new Map(ids.map((id) => [boundKey(id), id]));
+  const environment =
+    scope.environmentId === null
+      ? sql`true`
+      : sql`${contextItem.environmentId} = ${scope.environmentId}`;
+  const rows = await tx.execute(sql`
+    select distinct on (${contextItem.sourceKey}) ${contextItem.sourceKey} as source_key,
+      ${contextItem.declaredC1} ->> 'ctxflow.source_title' as title
+    from ${contextItem}
+    join ${toolCall} on ${toolCall.id} = ${contextItem.toolCallId}
+    join ${turn} on ${turn.id} = ${toolCall.turnId}
+    where ${contextItem.tenantId} = ${scope.tenantId}
+      and ${contextItem.projectId} = ${scope.projectId}
+      and ${environment}
+      and ${contextItem.sourceMd5} in ${sql`(${sql.join(
+        ids.map((id) => sql`md5(${id})`),
+        sql`, `,
+      )})`}
+      and ${contextItem.sourceKey} in ${inList([...byKey.keys()])}
+      and nullif(${contextItem.declaredC1} ->> 'ctxflow.source_title', '') is not null
+    order by ${contextItem.sourceKey},
+      coalesce(${toolCall.startedAt}, ${turn.startedAt}) desc nulls last, ${contextItem.id} desc`);
+  for (const row of rows.map((r) => titleRow.parse(r))) {
+    const id = byKey.get(row.source_key);
+    if (id !== undefined) result.set(id, row.title);
+  }
+  return result;
+}
+
 /** SQL of `versionKey` (`shared/version-key.ts`) for a version and a hash column. */
 function versionKeySql(version: SQL, hash: SQL): SQL {
   return sql`coalesce(nullif(nullif(${version}, ''), ${NO_VERSION}), nullif(${hash}, ''))`;

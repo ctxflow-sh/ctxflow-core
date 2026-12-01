@@ -361,6 +361,7 @@ export async function listActionCalls(
       conversationRef: conversation.ref,
       conversationKey: conversation.conversationKey,
       conversationFirstSeen: conversation.firstSeen,
+      conversationTitle: conversation.title,
       turnId: sq.turnId,
       turnSeq: sq.turnSeq,
       occurredAt: sq.occurredAt,
@@ -402,7 +403,7 @@ export async function listActionCalls(
           ? null
           : (topics.get(r.conversationId) ?? null),
       conversationFirstSeen: r.conversationFirstSeen?.toISOString() ?? null,
-      conversationTitle: null,
+      conversationTitle: r.conversationTitle,
       turnId: r.turnId,
       turnRef: requireTurnRef(turnRefByTurn, r.turnId),
       turnSeq: r.turnSeq,

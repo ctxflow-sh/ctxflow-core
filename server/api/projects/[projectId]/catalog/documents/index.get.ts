@@ -11,6 +11,7 @@ import {
   toCounts,
 } from "../../../../../utils/catalog";
 import {
+  sourceTitles,
   sourceVersions,
   versionFactsOf,
 } from "../../../../../analytics/display-facts";
@@ -38,7 +39,7 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
     from consulted_item
     where ${where}
     group by coalesce(source_id, '')`;
-  const [rows, coverage, versions] = await withTenant(
+  const [rows, coverage, versions, titles] = await withTenant(
     ctx,
     async (tx) => {
       const [pageRows, coverageRows] = await Promise.all([
@@ -58,19 +59,18 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
           from consulted_item where ${where}`),
       ]);
       const parsed = pageRows.map((r) => documentRowSchema.parse(r));
-      // Display facts: the version numbers of the documents of this page.
-      const versions = await sourceVersions(
-        tx,
-        {
-          tenantId: ctx.tenantId,
-          projectId,
-          environmentId: query.environment ?? null,
-        },
-        parsed
-          .slice(0, query.limit)
-          .flatMap((r) => (r.source_key === "" ? [] : [r.source_key])),
-      );
-      return [parsed, coverageRows, versions] as const;
+      // Display facts: the version numbers and the declared titles of the documents of this page.
+      const scope = {
+        tenantId: ctx.tenantId,
+        projectId,
+        environmentId: query.environment ?? null,
+      };
+      const pageIds = parsed
+        .slice(0, query.limit)
+        .flatMap((r) => (r.source_key === "" ? [] : [r.source_key]));
+      const versions = await sourceVersions(tx, scope, pageIds);
+      const titles = await sourceTitles(tx, scope, pageIds);
+      return [parsed, coverageRows, versions, titles] as const;
     },
     { projectId, snapshot: true },
   );
@@ -80,7 +80,8 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
     items: page.map((r) => ({
       sourceId: r.source_key === "" ? null : r.source_key,
       chunks: r.chunks,
-      sourceTitle: null,
+      sourceTitle:
+        r.source_key === "" ? null : (titles.get(r.source_key) ?? null),
       versionsLookedUp: query.environment !== undefined,
       versionFacts: r.versions.map((v) =>
         r.source_key === ""

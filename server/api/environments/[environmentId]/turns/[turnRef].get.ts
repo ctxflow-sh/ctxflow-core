@@ -29,6 +29,7 @@ import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
 import {
   chunkKey,
   chunkOrdinals,
+  sourceTitles,
   sourceVersions,
   versionFactsOf,
 } from "../../../../analytics/display-facts";
@@ -69,6 +70,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           principalRef: principal.userRef,
           conversationKey: conversation.conversationKey,
           conversationFirstSeen: conversation.firstSeen,
+          conversationTitle: conversation.title,
         })
         .from(turn)
         .leftJoin(conversation, eq(conversation.id, turn.conversationId))
@@ -138,6 +140,13 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           sourceId === null ? [] : [sourceId],
         ),
       );
+      const titles = await sourceTitles(
+        tx,
+        chain,
+        declared.flatMap(({ sourceId }) =>
+          sourceId === null ? [] : [sourceId],
+        ),
+      );
       const sourceOf = new Map(
         declared.map(({ item, sourceId }) => [item.id, sourceId]),
       );
@@ -167,6 +176,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
                 startedAt: row.turn.startedAt,
               },
               row.conversationFirstSeen,
+              row.conversationTitle,
             ),
         // Display facts: the chunk numbers and version numbers of the documents of the turn.
         chunkOrdinals(
@@ -190,6 +200,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         context,
         ordinals,
         versions,
+        titles,
       };
     },
     { snapshot: true },
@@ -207,6 +218,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     context,
     ordinals,
     versions,
+    titles,
   } = found;
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
@@ -241,7 +253,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           declaredOf(item.declaredC1, DECLARED_SOURCE_HASH),
         ),
       ),
-      sourceTitle: null,
+      sourceTitle: sourceId === null ? null : (titles.get(sourceId) ?? null),
       lineage: itemLineage,
     });
     byCall.set(item.toolCallId, list);

@@ -178,7 +178,9 @@ export function withoutGated(list: readonly KeyValue[]): KeyValue[] {
   for (const attribute of list) {
     if (isGatedKey(attribute.key)) continue;
     const members =
-      kindOf([attribute.key]) === "filter" ? parseObject(attribute.value) : null;
+      kindOf([attribute.key]) === "filter"
+        ? parseObject(attribute.value)
+        : null;
     if (members === null || !Object.keys(members).some(isGatedKey)) {
       out.push(attribute);
       continue;
