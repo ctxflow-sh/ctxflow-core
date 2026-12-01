@@ -152,15 +152,19 @@
         }
       },
       "omissions": {
-        "no_retrieval": {
-          "unavailable": "retrieval calls"
-        },
+        "no_retrieval": 0,
         "tool_failed": 2,
         "stale_context": {
           "unavailable": "S4"
         }
       },
       "byConversation": {
+        "19df0976-31c5-4d45-ba4a-3cbd93f72496": {
+          "no_retrieval": 1
+        },
+        "9bb839b0-fd97-4105-9cb5-a21609c35409": {
+          "no_retrieval": 1
+        },
         "a3ac7d60-e979-404d-b2f8-ab35ef13db52": {
           "tool_failed": 2
         }
