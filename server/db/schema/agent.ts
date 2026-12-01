@@ -216,6 +216,8 @@ export const conversation = pgTable(
     ref: text("ref").notNull(),
     agentId: bigint("agent_id", { mode: "number" }),
     principalId: bigint("principal_id", { mode: "number" }),
+    /** The title the application declared (`ctxflow.conversation.title`); null when none. Shown as is. */
+    title: text("title"),
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
     lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
     ...derived,

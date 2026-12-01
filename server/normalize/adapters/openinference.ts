@@ -1,4 +1,9 @@
-import { pickC1, type DeclaredC1 } from "../../semconv";
+import {
+  CONVERSATION_TITLE,
+  pickC1,
+  titleOf,
+  type DeclaredC1,
+} from "../../semconv";
 import { RETRIEVAL_SPAN } from "../../semconv/generated";
 import {
   nanoToDate,
@@ -217,9 +222,11 @@ function addIdentity(ctx: Ctx): void {
     out.principals.push({ userRef: userId, prov: declared });
   }
   if (sessionId !== undefined) {
+    const title = titleOf(input.spanAttributes.string(CONVERSATION_TITLE));
     out.conversations.push({
       conversationKey: sessionId,
       ...(userId === undefined ? {} : { userRef: userId }),
+      ...(title === undefined ? {} : { title }),
       firstSeen: ctx.startedAt,
       lastSeen: ctx.endedAt,
       prov: declared,

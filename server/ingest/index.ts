@@ -17,6 +17,7 @@ import {
   attributesToJson,
   attributesToPayload,
   splitContent,
+  withoutGated,
   type AttributeCounter,
 } from "./attributes";
 import { derivedHashes } from "./text-hash";
@@ -233,6 +234,11 @@ function assertCounts(request: TraceRequest): void {
   }
 }
 
+/** The attributes of a list without the `gated` keys. */
+function gate(list: Trimmed): Trimmed {
+  return { kept: withoutGated(list.kept), dropped: list.dropped };
+}
+
 /**
  * The attribute lists of a span as the ledger keeps them and the content taken off them (span,
  * events, links, then the status message).
@@ -242,6 +248,7 @@ function splitSpan(
   where: string,
   counter: AttributeCounter,
   tally: IgnoredTally,
+  storeText: boolean,
 ): { kept: KeptLists; content: RawText[] } {
   const content: RawText[] = [];
   const kept: KeptLists = {
@@ -278,6 +285,12 @@ function splitSpan(
     ),
     statusMessage: "",
   };
+  if (!storeText) {
+    // `gated` keys (titles) are not content, but without text storage they never reach the ledger.
+    kept.span = gate(kept.span);
+    kept.events = kept.events.map(gate);
+    kept.links = kept.links.map(gate);
+  }
   if (span.status.message !== "") {
     content.push({
       location: "status",
@@ -352,7 +365,9 @@ export function toLedgerBatch(
       ignored,
     );
     const resourcePayload: JsonValue = {
-      attributes: attributesToPayload(attributes.kept),
+      attributes: attributesToPayload(
+        options.storeText ? attributes.kept : withoutGated(attributes.kept),
+      ),
       droppedAttributesCount:
         resource.resource.droppedAttributesCount + attributes.dropped,
       schemaUrl: resource.schemaUrl,
@@ -369,7 +384,11 @@ export function toLedgerBatch(
       const scopePayload: JsonValue = {
         name: scope.scope.name,
         version: scope.scope.version,
-        attributes: attributesToPayload(scopeAttributes.kept),
+        attributes: attributesToPayload(
+          options.storeText
+            ? scopeAttributes.kept
+            : withoutGated(scopeAttributes.kept),
+        ),
         droppedAttributesCount:
           scope.scope.droppedAttributesCount + scopeAttributes.dropped,
         schemaUrl: scope.schemaUrl,
@@ -379,7 +398,13 @@ export function toLedgerBatch(
       for (const span of scope.spans) {
         const where = `span ${spans.length}`;
         if (spans.length >= MAX_SPANS) throw new TooLarge("too many spans");
-        const { kept, content } = splitSpan(span, where, counter, ignored);
+        const { kept, content } = splitSpan(
+          span,
+          where,
+          counter,
+          ignored,
+          options.storeText,
+        );
         const body = spanBody(span, where, kept);
         assertStorable(body);
         spans.push({

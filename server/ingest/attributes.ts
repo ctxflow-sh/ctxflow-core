@@ -2,6 +2,7 @@ import {
   FILTER_ALLOWED_KEY_PATTERNS,
   FILTER_ALLOWED_KEYS,
   contentKind,
+  isGatedKey,
   type ContentKind,
 } from "../semconv";
 import type { AnyValue, KeyValue } from "./otlp-schema";
@@ -165,6 +166,32 @@ function filteredValue(value: AnyValue | undefined): string | null {
       filterKeyAllowed(member) && isScalar(memberValue),
   );
   return kept.length === 0 ? null : JSON.stringify(Object.fromEntries(kept));
+}
+
+/**
+ * The list without the `gated` keys (semconv): the top-level attributes marked `gated`, and the
+ * `gated` members of a `filter` value (the metadata of a retrieved document). Used when the
+ * project does not store text, so the value never reaches the ledger.
+ */
+export function withoutGated(list: readonly KeyValue[]): KeyValue[] {
+  const out: KeyValue[] = [];
+  for (const attribute of list) {
+    if (isGatedKey(attribute.key)) continue;
+    const members =
+      kindOf([attribute.key]) === "filter" ? parseObject(attribute.value) : null;
+    if (members === null || !Object.keys(members).some(isGatedKey)) {
+      out.push(attribute);
+      continue;
+    }
+    const rest = Object.entries(members).filter(([key]) => !isGatedKey(key));
+    if (rest.length > 0) {
+      out.push({
+        key: attribute.key,
+        value: { stringValue: JSON.stringify(Object.fromEntries(rest)) },
+      });
+    }
+  }
+  return out;
 }
 
 /** Running count of attribute entries in a request. */

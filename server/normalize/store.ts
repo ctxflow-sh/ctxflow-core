@@ -347,6 +347,7 @@ async function upsertConversations(
             d.userRef === undefined
               ? null
               : (principals.get(d.userRef) ?? null),
+          title: d.title ?? null,
           firstSeen: d.firstSeen,
           lastSeen: d.lastSeen,
           ...aggColumns(d.prov),
@@ -361,6 +362,7 @@ async function upsertConversations(
         ],
         set: {
           principalId: sql`coalesce(${excluded(conversation.principalId)}, ${conversation.principalId})`,
+          title: sql`coalesce(${excluded(conversation.title)}, ${conversation.title})`,
           firstSeen: sql`least(${conversation.firstSeen}, ${excluded(conversation.firstSeen)})`,
           lastSeen: sql`greatest(${conversation.lastSeen}, ${excluded(conversation.lastSeen)})`,
           ...mergeProvenance(conversation),

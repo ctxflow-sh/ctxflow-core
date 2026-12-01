@@ -13,7 +13,9 @@ import {
   nonEmpty,
   tokenCount,
 } from "../values";
+import { titleOf } from "../../semconv";
 import {
+  CONVERSATION_TITLE,
   GEN_AI_AGENT_ID,
   GEN_AI_CONVERSATION_ID,
   GEN_AI_OPERATION,
@@ -218,9 +220,11 @@ function addIdentity(ctx: Ctx, isTurn: boolean): string | undefined {
     out.principals.push({ userRef, kind: "human", prov });
   }
   if (conversationKey !== undefined) {
+    const title = titleOf(attrs.string(CONVERSATION_TITLE));
     out.conversations.push({
       conversationKey,
       ...(userRef === undefined ? {} : { userRef }),
+      ...(title === undefined ? {} : { title }),
       firstSeen: ctx.startedAt,
       lastSeen: ctx.endedAt,
       prov,

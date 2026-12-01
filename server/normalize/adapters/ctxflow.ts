@@ -1,4 +1,9 @@
-import { SEMCONV_VERSION, pickC1 } from "../../semconv";
+import {
+  CONVERSATION_TITLE,
+  SEMCONV_VERSION,
+  pickC1,
+  titleOf,
+} from "../../semconv";
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
@@ -244,9 +249,11 @@ function addIdentity(ctx: Ctx): string | undefined {
     a.string("session.id"),
   );
   if (conversationKey !== undefined) {
+    const title = titleOf(a.string(CONVERSATION_TITLE));
     out.conversations.push({
       conversationKey,
       ...(userId === undefined ? {} : { userRef: userId }),
+      ...(title === undefined ? {} : { title }),
       firstSeen: startedAt,
       lastSeen: endedAt,
       prov,

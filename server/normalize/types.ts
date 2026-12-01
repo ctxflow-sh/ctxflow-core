@@ -197,6 +197,8 @@ export interface ConversationDraft {
   conversationKey: string;
   /** The conversation's agent is not a draft field: it is derived from the chosen turn (see `store.ts`). */
   userRef?: string;
+  /** The declared `ctxflow.conversation.title` (valid by `titleOf`); no gate here, the ingest has it. */
+  title?: string;
   firstSeen: Date;
   lastSeen: Date;
   prov: Provenance;
