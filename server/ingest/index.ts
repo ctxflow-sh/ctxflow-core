@@ -239,6 +239,11 @@ function gate(list: Trimmed): Trimmed {
   return { kept: withoutGated(list.kept), dropped: list.dropped };
 }
 
+/** What the ledger keeps of a list: `gated` keys only when the project stores text. */
+function keptOf(list: Trimmed, storeText: boolean): KeyValue[] {
+  return storeText ? list.kept : withoutGated(list.kept);
+}
+
 /**
  * The attribute lists of a span as the ledger keeps them and the content taken off them (span,
  * events, links, then the status message).
@@ -365,9 +370,7 @@ export function toLedgerBatch(
       ignored,
     );
     const resourcePayload: JsonValue = {
-      attributes: attributesToPayload(
-        options.storeText ? attributes.kept : withoutGated(attributes.kept),
-      ),
+      attributes: attributesToPayload(keptOf(attributes, options.storeText)),
       droppedAttributesCount:
         resource.resource.droppedAttributesCount + attributes.dropped,
       schemaUrl: resource.schemaUrl,
@@ -385,9 +388,7 @@ export function toLedgerBatch(
         name: scope.scope.name,
         version: scope.scope.version,
         attributes: attributesToPayload(
-          options.storeText
-            ? scopeAttributes.kept
-            : withoutGated(scopeAttributes.kept),
+          keptOf(scopeAttributes, options.storeText),
         ),
         droppedAttributesCount:
           scope.scope.droppedAttributesCount + scopeAttributes.dropped,
