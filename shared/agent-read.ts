@@ -180,7 +180,7 @@ export const DECLARED_SOURCE_HASH = "ctxflow.source_hash";
 
 export interface ContextItemView {
   rank: number;
-  /** `chunk`, or `record` (a row read by a tool: `declaredC1` then has `ctxflow.data.source` and `ctxflow.data.kind`, and the item `ref` and `ctxflow.source_id` are `<source>/<id>`). */
+  /** `chunk`, or `record` (a row read by a tool: `declaredC1` then has `ctxflow.data.source` and, when the app declared it, `ctxflow.data.kind` (optional), and the item `ref` and `ctxflow.source_id` are `<source>/<id>`). */
   kind: string;
   ref: string;
   score: number | null;
