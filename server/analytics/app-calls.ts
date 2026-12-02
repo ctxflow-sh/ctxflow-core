@@ -6,17 +6,7 @@
  * the turn view; one whose call is no row of these lists is a group of its own, marked as
  * transport, so nothing disappears (D1). Reads `call_operation` only; holds no content (AC12).
  */
-import {
-  and,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  lt,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {
   AppCallGroup,
@@ -62,7 +52,7 @@ function appCallFilters(
     ...inChain(callOperation, chain),
     isNull(callOperation.turnId),
     sql`(${TRANSPORT} is null or ${ORPHAN_TRANSPORT})`,
-    or(isNull(callOperation.pairId), eq(callOperation.side, "client")) as SQL,
+    sql`(${callOperation.pairId} is null or ${callOperation.side} = 'client')`,
     sql`${callOperation.startedAt} >= ${window.from}::timestamptz`,
     sql`${callOperation.startedAt} < ${window.to}::timestamptz`,
   ];
@@ -213,13 +203,7 @@ export async function listAppCallRows(
     ...(after === null || after.time === null
       ? []
       : [
-          or(
-            lt(callOperation.startedAt, after.time),
-            and(
-              eq(callOperation.startedAt, after.time),
-              lt(callOperation.id, after.id),
-            ),
-          ) as SQL,
+          sql`(${callOperation.startedAt} < ${after.time.toISOString()}::timestamptz or (${callOperation.startedAt} = ${after.time.toISOString()}::timestamptz and ${callOperation.id} < ${after.id}))`,
         ]),
   ];
   const found = await tx
@@ -250,11 +234,11 @@ export async function listAppCallRows(
             ),
           );
   const last = page.at(-1);
-  const serviceOf = new Map(page.map((r) => [r.id, r]));
+  const pageIds = new Set(page.map((r) => r.id));
   const views = operationViews([...page, ...partners]);
   await foldTransport(tx, chain, views);
   const items = views
-    .filter(({ row }) => serviceOf.has(row.id))
+    .filter(({ row }) => pageIds.has(row.id))
     .sort(
       (a, b) =>
         b.row.startedAt.getTime() - a.row.startedAt.getTime() ||
