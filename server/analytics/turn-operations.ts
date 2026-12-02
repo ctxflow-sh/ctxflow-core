@@ -46,7 +46,10 @@ export async function readTurnCalls(
     )
     .orderBy(asc(callOperation.startedAt), asc(callOperation.id));
   // `data.write` events of the trace of the turn: the join of the 6-2 spec, `turn.trace_id =
-  // source_event.trace_ref`, scoped to the environment on both sides.
+  // source_event.trace_ref`, scoped to the environment on both sides. It relies on an invariant of
+  // `dedup`: a trace has at most one turn (`turn_key_uq` is (trace, root span), but the draft step
+  // picks one root per trace). With two turns in a trace, every write would show in both; keep the
+  // invariant, or store the turn id on the event (as `linkRecordWrites` stores the tool span).
   const writes = tx
     .select({
       sourceId: sourceEvent.sourceId,
