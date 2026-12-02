@@ -547,6 +547,12 @@ export interface AppCallGroup {
   host: string | null;
   /** Route template, table or MCP resource; null when the call named none. */
   targetTemplate: string | null;
+  /**
+   * Set when the group is transport (R2) that no call of the lists carries: `model` for the HTTP
+   * of a model call, `mcp` for the JSON-RPC of an MCP call. Transport of a listed call is folded
+   * under it and counted nowhere else; this group keeps the rest visible.
+   */
+  transport: "model" | "mcp" | null;
   /** The template was guessed from the path (D16): the UI marks it. */
   templateDerived: boolean;
   calls: number;
@@ -569,7 +575,7 @@ export interface AppCallsPage {
 
 /**
  * Query of `GET .../data/app-calls/calls`: the calls of one group, newest first. The four group
- * keys are the identity of the group, so an absent one means null (a call with no host).
+ * keys (with `transport`) are the identity of the group, so an absent one means null (a call with no host).
  */
 export const appCallRowsQuerySchema = z
   .object({
@@ -578,6 +584,8 @@ export const appCallRowsQuerySchema = z
     serviceName: z.string().max(4096).optional(),
     host: z.string().max(4096).optional(),
     targetTemplate: z.string().max(4096).optional(),
+    /** The `transport` of the group; absent for a group of calls. */
+    transport: z.enum(["model", "mcp"]).optional(),
   })
   .and(pageQuerySchema)
   .superRefine(checkWindow);

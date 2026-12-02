@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * App traffic grouped by service, protocol, host and template (6-2, D11, R4): calls, reads,
- * writes, unknown, errors, median and p95. A group opens into its calls. The template shows
+ * writes, unknown, errors, median and p95. A group opens into its calls, with the transport of each folded under it; transport that no call carries is a group of its own. The template shows
  * "derived" when it was guessed from the path (D16). A table from `md`; a card per group below.
  */
 import { ChevronRight } from "@lucide/vue";
@@ -33,9 +33,27 @@ const PROTOCOL_LABEL: Record<AppCallGroup["protocol"], string> = {
   mcp: "MCP",
 };
 
-/** The four keys that are the identity of a group. */
+/** The keys that are the identity of a group. */
 function keyOf(g: AppCallGroup): string {
-  return JSON.stringify([g.serviceName, g.protocol, g.host, g.targetTemplate]);
+  return JSON.stringify([
+    g.serviceName,
+    g.protocol,
+    g.host,
+    g.targetTemplate,
+    g.transport,
+  ]);
+}
+
+const TRANSPORT_LABEL = {
+  model: "Model transport",
+  mcp: "MCP transport",
+} as const;
+
+/** What the group is: its protocol, or the transport that no listed call carries. */
+function kindOf(g: AppCallGroup): string {
+  return g.transport === null
+    ? PROTOCOL_LABEL[g.protocol]
+    : `${TRANSPORT_LABEL[g.transport]} · ${PROTOCOL_LABEL[g.protocol]}`;
 }
 
 /** Host and template of a group: `/customers/{id} · api.example.com`; an MCP call names its server first. */
@@ -82,6 +100,7 @@ const detailId = (i: number): string => `app-call-detail-${uid}-${i}`;
             class="align-top"
             data-testid="app-call-group"
             :data-protocol="g.protocol"
+            :data-transport="g.transport ?? ''"
             :data-service="g.serviceName ?? ''"
             :data-host="g.host ?? ''"
             :data-template="g.targetTemplate ?? ''"
@@ -110,7 +129,7 @@ const detailId = (i: number): string => `app-call-detail-${uid}-${i}`;
               <span
                 class="text-xs text-muted-foreground"
                 data-testid="app-call-protocol"
-                >{{ PROTOCOL_LABEL[g.protocol] }}</span
+                >{{ kindOf(g) }}</span
               >
               <span
                 class="[overflow-wrap:anywhere]"

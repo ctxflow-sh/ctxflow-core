@@ -26,6 +26,7 @@ const { data, error, status } = useFetch<AppCallRowsPage>(
       serviceName: props.group.serviceName ?? undefined,
       host: props.group.host ?? undefined,
       targetTemplate: props.group.targetTemplate ?? undefined,
+      transport: props.group.transport ?? undefined,
       cursor: pager.cursor.value,
     })),
   },
