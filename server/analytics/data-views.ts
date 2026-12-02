@@ -12,6 +12,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { SignalId } from "#shared/capabilities";
+import { MAX_WINDOW_MS } from "#shared/call-operations";
 import {
   N2_UNLOCK,
   OBSERVER_DOCS,
@@ -845,6 +846,12 @@ const recordSourceRow = z.object({
  * The records read in the turns of the range, grouped by the declared `ctxflow.data.source`, with
  * the distinct records of each (6-1, D13). Only `record` items count. Ids and counts, never rows.
  * Paged by offset in the order `records desc, data_source`; the cursor carries the instant, so the pages of a list agree.
+ *
+ * Both counts are windowed (S7, D18): the range, at most the 30 days before its end; no `from` is
+ * the oldest day of that window, no `to` the instant of the cursor. The two counts are not on the
+ * same clock: `records` is the records read in the turns of the window (the time of the turn,
+ * `coalesce(started_at, ended_at, created_at)`), `written` the records written in it (the
+ * `observed_at` of the write event, which also covers an ETL job outside any turn).
  */
 export async function recordsRead(
   tx: TenantTx,
@@ -853,8 +860,18 @@ export async function recordsRead(
 ): Promise<RecordsRead> {
   const { asOf, offset } = offsetPosition(query.cursor);
   const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
-  const from = query.from ?? null;
-  const to = query.to ?? null;
+  const toMs = query.to === undefined ? asOf.getTime() : Date.parse(query.to);
+  const floorMs = toMs - MAX_WINDOW_MS;
+  const fromMs =
+    query.from !== undefined && Date.parse(query.from) > floorMs
+      ? Date.parse(query.from)
+      : floorMs;
+  const from = new Date(fromMs).toISOString();
+  const to = new Date(toMs).toISOString();
+  const defaulted =
+    query.from === undefined ||
+    query.to === undefined ||
+    from !== new Date(query.from).toISOString();
   const rows = (
     await tx.execute(sql`
       with reads as (
@@ -867,8 +884,7 @@ export async function recordsRead(
           and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
           and nullif(ci.declared_c1 ->> 'ctxflow.data.source', '') is not null
           and ci.created_at <= ${asOf.toISOString()}::timestamptz
-          and (${from}::timestamptz is null or ${occurred} >= ${from}::timestamptz)
-          and (${to}::timestamptz is null or ${occurred} < ${to}::timestamptz)
+          and ${occurred} >= ${from}::timestamptz and ${occurred} < ${to}::timestamptz
         group by 1
       ), writes as (
         select se.data_source as data_source,
@@ -878,8 +894,7 @@ export async function recordsRead(
           and se.environment_id = ${chain.environmentId} and se.kind = 'record'
           and se.created_at <= ${asOf.toISOString()}::timestamptz
           and se.data_source is not null
-          and (${from}::timestamptz is null or se.observed_at >= ${from}::timestamptz)
-          and (${to}::timestamptz is null or se.observed_at < ${to}::timestamptz)
+          and se.observed_at >= ${from}::timestamptz and se.observed_at < ${to}::timestamptz
         group by 1
       )
       select coalesce(r.data_source, w.data_source) as data_source,
@@ -891,7 +906,7 @@ export async function recordsRead(
   const page = rows.slice(0, query.limit);
   return {
     environmentId: chain.environmentId,
-    range: appliedRange(query.from ?? null, query.to ?? null),
+    range: appliedRange(from, to, defaulted),
     items: page.map((r) => ({
       dataSource: r.data_source,
       records: r.records,
