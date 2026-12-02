@@ -490,9 +490,15 @@ export async function listToolStats(
   if (unavailable !== null) {
     return { window, items: [], toolCount: 0, unavailable };
   }
+  const agentOnTurn =
+    query.agent === undefined
+      ? sql``
+      : sql`and ${turn.agentId} = ${query.agent}`;
+  const agentOnT =
+    query.agent === undefined ? sql`` : sql`and t.agent_id = ${query.agent}`;
   const inWindow = sql`${turn.tenantId} = ${chain.tenantId} and ${turn.projectId} = ${chain.projectId} and ${turn.environmentId} = ${chain.environmentId}
     and ${occurredAt} >= ${window.from}::timestamptz and ${occurredAt} < ${window.to}::timestamptz
-    ${query.agent === undefined ? sql`` : sql`and ${turn.agentId} = ${query.agent}`}`;
+    ${agentOnTurn}`;
   const tools = toolRowsJson.parse(
     await tx.execute(sql`
       with calls as (
@@ -547,7 +553,7 @@ export async function listToolStats(
           and (co.pair_id is null or co.side = 'client')
           and coalesce(t.started_at, t.ended_at, t.created_at) >= ${window.from}::timestamptz
           and coalesce(t.started_at, t.ended_at, t.created_at) < ${window.to}::timestamptz
-          ${query.agent === undefined ? sql`` : sql`and t.agent_id = ${query.agent}`}
+          ${agentOnT}
         group by tc.tool_name, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), co.system, coalesce(co.target_template, co.target), co.template_derived
       ) x
       where pos <= ${MAX_TARGETS_PER_TOOL}

@@ -126,10 +126,12 @@ function viewOf(
 export function operationViews(
   rows: readonly OperationRow[],
 ): { view: OperationView; row: OperationRow }[] {
+  // A pair id is unique inside a trace only (a session id and a request id).
+  const keyOf = (r: OperationRow): string => `${r.traceRef}|${r.pairId}`;
   const byPair = new Map<string, OperationRow[]>();
   for (const r of rows) {
     if (r.pairId === null) continue;
-    byPair.set(r.pairId, [...(byPair.get(r.pairId) ?? []), r]);
+    byPair.set(keyOf(r), [...(byPair.get(keyOf(r)) ?? []), r]);
   }
   const out: { view: OperationView; row: OperationRow }[] = [];
   const done = new Set<string>();
@@ -138,9 +140,9 @@ export function operationViews(
       out.push({ view: viewOf(r, []), row: r });
       continue;
     }
-    if (done.has(r.pairId)) continue;
-    done.add(r.pairId);
-    const group = byPair.get(r.pairId) ?? [r];
+    if (done.has(keyOf(r))) continue;
+    done.add(keyOf(r));
+    const group = byPair.get(keyOf(r)) ?? [r];
     const speaker = group.find((g) => g.side === "client") ?? r;
     out.push({
       view: viewOf(

@@ -6,11 +6,11 @@ import {
 } from "./agent-read";
 import { metricsQuerySchema } from "./metrics";
 import {
-  appliedWindowSchema,
   checkWindow,
   windowFields,
+  type AppliedWindow,
 } from "./call-operations";
-import { ACCESS_VALUES, type OperationAccess } from "./operation-access";
+import type { OperationAccess } from "./operation-access";
 
 /**
  * Actions per end user (M08 T3): the tool calls of the agent (kind `tool`, not retrieval or
@@ -167,53 +167,49 @@ export const toolStatsQuerySchema = z
 export type ToolStatsQuery = z.infer<typeof toolStatsQuerySchema>;
 
 /** An endpoint or table a tool reached: one line per distinct destination (D16 template, derived flag). */
-export const toolTargetSchema = z.object({
-  protocol: z.enum(["http", "db", "mcp"]),
+export interface ToolTarget {
+  protocol: "http" | "db" | "mcp";
   /** HTTP method, database operation or MCP method. */
-  method: z.string().nullable(),
+  method: string | null;
   /** HTTP host or MCP server (its name); null for a database. */
-  host: z.string().nullable(),
+  host: string | null;
   /** Database system. */
-  system: z.string().nullable(),
+  system: string | null;
   /** Route template (or the table, or the MCP resource); null when the call named none. */
-  target: z.string().nullable(),
-  templateDerived: z.boolean(),
-  calls: z.number(),
+  target: string | null;
+  templateDerived: boolean;
+  calls: number;
   /** `write` if any call of the line wrote, else `read` if all read, else `unknown`. */
-  access: z.enum(ACCESS_VALUES),
-});
-export type ToolTarget = z.infer<typeof toolTargetSchema>;
+  access: OperationAccess;
+}
 
 /** Median and 95th percentile of the duration of the calls (D22), in milliseconds; null with no duration. */
-export const durationStatsSchema = z.object({
-  medianMs: z.number().nullable(),
-  p95Ms: z.number().nullable(),
-});
-export type DurationStats = z.infer<typeof durationStatsSchema>;
+interface DurationStats {
+  medianMs: number | null;
+  p95Ms: number | null;
+}
 
-export const toolStatsSchema = z.object({
+interface ToolStats {
   /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool" (R5). */
-  toolName: z.string(),
-  calls: z.number(),
-  failures: z.number(),
+  toolName: string;
+  calls: number;
+  failures: number;
   /** Calls by what they did, observed: reads, writes and `unknown` (visible, never hidden). */
-  reads: z.number(),
-  writes: z.number(),
-  unknown: z.number(),
-  duration: durationStatsSchema,
+  reads: number;
+  writes: number;
+  unknown: number;
+  duration: DurationStats;
   /** Destinations the tool's operations reached; model transport is left out (R2). */
-  targets: z.array(toolTargetSchema),
+  targets: ToolTarget[];
   /** All distinct destinations; more than `targets` holds when the list was cut. */
-  targetCount: z.number(),
-});
-export type ToolStats = z.infer<typeof toolStatsSchema>;
+  targetCount: number;
+}
 
-export const toolStatsPageSchema = z.object({
-  window: appliedWindowSchema,
-  items: z.array(toolStatsSchema),
+export interface ToolStatsPage {
+  window: AppliedWindow;
+  items: ToolStats[];
   /** Distinct tools in the window; more than `items` holds when the list was cut. */
-  toolCount: z.number(),
+  toolCount: number;
   /** Why the actions cannot be computed (tool calls not received); then no figure is a 0. */
-  unavailable: z.string().nullable(),
-});
-export type ToolStatsPage = z.infer<typeof toolStatsPageSchema>;
+  unavailable: string | null;
+}

@@ -813,6 +813,29 @@ export async function sourceFreshness(
   };
 }
 
+/** Where an offset-paged read starts: the offset and instant of its cursor, else 0 and now. */
+function offsetPosition(cursor: string | undefined): {
+  offset: number;
+  asOf: Date;
+} {
+  const decoded = cursor === undefined ? null : decodeSourcesCursor(cursor);
+  return { offset: decoded?.offset ?? 0, asOf: decoded?.asOf ?? new Date() };
+}
+
+/** Cursor of the next offset page when the query fetched more than `limit` rows; else null. */
+function nextOffsetCursor(
+  fetched: number,
+  limit: number,
+  offset: number,
+  asOf: Date,
+): string | null {
+  return fetched > limit
+    ? Buffer.from(JSON.stringify([offset + limit, asOf.getTime()])).toString(
+        "base64url",
+      )
+    : null;
+}
+
 const recordSourceRow = z.object({
   data_source: z.string(),
   records: z.number().int(),
@@ -833,10 +856,7 @@ export async function recordsRead(
   chain: LedgerContext,
   query: RecordsQuery,
 ): Promise<RecordsRead> {
-  const cursor =
-    query.cursor === undefined ? null : decodeSourcesCursor(query.cursor);
-  const asOf = cursor?.asOf ?? new Date();
-  const offset = cursor?.offset ?? 0;
+  const { asOf, offset } = offsetPosition(query.cursor);
   const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
   const from = query.from ?? null;
   const to = query.to ?? null;
@@ -881,12 +901,7 @@ export async function recordsRead(
       records: r.records,
       written: r.written,
     })),
-    nextCursor:
-      rows.length > query.limit
-        ? Buffer.from(
-            JSON.stringify([offset + query.limit, asOf.getTime()]),
-          ).toString("base64url")
-        : null,
+    nextCursor: nextOffsetCursor(rows.length, query.limit, offset, asOf),
   };
 }
 
@@ -911,10 +926,7 @@ export async function recordVersions(
   chain: LedgerContext,
   query: RecordVersionsQuery,
 ): Promise<RecordVersionsPage> {
-  const cursor =
-    query.cursor === undefined ? null : decodeSourcesCursor(query.cursor);
-  const asOf = cursor?.asOf ?? new Date();
-  const offset = cursor?.offset ?? 0;
+  const { asOf, offset } = offsetPosition(query.cursor);
   const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
   const from = new Date(query.from).toISOString();
   const to = new Date(query.to).toISOString();
@@ -968,11 +980,6 @@ export async function recordVersions(
       writer: r.writer,
       writes: r.writes,
     })),
-    nextCursor:
-      rows.length > query.limit
-        ? Buffer.from(
-            JSON.stringify([offset + query.limit, asOf.getTime()]),
-          ).toString("base64url")
-        : null,
+    nextCursor: nextOffsetCursor(rows.length, query.limit, offset, asOf),
   };
 }
