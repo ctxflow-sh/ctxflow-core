@@ -2,13 +2,16 @@
 /**
  * What the environment sends, grouped as agent and ingestion: one status word per row (receiving,
  * stopped N d, never received) and the signal code, coverage and what it unlocks behind the (i).
- * The signals this version does not collect are one line under the groups. The state, the stopped
+ * Each group ends with its derived rows (calls, record reads, record writes): no S-signal, the core
+ * reads them from the rows it keeps. The signals this version does not collect are one line under
+ * the groups. The state, the stopped
  * days and the unlocks come from the API; the UI only shows them.
  */
 import {
   ATTRIBUTE_LIMITS,
   IGNORED_ATTRIBUTES_DAYS,
   type IgnoredAttributeReason,
+  type DerivedCapability,
   type EnvironmentCapabilities,
   type SignalCapability,
   type SignalId,
@@ -51,6 +54,7 @@ const groups = computed(() =>
   ].map((g) => ({
     ...g,
     rows: props.caps.signals.filter((s) => g.signals.includes(s.signal)),
+    derived: props.caps.derived.filter((d) => d.side === g.side),
   })),
 );
 const notCollected = computed(() =>
@@ -65,7 +69,7 @@ const DAY_MS = 86_400_000;
  * keep arriving keeps its own word.
  */
 function stateOf(
-  s: SignalCapability,
+  s: Pick<SignalCapability, "state" | "stoppedDaysAgo" | "lastSeen">,
   side: "agent" | "ingestion",
 ): { text: string; tone: StateTone } {
   if (s.state === "not_collected")
@@ -83,6 +87,16 @@ function stateOf(
   return {
     text: `silent ${Math.floor(age / DAY_MS)} d`,
     tone: sideTone("silent", props.kind ?? "other", side),
+  };
+}
+/** A derived row is `active` once its rows exist, else `never_seen`; it is never stopped. */
+function derivedAs(
+  d: DerivedCapability,
+): Pick<SignalCapability, "state" | "stoppedDaysAgo" | "lastSeen"> {
+  return {
+    state: d.present ? "active" : "never_seen",
+    stoppedDaysAgo: null,
+    lastSeen: d.lastSeen,
   };
 }
 const DOT: Record<StateTone, string> = {
@@ -198,6 +212,48 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
             </div>
           </InfoPopover>
         </li>
+        <li
+          v-for="d in g.derived"
+          :key="d.id"
+          class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 px-4 py-2.5 text-sm sm:grid-cols-[0.75rem_minmax(0,1fr)_8rem_7rem_1.25rem] sm:px-5"
+          :data-testid="`received-row-${d.id}`"
+          :data-state="derivedAs(d).state"
+        >
+          <span
+            :class="[
+              'size-2 rounded-full',
+              DOT[stateOf(derivedAs(d), g.side).tone],
+            ]"
+            aria-hidden="true"
+          />
+          <span class="truncate">{{ d.name }}</span>
+          <span
+            :class="[
+              'tabular-nums',
+              TONE_TEXT[stateOf(derivedAs(d), g.side).tone],
+            ]"
+            data-testid="received-state"
+            >{{ stateOf(derivedAs(d), g.side).text }}</span
+          >
+          <span
+            class="hidden text-muted-foreground tabular-nums sm:inline"
+            title="Last seen"
+            data-testid="received-last-seen"
+            >{{ d.lastSeen === null ? "—" : formatDay(d.lastSeen) }}</span
+          >
+          <InfoPopover
+            :label="d.name"
+            :unlocked-by="d.unlockedBy"
+            :testid="`received-info-${d.id}`"
+          >
+            <p
+              class="font-mono text-xs text-muted-foreground"
+              data-testid="received-code"
+            >
+              derived
+            </p>
+          </InfoPopover>
+        </li>
       </ul>
     </section>
 
@@ -256,7 +312,8 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
       class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
       data-testid="not-collected"
     >
-      Not collected yet: {{ notCollected.map((s) => s.name).join(", ") }}
+      Not collected by this version:
+      {{ notCollected.map((s) => s.name).join(", ") }}
       <InfoPopover label="not collected" testid="not-collected-info">
         <p
           v-for="s in notCollected"

@@ -212,6 +212,10 @@ export const sourceEvent = pgTable(
       t.sourceId,
       t.observedAt,
     ),
+    /** Latest record write of the environment (Data received): only the record events are in it. */
+    index("source_event_record_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.observedAt)
+      .where(sql`${t.kind} = 'record'`),
     index("source_event_pipeline_idx")
       .on(t.tenantId, t.projectId, t.environmentId)
       .where(sql`${t.origin} = 'pipeline'`),

@@ -1,5 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { roles, type OrgRole } from "#shared/access";
+import { noIgnoredAttributes } from "#shared/capabilities";
 import {
   buildCapabilities,
   type SignalSeen,
@@ -137,7 +138,12 @@ export async function readEnvironmentStatuses(
     createdAt: env.createdAt,
     status: deriveStatus(
       visibleKeys(rows.keys.get(env.id) ?? [], ctx.role),
-      buildCapabilities(env.id, rows.signals.get(env.id) ?? []),
+      buildCapabilities(
+        env.id,
+        rows.signals.get(env.id) ?? [],
+        noIgnoredAttributes(),
+        [],
+      ),
       environmentKindOf(env.slug),
       now,
     ),

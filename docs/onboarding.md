@@ -62,24 +62,24 @@ The views:
 | Turn timeline | Opens from a conversation. One tab per turn. The steps of the turn in time order: retrieval calls with their chunks (score, source and version, and a mark of whether the source was current, see "Is the context current?"), tool calls (client and server side) and tokens. The chunks are the context delivered to the model in the turn. |
 | Tools         | Tool calls per end user: calls, failures, remote and local calls, and the calls of each user. Calls with no user are in an explicit "unattributed" row. The user id is the one your agent sent, not verified.                                                                                                                                |
 | Documents     | The documents your agent retrieved (by `source_id`): times retrieved, turns, versions seen. Open one to see its chunks. The **Never retrieved** tab lists the indexed content no agent retrieved.                                                                                                                                            |
-| Usage         | The chunks delivered to the model (total, per turn, turns by chunks delivered, documents delivered most), the metrics M3, M4, M5 and C6 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                                                  |
+| Usage         | The items (chunks and records) delivered to the model (total, per turn, turns by items delivered, documents delivered most), the metrics M3, M4, M5 and C6 and the omissions by kind, as counts over counts (see Metrics and Omissions below).                                                                                               |
 | Index         | Health of your index: source coverage of the live chunks, ID stability, adds and deletes per day, lag from source to index (see "Data views" below). Needs S9.                                                                                                                                                                               |
 | Sources       | Per source document: last version, when it changed, whether the index has it, and documents deleted in the source that are still indexed. Needs S10.                                                                                                                                                                                         |
 | Data received | S1 to S11: what arrived, when it was first and last seen, and what each one unlocks. A signal that stopped arriving is marked.                                                                                                                                                                                                               |
 
 **"Not available".** A view never shows a 0 or a percentage it did not measure. When the environment has not received a signal a figure needs, the figure says "not available" and names the integration that unlocks it, for example S4 Retrieval with ids: "Retriever spans with document.id and score". Send that data and the figure appears; nothing else to configure. The signals:
 
-| Signal | Name               | Unlocked by                                                                                                                |
-| ------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| S1     | Turn               | Agent spans (`agent.turn` of the ctxflow SDK, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN)                        |
-| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Tools)                                    |
-| S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow SDK tool calls)                                                    |
-| S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                               |
-| S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                                 |
-| S6     | Item content hash  | Item text hashes (`ctxflow.retrieval.item_hashes`) from the ctxflow SDK, or the collector for other libraries              |
-| S7     | Usage              | Not collected: the usage judgement was removed (`ctxflow.usage` spans are accepted and ignored)                            |
-| S9     | Index writes       | `ingest.upsert` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/) |
-| S10    | Source reads       | `ingest.parse` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)  |
+| Signal | Name               | Unlocked by                                                                                                                                                                 |
+| ------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1     | Turn               | Agent spans (`agent.turn` of the ctxflow SDK, OTel GenAI `invoke_agent`, OpenInference AGENT/CHAIN)                                                                         |
+| S2     | Identity           | `session.id` / `gen_ai.conversation.id` and `user.id` on the spans (user filter, Tools)                                                                                     |
+| S3     | Tools              | Tool spans (`execute_tool`, OpenInference TOOL, ctxflow SDK tool calls)                                                                                                     |
+| S4     | Retrieval with ids | Retriever spans with `document.id` and score                                                                                                                                |
+| S5     | Item metadata      | `document.metadata` on the retriever spans (`ctxflow.source_id`, `ctxflow.source_version`)                                                                                  |
+| S6     | Item content hash  | Item text hashes (`ctxflow.retrieval.item_hashes`) from the ctxflow SDK, or the collector for other libraries                                                               |
+| S7     | Usage              | Not collected: the usage judgement was removed (`ctxflow.usage` spans are accepted and ignored)                                                                             |
+| S9     | Index writes       | `ingest.upsert` spans of the ctxflow SDK in your ingestion, see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/)                                                  |
+| S10    | Source reads       | `ingest.parse` spans of the ctxflow SDK in your ingestion (a `data.write` span, a record write, counts too), see [Ingestion](https://docs.ctxflow.sh/instrument/ingestion/) |
 
 S8 (Ingestion) and S11 (Target system) are **not collected as signals of their own**: the Data received page shows them as such, not as "n/a". The ingestion spans count as S9 and S10.
 
@@ -109,7 +109,7 @@ curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
 
 Data is not instant. The SDK (or the collector) sends spans after the turn ends. Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete.
 
-To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11. An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
+To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11, plus calls, record reads and record writes (`derived`). An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
 
 | Field                                          | Meaning                                                                                                                                              |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -120,6 +120,8 @@ To check what has arrived, ask the capabilities endpoint. It lists signals S1 to
 | `emitsOnChange`                                | `true` for S9 and S10: they arrive only when the ingestion runs, so a quiet ingestion is not a stopped one                                           |
 | `unlockedBy`, `docsPath`                       | What unlocks an absent signal, and the guide on the docs site (`https://docs.ctxflow.sh/...`); null while the signal is present                      |
 | `unlocks`                                      | Metrics, omission kinds and views that need the signal: `{ kind, id, label }`                                                                        |
+
+The response has a `derived` list too, with three rows that are no S-signal: `calls` (HTTP, database and MCP calls), `record_reads` and `record_writes`, each `{ id, name, side, present, lastSeen, unlockedBy }`. The Data received page shows them in the group of their `side` (`agent` or `ingestion`).
 
 ```sh
 curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities"

@@ -1,0 +1,2 @@
+CREATE INDEX "context_item_record_idx" ON "context_item" USING btree ("tenant_id","project_id","environment_id","id") WHERE "context_item"."kind" = 'record';--> statement-breakpoint
+CREATE INDEX "source_event_record_idx" ON "source_event" USING btree ("tenant_id","project_id","environment_id","observed_at") WHERE "source_event"."kind" = 'record';

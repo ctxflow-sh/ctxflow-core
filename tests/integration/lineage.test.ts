@@ -255,6 +255,7 @@ function recordWriteBody(
   ids: string[],
   versions: string[],
   endsAt: string,
+  endOffsetNs = 0n,
 ) {
   const id = spanId();
   return {
@@ -274,7 +275,7 @@ function recordWriteBody(
                 name: "data.write",
                 kind: 1,
                 startTimeUnixNano: nano(endsAt, -50),
-                endTimeUnixNano: nano(endsAt),
+                endTimeUnixNano: String(BigInt(nano(endsAt)) + endOffsetNs),
                 attributes: [
                   attribute("ctxflow.data.source", source),
                   stringList("ctxflow.data.record_ids", ids),
@@ -1372,6 +1373,63 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       reasonCode: "version_mismatch",
       turnId: row?.id,
     });
+  }, 180_000);
+
+  it("gives current to a record read that starts in the same millisecond as the end of the write of that version (OTel ms floor)", async () => {
+    const tenant = await seedTenant(admin, "lineage-record-ms-tie");
+    const cookie = await seedSession(admin, tenant);
+    const source = "GET /orders/{id}";
+    // v8 was written earlier, so a read judged before the v9 write would find v8 and be stale.
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          recordWriteBody(source, ["2001"], ["8"], "08:09:00"),
+        )
+      ).status,
+    ).toBe(200);
+    // The write ends at T + 0.010384 ms; the read starts at T (the OTel SDK floors a start to the ms),
+    // so its start is before the end of the write although the read came after it.
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          recordWriteBody(source, ["2001"], ["9"], "08:10:00", 10_384n),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          recordReadBody("tie", "08:10:00", source, ["2001"], ["9"]),
+        )
+      ).status,
+    ).toBe(200);
+    await waitNormalized(admin, tenant);
+    const rows = await admin<{ id: number }[]>`
+      select id::int as id from turn where environment_id = ${tenant.environmentId}`;
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    if (row === undefined) throw new Error("no turn");
+    const detail = await getJson<TurnDetail>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/turns/${await turnRefOf(row.id)}`,
+    );
+    const lineages = Object.fromEntries(
+      detail.toolCalls
+        .flatMap((c) => c.contextItems)
+        .map((i) => [i.ref, i.lineage]),
+    );
+    expect(lineages[`${source}/2001`]).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "version_match",
+    });
+    expect((await staleOmissions(tenant, cookie)).items).toHaveLength(0);
   }, 180_000);
 });
 

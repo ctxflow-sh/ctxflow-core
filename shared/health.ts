@@ -29,7 +29,7 @@ export const HEALTH_FIGURE_LABEL: Record<HealthFigureId, string> = {
   "never-retrieved": "Never retrieved",
   "failed-tools": "Failed tools",
   "failed-retrievals": "Failed retrievals",
-  "context-delivered": "Chunks per turn",
+  "context-delivered": "Items per turn",
   "index-lag": "Index lag",
 };
 
@@ -45,11 +45,11 @@ export const healthQuerySchema = z
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type HealthQuery = z.infer<typeof healthQuerySchema>;
 
-/** The headline of the delivered context: chunks over turns. */
+/** The headline of the delivered context: items over turns. */
 export interface DeliveredSummary {
   chunks: number;
   turns: number;
-  /** Chunks over turns. */
+  /** Items over turns (the field is `chunks` for compatibility: it counts chunks and records). */
   perTurn: number;
 }
 
@@ -115,7 +115,7 @@ export interface HealthSummary {
    * not in the `failed-tools` tile. A native retrieval tool is a tool call and is counted there.
    */
   failedRetrievals: Figure<Ratio>;
-  /** Chunks given to the model per turn (the delivered-context view). */
+  /** Items (chunks and records) given to the model per turn (the delivered-context view). */
   contextDelivered: Figure<DeliveredSummary>;
   /** Source to index lag (median and p95 seconds), from the index health view. */
   indexLag: Figure<Pick<LagStats, "medianS" | "p95S">>;

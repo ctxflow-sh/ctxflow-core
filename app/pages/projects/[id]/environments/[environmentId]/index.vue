@@ -196,7 +196,7 @@ const secondary = computed((): SecondaryStat[] => {
       to: env.pathOf("usage"),
       spark: null,
       tone: "neutral",
-      why: whyOf(h.contextDelivered, "No chunks delivered in this range"),
+      why: whyOf(h.contextDelivered, "No items delivered in this range"),
     },
     {
       id: "index-lag",
@@ -393,7 +393,11 @@ const alert = computed(() => {
               :data-testid="`secondary-${s.id}`"
             >
               <span class="flex flex-col">
-                <span class="text-xs text-muted-foreground">{{ s.label }}</span>
+                <span
+                  class="text-xs text-muted-foreground"
+                  data-testid="secondary-label"
+                  >{{ s.label }}</span
+                >
                 <span
                   :class="[
                     'text-lg font-semibold tabular-nums',

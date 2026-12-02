@@ -40,7 +40,7 @@ defineProps<{
     :data-status="unavailable ? 'unavailable' : 'available'"
   >
     <h3 class="flex items-center gap-1.5 text-sm font-medium">
-      {{ title }}
+      <span data-testid="card-title">{{ title }}</span>
       <InfoPopover :label="title" class="ml-auto" :testid="`${testid}-info`">
         <slot name="info" />
         <p v-if="unavailable?.reason" data-testid="unavailable-reason">
