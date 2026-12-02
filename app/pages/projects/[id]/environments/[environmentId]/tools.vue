@@ -1,19 +1,27 @@
 <script setup lang="ts">
 /** Tool calls per end user of an environment: per-user summary and the calls list. */
-import type { ActionCallPage, ActionUsersPage } from "#shared/actions";
+import type {
+  ActionCallPage,
+  ActionUsersPage,
+  ToolStatsPage,
+} from "#shared/actions";
 import ActionsSummary from "@/components/views/ActionsSummary.vue";
 import ActionsTable from "@/components/views/ActionsTable.vue";
 import ActionUsersList from "@/components/views/ActionUsersList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
+import ToolStatsTable from "@/components/views/ToolStatsTable.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView();
+const env = await useEnvironmentView({ defaultRange: "24h" });
 useHead({ title: () => `Tools · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
@@ -31,6 +39,12 @@ const unattributed = computed(
 );
 const userInput = ref(user.value ?? "");
 watch(user, (v) => (userInput.value = v ?? ""));
+
+/** The range of the lists: the one of the call window, so the figures of the page agree (D18). */
+const listRange = computed(() => ({
+  ...env.range.value,
+  from: env.callWindow.value.from,
+}));
 
 const calls = useUrlCursor("cursor");
 const users = useUrlCursor("ucursor");
@@ -64,7 +78,7 @@ const {
   error: usersError,
   refresh: refreshUsers,
 } = await useFetch<ActionUsersPage>(`/api/environments/${eid}/actions/users`, {
-  query: computed(() => ({ ...env.range.value, cursor: users.cursor.value })),
+  query: computed(() => ({ ...listRange.value, cursor: users.cursor.value })),
 });
 const {
   data: callsPage,
@@ -73,12 +87,71 @@ const {
   refresh: refreshCalls,
 } = await useFetch<ActionCallPage>(`/api/environments/${eid}/actions/calls`, {
   query: computed(() => ({
-    ...env.range.value,
+    ...listRange.value,
     cursor: calls.cursor.value,
     user: user.value ?? undefined,
     unattributed: unattributed.value ? true : undefined,
   })),
 });
+
+const {
+  data: toolStats,
+  error: toolStatsError,
+  refresh: refreshToolStats,
+} = await useFetch<ToolStatsPage>(`/api/environments/${eid}/actions/tools`, {
+  query: computed(() => ({ ...env.callWindow.value })),
+});
+/** The window the per-tool figures cover, as the API applied it. */
+const toolStatsWindow = computed(() =>
+  toolStats.value === null || toolStats.value === undefined
+    ? null
+    : rangeText(toolStats.value.window.from, toolStats.value.window.to),
+);
+
+/** Tools read after the first page ("more", D1: none is out of reach); a new response starts again. */
+const furtherTools = ref<ToolStatsPage["items"]>([]);
+const toolsNextOffset = ref<number | null>(null);
+const loadingTools = ref(false);
+const toolsMoreFailed = ref(false);
+watch(
+  toolStats,
+  (p) => {
+    furtherTools.value = [];
+    toolsNextOffset.value = p?.nextOffset ?? null;
+    toolsMoreFailed.value = false;
+  },
+  { immediate: true },
+);
+/** The first page of tools with the ones read since. */
+const shownToolStats = computed<ToolStatsPage | null>(() =>
+  toolStats.value === null || toolStats.value === undefined
+    ? null
+    : {
+        ...toolStats.value,
+        items: [...toolStats.value.items, ...furtherTools.value],
+      },
+);
+async function loadMoreTools(): Promise<void> {
+  const current = toolStats.value;
+  const offset = toolsNextOffset.value;
+  if (!current || offset === null || loadingTools.value) return;
+  loadingTools.value = true;
+  toolsMoreFailed.value = false;
+  try {
+    const next = await $fetch<ToolStatsPage>(
+      `/api/environments/${eid}/actions/tools`,
+      {
+        query: { from: current.window.from, to: current.window.to, offset },
+      },
+    );
+    furtherTools.value = [...furtherTools.value, ...next.items];
+    toolsNextOffset.value = next.nextOffset;
+  } catch {
+    toolsMoreFailed.value = true;
+  } finally {
+    loadingTools.value = false;
+  }
+}
 
 /** The summary only comes with the first page of users: later pages keep the one seen. */
 const summary = ref(usersPage.value?.summary ?? null);
@@ -93,7 +166,7 @@ async function ensureSummary(): Promise<void> {
   }
   const first = await requestFetch<ActionUsersPage>(
     `/api/environments/${eid}/actions/users`,
-    { query: { ...env.range.value, limit: 1 } },
+    { query: { ...listRange.value, limit: 1 } },
   );
   summary.value = first.summary;
 }
@@ -103,7 +176,7 @@ watch(usersPage, (p) => {
   else void ensureSummary();
 });
 
-env.refreshWhenReady(refreshUsers, refreshCalls);
+env.refreshWhenReady(refreshUsers, refreshCalls, refreshToolStats);
 /** A new range starts both lists from their newest page. */
 watch(env.rangeKey, () => {
   void router.replace({
@@ -111,7 +184,7 @@ watch(env.rangeKey, () => {
   });
 });
 async function retry(): Promise<void> {
-  await Promise.all([refreshUsers(), refreshCalls()]);
+  await Promise.all([refreshUsers(), refreshCalls(), refreshToolStats()]);
 }
 
 const filtered = computed(() => user.value !== null || unattributed.value);
@@ -144,6 +217,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
       title="Tools"
       info="Tool calls made on behalf of each end user. Identity is the user id as the agent sent it; it is not verified."
     />
+    <WindowNote :note="env.callWindowNote.value" />
     <EnvironmentGate
       :state="env.state.value"
       :caps="env.caps.value"
@@ -152,7 +226,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
       @check="env.recheck"
     >
       <ViewError
-        v-if="usersError || callsError"
+        v-if="usersError || callsError || toolStatsError"
         what="the actions"
         @retry="retry"
       />
@@ -174,6 +248,61 @@ const conversationTo = (row: { conversationRef: string | null }) =>
         />
         <template v-else>
           <ActionsSummary v-if="summary" :summary="summary" class="mb-6" />
+
+          <template v-if="toolStats && !toolStats.unavailable">
+            <div class="mb-2 flex flex-wrap items-center gap-2">
+              <h2 class="text-sm font-medium">Per tool</h2>
+              <Badge
+                v-if="toolStatsWindow !== null"
+                variant="outline"
+                class="text-muted-foreground"
+                data-testid="tool-stats-window"
+                >{{ toolStatsWindow }}</Badge
+              >
+            </div>
+            <ToolStatsTable
+              v-if="shownToolStats && shownToolStats.items.length > 0"
+              :page="shownToolStats"
+              :environment-id="env.environmentId"
+              class="mb-6"
+            />
+            <div
+              v-if="
+                shownToolStats &&
+                toolStats.toolCount > shownToolStats.items.length
+              "
+              class="mb-6 flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+              data-testid="tool-stats-cut"
+            >
+              <span class="tabular-nums"
+                >{{ shownToolStats.items.length }} of
+                {{ toolStats.toolCount }} tools · most calls first</span
+              >
+              <Button
+                v-if="toolsNextOffset !== null"
+                variant="outline"
+                size="sm"
+                :disabled="loadingTools"
+                data-testid="tool-stats-more"
+                @click="loadMoreTools"
+              >
+                Show more tools
+              </Button>
+              <span
+                v-if="toolsMoreFailed"
+                class="text-destructive"
+                data-testid="tool-stats-more-error"
+                >The tools could not be loaded.</span
+              >
+            </div>
+            <p
+              v-if="toolStats.items.length === 0"
+              class="mb-6 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+              data-testid="tool-stats-empty"
+            >
+              No tool calls in the window.
+            </p>
+          </template>
 
           <h2 class="mb-2 text-sm font-medium">End users</h2>
           <ActionUsersList

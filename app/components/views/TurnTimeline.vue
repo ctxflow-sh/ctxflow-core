@@ -7,13 +7,20 @@
 import type { TurnDetail } from "#shared/agent-read";
 import { Badge } from "@/components/ui/badge";
 import AnswerLine from "@/components/views/AnswerLine.vue";
+import CallActivityLines from "@/components/views/CallActivityLines.vue";
 import CallRows from "@/components/views/CallRows.vue";
 import ChunkRows from "@/components/views/ChunkRows.vue";
 import LineageGraph from "@/components/views/LineageGraph.vue";
+import OperationLine from "@/components/views/OperationLine.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
-import { formatMs, lowNoRetrieval, type CallRow } from "@/lib/turn-view";
+import {
+  formatMs,
+  hasActivity,
+  lowNoRetrieval,
+  type CallRow,
+} from "@/lib/turn-view";
 import type { TurnText } from "#shared/turn-text";
 import {
   DEFAULT_TEXT_SETTINGS,
@@ -103,6 +110,10 @@ const failedOthers = computed(() =>
 );
 const hasChunks = computed(() =>
   retrievals.value.some((r) => r.chunks.length > 0),
+);
+/** HTTP calls that carried model calls, folded in one line (R2). */
+const modelTransportCalls = computed(() =>
+  props.turn.modelTransport.reduce((n, m) => n + m.operations.length, 0),
 );
 /** The server's verdict: the turn answered without retrieving where it should have. */
 const noRetrieval = computed(
@@ -221,6 +232,58 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
         :texts="callRowTexts()"
       />
     </section>
+
+    <section
+      v-if="
+        hasActivity(turn.outsideTool) || turn.outsideTool.transport.length > 0
+      "
+      aria-labelledby="turn-outside-tool"
+      data-testid="turn-outside-tool"
+    >
+      <h2 id="turn-outside-tool" class="mb-2 text-sm font-medium">
+        Outside a tool
+      </h2>
+      <div class="rounded-lg border border-border bg-card px-3 py-1 sm:px-4">
+        <CallActivityLines :activity="turn.outsideTool" />
+      </div>
+    </section>
+
+    <details
+      v-if="turn.protocolCalls.count > 0"
+      class="rounded-lg border border-border bg-card px-3 py-2 text-sm sm:px-4"
+      data-testid="turn-protocol-calls"
+    >
+      <summary class="cursor-pointer" data-testid="protocol-calls-summary">
+        {{ turn.protocolCalls.count }}
+        {{
+          turn.protocolCalls.count === 1 ? "protocol call" : "protocol calls"
+        }}
+        ({{ turn.protocolCalls.methods.join(", ") }})
+      </summary>
+      <ul class="mt-2 divide-y divide-border/60">
+        <OperationLine
+          v-for="op in turn.protocolCalls.operations"
+          :key="op.id"
+          :op="op"
+        />
+      </ul>
+    </details>
+
+    <details
+      v-if="turn.modelTransport.length > 0"
+      class="rounded-lg border border-border bg-card px-3 py-2 text-sm sm:px-4"
+      data-testid="turn-model-transport"
+    >
+      <summary class="cursor-pointer" data-testid="model-transport-summary">
+        model transport · {{ modelTransportCalls }}
+        {{ modelTransportCalls === 1 ? "call" : "calls" }}
+      </summary>
+      <ul class="mt-2 divide-y divide-border/60">
+        <template v-for="m in turn.modelTransport" :key="m.llmCallRef">
+          <OperationLine v-for="op in m.operations" :key="op.id" :op="op" />
+        </template>
+      </ul>
+    </details>
 
     <AnswerLine :turn="turn" :texts="answerTexts" />
   </div>

@@ -1,3 +1,4 @@
+import { UNNAMED_TOOL } from "../../../shared/agent-read";
 import {
   CONVERSATION_TITLE,
   SEMCONV_VERSION,
@@ -44,8 +45,10 @@ import {
   SOURCE_VERSION,
   SOURCE_VERSION_SPAN,
   USAGE_SPAN_NAME,
+  DATA_OPERATION,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
+import { parseDeclaredOperation } from "../../../shared/operation-access";
 import {
   declaredRecords,
   declaresRecordRead,
@@ -77,6 +80,7 @@ import {
   stringifyScalars,
   tokenCount,
   isRemoteCall,
+  mcpServerName,
 } from "../values";
 
 /**
@@ -97,7 +101,13 @@ const NAME = "ctxflow";
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
 // 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
-const VERSION = "16";
+// 17: an `mcp.tool` span names its server (6-2, D19).
+// 18: a tool span with no name is the tool call "unknown"; a tool span carries `ctxflow.data.operation` (6-2, R5, D13).
+// 19: a `data.write` record event carries its trace and span (6-2 T10).
+// 20: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
+// 21: `dedup` counts a sub-tool in its parent's access and never folds two unnamed tools together (6-2 review).
+// 22: a `record` event carries its data source and record id apart (6-2 review).
+const VERSION = "22";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -198,7 +208,16 @@ function shapeOf(input: AdapterInput): Shape {
   else if (isDotTool) prefix = TOOL_SPAN_PREFIX;
   const named =
     prefix === undefined ? undefined : nonEmpty(span.name.slice(prefix.length));
-  const tool = declaredTool ?? named;
+  // A tool span that names no tool is still a tool call, "unknown" (6-2, R5); one that carries
+  // retrieval evidence stays the retrieval it was.
+  const unnamed =
+    declaredTool === undefined &&
+    named === undefined &&
+    (isClientName || isMcpTool || isDotTool) &&
+    documentKeys(a).indexes.length === 0 &&
+    itemIdentityOf(a) === undefined &&
+    !declaresRecordRead(a);
+  const tool = declaredTool ?? named ?? (unnamed ? UNNAMED_TOOL : undefined);
   const isToolCall =
     tool !== undefined && (isClientName || isMcpTool || isDotTool || hasAction);
   return {
@@ -300,6 +319,18 @@ function toolCallOf(
   fields: Pick<ToolCallDraft, "toolName" | "kind" | "side" | "status" | "prov">,
 ): ToolCallDraft {
   const { span } = ctx.input;
+  const declared = parseDeclaredOperation(
+    nonEmpty(ctx.input.spanAttributes.string(DATA_OPERATION)),
+  );
+  // An `mcp.tool` span is the server side of an MCP call: it names its server (6-2, D19).
+  const serverName = ctx.shape.isMcpTool
+    ? mcpServerName(
+        "server",
+        nonEmpty(ctx.input.resourceAttributes.string("service.name")),
+        undefined,
+        undefined,
+      )
+    : undefined;
   return {
     traceId: span.traceId,
     spanRef: span.spanId,
@@ -310,6 +341,8 @@ function toolCallOf(
       ctx.shape.isClientName ||
       ctx.shape.isMcpTool ||
       isRemoteCall(span.kind, ctx.input.spanAttributes.keys()),
+    ...(serverName === undefined ? {} : { serverName }),
+    ...(declared === undefined ? {} : { declaredOperation: declared }),
     ...fields,
   };
 }
@@ -728,6 +761,10 @@ function addRecordWrite(ctx: Ctx): void {
       sourceName: writerName(ctx),
       sourceId: `${declared.source}/${id}`,
       kind: "record",
+      traceRef: span.traceId,
+      spanRef: span.spanId,
+      dataSource: declared.source,
+      recordId: id,
       ...(version === undefined ? {} : { version }),
       prov,
     });

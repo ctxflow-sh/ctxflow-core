@@ -42,6 +42,8 @@
  *    enclosing spans or overlapping time, best match first.
  * 6. A turn without a conversation key takes the one the trace's spans carry (earliest first).
  *    The turn also takes the user the trace names (`user.id`, smallest `userRef`), for S2.
+ * 7. Operations (HTTP, database and MCP calls) are united and tied to their tool call, turn or
+ *    nothing by `operations.ts`; they never create a turn.
  */
 import {
   clusterBySpan,
@@ -71,12 +73,17 @@ import {
   SpanIndex,
   type SpanInfo,
 } from "./trace-index";
+import { resolveOperations, withToolAccess } from "./operations";
+import { pickServerName } from "./values";
+import { UNNAMED_TOOL } from "../../shared/agent-read";
 import type {
   ContextItemDraft,
   ConversationDraft,
   PrincipalDraft,
   Entities,
   LlmCallDraft,
+  RecordWriteLink,
+  ResolvedOperation,
   ToolCallDraft,
   TurnDraft,
 } from "./types";
@@ -85,9 +92,12 @@ import type {
 export type TraceEntities = Pick<
   Entities,
   "turns" | "toolCalls" | "contextItems"
->;
+> & { operations: ResolvedOperation[]; recordWrites: RecordWriteLink[] };
 
-const NOTHING: TraceEntities = { turns: [], toolCalls: [], contextItems: [] };
+/** The turn, tool calls and items of a trace, before its operations. */
+type TurnEntities = Omit<TraceEntities, "operations" | "recordWrites">;
+
+const NOTHING: TurnEntities = { turns: [], toolCalls: [], contextItems: [] };
 
 /** Share of the union that two turn spans must overlap to be one turn seen twice. */
 const SAME_TURN_OVERLAP = 0.5;
@@ -238,7 +248,12 @@ function mergeTools(
         const [x, y] = [merged(child), merged(parent)];
         if (x.side !== y.side) return false;
         if (x.kind === "retrieval") return true;
-        return y.kind === "tool" && x.toolName === y.toolName;
+        // Two tools with no name are not "the same tool": never fold them together (R5).
+        return (
+          y.kind === "tool" &&
+          x.toolName === y.toolName &&
+          x.toolName !== UNNAMED_TOOL
+        );
       },
     },
     described,
@@ -676,9 +691,33 @@ function pairToolCalls(
     ids.set(client.spanRef, id);
     ids.set(server.spanRef, id);
   }
+  // One call seen from both sides names one server: the server span's `service.name`, else the
+  // client address (D19).
+  // A call that already carries an explicit pair id (one that `pairCandidates` leaves alone) is paired too.
+  const pairOf = (c: ToolCallDraft): string | undefined =>
+    ids.get(c.spanRef) ?? c.pairId;
+  const namesByPair = new Map<string, { server: string[]; client: string[] }>();
+  for (const c of calls) {
+    const id = pairOf(c);
+    if (id === undefined || c.serverName === undefined) continue;
+    const names = namesByPair.get(id) ?? { server: [], client: [] };
+    names[c.side].push(c.serverName);
+    namesByPair.set(id, names);
+  }
+  const serverByPair = new Map<string, string>();
+  for (const [id, names] of namesByPair) {
+    const named = pickServerName([...names.server, ...names.client]);
+    if (named !== undefined) serverByPair.set(id, named);
+  }
   return calls.map((c) => {
-    const id = ids.get(c.spanRef);
-    return id === undefined ? c : { ...c, pairId: id };
+    const id = pairOf(c);
+    if (id === undefined) return c;
+    const serverName = serverByPair.get(id);
+    return {
+      ...c,
+      pairId: id,
+      ...(serverName === undefined ? {} : { serverName }),
+    };
   });
 }
 
@@ -735,23 +774,23 @@ function dedupPairItems(
 }
 
 /**
- * Unites the drafts of one trace (see the file header). `spans` are all the spans of the trace,
- * also those no adapter described.
+ * Turn, tool calls and items of one trace, and the final span of every span merged into a tool
+ * call (empty when the trace has no turn).
  */
-export function dedup(
+function dedupTurn(
   drafts: readonly Entities[],
-  spans: readonly SpanInfo[],
-): TraceEntities {
-  const index = new SpanIndex(spans);
+  index: SpanIndex,
+): TurnEntities & { spanMap: ReadonlyMap<string, string> } {
+  const none = { ...NOTHING, spanMap: new Map<string, string>() };
   const turns = drafts.flatMap((d) => d.turns);
   const active = [
     ...drafts.flatMap((d) => d.toolCalls),
     ...drafts.flatMap((d) => d.llmCalls),
   ];
   const traceId = turns[0]?.traceId ?? active[0]?.traceId;
-  if (traceId === undefined) return NOTHING;
+  if (traceId === undefined) return none;
   if (!turns.some((t) => t.kind === "agent") && active.length === 0) {
-    return NOTHING;
+    return none;
   }
   const toolDrafts = drafts.flatMap((d) => d.toolCalls);
   const llmDrafts = drafts.flatMap((d) => d.llmCalls);
@@ -769,7 +808,7 @@ export function dedup(
   );
   const candidate = chooseTurn(turns, index);
   const chosen = candidate ?? synthesizeTurn(traceId, index, active);
-  if (chosen === undefined) return NOTHING;
+  if (chosen === undefined) return none;
   const turn = withLlmUsage(
     chosen,
     leafCalls(mergeLlm(llmDrafts, index, described), index, described),
@@ -790,5 +829,82 @@ export function dedup(
       paired,
       remapItems(items, spanMap, index, twins),
     ),
+    spanMap,
+  };
+}
+
+/**
+ * The `data.write` spans of the trace, each with the tool call it ran in: the nearest ancestor
+ * span that is (or was merged into) a tool call. With no turn there is no tool call.
+ */
+function linkRecordWrites(
+  drafts: readonly Entities[],
+  index: SpanIndex,
+  spanMap: ReadonlyMap<string, string>,
+): RecordWriteLink[] {
+  const seen = new Map<string, RecordWriteLink>();
+  for (const e of drafts.flatMap((d) => d.sourceEvents)) {
+    if (e.traceRef === undefined || e.spanRef === undefined) continue;
+    const key = `${e.traceRef}/${e.spanRef}`;
+    if (seen.has(key)) continue;
+    const tool = index.findAncestor(e.spanRef, (a) => spanMap.has(a));
+    const toolSpanRef = tool === undefined ? undefined : spanMap.get(tool);
+    seen.set(key, {
+      traceId: e.traceRef,
+      spanRef: e.spanRef,
+      ...(toolSpanRef === undefined ? {} : { toolSpanRef }),
+    });
+  }
+  return [...seen.values()];
+}
+
+/**
+ * Unites the drafts of one trace (see the file header and `operations.ts`). `spans` are all the
+ * spans of the trace, also those no adapter described.
+ */
+export function dedup(
+  drafts: readonly Entities[],
+  spans: readonly SpanInfo[],
+): TraceEntities {
+  const index = new SpanIndex(spans);
+  const { spanMap, ...core } = dedupTurn(drafts, index);
+  const operations = resolveOperations(
+    drafts.flatMap((d) => d.operations),
+    index,
+    { hasTurn: core.turns.length > 0, toolSpanOf: (s) => spanMap.get(s) },
+  );
+  const recordWrites = linkRecordWrites(drafts, index, spanMap);
+  // A `data.write` under a tool is a write of that tool (D17).
+  const written = new Map<string, "write"[]>();
+  for (const w of recordWrites) {
+    if (w.toolSpanRef !== undefined) written.set(w.toolSpanRef, ["write"]);
+  }
+  // A tool that returned C7 records read them (D17: observed, not declared).
+  const recordReaders = new Set(
+    core.contextItems
+      .filter((i) => i.kind === "record")
+      .map((i) => i.toolSpanRef),
+  );
+  // The tool each tool call runs in (a sub-tool or a nested `tools/call`), by final span.
+  const parentOf = new Map<string, string>();
+  for (const c of core.toolCalls) {
+    const around = index.findAncestor(
+      c.spanRef,
+      (a) => (spanMap.get(a) ?? c.spanRef) !== c.spanRef && spanMap.has(a),
+    );
+    const parent = around === undefined ? undefined : spanMap.get(around);
+    if (parent !== undefined) parentOf.set(c.spanRef, parent);
+  }
+  return {
+    ...core,
+    toolCalls: withToolAccess(
+      core.toolCalls,
+      operations,
+      written,
+      recordReaders,
+      parentOf,
+    ),
+    operations,
+    recordWrites,
   };
 }

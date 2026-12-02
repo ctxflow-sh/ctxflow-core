@@ -10,11 +10,17 @@ import {
   DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
+  UNNAMED_TOOL,
   type ContextItemView,
   type OmissionCounts,
   type ToolCallView,
   type TurnDetail,
 } from "#shared/agent-read";
+import type { CallActivity, OperationView } from "#shared/call-operations";
+import type {
+  DeclaredOperation,
+  OperationAccess,
+} from "#shared/operation-access";
 import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 import { chunkParts, displayName } from "#shared/display-name";
@@ -75,6 +81,16 @@ export interface CallRow {
   tool: boolean;
   chunks: ChunkRow[];
   truncated: boolean;
+  /** MCP server of the call (D19); null for a tool that is no MCP call. */
+  serverName: string | null;
+  /** What the tool did, observed (D17); null when no span says (an old chain). */
+  access: OperationAccess | null;
+  /** What the tool said it does; checked against `access`, never obeyed. */
+  declaredOperation: DeclaredOperation | null;
+  /** The declared operation and the observed one differ: "declared read · observed write". */
+  declaredMismatch: boolean;
+  /** Operations and record writes of every span of the call; the transport of an MCP call is folded in the operation. */
+  activity: CallActivity;
 }
 
 /** One part of the summary line: a figure and its state colour. */
@@ -214,12 +230,31 @@ function statusOf(spans: ToolCallView[]): CallStatus {
   return spans.some((s) => s.status !== null) ? "ok" : "unknown";
 }
 
-/** The row that names a call: tool rows before the others, the server side first, then the first. */
+/** The row that names a call: tool rows before the others, a named row before an unnamed one, the server side first, then the first. */
 function nameRow(spans: ToolCallView[]): ToolCallView {
-  const rows = spans.some((s) => s.tool) ? spans.filter((s) => s.tool) : spans;
+  const tools = spans.some((s) => s.tool) ? spans.filter((s) => s.tool) : spans;
+  const named = tools.filter((s) => s.toolName !== UNNAMED_TOOL);
+  const rows = named.length > 0 ? named : tools;
   const row = rows.find((s) => s.side === "server") ?? rows[0] ?? spans[0];
   if (row === undefined) throw new Error("call without spans");
   return row;
+}
+
+/** The tool's access over the spans of its call: any write wins, then read; null when no span says. */
+function accessOf(spans: ToolCallView[]): OperationAccess | null {
+  const all = spans.map((s) => s.access);
+  if (all.includes("write")) return "write";
+  if (all.includes("read")) return "read";
+  return all.includes("unknown") ? "unknown" : null;
+}
+
+/** Operations, writes and transport of every span of a call, in the order of the spans. */
+function activityOf(spans: ToolCallView[]): CallActivity {
+  return {
+    operations: spans.flatMap((s) => s.activity.operations),
+    writes: spans.flatMap((s) => s.activity.writes),
+    transport: spans.flatMap((s) => s.activity.transport),
+  };
 }
 
 /** The calls of a turn in order, pairs merged, with their chunk rows. */
@@ -246,7 +281,8 @@ export function callRows(turn: TurnDetail): CallRow[] {
         name: nameRow(spans).toolName,
         status,
         durationMs: durationOf(spans),
-        remote: first.pairId !== null,
+        // Same rule as the Tools view (`analytics/actions.ts`): a span that says remote, or a server span.
+        remote: spans.some((s) => s.remote || s.side === "server"),
         spans,
         tool: spans.some((s) => s.tool),
         retrieval:
@@ -254,6 +290,14 @@ export function callRows(turn: TurnDetail): CallRow[] {
           spans.some((s) => s.kind === "retrieval"),
         chunks: withItems.contextItems.map((item) => chunkRowOf(item)),
         truncated: withItems.contextItemsTruncated,
+        serverName:
+          spans.find((s) => s.serverName !== null)?.serverName ?? null,
+        access: accessOf(spans),
+        declaredOperation:
+          spans.find((s) => s.declaredOperation !== null)?.declaredOperation ??
+          null,
+        declaredMismatch: spans.some((s) => s.declaredMismatch),
+        activity: activityOf(spans),
       },
     ];
   });
@@ -378,4 +422,129 @@ export function tabTone(
 /** `420 ms`, `2.1 s`. */
 export function formatMs(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+}
+
+/** The name of a tool for people: the tool without a name is "Unnamed tool" (R5). */
+export function toolLabel(toolName: string): string {
+  return toolName === UNNAMED_TOOL ? "Unnamed tool" : toolName;
+}
+
+/** A call or a write is something to list under a tool or under "Outside a tool". */
+export function hasActivity(a: CallActivity): boolean {
+  return a.operations.length > 0 || a.writes.length > 0;
+}
+
+/** `host` or `host:port`; null without a host. */
+function hostPort(host: string | null, port: number | null): string | null {
+  if (host === null) return null;
+  return port === null ? host : `${host}:${port}`;
+}
+
+/** The words that name a call: method, then target; empty when it has neither. */
+function methodTarget(method: string | null, target: string | null): string {
+  return [method, target].filter((p) => p !== null).join(" ");
+}
+
+/** Parts of the line of an HTTP call; one with nothing at all reads `HTTP` (AC18). */
+function httpParts(op: OperationView): string[] {
+  const head = methodTarget(op.method, op.target);
+  const host = hostPort(op.host, op.port);
+  if (head === "" && host === null) return ["HTTP"];
+  const status = op.statusCode === null ? "" : String(op.statusCode);
+  return [head, host ?? "", status];
+}
+
+/**
+ * The line of an operation, parts joined by ` · `: `POST /customers/1003 · api.example.com · 201 ·
+ * 120 ms`, `UPDATE client.orders · postgresql · 12 ms`, `resources/read · files-mcp · file:///a.pdf`. A
+ * part the span did not report is left out.
+ */
+export function operationText(op: OperationView): string {
+  const parts: string[] = [];
+  if (op.protocol === "http") {
+    parts.push(...httpParts(op));
+  } else if (op.protocol === "db") {
+    const head = methodTarget(op.method, op.target);
+    parts.push(head === "" ? "Database" : head, op.system ?? "");
+  } else {
+    parts.push(op.method ?? "MCP", op.serverName ?? "", op.target ?? "");
+  }
+  if (op.durationMs !== null) parts.push(formatMs(op.durationMs));
+  return parts.filter((p) => p !== "").join(" · ");
+}
+
+/** The mark of an operation's access: an HTTP `write` says by method when the method decided it; a database verb is plain. */
+export function accessMark(op: OperationView): string {
+  return op.protocol === "http" &&
+    op.access === "write" &&
+    op.accessBasis === "method"
+    ? "write (by method)"
+    : op.access;
+}
+
+/** `8` as `v8`; a version that is no plain number stays as the writer declared it. */
+export function writtenVersion(version: string | null): string | null {
+  if (version === null) return null;
+  return /^\d+$/.test(version) ? `v${version}` : version;
+}
+
+/** The line of a record write: `wrote orders · 1003 v8`; a record with no source is just its id. */
+export function writeText(w: {
+  source: string;
+  id: string;
+  version: string | null;
+}): string {
+  const record = w.source === "" ? w.id : `${w.source} · ${w.id}`;
+  const version = writtenVersion(w.version);
+  return ["wrote", record, version ?? ""].filter((p) => p !== "").join(" ");
+}
+
+/** The note of a tool that declared an operation: `declared read · observed write` when they differ. */
+export function declaredText(
+  declared: DeclaredOperation,
+  observed: OperationAccess | null,
+  mismatch: boolean,
+): string {
+  return mismatch && observed !== null
+    ? `declared ${declared} · observed ${observed}`
+    : `declared ${declared}`;
+}
+
+/** A median or p95 in milliseconds, rounded; empty when no call reported a duration. */
+export function formatStat(ms: number | null): string {
+  return ms === null ? "" : formatMs(Math.round(ms));
+}
+
+const TARGET_FALLBACK = { http: "HTTP", db: "Database", mcp: "MCP" } as const;
+
+/** Parts after the method and target of a destination, by protocol: an MCP call names its server and resource. */
+const TARGET_PARTS = {
+  http: (head: string, t: { host: string | null }) => [head, t.host ?? ""],
+  db: (head: string, t: { system?: string | null }) => [head, t.system ?? ""],
+  mcp: (head: string, t: { host: string | null; target: string | null }) => [
+    head,
+    t.host ?? "",
+    t.target ?? "",
+  ],
+} as const;
+
+/**
+ * The destination of a group of calls (Tools, App calls): `POST /customers/{id} · api.example.com`,
+ * `UPDATE client.orders · postgresql`, `resources/read · files-mcp · file:///a.pdf`. A part the
+ * calls did not report is left out. The caller marks a derived template.
+ */
+export function targetText(t: {
+  protocol: "http" | "db" | "mcp";
+  method?: string | null;
+  host: string | null;
+  system?: string | null;
+  target: string | null;
+}): string {
+  const head = methodTarget(
+    t.method ?? null,
+    t.protocol === "mcp" ? null : t.target,
+  );
+  const parts = TARGET_PARTS[t.protocol](head, t);
+  const text = parts.filter((p) => p !== "").join(" · ");
+  return text === "" ? TARGET_FALLBACK[t.protocol] : text;
 }

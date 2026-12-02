@@ -17,10 +17,13 @@ import {
 } from "@/components/ui/table";
 import { formatDateTime, statusHint, statusLabel } from "@/lib/format";
 import { displayName, turnLabel } from "#shared/display-name";
+import { formatMs, toolLabel } from "@/lib/turn-view";
+import { Badge } from "@/components/ui/badge";
 import {
   CARD_BODY,
   CARD_CELL,
   CARD_HEAD,
+  CARD_LABELLED,
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
@@ -60,6 +63,8 @@ const names = computed(
           <TableHead>End user</TableHead>
           <TableHead>Tool</TableHead>
           <TableHead>Status</TableHead>
+          <TableHead>Access</TableHead>
+          <TableHead class="text-right">Duration</TableHead>
           <TableHead>When</TableHead>
           <TableHead>Conversation</TableHead>
           <TableHead class="text-right">Turn</TableHead>
@@ -90,7 +95,7 @@ const names = computed(
             data-testid="action-tool"
           >
             <span class="inline-flex items-center gap-1"
-              >{{ a.toolName
+              >{{ toolLabel(a.toolName)
               }}<InfoPopover
                 label="where the call ran"
                 :text="
@@ -114,6 +119,35 @@ const names = computed(
               >{{ statusLabel(a.status) }}</span
             >
           </TableCell>
+          <TableCell
+            :class="[CARD_CELL, CARD_LABELLED]"
+            class="max-md:col-start-1 max-md:row-start-4 max-md:empty:hidden"
+            data-label="Access"
+          >
+            <Badge
+              v-if="a.access === 'write'"
+              variant="outline"
+              data-testid="action-access"
+              data-access="write"
+              >write</Badge
+            >
+            <span
+              v-else-if="a.access !== null"
+              class="text-sm text-muted-foreground"
+              data-testid="action-access"
+              :data-access="a.access"
+              >{{ a.access }}</span
+            >
+          </TableCell>
+          <TableCell
+            :class="[CARD_CELL, CARD_LABELLED]"
+            class="text-right text-sm text-muted-foreground tabular-nums max-md:col-start-2 max-md:row-start-4 max-md:empty:hidden"
+            data-label="Duration"
+            data-testid="action-duration"
+            >{{
+              a.durationMs === null ? "" : formatMs(a.durationMs)
+            }}</TableCell
+          >
           <TableCell
             :class="CARD_CELL"
             class="text-muted-foreground max-md:col-start-2 max-md:row-start-2 max-md:text-right max-md:text-sm"

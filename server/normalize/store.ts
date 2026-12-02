@@ -13,6 +13,7 @@ import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import {
   agent,
+  callOperation,
   contextItem,
   conversation,
   environmentSignal,
@@ -35,6 +36,7 @@ import {
 } from "./aggregate";
 import { unionSeqs } from "./evidence";
 import { sourceKeyOf } from "./keys";
+import { clipUtf8 } from "./values";
 import { deriveSignals } from "./signals";
 import type { TraceEntities } from "./dedup";
 import {
@@ -47,6 +49,8 @@ import {
   type ObservedEventDraft,
   type PrincipalDraft,
   type Provenance,
+  type RecordWriteLink,
+  type ResolvedOperation,
   type SignalKind,
   type SourceEventDraft,
   type ToolCallDraft,
@@ -495,6 +499,9 @@ async function upsertToolCalls(
           endedAt: d.endedAt ?? null,
           pairId: d.pairId ?? null,
           remote: d.remote,
+          serverName: d.serverName ?? null,
+          access: d.access ?? null,
+          declaredOperation: d.declaredOperation ?? null,
           ...provColumns(d.prov),
         })),
       )
@@ -509,6 +516,9 @@ async function upsertToolCalls(
           endedAt: excluded(toolCall.endedAt),
           pairId: excluded(toolCall.pairId),
           remote: excluded(toolCall.remote),
+          serverName: excluded(toolCall.serverName),
+          access: excluded(toolCall.access),
+          declaredOperation: excluded(toolCall.declaredOperation),
           ...prov.set,
         },
         setWhere: anyChange(
@@ -520,10 +530,151 @@ async function upsertToolCalls(
           toolCall.endedAt,
           toolCall.pairId,
           toolCall.remote,
+          toolCall.serverName,
+          toolCall.access,
+          toolCall.declaredOperation,
           ...prov.columns,
         ),
       });
   }
+}
+
+/**
+ * Longest text of a call column in UTF-8 bytes: a btree entry holds about 2.7 KB and the
+ * aggregation index has three of these columns, so a hostile value must not break it. The limit is
+ * in bytes, not characters: CJK text is three bytes a character.
+ */
+const MAX_OPERATION_BYTES = 600;
+const clip = (v: string | undefined): string | null =>
+  v === undefined ? null : clipUtf8(v, MAX_OPERATION_BYTES);
+
+/**
+ * Writes the operations of the rebuilt traces (6-2 T7) and removes the ones a trace no longer
+ * yields. An operation belongs to the tool call it ran in, to the turn of its trace, or to
+ * neither (App calls). A row with a tool call always carries that tool call's turn.
+ */
+async function writeOperations(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+  operations: readonly ResolvedOperation[],
+  turnByTrace: ReadonlyMap<string, number>,
+  toolOf: (d: ResolvedOperation) => { id: number; turnId: number } | undefined,
+): Promise<void> {
+  const prov = replaceProv(callOperation);
+  const rows = operations.map((d) => {
+    const tool = toolOf(d);
+    return {
+      ...keyOf(chain),
+      traceRef: d.traceId,
+      spanRef: d.spanRef,
+      turnId: tool?.turnId ?? turnByTrace.get(d.traceId) ?? null,
+      toolCallId: tool?.id ?? null,
+      llmCallRef: d.llmCallRef ?? null,
+      serviceName: clip(d.serviceName),
+      protocol: d.protocol,
+      side: d.side,
+      pairId: d.pairId ?? null,
+      operation: clip(d.operation),
+      scheme: clip(d.scheme),
+      host: clip(d.host),
+      port: d.port ?? null,
+      target: clip(d.target),
+      targetTemplate: clip(d.targetTemplate),
+      templateDerived: d.templateDerived,
+      system: clip(d.system),
+      serverName: clip(d.serverName),
+      statusCode: d.statusCode ?? null,
+      status: d.status,
+      declaredOperation: d.declaredOperation ?? null,
+      access: d.access,
+      accessBasis: d.accessBasis,
+      protocolCall: d.protocolCall,
+      modelTransport: d.modelTransport,
+      mcpTransport: d.mcpTransport,
+      startedAt: d.startedAt,
+      endedAt: d.endedAt ?? null,
+      ...provColumns(d.prov),
+    };
+  });
+  const columns = {
+    turnId: callOperation.turnId,
+    toolCallId: callOperation.toolCallId,
+    llmCallRef: callOperation.llmCallRef,
+    serviceName: callOperation.serviceName,
+    protocol: callOperation.protocol,
+    side: callOperation.side,
+    pairId: callOperation.pairId,
+    operation: callOperation.operation,
+    scheme: callOperation.scheme,
+    host: callOperation.host,
+    port: callOperation.port,
+    target: callOperation.target,
+    targetTemplate: callOperation.targetTemplate,
+    templateDerived: callOperation.templateDerived,
+    system: callOperation.system,
+    serverName: callOperation.serverName,
+    statusCode: callOperation.statusCode,
+    status: callOperation.status,
+    declaredOperation: callOperation.declaredOperation,
+    access: callOperation.access,
+    accessBasis: callOperation.accessBasis,
+    protocolCall: callOperation.protocolCall,
+    modelTransport: callOperation.modelTransport,
+    mcpTransport: callOperation.mcpTransport,
+    startedAt: callOperation.startedAt,
+    endedAt: callOperation.endedAt,
+  };
+  for (const part of chunks(rows)) {
+    await tx
+      .insert(callOperation)
+      .values(part)
+      .onConflictDoUpdate({
+        target: [
+          callOperation.tenantId,
+          callOperation.projectId,
+          callOperation.environmentId,
+          callOperation.traceRef,
+          callOperation.spanRef,
+        ],
+        set: {
+          ...Object.fromEntries(
+            Object.entries(columns).map(([key, c]) => [key, excluded(c)]),
+          ),
+          ...prov.set,
+        },
+        setWhere: anyChange(...Object.values(columns), ...prov.columns),
+      });
+  }
+  // Rows of these traces that the rebuild no longer yields (a span folded away, a trace that
+  // changed turn): by `trace_ref`, so nothing of an old shape survives.
+  const wanted = new Set(rows.map((r) => `${r.traceRef}/${r.spanRef}`));
+  const stale: number[] = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    const existing = await tx
+      .select({
+        id: callOperation.id,
+        traceRef: callOperation.traceRef,
+        spanRef: callOperation.spanRef,
+      })
+      .from(callOperation)
+      .where(
+        and(
+          inChain(callOperation, chain),
+          inArray(callOperation.traceRef, part),
+        ),
+      );
+    for (const r of existing) {
+      if (!wanted.has(`${r.traceRef}/${r.spanRef}`)) stale.push(r.id);
+    }
+  }
+  await inSlices(stale, (slice) =>
+    tx
+      .delete(callOperation)
+      .where(
+        and(inChain(callOperation, chain), inArray(callOperation.id, slice)),
+      ),
+  );
 }
 
 async function upsertContextItems(
@@ -671,6 +822,10 @@ async function insertObserverEvents(
       sourceName: d.sourceName,
       sourceId: d.sourceId,
       kind: d.kind,
+      traceRef: d.traceRef ?? null,
+      spanRef: d.spanRef ?? null,
+      dataSource: d.dataSource ?? null,
+      recordId: d.recordId ?? null,
       ...observedColumns(d),
       sourceHash: d.sourceHash,
       etag: d.etag,
@@ -689,6 +844,34 @@ async function insertObserverEvents(
     if (d.sourceId !== undefined) touched.add(d.sourceId);
   }
   await expandDocumentDeletes(tx, chain, [...touched]);
+}
+
+/**
+ * Sets the tool call (its span) each `data.write` record event ran in, for the traces rebuilt: a
+ * write outside a tool, or in a trace that lost its turn, gets null. The event rows are insert
+ * only (they come from the new spans of a batch), so this runs after them and after every rebuild.
+ */
+async function linkRecordWrites(
+  tx: TenantTx,
+  chain: LedgerContext,
+  writes: readonly RecordWriteLink[],
+): Promise<void> {
+  for (const part of chunks(writes)) {
+    const values = sql.join(
+      part.map(
+        (w) =>
+          sql`(${w.traceId}, ${w.spanRef}, ${w.toolSpanRef ?? null}::text)`,
+      ),
+      sql`, `,
+    );
+    await tx.execute(sql`
+      update source_event se set tool_span_ref = v.tool_span_ref
+      from (values ${values}) as v(trace_ref, span_ref, tool_span_ref)
+      where se.tenant_id = ${chain.tenantId} and se.project_id = ${chain.projectId}
+        and se.environment_id = ${chain.environmentId} and se.kind = 'record'
+        and se.trace_ref = v.trace_ref and se.span_ref = v.span_ref
+        and se.tool_span_ref is distinct from v.tool_span_ref`);
+  }
 }
 
 /**
@@ -1015,6 +1198,22 @@ export async function writeEntities(
   const toolIdOfItem = (d: ContextItemDraft) =>
     toolIdOfTool({ traceId: d.traceId, spanRef: d.toolSpanRef });
   await upsertContextItems(tx, chain, trace.contextItems, toolIdOfItem);
+  // Operations before the stale tool calls and turns go: a row re-pointed here is not cascaded.
+  const toolRowByKey = new Map(
+    toolRows.map((r) => [`${r.turnId}/${r.ref}`, r]),
+  );
+  await writeOperations(
+    tx,
+    chain,
+    traceIds,
+    trace.operations,
+    turnByTrace,
+    (d) => {
+      const turnId = turnByTrace.get(d.traceId);
+      if (turnId === undefined || d.toolSpanRef === undefined) return undefined;
+      return toolRowByKey.get(`${turnId}/${d.toolSpanRef}`);
+    },
+  );
 
   // Stale rows: items and tool calls the rebuild no longer yields, then turns that are no
   // longer the turn of their trace (their tool calls and items go with them: ON DELETE CASCADE).
@@ -1093,6 +1292,7 @@ export async function writeEntities(
     aggregate.indexEvents,
     aggregate.sourceEvents,
   );
+  await linkRecordWrites(tx, chain, trace.recordWrites);
   await upsertSignals(tx, chain, signals);
   if (traceIds.length > 0) await deriveSignals(tx, chain, traceIds);
 

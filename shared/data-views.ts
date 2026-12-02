@@ -16,6 +16,12 @@ import {
   rangeOrdered,
 } from "./metrics";
 import { OMISSION_CATALOG } from "./omissions";
+import {
+  checkWindow,
+  windowFields,
+  type AppliedWindow,
+  type OperationView,
+} from "./call-operations";
 
 // ---------------------------------------------------------------------------------------------
 // Base
@@ -347,6 +353,8 @@ interface RecordSourceRow {
   dataSource: string;
   /** Distinct records (`item_ref`) read from the source in the range. */
   records: number;
+  /** Distinct records a `data.write` wrote in the range, also when nothing read them (6-2, AC8). */
+  written: number;
 }
 
 /** Response of `GET .../data/records`: the records read in the range, by data source. */
@@ -355,6 +363,45 @@ export interface RecordsRead {
   range: AppliedRange;
   /** Most records first, then the source name. */
   items: RecordSourceRow[];
+  nextCursor: string | null;
+}
+
+/**
+ * Query of `GET .../data/record-versions`: the records of the window one by one. `from` and `to`
+ * are required, at most 30 days apart (D18); `source` keeps one data source.
+ */
+export const recordVersionsQuerySchema = z
+  .object({
+    ...windowFields,
+    source: z.string().min(1).max(4096).optional(),
+  })
+  .and(pageQuerySchema)
+  .superRefine(checkWindow);
+export type RecordVersionsQuery = z.infer<typeof recordVersionsQuerySchema>;
+
+/** One record: when it was last read and its last written version, who wrote it and when (6-2, D7). */
+interface RecordVersionRow {
+  /** `<source>/<id>`. */
+  sourceId: string;
+  /** The declared data source and the record id, as stored: either may hold a `/`. */
+  source: string;
+  id: string;
+  /** ISO 8601 of the latest turn that read it in the window; null when it was only written. */
+  lastReadAt: string | null;
+  reads: number;
+  /** Version of the latest write in the window; null when none, or when the write named no version. */
+  lastWrittenVersion: string | null;
+  /** ISO 8601 `observed_at` of the latest write; null when it was never written in the window. */
+  lastWrittenAt: string | null;
+  /** The writer, `service.name` of the `data.write` span: also an ETL job outside any turn. */
+  writer: string | null;
+  writes: number;
+}
+
+export interface RecordVersionsPage {
+  window: AppliedWindow;
+  /** Latest activity (read or write) first, then the source id. */
+  items: RecordVersionRow[];
   nextCursor: string | null;
 }
 
@@ -476,4 +523,89 @@ export interface Delivered {
   environmentId: string;
   range: AppliedRange;
   result: Figure<DeliveredContent>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// App calls: GET /api/environments/:environmentId/data/app-calls (6-2 T13)
+// ---------------------------------------------------------------------------------------------
+
+/** Groups listed per response, most calls first. */
+export const MAX_APP_CALL_GROUPS = 200;
+
+/** Query of the groups: `from` and `to` are required, at most 30 days apart (D18, AC11). */
+export const appCallsQuerySchema = z
+  .object({
+    ...windowFields,
+    /** Groups to skip, most calls first: the next page starts at `nextOffset`. */
+    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  })
+  .superRefine(checkWindow);
+export type AppCallsQuery = z.infer<typeof appCallsQuerySchema>;
+
+/** One group of app traffic (R4, D11): the calls of traces with no turn, by service, protocol, host and template. */
+export interface AppCallGroup {
+  /** `service.name` of the calling app; null when the span said none. */
+  serviceName: string | null;
+  protocol: "http" | "db" | "mcp";
+  /** HTTP host, database server address or MCP server; null when unknown. */
+  host: string | null;
+  /** Route template, table or MCP resource; null when the call named none. */
+  targetTemplate: string | null;
+  /**
+   * Set when the group is transport (R2) that no call of the lists carries: `model` for the HTTP
+   * of a model call, `mcp` for the JSON-RPC of an MCP call. Transport of a listed call is folded
+   * under it and counted nowhere else; this group keeps the rest visible.
+   */
+  transport: "model" | "mcp" | null;
+  /** The template was guessed from the path (D16): the UI marks it. */
+  templateDerived: boolean;
+  calls: number;
+  /** Null for a transport group: transport is no call of the app and is in no read or write count. */
+  reads: number | null;
+  writes: number | null;
+  unknown: number | null;
+  errors: number;
+  medianMs: number | null;
+  p95Ms: number | null;
+  /** ISO 8601 start of the latest call. */
+  lastAt: string;
+}
+
+export interface AppCallsPage {
+  window: AppliedWindow;
+  items: AppCallGroup[];
+  /** Distinct groups in the window; more than `items` holds when the list was cut. */
+  groupCount: number;
+  /** `offset` of the next page of groups; null on the last one. */
+  nextOffset: number | null;
+}
+
+/**
+ * Query of `GET .../data/app-calls/calls`: the calls of one group, newest first. The four group
+ * keys (with `transport`) are the identity of the group, so an absent one means null (a call with no host).
+ */
+export const appCallRowsQuerySchema = z
+  .object({
+    ...windowFields,
+    protocol: z.enum(["http", "db", "mcp"]),
+    serviceName: z.string().max(4096).optional(),
+    host: z.string().max(4096).optional(),
+    targetTemplate: z.string().max(4096).optional(),
+    /** The `transport` of the group; absent for a group of calls. */
+    transport: z.enum(["model", "mcp"]).optional(),
+  })
+  .and(pageQuerySchema)
+  .superRefine(checkWindow);
+export type AppCallRowsQuery = z.infer<typeof appCallRowsQuerySchema>;
+
+/** One call of a group, with the service that made it and its trace. */
+export interface AppCallRow extends OperationView {
+  serviceName: string | null;
+  traceId: string;
+}
+
+export interface AppCallRowsPage {
+  window: AppliedWindow;
+  items: AppCallRow[];
+  nextCursor: string | null;
 }

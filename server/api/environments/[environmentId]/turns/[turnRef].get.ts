@@ -36,6 +36,11 @@ import {
   versionFactsOf,
 } from "../../../../analytics/display-facts";
 import { conversationContext } from "../../../../analytics/turn-context";
+import {
+  assembleTurnCalls,
+  readTurnCalls,
+} from "../../../../analytics/turn-operations";
+import { declaredMismatch } from "#shared/operation-access";
 import { turnIdByRef } from "../../../../analytics/refs";
 
 /** A non-empty value the span declared for `key` (C1), else null. */
@@ -124,11 +129,12 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           asc(contextItem.rank),
           asc(contextItem.id),
         );
-      const [[row], calls, items, { omissions, unavailable }] =
+      const [[row], calls, items, turnCalls, { omissions, unavailable }] =
         await Promise.all([
           rowQuery,
           callsQuery,
           itemsQuery,
+          readTurnCalls(tx, chain, turnId),
           turnOmissions(tx, chain, turnId),
           // Warms the memo the conversation context reads next.
           conversationOmissionKinds(tx, chain),
@@ -213,6 +219,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         row,
         calls,
         items,
+        turnCalls,
         omissions,
         unavailable,
         lineage,
@@ -231,6 +238,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     row,
     calls,
     items,
+    turnCalls,
     omissions,
     unavailable,
     lineage,
@@ -239,6 +247,11 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     versions,
     titles,
   } = found;
+  const activity = assembleTurnCalls(
+    turnCalls.operations,
+    turnCalls.writes,
+    calls,
+  );
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -297,10 +310,20 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     tool: c.tool,
     status: c.status,
     pairId: c.pairId,
+    remote: c.remote,
     startedAt: c.startedAt?.toISOString() ?? null,
     endedAt: c.endedAt?.toISOString() ?? null,
     contextItems: byCall.get(c.id) ?? [],
     contextItemsTruncated: truncated.has(c.id),
+    serverName: c.serverName,
+    access: c.access,
+    declaredOperation: c.declaredOperation,
+    declaredMismatch: declaredMismatch(c.declaredOperation, c.access),
+    activity: activity.byTool.get(c.id) ?? {
+      operations: [],
+      writes: [],
+      transport: [],
+    },
   }));
   return {
     ...toTurnSummary(row.turn, counts),
@@ -317,6 +340,9 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     principalRef: row.principalRef,
     closed: row.turn.closed,
     toolCalls,
+    outsideTool: activity.outsideTool,
+    protocolCalls: activity.protocolCalls,
+    modelTransport: activity.modelTransport,
     omissions,
     unavailableOmissions: unavailable,
   };

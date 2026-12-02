@@ -7,6 +7,7 @@
 import type { Component } from "vue";
 import {
   Activity,
+  ArrowLeftRight,
   BookOpen,
   Database,
   FileText,
@@ -49,6 +50,12 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         icon: MessagesSquare,
       },
       { id: "tools", segment: "tools", label: "Tools", icon: Wrench },
+      {
+        id: "app-calls",
+        segment: "app-calls",
+        label: "App calls",
+        icon: ArrowLeftRight,
+      },
       { id: "usage", segment: "usage", label: "Usage", icon: Gauge },
     ],
   },

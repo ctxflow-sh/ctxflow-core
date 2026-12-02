@@ -10,13 +10,18 @@ import {
   nanoToDate,
   firstNonEmpty,
   isRemoteCall,
+  mcpServerName,
   nonEmpty,
   tokenCount,
+  UNKNOWN_MCP_SERVER,
 } from "../values";
 import { titleOf } from "../../semconv";
 import { declaresRecordRead } from "../data-records";
+import { UNNAMED_TOOL } from "../../../shared/agent-read";
+import { parseDeclaredOperation } from "../../../shared/operation-access";
 import {
   CONVERSATION_TITLE,
+  DATA_OPERATION,
   GEN_AI_AGENT_ID,
   GEN_AI_CONVERSATION_ID,
   GEN_AI_OPERATION,
@@ -62,13 +67,23 @@ import {
 
 const ADAPTER = "otel-genai";
 // 7: a tool span that declares a C7 record read (`ctxflow.data.*`) is a retrieval call.
-const VERSION = "7";
+// 8: an MCP `tools/call` names its server (6-2, D19).
+// 9: a tool span carries `ctxflow.data.operation` (6-2, D13).
+// 10: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
+// 11: the MCP server address also reads `net.peer.port` (6-2, D19).
+const VERSION = "11";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
   "chat",
   "text_completion",
   "generate_content",
+]);
+
+/** Operations whose HTTP client children are the transport of a model call (6-2 R2). */
+export const MODEL_TRANSPORT_OPERATIONS: ReadonlySet<string> = new Set([
+  ...LLM_OPERATIONS,
+  "embeddings",
 ]);
 
 /** Non-empty string attribute (empty counts as absent). */
@@ -123,7 +138,7 @@ function toolName(input: AdapterInput): string {
       nonEmpty(name.slice(OPERATION_EXECUTE_TOOL.length).trim()) ?? "unknown"
     );
   }
-  return mcpToolOfSpanName(name) ?? "unknown";
+  return mcpToolOfSpanName(name) ?? UNNAMED_TOOL;
 }
 
 /**
@@ -132,7 +147,7 @@ function toolName(input: AdapterInput): string {
  * opens a session per call sends id 2 every time), so without a session id there is no explicit
  * pair id and `dedup` pairs the client and server sides by the span tree.
  */
-function pairId(input: AdapterInput): string | undefined {
+export function pairId(input: AdapterInput): string | undefined {
   const callId = str(input, "gen_ai.tool.call.id");
   if (callId !== undefined) return callId;
   const session = str(input, "mcp.session.id");
@@ -254,9 +269,30 @@ function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
   });
 }
 
+/** MCP server of a `tools/call` span (D19); undefined when the span is not an MCP call. */
+function mcpServerOf(input: AdapterInput): string | undefined {
+  if (!isMcpToolCall(input)) return undefined;
+  const side = input.span.kind === 2 ? "server" : "client";
+  const port =
+    input.spanAttributes.number("server.port") ??
+    input.spanAttributes.number("net.peer.port");
+  return (
+    mcpServerName(
+      side,
+      nonEmpty(input.resourceAttributes.string("service.name")),
+      str(input, "server.address") ?? str(input, "net.peer.name"),
+      port !== undefined && Number.isInteger(port) && port >= 0 && port <= 65535
+        ? port
+        : undefined,
+    ) ?? UNKNOWN_MCP_SERVER
+  );
+}
+
 function addTool(ctx: Ctx, kind: ToolKind, named = false): void {
   const { input } = ctx;
   const pair = pairId(input);
+  const serverName = mcpServerOf(input);
+  const declared = parseDeclaredOperation(str(input, DATA_OPERATION));
   ctx.out.toolCalls.push({
     traceId: input.span.traceId,
     spanRef: input.span.spanId,
@@ -269,6 +305,8 @@ function addTool(ctx: Ctx, kind: ToolKind, named = false): void {
     endedAt: ctx.endedAt,
     status: spanStatus(input),
     ...(pair === undefined ? {} : { pairId: pair }),
+    ...(serverName === undefined ? {} : { serverName }),
+    ...(declared === undefined ? {} : { declaredOperation: declared }),
     prov: ctx.prov,
   });
 }

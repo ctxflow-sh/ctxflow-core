@@ -29,8 +29,13 @@ import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import { ctxflowAdapter } from "./adapters/ctxflow";
 import { openInferenceAdapter } from "./adapters/openinference";
-import { otelGenAiAdapter } from "./adapters/otel-genai";
-import { dedup } from "./dedup";
+import { otelClientAdapter } from "./adapters/otel-client";
+import {
+  MODEL_TRANSPORT_OPERATIONS,
+  otelGenAiAdapter,
+} from "./adapters/otel-genai";
+import { dedup, type TraceEntities } from "./dedup";
+import { parseGraphqlType } from "../../shared/operation-access";
 import { prepareDrafts } from "./keys";
 import { clearDerived } from "./reset";
 import type { SpanInfo } from "./trace-index";
@@ -39,7 +44,6 @@ import { writeEntities, type AggregateEntities } from "./store";
 import { nanoToDate } from "./values";
 import {
   Attributes,
-  emptyEntities,
   MalformedObserverSpan,
   resourcePayloadSchema,
   scopePayloadSchema,
@@ -51,14 +55,24 @@ import {
   type ScopePayload,
 } from "./types";
 
-/** Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5). */
+/**
+ * Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5),
+ * `otel-client` (6-2 T5: HTTP, database and MCP calls).
+ */
 export const defaultRegistry = new AdapterRegistry(
-  [ctxflowAdapter, openInferenceAdapter, otelGenAiAdapter],
+  [ctxflowAdapter, openInferenceAdapter, otelGenAiAdapter, otelClientAdapter],
   // Steps after the adapters whose output is part of the version tag: changing one replays every
   // chain once after the deploy. `ctxflow-core-tool-calls@1`: S3 (tools) counts a retrieval tool
   // with a name of its own as a tool call (`normalize/signals.ts`). `ctxflow-core-signals-s4@1`:
-  // S4 (retrieval with ids) counts a `record` item like a scored item.
-  ["ctxflow-core-tool-calls@1", "ctxflow-core-signals-s4@1"],
+  // S4 (retrieval with ids) counts a `record` item like a scored item. `ctxflow-core-operations@2` (@2: review fixes of the nested twins and the unpaired MCP calls):
+  // `call_operation` rows (6-2 T6, T7). `ctxflow-core-tool-access@1`: `tool_call.access` from the
+  // child calls (6-2 T9).
+  [
+    "ctxflow-core-tool-calls@1",
+    "ctxflow-core-signals-s4@1",
+    "ctxflow-core-operations@2",
+    "ctxflow-core-tool-access@1",
+  ],
 );
 
 export interface NormalizeOptions {
@@ -153,11 +167,12 @@ async function loadSpans(
   chain: LedgerContext,
   traceIds: readonly string[],
   maxSeq: number,
-): Promise<{ seq: number; payload: unknown }[]> {
+): Promise<{ seq: number; receivedAt: Date; payload: unknown }[]> {
   if (traceIds.length === 0) return [];
   return tx
     .select({
       seq: evidenceEvent.seq,
+      receivedAt: evidenceEvent.receivedAt,
       payload: sql<unknown>`jsonb_build_object(
         'resource_hash', ${evidenceEvent.payload} -> 'resource_hash',
         'scope_hash', ${evidenceEvent.payload} -> 'scope_hash',
@@ -190,11 +205,16 @@ interface BatchEvent {
 /** What the adapters produced for the spans of a batch. */
 interface Drafted {
   perTrace: Map<string, Entities[]>;
+  /** What each span says about itself that `dedup` needs for operations, by `traceId/spanId`. */
+  spanFacts: Map<string, Pick<SpanInfo, "dialect" | "graphqlType">>;
   aggregate: AggregateEntities;
   adapterFailures: number;
 }
 
-type SpanEventRow = z.infer<typeof spanEventSchema> & { seq: number };
+type SpanEventRow = z.infer<typeof spanEventSchema> & {
+  seq: number;
+  receivedAt: Date;
+};
 
 /** Counts level N2 observer events that carry no hash (accepted: the level promises one). */
 function countMissingHashes(out: Entities): void {
@@ -239,6 +259,44 @@ function reportAdapterFailure(
   );
 }
 
+/** OTLP `SpanKind` SERVER. */
+const SPAN_KIND_SERVER = 2;
+
+/**
+ * `model` for a GenAI inference or embeddings span, `mcp` for the client side of an MCP call (its
+ * HTTP calls are the transport), `other` for any other dialect span (the client call adapter does
+ * not count).
+ */
+function dialectOf(
+  input: AdapterInput,
+  selected: readonly Adapter[],
+): "model" | "mcp" | "other" | undefined {
+  if (!selected.some((a) => a.dialect !== "otel-client")) return undefined;
+  const operation = input.spanAttributes.string("gen_ai.operation.name") ?? "";
+  if (MODEL_TRANSPORT_OPERATIONS.has(operation)) return "model";
+  const clientMcp =
+    input.span.kind !== SPAN_KIND_SERVER &&
+    input.spanAttributes.string("mcp.method.name") !== undefined;
+  return clientMcp ? "mcp" : "other";
+}
+
+/** Dialect (client call adapter excluded) and GraphQL type of a span, for the operations of `dedup`. */
+function recordSpanFacts(
+  input: AdapterInput,
+  selected: readonly Adapter[],
+  drafted: Drafted,
+): void {
+  const graphqlType = parseGraphqlType(
+    input.spanAttributes.string("graphql.operation.type"),
+  );
+  const dialect = dialectOf(input, selected);
+  if (dialect === undefined && graphqlType === undefined) return;
+  drafted.spanFacts.set(`${input.span.traceId}/${input.span.spanId}`, {
+    ...(dialect === undefined ? {} : { dialect }),
+    ...(graphqlType === undefined ? {} : { graphqlType }),
+  });
+}
+
 /** Runs the adapters selected for one span and adds their drafts (new spans also feed the aggregates). */
 function draftEvent(
   event: SpanEventRow,
@@ -267,10 +325,13 @@ function draftEvent(
     scope,
     spanAttributes: new Attributes(event.span.attributes),
     resourceAttributes: new Attributes(resource.attributes),
+    receivedAt: event.receivedAt,
   };
   const drafts = drafted.perTrace.get(event.span.traceId) ?? [];
   drafted.perTrace.set(event.span.traceId, drafts);
-  for (const adapter of options.registry.select(input)) {
+  const selected = options.registry.select(input);
+  recordSpanFacts(input, selected, drafted);
+  for (const adapter of selected) {
     try {
       const out = prepareDrafts(
         adapter.normalize(input),
@@ -322,7 +383,9 @@ async function processEvents(
   const spanRows = await loadSpans(tx, chain, traceIds, last.seq);
   const events = spanRows.flatMap((row) => {
     const parsed = spanEventSchema.safeParse(row.payload);
-    if (parsed.success) return [{ seq: row.seq, ...parsed.data }];
+    if (parsed.success) {
+      return [{ seq: row.seq, receivedAt: row.receivedAt, ...parsed.data }];
+    }
     if (row.seq > after) {
       logEvent("warn", "normalize.span_unreadable", { seq: row.seq });
       count("span_unreadable");
@@ -337,6 +400,7 @@ async function processEvents(
 
   const drafted: Drafted = {
     perTrace: new Map(),
+    spanFacts: new Map(),
     // Aggregates come from the spans that are new in this batch only (see `aggregate.ts`).
     aggregate: {
       agents: [],
@@ -365,12 +429,20 @@ async function processEvents(
       parentSpanId: span.parentSpanId,
       startedAt: nanoToDate(span.startTimeUnixNano),
       endedAt: nanoToDate(span.endTimeUnixNano),
+      kind: span.kind,
       startNs: BigInt(span.startTimeUnixNano),
       endNs: BigInt(span.endTimeUnixNano),
+      ...drafted.spanFacts.get(`${span.traceId}/${span.spanId}`),
     });
     spansByTrace.set(span.traceId, list);
   }
-  const trace = emptyEntities();
+  const trace: TraceEntities = {
+    turns: [],
+    toolCalls: [],
+    contextItems: [],
+    operations: [],
+    recordWrites: [],
+  };
   for (const drafts of drafted.perTrace.values()) {
     drafted.aggregate.indexEvents.push(
       ...pipelineIndexEvents(
@@ -384,6 +456,8 @@ async function processEvents(
     trace.turns.push(...merged.turns);
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
+    trace.operations.push(...merged.operations);
+    trace.recordWrites.push(...merged.recordWrites);
   }
   const { aggregate } = drafted;
   await writeEntities(tx, chain, traceIds, trace, aggregate);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Records view: renders one `RecordsRead` response (the records the tools read, by data source). */
+/** Records view: renders one `RecordsRead` response (the records read and written, by data source). */
 import { Database } from "@lucide/vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import { Badge } from "@/components/ui/badge";
@@ -53,7 +53,8 @@ defineEmits<{ newer: []; older: [] }>();
         <TableHeader :class="CARD_HEAD">
           <TableRow>
             <TableHead>Source</TableHead>
-            <TableHead class="text-right">Records</TableHead>
+            <TableHead class="text-right">Read</TableHead>
+            <TableHead class="text-right">Written</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody :class="CARD_BODY">
@@ -75,9 +76,16 @@ defineEmits<{ newer: []; older: [] }>();
             <TableCell
               :class="[CARD_CELL, CARD_LABELLED]"
               class="text-right tabular-nums"
-              data-label="Records"
+              data-label="Read"
               data-testid="cell-records"
               >{{ r.records }}</TableCell
+            >
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="text-right tabular-nums"
+              data-label="Written"
+              data-testid="cell-written"
+              >{{ r.written }}</TableCell
             >
           </TableRow>
         </TableBody>
