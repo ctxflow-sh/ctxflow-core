@@ -64,7 +64,7 @@ export interface EnvelopeMeta {
 }
 
 /** Version of the hashed envelope; bump it if the envelope fields ever change. */
-export const ENVELOPE_VERSION = 1;
+const ENVELOPE_VERSION = 1;
 
 /**
  * Canonical JSON of the envelope `{v, tenant, project, environment, seq, kind, receivedAt,
@@ -84,11 +84,7 @@ export function envelopeCanonical(
   );
 }
 
-/**
- * Hash of a ledger event: lowercase hex SHA-256 of `prev_hash || canonical_json(envelope)`
- * (UTF-8), where `prev_hash` is the 64 hex characters of the previous event and the empty
- * string for the first event of a chain.
- */
+/** Hash of a ledger event: hex SHA-256 of `prev_hash || canonical_json(envelope)`; no `prev_hash` is "". */
 export function chainHash(
   prevHash: string | null,
   envelopeCanonicalText: string,

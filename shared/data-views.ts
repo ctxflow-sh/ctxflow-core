@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
+import type { VersionFacts } from "./lineage";
 import { signalGuidePath } from "./docs";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
 import {
@@ -15,6 +16,12 @@ import {
   rangeOrdered,
 } from "./metrics";
 import { OMISSION_CATALOG } from "./omissions";
+import {
+  checkWindow,
+  windowFields,
+  type AppliedWindow,
+  type OperationView,
+} from "./call-operations";
 
 // ---------------------------------------------------------------------------------------------
 // Base
@@ -63,7 +70,7 @@ export interface AppliedRange {
 }
 
 /** Level of an observer: N1 sees versions only, N2 also sees content hashes. */
-export type ObserverLevel = "N1" | "N2";
+type ObserverLevel = "N1" | "N2";
 
 /** An `available` figure: the value, no reason. */
 export function available<T>(value: T): Figure<T> {
@@ -123,8 +130,6 @@ export const OBSERVER_DOCS = {
 
 const unlock = (id: SignalId): string =>
   `${id} ${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
-export const S9_UNLOCK = unlock("S9");
-export const S10_UNLOCK = unlock("S10");
 export const S4_UNLOCK = unlock("S4");
 export const N2_UNLOCK =
   "ctxflow.source_hash on the source reads and on the chunks the ingestion writes (the ctxflow SDK sends both)";
@@ -136,13 +141,8 @@ interface DataViewSpec {
   requires: readonly SignalId[];
 }
 
-export const DATA_VIEW_IDS = [
-  "index-health",
-  "sources",
-  "never-retrieved",
-  "delivered",
-] as const;
-export type DataViewId = (typeof DATA_VIEW_IDS)[number];
+export type DataViewId =
+  "index-health" | "sources" | "never-retrieved" | "delivered";
 
 /** Catalog of the data views, the twin of `METRIC_CATALOG`. */
 export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
@@ -302,8 +302,12 @@ export type SourcesQuery = z.infer<typeof sourcesQuerySchema>;
 export interface SourceRow {
   sourceName: string;
   sourceId: string;
+  /** Title the instrumentation declared for the document; null when none. */
+  sourceTitle: string | null;
   /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1; null when the observer sent none. */
   version: string | null;
+  /** Facts of the version the observer read (by `version`, else by hash); null when the ingestion never read it. */
+  versionFacts: VersionFacts | null;
   /** Null at N1. */
   hash: string | null;
   level: ObserverLevel;
@@ -338,10 +342,74 @@ export interface SourceFreshness {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Records: GET /api/environments/:environmentId/data/records?from&to&cursor&limit (6-1)
+// ---------------------------------------------------------------------------------------------
+
+export const recordsQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
+export type RecordsQuery = z.infer<typeof recordsQuerySchema>;
+
+/** A data source (C7 `ctxflow.data.source`) and the distinct records its tool reads returned. */
+interface RecordSourceRow {
+  dataSource: string;
+  /** Distinct records (`item_ref`) read from the source in the range. */
+  records: number;
+  /** Distinct records a `data.write` wrote in the range, also when nothing read them (6-2, AC8). */
+  written: number;
+}
+
+/** Response of `GET .../data/records`: the records read in the range, by data source. */
+export interface RecordsRead {
+  environmentId: string;
+  range: AppliedRange;
+  /** Most records first, then the source name. */
+  items: RecordSourceRow[];
+  nextCursor: string | null;
+}
+
+/**
+ * Query of `GET .../data/record-versions`: the records of the window one by one. `from` and `to`
+ * are required, at most 30 days apart (D18); `source` keeps one data source.
+ */
+export const recordVersionsQuerySchema = z
+  .object({
+    ...windowFields,
+    source: z.string().min(1).max(4096).optional(),
+  })
+  .and(pageQuerySchema)
+  .superRefine(checkWindow);
+export type RecordVersionsQuery = z.infer<typeof recordVersionsQuerySchema>;
+
+/** One record: when it was last read and its last written version, who wrote it and when (6-2, D7). */
+interface RecordVersionRow {
+  /** `<source>/<id>`. */
+  sourceId: string;
+  /** The declared data source and the record id, as stored: either may hold a `/`. */
+  source: string;
+  id: string;
+  /** ISO 8601 of the latest turn that read it in the window; null when it was only written. */
+  lastReadAt: string | null;
+  reads: number;
+  /** Version of the latest write in the window; null when none, or when the write named no version. */
+  lastWrittenVersion: string | null;
+  /** ISO 8601 `observed_at` of the latest write; null when it was never written in the window. */
+  lastWrittenAt: string | null;
+  /** The writer, `service.name` of the `data.write` span: also an ETL job outside any turn. */
+  writer: string | null;
+  writes: number;
+}
+
+export interface RecordVersionsPage {
+  window: AppliedWindow;
+  /** Latest activity (read or write) first, then the source id. */
+  items: RecordVersionRow[];
+  nextCursor: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved` (M13 T3)
 // ---------------------------------------------------------------------------------------------
 
-export const NEVER_RETRIEVED_LEVELS = ["documents", "chunks"] as const;
+const NEVER_RETRIEVED_LEVELS = ["documents", "chunks"] as const;
 export type NeverRetrievedLevel = (typeof NEVER_RETRIEVED_LEVELS)[number];
 
 /** Query of `GET .../data/never-retrieved`: `from` inclusive, `to` exclusive, keyset pagination. */
@@ -367,13 +435,16 @@ export interface MatchGuard {
 }
 
 /**
- * A document (`source_id` of the index C1) with live chunks nobody retrieved. A document that a
+ * A document (`source_id`, across the indexes of the environment) with live chunks nobody retrieved. A document that a
  * retrieved item declares by `source_id` is retrieved and is not listed.
  */
 export interface NeverDocumentRow {
   /** Null is the "unknown source" row: live chunks that declare no `source_id`. */
   sourceId: string | null;
-  indexName: string;
+  /** Title the instrumentation declared for the document; null when none. */
+  sourceTitle: string | null;
+  /** Indexes the document has live chunks in; its counts add them up. */
+  indexCount: number;
   liveChunks: number;
   neverRetrievedChunks: number;
   /** Every live chunk of the document was never retrieved (`neverRetrievedChunks` = `liveChunks`). */
@@ -386,6 +457,8 @@ export interface NeverChunkRow {
   chunkId: string;
   indexName: string;
   sourceId: string | null;
+  /** Title the instrumentation declared for the chunk's document; null when none. */
+  sourceTitle: string | null;
   version: string | null;
   inIndexSince: string;
 }
@@ -413,14 +486,16 @@ export interface NeverRetrieved {
 // ---------------------------------------------------------------------------------------------
 
 /** Turns that were delivered a number of chunks in the range `label` (`0`, `1`, `2-3`, `4-6`, `7+`). */
-export interface DeliveredBucket {
+interface DeliveredBucket {
   label: string;
   turns: number;
 }
 
 /** A document (C1 `source_id`) and how many times its chunks were delivered. */
-export interface DeliveredDocument {
+interface DeliveredDocument {
   sourceId: string;
+  /** Title the instrumentation declared for the document; null when none. */
+  sourceTitle: string | null;
   /** Distinct (turn, chunk) pairs of the document. */
   delivered: number;
   /** Distinct turns that were delivered one of its chunks. */
@@ -448,4 +523,89 @@ export interface Delivered {
   environmentId: string;
   range: AppliedRange;
   result: Figure<DeliveredContent>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// App calls: GET /api/environments/:environmentId/data/app-calls (6-2 T13)
+// ---------------------------------------------------------------------------------------------
+
+/** Groups listed per response, most calls first. */
+export const MAX_APP_CALL_GROUPS = 200;
+
+/** Query of the groups: `from` and `to` are required, at most 30 days apart (D18, AC11). */
+export const appCallsQuerySchema = z
+  .object({
+    ...windowFields,
+    /** Groups to skip, most calls first: the next page starts at `nextOffset`. */
+    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  })
+  .superRefine(checkWindow);
+export type AppCallsQuery = z.infer<typeof appCallsQuerySchema>;
+
+/** One group of app traffic (R4, D11): the calls of traces with no turn, by service, protocol, host and template. */
+export interface AppCallGroup {
+  /** `service.name` of the calling app; null when the span said none. */
+  serviceName: string | null;
+  protocol: "http" | "db" | "mcp";
+  /** HTTP host, database server address or MCP server; null when unknown. */
+  host: string | null;
+  /** Route template, table or MCP resource; null when the call named none. */
+  targetTemplate: string | null;
+  /**
+   * Set when the group is transport (R2) that no call of the lists carries: `model` for the HTTP
+   * of a model call, `mcp` for the JSON-RPC of an MCP call. Transport of a listed call is folded
+   * under it and counted nowhere else; this group keeps the rest visible.
+   */
+  transport: "model" | "mcp" | null;
+  /** The template was guessed from the path (D16): the UI marks it. */
+  templateDerived: boolean;
+  calls: number;
+  /** Null for a transport group: transport is no call of the app and is in no read or write count. */
+  reads: number | null;
+  writes: number | null;
+  unknown: number | null;
+  errors: number;
+  medianMs: number | null;
+  p95Ms: number | null;
+  /** ISO 8601 start of the latest call. */
+  lastAt: string;
+}
+
+export interface AppCallsPage {
+  window: AppliedWindow;
+  items: AppCallGroup[];
+  /** Distinct groups in the window; more than `items` holds when the list was cut. */
+  groupCount: number;
+  /** `offset` of the next page of groups; null on the last one. */
+  nextOffset: number | null;
+}
+
+/**
+ * Query of `GET .../data/app-calls/calls`: the calls of one group, newest first. The four group
+ * keys (with `transport`) are the identity of the group, so an absent one means null (a call with no host).
+ */
+export const appCallRowsQuerySchema = z
+  .object({
+    ...windowFields,
+    protocol: z.enum(["http", "db", "mcp"]),
+    serviceName: z.string().max(4096).optional(),
+    host: z.string().max(4096).optional(),
+    targetTemplate: z.string().max(4096).optional(),
+    /** The `transport` of the group; absent for a group of calls. */
+    transport: z.enum(["model", "mcp"]).optional(),
+  })
+  .and(pageQuerySchema)
+  .superRefine(checkWindow);
+export type AppCallRowsQuery = z.infer<typeof appCallRowsQuerySchema>;
+
+/** One call of a group, with the service that made it and its trace. */
+export interface AppCallRow extends OperationView {
+  serviceName: string | null;
+  traceId: string;
+}
+
+export interface AppCallRowsPage {
+  window: AppliedWindow;
+  items: AppCallRow[];
+  nextCursor: string | null;
 }

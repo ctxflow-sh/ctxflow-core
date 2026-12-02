@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
+import type { VersionFacts } from "./lineage";
 
 /** Project of the catalog endpoints. */
 export const projectParamsSchema = z.object({ projectId: z.string().min(1) });
@@ -50,6 +51,12 @@ interface CatalogCounts {
 /** A document, as identified by the C1 `source_id`; `sourceId` is null for the unknown source. */
 interface CatalogDocument extends CatalogCounts {
   sourceId: string | null;
+  /** Title the instrumentation declared for the document; null when none. */
+  sourceTitle: string | null;
+  /** Facts of each entry of `versions`, same order; null where not computable (the unknown source). */
+  versionFacts: (VersionFacts | null)[];
+  /** The series of the source was looked up (the request named an environment): a null fact then means "not read by the ingestion". */
+  versionsLookedUp: boolean;
   /** Distinct chunks (`item_ref`) seen. */
   chunks: number;
 }

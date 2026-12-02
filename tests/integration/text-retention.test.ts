@@ -86,8 +86,8 @@ describe("text retention (ADR-014): the scheduled text:sweep", () => {
     expect(settings.status).toBe(200);
 
     // Two turns with retrieved items: the text of the first expires, the second keeps it.
-    const turns = await admin<{ id: number; trace_id: string }[]>`
-      select t.id::int as id, t.trace_id from turn t
+    const turns = await admin<{ id: number; ref: string; trace_id: string }[]>`
+      select t.id::int as id, t.ref, t.trace_id from turn t
       where t.tenant_id = ${tenant.tenantId}
         and exists (select 1 from tool_call c join context_item i on i.tool_call_id = c.id
                     where c.turn_id = t.id)
@@ -103,7 +103,7 @@ describe("text retention (ADR-014): the scheduled text:sweep", () => {
       turn: await getJson<TurnDetail>(
         server,
         cookie,
-        `${base}/turns/${expiring.id}`,
+        `${base}/turns/${expiring.ref}`,
       ),
       metrics: await getJson<EnvironmentMetrics>(
         server,
@@ -113,12 +113,12 @@ describe("text retention (ADR-014): the scheduled text:sweep", () => {
       text: await getJson<TurnText>(
         server,
         cookie,
-        `${base}/turns/${expiring.id}/text`,
+        `${base}/turns/${expiring.ref}/text`,
       ),
       keptText: await getJson<TurnText>(
         server,
         cookie,
-        `${base}/turns/${kept.id}/text`,
+        `${base}/turns/${kept.ref}/text`,
       ),
     });
     const ledger = async () =>

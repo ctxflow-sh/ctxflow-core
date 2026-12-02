@@ -125,7 +125,10 @@ export async function catalogRequest<
   };
 }
 
-/** WHERE conditions on `consulted_item` shared by the catalog queries. */
+/**
+ * WHERE conditions on `consulted_item` shared by the catalog queries. The catalog lists documents
+ * and their chunks: a record (`kind = 'record'`) is no chunk and is listed by the Records view.
+ */
 function catalogWhere(
   ctx: TenantContext,
   projectId: string,
@@ -135,6 +138,7 @@ function catalogWhere(
   const parts: SQL[] = [
     sql`tenant_id = ${ctx.tenantId}`,
     sql`project_id = ${projectId}`,
+    sql`kind = 'chunk'`,
   ];
   if (query.environment !== undefined) {
     parts.push(sql`environment_id = ${query.environment}`);

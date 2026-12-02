@@ -22,9 +22,11 @@ import {
   type C6ReasonCode,
   type ItemLineage,
   type LatestSource,
+  type VersionFacts,
   type ObserverLevel,
 } from "#shared/lineage";
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
+import { versionKey } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
@@ -49,6 +51,7 @@ function unlockedBy(
 
 /** The newest source event of a view row as `LatestSource`; null when the source was never observed. */
 function latestOf(
+  versionFacts: VersionFacts | null,
   r: Pick<
     typeof view.$inferSelect,
     | "latestObservedAt"
@@ -67,6 +70,7 @@ function latestOf(
   }
   return {
     version: r.latestVersion,
+    versionFacts,
     hash: r.latestHash,
     observedAt: new Date(r.latestObservedAt).toISOString(),
     deleted: r.latestDeleted,
@@ -74,12 +78,22 @@ function latestOf(
   };
 }
 
-/** Lineage of the context items `ids` of the turn, by item id (items not in the environment are absent). */
+/**
+ * Lineage of the context items `ids` of the turn, by item id (items not in the environment are
+ * absent). `versionFacts` gives the facts of a version key (see `versionKey`) in the series of the item's
+ * source: the one published at t and the newest one (the series is the caller's to know).
+ */
 export async function itemLineages(
   tx: TenantTx,
   chain: LedgerContext,
   turnId: number,
   ids: number[],
+  versionFacts: (
+    contextItemId: number,
+    key: string | null,
+  ) => VersionFacts | null,
+  /** The item's source is known, so `versionFacts` looked its series up. */
+  looksUp: (contextItemId: number) => boolean,
 ): Promise<Map<number, ItemLineage>> {
   const result = new Map<number, ItemLineage>();
   if (ids.length === 0) return result;
@@ -118,10 +132,21 @@ export async function itemLineages(
         sourceName: r.sourceName,
         hash: r.publishedHash,
         version: r.publishedVersion,
+        versionFacts: versionFacts(
+          r.contextItemId,
+          versionKey(r.publishedVersion, r.publishedHash),
+        ),
         level: r.publishedLevel,
       },
       hashOrigin: r.hashOrigin,
-      latest: latestOf(r),
+      versionsLookedUp: looksUp(r.contextItemId),
+      latest: latestOf(
+        versionFacts(
+          r.contextItemId,
+          versionKey(r.latestVersion, r.latestHash),
+        ),
+        r,
+      ),
       confidence: r.confidence,
       indexNames: r.indexNames,
       indexEventIds: r.indexEventIds,

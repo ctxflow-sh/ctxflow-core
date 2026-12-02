@@ -94,12 +94,15 @@ async function create(): Promise<void> {
           <TableRow
             v-for="p in projects"
             :key="p.id"
+            class="relative"
             :data-testid="`project-row-${p.slug}`"
           >
             <TableCell>
-              <NuxtLink :to="`/projects/${p.id}`" class="hover:text-primary">{{
-                p.name
-              }}</NuxtLink>
+              <NuxtLink
+                :to="`/projects/${p.id}`"
+                class="outline-none after:absolute after:inset-0 hover:text-primary focus-visible:underline"
+                >{{ p.name }}</NuxtLink
+              >
             </TableCell>
             <TableCell class="font-mono text-[13px]">{{ p.slug }}</TableCell>
             <TableCell class="text-right text-muted-foreground">{{

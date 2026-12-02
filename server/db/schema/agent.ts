@@ -18,6 +18,11 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { DERIVED_SIGNALS, SIGNALS } from "../../../shared/capabilities";
+import {
+  ACCESS_BASIS_VALUES,
+  ACCESS_VALUES,
+  DECLARED_OPERATION_VALUES,
+} from "../../../shared/operation-access";
 import type { DeclaredC1 } from "../../semconv";
 import { environment } from "./tenancy";
 
@@ -209,8 +214,15 @@ export const conversation = pgTable(
     ...chainKey,
     /** The conversation id as emitted by the instrumentation. */
     conversationKey: text("conversation_key").notNull(),
+    /**
+     * Opaque id for URLs, stable across a replay (ids are not): `stableRef(environment_id,
+     * conversation_key)`, see `server/utils/ref.ts`. Migration 0051 fills it with the same formula.
+     */
+    ref: text("ref").notNull(),
     agentId: bigint("agent_id", { mode: "number" }),
     principalId: bigint("principal_id", { mode: "number" }),
+    /** The title the application declared (`ctxflow.conversation.title`); null when none. Shown as is. */
+    title: text("title"),
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
     lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
     ...derived,
@@ -226,6 +238,12 @@ export const conversation = pgTable(
       t.projectId,
       t.environmentId,
       t.conversationKey,
+    ),
+    uniqueIndex("conversation_ref_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.ref,
     ),
     // Serves the read API list: newest first within an environment.
     index("conversation_first_seen_idx").on(
@@ -269,6 +287,8 @@ export const turn = pgTable(
     seq: integer("seq"),
     traceId: text("trace_id").notNull(),
     rootSpanId: text("root_span_id").notNull(),
+    /** Opaque id for URLs, stable across a replay: `<trace_id>-<root_span_id>` (the natural key). */
+    ref: text("ref").notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     tokensIn: bigint("tokens_in", { mode: "number" }),
@@ -294,6 +314,12 @@ export const turn = pgTable(
       t.environmentId,
       t.traceId,
       t.rootSpanId,
+    ),
+    uniqueIndex("turn_ref_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.ref,
     ),
     index("turn_conversation_idx").on(t.conversationId, t.seq),
     index("turn_principal_idx").on(t.principalId),
@@ -330,14 +356,148 @@ export const toolCall = pgTable(
     pairId: text("pair_id"),
     /** The call crosses a process boundary (span kind CLIENT, MCP or RPC): it needs a server twin. */
     remote: boolean("remote").notNull().default(false),
+    /** MCP server the call went to (6-2, D19); null for a tool that is not an MCP call. */
+    serverName: text("server_name"),
+    /** `read`, `write` or `unknown`: `write` if any child call or `data.write` writes (6-2, D17). */
+    access: text("access", { enum: ACCESS_VALUES }),
+    /** What the tool span declared with `ctxflow.data.operation`, as received (6-2, D13). */
+    declaredOperation: text("declared_operation", {
+      enum: DECLARED_OPERATION_VALUES,
+    }),
     ...derived,
     ...perTraceEvidence,
   },
   (t) => [
     environmentFk("tool_call_environment_fk", t),
+    check(
+      "tool_call_access_ck",
+      sql`${t.access} in ('read', 'write', 'unknown')`,
+    ),
+    check(
+      "tool_call_declared_operation_ck",
+      sql`${t.declaredOperation} in ('read', 'write', 'update', 'delete')`,
+    ),
     chainIdUnique("tool_call_chain_id_uq", t),
     parentFk("tool_call_turn_fk", t, t.turnId, turn).onDelete("cascade"),
     uniqueIndex("tool_call_key_uq").on(t.turnId, t.spanRef),
+  ],
+);
+
+/**
+ * An HTTP, database or MCP call (6-2). In a turn when `turn_id` is set (under its tool when
+ * `tool_call_id` is set), otherwise it is app traffic ("App calls"). Per-trace row: rebuilt by
+ * `trace_ref`. Holds no content (no query text, no URL query, no arguments).
+ */
+export const callOperation = pgTable(
+  "call_operation",
+  {
+    id: id(),
+    ...chainKey,
+    traceRef: text("trace_ref").notNull(),
+    spanRef: text("span_ref").notNull(),
+    turnId: bigint("turn_id", { mode: "number" }),
+    toolCallId: bigint("tool_call_id", { mode: "number" }),
+    /** Span id of the call this operation is the transport of: the model call (R2) or the MCP call (`mcp_transport`). */
+    llmCallRef: text("llm_call_ref"),
+    serviceName: text("service_name"),
+    /** `http`, `db` or `mcp`. */
+    protocol: text("protocol", { enum: ["http", "db", "mcp"] }).notNull(),
+    /** `client` or `server`. */
+    side: text("side", { enum: ["client", "server"] }).notNull(),
+    /** Pairing of the client and server side of the same MCP call (R3). */
+    pairId: text("pair_id"),
+    /**
+     * HTTP method, database operation or MCP method (`method` is taken by the derivation
+     * provenance of `derived`).
+     */
+    operation: text("operation"),
+    scheme: text("scheme"),
+    host: text("host"),
+    port: integer("port"),
+    /** Real path, table or MCP resource, without query or fragment. */
+    target: text("target"),
+    /** Grouping key of `target`: `url.template`, or the derived one (D16). */
+    targetTemplate: text("target_template"),
+    templateDerived: boolean("template_derived").notNull().default(false),
+    /** Database system (`db.system.name`). */
+    system: text("system"),
+    /** MCP server (D19). */
+    serverName: text("server_name"),
+    statusCode: integer("status_code"),
+    /** `ok` or `error`. */
+    status: text("status", { enum: ["ok", "error"] }),
+    declaredOperation: text("declared_operation", {
+      enum: DECLARED_OPERATION_VALUES,
+    }),
+    access: text("access", { enum: ACCESS_VALUES }).notNull(),
+    /** What decided `access`: the declared operation, the GraphQL type, the method (UI: "by method") or nothing. */
+    accessBasis: text("access_basis", { enum: ACCESS_BASIS_VALUES })
+      .notNull()
+      .default("none"),
+    /** MCP protocol method, grouped in the UI (D12). */
+    protocolCall: boolean("protocol_call").notNull().default(false),
+    /** HTTP transport of a model call (R2): folded under it, not counted as a tool write. */
+    modelTransport: boolean("model_transport").notNull().default(false),
+    /** JSON-RPC transport of an MCP call (an HTTP CLIENT call under the client side of one): folded under it, not counted. */
+    mcpTransport: boolean("mcp_transport").notNull().default(false),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    ...derived,
+    ...perTraceEvidence,
+  },
+  (t) => [
+    environmentFk("call_operation_environment_fk", t),
+    parentFk("call_operation_turn_fk", t, t.turnId, turn).onDelete("cascade"),
+    parentFk("call_operation_tool_call_fk", t, t.toolCallId, toolCall).onDelete(
+      "cascade",
+    ),
+    check(
+      "call_operation_protocol_ck",
+      sql`${t.protocol} in ('http', 'db', 'mcp')`,
+    ),
+    check("call_operation_side_ck", sql`${t.side} in ('client', 'server')`),
+    check(
+      "call_operation_declared_operation_ck",
+      sql`${t.declaredOperation} in ('read', 'write', 'update', 'delete')`,
+    ),
+    check(
+      "call_operation_access_ck",
+      sql`${t.access} in ('read', 'write', 'unknown')`,
+    ),
+    check(
+      "call_operation_access_basis_ck",
+      sql`${t.accessBasis} in ('declared', 'graphql', 'method', 'none')`,
+    ),
+    uniqueIndex("call_operation_key_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.traceRef,
+      t.spanRef,
+    ),
+    index("call_operation_started_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.startedAt.desc(),
+    ),
+    index("call_operation_turn_idx").on(t.turnId),
+    index("call_operation_tool_call_idx").on(t.toolCallId),
+    // Serves the App calls aggregation (R4).
+    index("call_operation_agg_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.serviceName,
+      t.protocol,
+      t.host,
+      t.targetTemplate,
+      t.startedAt,
+    ),
+    // App traffic is the rows with no turn: a window scan reads those only, not every call of the turns.
+    index("call_operation_app_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.startedAt)
+      .where(sql`${t.turnId} is null`),
   ],
 );
 

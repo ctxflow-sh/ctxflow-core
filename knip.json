@@ -1,7 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "app/**/*.{ts,vue}",
     "server/api/**/*.ts",
     "server/routes/**/*.ts",
     "server/middleware/**/*.ts",
@@ -21,7 +20,7 @@
   "ignoreDependencies": ["esbuild", "wrangler", "jscpd", "vue-tsc"],
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
-    "server/db/schema/control.ts": ["exports"]
+    "server/db/schema/*.ts": ["exports"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",

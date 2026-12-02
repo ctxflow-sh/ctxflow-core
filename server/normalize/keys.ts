@@ -21,7 +21,7 @@ import {
  * deterministic, so the same value always maps to the same row, and it keeps the unique indexes
  * far below the btree row limit, so one hostile value cannot poison a chain.
  */
-export const MAX_KEY_LENGTH = 256;
+const MAX_KEY_LENGTH = 256;
 
 const HASHED_PREFIX = "sha256:";
 

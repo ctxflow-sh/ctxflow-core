@@ -1,19 +1,27 @@
 <script setup lang="ts">
 /**
- * One row per chunk delivered to the model (M2): `# · document vN · score · source mark`.
+ * One row per chunk delivered to the model (M2): `# · document · chunk N · version · score · source mark`.
+ * A record a tool read is a row of the same shape named `<source> · <id>`, with no chunk number
+ * and no index row (D9, D17: a record has no index).
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
  * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
  */
 import { ArrowRight, ChevronRight } from "@lucide/vue";
-import { DECLARED_SOURCE_HASH } from "#shared/agent-read";
+import { DECLARED_SOURCE_HASH, DECLARED_SOURCE_ID } from "#shared/agent-read";
 import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
-import type { ChunkRow } from "@/lib/turn-view";
+import { sourceMoved, type ChunkRow } from "@/lib/turn-view";
 import type { TextValue } from "#shared/turn-text";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
-import { formatDateTime, formatScore, shortHash } from "@/lib/format";
+import {
+  formatDateTime,
+  formatScore,
+  hashLabel,
+  versionLabel,
+} from "@/lib/format";
+import { declaredVersion } from "#shared/version-key";
 
 const props = defineProps<{
   rows: ChunkRow[];
@@ -38,16 +46,6 @@ function toggle(ref: string): void {
   open.value = next;
 }
 
-/** The detail shows the served → now line when the source moved or the chunk is stale. */
-function moved(r: ChunkRow): boolean {
-  const l = r.item.lineage;
-  if (l.latest === null) return false;
-  return (
-    l.sourceState === "stale" ||
-    l.latest.deleted ||
-    (l.latest.version !== null && l.latest.version !== r.version)
-  );
-}
 /** Unique per list: the same ref can appear in two retrievals of one turn. */
 const uid = useId();
 const detailId = (ref: string): string => `chunk-detail-${uid}-${ref}`;
@@ -76,6 +74,7 @@ watch(
       v-for="r in rows"
       :key="r.item.ref"
       data-testid="chunk-row"
+      :data-kind="r.kind"
       :data-ref="r.item.ref"
       :data-state="r.item.lineage.sourceState"
     >
@@ -90,14 +89,25 @@ watch(
         <span class="text-sm text-muted-foreground tabular-nums">{{
           r.item.rank
         }}</span>
-        <span class="min-w-0 truncate" data-testid="chunk-document">
-          <template v-if="r.document">{{ r.document }}</template>
-          <span v-else class="text-muted-foreground italic"
-            >Unknown document</span
-          >
+        <span
+          class="min-w-0 truncate"
+          :title="r.item.declaredC1?.[DECLARED_SOURCE_ID] ?? undefined"
+        >
+          <span data-testid="chunk-document">{{ r.document }}</span>
+          <template v-if="r.ordinal">
+            <span class="text-sm text-muted-foreground" aria-hidden="true">
+              ·
+            </span>
+            <span
+              class="text-sm text-muted-foreground"
+              data-testid="chunk-ordinal"
+              >{{ r.ordinal }}</span
+            >
+          </template>
           <span
             v-if="r.version"
             class="ml-1.5 text-sm text-muted-foreground"
+            :title="r.versionRaw ?? undefined"
             data-testid="chunk-version"
             >{{ r.version }}</span
           >
@@ -160,7 +170,7 @@ watch(
         data-testid="chunk-detail"
       >
         <TextBlock
-          v-if="texts"
+          v-if="texts && r.kind === 'chunk'"
           label="Chunk text"
           :value="textOf(r)"
           :store-text="texts.settings.storeText"
@@ -179,10 +189,15 @@ watch(
           <template v-if="r.item.lineage.sourceState === 'unknown'"
             >Source state not known.
           </template>
-          {{ r.item.lineage.sourceReason }}.
+          <template
+            v-if="
+              r.kind === 'chunk' || r.item.lineage.sourceState !== 'unknown'
+            "
+            >{{ r.item.lineage.sourceReason }}.</template
+          >
         </p>
         <p
-          v-if="r.item.lineage.sourceUnlockedBy"
+          v-if="r.kind === 'chunk' && r.item.lineage.sourceUnlockedBy"
           class="text-muted-foreground"
           data-testid="chunk-unlocked-by"
         >
@@ -194,14 +209,19 @@ watch(
           />
         </p>
         <p
-          v-if="moved(r) && r.item.lineage.latest"
+          v-if="sourceMoved(r) && r.item.lineage.latest"
           class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
           data-testid="chunk-served-now"
         >
           <span class="text-muted-foreground">Served</span>
-          <span class="font-medium">{{ r.version ?? "no version" }}</span>
+          <span class="font-medium">{{ r.servedVersion }}</span>
+          <code
+            v-if="r.versionRaw !== null && r.versionRaw !== r.servedVersion"
+            class="font-mono text-xs text-muted-foreground"
+            >{{ r.versionRaw }}</code
+          >
           <code class="font-mono text-xs text-muted-foreground">{{
-            shortHash(r.item.declaredC1?.[DECLARED_SOURCE_HASH])
+            hashLabel(r.item.declaredC1?.[DECLARED_SOURCE_HASH])
           }}</code>
           <ArrowRight
             class="size-3.5 text-muted-foreground"
@@ -213,10 +233,27 @@ watch(
           </template>
           <template v-else>
             <span class="font-medium text-warning">{{
-              r.item.lineage.latest.version ?? "no version"
+              versionLabel(
+                r.item.lineage.latest.version,
+                r.item.lineage.latest.versionFacts,
+                r.item.lineage.versionsLookedUp,
+              )
             }}</span>
+            <code
+              v-if="
+                declaredVersion(r.item.lineage.latest.version) !== null &&
+                r.item.lineage.latest.version !==
+                  versionLabel(
+                    r.item.lineage.latest.version,
+                    r.item.lineage.latest.versionFacts,
+                    r.item.lineage.versionsLookedUp,
+                  )
+              "
+              class="font-mono text-xs text-muted-foreground"
+              >{{ r.item.lineage.latest.version }}</code
+            >
             <code class="font-mono text-xs text-muted-foreground">{{
-              shortHash(r.item.lineage.latest.hash)
+              hashLabel(r.item.lineage.latest.hash)
             }}</code>
           </template>
           <span class="text-muted-foreground"
@@ -224,14 +261,14 @@ watch(
           >
         </p>
         <p
-          v-if="r.item.lineage.validity !== 'valid'"
+          v-if="r.kind === 'chunk' && r.item.lineage.validity !== 'valid'"
           class="text-muted-foreground"
           data-testid="chunk-index-state"
         >
           Index: {{ r.item.lineage.validityReason }}.
         </p>
         <p
-          v-if="r.item.lineage.validityUnlockedBy"
+          v-if="r.kind === 'chunk' && r.item.lineage.validityUnlockedBy"
           class="text-muted-foreground"
           data-testid="chunk-index-unlocked-by"
         >
@@ -255,9 +292,16 @@ watch(
             </dd>
           </div>
           <div class="flex min-w-0 items-center gap-1.5">
-            <dt>Chunk</dt>
+            <dt>{{ r.kind === "record" ? "Record" : "Chunk" }}</dt>
             <dd class="min-w-0 [&_code]:text-xs [&_code]:break-all">
-              <CopyId :value="r.item.ref" label="chunk id" testid="chunk-id" />
+              <CopyId
+                :value="r.item.ref"
+                :label="r.kind === 'record' ? 'record id' : 'chunk id'"
+                testid="chunk-id"
+              />
+              <span v-if="r.ordinal" class="ml-2 text-muted-foreground"
+                >{{ r.ordinal }} of this document, by order of appearance</span
+              >
             </dd>
           </div>
         </dl>

@@ -1,38 +1,66 @@
 /** Display helpers for the data views. All times render in UTC so server and client agree. */
 
-const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "2-digit",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
+import { displayName, type DisplayName } from "#shared/display-name";
+import type { VersionFacts } from "#shared/lineage";
 
-/** `22 Nov, 09:41` (UTC) from an ISO 8601 string. */
-export function formatDateTime(iso: string): string {
-  return DATE_TIME.format(new Date(iso));
+export { formatDateTime, formatDay } from "#shared/format-time";
+
+/**
+ * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
+ * span or the observer sent it, and the facts of its place in the series the ingestion read.
+ * `searched`: the series was looked up, so no facts means the ingestion never read the value.
+ */
+export function versionLabel(
+  declared: string | null,
+  facts: VersionFacts | null,
+  searched: boolean,
+): string {
+  return displayName({
+    kind: "version",
+    declared,
+    versionOrdinal: facts?.versionOrdinal ?? null,
+    searched,
+    firstSeenAt: facts?.firstSeenAt ?? null,
+  }).label;
 }
 
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "numeric",
-  month: "short",
-});
+/** The visible name of a document: its declared title, else its `source_id`. */
+export function documentName(
+  sourceTitle: string | null,
+  sourceId: string | null,
+): DisplayName {
+  return displayName({ kind: "document", sdkTitle: sourceTitle, sourceId });
+}
 
-/** `15 Nov` (UTC) from an ISO 8601 string. */
-export function formatDay(iso: string): string {
-  return DAY.format(new Date(iso));
+/** Classes of a document name: mono only when it is the derived `source_id`. */
+export function documentNameClass(name: DisplayName): string {
+  return name.origin === "derived" ? "font-mono text-[13px]" : "text-sm";
+}
+
+/** Milliseconds between two ISO 8601 times; null when either is missing. */
+function msBetween(from: string | null, to: string | null): number | null {
+  if (from === null || to === null) return null;
+  return new Date(to).getTime() - new Date(from).getTime();
 }
 
 /** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing. */
-export function formatDuration(
+function formatDuration(from: string | null, to: string | null): string | null {
+  const ms = msBetween(from, to);
+  if (ms === null) return null;
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+}
+
+/**
+ * Time between two ISO 8601 times for a row: `340 ms` or `1.2 s` below a minute, then
+ * `formatSeconds` (`6 min`, `1 h 5 min`). Null when either is missing or `to` is before `from`.
+ */
+export function formatSpan(
   from: string | null,
   to: string | null,
 ): string | null {
-  if (from === null || to === null) return null;
-  const ms = new Date(to).getTime() - new Date(from).getTime();
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+  const ms = msBetween(from, to);
+  if (ms === null || ms < 0) return null;
+  return ms < 60_000 ? formatDuration(from, to) : formatSeconds(ms / 1000);
 }
 
 /** `62 %` from a 0..1 ratio, rounded; null in, null out (callers show "not available"). */
@@ -45,20 +73,14 @@ export function formatPerTurn(perTurn: number): string {
   return perTurn.toFixed(1);
 }
 
-/** Span status as shown to people: in OpenTelemetry `unset` means the span reported no error. */
-export function statusLabel(status: string | null): string {
-  if (status === null) return "unknown";
-  return status === "unset" ? "no status (ok)" : status;
+/** Mark of a span status, or null: only a failed call (`error`) is marked; `ok` and `unset` are not. */
+export function statusLabel(status: string | null): string | null {
+  return status === "error" ? "Failed" : null;
 }
 
-/** Tooltip that explains a span status. */
+/** Tooltip of the mark of a span status; undefined when it has no mark. */
 export function statusHint(status: string | null): string | undefined {
-  if (status === "unset") {
-    return "OpenTelemetry status unset: the code did not mark the call as failed or as ok. It is not an error.";
-  }
-  if (status === "error") return "The call ended with status error.";
-  if (status === "ok") return "The call was explicitly marked ok.";
-  return undefined;
+  return status === "error" ? "The call ended with status error." : undefined;
 }
 
 /** `0.84` for a 0..1 score. */
@@ -78,6 +100,11 @@ export function formatClock(iso: string): string {
 /** Short form of a content hash for display; `none` when absent. */
 export function shortHash(hash: string | null | undefined): string {
   return hash ? hash.slice(0, 8) : "none";
+}
+
+/** `8a1f03c9`, or `no hash` when the event sent none. */
+export function hashLabel(hash: string | null | undefined): string {
+  return hash ? hash.slice(0, 8) : "no hash";
 }
 
 /** `42 s`, `6 min`, `2 h 14 min`, `3 d 4 h` from a number of seconds (rounded, two units at most). */

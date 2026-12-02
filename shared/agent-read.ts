@@ -1,8 +1,17 @@
 import { z } from "zod";
 import { metricsQuerySchema } from "./metrics";
-import type { ItemLineage } from "./lineage";
+import type { ItemLineage, VersionFacts } from "./lineage";
 import type { Omission, UnavailableOmissionKind } from "./omissions";
 import { OMISSION_KINDS, type OmissionKind } from "./omission-kinds";
+import type {
+  CallActivity,
+  ModelTransport,
+  ProtocolCalls,
+} from "./call-operations";
+import type { DeclaredOperation, OperationAccess } from "./operation-access";
+
+/** The stored name of a tool call that names no tool (6-2, R5); every user-facing text says "Unnamed tool". */
+export const UNNAMED_TOOL = "unknown";
 
 /** Context items returned per tool call; more set `contextItemsTruncated`. */
 export const MAX_ITEMS_PER_CALL = 200;
@@ -61,21 +70,26 @@ export interface IssueCounts {
   unavailable: UnavailableOmissionKind[];
 }
 
-const id = z.coerce.number().int().positive();
+/**
+ * A ref in a path: the opaque id of a conversation or a turn (`conversation.ref`, `turn.ref`), the
+ * same after a replay. A numeric row id is not a ref: it matches nothing here (404). The web
+ * redirects an old numeric URL to its ref (`server/middleware/legacy-id-routes.ts`).
+ */
+const ref = z.string().min(1).max(200);
 
 /** Params of `GET /api/environments/:environmentId/conversations`. */
 export const environmentParamsSchema = z.object({
   environmentId: z.string().min(1),
 });
 
-/** Params of `GET .../conversations/:conversationId/turns`. */
+/** Params of `GET .../conversations/:conversationRef/turns`. */
 export const conversationParamsSchema = environmentParamsSchema.extend({
-  conversationId: id,
+  conversationRef: ref,
 });
 
-/** Params of `GET .../turns/:turnId`. */
+/** Params of `GET .../turns/:turnRef`. */
 export const turnParamsSchema = environmentParamsSchema.extend({
-  turnId: id,
+  turnRef: ref,
 });
 
 /** One page of a list; `nextCursor` is null on the last page. */
@@ -91,8 +105,28 @@ export interface AgentRef {
   name: string | null;
 }
 
+/**
+ * What a conversation was about, as raw facts for its name (`displayName`, kind `conversation`).
+ * Documents are C1 `source_id`s of the chunks it retrieved, ordered by the turns that retrieved
+ * them (most first), then by first retrieval, then by `source_id`. Tools are the non-retrieval
+ * tools it called (a call with a retrieval row, named or not, is left out), most calls first,
+ * then by name (a logical call counts once). Each list holds at
+ * most `TOPICS_SHOWN` names; the count is of all.
+ */
+export interface ConversationTopics {
+  documents: string[];
+  documentCount: number;
+  tools: string[];
+  toolCount: number;
+}
+
+/** Names kept per list of `ConversationTopics`. */
+export const TOPICS_SHOWN = 2;
+
 export interface ConversationSummary {
   id: number;
+  /** Stable id for URLs and the read API paths: the same after a replay, unlike `id`. */
+  ref: string;
   /** The conversation id as emitted by the instrumentation. */
   key: string;
   agent: AgentRef | null;
@@ -102,6 +136,13 @@ export interface ConversationSummary {
   firstSeen: string;
   lastSeen: string;
   turnCount: number;
+  /** Raw facts for the conversation name. */
+  topics: ConversationTopics;
+  /**
+   * Title the instrumentation declared for the conversation (`conversation.title`); null when
+   * none. Never a computed name.
+   */
+  title: string | null;
   /**
    * Omissions of the conversation by kind. Null for a kind the environment cannot compute,
    * never 0.
@@ -122,6 +163,8 @@ export interface ConversationPage extends Page<ConversationSummary> {
 
 export interface TurnSummary {
   id: number;
+  /** Stable id for URLs and the read API paths: `<trace_id>-<root_span_id>`, the same after a replay. */
+  ref: string;
   conversationId: number | null;
   /** Order inside the conversation. */
   seq: number | null;
@@ -133,7 +176,7 @@ export interface TurnSummary {
   model: string | null;
   status: string | null;
   /**
-   * Omissions of the turn by kind, for the state dot of a turn tab. Null for a kind the environment
+   * Omissions of the turn by kind, for the state dot of a timeline row. Null for a kind the environment
    * cannot compute, never 0.
    */
   omissionsByKind: OmissionCounts;
@@ -143,15 +186,29 @@ export interface TurnSummary {
 export const DECLARED_SOURCE_ID = "ctxflow.source_id";
 export const DECLARED_SOURCE_VERSION = "ctxflow.source_version";
 export const DECLARED_SOURCE_HASH = "ctxflow.source_hash";
+/** C7 key of a record item: the data source the tool read from (the group of Records). */
+export const DECLARED_DATA_SOURCE = "ctxflow.data.source";
 
 export interface ContextItemView {
   rank: number;
+  /** `chunk`, or `record` (a row read by a tool: `declaredC1` then has `ctxflow.data.source` and, when the app declared it, `ctxflow.data.kind` (optional), and the item `ref` and `ctxflow.source_id` are `<source>/<id>`). */
   kind: string;
   ref: string;
   score: number | null;
   declaredC1: Record<string, string> | null;
   /** True when the edge sent a content hash (the hash itself is not exposed). */
   hasContentHash: boolean;
+  /**
+   * 1-based position of the item among the distinct `item_ref`s of its document (the C1
+   * `source_id`, or the items without one) in the environment, by first retrieval then `item_ref`:
+   * order of appearance, not position in the original. Null for an item with no id of its own and
+   * for a record (it is no chunk).
+   */
+  chunkOrdinal: number | null;
+  /** Facts of the version the item declared (or of its source hash); null when it names none. */
+  version: VersionFacts | null;
+  /** Title the instrumentation declared for the item's document or record; null when none. */
+  sourceTitle: string | null;
   /**
    * State of the chunk in the index (C4) and of its source (C6) when it was retrieved. Read at
    * request time: a late observer event changes it on the next call. Never a default value: an
@@ -173,12 +230,24 @@ export interface ToolCallView {
   status: string | null;
   /** Links the client and server side of the same call. */
   pairId: string | null;
+  /** The call crosses a process boundary (span kind CLIENT, MCP or RPC), as the span says; Tools adds a server span. */
+  remote: boolean;
   /** ISO 8601 start and end of the call's span; null when the span did not report it (or predates it). */
   startedAt: string | null;
   endedAt: string | null;
   contextItems: ContextItemView[];
   /** True when the call returned more than `MAX_ITEMS_PER_CALL` items (the first are shown). */
   contextItemsTruncated: boolean;
+  /** MCP server of the call (D19); null for a tool that is no MCP call. */
+  serverName: string | null;
+  /** What the tool did, observed in its child calls and `data.write` (D17); null before the replay of an old chain. */
+  access: OperationAccess | null;
+  /** What the tool said it does (`ctxflow.data.operation`), as declared; checked, not obeyed (D17). */
+  declaredOperation: DeclaredOperation | null;
+  /** The tool declared one thing and its calls did another: the UI says "declared read · observed write". */
+  declaredMismatch: boolean;
+  /** Its HTTP, database and MCP calls (protocol calls and model transport are apart), and the records it wrote. */
+  activity: CallActivity;
 }
 
 /**
@@ -190,16 +259,22 @@ export interface ConversationContext {
   turnCount: number;
   /** 1-based position of the turn among the turns of the conversation. */
   position: number;
-  prevTurnId: number | null;
-  nextTurnId: number | null;
+  prevTurnRef: string | null;
+  nextTurnRef: string | null;
   /** First start and last end among the turns of the conversation (ISO 8601). */
   startedAt: string | null;
   endedAt: string | null;
+  /** ISO 8601 first time the conversation was seen (`ConversationSummary.firstSeen`). */
+  firstSeen: string;
+  /** Raw facts for the conversation name, the same as `ConversationSummary.topics`. */
+  topics: ConversationTopics;
+  /** Title the instrumentation declared; null when none. */
+  title: string | null;
   /** Omissions of the whole conversation by kind (null: not measurable here, never 0). */
   omissionsByKind: OmissionCounts;
 }
 
-/** Query of `GET .../turns/:turnId/neighbours`: how many turns to return on each side. */
+/** Query of `GET .../turns/:turnRef/neighbours`: how many turns to return on each side. */
 export const neighboursQuerySchema = z.object({
   radius: z.coerce.number().int().min(1).max(20).default(10),
 });
@@ -213,6 +288,12 @@ export interface TurnDetail extends TurnSummary {
   principalRef: string | null;
   closed: boolean;
   toolCalls: ToolCallView[];
+  /** Calls and record writes that ran in no tool ("Outside a tool"). */
+  outsideTool: CallActivity;
+  /** MCP protocol calls of the turn (D12). */
+  protocolCalls: ProtocolCalls;
+  /** HTTP transport of the model calls, folded under each (R2). */
+  modelTransport: ModelTransport[];
   /** Omissions of the turn, only of the kinds the environment can compute (see `Omission`). */
   omissions: Omission[];
   /** Omission kinds left out because the environment lacks their signals, each with the reason (never a 0). */

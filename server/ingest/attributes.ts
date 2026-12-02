@@ -2,6 +2,7 @@ import {
   FILTER_ALLOWED_KEY_PATTERNS,
   FILTER_ALLOWED_KEYS,
   contentKind,
+  isGatedKey,
   type ContentKind,
 } from "../semconv";
 import type { AnyValue, KeyValue } from "./otlp-schema";
@@ -20,14 +21,14 @@ export class Rejection extends Error {}
 export class TooLarge extends Rejection {}
 
 /** Deepest nesting of `AnyValue` (array and key-value list levels) that is accepted. */
-export const MAX_VALUE_DEPTH = 32;
+const MAX_VALUE_DEPTH = 32;
 /** Most spans in one request. */
 export const MAX_SPANS = 20_000;
 /** Most span events, and most span links, in one request. */
 export const MAX_EVENTS = 200_000;
 export const MAX_LINKS = 200_000;
 /** Most attribute entries (all levels, all lists) in one request. */
-export const MAX_ATTRIBUTES = 200_000;
+const MAX_ATTRIBUTES = 200_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -37,31 +38,37 @@ function items(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** The object entries of a decoded JSON list; anything else in it is skipped. */
+function records(value: unknown): Record<string, unknown>[] {
+  return items(value).filter(isRecord);
+}
+
 /**
  * Counts spans, events and links of an untrusted decoded request (JSON-mapping field names)
  * before any schema validation, so an amplified body fails fast with {@link TooLarge}.
  */
 export function assertRawCounts(raw: unknown): void {
-  let spans = 0;
-  let events = 0;
-  let links = 0;
+  const tally = { spans: 0, events: 0, links: 0 };
   if (!isRecord(raw)) return;
-  for (const rs of items(raw.resourceSpans)) {
-    if (!isRecord(rs)) continue;
-    for (const ss of items(rs.scopeSpans)) {
-      if (!isRecord(ss)) continue;
-      const list = items(ss.spans);
-      spans += list.length;
-      if (spans > MAX_SPANS) throw new TooLarge("too many spans");
-      for (const span of list) {
-        if (!isRecord(span)) continue;
-        events += items(span.events).length;
-        links += items(span.links).length;
-      }
-      if (events > MAX_EVENTS) throw new TooLarge("too many span events");
-      if (links > MAX_LINKS) throw new TooLarge("too many span links");
-    }
+  for (const rs of records(raw.resourceSpans)) {
+    for (const ss of records(rs.scopeSpans)) countScope(ss, tally);
   }
+}
+
+/** Adds the spans, events and links of one `scopeSpans` entry to `tally`, throwing over a cap. */
+function countScope(
+  ss: Record<string, unknown>,
+  tally: { spans: number; events: number; links: number },
+): void {
+  const list = items(ss.spans);
+  tally.spans += list.length;
+  if (tally.spans > MAX_SPANS) throw new TooLarge("too many spans");
+  for (const span of records(list)) {
+    tally.events += items(span.events).length;
+    tally.links += items(span.links).length;
+  }
+  if (tally.events > MAX_EVENTS) throw new TooLarge("too many span events");
+  if (tally.links > MAX_LINKS) throw new TooLarge("too many span links");
 }
 
 const ALLOWED_PATTERNS = FILTER_ALLOWED_KEY_PATTERNS.map((p) => new RegExp(p));
@@ -167,6 +174,69 @@ function filteredValue(value: AnyValue | undefined): string | null {
   return kept.length === 0 ? null : JSON.stringify(Object.fromEntries(kept));
 }
 
+/**
+ * `value` without the `gated` members of the `filter` values it holds, walking the same paths as
+ * `visit` (every nested key-value entry and array item, the key path tested with `kindOf`).
+ * Returns the same object when nothing changed, and undefined when a `filter` value is left empty.
+ *
+ * Invariants that keep this walk safe and separate from `visit` (which throws and counts):
+ * - A depth check runs on the list before this does (`attributesToPayload` in `trimmed`, ahead of
+ *   `visit` or `assertNoContent`), so depth is bounded by `MAX_VALUE_DEPTH` and the recursion
+ *   here cannot run away.
+ * - `oneMember` (in `attributesToPayload`, the first step of `trimmed`) already rejected a value
+ *   that sets both `kvlistValue` and `arrayValue`, so the two branches below never apply to the
+ *   same value.
+ */
+function gatedOut(
+  key: string,
+  value: AnyValue | undefined,
+  parents: readonly string[],
+): AnyValue | undefined {
+  const keys = [...parents, key];
+  if (kindOf(keys) === "filter") {
+    const members = parseObject(value);
+    if (members === null || !Object.keys(members).some(isGatedKey))
+      return value;
+    const rest = Object.entries(members).filter(([m]) => !isGatedKey(m));
+    return rest.length === 0
+      ? undefined
+      : { stringValue: JSON.stringify(Object.fromEntries(rest)) };
+  }
+  if (value?.kvlistValue !== undefined) {
+    const entries = value.kvlistValue.values ?? [];
+    const rewritten = entries.flatMap((child) => {
+      const next = gatedOut(child.key, child.value, keys);
+      return next === undefined ? [] : [{ key: child.key, value: next }];
+    });
+    const changed =
+      rewritten.length !== entries.length ||
+      rewritten.some((e, i) => e.value !== entries[i]?.value);
+    return changed ? { ...value, kvlistValue: { values: rewritten } } : value;
+  }
+  if (value?.arrayValue !== undefined) {
+    const items = value.arrayValue.values ?? [];
+    const rewritten = items.map(
+      (item, i) => gatedOut(String(i), item, keys) ?? {},
+    );
+    const changed = rewritten.some((item, i) => item !== items[i]);
+    return changed ? { ...value, arrayValue: { values: rewritten } } : value;
+  }
+  return value;
+}
+
+/**
+ * The list without the `gated` keys (semconv): top-level attributes marked `gated`, and the
+ * `gated` members of any `filter` value at any depth (the metadata of a retrieved document).
+ * Used when the project does not store text, so the value never reaches the ledger.
+ */
+export function withoutGated(list: readonly KeyValue[]): KeyValue[] {
+  return list.flatMap((attribute) => {
+    if (isGatedKey(attribute.key)) return [];
+    const value = gatedOut(attribute.key, attribute.value, []);
+    return value === undefined ? [] : [{ key: attribute.key, value }];
+  });
+}
+
 /** Running count of attribute entries in a request. */
 export interface AttributeCounter {
   count: number;
@@ -231,10 +301,8 @@ function visit(
 }
 
 /**
- * Rejects content at any depth of an attribute list: every suffix of the key path of each nested
- * key-value list entry and array item (`a.b.c`, `b.c`, `c`, `<i>` for items) is tested, so
- * `wrapper.input.value` is caught as `input.value`. Also rejected: duplicate keys in a list,
- * non-ASCII or format-character keys, and `ctxflow.*` keys below the top level.
+ * Rejects content at any depth: every suffix of each nested key path is tested (`wrapper.input.value`
+ * as `input.value`), and duplicate, non-ASCII or nested `ctxflow.*` keys.
  */
 export function assertNoContent(
   list: readonly KeyValue[],
@@ -357,10 +425,7 @@ export function attributesToJson(
  * bool, int as a decimal string, double, base64 bytes, array, key-value list) and the span can
  * be exported again faithfully. Exactly one member is set; an empty value is `{}`.
  */
-export function anyValueToPayload(
-  value: AnyValue | undefined,
-  depth = 1,
-): JsonValue {
+function anyValueToPayload(value: AnyValue | undefined, depth = 1): JsonValue {
   if (depth > MAX_VALUE_DEPTH)
     throw new Rejection("attribute value is nested too deeply");
   if (value === undefined) return {};

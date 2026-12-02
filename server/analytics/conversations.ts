@@ -7,6 +7,7 @@ import { and, desc, eq, exists, gte, lt, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {
   ConversationListFilters,
+  ConversationTopics,
   ConversationsQuery,
   ConversationPage,
   IssueCounts,
@@ -30,6 +31,7 @@ import {
   omissionCountsOf,
   withOmissionConversations,
 } from "./omissions";
+import { conversationTopics } from "./display-facts";
 import { findPrincipal } from "./slice";
 
 /**
@@ -81,6 +83,7 @@ async function conversationFilters(
               eq(contextItem.tenantId, chain.tenantId),
               eq(contextItem.projectId, chain.projectId),
               eq(contextItem.environmentId, chain.environmentId),
+              eq(contextItem.kind, "chunk"),
               sql`${contextItem.sourceMd5} = md5(${query.document})`,
               sql`${contextItem.declaredC1} ->> 'ctxflow.source_id' = ${query.document}`,
               eq(turn.conversationId, conversation.id),
@@ -91,6 +94,13 @@ async function conversationFilters(
   }
   return filters;
 }
+
+const NO_TOPICS: ConversationTopics = {
+  documents: [],
+  documentCount: 0,
+  tools: [],
+  toolCount: 0,
+};
 
 /** Conversations of the environment `chain` that match `query`. An unknown user gives an empty page. */
 export async function listConversations(
@@ -132,7 +142,9 @@ export async function listConversations(
   const rows = await tx
     .select({
       id: conversation.id,
+      ref: conversation.ref,
       key: conversation.conversationKey,
+      title: conversation.title,
       firstSeen: conversation.firstSeen,
       lastSeen: conversation.lastSeen,
       agentId: agent.id,
@@ -151,11 +163,15 @@ export async function listConversations(
   const last = page.at(-1);
   // Facts of the page only: bounded by `limit` conversations, by the turn index.
   const ids = page.map((r) => r.id);
-  const omissions = await conversationOmissionCounts(tx, chain, ids, kinds);
+  const [omissions, topics] = await Promise.all([
+    conversationOmissionCounts(tx, chain, ids, kinds),
+    conversationTopics(tx, chain, ids),
+  ]);
   const available = new Set(kinds);
   return {
     items: page.map((r) => ({
       id: r.id,
+      ref: r.ref,
       key: r.key,
       agent:
         r.agentId === null || r.serviceName === null
@@ -165,6 +181,8 @@ export async function listConversations(
       firstSeen: r.firstSeen.toISOString(),
       lastSeen: r.lastSeen.toISOString(),
       turnCount: r.turnCount,
+      topics: topics.get(r.id) ?? NO_TOPICS,
+      title: r.title,
       omissionsByKind: omissionCountsOf(available, omissions.get(r.id)),
       omissionKindsUnavailable: unavailable,
     })),

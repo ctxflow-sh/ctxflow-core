@@ -93,6 +93,7 @@ export function toTurnSummary(
 ): TurnSummary {
   return {
     id: row.id,
+    ref: row.ref,
     conversationId: row.conversationId,
     seq: row.seq,
     traceId: row.traceId,

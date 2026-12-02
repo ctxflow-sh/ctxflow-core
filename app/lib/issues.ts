@@ -8,7 +8,7 @@ import type { OmissionKind } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 
 /** URL value of the Issues filter (`?issue=stale`); the API takes the omission kind. */
-export const ISSUE_SLUGS = [
+const ISSUE_SLUGS = [
   "stale",
   "missing-retrieval",
   "failed-tool",

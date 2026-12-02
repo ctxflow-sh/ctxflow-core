@@ -17,18 +17,10 @@ import { Semaphore } from "./limit";
 import { count, logEvent } from "./metrics";
 import { defaultRegistry, normalizeChain } from "./runner";
 
-export {
-  defaultRegistry,
-  normalizeChain,
-  type NormalizeOptions,
-  type NormalizeResult,
-} from "./runner";
-export { AdapterRegistry, detectDialects } from "./registry";
 export { counterSnapshot } from "./metrics";
 export { resetNormalization } from "./reset";
 export { verifySignals } from "./verify";
-export { listBlockedChains, type BlockedChain } from "./blocked";
-export type { Adapter, AdapterInput, Entities } from "./types";
+export { listBlockedChains } from "./blocked";
 
 /**
  * Background normalizations of this process that run at once (hook and sweep together): each
@@ -96,13 +88,7 @@ function schedule(chain: LedgerContext): Promise<void> {
   });
 }
 
-/**
- * Hook after a successful append: normalizes the chain in the background and returns at once.
- * A failure is recorded on the cursor (error name and code only) with a backoff; the sweep
- * retries when it expires. The `running` flag covers this process; the cursor lock
- * (`SKIP LOCKED`) keeps more than one process safe, and an append that finds the lock held by
- * another process is picked up by the next sweep.
- */
+/** Hook after an append: normalizes the chain in the background; a failure backs off on the cursor. */
 export function requestNormalize(chain: LedgerContext): void {
   schedule(chain).catch(() => {});
 }
@@ -155,6 +141,7 @@ export async function sweepPending(): Promise<{
       failed += 1;
       count("sweep_failures");
       logEvent(
+        "error",
         "normalize.sweep_chain_failed",
         {
           tenantId: chain.tenantId,

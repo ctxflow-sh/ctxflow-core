@@ -123,3 +123,23 @@ export function withEnvironment<T>(
     });
   });
 }
+
+/** 404 unless `projectId` is a project of the caller's tenant, checked on `tx`. */
+export async function assertProjectInTenant(
+  tx: TenantTx,
+  tenantId: string,
+  projectId: string,
+): Promise<void> {
+  const [parent] = await tx
+    .select({ id: schema.project.id })
+    .from(schema.project)
+    .where(
+      and(
+        eq(schema.project.tenantId, tenantId),
+        eq(schema.project.id, projectId),
+      ),
+    );
+  if (!parent) {
+    throw createError({ statusCode: 404, statusMessage: "Project not found" });
+  }
+}

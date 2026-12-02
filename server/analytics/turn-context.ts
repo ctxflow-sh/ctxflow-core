@@ -8,6 +8,7 @@
 import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { ConversationContext, TurnSummary } from "#shared/agent-read";
 import { turn } from "../db/schema";
+import { conversationTopics } from "./display-facts";
 import { inChain } from "./slice";
 import type { LedgerContext } from "../ledger";
 import { toTurnSummary } from "../utils/page";
@@ -90,10 +91,14 @@ export async function conversationContext(
   tx: TenantTx,
   chain: LedgerContext,
   open: OpenTurn,
+  /** `conversation.first_seen` of the conversation of `open`. */
+  firstSeen: Date,
+  /** `conversation.title`: the declared title, or null. */
+  title: string | null,
 ): Promise<ConversationContext> {
   const scope = inConversation(chain, open);
   // Independent reads, queued together on the transaction's connection.
-  const [[totals], counts, before, after] = await Promise.all([
+  const [[totals], counts, before, after, topics] = await Promise.all([
     tx
       .select({
         turnCount: sql<number>`count(*)::int`,
@@ -108,17 +113,25 @@ export async function conversationContext(
     ),
     around(tx, scope, open, "before", 1),
     around(tx, scope, open, "after", 1),
+    conversationTopics(tx, chain, [open.conversationId]),
   ]);
   const { available } = await conversationOmissionKinds(tx, chain);
+  const facts = topics.get(open.conversationId);
+  if (facts === undefined) {
+    throw new Error(`conversation ${open.conversationId} has no topics`);
+  }
   const times = (d: Date | string | null): string | null =>
     d === null ? null : new Date(d).toISOString();
   return {
     turnCount: totals?.turnCount ?? 1,
     position: (totals?.before ?? 0) + 1,
-    prevTurnId: before[0]?.id ?? null,
-    nextTurnId: after[0]?.id ?? null,
+    prevTurnRef: before[0]?.ref ?? null,
+    nextTurnRef: after[0]?.ref ?? null,
     startedAt: times(totals?.startedAt ?? null),
     endedAt: times(totals?.endedAt ?? null),
+    firstSeen: firstSeen.toISOString(),
+    topics: facts,
+    title,
     omissionsByKind: omissionCountsOf(
       new Set(available),
       counts.get(open.conversationId),

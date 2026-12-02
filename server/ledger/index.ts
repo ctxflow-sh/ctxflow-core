@@ -16,7 +16,7 @@ import {
   type JsonValue,
 } from "./canonical";
 
-export { canonicalJson, chainHash, type JsonValue } from "./canonical";
+export { type JsonValue } from "./canonical";
 
 /** Chain identity: where evidence is appended and read. */
 export interface LedgerContext {
@@ -26,7 +26,7 @@ export interface LedgerContext {
 }
 
 /** One span; `resource` and `scope` index into the batch lists. `span` holds its ids and times. */
-export interface LedgerSpan {
+interface LedgerSpan {
   resource: number;
   scope: number;
   span: JsonValue;
@@ -39,6 +39,11 @@ export interface LedgerBatch {
   spans: readonly LedgerSpan[];
 }
 
+/**
+ * Result of {@link verifyChain}: the chain length and head hash, or the first row that fails.
+ *
+ * @public Return type of the ledger verifier API.
+ */
 export type ChainVerification =
   | { ok: true; length: number; headHash: string | null }
   | { ok: false; seq: number; reason: string };
@@ -47,7 +52,7 @@ export type ChainVerification =
 export class LedgerLimitError extends Error {}
 
 /** Cap on the canonical JSON of one append, so one request cannot hold the chain lock for long. */
-export const MAX_BATCH_CANONICAL_BYTES = 16 * 1024 * 1024;
+const MAX_BATCH_CANONICAL_BYTES = 16 * 1024 * 1024;
 
 type EventKind = "span" | "resource" | "scope";
 
@@ -294,99 +299,125 @@ export async function traceSpanTree(
   );
 }
 
+type EvidenceRow = typeof evidenceEvent.$inferSelect;
+
+/** Where `verifyChain` stands: the next seq, the hash of the last good row, the stored content seen. */
+interface VerifyState {
+  expectedSeq: number;
+  prevHash: string | null;
+  seen: { resource: Set<string>; scope: Set<string> };
+}
+
+/** Checks one row against `state`; returns the failure, or null and moves `state` past the row. */
+function verifyRow(
+  ctx: LedgerContext,
+  row: EvidenceRow,
+  state: VerifyState,
+): ChainVerification | null {
+  const bad = (reason: string): ChainVerification => ({
+    ok: false,
+    seq: row.seq,
+    reason,
+  });
+  if (row.seq !== state.expectedSeq) {
+    return { ok: false, seq: state.expectedSeq, reason: "gap in seq" };
+  }
+  if (row.prevHash !== state.prevHash) return bad("prev_hash mismatch");
+  if (row.kind !== "span" && row.kind !== "resource" && row.kind !== "scope") {
+    return bad("unknown kind");
+  }
+  const payload = jsonValueSchema.safeParse(row.payload);
+  if (!payload.success) return bad("payload is not JSON");
+  const canonical = canonicalJson(payload.data);
+  const hash = chainHash(
+    state.prevHash,
+    envelopeCanonical(
+      {
+        ...ctx,
+        seq: row.seq,
+        kind: row.kind,
+        receivedAt: row.receivedAt.toISOString(),
+      },
+      canonical,
+    ),
+  );
+  if (hash !== row.hash) return bad("hash mismatch");
+  if (sha256Hex(canonical) !== row.contentHash) {
+    return bad("content_hash mismatch");
+  }
+  const columns = indexColumns(row.kind, payload.data);
+  if (
+    columns === null ||
+    columns.traceId !== row.traceId ||
+    columns.spanId !== row.spanId ||
+    columns.eventTime?.getTime() !== row.eventTime?.getTime()
+  ) {
+    return bad("indexed columns do not match the payload");
+  }
+  if (row.kind === "span") {
+    const refs = spanPayloadSchema.parse(payload.data);
+    if (
+      !state.seen.resource.has(refs.resource_hash) ||
+      !state.seen.scope.has(refs.scope_hash)
+    ) {
+      return bad("span references a missing resource or scope");
+    }
+  } else {
+    state.seen[row.kind].add(row.contentHash);
+  }
+  state.prevHash = row.hash;
+  state.expectedSeq += 1;
+  return null;
+}
+
 /**
  * Recomputes the whole chain and compares it with what is stored, in one consistent snapshot
  * (so concurrent appends never show as a mismatch): gapless `seq` from 1, `prev_hash` links,
  * every `hash` over the envelope (so `kind` and `received_at` are bound), the columns derived
  * from the payload (`trace_id`, `span_id`, `event_time`, `content_hash`), that every span
  * references a resource and a scope stored earlier, and the chain head. Read-only.
+ *
+ * @public Integrity verifier of the ledger API; no caller yet.
  */
 export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
   return withTenant(
     ctx,
     async (tx): Promise<ChainVerification> => {
-      let expectedSeq = 1;
-      let prevHash: string | null = null;
-      const seen = { resource: new Set<string>(), scope: new Set<string>() };
+      const state: VerifyState = {
+        expectedSeq: 1,
+        prevHash: null,
+        seen: { resource: new Set(), scope: new Set() },
+      };
       for (;;) {
         const page = await tx
           .select()
           .from(evidenceEvent)
           .where(
-            and(chainFilterEvent(ctx), gt(evidenceEvent.seq, expectedSeq - 1)),
+            and(
+              chainFilterEvent(ctx),
+              gt(evidenceEvent.seq, state.expectedSeq - 1),
+            ),
           )
           .orderBy(asc(evidenceEvent.seq))
           .limit(READ_PAGE);
         if (page.length === 0) break;
         for (const row of page) {
-          const bad = (reason: string): ChainVerification => ({
-            ok: false,
-            seq: row.seq,
-            reason,
-          });
-          if (row.seq !== expectedSeq) {
-            return { ok: false, seq: expectedSeq, reason: "gap in seq" };
-          }
-          if (row.prevHash !== prevHash) return bad("prev_hash mismatch");
-          if (
-            row.kind !== "span" &&
-            row.kind !== "resource" &&
-            row.kind !== "scope"
-          ) {
-            return bad("unknown kind");
-          }
-          const payload = jsonValueSchema.safeParse(row.payload);
-          if (!payload.success) return bad("payload is not JSON");
-          const canonical = canonicalJson(payload.data);
-          const hash = chainHash(
-            prevHash,
-            envelopeCanonical(
-              {
-                ...ctx,
-                seq: row.seq,
-                kind: row.kind,
-                receivedAt: row.receivedAt.toISOString(),
-              },
-              canonical,
-            ),
-          );
-          if (hash !== row.hash) return bad("hash mismatch");
-          if (sha256Hex(canonical) !== row.contentHash) {
-            return bad("content_hash mismatch");
-          }
-          const columns = indexColumns(row.kind, payload.data);
-          if (
-            columns === null ||
-            columns.traceId !== row.traceId ||
-            columns.spanId !== row.spanId ||
-            columns.eventTime?.getTime() !== row.eventTime?.getTime()
-          ) {
-            return bad("indexed columns do not match the payload");
-          }
-          if (row.kind === "span") {
-            const refs = spanPayloadSchema.parse(payload.data);
-            if (
-              !seen.resource.has(refs.resource_hash) ||
-              !seen.scope.has(refs.scope_hash)
-            ) {
-              return bad("span references a missing resource or scope");
-            }
-          } else {
-            seen[row.kind].add(row.contentHash);
-          }
-          prevHash = row.hash;
-          expectedSeq += 1;
+          const failure = verifyRow(ctx, row, state);
+          if (failure !== null) return failure;
         }
       }
       const [head] = await tx
         .select()
         .from(evidenceChainHead)
         .where(chainFilter(ctx));
-      const length = expectedSeq - 1;
-      if ((head?.seq ?? 0) !== length || (head?.hash ?? null) !== prevHash) {
+      const length = state.expectedSeq - 1;
+      if (
+        (head?.seq ?? 0) !== length ||
+        (head?.hash ?? null) !== state.prevHash
+      ) {
         return { ok: false, seq: length, reason: "chain head mismatch" };
       }
-      return { ok: true, length, headHash: prevHash };
+      return { ok: true, length, headHash: state.prevHash };
     },
     { projectId: ctx.projectId, snapshot: true },
   );

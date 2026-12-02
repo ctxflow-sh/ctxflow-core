@@ -54,12 +54,8 @@ function innermostCode(error: unknown): string | undefined {
 }
 
 /**
- * True only for failures caused by the data being written: SQLSTATE class 22 (data exception),
- * 23 (integrity constraint violation) or 54 (program limit exceeded). This is an allowlist: the
- * normalizer dead-letters an event only for these. Anything else (no code, so a bug in our code
- * or a driver error; 42xxx privilege or syntax; 57014 statement timeout or cancel; 08xxx
- * connection; 40xxx serialization or deadlock; 53xxx and 55xxx resources and state...) says
- * nothing about the event and is rethrown, so the chain backs off and no event is skipped.
+ * True only for SQLSTATE classes 22 (data), 23 (integrity) and 54 (program limit): an allowlist, the
+ * only errors that dead-letter an event. Any other error says nothing about the event and is rethrown.
  */
 export function isDataError(error: unknown): boolean {
   const code = innermostCode(error);

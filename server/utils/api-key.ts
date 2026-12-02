@@ -22,7 +22,7 @@ export interface ApiKeyContext {
 }
 
 /** SHA-256 hex of the full secret: the only form in which a key is stored. */
-export function hashApiKey(secret: string): string {
+function hashApiKey(secret: string): string {
   return createHash("sha256").update(secret).digest("hex");
 }
 

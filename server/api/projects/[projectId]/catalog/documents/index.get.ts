@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { catalogQuerySchema, type DocumentsPage } from "#shared/catalog";
+import { versionKey } from "#shared/version-key";
 import {
   catalogPage,
   catalogRequest,
@@ -9,6 +10,11 @@ import {
   pageSql,
   toCounts,
 } from "../../../../../utils/catalog";
+import {
+  sourceTitles,
+  sourceVersions,
+  versionFactsOf,
+} from "../../../../../analytics/display-facts";
 import { withTenant } from "../../../../../utils/tenant";
 
 const coverageRow = z.object({
@@ -33,10 +39,10 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
     from consulted_item
     where ${where}
     group by coalesce(source_id, '')`;
-  const [rows, coverage] = await withTenant(
+  const [rows, coverage, versions, titles] = await withTenant(
     ctx,
-    async (tx) =>
-      Promise.all([
+    async (tx) => {
+      const [pageRows, coverageRows] = await Promise.all([
         tx.execute(
           pageSql(
             groups,
@@ -51,19 +57,37 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
           select (count(*) filter (where first_in_turn))::int as retrieved,
             (count(*) filter (where first_in_turn and source_id is null))::int as without_source
           from consulted_item where ${where}`),
-      ]),
+      ]);
+      const parsed = pageRows.map((r) => documentRowSchema.parse(r));
+      // Display facts: the version numbers and the declared titles of the documents of this page.
+      const scope = {
+        tenantId: ctx.tenantId,
+        projectId,
+        environmentId: query.environment ?? null,
+      };
+      const pageIds = parsed
+        .slice(0, query.limit)
+        .flatMap((r) => (r.source_key === "" ? [] : [r.source_key]));
+      const versions = await sourceVersions(tx, scope, pageIds, "document");
+      const titles = await sourceTitles(tx, scope, pageIds);
+      return [parsed, coverageRows, versions, titles] as const;
+    },
     { projectId, snapshot: true },
   );
-  const { page, nextCursor } = catalogPage(
-    rows.map((r) => documentRowSchema.parse(r)),
-    query.limit,
-    after,
-  );
+  const { page, nextCursor } = catalogPage(rows, query.limit, after);
   const cov = coverageRow.parse(coverage[0]);
   return {
     items: page.map((r) => ({
       sourceId: r.source_key === "" ? null : r.source_key,
       chunks: r.chunks,
+      sourceTitle:
+        r.source_key === "" ? null : (titles.get(r.source_key) ?? null),
+      versionsLookedUp: query.environment !== undefined,
+      versionFacts: r.versions.map((v) =>
+        r.source_key === ""
+          ? null
+          : versionFactsOf(versions.get(r.source_key), versionKey(v, null)),
+      ),
       ...toCounts(r),
     })),
     nextCursor,

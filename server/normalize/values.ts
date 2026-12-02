@@ -4,7 +4,7 @@
  */
 
 /** Documents read per span; a document index at or above this is ignored. */
-export const MAX_DOC_INDEX = 10_000;
+const MAX_DOC_INDEX = 10_000;
 
 const DOC_INDEX = /^(0|[1-9]\d{0,8})$/;
 
@@ -106,4 +106,71 @@ export function isRemoteCall(
       return true;
   }
   return false;
+}
+
+/**
+ * Key of the derived attribute that marks which content attribute the ingest took URL parts from
+ * (`url.full` or `http.url`): the parts it added (`url.scheme`, `server.address`, `server.port`,
+ * `url.path`) are the core's, not the producer's (ADR-016). Not a `ctxflow.*` key.
+ */
+export const DERIVED_URL_SOURCE_KEY = "ctxflow_core.derived.url_source";
+
+/** Name of an MCP server that tells nothing about itself (D19). */
+export const UNKNOWN_MCP_SERVER = "Unknown server";
+
+/**
+ * Server of an MCP call by side (6-2, D19): a server span names itself by its `service.name`, a
+ * client span by the address it called (`host[:port]`). Undefined for a client span with no
+ * address: the paired server span, if any, decides.
+ */
+export function mcpServerName(
+  side: "client" | "server",
+  service: string | undefined,
+  address: string | undefined,
+  port: number | undefined,
+): string | undefined {
+  if (side === "server") {
+    return service === undefined || service.startsWith("unknown_service")
+      ? UNKNOWN_MCP_SERVER
+      : service;
+  }
+  if (address === undefined) return undefined;
+  return port === undefined ? address : `${address}:${port}`;
+}
+
+/**
+ * The best server name of several candidates of one call: the first real one, else "Unknown
+ * server" when any candidate says so, else undefined (the call is not an MCP call).
+ */
+export function pickServerName(
+  candidates: readonly (string | undefined)[],
+): string | undefined {
+  const named = candidates.find(
+    (c) => c !== undefined && c !== UNKNOWN_MCP_SERVER,
+  );
+  if (named !== undefined) return named;
+  return candidates.includes(UNKNOWN_MCP_SERVER)
+    ? UNKNOWN_MCP_SERVER
+    : undefined;
+}
+
+const ENCODER = new TextEncoder();
+const ELLIPSIS = "\u2026";
+
+/**
+ * `text` cut to at most `maxBytes` UTF-8 bytes at a code point boundary (a surrogate pair is never
+ * split), with a trailing `…` when it was cut. Text that fits is returned as is.
+ */
+export function clipUtf8(text: string, maxBytes: number): string {
+  if (ENCODER.encode(text).length <= maxBytes) return text;
+  const budget = maxBytes - ENCODER.encode(ELLIPSIS).length;
+  let used = 0;
+  let out = "";
+  for (const ch of text) {
+    const size = ENCODER.encode(ch).length;
+    if (used + size > budget) break;
+    used += size;
+    out += ch;
+  }
+  return out + ELLIPSIS;
 }

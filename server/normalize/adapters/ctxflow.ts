@@ -1,7 +1,14 @@
-import { SEMCONV_VERSION, pickC1 } from "../../semconv";
+import { UNNAMED_TOOL } from "../../../shared/agent-read";
+import {
+  CONVERSATION_TITLE,
+  SEMCONV_VERSION,
+  pickC1,
+  titleOf,
+} from "../../semconv";
 import {
   AGENT_TOOL_CALL_SPAN,
   AGENT_TURN_SPAN,
+  DATA_WRITE_SPAN,
   CHUNKER_VERSION,
   CHUNKS_IDS,
   CHUNKS_TEXT_HASHES,
@@ -38,8 +45,15 @@ import {
   SOURCE_VERSION,
   SOURCE_VERSION_SPAN,
   USAGE_SPAN_NAME,
+  DATA_OPERATION,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
+import { parseDeclaredOperation } from "../../../shared/operation-access";
+import {
+  declaredRecords,
+  declaresRecordRead,
+  recordItems,
+} from "../data-records";
 import {
   emptyEntities,
   type Adapter,
@@ -66,6 +80,7 @@ import {
   stringifyScalars,
   tokenCount,
   isRemoteCall,
+  mcpServerName,
 } from "../values";
 
 /**
@@ -85,7 +100,14 @@ const NAME = "ctxflow";
 // 12: context items carry `source_key` (M12); 13: `ingest.*` spans (pipeline events) and the read-side
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
-const VERSION = "14";
+// 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
+// 17: an `mcp.tool` span names its server (6-2, D19).
+// 18: a tool span with no name is the tool call "unknown"; a tool span carries `ctxflow.data.operation` (6-2, R5, D13).
+// 19: a `data.write` record event carries its trace and span (6-2 T10).
+// 20: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
+// 21: `dedup` counts a sub-tool in its parent's access and never folds two unnamed tools together (6-2 review).
+// 22: a `record` event carries its data source and record id apart (6-2 review).
+const VERSION = "22";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -186,7 +208,16 @@ function shapeOf(input: AdapterInput): Shape {
   else if (isDotTool) prefix = TOOL_SPAN_PREFIX;
   const named =
     prefix === undefined ? undefined : nonEmpty(span.name.slice(prefix.length));
-  const tool = declaredTool ?? named;
+  // A tool span that names no tool is still a tool call, "unknown" (6-2, R5); one that carries
+  // retrieval evidence stays the retrieval it was.
+  const unnamed =
+    declaredTool === undefined &&
+    named === undefined &&
+    (isClientName || isMcpTool || isDotTool) &&
+    documentKeys(a).indexes.length === 0 &&
+    itemIdentityOf(a) === undefined &&
+    !declaresRecordRead(a);
+  const tool = declaredTool ?? named ?? (unnamed ? UNNAMED_TOOL : undefined);
   const isToolCall =
     tool !== undefined && (isClientName || isMcpTool || isDotTool || hasAction);
   return {
@@ -244,9 +275,11 @@ function addIdentity(ctx: Ctx): string | undefined {
     a.string("session.id"),
   );
   if (conversationKey !== undefined) {
+    const title = titleOf(a.string(CONVERSATION_TITLE));
     out.conversations.push({
       conversationKey,
       ...(userId === undefined ? {} : { userRef: userId }),
+      ...(title === undefined ? {} : { title }),
       firstSeen: startedAt,
       lastSeen: endedAt,
       prov,
@@ -286,6 +319,18 @@ function toolCallOf(
   fields: Pick<ToolCallDraft, "toolName" | "kind" | "side" | "status" | "prov">,
 ): ToolCallDraft {
   const { span } = ctx.input;
+  const declared = parseDeclaredOperation(
+    nonEmpty(ctx.input.spanAttributes.string(DATA_OPERATION)),
+  );
+  // An `mcp.tool` span is the server side of an MCP call: it names its server (6-2, D19).
+  const serverName = ctx.shape.isMcpTool
+    ? mcpServerName(
+        "server",
+        nonEmpty(ctx.input.resourceAttributes.string("service.name")),
+        undefined,
+        undefined,
+      )
+    : undefined;
   return {
     traceId: span.traceId,
     spanRef: span.spanId,
@@ -296,6 +341,8 @@ function toolCallOf(
       ctx.shape.isClientName ||
       ctx.shape.isMcpTool ||
       isRemoteCall(span.kind, ctx.input.spanAttributes.keys()),
+    ...(serverName === undefined ? {} : { serverName }),
+    ...(declared === undefined ? {} : { declaredOperation: declared }),
     ...fields,
   };
 }
@@ -316,7 +363,10 @@ function addTool(ctx: Ctx, tool: string): void {
     toolCallOf(ctx, {
       toolName: tool,
       // A tool whose result lists retrieved items (remote retrieval, e.g. an MCP search tool).
-      kind: a.bool(RETRIEVAL_TOOL) === true ? "retrieval" : "tool",
+      kind:
+        a.bool(RETRIEVAL_TOOL) === true || declaresRecordRead(a)
+          ? "retrieval"
+          : "tool",
       side,
       status: declared ?? statusOfCode(span.status.code),
       prov: ctx.shape.toolDeclared ? ctx.prov : ctx.nameProv,
@@ -543,6 +593,7 @@ function sourceEventOf(ctx: Ctx): SourceEventDraft {
     ...observedCommon(ctx),
     sourceName: required(a, OBSERVE_SOURCE),
     sourceId: required(a, SOURCE_ID),
+    kind: "document",
   };
   const sourceHash = nonEmpty(a.string(SOURCE_HASH));
   if (sourceHash !== undefined) draft.sourceHash = sourceHash;
@@ -674,11 +725,51 @@ function addSourceEvent(
     origin: "pipeline",
     sourceName: writerName(ctx),
     sourceId,
+    kind: "document",
     ...(sourceVersion === undefined ? {} : { version: sourceVersion }),
     ...(withHash ? { sourceHash } : {}),
     prov,
   });
   ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+}
+
+/**
+ * Record write of a `data.write` span (D18): the writer declares the new version of the records
+ * it changed, as a list like a read does. One `record` source event per valid id (the id rules of
+ * a read, `data-records.ts`), plus S10 for each. No hash, so the version decides. A write that
+ * failed changed nothing: it is no event.
+ */
+function addRecordWrite(ctx: Ctx): void {
+  const { span, spanAttributes: a } = ctx.input;
+  if (span.status.code === SPAN_STATUS_ERROR) return;
+  const declared = declaredRecords(a);
+  if (declared === null) return;
+  const prov: Provenance = {
+    ...ctx.prov,
+    confidence: "observed",
+    method: "data-write-span",
+  };
+  const observedAt = nanoToTimestamp(span.endTimeUnixNano, 1);
+  for (const { id, version } of declared.records) {
+    ctx.out.sourceEvents.push({
+      eventId: `pipeline:${span.traceId}:${span.spanId}:${id}`,
+      op: "update",
+      level: "N1",
+      observedAt,
+      resync: false,
+      origin: "pipeline",
+      sourceName: writerName(ctx),
+      sourceId: `${declared.source}/${id}`,
+      kind: "record",
+      traceRef: span.traceId,
+      spanRef: span.spanId,
+      dataSource: declared.source,
+      recordId: id,
+      ...(version === undefined ? {} : { version }),
+      prov,
+    });
+    ctx.out.signals.push({ signal: "S10", seenAt: ctx.endedAt, prov });
+  }
 }
 
 /** The ids (and text hashes) a chunk, upsert or delete span names, for the per-trace join. */
@@ -767,6 +858,11 @@ export const ctxflowAdapter: Adapter = {
       addIngestSpan(ctx);
       return ctx.out;
     }
+    // Record writes: pipeline events, no identity, turn or tool call.
+    if (span.name === DATA_WRITE_SPAN) {
+      addRecordWrite(ctx);
+      return ctx.out;
+    }
     const conversationKey = addIdentity(ctx);
     if (shape.isTurn) addTurn(ctx, conversationKey);
     if (shape.tool !== undefined) addTool(ctx, shape.tool);
@@ -775,7 +871,9 @@ export const ctxflowAdapter: Adapter = {
     // tool call that encloses it, if any.
     if (
       shape.tool === undefined &&
-      (docs.indexes.length > 0 || itemIdentityOf(a) !== undefined)
+      (docs.indexes.length > 0 ||
+        itemIdentityOf(a) !== undefined ||
+        declaresRecordRead(a))
     ) {
       const call = toolCallOf(ctx, {
         toolName: RETRIEVAL_SPAN,
@@ -797,6 +895,9 @@ export const ctxflowAdapter: Adapter = {
       ctx.out.toolCalls.push(call);
     }
     addItems(ctx, docs);
+    ctx.out.contextItems.push(
+      ...recordItems(a, span.traceId, span.spanId, prov),
+    );
     return ctx.out;
   },
 };

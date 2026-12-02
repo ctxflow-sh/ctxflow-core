@@ -107,8 +107,8 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
   const storesText = projectStoresText(key);
   storesText.catch(() => {});
   try {
-    const wire = await readLimited(event);
-    if (wire === null)
+    const body = await readBody(event, encoding === "gzip");
+    if (body === null) {
       return fail(
         event,
         format,
@@ -116,22 +116,6 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
         RPC_INVALID_ARGUMENT,
         "request body too large",
       );
-    let body: Uint8Array = wire;
-    if (encoding === "gzip") {
-      try {
-        body = await gunzipAsync(wire, { maxOutputLength: MAX_BODY_BYTES });
-      } catch (error) {
-        if (error instanceof RangeError) {
-          return fail(
-            event,
-            format,
-            413,
-            RPC_INVALID_ARGUMENT,
-            "request body too large",
-          );
-        }
-        throw new Rejection("malformed gzip body");
-      }
     }
     const request = decodeTraceRequest(body, format);
     // «Store text» off: content is split off and dropped here, the span is accepted.
@@ -200,6 +184,24 @@ function fail(
   }
   setResponseHeader(event, "content-type", "application/json");
   return { code, message };
+}
+
+/**
+ * Reads the request body and gunzips it when asked; null when it is over {@link MAX_BODY_BYTES}
+ * (read or decompressed). Throws {@link Rejection} for a malformed gzip body.
+ */
+async function readBody(
+  event: H3Event,
+  gzipped: boolean,
+): Promise<Uint8Array | null> {
+  const wire = await readLimited(event);
+  if (wire === null || !gzipped) return wire;
+  try {
+    return await gunzipAsync(wire, { maxOutputLength: MAX_BODY_BYTES });
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw new Rejection("malformed gzip body");
+  }
 }
 
 /** Reads the request body, or null when it exceeds {@link MAX_BODY_BYTES} (also when chunked). */

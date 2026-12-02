@@ -89,7 +89,7 @@ export const SIGNAL_SUBJECT: Record<SignalId, string> = {
  * order, and an item that misses several signals is in each of them. An item with no missing
  * signal is in no group: it keeps its own explanation.
  */
-export function groupMissing(
+function groupMissing(
   parts: readonly (HiddenItem & { missing: readonly MissingSignal[] })[],
 ): SignalGroup[] {
   const groups = new Map<SignalId, SignalGroup>();

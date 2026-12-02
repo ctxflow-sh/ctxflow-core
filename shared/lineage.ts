@@ -164,6 +164,20 @@ export const OBSERVER_LEVELS = ["N1", "N2"] as const;
 export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
 
 /**
+ * Facts of one version of a source, the input of the version name (`displayName`, kind `version`).
+ * Computed at read time from event times only. `value` is the declared version; null when the
+ * version is told apart by its hash only (the hash itself is not exposed). `versionOrdinal` is the
+ * 1-based position in the series of the source in the environment: the versions the ingestion
+ * read, ordered by first `observed_at` (not the client's version). `firstSeenAt` is ISO 8601,
+ * null when no event that saw it has a time.
+ */
+export interface VersionFacts {
+  value: string | null;
+  versionOrdinal: number;
+  firstSeenAt: string | null;
+}
+
+/**
  * State of the source of an item NOW: its newest observer event, whatever the retrieval time. It
  * is context, not a verdict: C6 stays decided at t (`ItemLineage.sourceState`). The newest event
  * is taken across every source observer that names the source id (the verdict combines them too);
@@ -173,6 +187,8 @@ export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
 export interface LatestSource {
   /** Version of the source now; null when the observer sees none, or when it was deleted. */
   version: string | null;
+  /** Facts of `version` (or of the hash when the source declares no versions); null when not computable. */
+  versionFacts: VersionFacts | null;
   /** Source hash now (level N2); null at N1, or when it was deleted. */
   hash: string | null;
   /** When the source observer saw this state (ISO 8601). */
@@ -206,9 +222,17 @@ export interface ItemLineage {
     sourceName: string | null;
     hash: string | null;
     version: string | null;
+    /** Facts of that version (by version, else hash) in the series of its source; null when not in it. */
+    versionFacts: VersionFacts | null;
     level: ObserverLevel | null;
   };
   hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  /**
+   * The server looked the versions of this item up in the series of its source (it knew the
+   * source). False: no lookup happened, so a null `versionFacts` (here, on `published`, on `latest`
+   * and on the item's own `version`) says nothing about the ingestion.
+   */
+  versionsLookedUp: boolean;
   /** Source state now, read at query time; null = the source was never observed or has no id. */
   latest: LatestSource | null;
   confidence: (typeof LINEAGE_CONFIDENCES)[number];

@@ -1,4 +1,9 @@
+import { NO_VERSION } from "../../shared/version-key.ts";
+import { postTraces, waitNormalized } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
+
+/** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
+const NOT_A_VERSION_LABEL = /\d{4}-\d{2}-\d{2}|\.\d{6}|[0-9a-f]{8}/;
 
 /** Conversation of the `ctxobs` spike fixture: turn 1 retrieves 3 chunks, turn 2 calls `write_note`. */
 const CONVERSATION_KEY = "fb2f01c6-52f2-422d-9fe3-ec88c544abfa";
@@ -8,45 +13,76 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   context,
   seed,
   admin,
+  baseURL,
 }) => {
   test.setTimeout(240_000);
   const tenant = await seed.ingestedTenant("ctxobs");
   await seed.signIn(context, tenant);
 
-  const [conversation] = await admin<{ id: string }[]>`
-    select id::text from conversation
-    where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
-  const turns = await admin<{ id: string; seq: number }[]>`
-    select t.id::text, t.seq from turn t
-    where t.conversation_id = ${conversation?.id ?? "0"} order by t.seq`;
-  const [first, second] = turns;
-  expect(turns).toHaveLength(2);
-  const refs = (
-    await admin<{ item_ref: string }[]>`
-      select i.item_ref from context_item i join tool_call c on c.id = i.tool_call_id
-      where c.turn_id = ${first?.id ?? "0"} order by i.rank`
-  ).map((r) => r.item_ref);
-  expect(refs).toHaveLength(3);
+  // Links use the stable `ref` of the conversation and the turns, not the row ids (a replay
+  // gives the rows new ids): the SQL reads the refs, and the ids only find the chunks.
+  const { conversation, first, second, refs } =
+    await test.step("5-5 refs of the conversation and its turns", async () => {
+      const [conversation] = await admin<{ id: string; ref: string }[]>`
+      select id::text, ref from conversation
+      where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
+      const turns = await admin<{ id: string; ref: string; seq: number }[]>`
+      select t.id::text, t.ref, t.seq from turn t
+      where t.conversation_id = ${conversation?.id ?? "0"} order by t.seq`;
+      const [first, second] = turns;
+      expect(turns).toHaveLength(2);
+      const refs = (
+        await admin<{ item_ref: string }[]>`
+        select i.item_ref from context_item i join tool_call c on c.id = i.tool_call_id
+        where c.turn_id = ${first?.id ?? "0"} order by i.rank`
+      ).map((r) => r.item_ref);
+      expect(refs).toHaveLength(3);
+      return { conversation, first, second, refs };
+    });
 
   // Entry, as a new user would find it: the sidebar, then the project, then the environment.
   await page.goto("/");
   await page.getByTestId("nav-projects").click();
-  await page.getByTestId("project-row-ctxobs").getByRole("link").click();
+  // The whole row opens the project: click the slug cell, away from the name link.
+  await page
+    .getByTestId("project-row-ctxobs")
+    .getByRole("cell")
+    .nth(1)
+    .click({ force: true });
   await page.getByTestId("env-view-prod-conversations").click();
 
   // The 12 conversations of the fixture, newest first; open the one with a retrieval and a tool.
   await expect(page.getByTestId("conversation-list")).toBeVisible();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
-  await page
-    .locator(
-      `[data-testid="conversation-row"][data-conversation-id="${conversation?.id}"]`,
-    )
-    .getByTestId("conversation-link")
-    .click();
+  const row = page.locator(
+    `[data-testid="conversation-row"][data-conversation-ref="${conversation?.ref}"]`,
+  );
+
+  // The row is named by its first document (spec 5-1 section 7: turns that retrieved it, first
+  // retrieval, `source_id`), never by the conversation key.
+  await test.step("5-1 derived name of the conversation", async () => {
+    const [firstDocument] = await admin<{ source_id: string }[]>`
+      select nullif(i.declared_c1 ->> 'ctxflow.source_id', '') as source_id
+      from context_item i
+      join tool_call c on c.id = i.tool_call_id
+      join turn t on t.id = c.turn_id
+      where t.conversation_id = ${conversation?.id ?? "0"}
+        and nullif(i.declared_c1 ->> 'ctxflow.source_id', '') is not null
+      group by 1
+      order by count(distinct t.id) desc, min(coalesce(c.started_at, t.started_at)) asc nulls last, 1 asc
+      limit 1`;
+    expect(firstDocument?.source_id).toBeTruthy();
+    const name = row.getByTestId("conversation-name");
+    await expect(name).toContainText(firstDocument?.source_id ?? "");
+    await expect(name).not.toContainText(CONVERSATION_KEY);
+  });
+  // 5-4: the turn opens with reduced motion on, so the graph must show its final state at once.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await row.getByTestId("conversation-link").click();
 
   // The conversation opens on its first turn: one retrieval step with its 3 chunks.
-  await expect(page).toHaveURL(new RegExp(`/turns/${first?.id}$`));
-  await expect(page.getByTestId(`turn-tab-${first?.id}`)).toHaveAttribute(
+  await expect(page).toHaveURL(new RegExp(`/turns/${first?.ref}$`));
+  await expect(page.getByTestId(`turn-tab-${first?.ref}`)).toHaveAttribute(
     "aria-current",
     "step",
   );
@@ -63,9 +99,90 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     ).toBeVisible();
   }
 
+  // The lineage graph says what the list says: one chunk node per row, in the same state.
+  await test.step("5-4 lineage graph and reduced motion", async () => {
+    const rowOf = (ref: string) =>
+      context_.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`);
+    const states = new Map<string, string>();
+    for (const ref of refs) {
+      const state = await rowOf(ref).getAttribute("data-state");
+      expect(state).toBeTruthy();
+      states.set(ref, state ?? "");
+    }
+    // Open by itself with a stale or ambiguous chunk; folded behind its toggle otherwise.
+    const attention = [...states.values()].some(
+      (s) => s === "stale" || s === "ambiguous",
+    );
+    const graph = context_.getByTestId("lineage-graph");
+    const toggle = context_.getByTestId("lineage-graph-toggle");
+    await expect(graph).toHaveCount(attention ? 1 : 0);
+    // Opening it always starts the entrance, so this read does not depend on when the page
+    // mounted: fold it if it came open, then open it.
+    if (attention) {
+      await toggle.click();
+      await expect(graph).toHaveCount(0);
+    }
+    await toggle.click();
+    await expect(graph).toBeVisible();
+    const chunkNodes = graph.locator(
+      '[data-testid="graph-node"][data-kind="chunk"]',
+    );
+    // Reduced motion: the entrance is on (the graph is inside its 1.3 s window) yet nothing
+    // animates and the node is fully drawn. One read, no retry: a retry would pass once the
+    // window is over, with or without the media rule.
+    const probe = await chunkNodes.first().evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        entrance: el.closest(".lg-animating") !== null,
+        animation: style.animationName,
+        opacity: style.opacity,
+      };
+    });
+    expect(probe).toEqual({ entrance: true, animation: "none", opacity: "1" });
+    await expect(chunkNodes).toHaveCount(3);
+    for (const ref of refs) {
+      await expect(
+        graph.locator(
+          `[data-testid="graph-node"][data-kind="chunk"][data-ref="${ref}"]`,
+        ),
+      ).toHaveAttribute("data-state", states.get(ref) ?? "");
+    }
+    await page.emulateMedia({ reducedMotion: null });
+  });
+
+  // Two chunks of one document are told apart by their number in the document.
+  await test.step("5-1 chunks are distinguishable", async () => {
+    const rows = await context_.getByTestId("chunk-row").all();
+    const pairs = new Set<string>();
+    for (const chunk of rows) {
+      const document = await chunk.getByTestId("chunk-document").innerText();
+      const ordinal = await chunk.getByTestId("chunk-ordinal").innerText();
+      expect(ordinal).toMatch(/^chunk \d+$/i);
+      pairs.add(`${document}|${ordinal}`);
+    }
+    expect(pairs.size).toBe(3);
+  });
+
+  // The version of a chunk is a label, never a timestamp or a hash; the rows that show one are
+  // the rows whose span declared a version.
+  await test.step("5-1 readable version", async () => {
+    const [{ versioned }] = await admin<{ versioned: number }[]>`
+      select count(*)::int as versioned
+      from context_item i join tool_call c on c.id = i.tool_call_id
+      where c.turn_id = ${first?.id ?? "0"}
+        and nullif(nullif(i.declared_c1 ->> 'ctxflow.source_version', ''), ${NO_VERSION}) is not null`;
+    expect(versioned).toBeGreaterThan(0);
+    const labels = context_.getByTestId("chunk-version");
+    await expect(labels).toHaveCount(versioned);
+    for (const label of await labels.all()) {
+      await expect(label).toHaveText(/^v\d+/);
+      await expect(label).not.toHaveText(NOT_A_VERSION_LABEL);
+    }
+  });
+
   // The next turn, through the tabs: a tool call and no chunks.
-  await page.getByTestId(`turn-tab-${second?.id}`).click();
-  await expect(page).toHaveURL(new RegExp(`/turns/${second?.id}$`));
+  await page.getByTestId(`turn-tab-${second?.ref}`).click();
+  await expect(page).toHaveURL(new RegExp(`/turns/${second?.ref}$`));
   const tools = page.getByTestId("turn-tools");
   await expect(tools.getByTestId("call-row")).toHaveCount(1);
   await expect(tools).toContainText("write_note");
@@ -76,8 +193,493 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   );
   await expect(tools.getByTestId("call-status")).toHaveText("");
   await expect(page.getByTestId("chunk-row")).toHaveCount(0);
+  await expect(page.getByTestId("lineage-graph")).toHaveCount(0);
 
   // The way back keeps the list.
   await page.getByTestId("back-to-conversations").click();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);
+
+  // Documents: the versions column carries the label, not the declared value. The step relies on
+  // the default range (the whole fixture) and on the first page of 50 rows holding every document.
+  // A cell shows `versions[0]`, the version of the document's latest retrieval; it has a version
+  // when that value is neither empty nor `NO_VERSION`, the same rule as the UI (`declaredVersion`).
+  await test.step("5-1 documents versions", async () => {
+    const [{ documents, versioned }] = await admin<
+      { documents: number; versioned: number }[]
+    >`
+      select count(*)::int as documents,
+        count(*) filter (where top is not null and top <> ${NO_VERSION})::int as versioned
+      from (
+        select d.source_id,
+          (array_agg(v.version order by v.last_at desc, v.version) filter (where v.version is not null))[1] as top
+        from (
+          select distinct coalesce(nullif(i.declared_c1 ->> 'ctxflow.source_id', ''), '') as source_id
+          from context_item i where i.environment_id = ${tenant.environmentId}) d
+        left join (
+          select coalesce(source_id, '') as source_id, source_version as version,
+            max(retrieved_at) as last_at
+          from consulted_item
+          where environment_id = ${tenant.environmentId} and source_version is not null
+          group by 1, 2) v using (source_id)
+        group by d.source_id) docs`;
+    expect(documents).toBeGreaterThan(0);
+    await page.getByTestId("nav-documents").click();
+    await expect(page.getByTestId("catalog-doc-row")).toHaveCount(documents);
+    const cells = page.getByTestId("cell-versions");
+    await expect(cells).toHaveCount(documents);
+    await expect(cells.filter({ hasText: /^v\d+/ })).toHaveCount(versioned);
+    for (const cell of await cells.all()) {
+      await expect(cell).not.toHaveText(NOT_A_VERSION_LABEL);
+    }
+  });
+
+  // A turn with stale chunks: the graph counts them like the list and opens one from the keyboard.
+  // It needs observer events (the source state), so it runs on its own tenant and signs in last.
+  let observedEnvironmentId = "";
+  await test.step("5-4 stale chunks in the graph", async () => {
+    const observed = await seed.ingestedTenant("ctxobs", { observe: true });
+    observedEnvironmentId = observed.environmentId;
+    await seed.signIn(context, observed);
+    const [stale] = await admin<{ ref: string }[]>`
+      select t.ref from omission o join turn t on t.id = o.turn_id
+      where o.environment_id = ${observed.environmentId} and o.kind = 'stale_context'
+      group by t.ref, t.started_at order by t.started_at, t.ref limit 1`;
+    expect(stale?.ref).toBeTruthy();
+    await page.goto(
+      `/projects/${observed.projectId}/environments/${observed.environmentId}/turns/${stale?.ref}`,
+    );
+    const graph = page.getByTestId("lineage-graph");
+    await expect(graph).toBeVisible();
+    const staleRows = page.locator(
+      '[data-testid="chunk-row"][data-state="stale"]',
+    );
+    const staleNodes = graph.locator(
+      '[data-testid="graph-node"][data-kind="chunk"][data-state="stale"]',
+    );
+    await expect(staleRows.first()).toBeVisible();
+    const staleCount = await staleRows.count();
+    expect(staleCount).toBeGreaterThan(0);
+    await expect(staleNodes).toHaveCount(staleCount);
+    const node = staleNodes.first();
+    const ref = await node.getAttribute("data-ref");
+    await node.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.locator(
+        `[data-testid="chunk-row"][data-ref="${ref}"] [data-testid="chunk-toggle"]`,
+      ),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  // Sources: the level of an observer is an (i) of the Index column, never a column or a pill.
+  await test.step("5-1 sources without level", async () => {
+    // A source shows `vN` when the value of its latest read (the version, else the hash) is in
+    // the series the ingestion read (the `source_event` rows of the lineage rule).
+    const [{ sources, versioned }] = await admin<
+      { sources: number; versioned: number }[]
+    >`
+      with ev as (
+        select source_name, source_id, origin, observed_at, id,
+          coalesce(nullif(nullif(version, ''), ${NO_VERSION}), nullif(source_hash, '')) as val
+        from source_event where environment_id = ${observedEnvironmentId}),
+      latest as (
+        select distinct on (source_name, source_id) source_name, source_id, val
+        from ev order by source_name, source_id, observed_at desc, id desc)
+      select count(*)::int as sources,
+        count(*) filter (where val is not null and exists (
+          select 1 from ev e where e.source_id = latest.source_id and e.val = latest.val
+            and (e.origin = 'pipeline' or not exists (select 1 from ev p where p.origin = 'pipeline'))))::int as versioned
+      from latest`;
+    expect(versioned).toBeGreaterThan(0);
+    await page.getByTestId("nav-sources").click();
+    await expect(page.getByTestId("source-row")).toHaveCount(sources);
+    const cells = page.getByTestId("cell-version");
+    await expect(cells.filter({ hasText: /^v\d+/ })).toHaveCount(versioned);
+    for (const cell of await cells.all()) {
+      await expect(cell).not.toHaveText(NOT_A_VERSION_LABEL);
+    }
+    await expect(page.getByTestId("sources-table")).not.toContainText(
+      /\bN[12]\b|Level/,
+    );
+  });
+
+  await test.step("5-1 phone width, no page scroll", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const env = page.url().replace(/\/(sources|documents)(\?.*)?$/, "");
+    // Each view, and the rows it must show: an empty page cannot pass.
+    const views: { path: string; rows: string | null }[] = [
+      { path: "", rows: null },
+      { path: "/conversations", rows: "conversation-row" },
+      { path: `/turns/${first?.ref}`, rows: "chunk-row" },
+      // The fixture is from 18 Nov 2026 and Tools opens at 24 h (D18): the day of the fixture is the range.
+      {
+        path: "/tools?from=2026-11-18T00:00:00Z&to=2026-11-19T00:00:00Z",
+        rows: "action-row",
+      },
+      { path: "/documents", rows: "catalog-doc-row" },
+      { path: "/documents?tab=never-retrieved", rows: "never-doc-row" },
+      { path: "/sources", rows: "source-row" },
+      { path: "/index-health", rows: null },
+      { path: "/data-received", rows: null },
+      { path: "/keys", rows: null },
+    ];
+    for (const { path, rows } of views) {
+      await page.goto(`${env}${path}`);
+      if (rows !== null) {
+        await expect(page.getByTestId(rows).first(), path).toBeVisible();
+      } else {
+        await expect(page.getByTestId("view-title"), path).toBeVisible();
+      }
+      const width = await page.evaluate(
+        () => document.documentElement.scrollWidth,
+      );
+      expect(width, path).toBeLessThanOrEqual(390);
+    }
+    await page.goto(`${env}/conversations`);
+    await expect(page.getByTestId("filters-open")).toBeVisible();
+    await expect(page.getByTestId("issue-filter")).toHaveCount(1);
+    await expect(page.getByTestId("issue-filter")).toBeHidden();
+    await page.getByTestId("filters-open").click();
+    await expect(page.getByTestId("filters-sheet")).toBeVisible();
+    await expect(page.getByTestId("issue-filter")).toHaveCount(1);
+    await expect(page.getByTestId("issue-filter")).toBeVisible();
+  });
+  // A declared title wins over the derived name, in the conversation row and in the chunk rows.
+  // The SQL runs last: before, it would break the derived-name assertions above.
+  await test.step("5-2 declared titles win over derived names", async () => {
+    const conversationTitle = "Declared conversation title";
+    const documentTitle = "Declared document title";
+    await admin`
+      update conversation set title = ${conversationTitle}
+      where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
+    const items = await admin<{ item_ref: string; source_id: string | null }[]>`
+      select i.item_ref, nullif(i.declared_c1 ->> 'ctxflow.source_id', '') as source_id
+      from context_item i join tool_call c on c.id = i.tool_call_id
+      where c.turn_id = ${first?.id ?? "0"} order by i.rank`;
+    const sources = items.flatMap((i) =>
+      i.source_id === null ? [] : [i.source_id],
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    await admin`
+      update context_item
+      set declared_c1 = declared_c1 || jsonb_build_object('ctxflow.source_title', ${documentTitle}::text)
+      where environment_id = ${tenant.environmentId}
+        and declared_c1 ->> 'ctxflow.source_id' in ${admin(sources)}`;
+
+    // The 5-4 step signed in to the observed tenant: come back to the one the SQL changed.
+    await seed.signIn(context, tenant);
+    const env = `/projects/${tenant.projectId}/environments/${tenant.environmentId}`;
+    await page.goto(`${env}/conversations`);
+    const name = page
+      .locator(
+        `[data-testid="conversation-row"][data-conversation-ref="${conversation?.ref}"]`,
+      )
+      .getByTestId("conversation-name");
+    await expect(name).toContainText(conversationTitle);
+    await expect(name).not.toContainText(CONVERSATION_KEY);
+    for (const source of sources) await expect(name).not.toContainText(source);
+
+    await page.goto(`${env}/turns/${first?.ref}`);
+    for (const item of items) {
+      if (item.source_id === null) continue;
+      const document = page
+        .getByTestId("turn-context")
+        .locator(`[data-testid="chunk-row"][data-ref="${item.item_ref}"]`)
+        .getByTestId("chunk-document");
+      await expect(document).toContainText(documentTitle);
+      await expect(document).not.toContainText(item.source_id);
+    }
+  });
+
+  // A tool that read two records of a data source (C7), on a tenant whose only retrieval is that
+  // read (S4 comes from records): the turn names them `<source> · <id>`, the graph draws their
+  // nodes, and the turn is no `no_retrieval` omission. The same agent's turn with no read is one.
+  await test.step("6-1 records of a tool in the turn and the graph", async () => {
+    const source = "orders";
+    const ids = ["A-1", "A-2"];
+    const records = await seed.emptyTenant("records");
+    const str = (key: string, value: string) => ({
+      key,
+      value: { stringValue: value },
+    });
+    const list = (key: string, values: string[]) => ({
+      key,
+      value: {
+        arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+      },
+    });
+    const identity = (conversation: string) => [
+      str("user.id", "carol"),
+      str("session.id", conversation),
+    ];
+    const nano = (ms: number) =>
+      String((1_800_000_000_000n + BigInt(ms)) * 1_000_000n);
+    const span = (
+      id: string,
+      parent: string,
+      name: string,
+      from: number,
+      to: number,
+      attributes: (ReturnType<typeof str> | ReturnType<typeof list>)[],
+      trace = "6a",
+    ) => ({
+      traceId: trace.repeat(16),
+      spanId: id,
+      parentSpanId: parent,
+      name,
+      kind: 1,
+      startTimeUnixNano: nano(from),
+      endTimeUnixNano: nano(to),
+      attributes,
+      status: { code: 0 },
+    });
+    const res = await postTraces({ baseUrl: baseURL ?? "" }, records.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "records-agent")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span(
+                  "6a00000000000001",
+                  "",
+                  "agent.turn",
+                  0,
+                  9_000,
+                  identity("conv-rec"),
+                ),
+                span(
+                  "6a00000000000002",
+                  "6a00000000000001",
+                  "agent.tool_call",
+                  1_000,
+                  2_000,
+                  [
+                    ...identity("conv-rec"),
+                    str("tool.name", "lookup_orders"),
+                    str("ctxflow.data.kind", "sql"),
+                    str("ctxflow.data.source", source),
+                    list("ctxflow.data.record_ids", ids),
+                    list("ctxflow.data.record_versions", ["3", "4"]),
+                  ],
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    // The same agent, later, answers without reading anything.
+    const none = await postTraces({ baseUrl: baseURL ?? "" }, records.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "records-agent")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span(
+                  "6b00000000000001",
+                  "",
+                  "agent.turn",
+                  20_000,
+                  29_000,
+                  identity("conv-none"),
+                  "6b",
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(none.status).toBe(200);
+    await waitNormalized(admin, records);
+
+    const [recordTurn] = await admin<{ ref: string; id: string }[]>`
+      select t.ref, t.id::text from turn t
+      join conversation c on c.id = t.conversation_id
+      where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-rec'`;
+    expect(recordTurn?.ref).toBeTruthy();
+    const [bareTurn] = await admin<{ id: string }[]>`
+      select t.id::text from turn t
+      join conversation c on c.id = t.conversation_id
+      where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-none'`;
+    expect(bareTurn?.id).toBeTruthy();
+    const noRetrievalOf = async (turnId: string | undefined) => {
+      const [row] = await admin<{ n: number }[]>`
+        select count(*)::int as n from omission
+        where turn_id = ${turnId ?? "0"} and kind = 'no_retrieval'`;
+      return row?.n;
+    };
+    expect(await noRetrievalOf(recordTurn?.id)).toBe(0);
+    expect(await noRetrievalOf(bareTurn?.id)).toBe(1);
+
+    // The phone step above left the page narrow, where the graph groups a source's items.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await seed.signIn(context, records);
+    await page.goto(
+      `/projects/${records.projectId}/environments/${records.environmentId}/turns/${recordTurn?.ref}`,
+    );
+    const rows = page.getByTestId("turn-context").getByTestId("chunk-row");
+    await expect(rows).toHaveCount(ids.length);
+    for (const id of ids) {
+      const row = page.locator(
+        `[data-testid="chunk-row"][data-kind="record"][data-ref="${source}/${id}"]`,
+      );
+      await expect(row.getByTestId("chunk-document")).toHaveText(
+        `${source} · ${id}`,
+      );
+    }
+    // No `no_retrieval` mark in the turn: the summary has no "No retrieval" part.
+    await expect(page.getByTestId("turn-summary")).not.toContainText(
+      /No retrieval/,
+    );
+
+    const graph = page.getByTestId("lineage-graph");
+    if ((await graph.count()) === 0) {
+      await page.getByTestId("lineage-graph-toggle").click();
+    }
+    await expect(graph).toBeVisible();
+    await expect(
+      graph.locator('[data-testid="graph-node"][data-kind="record"]'),
+    ).toHaveCount(ids.length);
+    for (const id of ids) {
+      await expect(
+        graph.locator(
+          `[data-testid="graph-node"][data-kind="record"][data-ref="${source}/${id}"]`,
+        ),
+      ).toHaveCount(1);
+    }
+  });
+  // A tool that POSTs to an API and wrote a record: the turn lists its call under the tool with the
+  // "write" mark, and Records says the last version written and by whom. Records reads a window
+  // that ends now (30 days at most), so the spans are dated minutes ago, not in a fixed year.
+  await test.step("6-2 operations in the turn and the writer in Records", async () => {
+    const calls = await seed.emptyTenant("calls");
+    const str = (key: string, value: string) => ({
+      key,
+      value: { stringValue: value },
+    });
+    const list = (key: string, values: string[]) => ({
+      key,
+      value: {
+        arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+      },
+    });
+    const base = BigInt(Date.now() - 10 * 60_000);
+    const nano = (ms: number) => String((base + BigInt(ms)) * 1_000_000n);
+    const trace = "7c".repeat(16);
+    const span = (
+      id: string,
+      parent: string,
+      name: string,
+      kind: number,
+      from: number,
+      to: number,
+      attributes: (ReturnType<typeof str> | ReturnType<typeof list>)[],
+    ) => ({
+      traceId: trace,
+      spanId: id,
+      parentSpanId: parent,
+      name,
+      kind,
+      startTimeUnixNano: nano(from),
+      endTimeUnixNano: nano(to),
+      attributes,
+      status: { code: 0 },
+    });
+    const identity = [str("user.id", "dave"), str("session.id", "conv-calls")];
+    const res = await postTraces({ baseUrl: baseURL ?? "" }, calls.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "orders-pipeline")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span(
+                  "7c00000000000001",
+                  "",
+                  "agent.turn",
+                  1,
+                  0,
+                  9_000,
+                  identity,
+                ),
+                span(
+                  "7c00000000000002",
+                  "7c00000000000001",
+                  "agent.tool_call",
+                  1,
+                  1_000,
+                  3_000,
+                  [...identity, str("tool.name", "update_customer")],
+                ),
+                span(
+                  "7c00000000000003",
+                  "7c00000000000002",
+                  "POST",
+                  3,
+                  1_100,
+                  1_220,
+                  [
+                    str("http.request.method", "POST"),
+                    str("url.template", "/customers/{id}"),
+                    str("server.address", "api.example.com"),
+                  ],
+                ),
+                span(
+                  "7c00000000000004",
+                  "7c00000000000002",
+                  "data.write",
+                  1,
+                  2_000,
+                  2_050,
+                  [
+                    str("ctxflow.data.source", "customers"),
+                    list("ctxflow.data.record_ids", ["1003"]),
+                    list("ctxflow.data.record_versions", ["8"]),
+                  ],
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    await waitNormalized(admin, calls);
+    const [callTurn] = await admin<{ ref: string }[]>`
+      select ref from turn where environment_id = ${calls.environmentId}`;
+    expect(callTurn?.ref).toBeTruthy();
+
+    await seed.signIn(context, calls);
+    await page.goto(
+      `/projects/${calls.projectId}/environments/${calls.environmentId}/turns/${callTurn?.ref}`,
+    );
+    const post = page
+      .getByTestId("operation")
+      .and(page.locator('[data-protocol="http"][data-method="POST"]'));
+    await expect(post).toHaveCount(1);
+    await expect(post.getByTestId("operation-access")).toHaveAttribute(
+      "data-access",
+      "write",
+    );
+    await expect(post.getByTestId("operation-access")).toContainText("write");
+
+    await page.goto(
+      `/projects/${calls.projectId}/environments/${calls.environmentId}/records`,
+    );
+    const record = page.locator(
+      '[data-testid="record-version-row"][data-record="customers/1003"]',
+    );
+    await expect(record).toHaveCount(1);
+    await expect(record.getByTestId("record-last-written")).toHaveText("v8");
+    await expect(record.getByTestId("record-writer")).toHaveText(
+      "orders-pipeline",
+    );
+  });
 });

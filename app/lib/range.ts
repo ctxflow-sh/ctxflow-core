@@ -36,7 +36,7 @@ export function isTimeBound(value: string): boolean {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The exclusive upper bound of an inclusive day: the start of the next day, as an ISO time. */
-export function endOfDay(day: string): string {
+function endOfDay(day: string): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString();
 }
 

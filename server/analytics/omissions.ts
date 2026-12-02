@@ -44,6 +44,7 @@ import {
 } from "./lineage";
 import { anyRetrievalCall, presentSignals, unavailableWhy } from "./metrics";
 import { sliceFilters } from "./slice";
+import { conversation, turn } from "../db/schema";
 import { omission } from "./views";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
@@ -108,8 +109,12 @@ function selectRows(tx: TenantTx, where: SQL[], limit?: number) {
       // Text of the exact timestamp: the cursor must not lose the microseconds.
       occurredAtText: sql<string>`${omission.occurredAt}::text`,
       subjectMd5: subjectKey,
+      turnRef: turn.ref,
+      conversationRef: conversation.ref,
     })
     .from(omission)
+    .innerJoin(turn, eq(turn.id, omission.turnId))
+    .leftJoin(conversation, eq(conversation.id, omission.conversationId))
     .where(and(...where))
     .orderBy(
       desc(omission.occurredAt),
@@ -135,7 +140,9 @@ function toOmission(row: OmissionRow): Omission {
   if (kind === undefined) throw new Error(`unknown omission kind ${row.kind}`);
   return {
     turnId: row.turnId,
+    turnRef: row.turnRef,
     conversationId: row.conversationId,
+    conversationRef: row.conversationRef,
     agentId: row.agentId,
     occurredAt: row.occurredAt.toISOString(),
     kind,

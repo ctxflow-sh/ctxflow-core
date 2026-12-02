@@ -2,6 +2,7 @@
 /** Aggregate counts above the actions list: totals and calls per tool. */
 import StatTile from "@/components/views/StatTile.vue";
 import type { ActionsSummary } from "#shared/actions";
+import { toolLabel } from "@/lib/turn-view";
 
 const props = defineProps<{ summary: ActionsSummary }>();
 const peak = computed(() =>
@@ -41,7 +42,7 @@ const peak = computed(() =>
           :key="t.toolName"
           class="grid grid-cols-[9.5rem_1fr_auto] items-center gap-2 text-xs"
         >
-          <code class="truncate font-mono">{{ t.toolName }}</code>
+          <code class="truncate font-mono">{{ toolLabel(t.toolName) }}</code>
           <div
             class="h-1.5 overflow-hidden rounded-full bg-muted"
             aria-hidden="true"
