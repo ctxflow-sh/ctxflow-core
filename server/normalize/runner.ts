@@ -429,6 +429,7 @@ async function processEvents(
     toolCalls: [],
     contextItems: [],
     operations: [],
+    recordWrites: [],
   };
   for (const drafts of drafted.perTrace.values()) {
     drafted.aggregate.indexEvents.push(
@@ -444,6 +445,7 @@ async function processEvents(
     trace.toolCalls.push(...merged.toolCalls);
     trace.contextItems.push(...merged.contextItems);
     trace.operations.push(...merged.operations);
+    trace.recordWrites.push(...merged.recordWrites);
   }
   const { aggregate } = drafted;
   await writeEntities(tx, chain, traceIds, trace, aggregate);

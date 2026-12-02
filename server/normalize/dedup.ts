@@ -81,6 +81,7 @@ import type {
   PrincipalDraft,
   Entities,
   LlmCallDraft,
+  RecordWriteLink,
   ResolvedOperation,
   ToolCallDraft,
   TurnDraft,
@@ -90,10 +91,10 @@ import type {
 export type TraceEntities = Pick<
   Entities,
   "turns" | "toolCalls" | "contextItems"
-> & { operations: ResolvedOperation[] };
+> & { operations: ResolvedOperation[]; recordWrites: RecordWriteLink[] };
 
 /** The turn, tool calls and items of a trace, before its operations. */
-type TurnEntities = Omit<TraceEntities, "operations">;
+type TurnEntities = Omit<TraceEntities, "operations" | "recordWrites">;
 
 const NOTHING: TurnEntities = { turns: [], toolCalls: [], contextItems: [] };
 
@@ -827,6 +828,31 @@ function dedupTurn(
 }
 
 /**
+ * The `data.write` spans of the trace, each with the tool call it ran in: the nearest ancestor
+ * span that is (or was merged into) a tool call. With no turn there is no tool call.
+ */
+function linkRecordWrites(
+  drafts: readonly Entities[],
+  index: SpanIndex,
+  spanMap: ReadonlyMap<string, string>,
+): RecordWriteLink[] {
+  const seen = new Map<string, RecordWriteLink>();
+  for (const e of drafts.flatMap((d) => d.sourceEvents)) {
+    if (e.traceRef === undefined || e.spanRef === undefined) continue;
+    const key = `${e.traceRef}/${e.spanRef}`;
+    if (seen.has(key)) continue;
+    const tool = index.findAncestor(e.spanRef, (a) => spanMap.has(a));
+    const toolSpanRef = tool === undefined ? undefined : spanMap.get(tool);
+    seen.set(key, {
+      traceId: e.traceRef,
+      spanRef: e.spanRef,
+      ...(toolSpanRef === undefined ? {} : { toolSpanRef }),
+    });
+  }
+  return [...seen.values()];
+}
+
+/**
  * Unites the drafts of one trace (see the file header and `operations.ts`). `spans` are all the
  * spans of the trace, also those no adapter described.
  */
@@ -841,9 +867,16 @@ export function dedup(
     index,
     { hasTurn: core.turns.length > 0, toolSpanOf: (s) => spanMap.get(s) },
   );
+  const recordWrites = linkRecordWrites(drafts, index, spanMap);
+  // A `data.write` under a tool is a write of that tool (D17).
+  const written = new Map<string, "write"[]>();
+  for (const w of recordWrites) {
+    if (w.toolSpanRef !== undefined) written.set(w.toolSpanRef, ["write"]);
+  }
   return {
     ...core,
-    toolCalls: withToolAccess(core.toolCalls, operations),
+    toolCalls: withToolAccess(core.toolCalls, operations, written),
     operations,
+    recordWrites,
   };
 }

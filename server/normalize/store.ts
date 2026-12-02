@@ -48,6 +48,7 @@ import {
   type ObservedEventDraft,
   type PrincipalDraft,
   type Provenance,
+  type RecordWriteLink,
   type ResolvedOperation,
   type SignalKind,
   type SourceEventDraft,
@@ -812,6 +813,8 @@ async function insertObserverEvents(
       sourceName: d.sourceName,
       sourceId: d.sourceId,
       kind: d.kind,
+      traceRef: d.traceRef ?? null,
+      spanRef: d.spanRef ?? null,
       ...observedColumns(d),
       sourceHash: d.sourceHash,
       etag: d.etag,
@@ -830,6 +833,34 @@ async function insertObserverEvents(
     if (d.sourceId !== undefined) touched.add(d.sourceId);
   }
   await expandDocumentDeletes(tx, chain, [...touched]);
+}
+
+/**
+ * Sets the tool call (its span) each `data.write` record event ran in, for the traces rebuilt: a
+ * write outside a tool, or in a trace that lost its turn, gets null. The event rows are insert
+ * only (they come from the new spans of a batch), so this runs after them and after every rebuild.
+ */
+async function linkRecordWrites(
+  tx: TenantTx,
+  chain: LedgerContext,
+  writes: readonly RecordWriteLink[],
+): Promise<void> {
+  for (const part of chunks(writes)) {
+    const values = sql.join(
+      part.map(
+        (w) =>
+          sql`(${w.traceId}, ${w.spanRef}, ${w.toolSpanRef ?? null}::text)`,
+      ),
+      sql`, `,
+    );
+    await tx.execute(sql`
+      update source_event se set tool_span_ref = v.tool_span_ref
+      from (values ${values}) as v(trace_ref, span_ref, tool_span_ref)
+      where se.tenant_id = ${chain.tenantId} and se.project_id = ${chain.projectId}
+        and se.environment_id = ${chain.environmentId} and se.kind = 'record'
+        and se.trace_ref = v.trace_ref and se.span_ref = v.span_ref
+        and se.tool_span_ref is distinct from v.tool_span_ref`);
+  }
 }
 
 /**
@@ -1250,6 +1281,7 @@ export async function writeEntities(
     aggregate.indexEvents,
     aggregate.sourceEvents,
   );
+  await linkRecordWrites(tx, chain, trace.recordWrites);
   await upsertSignals(tx, chain, signals);
   if (traceIds.length > 0) await deriveSignals(tx, chain, traceIds);
 

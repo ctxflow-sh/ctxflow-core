@@ -168,6 +168,8 @@ export const sourceEvent = pgTable(
      */
     traceRef: text("trace_ref"),
     spanRef: text("span_ref"),
+    /** Span of the tool call the `data.write` ran in (the `tool_call.span_ref` of the trace's turn); null outside a tool. */
+    toolSpanRef: text("tool_span_ref"),
     ...observed,
     /** Hash of the original computed in the customer's network (level N2). */
     sourceHash: text("source_hash"),
@@ -206,6 +208,10 @@ export const sourceEvent = pgTable(
     index("source_event_pipeline_idx")
       .on(t.tenantId, t.projectId, t.environmentId)
       .where(sql`${t.origin} = 'pipeline'`),
+    /** Writes of one trace: a rebuild by `trace_ref` and the join to the turn. */
+    index("source_event_trace_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.traceRef)
+      .where(sql`${t.traceRef} is not null`),
     /** By source id in every source (the C6 lookup of a context item has no source name). */
     index("source_event_source_only_idx").on(
       t.tenantId,

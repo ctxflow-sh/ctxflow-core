@@ -101,8 +101,9 @@ const NAME = "ctxflow";
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
 // 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
 // 17: an `mcp.tool` span names its server (6-2, D19).
+// 19: a `data.write` record event carries its trace and span (6-2 T10).
 // 18: a tool span with no name is the tool call "unknown"; a tool span carries `ctxflow.data.operation` (6-2, R5, D13).
-const VERSION = "18";
+const VERSION = "19";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -759,6 +760,8 @@ function addRecordWrite(ctx: Ctx): void {
       sourceName: writerName(ctx),
       sourceId: `${declared.source}/${id}`,
       kind: "record",
+      traceRef: span.traceId,
+      spanRef: span.spanId,
       ...(version === undefined ? {} : { version }),
       prov,
     });

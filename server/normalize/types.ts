@@ -347,6 +347,9 @@ export interface SourceEventDraft extends ObservedEventDraft {
   etag?: string;
   lastModified?: string;
   size?: number;
+  /** Trace and span of the `data.write` that reported a record event (6-2); absent for the other events. */
+  traceRef?: string;
+  spanRef?: string;
 }
 /**
  * What an `ingest.chunk`, `ingest.upsert` or `ingest.delete` span says about chunks (ADR-013): the
@@ -425,6 +428,16 @@ export interface ResolvedOperation extends OperationDraft {
   toolSpanRef?: string;
   llmCallRef?: string;
   modelTransport: boolean;
+}
+
+/**
+ * A `data.write` span of a trace and the tool call it ran in (6-2 T10): `toolSpanRef` is the final
+ * span of the nearest enclosing tool call, absent when the write is outside a tool or the trace has no turn.
+ */
+export interface RecordWriteLink {
+  traceId: string;
+  spanRef: string;
+  toolSpanRef?: string;
 }
 
 /** A signal read from one span (S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */
