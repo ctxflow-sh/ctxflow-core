@@ -109,7 +109,7 @@ curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
 
 Data is not instant. The SDK (or the collector) sends spans after the turn ends. Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete.
 
-To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11. An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
+To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11, plus calls, record reads and record writes (`derived`). An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
 
 | Field                                          | Meaning                                                                                                                                              |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |

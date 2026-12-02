@@ -74,7 +74,7 @@ export function buildCapabilities(
   environmentId: string,
   rows: readonly SignalSeen[],
   ignoredAttributes: IgnoredAttributes = noIgnoredAttributes(),
-  derived: DerivedCapability[] = [],
+  derived: DerivedCapability[],
 ): EnvironmentCapabilities {
   const seen = new Map(rows.map((r) => [r.signal, r]));
   const turnsLastSeen = seen.get("S1")?.lastSeen ?? null;

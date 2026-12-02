@@ -421,6 +421,13 @@
       "when": 1798000000000,
       "tag": "0059_record_writers_one_source",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798100000000,
+      "tag": "0060_record_partial_indexes",
+      "breakpoints": true
     }
   ]
 }

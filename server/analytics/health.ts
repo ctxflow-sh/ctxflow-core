@@ -10,6 +10,7 @@ import { and, count, eq, inArray, max, sql, type SQL } from "drizzle-orm";
 import { UNNAMED_TOOL, type AgentRef } from "#shared/agent-read";
 import {
   SIGNAL_CATALOG,
+  noIgnoredAttributes,
   type EnvironmentCapabilities,
   type SignalId,
 } from "#shared/capabilities";
@@ -331,7 +332,12 @@ async function capabilitiesOf(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<EnvironmentCapabilities> {
-  return buildCapabilities(chain.environmentId, await signalRows(tx, chain));
+  return buildCapabilities(
+    chain.environmentId,
+    await signalRows(tx, chain),
+    noIgnoredAttributes(),
+    [],
+  );
 }
 
 /** The figures that are unavailable for a signal this version collects, with that signal. */

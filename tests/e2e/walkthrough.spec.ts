@@ -560,7 +560,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     const recordReads = page.getByTestId("received-row-record_reads");
     await expect(recordReads).toHaveAttribute("data-state", "active");
     await expect(recordReads.getByTestId("received-state")).toHaveText(
-      /receiving|silent/,
+      "receiving",
     );
     await expect(recordReads.getByTestId("received-last-seen")).not.toHaveText(
       "—",

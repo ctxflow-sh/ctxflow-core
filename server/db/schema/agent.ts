@@ -564,6 +564,10 @@ export const contextItem = pgTable(
       "cascade",
     ),
     uniqueIndex("context_item_key_uq").on(t.toolCallId, t.rank),
+    // Serves "has the environment read a record" (Data received): only the record rows are in it.
+    index("context_item_record_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.id)
+      .where(sql`${t.kind} = 'record'`),
   ],
 );
 
