@@ -34,6 +34,7 @@ defineProps<{ page: ToolStatsPage }>();
         <TableRow>
           <TableHead>Tool</TableHead>
           <TableHead class="text-right">Calls</TableHead>
+          <TableHead class="text-right">Failed</TableHead>
           <TableHead class="text-right">Reads</TableHead>
           <TableHead class="text-right">Writes</TableHead>
           <TableHead class="text-right">Unknown</TableHead>
@@ -72,7 +73,7 @@ defineProps<{ page: ToolStatsPage }>();
                   :data-protocol="d.protocol"
                   :data-access="d.access"
                 >
-                  <span class="break-all text-foreground">{{
+                  <span class="[overflow-wrap:anywhere] text-foreground">{{
                     targetText(d)
                   }}</span>
                   <span v-if="d.templateDerived">derived</span>
@@ -95,10 +96,15 @@ defineProps<{ page: ToolStatsPage }>();
             class="text-right tabular-nums"
             data-label="Calls"
             data-testid="tool-stats-calls"
-            >{{ t.calls
-            }}<span v-if="t.failures > 0" class="text-destructive">
-              · {{ t.failures }} failed</span
-            ></TableCell
+            >{{ t.calls }}</TableCell
+          >
+          <TableCell
+            :class="[CARD_CELL, CARD_LABELLED]"
+            :data-failed="t.failures > 0"
+            class="text-right tabular-nums data-[failed=true]:text-destructive"
+            data-label="Failed"
+            data-testid="tool-stats-failures"
+            >{{ t.failures }}</TableCell
           >
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"

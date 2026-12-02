@@ -434,26 +434,37 @@ export function hasActivity(a: CallActivity): boolean {
   return a.operations.length > 0 || a.writes.length > 0;
 }
 
+/** `host` or `host:port`; null without a host. */
+function hostPort(host: string | null, port: number | null): string | null {
+  if (host === null) return null;
+  return port === null ? host : `${host}:${port}`;
+}
+
+/** The words that name a call: method, then target; empty when it has neither. */
+function methodTarget(method: string | null, target: string | null): string {
+  return [method, target].filter((p) => p !== null).join(" ");
+}
+
+/** Parts of the line of an HTTP call; one with nothing at all reads `HTTP` (AC18). */
+function httpParts(op: OperationView): string[] {
+  const head = methodTarget(op.method, op.target);
+  const host = hostPort(op.host, op.port);
+  if (head === "" && host === null) return ["HTTP"];
+  const status = op.statusCode === null ? "" : String(op.statusCode);
+  return [head, host ?? "", status];
+}
+
 /**
  * The line of an operation, parts joined by ` · `: `POST /customers/1003 · api.example.com · 201 ·
  * 120 ms`, `UPDATE client.orders · postgresql · 12 ms`, `resources/read · files-mcp · file:///a.pdf`. A
- * part the span did not report is left out; an HTTP call with nothing at all reads `HTTP` (AC18).
+ * part the span did not report is left out.
  */
 export function operationText(op: OperationView): string {
   const parts: string[] = [];
   if (op.protocol === "http") {
-    const head = [op.method, op.target].filter((p) => p !== null).join(" ");
-    const host =
-      op.host === null
-        ? null
-        : op.port === null
-          ? op.host
-          : `${op.host}:${op.port}`;
-    parts.push(head, host ?? "");
-    if (op.statusCode !== null) parts.push(String(op.statusCode));
-    if (head === "" && host === null) parts[0] = "HTTP";
+    parts.push(...httpParts(op));
   } else if (op.protocol === "db") {
-    const head = [op.method, op.target].filter((p) => p !== null).join(" ");
+    const head = methodTarget(op.method, op.target);
     parts.push(head === "" ? "Database" : head, op.system ?? "");
   } else {
     parts.push(op.method ?? "MCP", op.serverName ?? "", op.target ?? "");
@@ -483,7 +494,7 @@ export function writeText(w: {
 }): string {
   const record = w.source === "" ? w.id : `${w.source} · ${w.id}`;
   const version = writtenVersion(w.version);
-  return `wrote ${record}${version === null ? "" : ` ${version}`}`;
+  return ["wrote", record, version ?? ""].filter((p) => p !== "").join(" ");
 }
 
 /** The note of a tool that declared an operation: `declared read · observed write` when they differ. */
@@ -502,6 +513,19 @@ export function formatStat(ms: number | null): string {
   return ms === null ? "" : formatMs(Math.round(ms));
 }
 
+const TARGET_FALLBACK = { http: "HTTP", db: "Database", mcp: "MCP" } as const;
+
+/** Parts after the method and target of a destination, by protocol: an MCP call names its server and resource. */
+const TARGET_PARTS = {
+  http: (head: string, t: { host: string | null }) => [head, t.host ?? ""],
+  db: (head: string, t: { system?: string | null }) => [head, t.system ?? ""],
+  mcp: (head: string, t: { host: string | null; target: string | null }) => [
+    head,
+    t.host ?? "",
+    t.target ?? "",
+  ],
+} as const;
+
 /**
  * The destination of a group of calls (Tools, App calls): `POST /customers/{id} · api.example.com`,
  * `UPDATE client.orders · postgresql`, `resources/read · files-mcp · file:///a.pdf`. A part the
@@ -514,20 +538,11 @@ export function targetText(t: {
   system?: string | null;
   target: string | null;
 }): string {
-  const head = [t.method ?? null, t.protocol === "mcp" ? null : t.target]
-    .filter((p) => p !== null)
-    .join(" ");
-  const parts =
-    t.protocol === "db"
-      ? [head, t.system ?? ""]
-      : t.protocol === "mcp"
-        ? [head, t.host ?? "", t.target ?? ""]
-        : [head, t.host ?? ""];
+  const head = methodTarget(
+    t.method ?? null,
+    t.protocol === "mcp" ? null : t.target,
+  );
+  const parts = TARGET_PARTS[t.protocol](head, t);
   const text = parts.filter((p) => p !== "").join(" · ");
-  if (text !== "") return text;
-  return t.protocol === "http"
-    ? "HTTP"
-    : t.protocol === "db"
-      ? "Database"
-      : "MCP";
+  return text === "" ? TARGET_FALLBACK[t.protocol] : text;
 }

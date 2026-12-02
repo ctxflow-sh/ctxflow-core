@@ -6,10 +6,15 @@
  * JSON-RPC transport of an MCP call is folded under it. Never content: the DTO carries none.
  */
 import type { OperationView } from "#shared/call-operations";
+import { formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { accessMark, operationText } from "@/lib/turn-view";
 
-defineProps<{ op: OperationView }>();
+defineProps<{
+  op: OperationView;
+  /** Show when the call started (App calls, where no turn dates it). */
+  showTime?: boolean;
+}>();
 </script>
 
 <template>
@@ -22,9 +27,17 @@ defineProps<{ op: OperationView }>();
     :data-status="op.status ?? 'unknown'"
   >
     <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-      <span class="min-w-0 break-all" data-testid="operation-text">{{
-        operationText(op)
-      }}</span>
+      <span
+        class="min-w-0 [overflow-wrap:anywhere]"
+        data-testid="operation-text"
+        >{{ operationText(op) }}</span
+      >
+      <span
+        v-if="showTime"
+        class="text-xs text-muted-foreground"
+        data-testid="operation-time"
+        >{{ formatDateTime(op.startedAt) }}</span
+      >
       <span
         v-if="op.status === 'error'"
         class="text-sm font-medium text-destructive"
