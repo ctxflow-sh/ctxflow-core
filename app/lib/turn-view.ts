@@ -473,9 +473,11 @@ export function operationText(op: OperationView): string {
   return parts.filter((p) => p !== "").join(" · ");
 }
 
-/** The mark of an operation's access: `write` says by method when the method decided it. */
+/** The mark of an operation's access: an HTTP `write` says by method when the method decided it; a database verb is plain. */
 export function accessMark(op: OperationView): string {
-  return op.access === "write" && op.accessBasis === "method"
+  return op.protocol === "http" &&
+    op.access === "write" &&
+    op.accessBasis === "method"
     ? "write (by method)"
     : op.access;
 }
