@@ -494,6 +494,10 @@ export const callOperation = pgTable(
       t.targetTemplate,
       t.startedAt,
     ),
+    // App traffic is the rows with no turn: a window scan reads those only, not every call of the turns.
+    index("call_operation_app_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.startedAt)
+      .where(sql`${t.turnId} is null`),
   ],
 );
 

@@ -170,6 +170,13 @@ export const sourceEvent = pgTable(
     spanRef: text("span_ref"),
     /** Span of the tool call the `data.write` ran in (the `tool_call.span_ref` of the trace's turn); null outside a tool. */
     toolSpanRef: text("tool_span_ref"),
+    /**
+     * A `record` event: the declared `ctxflow.data.source` and the record id it wrote, stored apart
+     * because `source_id` is `<source>/<id>` and either part may hold a `/`, so it cannot be split.
+     * Null for a `document`.
+     */
+    dataSource: text("data_source"),
+    recordId: text("record_id"),
     ...observed,
     /** Hash of the original computed in the customer's network (level N2). */
     sourceHash: text("source_hash"),
