@@ -17,7 +17,12 @@ import {
   type OperationDraft,
   type Provenance,
 } from "../types";
-import { DERIVED_URL_SOURCE_KEY, nanoToDate, nonEmpty } from "../values";
+import {
+  DERIVED_URL_SOURCE_KEY,
+  mcpServerName,
+  nanoToDate,
+  nonEmpty,
+} from "../values";
 import { MODEL_TRANSPORT_OPERATIONS, pairId } from "./otel-genai";
 
 /**
@@ -56,9 +61,6 @@ const SERVER_TO_CLIENT_METHODS: ReadonlySet<string> = new Set([
   "roots/list",
   "elicitation/create",
 ]);
-/** Name of an MCP server that tells nothing about itself (D19). */
-export const UNKNOWN_MCP_SERVER = "Unknown server";
-
 const HTTP_KEYS = [
   "http.request.method",
   "http.method",
@@ -235,22 +237,6 @@ function dbOperation(input: AdapterInput, prov: Provenance): OperationDraft {
     accessBasis: basis,
     protocolCall: false,
   };
-}
-
-/** Server of an MCP call by side (D19): a server span names itself, a client span names its address. */
-function mcpServerName(
-  side: "client" | "server",
-  service: string | undefined,
-  address: string | undefined,
-  port: number | undefined,
-): string | undefined {
-  if (side === "server") {
-    return service === undefined || service.startsWith("unknown_service")
-      ? UNKNOWN_MCP_SERVER
-      : service;
-  }
-  if (address === undefined) return undefined;
-  return port === undefined ? address : `${address}:${port}`;
 }
 
 /**

@@ -497,6 +497,7 @@ async function upsertToolCalls(
           endedAt: d.endedAt ?? null,
           pairId: d.pairId ?? null,
           remote: d.remote,
+          serverName: d.serverName ?? null,
           ...provColumns(d.prov),
         })),
       )
@@ -511,6 +512,7 @@ async function upsertToolCalls(
           endedAt: excluded(toolCall.endedAt),
           pairId: excluded(toolCall.pairId),
           remote: excluded(toolCall.remote),
+          serverName: excluded(toolCall.serverName),
           ...prov.set,
         },
         setWhere: anyChange(
@@ -522,6 +524,7 @@ async function upsertToolCalls(
           toolCall.endedAt,
           toolCall.pairId,
           toolCall.remote,
+          toolCall.serverName,
           ...prov.columns,
         ),
       });

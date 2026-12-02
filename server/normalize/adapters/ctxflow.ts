@@ -77,6 +77,7 @@ import {
   stringifyScalars,
   tokenCount,
   isRemoteCall,
+  mcpServerName,
 } from "../values";
 
 /**
@@ -97,7 +98,8 @@ const NAME = "ctxflow";
 // item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
 // 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
-const VERSION = "16";
+// 17: an `mcp.tool` span names its server (6-2, D19).
+const VERSION = "17";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -300,6 +302,15 @@ function toolCallOf(
   fields: Pick<ToolCallDraft, "toolName" | "kind" | "side" | "status" | "prov">,
 ): ToolCallDraft {
   const { span } = ctx.input;
+  // An `mcp.tool` span is the server side of an MCP call: it names its server (6-2, D19).
+  const serverName = ctx.shape.isMcpTool
+    ? mcpServerName(
+        "server",
+        nonEmpty(ctx.input.resourceAttributes.string("service.name")),
+        undefined,
+        undefined,
+      )
+    : undefined;
   return {
     traceId: span.traceId,
     spanRef: span.spanId,
@@ -310,6 +321,7 @@ function toolCallOf(
       ctx.shape.isClientName ||
       ctx.shape.isMcpTool ||
       isRemoteCall(span.kind, ctx.input.spanAttributes.keys()),
+    ...(serverName === undefined ? {} : { serverName }),
     ...fields,
   };
 }

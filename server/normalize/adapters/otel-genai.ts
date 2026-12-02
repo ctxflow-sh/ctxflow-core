@@ -10,8 +10,10 @@ import {
   nanoToDate,
   firstNonEmpty,
   isRemoteCall,
+  mcpServerName,
   nonEmpty,
   tokenCount,
+  UNKNOWN_MCP_SERVER,
 } from "../values";
 import { titleOf } from "../../semconv";
 import { declaresRecordRead } from "../data-records";
@@ -62,7 +64,8 @@ import {
 
 const ADAPTER = "otel-genai";
 // 7: a tool span that declares a C7 record read (`ctxflow.data.*`) is a retrieval call.
-const VERSION = "7";
+// 8: an MCP `tools/call` names its server (6-2, D19).
+const VERSION = "8";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
@@ -260,9 +263,27 @@ function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
   });
 }
 
+/** MCP server of a `tools/call` span (D19); undefined when the span is not an MCP call. */
+function mcpServerOf(input: AdapterInput): string | undefined {
+  if (!isMcpToolCall(input)) return undefined;
+  const side = input.span.kind === 2 ? "server" : "client";
+  const port = input.spanAttributes.number("server.port");
+  return (
+    mcpServerName(
+      side,
+      nonEmpty(input.resourceAttributes.string("service.name")),
+      str(input, "server.address") ?? str(input, "net.peer.name"),
+      port !== undefined && Number.isInteger(port) && port >= 0 && port <= 65535
+        ? port
+        : undefined,
+    ) ?? UNKNOWN_MCP_SERVER
+  );
+}
+
 function addTool(ctx: Ctx, kind: ToolKind, named = false): void {
   const { input } = ctx;
   const pair = pairId(input);
+  const serverName = mcpServerOf(input);
   ctx.out.toolCalls.push({
     traceId: input.span.traceId,
     spanRef: input.span.spanId,
@@ -275,6 +296,7 @@ function addTool(ctx: Ctx, kind: ToolKind, named = false): void {
     endedAt: ctx.endedAt,
     status: spanStatus(input),
     ...(pair === undefined ? {} : { pairId: pair }),
+    ...(serverName === undefined ? {} : { serverName }),
     prov: ctx.prov,
   });
 }

@@ -114,3 +114,42 @@ export function isRemoteCall(
  * `url.path`) are the core's, not the producer's (ADR-016). Not a `ctxflow.*` key.
  */
 export const DERIVED_URL_SOURCE_KEY = "ctxflow_core.derived.url_source";
+
+/** Name of an MCP server that tells nothing about itself (D19). */
+export const UNKNOWN_MCP_SERVER = "Unknown server";
+
+/**
+ * Server of an MCP call by side (6-2, D19): a server span names itself by its `service.name`, a
+ * client span by the address it called (`host[:port]`). Undefined for a client span with no
+ * address: the paired server span, if any, decides.
+ */
+export function mcpServerName(
+  side: "client" | "server",
+  service: string | undefined,
+  address: string | undefined,
+  port: number | undefined,
+): string | undefined {
+  if (side === "server") {
+    return service === undefined || service.startsWith("unknown_service")
+      ? UNKNOWN_MCP_SERVER
+      : service;
+  }
+  if (address === undefined) return undefined;
+  return port === undefined ? address : `${address}:${port}`;
+}
+
+/**
+ * The best server name of several candidates of one call: the first real one, else "Unknown
+ * server" when any candidate says so, else undefined (the call is not an MCP call).
+ */
+export function pickServerName(
+  candidates: readonly (string | undefined)[],
+): string | undefined {
+  const named = candidates.find(
+    (c) => c !== undefined && c !== UNKNOWN_MCP_SERVER,
+  );
+  if (named !== undefined) return named;
+  return candidates.includes(UNKNOWN_MCP_SERVER)
+    ? UNKNOWN_MCP_SERVER
+    : undefined;
+}

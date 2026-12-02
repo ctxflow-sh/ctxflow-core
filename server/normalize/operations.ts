@@ -21,7 +21,7 @@
  *    belongs to nothing (App calls, D11). Operations never create turns.
  */
 import { mergeByKey } from "./evidence";
-import { UNKNOWN_MCP_SERVER } from "./adapters/otel-client";
+import { UNKNOWN_MCP_SERVER } from "./values";
 import { deriveAccess } from "../../shared/operation-access";
 import type { SpanIndex } from "./trace-index";
 import type { OperationDraft, ResolvedOperation } from "./types";

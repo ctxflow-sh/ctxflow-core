@@ -74,6 +74,7 @@ import {
   type SpanInfo,
 } from "./trace-index";
 import { resolveOperations } from "./operations";
+import { pickServerName } from "./values";
 import type {
   ContextItemDraft,
   ConversationDraft,
@@ -683,9 +684,33 @@ function pairToolCalls(
     ids.set(client.spanRef, id);
     ids.set(server.spanRef, id);
   }
+  // One call seen from both sides names one server: the server span's `service.name`, else the
+  // client address (D19).
+  // A call that already carries an explicit pair id (one that `pairCandidates` leaves alone) is paired too.
+  const pairOf = (c: ToolCallDraft): string | undefined =>
+    ids.get(c.spanRef) ?? c.pairId;
+  const namesByPair = new Map<string, { server: string[]; client: string[] }>();
+  for (const c of calls) {
+    const id = pairOf(c);
+    if (id === undefined || c.serverName === undefined) continue;
+    const names = namesByPair.get(id) ?? { server: [], client: [] };
+    names[c.side].push(c.serverName);
+    namesByPair.set(id, names);
+  }
+  const serverByPair = new Map<string, string>();
+  for (const [id, names] of namesByPair) {
+    const named = pickServerName([...names.server, ...names.client]);
+    if (named !== undefined) serverByPair.set(id, named);
+  }
   return calls.map((c) => {
-    const id = ids.get(c.spanRef);
-    return id === undefined ? c : { ...c, pairId: id };
+    const id = pairOf(c);
+    if (id === undefined) return c;
+    const serverName = serverByPair.get(id);
+    return {
+      ...c,
+      pairId: id,
+      ...(serverName === undefined ? {} : { serverName }),
+    };
   });
 }
 

@@ -250,6 +250,12 @@ export interface ToolCallDraft {
   pairId?: string;
   /** The call crosses a process boundary: a client call that needs a server span as its twin. */
   remote: boolean;
+  /** MCP server of a `tools/call` (6-2, D19): the one the span names, "Unknown server" when none; absent for a tool that is not an MCP call. */
+  serverName?: string;
+  /** `ctxflow.data.operation` of the tool span, valid values only (6-2, D13). */
+  declaredOperation?: DeclaredOperation;
+  /** Read or write the tool did, observed in its child calls (6-2, D17); set by `dedup`, never by an adapter. */
+  access?: OperationAccess;
   prov: Provenance;
 }
 /** An LLM call span (OpenInference `LLM`, OTel GenAI `chat`): its usage feeds the turn. Not stored. */
