@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped (6-2, D11). */
-import type { AppCallsPage } from "#shared/data-views";
+import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
+import { Button } from "@/components/ui/button";
 import AppCallGroups from "@/components/views/AppCallGroups.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import ViewError from "@/components/views/ViewError.vue";
@@ -21,6 +22,53 @@ const {
   { query: computed(() => ({ ...env.callWindow.value })) },
 );
 env.refreshWhenReady(refresh);
+
+/** Groups read after the first page ("more", D1: none is out of reach); a new page of the first starts again. */
+const further = ref<AppCallGroup[]>([]);
+const nextOffset = ref<number | null>(null);
+const loadingMore = ref(false);
+const moreFailed = ref(false);
+watch(
+  page,
+  (p) => {
+    further.value = [];
+    nextOffset.value = p?.nextOffset ?? null;
+    moreFailed.value = false;
+  },
+  { immediate: true },
+);
+/** The first page with the groups read since. */
+const shown = computed<AppCallsPage | null>(() =>
+  page.value === null || page.value === undefined
+    ? null
+    : { ...page.value, items: [...page.value.items, ...further.value] },
+);
+
+async function loadMore(): Promise<void> {
+  const current = page.value;
+  const offset = nextOffset.value;
+  if (!current || offset === null || loadingMore.value) return;
+  loadingMore.value = true;
+  moreFailed.value = false;
+  try {
+    const next = await $fetch<AppCallsPage>(
+      `/api/environments/${encodeURIComponent(env.environmentId)}/data/app-calls`,
+      {
+        query: {
+          from: current.window.from,
+          to: current.window.to,
+          offset,
+        },
+      },
+    );
+    further.value = [...further.value, ...next.items];
+    nextOffset.value = next.nextOffset;
+  } catch {
+    moreFailed.value = true;
+  } finally {
+    loadingMore.value = false;
+  }
+}
 </script>
 
 <template>
@@ -39,7 +87,7 @@ env.refreshWhenReady(refresh);
     >
       <ViewError v-if="error" what="the app calls" @retry="refresh()" />
       <div
-        v-else-if="page"
+        v-else-if="page && shown"
         class="flex flex-col gap-4"
         data-testid="app-calls-view"
       >
@@ -52,8 +100,8 @@ env.refreshWhenReady(refresh);
           >
         </div>
         <AppCallGroups
-          v-if="page.items.length > 0"
-          :page="page"
+          v-if="shown.items.length > 0"
+          :page="shown"
           :environment-id="env.environmentId"
         />
         <p
@@ -63,14 +111,32 @@ env.refreshWhenReady(refresh);
         >
           No app calls in the window.
         </p>
-        <p
-          v-if="page.groupCount > page.items.length"
-          class="text-xs text-muted-foreground"
+        <div
+          v-if="page.groupCount > shown.items.length"
+          class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
           data-testid="app-calls-cut"
         >
-          {{ page.items.length }} of {{ page.groupCount }} groups · most calls
-          first
-        </p>
+          <span class="tabular-nums"
+            >{{ shown.items.length }} of {{ page.groupCount }} groups · most
+            calls first</span
+          >
+          <Button
+            v-if="nextOffset !== null"
+            variant="outline"
+            size="sm"
+            :disabled="loadingMore"
+            data-testid="app-calls-more"
+            @click="loadMore"
+          >
+            Show more groups
+          </Button>
+          <span
+            v-if="moreFailed"
+            class="text-destructive"
+            data-testid="app-calls-more-error"
+            >The groups could not be loaded.</span
+          >
+        </div>
       </div>
     </EnvironmentGate>
   </div>

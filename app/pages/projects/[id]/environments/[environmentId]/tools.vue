@@ -101,6 +101,51 @@ const toolStatsWindow = computed(() =>
     : rangeText(toolStats.value.window.from, toolStats.value.window.to),
 );
 
+/** Tools read after the first page ("more", D1: none is out of reach); a new response starts again. */
+const furtherTools = ref<ToolStatsPage["items"]>([]);
+const toolsNextOffset = ref<number | null>(null);
+const loadingTools = ref(false);
+const toolsMoreFailed = ref(false);
+watch(
+  toolStats,
+  (p) => {
+    furtherTools.value = [];
+    toolsNextOffset.value = p?.nextOffset ?? null;
+    toolsMoreFailed.value = false;
+  },
+  { immediate: true },
+);
+/** The first page of tools with the ones read since. */
+const shownToolStats = computed<ToolStatsPage | null>(() =>
+  toolStats.value === null || toolStats.value === undefined
+    ? null
+    : {
+        ...toolStats.value,
+        items: [...toolStats.value.items, ...furtherTools.value],
+      },
+);
+async function loadMoreTools(): Promise<void> {
+  const current = toolStats.value;
+  const offset = toolsNextOffset.value;
+  if (!current || offset === null || loadingTools.value) return;
+  loadingTools.value = true;
+  toolsMoreFailed.value = false;
+  try {
+    const next = await $fetch<ToolStatsPage>(
+      `/api/environments/${eid}/actions/tools`,
+      {
+        query: { from: current.window.from, to: current.window.to, offset },
+      },
+    );
+    furtherTools.value = [...furtherTools.value, ...next.items];
+    toolsNextOffset.value = next.nextOffset;
+  } catch {
+    toolsMoreFailed.value = true;
+  } finally {
+    loadingTools.value = false;
+  }
+}
+
 /** The summary only comes with the first page of users: later pages keep the one seen. */
 const summary = ref(usersPage.value?.summary ?? null);
 const requestFetch = useRequestFetch();
@@ -208,13 +253,42 @@ const conversationTo = (row: { conversationRef: string | null }) =>
               >
             </div>
             <ToolStatsTable
-              v-if="toolStats.items.length > 0"
-              :page="toolStats"
+              v-if="shownToolStats && shownToolStats.items.length > 0"
+              :page="shownToolStats"
               :environment-id="env.environmentId"
               class="mb-6"
             />
+            <div
+              v-if="
+                shownToolStats &&
+                toolStats.toolCount > shownToolStats.items.length
+              "
+              class="mb-6 flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+              data-testid="tool-stats-cut"
+            >
+              <span class="tabular-nums"
+                >{{ shownToolStats.items.length }} of
+                {{ toolStats.toolCount }} tools · most calls first</span
+              >
+              <Button
+                v-if="toolsNextOffset !== null"
+                variant="outline"
+                size="sm"
+                :disabled="loadingTools"
+                data-testid="tool-stats-more"
+                @click="loadMoreTools"
+              >
+                Show more tools
+              </Button>
+              <span
+                v-if="toolsMoreFailed"
+                class="text-destructive"
+                data-testid="tool-stats-more-error"
+                >The tools could not be loaded.</span
+              >
+            </div>
             <p
-              v-else
+              v-if="toolStats.items.length === 0"
               class="mb-6 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
               data-testid="tool-stats-empty"
             >

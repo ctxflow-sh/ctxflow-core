@@ -93,7 +93,7 @@ const groupRows = z.array(
   }),
 );
 
-/** The groups of app traffic in the window, most calls first (at most `MAX_APP_CALL_GROUPS`). */
+/** The groups of app traffic in the window, most calls first: a page of at most `MAX_APP_CALL_GROUPS` from `offset`. */
 export async function listAppCalls(
   tx: TenantTx,
   chain: LedgerContext,
@@ -121,11 +121,15 @@ export async function listAppCalls(
       where ${and(...appCallFilters(chain, window))}
       group by 1, 2, 3, 4, 5
       order by calls desc, 1, 2, 3, 4, 5
-      limit ${MAX_APP_CALL_GROUPS}`),
+      limit ${MAX_APP_CALL_GROUPS} offset ${query.offset}`),
   );
   return {
     window,
     groupCount: rows[0]?.group_count ?? 0,
+    nextOffset:
+      query.offset + rows.length < (rows[0]?.group_count ?? 0)
+        ? query.offset + rows.length
+        : null,
     items: rows.map((r): AppCallGroup => ({
       serviceName: r.service_name,
       protocol: r.protocol,

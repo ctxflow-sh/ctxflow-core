@@ -587,7 +587,7 @@ export async function listToolStats(
   const window = windowOfQuery(query);
   const unavailable = await unavailableActions(tx, chain, false);
   if (unavailable !== null) {
-    return { window, items: [], toolCount: 0, unavailable };
+    return { window, items: [], toolCount: 0, nextOffset: null, unavailable };
   }
   const tools = toolRowsJson.parse(
     await tx.execute(sql`
@@ -604,7 +604,7 @@ export async function listToolStats(
       from calls
       group by tool_name
       order by calls desc, tool_name
-      limit ${MAX_TOOLS}`),
+      limit ${MAX_TOOLS} offset ${query.offset}`),
   );
   const targets = await toolTargetRows(tx, chain, window, query.agent, {
     offset: 0,
@@ -622,6 +622,10 @@ export async function listToolStats(
   return {
     window,
     toolCount: tools[0]?.tool_count ?? 0,
+    nextOffset:
+      query.offset + tools.length < (tools[0]?.tool_count ?? 0)
+        ? query.offset + tools.length
+        : null,
     unavailable: null,
     items: tools.map((t) => ({
       toolName: t.tool_name,

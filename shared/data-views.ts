@@ -534,7 +534,11 @@ export const MAX_APP_CALL_GROUPS = 200;
 
 /** Query of the groups: `from` and `to` are required, at most 30 days apart (D18, AC11). */
 export const appCallsQuerySchema = z
-  .object(windowFields)
+  .object({
+    ...windowFields,
+    /** Groups to skip, most calls first: the next page starts at `nextOffset`. */
+    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  })
   .superRefine(checkWindow);
 export type AppCallsQuery = z.infer<typeof appCallsQuerySchema>;
 
@@ -571,6 +575,8 @@ export interface AppCallsPage {
   items: AppCallGroup[];
   /** Distinct groups in the window; more than `items` holds when the list was cut. */
   groupCount: number;
+  /** `offset` of the next page of groups; null on the last one. */
+  nextOffset: number | null;
 }
 
 /**

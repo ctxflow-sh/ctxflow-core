@@ -162,6 +162,8 @@ export const toolStatsQuerySchema = z
   .object({
     ...windowFields,
     agent: z.coerce.number().int().positive().optional(),
+    /** Tools to skip, most calls first: the next page of a list longer than {@link MAX_TOOLS} starts at `nextOffset`. */
+    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   })
   .superRefine(checkWindow);
 export type ToolStatsQuery = z.infer<typeof toolStatsQuerySchema>;
@@ -243,6 +245,8 @@ export interface ToolStatsPage {
   items: ToolStats[];
   /** Distinct tools in the window; more than `items` holds when the list was cut. */
   toolCount: number;
+  /** `offset` of the next page of tools; null on the last one. */
+  nextOffset: number | null;
   /** Why the actions cannot be computed (tool calls not received); then no figure is a 0. */
   unavailable: string | null;
 }

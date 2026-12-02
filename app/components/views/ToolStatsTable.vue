@@ -35,8 +35,9 @@ const props = defineProps<{ page: ToolStatsPage; environmentId: string }>();
 const more = ref(
   new Map<string, { items: ToolTarget[]; failed: boolean; loading: boolean }>(),
 );
+// The window object is the one of the response: a new response (range, refresh) starts the folds again.
 watch(
-  () => props.page,
+  () => props.page.window,
   () => (more.value = new Map()),
 );
 
