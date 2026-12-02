@@ -38,7 +38,10 @@ const TRANSPORT = sql`(case when ${callOperation.modelTransport} then 'model' wh
  * The row is a transport row with no call row of the window to fold under: it is listed as a group of
  * its own. A parent that started before `from` (or from `to` on) is not listed, so it carries nothing.
  */
-const orphanTransport = (window: { from: string; to: string }): SQL => sql`not exists (
+const orphanTransport = (window: {
+  from: string;
+  to: string;
+}): SQL => sql`not exists (
   select 1 from call_operation p
   where p.tenant_id = ${callOperation.tenantId} and p.project_id = ${callOperation.projectId}
     and p.environment_id = ${callOperation.environmentId} and p.trace_ref = ${callOperation.traceRef}
