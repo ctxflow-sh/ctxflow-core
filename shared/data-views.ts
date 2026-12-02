@@ -560,9 +560,10 @@ export interface AppCallGroup {
   /** The template was guessed from the path (D16): the UI marks it. */
   templateDerived: boolean;
   calls: number;
-  reads: number;
-  writes: number;
-  unknown: number;
+  /** Null for a transport group: transport is no call of the app and is in no read or write count. */
+  reads: number | null;
+  writes: number | null;
+  unknown: number | null;
   errors: number;
   medianMs: number | null;
   p95Ms: number | null;

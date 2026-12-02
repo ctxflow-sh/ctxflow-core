@@ -44,6 +44,11 @@ function keyOf(g: AppCallGroup): string {
   ]);
 }
 
+/** A read, write or unknown count; a transport group has none (not applicable). */
+function countOf(n: number | null): string {
+  return n === null ? "n/a" : String(n);
+}
+
 const TRANSPORT_LABEL = {
   model: "Model transport",
   mcp: "MCP transport",
@@ -157,21 +162,21 @@ const detailId = (i: number): string => `app-call-detail-${uid}-${i}`;
               class="text-right tabular-nums"
               data-label="Reads"
               data-testid="app-call-reads"
-              >{{ g.reads }}</TableCell
+              >{{ countOf(g.reads) }}</TableCell
             >
             <TableCell
               :class="[CARD_CELL, CARD_LABELLED]"
               class="text-right tabular-nums"
               data-label="Writes"
               data-testid="app-call-writes"
-              >{{ g.writes }}</TableCell
+              >{{ countOf(g.writes) }}</TableCell
             >
             <TableCell
               :class="[CARD_CELL, CARD_LABELLED]"
               class="text-right tabular-nums"
               data-label="Unknown"
               data-testid="app-call-unknown"
-              >{{ g.unknown }}</TableCell
+              >{{ countOf(g.unknown) }}</TableCell
             >
             <TableCell
               :class="[CARD_CELL, CARD_LABELLED]"

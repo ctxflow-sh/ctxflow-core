@@ -4,7 +4,8 @@
  * p95 duration over the raw rows of the window (R4, D22). An MCP client and server span that
  * paired are one call. Model and MCP transport (R2) are folded under the call they carry, as in
  * the turn view; one whose call is no row of these lists is a group of its own, marked as
- * transport, so nothing disappears (D1). Reads `call_operation` only; holds no content (AC12).
+ * transport, so nothing disappears (D1); its reads, writes and unknown are null (not applicable:
+ * transport is no call of the app, so it is in no read or write count). Reads `call_operation` only; holds no content (AC12).
  */
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -33,12 +34,17 @@ const HOST = sql`(case when ${callOperation.protocol} = 'mcp' then coalesce(${ca
 /** Which transport a row is: `model` (R2), `mcp` (the JSON-RPC of an MCP call) or null for a call. */
 const TRANSPORT = sql`(case when ${callOperation.modelTransport} then 'model' when ${callOperation.mcpTransport} then 'mcp' end)`;
 
-/** The row is a transport row with no operation row to fold under: it is listed as a group of its own. */
-const ORPHAN_TRANSPORT = sql`not exists (
+/**
+ * The row is a transport row with no call row of the window to fold under: it is listed as a group of
+ * its own. A parent that started before `from` (or from `to` on) is not listed, so it carries nothing.
+ */
+const orphanTransport = (window: { from: string; to: string }): SQL => sql`not exists (
   select 1 from call_operation p
   where p.tenant_id = ${callOperation.tenantId} and p.project_id = ${callOperation.projectId}
     and p.environment_id = ${callOperation.environmentId} and p.trace_ref = ${callOperation.traceRef}
-    and p.span_ref = ${callOperation.llmCallRef} and not p.model_transport and not p.mcp_transport)`;
+    and p.span_ref = ${callOperation.llmCallRef} and not p.model_transport and not p.mcp_transport
+    and p.turn_id is null
+    and p.started_at >= ${window.from}::timestamptz and p.started_at < ${window.to}::timestamptz)`;
 
 /**
  * Calls of app traffic in a window: no turn, a paired MCP call once, and a transport row only when
@@ -51,7 +57,7 @@ function appCallFilters(
   return [
     ...inChain(callOperation, chain),
     isNull(callOperation.turnId),
-    sql`(${TRANSPORT} is null or ${ORPHAN_TRANSPORT})`,
+    sql`(${TRANSPORT} is null or ${orphanTransport(window)})`,
     sql`(${callOperation.pairId} is null or ${callOperation.side} = 'client')`,
     sql`${callOperation.startedAt} >= ${window.from}::timestamptz`,
     sql`${callOperation.startedAt} < ${window.to}::timestamptz`,
@@ -72,9 +78,9 @@ const groupRows = z.array(
     transport: z.enum(["model", "mcp"]).nullable(),
     template_derived: z.boolean(),
     calls: z.number(),
-    reads: z.number(),
-    writes: z.number(),
-    unknown: z.number(),
+    reads: z.number().nullable(),
+    writes: z.number().nullable(),
+    unknown: z.number().nullable(),
     errors: z.number(),
     median_ms: z.number().nullable(),
     p95_ms: z.number().nullable(),
@@ -99,9 +105,9 @@ export async function listAppCalls(
              ${TRANSPORT} as transport,
              bool_or(${callOperation.templateDerived}) as template_derived,
              count(*)::int as calls,
-             (count(*) filter (where ${callOperation.access} = 'read'))::int as reads,
-             (count(*) filter (where ${callOperation.access} = 'write'))::int as writes,
-             (count(*) filter (where ${callOperation.access} = 'unknown'))::int as unknown,
+             (case when ${TRANSPORT} is null then (count(*) filter (where ${callOperation.access} = 'read'))::int end) as reads,
+             (case when ${TRANSPORT} is null then (count(*) filter (where ${callOperation.access} = 'write'))::int end) as writes,
+             (case when ${TRANSPORT} is null then (count(*) filter (where ${callOperation.access} = 'unknown'))::int end) as unknown,
              (count(*) filter (where ${callOperation.status} = 'error'))::int as errors,
              percentile_cont(0.5) within group (order by ${duration}) as median_ms,
              percentile_cont(0.95) within group (order by ${duration}) as p95_ms,
