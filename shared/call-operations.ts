@@ -50,6 +50,8 @@ export interface OperationView {
   endedAt: string | null;
   /** Milliseconds between the two; null when the span has no end. */
   durationMs: number | null;
+  /** The JSON-RPC HTTP calls under this MCP call (its transport), folded here, never counted as calls of the tool. */
+  transport: OperationView[];
 }
 
 /** A record a `data.write` declared as written: "wrote <source> · <id> v8" (D6, D7). */
@@ -70,6 +72,8 @@ export interface RecordWriteView {
 export interface CallActivity {
   operations: OperationView[];
   writes: RecordWriteView[];
+  /** The JSON-RPC HTTP calls of the MCP call this tool call is (a `tools/call`), folded under it. */
+  transport: OperationView[];
 }
 
 /** MCP protocol calls of the turn, one line to unfold: "N protocol calls (initialize, tools/list)". */

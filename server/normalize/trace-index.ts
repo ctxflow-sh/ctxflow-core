@@ -18,10 +18,11 @@ export interface SpanInfo {
   endNs?: bigint;
   /**
    * Set when a dialect adapter (not the client call one) reads the span: `model` for a GenAI
-   * inference or embeddings call, `other` for any other dialect span (tool, agent, retrieval...).
+   * inference or embeddings call, `mcp` for the client side of an MCP call, `other` for any
+   * other dialect span (tool, agent, retrieval, the server side of an MCP call...).
    * `dedup` uses it to find the nearest dialect ancestor of an HTTP call (6-2 R2).
    */
-  dialect?: "model" | "other";
+  dialect?: "model" | "mcp" | "other";
   /** Valid `graphql.operation.type` of the span itself (6-2 C-E). */
   graphqlType?: "query" | "mutation" | "subscription";
 }

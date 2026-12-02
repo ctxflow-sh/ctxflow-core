@@ -259,14 +259,25 @@ function reportAdapterFailure(
   );
 }
 
-/** `model` for a GenAI inference or embeddings span, `other` for any other dialect span (the client call adapter does not count). */
+/** OTLP `SpanKind` SERVER. */
+const SPAN_KIND_SERVER = 2;
+
+/**
+ * `model` for a GenAI inference or embeddings span, `mcp` for the client side of an MCP call (its
+ * HTTP calls are the transport), `other` for any other dialect span (the client call adapter does
+ * not count).
+ */
 function dialectOf(
   input: AdapterInput,
   selected: readonly Adapter[],
-): "model" | "other" | undefined {
+): "model" | "mcp" | "other" | undefined {
   if (!selected.some((a) => a.dialect !== "otel-client")) return undefined;
   const operation = input.spanAttributes.string("gen_ai.operation.name") ?? "";
-  return MODEL_TRANSPORT_OPERATIONS.has(operation) ? "model" : "other";
+  if (MODEL_TRANSPORT_OPERATIONS.has(operation)) return "model";
+  const clientMcp =
+    input.span.kind !== SPAN_KIND_SERVER &&
+    input.spanAttributes.string("mcp.method.name") !== undefined;
+  return clientMcp ? "mcp" : "other";
 }
 
 /** Dialect (client call adapter excluded) and GraphQL type of a span, for the operations of `dedup`. */

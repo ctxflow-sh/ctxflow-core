@@ -591,6 +591,7 @@ async function writeOperations(
       accessBasis: d.accessBasis,
       protocolCall: d.protocolCall,
       modelTransport: d.modelTransport,
+      mcpTransport: d.mcpTransport,
       startedAt: d.startedAt,
       endedAt: d.endedAt ?? null,
       ...provColumns(d.prov),
@@ -620,6 +621,7 @@ async function writeOperations(
     accessBasis: callOperation.accessBasis,
     protocolCall: callOperation.protocolCall,
     modelTransport: callOperation.modelTransport,
+    mcpTransport: callOperation.mcpTransport,
     startedAt: callOperation.startedAt,
     endedAt: callOperation.endedAt,
   };

@@ -1,3 +1,4 @@
+import { UNNAMED_TOOL } from "../../../shared/agent-read";
 import {
   CONVERSATION_TITLE,
   SEMCONV_VERSION,
@@ -101,10 +102,11 @@ const NAME = "ctxflow";
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
 // 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
 // 17: an `mcp.tool` span names its server (6-2, D19).
-// 19: a `data.write` record event carries its trace and span (6-2 T10).
 // 18: a tool span with no name is the tool call "unknown"; a tool span carries `ctxflow.data.operation` (6-2, R5, D13).
+// 19: a `data.write` record event carries its trace and span (6-2 T10).
 // 20: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
-const VERSION = "20";
+// 21: `dedup` counts a sub-tool in its parent's access and never folds two unnamed tools together (6-2 review).
+const VERSION = "21";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -112,9 +114,6 @@ const SPAN_STATUS_ERROR = 2;
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
 const SPAN_KIND_CLIENT = 3;
-
-/** Name of a tool call whose span names no tool (6-2, R5); the UI says "Unnamed tool". */
-const UNNAMED_TOOL = "unknown";
 
 /** Generic tool span of the examples (`tool.lookup`); not in the registry. */
 const TOOL_SPAN_PREFIX = "tool.";

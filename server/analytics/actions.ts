@@ -20,6 +20,7 @@ import type {
   ToolTarget,
 } from "#shared/actions";
 import { MAX_TARGETS_PER_TOOL, MAX_TOOLS } from "#shared/actions";
+import { UNNAMED_TOOL } from "#shared/agent-read";
 import { conversation, principal, toolCall, turn } from "../db/schema";
 import { conversationTopics } from "./display-facts";
 import type { LedgerContext } from "../ledger";
@@ -112,7 +113,7 @@ function logicalCalls(
       occurredAt: sql<Date>`${occurredAt}`.as("occurred_at"),
       occurredAtText: sql<string>`${occurredAt}::text`.as("occurred_at_text"),
       toolName:
-        sql<string>`(array_agg(${toolCall.toolName} order by ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1]`.as(
+        sql<string>`(array_agg(${toolCall.toolName} order by (${toolCall.toolName} = ${UNNAMED_TOOL}) , ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1]`.as(
           "tool_name",
         ),
       sides:
@@ -503,7 +504,7 @@ export async function listToolStats(
     await tx.execute(sql`
       with calls as (
         select min(${toolCall.id}) as call_id,
-               (array_agg(${toolCall.toolName} order by (${toolCall.toolName} = 'unknown'), ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1] as tool_name,
+               (array_agg(${toolCall.toolName} order by (${toolCall.toolName} = ${UNNAMED_TOOL}), ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1] as tool_name,
                bool_or(${toolCall.status} = 'error') as failed,
                case when bool_or(${toolCall.access} = 'write') then 'write'
                     when bool_or(${toolCall.access} is not null) and bool_and(coalesce(${toolCall.access}, 'unknown') = 'read') then 'read'
@@ -549,7 +550,7 @@ export async function listToolStats(
         join tool_call tc on tc.id = co.tool_call_id
         join turn t on t.id = co.turn_id
         where co.tenant_id = ${chain.tenantId} and co.project_id = ${chain.projectId} and co.environment_id = ${chain.environmentId}
-          and not co.model_transport and not co.protocol_call
+          and not co.model_transport and not co.mcp_transport and not co.protocol_call
           and (co.pair_id is null or co.side = 'client')
           and coalesce(t.started_at, t.ended_at, t.created_at) >= ${window.from}::timestamptz
           and coalesce(t.started_at, t.ended_at, t.created_at) < ${window.to}::timestamptz

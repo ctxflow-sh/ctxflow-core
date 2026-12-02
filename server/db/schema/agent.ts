@@ -397,7 +397,7 @@ export const callOperation = pgTable(
     spanRef: text("span_ref").notNull(),
     turnId: bigint("turn_id", { mode: "number" }),
     toolCallId: bigint("tool_call_id", { mode: "number" }),
-    /** Span id of the model call this operation is the transport of (R2). */
+    /** Span id of the call this operation is the transport of: the model call (R2) or the MCP call (`mcp_transport`). */
     llmCallRef: text("llm_call_ref"),
     serviceName: text("service_name"),
     /** `http`, `db` or `mcp`. */
@@ -438,6 +438,8 @@ export const callOperation = pgTable(
     protocolCall: boolean("protocol_call").notNull().default(false),
     /** HTTP transport of a model call (R2): folded under it, not counted as a tool write. */
     modelTransport: boolean("model_transport").notNull().default(false),
+    /** JSON-RPC transport of an MCP call (an HTTP CLIENT call under the client side of one): folded under it, not counted. */
+    mcpTransport: boolean("mcp_transport").notNull().default(false),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     ...derived,

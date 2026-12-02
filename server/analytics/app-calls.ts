@@ -2,7 +2,7 @@
  * App calls (6-2 T13, D11): the HTTP, database and MCP calls of traces with no turn, which never
  * create one. Grouped by (service, protocol, host, route template) with counts and the median and
  * p95 duration over the raw rows of the window (R4, D22). An MCP client and server span that
- * paired are one call; the model transport is left out (R2). Reads `call_operation` only; holds
+ * paired are one call; the model and MCP transport are left out (R2). Reads `call_operation` only; holds
  * no content (AC12).
  */
 import {
@@ -45,6 +45,7 @@ function appCallFilters(
     ...inChain(callOperation, chain),
     isNull(callOperation.turnId),
     eq(callOperation.modelTransport, false),
+    eq(callOperation.mcpTransport, false),
     or(isNull(callOperation.pairId), eq(callOperation.side, "client")) as SQL,
     sql`${callOperation.startedAt} >= ${window.from}::timestamptz`,
     sql`${callOperation.startedAt} < ${window.to}::timestamptz`,

@@ -5,8 +5,8 @@
  *
  * Rules:
  * 1. One operation per span (drafts of the same span are united).
- * 2. Nested spans of the same service, side, protocol, method and host (and target, when both
- *    have one) are one call seen twice (double instrumentation) only when nothing but INTERNAL
+ * 2. Nested spans of the same service, side, protocol, method, host and target (both without a
+ *    target counts as the same) are one call seen twice (double instrumentation) only when nothing but INTERNAL
  *    spans lies between them: the outermost stays and lends the fields it lacks. A gateway that
  *    receives a call and makes another one of the same shape is two calls; so is another protocol
  *    or method nested (a DB call in an HTTP call, a retry with another method).
@@ -14,7 +14,9 @@
  *    `graphql.operation.type` when the call has none of its own; the access is derived again by
  *    the precedence of D13 (a declared operation on the call itself still wins).
  * 4. An HTTP call whose nearest dialect ancestor is a GenAI inference or embeddings call is the
- *    transport of that call (R2): `modelTransport`, `llmCallRef` = that span.
+ *    transport of that call (R2): `modelTransport`, `llmCallRef` = that span. One whose nearest
+ *    dialect ancestor is the client side of an MCP call is its JSON-RPC transport: `mcpTransport`,
+ *    `llmCallRef` = the MCP call's span (its tool call span for a `tools/call`).
  * 5. An MCP client and server span of the same method are one call (R3): the same explicit pair
  *    id, else the server descends from the client; both get one `pairId`. The server is named by
  *    the `service.name` of the server span, else the client address, else "Unknown server" (D19).
@@ -48,11 +50,11 @@ type GraphqlType = NonNullable<OperationDraft["graphqlType"]>;
 const nestKey = (o: OperationDraft): string =>
   [o.side, o.protocol, o.operation ?? "", o.host ?? ""].join("\u0000");
 
-/** Two operations that can be one call seen twice: same service and key; same target when both have one. */
+/** One call seen twice: same service, key and target (both absent counts); no wildcard, so the relation is transitive. */
 const sameCall = (a: OperationDraft, b: OperationDraft): boolean =>
   nestKey(a) === nestKey(b) &&
   a.serviceName === b.serviceName &&
-  (a.target === undefined || b.target === undefined || a.target === b.target);
+  a.target === b.target;
 
 const byStart = (a: OperationDraft, b: OperationDraft): number =>
   a.startedAt.getTime() - b.startedAt.getTime() ||
@@ -79,13 +81,7 @@ function lend(outer: OperationDraft, inner: OperationDraft): OperationDraft {
       ).map((k) => [k, inner[k]]),
     ),
   );
-  if (out.target === undefined && inner.target !== undefined) {
-    out.target = inner.target;
-    out.templateDerived = inner.templateDerived;
-    if (inner.targetTemplate !== undefined)
-      out.targetTemplate = inner.targetTemplate;
-  }
-  if (inner.status === "error") out.status = "error";
+  // The status is the outer call's own: an inner retry that failed does not fail it (I11).
   out.prov = {
     ...out.prov,
     evidenceSeqs: [
@@ -148,7 +144,9 @@ function foldNested(
   }
   for (const [outer, op] of nested) {
     const target = kept.get(outer);
-    if (target !== undefined) kept.set(outer, lend(target, op));
+    // Never drop a call silently: one whose outer twin is not kept stays on its own.
+    if (target === undefined) kept.set(op.spanRef, op);
+    else kept.set(outer, lend(target, op));
   }
   return [...kept.values()];
 }
@@ -271,6 +269,24 @@ function pairMcp(
   return out;
 }
 
+/** Rule 4: the call an HTTP operation is the transport of, when its nearest dialect ancestor is a model call or the client side of an MCP call. */
+function transportOf(
+  op: OperationDraft,
+  index: SpanIndex,
+  context: OperationContext,
+): Partial<ResolvedOperation> {
+  const dialect = index.findAncestor(
+    op.spanRef,
+    (a) => index.info(a)?.dialect !== undefined,
+  );
+  const kind = dialect === undefined ? undefined : index.info(dialect)?.dialect;
+  if (dialect === undefined) return {};
+  if (kind === "model") return { modelTransport: true, llmCallRef: dialect };
+  return kind === "mcp"
+    ? { mcpTransport: true, llmCallRef: context.toolSpanOf(dialect) ?? dialect }
+    : {};
+}
+
 /** The operations of one trace (see the file header), ordered by start time. */
 export function resolveOperations(
   drafts: readonly OperationDraft[],
@@ -282,21 +298,18 @@ export function resolveOperations(
   const pairs = pairMcp(ops, index);
   return ops.sort(byStart).map((op): ResolvedOperation => {
     const pair = pairs.get(op.spanRef);
-    const resolved: ResolvedOperation = { ...op, modelTransport: false };
+    const resolved: ResolvedOperation = {
+      ...op,
+      modelTransport: false,
+      mcpTransport: false,
+    };
     if (pair !== undefined) {
       if (pair.pairId === undefined) delete resolved.pairId;
       else resolved.pairId = pair.pairId;
       resolved.serverName = pair.serverName;
     }
     if (op.protocol === "http") {
-      const dialect = index.findAncestor(
-        op.spanRef,
-        (a) => index.info(a)?.dialect !== undefined,
-      );
-      if (dialect !== undefined && index.info(dialect)?.dialect === "model") {
-        resolved.modelTransport = true;
-        resolved.llmCallRef = dialect;
-      }
+      Object.assign(resolved, transportOf(op, index, context));
     }
     if (context.hasTurn) {
       const tool = index.findAncestor(
@@ -311,19 +324,37 @@ export function resolveOperations(
   });
 }
 
+/** Tool groups nested in each tool group (a sub-tool, a nested `tools/call`), from the tool span to the span around it. */
+function subToolGroups(
+  parentOf: ReadonlyMap<string, string>,
+  groupBySpan: ReadonlyMap<string, string>,
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const [span, parent] of parentOf) {
+    const [group, around] = [groupBySpan.get(span), groupBySpan.get(parent)];
+    if (group === undefined || around === undefined || group === around) {
+      continue;
+    }
+    out.set(around, (out.get(around) ?? new Set()).add(group));
+  }
+  return out;
+}
+
 /**
- * Tool calls with their observed `access` and shared declared operation (6-2, D17). The children
- * of a tool are the operations that ran in it (model transport left out: it is the model's call,
- * not the tool's) and `extraChildren`, the access of what else the tool did (a `data.write`),
- * by tool span. The two sides of a paired call are one call: they share the children and the
- * declared operation. Declared never overrides observed (`deriveToolAccess`). `recordReaders` are
- * the tool spans that returned C7 records: with no child operation they are observed `read`.
+ * Tool calls with their observed `access` (6-2, D17). The children of a tool are the operations
+ * that ran in it (the model and MCP transport and the protocol calls left out: they are not what
+ * the tool did), `extraChildren`, the access of what else the tool did (a `data.write`), by tool
+ * span, and the tools nested in it (`parentOf`: tool span to the span of the tool around it): a
+ * sub-tool counts as a child, never hidden. The two sides of a paired call are one call and share
+ * the access; each side keeps its own declared operation. Declared never overrides observed
+ * (`deriveToolAccess`). `recordReaders` are the tool spans that returned C7 records.
  */
 export function withToolAccess(
   calls: readonly ToolCallDraft[],
   operations: readonly ResolvedOperation[],
   extraChildren: ReadonlyMap<string, readonly OperationAccess[]> = new Map(),
   recordReaders: ReadonlySet<string> = new Set(),
+  parentOf: ReadonlyMap<string, string> = new Map(),
 ): ToolCallDraft[] {
   const groupOf = (c: ToolCallDraft): string => c.pairId ?? `span:${c.spanRef}`;
   const groupBySpan = new Map(calls.map((c) => [c.spanRef, groupOf(c)]));
@@ -336,11 +367,13 @@ export function withToolAccess(
     children.set(group, list);
   };
   for (const op of operations) {
-    if (op.toolSpanRef !== undefined && !op.modelTransport) {
+    const transport = op.modelTransport || op.mcpTransport || op.protocolCall;
+    if (op.toolSpanRef !== undefined && !transport) {
       add(op.toolSpanRef, op.access);
     }
   }
   for (const [span, list] of extraChildren) for (const a of list) add(span, a);
+  const subTools = subToolGroups(parentOf, groupBySpan);
   const declared = new Map<
     string,
     NonNullable<ToolCallDraft["declaredOperation"]>
@@ -354,17 +387,26 @@ export function withToolAccess(
   const readers = new Set(
     calls.filter((c) => recordReaders.has(c.spanRef)).map(groupOf),
   );
-  return calls.map((c) => {
-    const group = groupOf(c);
-    const own = declared.get(group);
-    return {
-      ...c,
-      access: deriveToolAccess(
-        children.get(group) ?? [],
-        own,
-        readers.has(group),
-      ),
-      ...(own === undefined ? {} : { declaredOperation: own }),
-    };
-  });
+  const memo = new Map<string, OperationAccess>();
+  const accessOfGroup = (
+    group: string,
+    path: ReadonlySet<string>,
+  ): OperationAccess => {
+    const known = memo.get(group);
+    if (known !== undefined) return known;
+    const nested = [...(subTools.get(group) ?? [])]
+      .filter((g) => !path.has(g))
+      .map((g) => accessOfGroup(g, new Set([...path, group])));
+    const result = deriveToolAccess(
+      [...(children.get(group) ?? []), ...nested],
+      declared.get(group),
+      readers.has(group),
+    );
+    memo.set(group, result);
+    return result;
+  };
+  return calls.map((c) => ({
+    ...c,
+    access: accessOfGroup(groupOf(c), new Set()),
+  }));
 }

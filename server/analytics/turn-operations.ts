@@ -115,6 +115,7 @@ function viewOf(
     startedAt: row.startedAt.toISOString(),
     endedAt: row.endedAt?.toISOString() ?? null,
     durationMs: durationOf(row),
+    transport: [],
   };
 }
 
@@ -125,7 +126,7 @@ function viewOf(
  */
 export function operationViews(
   rows: readonly OperationRow[],
-): { view: OperationView; row: OperationRow }[] {
+): { view: OperationView; row: OperationRow; spans: string[] }[] {
   // A pair id is unique inside a trace only (a session id and a request id).
   const keyOf = (r: OperationRow): string => `${r.traceRef}|${r.pairId}`;
   const byPair = new Map<string, OperationRow[]>();
@@ -133,11 +134,11 @@ export function operationViews(
     if (r.pairId === null) continue;
     byPair.set(keyOf(r), [...(byPair.get(keyOf(r)) ?? []), r]);
   }
-  const out: { view: OperationView; row: OperationRow }[] = [];
+  const out: { view: OperationView; row: OperationRow; spans: string[] }[] = [];
   const done = new Set<string>();
   for (const r of rows) {
     if (r.pairId === null) {
-      out.push({ view: viewOf(r, []), row: r });
+      out.push({ view: viewOf(r, []), row: r, spans: [r.spanRef] });
       continue;
     }
     if (done.has(keyOf(r))) continue;
@@ -150,6 +151,7 @@ export function operationViews(
         group.filter((g) => g !== speaker),
       ),
       row: speaker,
+      spans: group.map((g) => g.spanRef),
     });
   }
   return out.sort(
@@ -192,26 +194,43 @@ export function assembleTurnCalls(
   const toolIdBySpan = new Map(calls.map((c) => [c.spanRef, c.id]));
   const toolIds = new Set(calls.map((c) => c.id));
   const byTool = new Map<number, CallActivity>();
-  const outsideTool: CallActivity = { operations: [], writes: [] };
+  const outsideTool: CallActivity = {
+    operations: [],
+    writes: [],
+    transport: [],
+  };
   const activityOf = (toolId: number | null): CallActivity => {
     if (toolId === null || !toolIds.has(toolId)) return outsideTool;
     const found = byTool.get(toolId);
     if (found !== undefined) return found;
-    const created: CallActivity = { operations: [], writes: [] };
+    const created: CallActivity = { operations: [], writes: [], transport: [] };
     byTool.set(toolId, created);
     return created;
   };
   const transport = new Map<string, OperationView[]>();
   const protocol: OperationView[] = [];
-  for (const { view, row } of operationViews(operations)) {
+  const viewBySpan = new Map<string, OperationView>();
+  const mcpTransport: { view: OperationView; ref: string }[] = [];
+  const views = operationViews(operations);
+  for (const { view, row, spans } of views) {
+    for (const span of spans) viewBySpan.set(span, view);
     if (row.modelTransport) {
       const ref = row.llmCallRef ?? "";
       transport.set(ref, [...(transport.get(ref) ?? []), view]);
+    } else if (row.mcpTransport) {
+      mcpTransport.push({ view, ref: row.llmCallRef ?? "" });
     } else if (row.protocolCall) {
       protocol.push(view);
     } else {
       activityOf(row.toolCallId).operations.push(view);
     }
+  }
+  // The transport of an MCP call goes under it: under its operation, else under its tool call.
+  for (const { view, ref } of mcpTransport) {
+    const host = viewBySpan.get(ref);
+    const toolId = toolIdBySpan.get(ref);
+    if (host !== undefined) host.transport.push(view);
+    else activityOf(toolId ?? null).transport.push(view);
   }
   for (const w of writes) {
     const toolId =

@@ -10,6 +10,7 @@ import {
   DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
+  UNNAMED_TOOL,
   type ContextItemView,
   type OmissionCounts,
   type ToolCallView,
@@ -214,9 +215,11 @@ function statusOf(spans: ToolCallView[]): CallStatus {
   return spans.some((s) => s.status !== null) ? "ok" : "unknown";
 }
 
-/** The row that names a call: tool rows before the others, the server side first, then the first. */
+/** The row that names a call: tool rows before the others, a named row before an unnamed one, the server side first, then the first. */
 function nameRow(spans: ToolCallView[]): ToolCallView {
-  const rows = spans.some((s) => s.tool) ? spans.filter((s) => s.tool) : spans;
+  const tools = spans.some((s) => s.tool) ? spans.filter((s) => s.tool) : spans;
+  const named = tools.filter((s) => s.toolName !== UNNAMED_TOOL);
+  const rows = named.length > 0 ? named : tools;
   const row = rows.find((s) => s.side === "server") ?? rows[0] ?? spans[0];
   if (row === undefined) throw new Error("call without spans");
   return row;

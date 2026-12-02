@@ -17,6 +17,7 @@ import {
 } from "../values";
 import { titleOf } from "../../semconv";
 import { declaresRecordRead } from "../data-records";
+import { UNNAMED_TOOL } from "../../../shared/agent-read";
 import { parseDeclaredOperation } from "../../../shared/operation-access";
 import {
   CONVERSATION_TITLE,
@@ -69,7 +70,8 @@ const ADAPTER = "otel-genai";
 // 8: an MCP `tools/call` names its server (6-2, D19).
 // 9: a tool span carries `ctxflow.data.operation` (6-2, D13).
 // 10: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
-const VERSION = "10";
+// 11: the MCP server address also reads `net.peer.port` (6-2, D19).
+const VERSION = "11";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
@@ -136,7 +138,7 @@ function toolName(input: AdapterInput): string {
       nonEmpty(name.slice(OPERATION_EXECUTE_TOOL.length).trim()) ?? "unknown"
     );
   }
-  return mcpToolOfSpanName(name) ?? "unknown";
+  return mcpToolOfSpanName(name) ?? UNNAMED_TOOL;
 }
 
 /**
@@ -271,7 +273,9 @@ function addTurn(ctx: Ctx, conversationKey: string | undefined): void {
 function mcpServerOf(input: AdapterInput): string | undefined {
   if (!isMcpToolCall(input)) return undefined;
   const side = input.span.kind === 2 ? "server" : "client";
-  const port = input.spanAttributes.number("server.port");
+  const port =
+    input.spanAttributes.number("server.port") ??
+    input.spanAttributes.number("net.peer.port");
   return (
     mcpServerName(
       side,

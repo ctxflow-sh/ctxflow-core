@@ -75,6 +75,7 @@ import {
 } from "./trace-index";
 import { resolveOperations, withToolAccess } from "./operations";
 import { pickServerName } from "./values";
+import { UNNAMED_TOOL } from "../../shared/agent-read";
 import type {
   ContextItemDraft,
   ConversationDraft,
@@ -247,7 +248,12 @@ function mergeTools(
         const [x, y] = [merged(child), merged(parent)];
         if (x.side !== y.side) return false;
         if (x.kind === "retrieval") return true;
-        return y.kind === "tool" && x.toolName === y.toolName;
+        // Two tools with no name are not "the same tool": never fold them together (R5).
+        return (
+          y.kind === "tool" &&
+          x.toolName === y.toolName &&
+          x.toolName !== UNNAMED_TOOL
+        );
       },
     },
     described,
@@ -879,6 +885,16 @@ export function dedup(
       .filter((i) => i.kind === "record")
       .map((i) => i.toolSpanRef),
   );
+  // The tool each tool call runs in (a sub-tool or a nested `tools/call`), by final span.
+  const parentOf = new Map<string, string>();
+  for (const c of core.toolCalls) {
+    const around = index.findAncestor(
+      c.spanRef,
+      (a) => (spanMap.get(a) ?? c.spanRef) !== c.spanRef && spanMap.has(a),
+    );
+    const parent = around === undefined ? undefined : spanMap.get(around);
+    if (parent !== undefined) parentOf.set(c.spanRef, parent);
+  }
   return {
     ...core,
     toolCalls: withToolAccess(
@@ -886,6 +902,7 @@ export function dedup(
       operations,
       written,
       recordReaders,
+      parentOf,
     ),
     operations,
     recordWrites,

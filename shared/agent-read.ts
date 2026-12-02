@@ -10,6 +10,9 @@ import type {
 } from "./call-operations";
 import type { DeclaredOperation, OperationAccess } from "./operation-access";
 
+/** The stored name of a tool call that names no tool (6-2, R5); every user-facing text says "Unnamed tool". */
+export const UNNAMED_TOOL = "unknown";
+
 /** Context items returned per tool call; more set `contextItemsTruncated`. */
 export const MAX_ITEMS_PER_CALL = 200;
 

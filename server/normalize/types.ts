@@ -426,8 +426,11 @@ export interface OperationDraft {
  */
 export interface ResolvedOperation extends OperationDraft {
   toolSpanRef?: string;
+  /** The call this operation is the transport of: the model call (R2), or the MCP call (its tool call span for a `tools/call`). */
   llmCallRef?: string;
   modelTransport: boolean;
+  /** The JSON-RPC transport of an MCP call: an HTTP CLIENT call under the client side of one. */
+  mcpTransport: boolean;
 }
 
 /**

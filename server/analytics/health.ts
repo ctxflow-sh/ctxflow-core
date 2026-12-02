@@ -7,7 +7,7 @@
  */
 import { sourceTitles } from "./display-facts";
 import { and, count, eq, inArray, max, sql, type SQL } from "drizzle-orm";
-import type { AgentRef } from "#shared/agent-read";
+import { UNNAMED_TOOL, type AgentRef } from "#shared/agent-read";
 import {
   SIGNAL_CATALOG,
   type EnvironmentCapabilities,
@@ -270,7 +270,7 @@ async function failedByTool(
   query: HealthQuery,
 ): Promise<{ tool: string; calls: number; turnId: number; turnRef: string }[]> {
   // The name of a logical call: its tool-call row first, then its server row, as in the Tools view (`actions.ts`).
-  const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (coalesce(c.kind, 'tool') = 'tool' or (c.kind = 'retrieval' and c.tool_name <> ${RETRIEVAL_SPAN_SQL})) desc, (c.side = 'server') desc, c.id limit 1)`;
+  const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (c.tool_name = ${UNNAMED_TOOL}), (coalesce(c.kind, 'tool') = 'tool' or (c.kind = 'retrieval' and c.tool_name <> ${RETRIEVAL_SPAN_SQL})) desc, (c.side = 'server') desc, c.id limit 1)`;
   const rows = await tx
     .select({
       tool,

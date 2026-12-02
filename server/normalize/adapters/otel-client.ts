@@ -47,7 +47,8 @@ const ADAPTER = "otel-client";
 // 1: first version (6-2 T5). 2: review fixes (userinfo, model spans, times, server-to-client MCP).
 // 3: a server-to-client MCP request is named by the sending (CLIENT) span's service (6-2 review I1).
 // 4: the stored operation keeps what decided its access (`access_basis`).
-const VERSION = "4";
+// 5: an HTTP call under the client side of an MCP call is its transport (`mcp_transport`); nested twins fold only with the same target.
+const VERSION = "5";
 
 /** OTLP `SpanKind` values: UNSPECIFIED, INTERNAL, SERVER, CLIENT. */
 const KIND_UNSPECIFIED = 0;

@@ -319,7 +319,11 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     access: c.access,
     declaredOperation: c.declaredOperation,
     declaredMismatch: declaredMismatch(c.declaredOperation, c.access),
-    activity: activity.byTool.get(c.id) ?? { operations: [], writes: [] },
+    activity: activity.byTool.get(c.id) ?? {
+      operations: [],
+      writes: [],
+      transport: [],
+    },
   }));
   return {
     ...toTurnSummary(row.turn, counts),
