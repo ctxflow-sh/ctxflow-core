@@ -1,7 +1,7 @@
 import type { EnvironmentRow } from "#shared/environment-status";
 
 /** Key of the environments of a project in the Nuxt data cache: refresh it after creating one. */
-export const projectEnvironmentsKey = (projectId: string | null): string =>
+const projectEnvironmentsKey = (projectId: string | null): string =>
   `environments:${projectId ?? "none"}`;
 
 /**

@@ -44,7 +44,7 @@ pnpm dev
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
 
-The internal pages `/ui-kit` and `/design/*` (component showcase, design mockups) exist in `pnpm dev` only: production builds (Node and Workers) do not route them, so they give the 404 page.
+The internal page `/ui-kit` (component showcase) exists in `pnpm dev` only: production builds (Node and Workers) do not route it, so it gives the 404 page.
 
 ### Run in production
 

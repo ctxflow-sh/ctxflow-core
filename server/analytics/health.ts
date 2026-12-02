@@ -5,8 +5,9 @@
  * links to. A figure whose signals are missing is `unavailable` with the reason, never 0. Pure
  * function of the database: the caller opens the tenant transaction (`withEnvironment`).
  */
+import { sourceTitles } from "./display-facts";
 import { and, count, eq, inArray, max, sql, type SQL } from "drizzle-orm";
-import type { AgentRef } from "#shared/agent-read";
+import { UNNAMED_TOOL, type AgentRef } from "#shared/agent-read";
 import {
   SIGNAL_CATALOG,
   type EnvironmentCapabilities,
@@ -269,7 +270,7 @@ async function failedByTool(
   query: HealthQuery,
 ): Promise<{ tool: string; calls: number; turnId: number; turnRef: string }[]> {
   // The name of a logical call: its tool-call row first, then its server row, as in the Tools view (`actions.ts`).
-  const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (coalesce(c.kind, 'tool') = 'tool' or (c.kind = 'retrieval' and c.tool_name <> ${RETRIEVAL_SPAN_SQL})) desc, (c.side = 'server') desc, c.id limit 1)`;
+  const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (c.tool_name = ${UNNAMED_TOOL}), (coalesce(c.kind, 'tool') = 'tool' or (c.kind = 'retrieval' and c.tool_name <> ${RETRIEVAL_SPAN_SQL})) desc, (c.side = 'server') desc, c.id limit 1)`;
   const rows = await tx
     .select({
       tool,
@@ -284,7 +285,8 @@ async function failedByTool(
         sql`${tool} is not null`,
       ),
     )
-    .groupBy(tool);
+    // Group by the first select column: repeating the parametrized sub-select makes Postgres reject the grouping (42803).
+    .groupBy(sql`1`);
   const refs = await turnRefs(
     tx,
     chain,
@@ -466,11 +468,17 @@ export async function environmentHealth(
         }));
 
   const collected = caps.signals.filter((s) => s.collected);
+  const titles = await sourceTitles(
+    tx,
+    chain,
+    staleDocs.rows.map((d) => d.sourceId),
+  );
   const attention: AttentionItem[] = [
     ...failed.map((f): AttentionItem => ({ kind: "failed_tool", ...f })),
     ...staleDocs.rows.map((d): AttentionItem => ({
       kind: "stale_document",
       documentRef: d.sourceId,
+      sourceTitle: titles.get(d.sourceId) ?? null,
       deleted: d.deleted,
       turns: d.turns,
     })),
@@ -485,6 +493,7 @@ export async function environmentHealth(
             {
               kind: "deleted_still_indexed",
               documentRef: s.sourceId,
+              sourceTitle: s.sourceTitle,
               chunks: s.liveChunks.value,
             },
           ]

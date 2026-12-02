@@ -15,6 +15,8 @@ const props = defineProps<{
   counts: OmissionCounts | null;
   /** Current query; the chips change `issue` only and keep the other filters. */
   query: LocationQuery;
+  /** Wrap onto several lines (in the filters sheet) instead of scrolling sideways. */
+  wrap?: boolean;
 }>();
 
 function withIssue(slug: IssueSlug | null): LocationQuery {
@@ -37,7 +39,12 @@ const ACTIVE_RING: Record<string, string> = {
 <template>
   <nav
     aria-label="Filter by issue"
-    class="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+    :class="[
+      'flex items-center gap-1.5',
+      wrap
+        ? 'flex-wrap'
+        : '-mx-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0',
+    ]"
     data-testid="issue-filter"
   >
     <NuxtLink

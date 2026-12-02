@@ -5,6 +5,7 @@
  * project page and the first run show it; the secret lives only in the caller's ref.
  */
 import CodeBlock from "@/components/views/CodeBlock.vue";
+import AgentPrompt from "@/components/app/AgentPrompt.vue";
 import SecretOnce from "@/components/app/SecretOnce.vue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -74,6 +75,7 @@ const collectorVars = computed(() => collectorSnippet(origin, props.secret));
           :code="directSnippet"
           :testid="`key-snippet-direct-${slug}`"
         />
+        <AgentPrompt />
       </TabsContent>
     </Tabs>
   </div>

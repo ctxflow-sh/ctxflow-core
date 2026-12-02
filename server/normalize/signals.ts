@@ -17,7 +17,8 @@
  *   or a principal (`user.id`). Coverage: such turns / turns.
  * - S3 tools: tool calls: kind `tool`, or kind `retrieval` with a name of its own (a native or MCP
  *   tool that returns items; `isToolCall` in `analytics/slice.ts`). No coverage.
- * - S4 retrieval with ids: context items with `score`. Coverage: tool calls with a scored item /
+ * - S4 retrieval with ids: context items with `score`, or of kind `record` (a record read has an
+ *   id of its own: `<source>/<id>`). Coverage: tool calls with a scored or record item /
  *   tool calls that have at least one context item or are of kind retrieval or rerank.
  * - S5 item metadata: context items with a non-empty `declared_c1` (the ledger keeps only C1 keys
  *   in metadata). Coverage: such items / items.
@@ -88,13 +89,14 @@ function supportCtes(chain: LedgerContext, traces: readonly string[] | null) {
       select c.id, t.trace_id, t.ts, c.kind, c.tool_name, c.evidence_ids
       from tool_call c join t on t.id = c.turn_id where ${chainWhere("c", chain)}),
     ci as (
-      select i.tool_call_id, tc.trace_id, tc.ts, i.score, i.evidence_ids,
+      select i.tool_call_id, tc.trace_id, tc.ts, i.score, i.kind, i.evidence_ids,
+        (i.score is not null or i.kind = 'record') as has_id,
         (i.declared_c1 is not null and i.declared_c1 <> '{}'::jsonb) as has_c1,
         (i.content_hash is not null) as has_hash
       from context_item i join tc on tc.id = i.tool_call_id where ${chainWhere("i", chain)}),
     calls as (
       select tc.id, tc.trace_id, tc.kind, count(ci.tool_call_id) as n_items,
-        count(ci.score) as n_scored
+        count(*) filter (where ci.has_id) as n_scored
       from tc left join ci on ci.tool_call_id = tc.id
       group by tc.id, tc.trace_id, tc.kind),
     sup as (
@@ -103,7 +105,7 @@ function supportCtes(chain: LedgerContext, traces: readonly string[] | null) {
         where conversation_id is not null or principal_id is not null
       union all select 'S3', trace_id, ts, evidence_ids from tc
         where coalesce(kind, 'tool') = 'tool' or (kind = 'retrieval' and tool_name <> ${RETRIEVAL_SPAN})
-      union all select 'S4', trace_id, ts, evidence_ids from ci where score is not null
+      union all select 'S4', trace_id, ts, evidence_ids from ci where has_id
       union all select 'S5', trace_id, ts, evidence_ids from ci where has_c1
       union all select 'S6', trace_id, ts, evidence_ids from ci where has_hash),
     cov as (

@@ -1,8 +1,9 @@
 import { formatDateTime, formatDay } from "./format-time";
 import type { ConversationTopics } from "./agent-read";
+import { NO_VERSION } from "./version-key";
 
 /**
- * The one place that composes the visible name of a conversation, document, chunk or version
+ * The one place that composes the visible name of a conversation, document, chunk, record or version
  * (5.1 spec, section 7). Pure and total: no data access, no clock, never throws, never returns an
  * empty label, and never a uuid, a key or a hash. It runs in the view; the read API only carries
  * the raw facts below.
@@ -41,21 +42,43 @@ interface ChunkEntity {
   chunkOrdinal: number | null;
 }
 
+/**
+ * Facts of a record read by a tool. `sdkTitle` is the declared `source_title` of the record,
+ * `sourceId` its C1 `source_id` (`<dataSource>/<id>`) and `dataSource` the declared
+ * `ctxflow.data.source`, which may itself contain `/` (`GET /customers/{id}`).
+ */
+interface RecordEntity {
+  kind: "record";
+  sdkTitle: string | null;
+  sourceId: string | null;
+  dataSource: string | null;
+}
+
 /** Facts of a version (no title: the SDK defines no version attribute). */
 interface VersionEntity {
   kind: "version";
   /** The declared `ctxflow.source_version` as received; null when none. */
   declared: string | null;
-  /** `VersionFacts.versionOrdinal`; null when the version is not known to ctxflow. */
+  /** `VersionFacts.versionOrdinal`; null when the version is not in the series. */
   versionOrdinal: number | null;
+  /**
+   * The series of the source was looked up (an environment was known). False: nobody looked, so
+   * the raw value is shown and nothing is said about the ingestion.
+   */
+  searched: boolean;
   /** `VersionFacts.firstSeenAt` (ISO 8601). */
   firstSeenAt: string | null;
 }
 
 export type DisplayEntity =
-  ConversationEntity | DocumentEntity | ChunkEntity | VersionEntity;
+  | ConversationEntity
+  | DocumentEntity
+  | ChunkEntity
+  | RecordEntity
+  | VersionEntity;
 
 const UNKNOWN_DOCUMENT = "Unknown document";
+const UNKNOWN_RECORD = "Unknown record";
 
 /** `title` when it has text after `trim`. */
 function declared(title: string | null): string | null {
@@ -75,8 +98,11 @@ function validTime(iso: string | null): string | null {
   return iso !== null && !Number.isNaN(new Date(iso).getTime()) ? iso : null;
 }
 
-/** A version the reader understands as is: `2.1.0`, `v3.2`, not a hash or a timestamp. */
-const READABLE_VERSION = /^v?\d+(\.\d+){1,3}$/;
+/** A version the reader understands as is: `v3`, `12`, `2.1.0`; not a hash or a timestamp (D6). */
+const READABLE_VERSION = /^v?\d{1,5}(\.\d{1,5}){0,3}$/;
+
+/** A served value the ingestion never read has no number; the raw value stays in the tooltip and the detail (D10). */
+const NOT_READ = "version not read by the ingestion";
 
 function documentLabel(sdkTitle: string | null, sourceId: string | null) {
   const title = declared(sdkTitle);
@@ -115,24 +141,62 @@ function conversationName(e: ConversationEntity): DisplayName {
   };
 }
 
-function chunkName(e: ChunkEntity): DisplayName {
-  const doc = documentLabel(e.sdkTitle, e.sourceId);
+/** The parts of a chunk name: the document, the chunk number (null with none) and both joined. */
+export function chunkParts(entity: Extract<DisplayEntity, { kind: "chunk" }>): {
+  document: string;
+  chunk: string | null;
+  label: string;
+  origin: DisplayName["origin"];
+} {
+  const doc = documentLabel(entity.sdkTitle, entity.sourceId);
+  const chunk =
+    entity.chunkOrdinal === null ? null : `chunk ${entity.chunkOrdinal}`;
   return {
-    label:
-      e.chunkOrdinal === null
-        ? doc.label
-        : `${doc.label} · chunk ${e.chunkOrdinal}`,
+    document: doc.label,
+    chunk,
+    label: chunk === null ? doc.label : `${doc.label} · ${chunk}`,
     origin: doc.origin,
   };
 }
 
+function chunkName(e: ChunkEntity): DisplayName {
+  const { label, origin } = chunkParts(e);
+  return { label, origin };
+}
+
+/**
+ * `<data.source> · <id>`. The id is `sourceId` without the exact prefix `<dataSource>/`, never a
+ * split on `/` (the source may have slashes). The one place a derived name shows the identity of
+ * the item (D9, 6-1): the label of a record is its source and id. A declared title wins.
+ */
+function recordName(e: RecordEntity): DisplayName {
+  const title = declared(e.sdkTitle);
+  if (title !== null) return { label: title, origin: "sdk" };
+  const source = declared(e.dataSource);
+  const sourceId = declared(e.sourceId);
+  if (source === null) return { label: UNKNOWN_RECORD, origin: "derived" };
+  const prefix = `${source}/`;
+  const id =
+    sourceId !== null && sourceId.startsWith(prefix)
+      ? declared(sourceId.slice(prefix.length))
+      : null;
+  return {
+    label: id === null ? source : `${source} · ${id}`,
+    origin: "derived",
+  };
+}
+
 function versionName(e: VersionEntity): DisplayName {
-  const value = declared(e.declared);
+  const raw = declared(e.declared);
+  const value = raw === NO_VERSION ? null : raw;
   if (value !== null && READABLE_VERSION.test(value)) {
     return { label: value, origin: "derived" };
   }
-  if (e.versionOrdinal === null)
-    return { label: "no version", origin: "derived" };
+  if (e.versionOrdinal === null) {
+    if (value === null) return { label: "no version", origin: "derived" };
+    // Looked up and absent: not read by the ingestion. Not looked up: the raw value, nothing more.
+    return { label: e.searched ? NOT_READ : value, origin: "derived" };
+  }
   const seen = validTime(e.firstSeenAt);
   return {
     label:
@@ -152,6 +216,8 @@ export function displayName(entity: DisplayEntity): DisplayName {
       return documentLabel(entity.sdkTitle, entity.sourceId);
     case "chunk":
       return chunkName(entity);
+    case "record":
+      return recordName(entity);
     case "version":
       return versionName(entity);
   }

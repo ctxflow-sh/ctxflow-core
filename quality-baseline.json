@@ -1,19 +1,9 @@
 {
   "metrics": {
-    "eslint/sonarjs/super-linear-regex": 2,
-    "eslint/sonarjs/no-nested-conditional": 1,
-    "eslint/sonarjs/no-clear-text-protocols": 2,
     "eslint/sonarjs/no-os-command-from-path": 1,
-    "eslint/sonarjs/cognitive-complexity": 3,
-    "eslint/sonarjs/no-nested-template-literals": 1,
-    "eslint/jsdoc/require-jsdoc": 1,
-    "jscpd/clones": 6,
-    "jscpd/duplicatedLinesPct": 0.11,
-    "knip/dependencies": 1,
-    "knip/unlisted": 3,
-    "knip/exports": 41,
-    "knip/types": 13,
-    "docs/excess": 4,
+    "jscpd/clones": 4,
+    "jscpd/duplicatedLinesPct": 0.06,
+    "docs/excess": 0,
     "audit/highOrCritical": 0
   },
   "advisories": []

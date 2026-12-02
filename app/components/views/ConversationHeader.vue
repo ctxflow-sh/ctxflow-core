@@ -86,7 +86,7 @@ const duration = computed(() =>
         {{ nameLabel.label }}
       </p>
       <p
-        class="truncate text-sm text-muted-foreground tabular-nums"
+        class="text-sm text-muted-foreground tabular-nums max-sm:break-words sm:truncate"
         data-testid="conversation-meta"
       >
         <span v-if="user" data-testid="conversation-user">{{ user }}</span>

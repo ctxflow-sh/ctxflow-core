@@ -154,6 +154,29 @@ export const sourceEvent = pgTable(
     sourceName: text("source_name").notNull(),
     /** `ctxflow.source_id` (C1): the document id. */
     sourceId: text("source_id").notNull(),
+    /**
+     * What the source id names: a `document` (an original the observers and `ingest.*` report) or a
+     * `record` (a row a `data.write` reports). The same id can be both: every join with items
+     * matches the kind (D21).
+     */
+    kind: text("kind", { enum: ["document", "record"] })
+      .notNull()
+      .default("document"),
+    /**
+     * Trace and span of the `data.write` that reported the event (6-2). Null for observer events and
+     * always null in the chain key: the key does not carry the trace.
+     */
+    traceRef: text("trace_ref"),
+    spanRef: text("span_ref"),
+    /** Span of the tool call the `data.write` ran in (the `tool_call.span_ref` of the trace's turn); null outside a tool. */
+    toolSpanRef: text("tool_span_ref"),
+    /**
+     * A `record` event: the declared `ctxflow.data.source` and the record id it wrote, stored apart
+     * because `source_id` is `<source>/<id>` and either part may hold a `/`, so it cannot be split.
+     * Null for a `document`.
+     */
+    dataSource: text("data_source"),
+    recordId: text("record_id"),
     ...observed,
     /** Hash of the original computed in the customer's network (level N2). */
     sourceHash: text("source_hash"),
@@ -174,6 +197,7 @@ export const sourceEvent = pgTable(
       "source_event_origin_ck",
       sql`${t.origin} in ('observer', 'pipeline')`,
     ),
+    check("source_event_kind_ck", sql`${t.kind} in ('document', 'record')`),
     uniqueIndex("source_event_event_uq").on(
       t.tenantId,
       t.projectId,
@@ -191,6 +215,10 @@ export const sourceEvent = pgTable(
     index("source_event_pipeline_idx")
       .on(t.tenantId, t.projectId, t.environmentId)
       .where(sql`${t.origin} = 'pipeline'`),
+    /** Writes of one trace: a rebuild by `trace_ref` and the join to the turn. */
+    index("source_event_trace_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.traceRef)
+      .where(sql`${t.traceRef} is not null`),
     /** By source id in every source (the C6 lookup of a context item has no source name). */
     index("source_event_source_only_idx").on(
       t.tenantId,

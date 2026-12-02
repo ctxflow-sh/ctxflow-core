@@ -26,6 +26,7 @@ import {
   type ObserverLevel,
 } from "#shared/lineage";
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
+import { versionKey } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
@@ -79,18 +80,20 @@ function latestOf(
 
 /**
  * Lineage of the context items `ids` of the turn, by item id (items not in the environment are
- * absent). `latestVersion` gives the facts of the newest source version of an item (its source's
- * numbering is the caller's to know).
+ * absent). `versionFacts` gives the facts of a version key (see `versionKey`) in the series of the item's
+ * source: the one published at t and the newest one (the series is the caller's to know).
  */
 export async function itemLineages(
   tx: TenantTx,
   chain: LedgerContext,
   turnId: number,
   ids: number[],
-  latestVersion: (
+  versionFacts: (
     contextItemId: number,
-    latest: { version: string | null; hash: string | null },
+    key: string | null,
   ) => VersionFacts | null,
+  /** The item's source is known, so `versionFacts` looked its series up. */
+  looksUp: (contextItemId: number) => boolean,
 ): Promise<Map<number, ItemLineage>> {
   const result = new Map<number, ItemLineage>();
   if (ids.length === 0) return result;
@@ -129,14 +132,19 @@ export async function itemLineages(
         sourceName: r.sourceName,
         hash: r.publishedHash,
         version: r.publishedVersion,
+        versionFacts: versionFacts(
+          r.contextItemId,
+          versionKey(r.publishedVersion, r.publishedHash),
+        ),
         level: r.publishedLevel,
       },
       hashOrigin: r.hashOrigin,
+      versionsLookedUp: looksUp(r.contextItemId),
       latest: latestOf(
-        latestVersion(r.contextItemId, {
-          version: r.latestVersion,
-          hash: r.latestHash,
-        }),
+        versionFacts(
+          r.contextItemId,
+          versionKey(r.latestVersion, r.latestHash),
+        ),
         r,
       ),
       confidence: r.confidence,

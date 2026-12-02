@@ -13,6 +13,8 @@ export const DOCS = {
   home: docsUrl("/"),
   quickstart: docsUrl("/getting-started/quickstart/"),
   pythonSdk: docsUrl("/instrument/python-sdk/"),
+  instrumentJavascript: docsUrl("/instrument/javascript/"),
+  instrumentPhp: docsUrl("/instrument/php/"),
   whereToSend: docsUrl("/instrument/python-sdk/#where-to-send"),
   identity: docsUrl("/instrument/identity/"),
   ragTurn: docsUrl("/instrument/retrieval/#a-complete-rag-turn"),

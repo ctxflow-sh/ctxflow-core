@@ -55,7 +55,7 @@ export function aggregatePrincipals(
   );
 }
 
-/** One conversation draft per key: earliest first seen, latest last seen, latest principal. */
+/** One conversation draft per key: earliest first seen, latest last seen, latest principal and title. */
 export function aggregateConversations(
   drafts: readonly ConversationDraft[],
 ): ConversationDraft[] {
@@ -64,9 +64,11 @@ export function aggregateConversations(
     (d) => d.conversationKey,
     (kept, next) => {
       const userRef = next.userRef ?? kept.userRef;
+      const title = next.title ?? kept.title;
       return {
         ...kept,
         ...(userRef === undefined ? {} : { userRef }),
+        ...(title === undefined ? {} : { title }),
         firstSeen:
           next.firstSeen < kept.firstSeen ? next.firstSeen : kept.firstSeen,
         lastSeen: next.lastSeen > kept.lastSeen ? next.lastSeen : kept.lastSeen,

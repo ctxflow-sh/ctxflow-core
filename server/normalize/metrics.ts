@@ -12,6 +12,7 @@ export function count(name: string, by = 1): void {
   counters.set(name, (counters.get(name) ?? 0) + by);
 }
 
+/** Copy of the in-process counters. */
 export function counterSnapshot(): Record<string, number> {
   return Object.fromEntries(counters);
 }

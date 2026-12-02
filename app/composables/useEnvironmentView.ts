@@ -9,9 +9,11 @@ import { errorStatus, isNotFound } from "@/lib/errors";
 import {
   isoBound,
   presetFrom,
+  presetMs,
   rangePresetOf,
   type RangePreset,
 } from "@/lib/range";
+import { MAX_WINDOW_MS } from "#shared/call-operations";
 import { environmentPath } from "@/lib/nav";
 import { hasSignals, missingSignals } from "@/lib/signals";
 
@@ -206,6 +208,44 @@ export async function useEnvironmentView(
     await navigateTo({ query: { ...query, range: preset } });
   }
 
+  /**
+   * The range as the `from` and `to` the call views require (D18): both bounds, at most 30 days
+   * apart. A preset ends now; all time, and a custom range that is longer, keep the last 30 days
+   * before their end.
+   */
+  const callWindow = computed(() => {
+    const preset = rangePreset.value;
+    const custom = preset === "custom" ? explicit.value : null;
+    const to = custom?.to ?? new Date(rangeAnchor.value).toISOString();
+    const ms = Math.min(
+      preset === "custom" ? MAX_WINDOW_MS : (presetMs(preset) ?? MAX_WINDOW_MS),
+      MAX_WINDOW_MS,
+    );
+    const floor = new Date(Date.parse(to) - ms).toISOString();
+    const from =
+      custom?.from !== undefined && Date.parse(custom.from) > Date.parse(floor)
+        ? custom.from
+        : floor;
+    return { from, to };
+  });
+
+  /**
+   * Says it when `callWindow` cut the range the user asked for (D18): all time, or a custom range
+   * longer than 30 days (an open end counts as longer). Null when the window is the range.
+   */
+  const callWindowNote = computed<string | null>(() => {
+    const preset = rangePreset.value;
+    if (preset === "all") {
+      return "All time shows the last 30 days: the call views keep a window of 30 days at most.";
+    }
+    if (preset !== "custom") return null;
+    const { from, to } = explicit.value;
+    const end = to === undefined ? rangeAnchor.value : Date.parse(to);
+    return from === undefined || end - Date.parse(from) > MAX_WINDOW_MS
+      ? "This range is longer than 30 days: the call views show the last 30 days of it."
+      : null;
+  });
+
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
   const rangeKey = computed(
     () => `${range.value.from ?? ""}|${range.value.to ?? ""}`,
@@ -221,6 +261,9 @@ export async function useEnvironmentView(
     /** API keys of the environment (empty without `apiKey:read`): the gate reads their last 401. */
     keys,
     range,
+    callWindow,
+    /** Visible reason when `callWindow` is shorter than the range picked (null otherwise). */
+    callWindowNote,
     rangeKey,
     /** The picker's current choice; `custom` for a `?from&to` range. */
     rangePreset,

@@ -93,6 +93,8 @@ export async function conversationContext(
   open: OpenTurn,
   /** `conversation.first_seen` of the conversation of `open`. */
   firstSeen: Date,
+  /** `conversation.title`: the declared title, or null. */
+  title: string | null,
 ): Promise<ConversationContext> {
   const scope = inConversation(chain, open);
   // Independent reads, queued together on the transaction's connection.
@@ -129,7 +131,7 @@ export async function conversationContext(
     endedAt: times(totals?.endedAt ?? null),
     firstSeen: firstSeen.toISOString(),
     topics: facts,
-    title: null,
+    title,
     omissionsByKind: omissionCountsOf(
       new Set(available),
       counts.get(open.conversationId),

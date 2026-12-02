@@ -165,10 +165,10 @@ export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
 
 /**
  * Facts of one version of a source, the input of the version name (`displayName`, kind `version`).
- * Computed at read time from event times only. `value` is the declared `ctxflow.source_version`;
- * null when the source declares none and its versions are told apart by hash (the hash itself is
- * not exposed). `versionOrdinal` is the 1-based order in which ctxflow first saw the version of
- * that source (retrieval or observer event), not the client's version. `firstSeenAt` is ISO 8601,
+ * Computed at read time from event times only. `value` is the declared version; null when the
+ * version is told apart by its hash only (the hash itself is not exposed). `versionOrdinal` is the
+ * 1-based position in the series of the source in the environment: the versions the ingestion
+ * read, ordered by first `observed_at` (not the client's version). `firstSeenAt` is ISO 8601,
  * null when no event that saw it has a time.
  */
 export interface VersionFacts {
@@ -222,9 +222,17 @@ export interface ItemLineage {
     sourceName: string | null;
     hash: string | null;
     version: string | null;
+    /** Facts of that version (by version, else hash) in the series of its source; null when not in it. */
+    versionFacts: VersionFacts | null;
     level: ObserverLevel | null;
   };
   hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  /**
+   * The server looked the versions of this item up in the series of its source (it knew the
+   * source). False: no lookup happened, so a null `versionFacts` (here, on `published`, on `latest`
+   * and on the item's own `version`) says nothing about the ingestion.
+   */
+  versionsLookedUp: boolean;
   /** Source state now, read at query time; null = the source was never observed or has no id. */
   latest: LatestSource | null;
   confidence: (typeof LINEAGE_CONFIDENCES)[number];

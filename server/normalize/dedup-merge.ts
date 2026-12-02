@@ -6,6 +6,7 @@
  */
 import { unionSeqs } from "./evidence";
 import type { SpanIndex } from "./trace-index";
+import { pickServerName } from "./values";
 import type {
   Confidence,
   ContextItemDraft,
@@ -135,6 +136,10 @@ export function mergeToolCalls(
   if (status !== undefined) out.status = status;
   const pairId = pick(ranked, (d) => d.pairId);
   if (pairId !== undefined) out.pairId = pairId;
+  const serverName = pickServerName(ranked.map((d) => d.serverName));
+  if (serverName !== undefined) out.serverName = serverName;
+  const declared = pick(ranked, (d) => d.declaredOperation);
+  if (declared !== undefined) out.declaredOperation = declared;
   return out;
 }
 

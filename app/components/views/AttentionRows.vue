@@ -15,6 +15,9 @@ import {
   WrenchOff,
 } from "@lucide/vue";
 import type { AttentionItem } from "#shared/health";
+import { documentName } from "@/lib/format";
+import { toolLabel } from "@/lib/turn-view";
+import { UNNAMED_TOOL } from "#shared/agent-read";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 
 const props = defineProps<{
@@ -30,8 +33,10 @@ interface Row {
   icon: Component;
   tone: StateTone;
   subject: string;
-  /** True when the subject is code (a tool name): shown in mono. */
+  /** True when the subject is code (a tool name or a derived document name): shown in mono. */
   code: boolean;
+  /** Tooltip: the `source_id` behind a document title. */
+  hint?: string;
   what: string;
   count: string;
   to: RouteLocationRaw;
@@ -47,14 +52,19 @@ function conversations(query: Record<string, string>): RouteLocationRaw {
   };
 }
 
+/** True when the document row shows its `source_id` (no declared title). */
+function isDerived(a: { documentRef: string; sourceTitle: string | null }) {
+  return documentName(a.sourceTitle, a.documentRef).origin === "derived";
+}
+
 function rowOf(a: AttentionItem): Row {
   switch (a.kind) {
     case "failed_tool":
       return {
         icon: WrenchOff,
         tone: "failed",
-        subject: a.tool,
-        code: true,
+        subject: toolLabel(a.tool),
+        code: a.tool !== UNNAMED_TOOL,
         what: "failed",
         count: plural(a.calls, "call"),
         to: props.pathOf(`turns/${a.turnRef}`),
@@ -63,8 +73,9 @@ function rowOf(a: AttentionItem): Row {
       return {
         icon: FileClock,
         tone: "attention",
-        subject: a.documentRef,
-        code: false,
+        subject: documentName(a.sourceTitle, a.documentRef).label,
+        code: isDerived(a),
+        hint: a.documentRef,
         what: a.deleted
           ? "served a deleted document"
           : "served an older version",
@@ -88,8 +99,9 @@ function rowOf(a: AttentionItem): Row {
       return {
         icon: Trash2,
         tone: "attention",
-        subject: a.documentRef,
-        code: false,
+        subject: documentName(a.sourceTitle, a.documentRef).label,
+        code: isDerived(a),
+        hint: a.documentRef,
         what: "deleted, still indexed",
         count: plural(a.chunks, "chunk"),
         to: props.pathOf("sources"),
@@ -162,6 +174,7 @@ const rows = computed(() => props.items.map(rowOf));
                 'truncate font-medium',
                 r.code && 'font-mono text-[13px]',
               ]"
+              :title="r.hint"
               >{{ r.subject }}</span
             >
             <span class="truncate text-muted-foreground sm:ml-1.5">{{

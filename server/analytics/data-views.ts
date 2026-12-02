@@ -12,6 +12,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { SignalId } from "#shared/capabilities";
+import { MAX_WINDOW_MS } from "#shared/call-operations";
 import {
   N2_UNLOCK,
   OBSERVER_DOCS,
@@ -29,6 +30,10 @@ import {
   type IndexCoverage,
   type IndexHealth,
   type LagStats,
+  type RecordsQuery,
+  type RecordVersionsPage,
+  type RecordVersionsQuery,
+  type RecordsRead,
   type Ratio,
   type SourceFreshness,
   type SourceRow,
@@ -38,9 +43,11 @@ import {
   missingSignalsReason,
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
+import { versionKey } from "#shared/version-key";
 import { decodeJsonCursor } from "../utils/page";
 import { presentSignals } from "./metrics";
 import { withoutJit } from "./lineage";
+import { sourceTitles, sourceVersions, versionFactsOf } from "./display-facts";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 
@@ -83,6 +90,36 @@ function missingSignals(
     unlockedBy: missingSignalsUnlockedBy(missing),
     docsPath: first === "S9" || first === "S10" ? OBSERVER_DOCS[first] : null,
   };
+}
+
+const eventKindsRow = z.object({
+  has_document: z.boolean(),
+  has_record: z.boolean(),
+});
+
+/**
+ * The signals of the environment as the document views read them. S10 has no type, but a
+ * `record` event gives it too: the sources and the lag are about documents, so S10 counts here
+ * only when a `document` event exists, or when S10 is there and no `record` event is (the same
+ * rule as `has_s10` for a document item in SQL, 6-1 T14).
+ */
+async function documentSignals(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<Set<SignalId>> {
+  const present = await presentSignals(tx, chain);
+  const [row] = (
+    await tx.execute(sql`
+      select exists (select 1 from source_event e where ${chainFilter("e", chain)} and e.kind = 'document') as has_document,
+             exists (select 1 from source_event e where ${chainFilter("e", chain)} and e.kind = 'record') as has_record`)
+  ).map((r) => eventKindsRow.parse(r));
+  if (row === undefined) return present;
+  if (row.has_document || (present.has("S10") && !row.has_record)) {
+    present.add("S10");
+  } else {
+    present.delete("S10");
+  }
+  return present;
 }
 
 /** Why a figure is `unavailable`: the reason, what unlocks it and the guide section. */
@@ -460,7 +497,7 @@ export async function indexHealth(
   query: DataViewQuery,
 ): Promise<IndexHealth> {
   await withoutJit(tx);
-  const present = await presentSignals(tx, chain);
+  const present = await documentSignals(tx, chain);
   const now = new Date();
   const asOf = query.to === undefined ? now : new Date(query.to);
   const base = {
@@ -558,7 +595,8 @@ function sourcesQuery(
               or (e.version, e.source_hash, e.op = 'delete') is distinct from
                  (lag(e.version) over w, lag(e.source_hash) over w, lag(e.op = 'delete') over w)) as chg
       from source_event e
-      where ${eventFilter("e", chain)} and e.observed_at < ${at}::timestamptz
+      where ${eventFilter("e", chain)} and e.kind = 'document'
+        and e.observed_at < ${at}::timestamptz
       window w as (partition by e.source_name, e.source_id order by e.observed_at, e.id)),
     last as (
       select distinct on (source_name, source_id) source_name, source_id, op, version,
@@ -676,7 +714,7 @@ export async function sourceFreshness(
   query: SourcesQuery,
 ): Promise<SourceFreshness> {
   await withoutJit(tx);
-  const present = await presentSignals(tx, chain);
+  const present = await documentSignals(tx, chain);
   const cursor =
     query.cursor === undefined ? null : decodeSourcesCursor(query.cursor);
   const asOf = cursor?.asOf ?? (query.to ? new Date(query.to) : new Date());
@@ -723,10 +761,27 @@ export async function sourceFreshness(
       from ranked where rn > ${offset} order by rn limit ${query.limit + 1}`)
   ).map((r) => sourceRow.parse(r));
   const page = pageRows.slice(0, query.limit);
+  // Display facts: the number of the version the observer last read, in the series the ingestion read.
+  const series = await sourceVersions(
+    tx,
+    chain,
+    page.map((r) => r.source_id),
+    "document",
+  );
+  const titles = await sourceTitles(
+    tx,
+    chain,
+    page.map((r) => r.source_id),
+  );
   const items: SourceRow[] = page.map((r) => ({
     sourceName: r.source_name,
     sourceId: r.source_id,
+    sourceTitle: titles.get(r.source_id) ?? null,
     version: r.version,
+    versionFacts: versionFactsOf(
+      series.get(r.source_id),
+      versionKey(r.version, r.hash),
+    ),
     hash: r.hash,
     level: r.level,
     op: r.op,
@@ -755,5 +810,201 @@ export async function sourceFreshness(
             "base64url",
           )
         : null,
+  };
+}
+
+/** Where an offset-paged read starts: the offset and instant of its cursor, else 0 and now. */
+function offsetPosition(cursor: string | undefined): {
+  offset: number;
+  asOf: Date;
+} {
+  const decoded = cursor === undefined ? null : decodeSourcesCursor(cursor);
+  return { offset: decoded?.offset ?? 0, asOf: decoded?.asOf ?? new Date() };
+}
+
+/** Cursor of the next offset page when the query fetched more than `limit` rows; else null. */
+function nextOffsetCursor(
+  fetched: number,
+  limit: number,
+  offset: number,
+  asOf: Date,
+): string | null {
+  return fetched > limit
+    ? Buffer.from(JSON.stringify([offset + limit, asOf.getTime()])).toString(
+        "base64url",
+      )
+    : null;
+}
+
+const recordSourceRow = z.object({
+  data_source: z.string(),
+  records: z.number().int(),
+  written: z.number().int(),
+});
+
+/**
+ * The records read in the turns of the range, grouped by the declared `ctxflow.data.source`, with
+ * the distinct records of each (6-1, D13). Only `record` items count. Ids and counts, never rows.
+ * Paged by offset in the order `records desc, data_source`; the cursor carries the instant, so the pages of a list agree.
+ *
+ * Both counts are windowed (S7, D18): the range, at most the 30 days before its end; no `from` is
+ * the oldest day of that window, no `to` the instant of the cursor. The two counts are not on the
+ * same clock: `records` is the records read in the turns of the window (the time of the turn,
+ * `coalesce(started_at, ended_at, created_at)`), `written` the records written in it (the
+ * `observed_at` of the write event, which also covers an ETL job outside any turn).
+ */
+export async function recordsRead(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: RecordsQuery,
+): Promise<RecordsRead> {
+  const { asOf, offset } = offsetPosition(query.cursor);
+  const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
+  const toMs = query.to === undefined ? asOf.getTime() : Date.parse(query.to);
+  const floorMs = toMs - MAX_WINDOW_MS;
+  const fromMs =
+    query.from !== undefined && Date.parse(query.from) > floorMs
+      ? Date.parse(query.from)
+      : floorMs;
+  const from = new Date(fromMs).toISOString();
+  const to = new Date(toMs).toISOString();
+  const defaulted =
+    query.from === undefined ||
+    query.to === undefined ||
+    from !== new Date(query.from).toISOString();
+  const rows = (
+    await tx.execute(sql`
+      with reads as (
+        select ci.declared_c1 ->> 'ctxflow.data.source' as data_source,
+               count(distinct ci.item_ref)::int as records
+        from context_item ci
+        join tool_call tc on tc.id = ci.tool_call_id
+        join turn t on t.id = tc.turn_id
+        where ci.tenant_id = ${chain.tenantId} and ci.project_id = ${chain.projectId}
+          and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
+          and nullif(ci.declared_c1 ->> 'ctxflow.data.source', '') is not null
+          and ci.created_at <= ${asOf.toISOString()}::timestamptz
+          and ${occurred} >= ${from}::timestamptz and ${occurred} < ${to}::timestamptz
+        group by 1
+      ), writes as (
+        select se.data_source as data_source,
+               count(distinct se.source_id)::int as written
+        from source_event se
+        where se.tenant_id = ${chain.tenantId} and se.project_id = ${chain.projectId}
+          and se.environment_id = ${chain.environmentId} and se.kind = 'record'
+          and se.created_at <= ${asOf.toISOString()}::timestamptz
+          and se.data_source is not null
+          and se.observed_at >= ${from}::timestamptz and se.observed_at < ${to}::timestamptz
+        group by 1
+      )
+      select coalesce(r.data_source, w.data_source) as data_source,
+             coalesce(r.records, 0) as records, coalesce(w.written, 0) as written
+      from reads r full join writes w on w.data_source = r.data_source
+      order by records desc, written desc, data_source
+      offset ${offset} limit ${query.limit + 1}`)
+  ).map((r) => recordSourceRow.parse(r));
+  const page = rows.slice(0, query.limit);
+  return {
+    environmentId: chain.environmentId,
+    range: appliedRange(from, to, defaulted),
+    items: page.map((r) => ({
+      dataSource: r.data_source,
+      records: r.records,
+      written: r.written,
+    })),
+    nextCursor: nextOffsetCursor(rows.length, query.limit, offset, asOf),
+  };
+}
+
+const recordVersionSql = z.object({
+  source_id: z.string(),
+  data_source: z.string().nullable(),
+  record_id: z.string().nullable(),
+  last_read_at: z.string().nullable(),
+  reads: z.number().int(),
+  last_version: z.string().nullable(),
+  last_written_at: z.string().nullable(),
+  writer: z.string().nullable(),
+  writes: z.number().int(),
+});
+
+/**
+ * The records of a window one by one (6-2, AC8): the latest read, the latest written version, its
+ * writer and time, also for the writes outside any turn (an ETL job) and for a record written and
+ * never read. Reads are `record` context items of the turns of the window; writes are the
+ * `record` source events observed in it. Latest activity first, paged by offset at one instant.
+ *
+ * A record is its data source and its `source_id` (`<source>/<id>`): the source is the declared
+ * `ctxflow.data.source` on both sides (the event column and the item's C1), never cut out of the
+ * ref, so a `/` in the source or the id gives one row per source. The id comes from the event, or
+ * from the item ref without its `<source>/` prefix.
+ */
+export async function recordVersions(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: RecordVersionsQuery,
+): Promise<RecordVersionsPage> {
+  const { asOf, offset } = offsetPosition(query.cursor);
+  const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
+  const from = new Date(query.from).toISOString();
+  const to = new Date(query.to).toISOString();
+  const source = query.source ?? null;
+  const rows = (
+    await tx.execute(sql`
+      with reads as (
+        select ci.item_ref as source_id, ci.declared_c1 ->> 'ctxflow.data.source' as data_source,
+               max(${occurred}) as last_read_at, count(*)::int as reads
+        from context_item ci
+        join tool_call tc on tc.id = ci.tool_call_id
+        join turn t on t.id = tc.turn_id
+        where ci.tenant_id = ${chain.tenantId} and ci.project_id = ${chain.projectId}
+          and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
+          and ci.created_at <= ${asOf.toISOString()}::timestamptz
+          and ${occurred} >= ${from}::timestamptz and ${occurred} < ${to}::timestamptz
+          and (${source}::text is null or ci.declared_c1 ->> 'ctxflow.data.source' = ${source}::text)
+        group by 1, 2
+      ), writes as (
+        select distinct on (se.source_id, se.data_source)
+               se.source_id, se.data_source, se.record_id, se.version as last_version,
+               se.observed_at as last_written_at, se.source_name as writer,
+               (count(*) over (partition by se.source_id, se.data_source))::int as writes
+        from source_event se
+        where se.tenant_id = ${chain.tenantId} and se.project_id = ${chain.projectId}
+          and se.environment_id = ${chain.environmentId} and se.kind = 'record'
+          and se.created_at <= ${asOf.toISOString()}::timestamptz
+          and se.observed_at >= ${from}::timestamptz and se.observed_at < ${to}::timestamptz
+          and (${source}::text is null or se.data_source = ${source}::text)
+        order by se.source_id, se.data_source, se.observed_at desc, se.id desc
+      )
+      select coalesce(r.source_id, w.source_id) as source_id,
+             coalesce(r.data_source, w.data_source) as data_source,
+             coalesce(w.record_id,
+               case when r.data_source is not null and starts_with(r.source_id, r.data_source || '/')
+                    then substr(r.source_id, length(r.data_source) + 2) end) as record_id,
+             r.last_read_at::text as last_read_at, coalesce(r.reads, 0) as reads,
+             w.last_version, w.last_written_at::text as last_written_at, w.writer,
+             coalesce(w.writes, 0) as writes
+      from reads r full join writes w
+        on w.source_id = r.source_id and w.data_source is not distinct from r.data_source
+      order by greatest(r.last_read_at, w.last_written_at) desc, 1, 2
+      offset ${offset} limit ${query.limit + 1}`)
+  ).map((r) => recordVersionSql.parse(r));
+  const page = rows.slice(0, query.limit);
+  const iso = (t: string | null): string | null =>
+    t === null ? null : new Date(t).toISOString();
+  return {
+    window: { from, to },
+    items: page.map((r) => ({
+      sourceId: r.source_id,
+      source: r.data_source ?? "",
+      id: r.record_id ?? r.source_id,
+      lastReadAt: iso(r.last_read_at),
+      reads: r.reads,
+      lastWrittenVersion: r.last_version,
+      lastWrittenAt: iso(r.last_written_at),
+      writer: r.writer,
+      writes: r.writes,
+    })),
+    nextCursor: nextOffsetCursor(rows.length, query.limit, offset, asOf),
   };
 }

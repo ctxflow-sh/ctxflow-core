@@ -9,6 +9,7 @@ import {
   type ToolCallView,
   type TurnDetail,
 } from "#shared/agent-read";
+import { versionKey } from "#shared/version-key";
 import {
   agent,
   contextItem,
@@ -28,10 +29,18 @@ import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
 import {
   chunkKey,
   chunkOrdinals,
+  sourceTitles,
   sourceVersions,
+  type SourceEventKind,
+  type SourceVersions,
   versionFactsOf,
 } from "../../../../analytics/display-facts";
 import { conversationContext } from "../../../../analytics/turn-context";
+import {
+  assembleTurnCalls,
+  readTurnCalls,
+} from "../../../../analytics/turn-operations";
+import { declaredMismatch } from "#shared/operation-access";
 import { turnIdByRef } from "../../../../analytics/refs";
 
 /** A non-empty value the span declared for `key` (C1), else null. */
@@ -41,6 +50,18 @@ function declaredOf(
 ): string | null {
   const value = declared?.[key];
   return value === undefined || value === "" ? null : value;
+}
+
+type VersionsByKind = Record<SourceEventKind, Map<string, SourceVersions>>;
+
+/** The series of the source of an item: a `record` reads the record series, any other item the document one. */
+function seriesOf(
+  versions: VersionsByKind,
+  itemKind: ContextItemView["kind"] | undefined,
+  sourceId: string | null,
+): SourceVersions | undefined {
+  if (sourceId === null) return undefined;
+  return versions[itemKind === "record" ? "record" : "document"].get(sourceId);
 }
 
 /** One turn with its tool calls and the context items they returned. */
@@ -68,6 +89,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           principalRef: principal.userRef,
           conversationKey: conversation.conversationKey,
           conversationFirstSeen: conversation.firstSeen,
+          conversationTitle: conversation.title,
         })
         .from(turn)
         .leftJoin(conversation, eq(conversation.id, turn.conversationId))
@@ -107,11 +129,12 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
           asc(contextItem.rank),
           asc(contextItem.id),
         );
-      const [[row], calls, items, { omissions, unavailable }] =
+      const [[row], calls, items, turnCalls, { omissions, unavailable }] =
         await Promise.all([
           rowQuery,
           callsQuery,
           itemsQuery,
+          readTurnCalls(tx, chain, turnId),
           turnOmissions(tx, chain, turnId),
           // Warms the memo the conversation context reads next.
           conversationOmissionKinds(tx, chain),
@@ -129,8 +152,19 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         item,
         sourceId: declaredOf(item.declaredC1, DECLARED_SOURCE_ID),
       }));
-      // Version numbers of the documents of the turn, needed to number the newest source version.
-      const versions = await sourceVersions(
+      // Titles and version series cover records too (a record's declared title and version are shown,
+      // D13); only the chunk numbers below are chunk-only. A record reads the series of `record`
+      // events and a document the one of `document` events: the same id can be both (D21).
+      // Version series of the sources of the turn, in this environment: they number the served and the newest version.
+      const idsOf = (record: boolean) =>
+        declared
+          .filter(({ item }) => (item.kind === "record") === record)
+          .flatMap(({ sourceId }) => (sourceId === null ? [] : [sourceId]));
+      const versions: VersionsByKind = {
+        document: await sourceVersions(tx, chain, idsOf(false), "document"),
+        record: await sourceVersions(tx, chain, idsOf(true), "record"),
+      };
+      const titles = await sourceTitles(
         tx,
         chain,
         declared.flatMap(({ sourceId }) =>
@@ -140,20 +174,21 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       const sourceOf = new Map(
         declared.map(({ item, sourceId }) => [item.id, sourceId]),
       );
+      const kindOf = new Map(declared.map(({ item }) => [item.id, item.kind]));
       const [lineage, context, ordinals] = await Promise.all([
         itemLineages(
           tx,
           chain,
           turnId,
           kept.map(({ item }) => item.id),
-          (itemId, latest) => {
+          (itemId, key) => {
             const sourceId = sourceOf.get(itemId) ?? null;
             return versionFactsOf(
-              sourceId === null ? undefined : versions.get(sourceId),
-              latest.version,
-              latest.hash,
+              seriesOf(versions, kindOf.get(itemId), sourceId),
+              key,
             );
           },
+          (itemId) => (sourceOf.get(itemId) ?? null) !== null,
         ),
         row.turn.conversationId === null || row.conversationFirstSeen === null
           ? null
@@ -166,13 +201,14 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
                 startedAt: row.turn.startedAt,
               },
               row.conversationFirstSeen,
+              row.conversationTitle,
             ),
         // Display facts: the chunk numbers and version numbers of the documents of the turn.
         chunkOrdinals(
           tx,
           chain,
           declared
-            .filter(({ item }) => item.identified)
+            .filter(({ item }) => item.identified && item.kind === "chunk")
             .map(({ item, sourceId }) => ({
               sourceId,
               itemRef: item.itemRef,
@@ -183,12 +219,14 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         row,
         calls,
         items,
+        turnCalls,
         omissions,
         unavailable,
         lineage,
         context,
         ordinals,
         versions,
+        titles,
       };
     },
     { snapshot: true },
@@ -200,13 +238,20 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     row,
     calls,
     items,
+    turnCalls,
     omissions,
     unavailable,
     lineage,
     context,
     ordinals,
     versions,
+    titles,
   } = found;
+  const activity = assembleTurnCalls(
+    turnCalls.operations,
+    turnCalls.writes,
+    calls,
+  );
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();
   for (const { item } of items) {
@@ -222,7 +267,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       );
     }
     const sourceId = declaredOf(item.declaredC1, DECLARED_SOURCE_ID);
-    const source = sourceId === null ? undefined : versions.get(sourceId);
+    const source = seriesOf(versions, item.kind, sourceId);
     list.push({
       rank: item.rank,
       kind: item.kind,
@@ -230,15 +275,18 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       score: item.score,
       declaredC1: item.declaredC1 ?? null,
       hasContentHash: item.contentHash !== null,
-      chunkOrdinal: item.identified
-        ? (ordinals.get(chunkKey(sourceId, item.itemRef)) ?? null)
-        : null,
+      chunkOrdinal:
+        item.kind === "chunk" && item.identified
+          ? (ordinals.get(chunkKey(sourceId, item.itemRef)) ?? null)
+          : null,
       version: versionFactsOf(
         source,
-        declaredOf(item.declaredC1, DECLARED_SOURCE_VERSION),
-        declaredOf(item.declaredC1, DECLARED_SOURCE_HASH),
+        versionKey(
+          declaredOf(item.declaredC1, DECLARED_SOURCE_VERSION),
+          declaredOf(item.declaredC1, DECLARED_SOURCE_HASH),
+        ),
       ),
-      sourceTitle: null,
+      sourceTitle: sourceId === null ? null : (titles.get(sourceId) ?? null),
       lineage: itemLineage,
     });
     byCall.set(item.toolCallId, list);
@@ -262,10 +310,20 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     tool: c.tool,
     status: c.status,
     pairId: c.pairId,
+    remote: c.remote,
     startedAt: c.startedAt?.toISOString() ?? null,
     endedAt: c.endedAt?.toISOString() ?? null,
     contextItems: byCall.get(c.id) ?? [],
     contextItemsTruncated: truncated.has(c.id),
+    serverName: c.serverName,
+    access: c.access,
+    declaredOperation: c.declaredOperation,
+    declaredMismatch: declaredMismatch(c.declaredOperation, c.access),
+    activity: activity.byTool.get(c.id) ?? {
+      operations: [],
+      writes: [],
+      transport: [],
+    },
   }));
   return {
     ...toTurnSummary(row.turn, counts),
@@ -282,6 +340,9 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     principalRef: row.principalRef,
     closed: row.turn.closed,
     toolCalls,
+    outsideTool: activity.outsideTool,
+    protocolCalls: activity.protocolCalls,
+    modelTransport: activity.modelTransport,
     omissions,
     unavailableOmissions: unavailable,
   };

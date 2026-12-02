@@ -21,8 +21,14 @@ export interface Seeder {
   emptyTenant(label: string): Promise<Tenant>;
   /** A second, empty environment in the project of `tenant`. */
   emptyEnvironment(tenant: Tenant, label: string): Promise<Tenant>;
-  /** Org with the spike fixture `name` (e.g. `ctxobs`) ingested and normalized. */
-  ingestedTenant(name: string): Promise<Tenant>;
+  /**
+   * Org with the spike fixture `name` (e.g. `ctxobs`) ingested and normalized. `observe` also
+   * ingests the observer events, which the source state (stale, current) needs.
+   */
+  ingestedTenant(
+    name: string,
+    options?: { observe?: boolean },
+  ): Promise<Tenant>;
   /** Signs in a fresh owner of `tenant` in `context`: a signed session cookie, no mailbox. */
   signIn(context: BrowserContext, tenant: Tenant): Promise<void>;
 }
@@ -57,7 +63,8 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       emptyTenant: (label) => seedTenant(admin, label),
       emptyEnvironment: (tenant, label) =>
         seedEnvironment(admin, tenant, label),
-      ingestedTenant: (name) => ingestFixture(admin, server, name),
+      ingestedTenant: (name, options) =>
+        ingestFixture(admin, server, name, options),
       signIn: async (context, tenant) => {
         const cookie = await seedSession(
           admin,

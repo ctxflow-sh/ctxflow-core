@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { z } from "zod";
+import { DOCS } from "../../shared/docs.ts";
 import { LINEAGE_REASON_TEXT } from "../../shared/lineage.ts";
 import { waitNormalized } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
@@ -10,6 +11,20 @@ const VIEWS = ["conversations", "tools", "documents", "usage"] as const;
 /** Path of a view of the environment of `tenant`. */
 function viewPath(tenant: Tenant, segment: string): string {
   return `/projects/${tenant.projectId}/environments/${tenant.environmentId}/${segment}`;
+}
+
+/**
+ * The coding-agent prompt block on screen: it names the guide and the header variable, holds no
+ * secret and no key prefix, and the copy button puts exactly the shown text on the clipboard.
+ */
+async function expectAgentPrompt(page: Page, secrets: string[]): Promise<void> {
+  const prompt = page.getByTestId("agent-prompt");
+  await expect(prompt).toContainText(DOCS.quickstart);
+  await expect(prompt).toContainText("OTEL_EXPORTER_OTLP_TRACES_HEADERS");
+  const text = await prompt.innerText();
+  for (const secret of ["ctx_", ...secrets]) expect(text).not.toContain(secret);
+  await page.getByTestId("agent-prompt-copy").click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
 }
 
 /** A trace of one agent span and nothing else: the environment gets S1 (turns) and no other signal. */
@@ -122,6 +137,9 @@ test("views say what is not available and which integration unlocks it, never a 
 
   await test.step("an environment with a key and no spans waits for the first ones", async () => {
     const base = await seed.emptyTenant("e2e-waiting");
+    const [{ prefix: keyPrefix }] = await admin<{ prefix: string }[]>`
+      select prefix from api_key where environment_id = ${base.environmentId}`;
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await seed.signIn(context, base);
     for (const view of VIEWS) {
       await page.goto(viewPath(base, view));
@@ -130,9 +148,18 @@ test("views say what is not available and which integration unlocks it, never a 
       // The how-to and the "check again" action sit behind the (i).
       await page.getByTestId("waiting-info").click();
       await expect(page.getByTestId("waiting-check")).toBeVisible();
+      await expectAgentPrompt(page, [base.secret, keyPrefix]);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("card-m3")).toHaveCount(0);
     }
+    // The same block in the dialog of a new key; the shown secret is not in the prompt.
+    await page.goto(viewPath(base, "keys"));
+    await page.getByTestId("key-create").click();
+    await page.getByTestId("key-create-name").fill("agent-prompt");
+    await page.getByTestId("key-create-submit").click();
+    const secret = await page.getByTestId("key-secret-prod").innerText();
+    expect(secret).toMatch(/^ctx_/);
+    await expectAgentPrompt(page, [secret]);
   });
 
   await test.step("an environment with turns only (S1) marks every other part as not available", async () => {

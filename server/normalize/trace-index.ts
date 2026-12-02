@@ -10,10 +10,21 @@ export interface SpanInfo {
   parentSpanId: string;
   startedAt: Date;
   endedAt: Date;
+  /** OTLP span kind (1 INTERNAL, 2 SERVER, 3 CLIENT...); absent when the caller does not know it. */
+  kind?: number;
   /** Exact start in epoch nanoseconds; when absent the date (milliseconds) is used. */
   startNs?: bigint;
   /** Exact end in epoch nanoseconds; when absent the date (milliseconds) is used. */
   endNs?: bigint;
+  /**
+   * Set when a dialect adapter (not the client call one) reads the span: `model` for a GenAI
+   * inference or embeddings call, `mcp` for the client side of an MCP call, `other` for any
+   * other dialect span (tool, agent, retrieval, the server side of an MCP call...).
+   * `dedup` uses it to find the nearest dialect ancestor of an HTTP call (6-2 R2).
+   */
+  dialect?: "model" | "mcp" | "other";
+  /** Valid `graphql.operation.type` of the span itself (6-2 C-E). */
+  graphqlType?: "query" | "mutation" | "subscription";
 }
 
 /** Closed time interval in epoch microseconds (a safe integer: 1.7e15 < 9e15). */
@@ -91,6 +102,16 @@ export class SpanIndex {
       this.spans.set(s.spanId, s);
       this.parents.set(s.spanId, s.parentSpanId);
     }
+  }
+
+  /** Facts of a span of the trace; undefined for an unknown span. */
+  info(spanId: string): SpanInfo | undefined {
+    return this.spans.get(spanId);
+  }
+
+  /** Ids of every span of the trace. */
+  spanIds(): IterableIterator<string> {
+    return this.spans.keys();
   }
 
   /** Time interval of a span of the trace; undefined for an unknown span. */

@@ -6,7 +6,7 @@
  * a sheet opened from the context bar.
  */
 import { toast } from "vue-sonner";
-import { LogOut, Palette } from "@lucide/vue";
+import { LogOut } from "@lucide/vue";
 import {
   ENVIRONMENT_NAV_GROUPS,
   ORGANIZATION_NAV,
@@ -54,7 +54,6 @@ function hrefOf(segment: string): string | null {
   if (projectId.value === null || environmentId.value === null) return null;
   return environmentPath(projectId.value, environmentId.value, segment);
 }
-const showUiKit = import.meta.dev;
 
 async function signOut(): Promise<void> {
   const { error } = await useAuthClient().signOut();
@@ -169,19 +168,6 @@ async function signOut(): Promise<void> {
               <component :is="item.icon" />
               <span>{{ item.label }}</span>
             </NuxtLink>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-        <!-- The internal pages are not routed in production builds (see nuxt.config.ts). -->
-        <SidebarMenuItem v-if="showUiKit">
-          <SidebarMenuButton
-            as-child
-            size="sm"
-            :is-active="shell.activeId.value === 'ui-kit'"
-            tooltip="UI kit"
-          >
-            <NuxtLink to="/ui-kit" data-testid="nav-ui-kit"
-              ><Palette /><span>UI kit</span></NuxtLink
-            >
           </SidebarMenuButton>
         </SidebarMenuItem>
         <SidebarMenuItem>

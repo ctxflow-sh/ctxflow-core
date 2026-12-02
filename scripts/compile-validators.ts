@@ -69,6 +69,8 @@ for (const { schema, pick, name, allErrors } of VALIDATORS) {
     throw new Error(`${schema} is not a JSON Schema object`);
   }
   const ajv = new Ajv2020({ allErrors, code: { source: true, esm: true } });
+  // Registry annotation (key marked `gated`); it carries no validation rule.
+  ajv.addKeyword("x-ctxflow-gated");
   // Ajv's ESM output still calls `require` for its runtime helper: inline its source instead.
   const source = standalone
     .default(

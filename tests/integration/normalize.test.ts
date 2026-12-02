@@ -147,8 +147,8 @@ async function counts(t: Tenant) {
       (select count(*) from tool_call where environment_id = ${t.environmentId})::int as tool_calls,
       (select count(*) from tool_call where environment_id = ${t.environmentId} and side = 'client')::int as client,
       (select count(*) from tool_call where environment_id = ${t.environmentId} and side = 'server')::int as server,
-      (select count(*) from context_item where environment_id = ${t.environmentId})::int as items,
-      (select count(*) from context_item where environment_id = ${t.environmentId} and declared_c1 is not null)::int as items_with_c1`;
+      (select count(*) from context_item where environment_id = ${t.environmentId} and kind = 'chunk')::int as items,
+      (select count(*) from context_item where environment_id = ${t.environmentId} and kind = 'chunk' and declared_c1 is not null)::int as items_with_c1`;
   if (row === undefined) throw new Error("no counts");
   return row;
 }
