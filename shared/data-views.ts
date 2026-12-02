@@ -506,11 +506,11 @@ interface DeliveredDocument {
 export const DELIVERED_TOP_DOCUMENTS = 5;
 
 export interface DeliveredContent {
-  /** Chunks delivered in the range: distinct (turn, chunk) pairs. */
+  /** Items delivered in the range (chunks and records; the field keeps its name `chunks`): distinct (turn, item) pairs. */
   chunks: number;
   /** Turns in the range, with or without delivered chunks. */
   turns: number;
-  /** Chunks over turns; null when the range has no turn. */
+  /** Items over turns; null when the range has no turn. */
   perTurn: number | null;
   /** Turns by chunks delivered, in bucket order; the buckets add up to `turns`. */
   distribution: DeliveredBucket[];

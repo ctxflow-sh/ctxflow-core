@@ -553,6 +553,23 @@ test("a user walks from the app entry to the timeline of a turn", async ({
         ),
       ).toHaveCount(1);
     }
+
+    // Data received: the records the tool read are "Record reads", received, with a date.
+    const envPath = `/projects/${records.projectId}/environments/${records.environmentId}`;
+    await page.goto(`${envPath}/data-received`);
+    const recordReads = page.getByTestId("received-row-record_reads");
+    await expect(recordReads).toHaveAttribute("data-state", "active");
+    await expect(recordReads.getByTestId("received-state")).toHaveText(
+      /receiving|silent/,
+    );
+    await expect(recordReads.getByTestId("received-last-seen")).not.toHaveText(
+      "—",
+    );
+    // The figure counts every item, so Usage names it so.
+    await page.goto(`${envPath}/usage`);
+    await expect(
+      page.getByTestId("card-delivered").getByTestId("card-title"),
+    ).toHaveText("Items delivered");
   });
   // A tool that POSTs to an API and wrote a record: the turn lists its call under the tool with the
   // "write" mark, and Records says the last version written and by whom. Records reads a window
@@ -681,5 +698,49 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await expect(record.getByTestId("record-writer")).toHaveText(
       "orders-pipeline",
     );
+
+    // Data received: the POST is a call and the data.write a record write, both received with a
+    // date; nothing read a record, so Record reads says never received.
+    const envPath = `/projects/${calls.projectId}/environments/${calls.environmentId}`;
+    await page.goto(`${envPath}/data-received`);
+    for (const id of ["calls", "record_writes"]) {
+      const row = page.getByTestId(`received-row-${id}`);
+      await expect(row, id).toHaveAttribute("data-state", "active");
+      await expect(row.getByTestId("received-last-seen"), id).not.toHaveText(
+        "—",
+      );
+    }
+    await expect(
+      page
+        .getByTestId("received-ingestion")
+        .getByTestId("received-row-record_writes"),
+    ).toHaveCount(1);
+    await expect(
+      page.getByTestId("received-agent").getByTestId("received-row-calls"),
+    ).toHaveCount(1);
+    await expect(page.getByTestId("received-row-record_reads")).toHaveAttribute(
+      "data-state",
+      "never_seen",
+    );
+
+    // Health and Usage name the delivered figure "items" (chunks and records).
+    await page.goto(envPath);
+    await expect(
+      page
+        .getByTestId("secondary-context-delivered")
+        .getByTestId("secondary-label"),
+    ).toHaveText("Items per turn");
+
+    // The trace id of the turn opens the turn: the URL becomes the canonical ref URL.
+    await page.goto(`${envPath}/turns/${trace}`);
+    await expect(page).toHaveURL(`${envPath}/turns/${callTurn?.ref}`);
+    await expect(
+      page
+        .getByTestId("operation")
+        .and(page.locator('[data-protocol="http"][data-method="POST"]')),
+    ).toHaveCount(1);
+    // A trace with no turn in the environment is still a 404.
+    const missing = await page.goto(`${envPath}/turns/${"00".repeat(16)}`);
+    expect(missing?.status()).toBe(404);
   });
 });

@@ -36,7 +36,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     label: "Stale context",
     icon: FileClock,
     tone: "attention",
-    info: "The agent got a chunk whose source had changed or was deleted when it was retrieved.",
+    info: "The agent got an item (chunk or record) whose source had changed or was deleted when it was retrieved.",
     needs: "source reads from the ingestion",
   },
   "missing-retrieval": {

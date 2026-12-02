@@ -74,7 +74,7 @@ export const SIGNAL_CATALOG: Record<
     collected: false,
     name: "Ingestion",
     unlockedBy:
-      "Not collected by this version: the ingest.* spans of the ctxflow SDK count as index writes (S9) and source reads (S10)",
+      "Not collected by this version as a signal of its own: the ingest.* spans of the ctxflow SDK count as index writes (S9) and source reads (S10)",
   },
   S9: {
     collected: true,
@@ -86,7 +86,7 @@ export const SIGNAL_CATALOG: Record<
     collected: true,
     name: "Source reads",
     unlockedBy:
-      "ingest.parse spans of the ctxflow SDK in your ingestion (source id, version, hash)",
+      "ingest.parse spans of the ctxflow SDK in your ingestion (source id, version, hash); a data.write span (a record write) counts too",
   },
   S11: {
     collected: false,
@@ -200,10 +200,58 @@ export interface IgnoredAttributes {
   lastSeen: string | null;
 }
 
+/** What the core derives from rows it already keeps, with no S-signal of its own (no DB enum). */
+export const DERIVED_CAPABILITY_IDS = [
+  "calls",
+  "record_reads",
+  "record_writes",
+] as const;
+export type DerivedCapabilityId = (typeof DERIVED_CAPABILITY_IDS)[number];
+
+/** Each derived capability: the group of Data received it belongs to, its name and what unlocks it. */
+export const DERIVED_CAPABILITIES: Record<
+  DerivedCapabilityId,
+  { side: "agent" | "ingestion"; name: string; unlockedBy: string }
+> = {
+  calls: {
+    side: "agent",
+    name: "Calls (HTTP, DB, MCP)",
+    unlockedBy:
+      "HTTP, database or MCP spans on the agent (OTel client and server spans with http.request.method, db.system.name or an MCP method)",
+  },
+  record_reads: {
+    side: "agent",
+    name: "Record reads",
+    unlockedBy:
+      "Tool spans that return records: a retriever or tool span with ctxflow.data.source and the record ids",
+  },
+  record_writes: {
+    side: "ingestion",
+    name: "Record writes",
+    unlockedBy:
+      "data.write spans of the ctxflow SDK (ctxflow.data.source and the record ids written); they come from the pipeline that writes the data",
+  },
+};
+
+/** A capability derived from the rows of calls, record items or record writes (see {@link DERIVED_CAPABILITIES}). */
+export interface DerivedCapability {
+  id: DerivedCapabilityId;
+  name: string;
+  /** The group of the Data received page it belongs to. */
+  side: "agent" | "ingestion";
+  present: boolean;
+  /** ISO 8601, event time of the latest row; null while absent or when the rows carry no time. */
+  lastSeen: string | null;
+  /** The integration that unlocks it; null whenever it is present. */
+  unlockedBy: string | null;
+}
+
 /** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */
 export interface EnvironmentCapabilities {
   environmentId: string;
   signals: SignalCapability[];
+  /** Calls, record reads and record writes: derived rows, always the three of them. */
+  derived: DerivedCapability[];
   /** Attributes the ingest left out in the last {@link IGNORED_ATTRIBUTES_DAYS} days (ADR-015). */
   ignoredAttributes: IgnoredAttributes;
 }

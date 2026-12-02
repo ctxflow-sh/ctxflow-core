@@ -11,6 +11,7 @@ import {
   STOPPABLE_SIGNALS,
   STOPPED_AFTER_DAYS,
   noIgnoredAttributes,
+  type DerivedCapability,
   type EnvironmentCapabilities,
   type IgnoredAttributes,
   type SignalCapability,
@@ -73,12 +74,14 @@ export function buildCapabilities(
   environmentId: string,
   rows: readonly SignalSeen[],
   ignoredAttributes: IgnoredAttributes = noIgnoredAttributes(),
+  derived: DerivedCapability[] = [],
 ): EnvironmentCapabilities {
   const seen = new Map(rows.map((r) => [r.signal, r]));
   const turnsLastSeen = seen.get("S1")?.lastSeen ?? null;
   return {
     environmentId,
     ignoredAttributes,
+    derived,
     signals: SIGNALS.map((signal): SignalCapability => {
       const { name, unlockedBy, collected } = SIGNAL_CATALOG[signal];
       const row = seen.get(signal);

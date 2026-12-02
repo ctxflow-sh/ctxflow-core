@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Usage overview on the card pattern: stale context and the context delivered to the model first
- * (chunks, per turn, turns by chunks, documents delivered most), the issues as linked rows, and the
+ * (items, per turn, turns by items, documents delivered most), the issues as linked rows, and the
  * trace quality figures. Every count with a list behind it opens Conversations (or
  * Documents) filtered; codes and the "how far to trust it" figures live behind the (i).
  */
@@ -35,7 +35,7 @@ const emit = defineEmits<{ retryCounts: [] }>();
 const props = defineProps<{
   metrics: EnvironmentMetrics;
   omissions: OmissionSummary;
-  /** Chunks given to the model in the range. */
+  /** Items (chunks and records) given to the model in the range. */
   delivered: Delivered;
   /**
    * Signals of the environment. With it, the items that miss a signal fold into one line per
@@ -126,13 +126,13 @@ const noDelivered = computed(() =>
     ? { reason: props.delivered.result.reason }
     : undefined,
 );
-/** Turns that were delivered at least one chunk, over the turns of the range. */
+/** Turns that were delivered at least one item, over the turns of the range. */
 const withContext = computed(() => {
   const c = content.value;
   const none = c?.distribution.find((b) => b.label === "0")?.turns ?? 0;
   return c === null || c.turns === 0 ? 0 : (c.turns - none) / c.turns;
 });
-/** Widest bucket, the full width of the bars of "Turns by chunks". */
+/** Widest bucket, the full width of the bars of "Turns by items". */
 const widest = computed(() =>
   Math.max(1, ...(content.value?.distribution.map((b) => b.turns) ?? [])),
 );
@@ -166,10 +166,10 @@ const unavailableOf = (
 ): { reason: string | null } | undefined =>
   measured(m) ? undefined : { reason: m.reason };
 const pct = (m: MetricResult): string => formatRatio(m.ratio) ?? "n/a";
-/** "3.2 per turn": chunks over turns, one decimal. */
+/** "3.2 per turn": items over turns, one decimal. */
 const perTurn = (n: number | null): string =>
   n === null ? "n/a" : `${formatPerTurn(n)} per turn`;
-/** "12 of 61 chunks": the figure behind a ratio, "n/a" when it was not measured. */
+/** "12 of 61 items": the figure behind a ratio, "n/a" when it was not measured. */
 function of(m: MetricResult | null, unit: string): string {
   if (m === null || !measured(m)) return "n/a";
   const counts = `${m.numerator} of ${m.denominator}`;
@@ -216,7 +216,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
             title="Stale context"
             :value="pct(stale)"
             :tone="(stale.numerator ?? 0) > 0 ? 'attention' : 'ok'"
-            :sub="of(stale, 'chunks')"
+            :sub="of(stale, 'items')"
             :to="measured(stale) ? toConversations('stale') : undefined"
             :ratio="stale.ratio ?? 0"
             :unavailable="unavailableOf(stale)"
@@ -224,8 +224,9 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
           >
             <template #info>
               <p>
-                Chunks whose source had changed or was deleted when the agent
-                got them, over chunks with a known source state.
+                Items (chunks and records) whose source had changed or was
+                deleted when the agent got them, over items with a known source
+                state.
               </p>
               <dl
                 v-if="stale.coverage"
@@ -249,7 +250,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
             </template>
           </StateCard>
           <StateCard
-            title="Chunks delivered"
+            title="Items delivered"
             :value="content === null ? undefined : String(content.chunks)"
             tone="neutral"
             :sub="
@@ -264,13 +265,12 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
           >
             <template #info>
               <p>
-                Chunks that a retrieval or tool call of the turn gave to the
-                model, counted once per turn. It says what the model was given,
-                not what it did with it.
+                Items (chunks and records) that a retrieval or tool call of the
+                turn gave to the model, counted once per turn. It says what the
+                model was given, not what it did with it.
               </p>
               <p class="text-xs text-muted-foreground">
-                The bar is the share of turns that were given at least one
-                chunk.
+                The bar is the share of turns that were given at least one item.
               </p>
             </template>
           </StateCard>
@@ -287,7 +287,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
           data-testid="delivered-detail"
         >
           <h3 class="px-4 pt-4 pb-2 text-sm font-medium sm:px-5">
-            Turns by chunks delivered
+            Turns by items delivered
           </h3>
           <ul class="px-4 pb-3 sm:px-5" data-testid="delivered-distribution">
             <li
