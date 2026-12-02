@@ -2,6 +2,9 @@ allowBuilds:
   esbuild: true
   workerd: true
 
+minimumReleaseAgeExclude:
+  - tar@8.0.5
+
 # typescript-eslint does not support TypeScript 7 yet.
 overrides:
   typescript: ^6.0.3
@@ -11,3 +14,6 @@ overrides:
 
   # GHSA-37g9-w4hg-h9qr: transitive ws (via wrangler > miniflare) was resolved below the patched 8.23.0.
   ws: ^8.23.0
+
+  # High advisories in transitive tar (via nitropack > @vercel/nft > @mapbox/node-pre-gyp, which still asks for ^7.4.0); 8.x keeps the CommonJS entry point.
+  tar: ^8.0.5
