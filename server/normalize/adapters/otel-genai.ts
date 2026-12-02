@@ -132,7 +132,7 @@ function toolName(input: AdapterInput): string {
  * opens a session per call sends id 2 every time), so without a session id there is no explicit
  * pair id and `dedup` pairs the client and server sides by the span tree.
  */
-function pairId(input: AdapterInput): string | undefined {
+export function pairId(input: AdapterInput): string | undefined {
   const callId = str(input, "gen_ai.tool.call.id");
   if (callId !== undefined) return callId;
   const session = str(input, "mcp.session.id");

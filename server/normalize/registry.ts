@@ -13,6 +13,7 @@ import {
   USAGE_SPAN_NAME,
 } from "../semconv/generated";
 import type { Adapter, AdapterInput, DialectId } from "./types";
+import { DERIVED_URL_SOURCE_KEY } from "./values";
 
 /** A dialect found in a span and the version of its convention, when the producer declares one. */
 interface Detection {
@@ -25,6 +26,28 @@ export const MCP_TOOL_SPAN_PREFIX = MCP_TOOL_SPAN_FMT.replace("{name}", "");
 
 /** OTel MCP semconv attribute that marks an MCP span; the span may carry no `gen_ai.*` key (Python SDK client side). */
 const MCP_METHOD_NAME = "mcp.method.name";
+
+/**
+ * Keys of an HTTP or database client call (OTel stable names, then the old ones): they route a span
+ * to `otel-client`, which decides by span kind and keys whether it is a call.
+ */
+const CLIENT_CALL_KEYS: ReadonlySet<string> = new Set([
+  "http.request.method",
+  "http.method",
+  "http.response.status_code",
+  "http.status_code",
+  "url.template",
+  "url.path",
+  "url.scheme",
+  DERIVED_URL_SOURCE_KEY,
+  "db.system.name",
+  "db.system",
+  "db.operation.name",
+  "db.operation",
+  "db.collection.name",
+  "db.sql.table",
+  "db.query.summary",
+]);
 
 /** Dialect that owns a schema URL, by host: its version only means something for that dialect. */
 function schemaUrlDialect(url: URL): DialectId | null {
@@ -93,8 +116,12 @@ function detectDialects(input: AdapterInput): Detection[] {
   let hasDocuments = false;
   for (const key of input.spanAttributes.keys()) {
     if (key === "openinference.span.kind") found.add("openinference");
-    else if (key.startsWith("gen_ai.") || key === MCP_METHOD_NAME)
+    else if (key.startsWith("gen_ai.")) found.add("otel-genai");
+    else if (key === MCP_METHOD_NAME) {
+      // Also a call of `otel-client` (every method but `tools/call`, which is a tool call).
       found.add("otel-genai");
+      found.add("otel-client");
+    } else if (CLIENT_CALL_KEYS.has(key)) found.add("otel-client");
     else if (key.startsWith("ctxflow.")) found.add("ctxflow");
     else if (key.startsWith("retrieval.documents.")) hasDocuments = true;
   }

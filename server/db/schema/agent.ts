@@ -329,7 +329,7 @@ export const turn = pgTable(
 );
 
 const ACCESS_VALUES = ["read", "write", "unknown"] as const;
-const DECLARED_OPERATION_VALUES = [
+export const DECLARED_OPERATION_VALUES = [
   "read",
   "write",
   "update",

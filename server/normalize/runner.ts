@@ -29,6 +29,7 @@ import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import { ctxflowAdapter } from "./adapters/ctxflow";
 import { openInferenceAdapter } from "./adapters/openinference";
+import { otelClientAdapter } from "./adapters/otel-client";
 import { otelGenAiAdapter } from "./adapters/otel-genai";
 import { dedup } from "./dedup";
 import { prepareDrafts } from "./keys";
@@ -51,9 +52,12 @@ import {
   type ScopePayload,
 } from "./types";
 
-/** Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5). */
+/**
+ * Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5),
+ * `otel-client` (6-2 T5: HTTP, database and MCP calls).
+ */
 export const defaultRegistry = new AdapterRegistry(
-  [ctxflowAdapter, openInferenceAdapter, otelGenAiAdapter],
+  [ctxflowAdapter, openInferenceAdapter, otelGenAiAdapter, otelClientAdapter],
   // Steps after the adapters whose output is part of the version tag: changing one replays every
   // chain once after the deploy. `ctxflow-core-tool-calls@1`: S3 (tools) counts a retrieval tool
   // with a name of its own as a tool call (`normalize/signals.ts`). `ctxflow-core-signals-s4@1`:
@@ -153,11 +157,12 @@ async function loadSpans(
   chain: LedgerContext,
   traceIds: readonly string[],
   maxSeq: number,
-): Promise<{ seq: number; payload: unknown }[]> {
+): Promise<{ seq: number; receivedAt: Date; payload: unknown }[]> {
   if (traceIds.length === 0) return [];
   return tx
     .select({
       seq: evidenceEvent.seq,
+      receivedAt: evidenceEvent.receivedAt,
       payload: sql<unknown>`jsonb_build_object(
         'resource_hash', ${evidenceEvent.payload} -> 'resource_hash',
         'scope_hash', ${evidenceEvent.payload} -> 'scope_hash',
@@ -194,7 +199,10 @@ interface Drafted {
   adapterFailures: number;
 }
 
-type SpanEventRow = z.infer<typeof spanEventSchema> & { seq: number };
+type SpanEventRow = z.infer<typeof spanEventSchema> & {
+  seq: number;
+  receivedAt: Date;
+};
 
 /** Counts level N2 observer events that carry no hash (accepted: the level promises one). */
 function countMissingHashes(out: Entities): void {
@@ -267,6 +275,7 @@ function draftEvent(
     scope,
     spanAttributes: new Attributes(event.span.attributes),
     resourceAttributes: new Attributes(resource.attributes),
+    receivedAt: event.receivedAt,
   };
   const drafts = drafted.perTrace.get(event.span.traceId) ?? [];
   drafted.perTrace.set(event.span.traceId, drafts);
@@ -322,7 +331,9 @@ async function processEvents(
   const spanRows = await loadSpans(tx, chain, traceIds, last.seq);
   const events = spanRows.flatMap((row) => {
     const parsed = spanEventSchema.safeParse(row.payload);
-    if (parsed.success) return [{ seq: row.seq, ...parsed.data }];
+    if (parsed.success) {
+      return [{ seq: row.seq, receivedAt: row.receivedAt, ...parsed.data }];
+    }
     if (row.seq > after) {
       logEvent("warn", "normalize.span_unreadable", { seq: row.seq });
       count("span_unreadable");

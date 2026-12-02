@@ -3,7 +3,7 @@
  * returns and the adapter contract. Adapters are pure: same input, same output, no I/O.
  */
 import { z } from "zod";
-import type { sourceEvent } from "../db/schema";
+import type { callOperation, sourceEvent } from "../db/schema";
 import type { JsonValue } from "../ledger";
 import type { DeclaredC1 } from "../semconv";
 
@@ -160,6 +160,8 @@ export interface AdapterInput {
   scope: ScopePayload;
   spanAttributes: Attributes;
   resourceAttributes: Attributes;
+  /** `received_at` of the span event: the time of a span that carries no timestamps (6-2 T3 note). */
+  receivedAt: Date;
 }
 
 export type Confidence = "verified" | "declared" | "observed" | "unresolved";
@@ -361,6 +363,55 @@ export interface PipelineSpanDraft {
   embedModel?: string;
   prov: Provenance;
 }
+/** `read`/`write` as stored in `call_operation.access`; `unknown` when no rule applies. */
+export type OperationAccess = (typeof callOperation.$inferSelect)["access"];
+/** What the app declared with `ctxflow.data.operation`. */
+export type DeclaredOperation = NonNullable<
+  (typeof callOperation.$inferSelect)["declaredOperation"]
+>;
+/** What decided `access` (the UI says "by method" for `method`). */
+export type AccessBasis = "declared" | "graphql" | "method" | "none";
+/**
+ * An HTTP, database or MCP call read from one span (6-2). Holds no content: no query text, no URL
+ * query or fragment, no arguments. `dedup` (T6) decides turn, tool and model transport; the store (T7)
+ * writes `call_operation`. `operation` is the HTTP method, database verb or MCP method.
+ */
+export interface OperationDraft {
+  traceId: string;
+  spanRef: string;
+  parentSpanId: string;
+  /** `service.name` of the emitting service (App calls groups by it). */
+  serviceName?: string;
+  protocol: "http" | "db" | "mcp";
+  side: "client" | "server";
+  pairId?: string;
+  operation?: string;
+  scheme?: string;
+  host?: string;
+  port?: number;
+  /** Real path, table or MCP resource, without query or fragment. */
+  target?: string;
+  targetTemplate?: string;
+  templateDerived: boolean;
+  system?: string;
+  serverName?: string;
+  statusCode?: number;
+  status: "ok" | "error";
+  declaredOperation?: DeclaredOperation;
+  /**
+   * `graphql.operation.type` of the span itself, when valid. A GraphQL server span under an HTTP
+   * `POST` is another span: `dedup` (T6) applies it with `applyGraphqlType` (`operation-access.ts`).
+   */
+  graphqlType?: "query" | "mutation" | "subscription";
+  access: OperationAccess;
+  accessBasis: AccessBasis;
+  /** MCP protocol method (grouped in the UI, D12). */
+  protocolCall: boolean;
+  startedAt: Date;
+  /** Absent when the span has no end time. */
+  endedAt?: Date;
+  prov: Provenance;
+}
 /** A signal read from one span (S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;
@@ -380,6 +431,7 @@ export interface Entities {
   indexEvents: IndexEventDraft[];
   sourceEvents: SourceEventDraft[];
   pipelineSpans: PipelineSpanDraft[];
+  operations: OperationDraft[];
   signals: SignalDraft[];
 }
 
@@ -396,12 +448,14 @@ export function emptyEntities(): Entities {
     indexEvents: [],
     sourceEvents: [],
     pipelineSpans: [],
+    operations: [],
     signals: [],
   };
 }
 
 /** Convention families the registry can detect. */
-export type DialectId = "ctxflow" | "openinference" | "otel-genai";
+export type DialectId =
+  "ctxflow" | "openinference" | "otel-genai" | "otel-client";
 
 export interface Adapter {
   /** Stored in `adapter`. */
