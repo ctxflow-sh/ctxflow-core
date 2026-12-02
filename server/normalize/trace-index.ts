@@ -10,6 +10,8 @@ export interface SpanInfo {
   parentSpanId: string;
   startedAt: Date;
   endedAt: Date;
+  /** OTLP span kind (1 INTERNAL, 2 SERVER, 3 CLIENT...); absent when the caller does not know it. */
+  kind?: number;
   /** Exact start in epoch nanoseconds; when absent the date (milliseconds) is used. */
   startNs?: bigint;
   /** Exact end in epoch nanoseconds; when absent the date (milliseconds) is used. */

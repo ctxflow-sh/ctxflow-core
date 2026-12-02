@@ -45,7 +45,8 @@ import { MODEL_TRANSPORT_OPERATIONS, pairId } from "./otel-genai";
  */
 const ADAPTER = "otel-client";
 // 1: first version (6-2 T5). 2: review fixes (userinfo, model spans, times, server-to-client MCP).
-const VERSION = "2";
+// 3: a server-to-client MCP request is named by the sending (CLIENT) span's service (6-2 review I1).
+const VERSION = "3";
 
 /** OTLP `SpanKind` values: UNSPECIFIED, INTERNAL, SERVER, CLIENT. */
 const KIND_UNSPECIFIED = 0;
@@ -56,7 +57,7 @@ const KIND_CLIENT = 3;
 const MCP_METHOD_NAME = "mcp.method.name";
 const MCP_TOOLS_CALL = "tools/call";
 /** MCP requests a server sends to a client: the address of the span is not the server's. */
-const SERVER_TO_CLIENT_METHODS: ReadonlySet<string> = new Set([
+export const SERVER_TO_CLIENT_METHODS: ReadonlySet<string> = new Set([
   "sampling/createMessage",
   "roots/list",
   "elicitation/create",
@@ -239,6 +240,15 @@ function dbOperation(input: AdapterInput, prov: Provenance): OperationDraft {
   };
 }
 
+/** The `service.name` of the CLIENT span of a server-to-client request: the MCP server that sends it. */
+function sendingService(
+  side: "client" | "server",
+  service: string | undefined,
+): string | undefined {
+  if (side !== "client" || service === undefined) return undefined;
+  return service.startsWith("unknown_service") ? undefined : service;
+}
+
 /**
  * MCP call of any method but `tools/call`. The server is the `service.name` of a server span
  * (D19); a client span names its server by address, and `dedup` takes the paired server span's
@@ -253,9 +263,10 @@ function mcpOperation(
   const service = nonEmpty(input.resourceAttributes.string("service.name"));
   const address = str(input, "server.address", "net.peer.name");
   const portNumber = port(input, "server.port", "net.peer.port");
-  // A request the server makes to the client has no server address to name: pairing decides (D19).
+  // A request the server makes to the client: the process that sends it (the CLIENT span) is the
+  // MCP server, so its `service.name` names it; the receiving span leaves it to pairing (I1).
   const serverName = SERVER_TO_CLIENT_METHODS.has(method)
-    ? undefined
+    ? sendingService(side, service)
     : mcpServerName(side, service, address, portNumber);
   const resource = str(input, "mcp.resource.uri");
   const target =

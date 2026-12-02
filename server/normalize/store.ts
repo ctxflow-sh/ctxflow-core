@@ -36,6 +36,7 @@ import {
 } from "./aggregate";
 import { unionSeqs } from "./evidence";
 import { sourceKeyOf } from "./keys";
+import { clipUtf8 } from "./values";
 import { deriveSignals } from "./signals";
 import type { TraceEntities } from "./dedup";
 import {
@@ -538,10 +539,14 @@ async function upsertToolCalls(
   }
 }
 
-/** Longest text of an indexed call column: a hostile value must not break the btree row limit. */
-const MAX_OPERATION_TEXT = 512;
+/**
+ * Longest text of a call column in UTF-8 bytes: a btree entry holds about 2.7 KB and the
+ * aggregation index has three of these columns, so a hostile value must not break it. The limit is
+ * in bytes, not characters: CJK text is three bytes a character.
+ */
+const MAX_OPERATION_BYTES = 600;
 const clip = (v: string | undefined): string | null =>
-  v === undefined ? null : v.slice(0, MAX_OPERATION_TEXT);
+  v === undefined ? null : clipUtf8(v, MAX_OPERATION_BYTES);
 
 /**
  * Writes the operations of the rebuilt traces (6-2 T7) and removes the ones a trace no longer

@@ -265,16 +265,19 @@ export function deriveTemplate(path: string): string {
     .join("/");
 }
 
-/** Cuts userinfo (up to the last `@` of the authority) from a URI the `URL` parser rejects. */
+/**
+ * Cuts userinfo from a URI the `URL` parser rejects: everything after the scheme separator (`://`,
+ * or a leading `//`) up to the LAST `@` goes, wherever the first `/`, `?` or `#` of a malformed
+ * value sits. It can cut more than the userinfo; it never leaves a password behind.
+ */
 function cutUserinfo(text: string): string {
   const sep = text.indexOf("://");
-  if (sep < 0) return text;
-  const start = sep + 3;
+  let start = -1;
+  if (sep >= 0) start = sep + 3;
+  else if (text.startsWith("//")) start = 2;
+  if (start < 0) return text;
   const rest = text.slice(start);
-  const end = rest.search(/[/?#]/);
-  const authority = end < 0 ? rest : rest.slice(0, end);
-  const tail = end < 0 ? "" : rest.slice(end);
-  return `${text.slice(0, start)}${authority.slice(authority.lastIndexOf("@") + 1)}${tail}`;
+  return `${text.slice(0, start)}${rest.slice(rest.lastIndexOf("@") + 1)}`;
 }
 
 /**

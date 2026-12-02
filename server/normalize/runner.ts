@@ -64,13 +64,13 @@ export const defaultRegistry = new AdapterRegistry(
   // Steps after the adapters whose output is part of the version tag: changing one replays every
   // chain once after the deploy. `ctxflow-core-tool-calls@1`: S3 (tools) counts a retrieval tool
   // with a name of its own as a tool call (`normalize/signals.ts`). `ctxflow-core-signals-s4@1`:
-  // S4 (retrieval with ids) counts a `record` item like a scored item. `ctxflow-core-operations@1`:
+  // S4 (retrieval with ids) counts a `record` item like a scored item. `ctxflow-core-operations@2` (@2: review fixes of the nested twins and the unpaired MCP calls):
   // `call_operation` rows (6-2 T6, T7). `ctxflow-core-tool-access@1`: `tool_call.access` from the
   // child calls (6-2 T9).
   [
     "ctxflow-core-tool-calls@1",
     "ctxflow-core-signals-s4@1",
-    "ctxflow-core-operations@1",
+    "ctxflow-core-operations@2",
     "ctxflow-core-tool-access@1",
   ],
 );
@@ -418,6 +418,7 @@ async function processEvents(
       parentSpanId: span.parentSpanId,
       startedAt: nanoToDate(span.startTimeUnixNano),
       endedAt: nanoToDate(span.endTimeUnixNano),
+      kind: span.kind,
       startNs: BigInt(span.startTimeUnixNano),
       endNs: BigInt(span.endTimeUnixNano),
       ...drafted.spanFacts.get(`${span.traceId}/${span.spanId}`),

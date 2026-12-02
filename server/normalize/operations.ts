@@ -5,9 +5,11 @@
  *
  * Rules:
  * 1. One operation per span (drafts of the same span are united).
- * 2. Nested spans of the same side, protocol, method and host are one call seen twice (double
- *    instrumentation): the outermost stays and lends the fields it lacks. Another protocol or
- *    method nested (a DB call in an HTTP call, a retry with another method) stays apart.
+ * 2. Nested spans of the same service, side, protocol, method and host (and target, when both
+ *    have one) are one call seen twice (double instrumentation) only when nothing but INTERNAL
+ *    spans lies between them: the outermost stays and lends the fields it lacks. A gateway that
+ *    receives a call and makes another one of the same shape is two calls; so is another protocol
+ *    or method nested (a DB call in an HTTP call, a retry with another method).
  * 3. An HTTP call that has a GraphQL span below it (nearest HTTP ancestor) takes its
  *    `graphql.operation.type` when the call has none of its own; the access is derived again by
  *    the precedence of D13 (a declared operation on the call itself still wins).
@@ -22,6 +24,7 @@
  *    belongs to nothing (App calls, D11). Operations never create turns.
  */
 import { mergeByKey } from "./evidence";
+import { SERVER_TO_CLIENT_METHODS } from "./adapters/otel-client";
 import { UNKNOWN_MCP_SERVER } from "./values";
 import {
   deriveAccess,
@@ -45,49 +48,89 @@ type GraphqlType = NonNullable<OperationDraft["graphqlType"]>;
 const nestKey = (o: OperationDraft): string =>
   [o.side, o.protocol, o.operation ?? "", o.host ?? ""].join("\u0000");
 
+/** Two operations that can be one call seen twice: same service and key; same target when both have one. */
+const sameCall = (a: OperationDraft, b: OperationDraft): boolean =>
+  nestKey(a) === nestKey(b) &&
+  a.serviceName === b.serviceName &&
+  (a.target === undefined || b.target === undefined || a.target === b.target);
+
 const byStart = (a: OperationDraft, b: OperationDraft): number =>
   a.startedAt.getTime() - b.startedAt.getTime() ||
   a.spanRef.localeCompare(b.spanRef);
 
+/** Fields an outer call takes from its nested twin when it has none of its own. */
+const LENT_KEYS = [
+  "statusCode",
+  "system",
+  "port",
+  "pairId",
+  "declaredOperation",
+  "graphqlType",
+] as const;
+
 /** Fields an outer call lacks and its nested twin has. */
 function lend(outer: OperationDraft, inner: OperationDraft): OperationDraft {
   const out: OperationDraft = { ...outer };
-  if (out.statusCode === undefined && inner.statusCode !== undefined)
-    out.statusCode = inner.statusCode;
+  Object.assign(
+    out,
+    Object.fromEntries(
+      LENT_KEYS.filter(
+        (k) => out[k] === undefined && inner[k] !== undefined,
+      ).map((k) => [k, inner[k]]),
+    ),
+  );
   if (out.target === undefined && inner.target !== undefined) {
     out.target = inner.target;
     out.templateDerived = inner.templateDerived;
     if (inner.targetTemplate !== undefined)
       out.targetTemplate = inner.targetTemplate;
   }
-  if (out.system === undefined && inner.system !== undefined)
-    out.system = inner.system;
-  if (out.port === undefined && inner.port !== undefined) out.port = inner.port;
-  if (out.pairId === undefined && inner.pairId !== undefined)
-    out.pairId = inner.pairId;
+  if (inner.status === "error") out.status = "error";
   out.prov = {
     ...out.prov,
     evidenceSeqs: [
       ...new Set([...out.prov.evidenceSeqs, ...inner.prov.evidenceSeqs]),
     ].sort((a, b) => a - b),
   };
+  // What the outer call lent changes what decides its access (D13): derive it again.
+  const { access, basis } = deriveAccess({
+    protocol: out.protocol,
+    declared: out.declaredOperation,
+    graphqlType: out.graphqlType,
+    method: out.operation,
+  });
+  out.access = access;
+  out.accessBasis = basis;
   return out;
 }
 
-/** Span id of the outermost ancestor operation of the same key, if any. */
+/** True for a span that may lie between a call and its twin: an INTERNAL (or unspecified) span that is no operation. */
+function isTransparent(
+  spanId: string,
+  bySpan: ReadonlyMap<string, OperationDraft>,
+  index: SpanIndex,
+): boolean {
+  if (bySpan.has(spanId)) return false;
+  const kind = index.info(spanId)?.kind;
+  return kind === undefined || kind === 0 || kind === 1;
+}
+
+/**
+ * Span id of the outermost ancestor operation that is the same call as `op`, reached through
+ * INTERNAL spans and other twins only: a SERVER span or another operation in between ends the walk.
+ */
 function outermostTwin(
   op: OperationDraft,
   bySpan: ReadonlyMap<string, OperationDraft>,
   index: SpanIndex,
 ): string | undefined {
-  const key = nestKey(op);
-  return index
-    .ancestors(op.spanRef)
-    .filter((a) => {
-      const cand = bySpan.get(a);
-      return cand !== undefined && nestKey(cand) === key;
-    })
-    .at(-1);
+  let found: string | undefined;
+  for (const a of index.ancestors(op.spanRef)) {
+    const cand = bySpan.get(a);
+    if (cand !== undefined && sameCall(cand, op)) found = a;
+    else if (!isTransparent(a, bySpan, index)) break;
+  }
+  return found;
 }
 
 /** Rule 2: nested twins are folded into the outermost span. */
@@ -128,7 +171,8 @@ function applyGraphql(
   const found = new Map<string, Set<GraphqlType>>();
   for (const spanId of index.spanIds()) {
     const type = index.info(spanId)?.graphqlType;
-    if (type === undefined) continue;
+    // An HTTP call's own type is read by the adapter; lifting it would give it to its ancestor.
+    if (type === undefined || http.has(spanId)) continue;
     const owner = index.findAncestor(spanId, (a) => http.has(a));
     if (owner === undefined) continue;
     const set = found.get(owner) ?? new Set<GraphqlType>();
@@ -209,16 +253,19 @@ function pairMcp(
     const servers = group.filter((o) => o.side === "server").sort(byStart);
     for (const [c, s] of pairOfMethod(clients, servers, index)) {
       const pairId = c.pairId ?? s.pairId ?? `span:${c.spanRef}`;
-      const serverName = s.serviceName ?? c.serverName ?? UNKNOWN_MCP_SERVER;
+      // A request the server makes to the client (sampling, elicitation, roots): the process that
+      // sends it is the MCP server, and its span is the CLIENT one (I1).
+      const serverName =
+        (SERVER_TO_CLIENT_METHODS.has(method)
+          ? (c.serviceName ?? s.serviceName ?? c.serverName)
+          : (s.serviceName ?? c.serverName)) ?? UNKNOWN_MCP_SERVER;
       out.set(c.spanRef, { pairId, serverName });
       out.set(s.spanRef, { pairId, serverName });
     }
     for (const o of group) {
       if (out.has(o.spanRef)) continue;
-      out.set(o.spanRef, {
-        ...(o.pairId === undefined ? {} : { pairId: o.pairId }),
-        serverName: o.serverName ?? UNKNOWN_MCP_SERVER,
-      });
+      // Unpaired: no pair id, so "unpaired" is a null `pair_id` (I3).
+      out.set(o.spanRef, { serverName: o.serverName ?? UNKNOWN_MCP_SERVER });
     }
   }
   return out;

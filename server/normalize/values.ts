@@ -153,3 +153,24 @@ export function pickServerName(
     ? UNKNOWN_MCP_SERVER
     : undefined;
 }
+
+const ENCODER = new TextEncoder();
+const ELLIPSIS = "\u2026";
+
+/**
+ * `text` cut to at most `maxBytes` UTF-8 bytes at a code point boundary (a surrogate pair is never
+ * split), with a trailing `…` when it was cut. Text that fits is returned as is.
+ */
+export function clipUtf8(text: string, maxBytes: number): string {
+  if (ENCODER.encode(text).length <= maxBytes) return text;
+  const budget = maxBytes - ENCODER.encode(ELLIPSIS).length;
+  let used = 0;
+  let out = "";
+  for (const ch of text) {
+    const size = ENCODER.encode(ch).length;
+    if (used + size > budget) break;
+    used += size;
+    out += ch;
+  }
+  return out + ELLIPSIS;
+}
