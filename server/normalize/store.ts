@@ -824,6 +824,8 @@ async function insertObserverEvents(
       kind: d.kind,
       traceRef: d.traceRef ?? null,
       spanRef: d.spanRef ?? null,
+      dataSource: d.dataSource ?? null,
+      recordId: d.recordId ?? null,
       ...observedColumns(d),
       sourceHash: d.sourceHash,
       etag: d.etag,

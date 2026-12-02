@@ -12,7 +12,6 @@ import type {
   ProtocolCalls,
   RecordWriteView,
 } from "#shared/call-operations";
-import { splitRecordRef } from "#shared/call-operations";
 import { callOperation, sourceEvent, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
@@ -23,6 +22,9 @@ type OperationRow = typeof callOperation.$inferSelect;
 /** A record a `data.write` of the turn's trace reported, with the span of the tool it ran in. */
 export interface RecordWriteRow {
   sourceId: string;
+  /** The declared data source and the record id, as the event stored them (either may hold a `/`). */
+  dataSource: string | null;
+  recordId: string | null;
   version: string | null;
   writer: string;
   observedAt: string;
@@ -48,6 +50,8 @@ export async function readTurnCalls(
   const writes = tx
     .select({
       sourceId: sourceEvent.sourceId,
+      dataSource: sourceEvent.dataSource,
+      recordId: sourceEvent.recordId,
       version: sourceEvent.version,
       writer: sourceEvent.sourceName,
       observedAt: sql<string>`${sourceEvent.observedAt}::timestamptz::text`,
@@ -164,7 +168,8 @@ export function operationViews(
 function writeView(w: RecordWriteRow): RecordWriteView {
   return {
     sourceId: w.sourceId,
-    ...splitRecordRef(w.sourceId),
+    source: w.dataSource ?? "",
+    id: w.recordId ?? w.sourceId,
     version: w.version,
     writer: w.writer,
     observedAt: new Date(w.observedAt).toISOString(),

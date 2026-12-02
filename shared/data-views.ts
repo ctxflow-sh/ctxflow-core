@@ -383,7 +383,7 @@ export type RecordVersionsQuery = z.infer<typeof recordVersionsQuerySchema>;
 interface RecordVersionRow {
   /** `<source>/<id>`. */
   sourceId: string;
-  /** The part before the last `/` and the part after it. */
+  /** The declared data source and the record id, as stored: either may hold a `/`. */
   source: string;
   id: string;
   /** ISO 8601 of the latest turn that read it in the window; null when it was only written. */

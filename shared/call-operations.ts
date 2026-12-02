@@ -58,7 +58,7 @@ export interface OperationView {
 export interface RecordWriteView {
   /** The record as `<source>/<id>` (the id of the source event). */
   sourceId: string;
-  /** Source and id told apart at the last `/` (an id with a `/` is cut there); the full ref is `sourceId`. */
+  /** The declared data source and record id as the write stored them: either may hold a `/`, so they are never re-split from `sourceId`. */
   source: string;
   id: string;
   version: string | null;
@@ -89,17 +89,6 @@ export interface ModelTransport {
   /** Span id of the model call (`call_operation.llm_call_ref`). */
   llmCallRef: string;
   operations: OperationView[];
-}
-
-/** `a/b/42` into the source `a/b` and the id `42`; no `/` gives an empty source. */
-export function splitRecordRef(sourceId: string): {
-  source: string;
-  id: string;
-} {
-  const cut = sourceId.lastIndexOf("/");
-  return cut < 0
-    ? { source: "", id: sourceId }
-    : { source: sourceId.slice(0, cut), id: sourceId.slice(cut + 1) };
 }
 
 // ---------------------------------------------------------------------------------------------

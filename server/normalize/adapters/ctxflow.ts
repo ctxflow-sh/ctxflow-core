@@ -106,7 +106,8 @@ const NAME = "ctxflow";
 // 19: a `data.write` record event carries its trace and span (6-2 T10).
 // 20: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
 // 21: `dedup` counts a sub-tool in its parent's access and never folds two unnamed tools together (6-2 review).
-const VERSION = "21";
+// 22: a `record` event carries its data source and record id apart (6-2 review).
+const VERSION = "22";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -762,6 +763,8 @@ function addRecordWrite(ctx: Ctx): void {
       kind: "record",
       traceRef: span.traceId,
       spanRef: span.spanId,
+      dataSource: declared.source,
+      recordId: id,
       ...(version === undefined ? {} : { version }),
       prov,
     });

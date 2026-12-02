@@ -350,6 +350,9 @@ export interface SourceEventDraft extends ObservedEventDraft {
   /** Trace and span of the `data.write` that reported a record event (6-2); absent for the other events. */
   traceRef?: string;
   spanRef?: string;
+  /** The declared data source and the record id of a `record` event, apart: `sourceId` is `<source>/<id>` and cannot be split back. */
+  dataSource?: string;
+  recordId?: string;
 }
 /**
  * What an `ingest.chunk`, `ingest.upsert` or `ingest.delete` span says about chunks (ADR-013): the
