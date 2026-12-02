@@ -369,11 +369,6 @@ export interface PipelineSpanDraft {
   embedModel?: string;
   prov: Provenance;
 }
-export type {
-  AccessBasis,
-  DeclaredOperation,
-  OperationAccess,
-} from "../../shared/operation-access";
 /**
  * An HTTP, database or MCP call read from one span (6-2). Holds no content: no query text, no URL
  * query or fragment, no arguments. `dedup` (T6) decides turn, tool and model transport; the store (T7)

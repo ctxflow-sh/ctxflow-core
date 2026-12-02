@@ -219,7 +219,7 @@ export function deriveAccess(input: AccessInput): AccessResult {
 // --- Targets and route templates ---
 
 /** A target cut at the first `?` or `#`: the query and the fragment never go on. */
-export function stripQuery(target: string): string {
+function stripQuery(target: string): string {
   const cut = target.search(/[?#]/);
   return cut < 0 ? target : target.slice(0, cut);
 }
@@ -250,10 +250,14 @@ export function deriveTemplate(path: string): string {
 
 /** Cuts userinfo (up to the last `@` of the authority) from a URI the `URL` parser rejects. */
 function cutUserinfo(text: string): string {
-  const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(.*)$/is.exec(text);
-  if (m === null) return text;
-  const [, scheme = "", authority = "", rest = ""] = m;
-  return `${scheme}${authority.slice(authority.lastIndexOf("@") + 1)}${rest}`;
+  const sep = text.indexOf("://");
+  if (sep < 0) return text;
+  const start = sep + 3;
+  const rest = text.slice(start);
+  const end = rest.search(/[/?#]/);
+  const authority = end < 0 ? rest : rest.slice(0, end);
+  const tail = end < 0 ? "" : rest.slice(end);
+  return `${text.slice(0, start)}${authority.slice(authority.lastIndexOf("@") + 1)}${tail}`;
 }
 
 /**
