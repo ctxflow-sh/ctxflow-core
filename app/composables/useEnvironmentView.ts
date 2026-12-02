@@ -9,9 +9,11 @@ import { errorStatus, isNotFound } from "@/lib/errors";
 import {
   isoBound,
   presetFrom,
+  presetMs,
   rangePresetOf,
   type RangePreset,
 } from "@/lib/range";
+import { MAX_WINDOW_MS } from "#shared/call-operations";
 import { environmentPath } from "@/lib/nav";
 import { hasSignals, missingSignals } from "@/lib/signals";
 
@@ -206,6 +208,27 @@ export async function useEnvironmentView(
     await navigateTo({ query: { ...query, range: preset } });
   }
 
+  /**
+   * The range as the `from` and `to` the call views require (D18): both bounds, at most 30 days
+   * apart. A preset ends now; all time, and a custom range that is longer, keep the last 30 days
+   * before their end.
+   */
+  const callWindow = computed(() => {
+    const preset = rangePreset.value;
+    const custom = preset === "custom" ? explicit.value : null;
+    const to = custom?.to ?? new Date(rangeAnchor.value).toISOString();
+    const ms = Math.min(
+      preset === "custom" ? MAX_WINDOW_MS : (presetMs(preset) ?? MAX_WINDOW_MS),
+      MAX_WINDOW_MS,
+    );
+    const floor = new Date(Date.parse(to) - ms).toISOString();
+    const from =
+      custom?.from !== undefined && Date.parse(custom.from) > Date.parse(floor)
+        ? custom.from
+        : floor;
+    return { from, to };
+  });
+
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
   const rangeKey = computed(
     () => `${range.value.from ?? ""}|${range.value.to ?? ""}`,
@@ -221,6 +244,7 @@ export async function useEnvironmentView(
     /** API keys of the environment (empty without `apiKey:read`): the gate reads their last 401. */
     keys,
     range,
+    callWindow,
     rangeKey,
     /** The picker's current choice; `custom` for a `?from&to` range. */
     rangePreset,

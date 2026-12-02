@@ -1,17 +1,24 @@
 <script setup lang="ts">
 /** Tool calls per end user of an environment: per-user summary and the calls list. */
-import type { ActionCallPage, ActionUsersPage } from "#shared/actions";
+import type {
+  ActionCallPage,
+  ActionUsersPage,
+  ToolStatsPage,
+} from "#shared/actions";
 import ActionsSummary from "@/components/views/ActionsSummary.vue";
 import ActionsTable from "@/components/views/ActionsTable.vue";
 import ActionUsersList from "@/components/views/ActionUsersList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
+import ToolStatsTable from "@/components/views/ToolStatsTable.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { rangeText } from "@/lib/range";
 
 const env = await useEnvironmentView();
 useHead({ title: () => `Tools · ${env.environmentName} · ctxflow` });
@@ -80,6 +87,20 @@ const {
   })),
 });
 
+const {
+  data: toolStats,
+  error: toolStatsError,
+  refresh: refreshToolStats,
+} = await useFetch<ToolStatsPage>(`/api/environments/${eid}/actions/tools`, {
+  query: computed(() => ({ ...env.callWindow.value })),
+});
+/** The window the per-tool figures cover, as the API applied it. */
+const toolStatsWindow = computed(() =>
+  toolStats.value === null || toolStats.value === undefined
+    ? null
+    : rangeText(toolStats.value.window.from, toolStats.value.window.to),
+);
+
 /** The summary only comes with the first page of users: later pages keep the one seen. */
 const summary = ref(usersPage.value?.summary ?? null);
 const requestFetch = useRequestFetch();
@@ -103,7 +124,7 @@ watch(usersPage, (p) => {
   else void ensureSummary();
 });
 
-env.refreshWhenReady(refreshUsers, refreshCalls);
+env.refreshWhenReady(refreshUsers, refreshCalls, refreshToolStats);
 /** A new range starts both lists from their newest page. */
 watch(env.rangeKey, () => {
   void router.replace({
@@ -111,7 +132,7 @@ watch(env.rangeKey, () => {
   });
 });
 async function retry(): Promise<void> {
-  await Promise.all([refreshUsers(), refreshCalls()]);
+  await Promise.all([refreshUsers(), refreshCalls(), refreshToolStats()]);
 }
 
 const filtered = computed(() => user.value !== null || unattributed.value);
@@ -152,7 +173,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
       @check="env.recheck"
     >
       <ViewError
-        v-if="usersError || callsError"
+        v-if="usersError || callsError || toolStatsError"
         what="the actions"
         @retry="retry"
       />
@@ -174,6 +195,31 @@ const conversationTo = (row: { conversationRef: string | null }) =>
         />
         <template v-else>
           <ActionsSummary v-if="summary" :summary="summary" class="mb-6" />
+
+          <template v-if="toolStats && !toolStats.unavailable">
+            <div class="mb-2 flex flex-wrap items-center gap-2">
+              <h2 class="text-sm font-medium">Per tool</h2>
+              <Badge
+                v-if="toolStatsWindow !== null"
+                variant="outline"
+                class="text-muted-foreground"
+                data-testid="tool-stats-window"
+                >{{ toolStatsWindow }}</Badge
+              >
+            </div>
+            <ToolStatsTable
+              v-if="toolStats.items.length > 0"
+              :page="toolStats"
+              class="mb-6"
+            />
+            <p
+              v-else
+              class="mb-6 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+              data-testid="tool-stats-empty"
+            >
+              No tool calls in the window.
+            </p>
+          </template>
 
           <h2 class="mb-2 text-sm font-medium">End users</h2>
           <ActionUsersList

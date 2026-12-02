@@ -108,7 +108,7 @@ export function splitRecordRef(sourceId: string): {
 
 /** Longest window an aggregate takes. The UI defaults to the last 24 hours. */
 const MAX_WINDOW_DAYS = 30;
-const MAX_WINDOW_MS = MAX_WINDOW_DAYS * 24 * 3_600_000;
+export const MAX_WINDOW_MS = MAX_WINDOW_DAYS * 24 * 3_600_000;
 
 /** `from` inclusive and `to` exclusive, both required, at most 30 days apart (AC11). */
 export const windowFields = {

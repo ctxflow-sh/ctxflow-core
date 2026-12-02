@@ -496,3 +496,38 @@ export function declaredText(
     ? `declared ${declared} · observed ${observed}`
     : `declared ${declared}`;
 }
+
+/** A median or p95 in milliseconds, rounded; empty when no call reported a duration. */
+export function formatStat(ms: number | null): string {
+  return ms === null ? "" : formatMs(Math.round(ms));
+}
+
+/**
+ * The destination of a group of calls (Tools, App calls): `POST /customers/{id} · api.example.com`,
+ * `UPDATE client.orders · postgresql`, `resources/read · files-mcp · file:///a.pdf`. A part the
+ * calls did not report is left out. The caller marks a derived template.
+ */
+export function targetText(t: {
+  protocol: "http" | "db" | "mcp";
+  method?: string | null;
+  host: string | null;
+  system?: string | null;
+  target: string | null;
+}): string {
+  const head = [t.method ?? null, t.protocol === "mcp" ? null : t.target]
+    .filter((p) => p !== null)
+    .join(" ");
+  const parts =
+    t.protocol === "db"
+      ? [head, t.system ?? ""]
+      : t.protocol === "mcp"
+        ? [head, t.host ?? "", t.target ?? ""]
+        : [head, t.host ?? ""];
+  const text = parts.filter((p) => p !== "").join(" · ");
+  if (text !== "") return text;
+  return t.protocol === "http"
+    ? "HTTP"
+    : t.protocol === "db"
+      ? "Database"
+      : "MCP";
+}
