@@ -3,7 +3,7 @@ import type { ConversationTopics } from "./agent-read";
 import { NO_VERSION } from "./version-key";
 
 /**
- * The one place that composes the visible name of a conversation, document, chunk or version
+ * The one place that composes the visible name of a conversation, document, chunk, record or version
  * (5.1 spec, section 7). Pure and total: no data access, no clock, never throws, never returns an
  * empty label, and never a uuid, a key or a hash. It runs in the view; the read API only carries
  * the raw facts below.
@@ -42,6 +42,18 @@ interface ChunkEntity {
   chunkOrdinal: number | null;
 }
 
+/**
+ * Facts of a record read by a tool. `sdkTitle` is the declared `source_title` of the record,
+ * `sourceId` its C1 `source_id` (`<dataSource>/<id>`) and `dataSource` the declared
+ * `ctxflow.data.source`, which may itself contain `/` (`GET /customers/{id}`).
+ */
+interface RecordEntity {
+  kind: "record";
+  sdkTitle: string | null;
+  sourceId: string | null;
+  dataSource: string | null;
+}
+
 /** Facts of a version (no title: the SDK defines no version attribute). */
 interface VersionEntity {
   kind: "version";
@@ -59,9 +71,14 @@ interface VersionEntity {
 }
 
 export type DisplayEntity =
-  ConversationEntity | DocumentEntity | ChunkEntity | VersionEntity;
+  | ConversationEntity
+  | DocumentEntity
+  | ChunkEntity
+  | RecordEntity
+  | VersionEntity;
 
 const UNKNOWN_DOCUMENT = "Unknown document";
+const UNKNOWN_RECORD = "Unknown record";
 
 /** `title` when it has text after `trim`. */
 function declared(title: string | null): string | null {
@@ -147,6 +164,28 @@ function chunkName(e: ChunkEntity): DisplayName {
   return { label, origin };
 }
 
+/**
+ * `<data.source> · <id>`. The id is `sourceId` without the exact prefix `<dataSource>/`, never a
+ * split on `/` (the source may have slashes). The one place a derived name shows the identity of
+ * the item (D9, 6-1): the label of a record is its source and id. A declared title wins.
+ */
+function recordName(e: RecordEntity): DisplayName {
+  const title = declared(e.sdkTitle);
+  if (title !== null) return { label: title, origin: "sdk" };
+  const source = declared(e.dataSource);
+  const sourceId = declared(e.sourceId);
+  if (source === null) return { label: UNKNOWN_RECORD, origin: "derived" };
+  const prefix = `${source}/`;
+  const id =
+    sourceId !== null && sourceId.startsWith(prefix)
+      ? declared(sourceId.slice(prefix.length))
+      : null;
+  return {
+    label: id === null ? source : `${source} · ${id}`,
+    origin: "derived",
+  };
+}
+
 function versionName(e: VersionEntity): DisplayName {
   const raw = declared(e.declared);
   const value = raw === NO_VERSION ? null : raw;
@@ -177,6 +216,8 @@ export function displayName(entity: DisplayEntity): DisplayName {
       return documentLabel(entity.sdkTitle, entity.sourceId);
     case "chunk":
       return chunkName(entity);
+    case "record":
+      return recordName(entity);
     case "version":
       return versionName(entity);
   }

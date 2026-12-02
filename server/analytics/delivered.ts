@@ -58,11 +58,11 @@ function inRange(chain: LedgerContext, query: DataViewQuery) {
 /**
  * The chunks delivered in the turns of the range, one row each (`first_in_turn` of
  * `consulted_item`: a chunk counts once per turn). Every identified item counts, of any kind
- * (chunk and record), so "chunks" here means items; only the ones in turns of the range. One pass over the items of the environment, joined once to the turns.
+ * (chunk and record), so "chunks" here means items, but the documents delivered most are those of chunks (a record is no document); only the ones in turns of the range. One pass over the items of the environment, joined once to the turns.
  */
 function delivered(chain: LedgerContext, query: DataViewQuery) {
   return sql`
-    select c.turn_id, c.source_id
+    select c.turn_id, c.source_id, c.kind
     from consulted_item c join turn t on t.id = c.turn_id
     where c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId}
       and c.environment_id = ${chain.environmentId} and c.first_in_turn
@@ -117,7 +117,7 @@ export async function readDelivered(
     tx.execute(sql`
       with d as (${delivered(chain, query)})
       select source_id, count(*)::int as delivered, count(distinct turn_id)::int as turns
-      from d where source_id is not null
+      from d where source_id is not null and kind = 'chunk'
       group by source_id
       order by delivered desc, source_id
       limit ${DELIVERED_TOP_DOCUMENTS}`),

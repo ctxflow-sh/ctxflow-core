@@ -1,6 +1,8 @@
 <script setup lang="ts">
 /**
  * One row per chunk delivered to the model (M2): `# · document · chunk N · version · score · source mark`.
+ * A record a tool read is a row of the same shape named `<source> · <id>`, with no chunk number
+ * and no index row (D9, D17: a record has no index).
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
  * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
  */
@@ -72,6 +74,7 @@ watch(
       v-for="r in rows"
       :key="r.item.ref"
       data-testid="chunk-row"
+      :data-kind="r.kind"
       :data-ref="r.item.ref"
       :data-state="r.item.lineage.sourceState"
     >
@@ -167,7 +170,7 @@ watch(
         data-testid="chunk-detail"
       >
         <TextBlock
-          v-if="texts"
+          v-if="texts && r.kind === 'chunk'"
           label="Chunk text"
           :value="textOf(r)"
           :store-text="texts.settings.storeText"
@@ -186,10 +189,15 @@ watch(
           <template v-if="r.item.lineage.sourceState === 'unknown'"
             >Source state not known.
           </template>
-          {{ r.item.lineage.sourceReason }}.
+          <template
+            v-if="
+              r.kind === 'chunk' || r.item.lineage.sourceState !== 'unknown'
+            "
+            >{{ r.item.lineage.sourceReason }}.</template
+          >
         </p>
         <p
-          v-if="r.item.lineage.sourceUnlockedBy"
+          v-if="r.kind === 'chunk' && r.item.lineage.sourceUnlockedBy"
           class="text-muted-foreground"
           data-testid="chunk-unlocked-by"
         >
@@ -253,14 +261,14 @@ watch(
           >
         </p>
         <p
-          v-if="r.item.lineage.validity !== 'valid'"
+          v-if="r.kind === 'chunk' && r.item.lineage.validity !== 'valid'"
           class="text-muted-foreground"
           data-testid="chunk-index-state"
         >
           Index: {{ r.item.lineage.validityReason }}.
         </p>
         <p
-          v-if="r.item.lineage.validityUnlockedBy"
+          v-if="r.kind === 'chunk' && r.item.lineage.validityUnlockedBy"
           class="text-muted-foreground"
           data-testid="chunk-index-unlocked-by"
         >
@@ -284,9 +292,13 @@ watch(
             </dd>
           </div>
           <div class="flex min-w-0 items-center gap-1.5">
-            <dt>Chunk</dt>
+            <dt>{{ r.kind === "record" ? "Record" : "Chunk" }}</dt>
             <dd class="min-w-0 [&_code]:text-xs [&_code]:break-all">
-              <CopyId :value="r.item.ref" label="chunk id" testid="chunk-id" />
+              <CopyId
+                :value="r.item.ref"
+                :label="r.kind === 'record' ? 'record id' : 'chunk id'"
+                testid="chunk-id"
+              />
               <span v-if="r.ordinal" class="ml-2 text-muted-foreground"
                 >{{ r.ordinal }} of this document, by order of appearance</span
               >

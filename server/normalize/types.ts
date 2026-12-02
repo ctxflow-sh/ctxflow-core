@@ -3,6 +3,13 @@
  * returns and the adapter contract. Adapters are pure: same input, same output, no I/O.
  */
 import { z } from "zod";
+import type { sourceEvent } from "../db/schema";
+import type {
+  AccessBasis,
+  DeclaredOperation,
+  OperationAccess,
+} from "../../shared/operation-access";
+
 import type { JsonValue } from "../ledger";
 import type { DeclaredC1 } from "../semconv";
 
@@ -159,6 +166,8 @@ export interface AdapterInput {
   scope: ScopePayload;
   spanAttributes: Attributes;
   resourceAttributes: Attributes;
+  /** `received_at` of the span event: the time of a span that carries no timestamps (6-2 T3 note). */
+  receivedAt: Date;
 }
 
 export type Confidence = "verified" | "declared" | "observed" | "unresolved";
@@ -241,6 +250,12 @@ export interface ToolCallDraft {
   pairId?: string;
   /** The call crosses a process boundary: a client call that needs a server span as its twin. */
   remote: boolean;
+  /** MCP server of a `tools/call` (6-2, D19): the one the span names, "Unknown server" when none; absent for a tool that is not an MCP call. */
+  serverName?: string;
+  /** `ctxflow.data.operation` of the tool span, valid values only (6-2, D13). */
+  declaredOperation?: DeclaredOperation;
+  /** Read or write the tool did, observed in its child calls (6-2, D17); set by `dedup`, never by an adapter. */
+  access?: OperationAccess;
   prov: Provenance;
 }
 /** An LLM call span (OpenInference `LLM`, OTel GenAI `chat`): its usage feeds the turn. Not stored. */
@@ -319,15 +334,25 @@ export interface IndexEventDraft extends ObservedEventDraft {
   chunkerVersion?: string;
   embedModel?: string;
 }
+/** What a source id names: an original or a row (`source_event.kind`). */
+type SourceEventKind = (typeof sourceEvent.$inferSelect)["kind"];
 /** A publication of an original seen by the source observer (`source.version`, C6). */
 export interface SourceEventDraft extends ObservedEventDraft {
   sourceName: string;
   sourceId: string;
+  /** What the id names: an original (`document`) or a row (`record`); items match their own kind. */
+  kind: SourceEventKind;
   /** Hash of the original (level N2). */
   sourceHash?: string;
   etag?: string;
   lastModified?: string;
   size?: number;
+  /** Trace and span of the `data.write` that reported a record event (6-2); absent for the other events. */
+  traceRef?: string;
+  spanRef?: string;
+  /** The declared data source and the record id of a `record` event, apart: `sourceId` is `<source>/<id>` and cannot be split back. */
+  dataSource?: string;
+  recordId?: string;
 }
 /**
  * What an `ingest.chunk`, `ingest.upsert` or `ingest.delete` span says about chunks (ADR-013): the
@@ -356,6 +381,71 @@ export interface PipelineSpanDraft {
   embedModel?: string;
   prov: Provenance;
 }
+/**
+ * An HTTP, database or MCP call read from one span (6-2). Holds no content: no query text, no URL
+ * query or fragment, no arguments. `dedup` (T6) decides turn, tool and model transport; the store (T7)
+ * writes `call_operation`. `operation` is the HTTP method, database verb or MCP method.
+ */
+export interface OperationDraft {
+  traceId: string;
+  spanRef: string;
+  parentSpanId: string;
+  /** `service.name` of the emitting service (App calls groups by it). */
+  serviceName?: string;
+  protocol: "http" | "db" | "mcp";
+  side: "client" | "server";
+  pairId?: string;
+  operation?: string;
+  scheme?: string;
+  host?: string;
+  port?: number;
+  /** Real path, table or MCP resource, without query or fragment. */
+  target?: string;
+  targetTemplate?: string;
+  templateDerived: boolean;
+  system?: string;
+  serverName?: string;
+  statusCode?: number;
+  status: "ok" | "error";
+  declaredOperation?: DeclaredOperation;
+  /**
+   * `graphql.operation.type` of the span itself, when valid. A GraphQL server span under an HTTP
+   * `POST` is another span: `dedup` reads it from the span tree (`SpanInfo.graphqlType`) and derives the access again.
+   */
+  graphqlType?: "query" | "mutation" | "subscription";
+  access: OperationAccess;
+  accessBasis: AccessBasis;
+  /** MCP protocol method (grouped in the UI, D12). */
+  protocolCall: boolean;
+  startedAt: Date;
+  /** Absent when the span has no end time. */
+  endedAt?: Date;
+  prov: Provenance;
+}
+/**
+ * An operation after `dedup` (6-2 T6): the draft with the tool call it ran in (`toolSpanRef`, the
+ * final span of the tool call; absent: "Outside a tool" or no turn), the model call it is the
+ * transport of (`llmCallRef`, R2), and the MCP pair and server of the whole trace.
+ */
+export interface ResolvedOperation extends OperationDraft {
+  toolSpanRef?: string;
+  /** The call this operation is the transport of: the model call (R2), or the MCP call (its tool call span for a `tools/call`). */
+  llmCallRef?: string;
+  modelTransport: boolean;
+  /** The JSON-RPC transport of an MCP call: an HTTP CLIENT call under the client side of one. */
+  mcpTransport: boolean;
+}
+
+/**
+ * A `data.write` span of a trace and the tool call it ran in (6-2 T10): `toolSpanRef` is the final
+ * span of the nearest enclosing tool call, absent when the write is outside a tool or the trace has no turn.
+ */
+export interface RecordWriteLink {
+  traceId: string;
+  spanRef: string;
+  toolSpanRef?: string;
+}
+
 /** A signal read from one span (S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;
@@ -375,6 +465,7 @@ export interface Entities {
   indexEvents: IndexEventDraft[];
   sourceEvents: SourceEventDraft[];
   pipelineSpans: PipelineSpanDraft[];
+  operations: OperationDraft[];
   signals: SignalDraft[];
 }
 
@@ -391,12 +482,14 @@ export function emptyEntities(): Entities {
     indexEvents: [],
     sourceEvents: [],
     pipelineSpans: [],
+    operations: [],
     signals: [],
   };
 }
 
 /** Convention families the registry can detect. */
-export type DialectId = "ctxflow" | "openinference" | "otel-genai";
+export type DialectId =
+  "ctxflow" | "openinference" | "otel-genai" | "otel-client";
 
 export interface Adapter {
   /** Stored in `adapter`. */

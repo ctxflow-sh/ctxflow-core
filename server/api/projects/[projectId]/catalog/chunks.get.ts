@@ -16,7 +16,7 @@ import {
 import { withTenant } from "../../../../utils/tenant";
 
 /**
- * Chunks (and records) of one document of the catalog, most retrieved first. The document is
+ * Chunks of one document of the catalog, most retrieved first. The document is
  * `?source=<C1 source_id>` (any characters, URL-encoded as a query value) or
  * `?unknownSource=true` for the items that declared none. Never content.
  */

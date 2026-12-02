@@ -83,6 +83,7 @@ async function conversationFilters(
               eq(contextItem.tenantId, chain.tenantId),
               eq(contextItem.projectId, chain.projectId),
               eq(contextItem.environmentId, chain.environmentId),
+              eq(contextItem.kind, "chunk"),
               sql`${contextItem.sourceMd5} = md5(${query.document})`,
               sql`${contextItem.declaredC1} ->> 'ctxflow.source_id' = ${query.document}`,
               eq(turn.conversationId, conversation.id),

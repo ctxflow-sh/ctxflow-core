@@ -1,0 +1,3 @@
+-- An operation keeps what decided its access (declared, GraphQL type, method or nothing): the UI says "by method" (6-2 T11). Existing rows say none until the replay of the chain (new otel-client version) rewrites them.
+ALTER TABLE "call_operation" ADD COLUMN "access_basis" text DEFAULT 'none' NOT NULL;--> statement-breakpoint
+ALTER TABLE "call_operation" ADD CONSTRAINT "call_operation_access_basis_ck" CHECK ("call_operation"."access_basis" in ('declared', 'graphql', 'method', 'none'));

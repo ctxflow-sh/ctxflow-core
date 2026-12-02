@@ -35,7 +35,7 @@ const topicRow = z.object({
 
 /**
  * What each conversation of `ids` was about, by conversation id: the documents it retrieved
- * (turns that retrieved them desc, first retrieval, `source_id`) and the non-retrieval tools it
+ * (chunks only, never records; turns that retrieved them desc, first retrieval, `source_id`) and the non-retrieval tools it
  * called (logical calls desc, name). One aggregate statement for the whole page.
  */
 export async function conversationTopics(
@@ -65,7 +65,7 @@ export async function conversationTopics(
       from ${contextItem}
       join ${toolCall} on ${toolCall.id} = ${contextItem.toolCallId}
       join ${turn} on ${turn.id} = ${toolCall.turnId}
-      where ${inScope} and ${sourceId} is not null
+      where ${inScope} and ${sourceId} is not null and ${contextItem.kind} = 'chunk'
       group by 1, 2),
     ranked_docs as (
       select conversation_id, name,
@@ -131,7 +131,7 @@ export interface ChunkRef {
  * `item_ref` among the distinct `item_ref`s of the document in the environment, by first
  * retrieval (call start, else turn start; no time sorts last) then `item_ref`. One window
  * statement, scoped to the documents of `refs`. Items with no id of their own are not chunks of
- * the catalog (`identified`) and get no number.
+ * the catalog (`identified`) and get no number; a record is no chunk and is never numbered.
  */
 export async function chunkOrdinals(
   tx: TenantTx,
@@ -157,6 +157,7 @@ export async function chunkOrdinals(
           and ${contextItem.projectId} = ${chain.projectId}
           and ${contextItem.environmentId} = ${chain.environmentId}
           and ${contextItem.identified}
+          and ${contextItem.kind} = 'chunk'
           and ${contextItem.sourceMd5} in ${sql`(${sql.join(
             sources.map((s) => sql`md5(${s})`),
             sql`, `,
@@ -172,6 +173,9 @@ export async function chunkOrdinals(
   }
   return result;
 }
+
+/** What a source id names: an original or a row (`source_event.kind`). */
+export type SourceEventKind = (typeof sourceEvent.$inferSelect)["kind"];
 
 /** Where to look for the versions of a source: the project and one environment. */
 export interface VersionScope {
@@ -255,11 +259,16 @@ function versionKeySql(version: SQL, hash: SQL): SQL {
  * no value; a source with no `source_event` in the environment takes its series from the values
  * its retrievals declared. One window statement scoped to those sources. A source never seen has
  * no entry; with no environment the result is empty.
+ *
+ * `kind` is the kind of the items the ids stand for (D21): a `record` series reads `record`
+ * events and `record` items, a `document` series the `document` ones, so the same id as a document
+ * and as a record never mixes.
  */
 export async function sourceVersions(
   tx: TenantTx,
   scope: VersionScope,
   sourceIds: readonly string[],
+  kind: SourceEventKind,
 ): Promise<Map<string, SourceVersions>> {
   const result = new Map<string, SourceVersions>();
   const ids = [...new Set(sourceIds)];
@@ -277,6 +286,7 @@ export async function sourceVersions(
         and ${sourceEvent.projectId} = ${scope.projectId}
         and ${sourceEvent.environmentId} = ${scope.environmentId}
         and ${sourceEvent.sourceId} in ${inList(keys)}
+        and ${sourceEvent.kind} = ${kind}
         and (${sourceEvent.origin} = 'pipeline'
           or not (select env_has_pipeline(${scope.tenantId}, ${scope.projectId}, ${scope.environmentId})))),
     retrieved as (
@@ -294,7 +304,8 @@ export async function sourceVersions(
           ids.map((id) => sql`md5(${id})`),
           sql`, `,
         )})`}
-        and ${contextItem.sourceKey} in ${inList(keys)}),
+        and ${contextItem.sourceKey} in ${inList(keys)}
+        and (${contextItem.kind} = 'record') = ${kind === "record"}::boolean),
     seen as (
       select * from ingested
       union all

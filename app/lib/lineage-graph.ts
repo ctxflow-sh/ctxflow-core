@@ -1,5 +1,7 @@
 /**
- * Lineage graph of a turn (spec 5-4): Source → Version served → Chunk → Retrieval → Answer. A pure
+ * Lineage graph of a turn (spec 5-4): Source → Version served → Chunk → Retrieval → Answer. A record
+ * a tool read (6-1) takes the place of a chunk: its source is the declared data source and its node
+ * is a `record` node named `<source> · <id>` (D9), with no index to show (D17). A pure
  * projection of the calls of the turn (`callRows`), so every label and state is the one of the
  * chunk rows: the graph never composes a name or a state itself. `layoutGraph` turns the model
  * into pixels for either orientation. Nodes and edges are identified by id (`source_id`,
@@ -12,7 +14,7 @@ import { formatMs, nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
 type NodeKind =
-  "source" | "version" | "chunk" | "retrieval" | "answer" | "group";
+  "source" | "version" | "chunk" | "record" | "retrieval" | "answer" | "group";
 export type NodeState = C6State | "not_measured" | "failed";
 
 /** Columns from the source to the answer. */
@@ -65,10 +67,12 @@ interface GraphEdge {
 interface LineageGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  /** Chunks of the turn and chunks left out by the node budget. */
+  /** Chunks and records of the turn, and those left out by the node budget. */
   chunks: number;
   hiddenChunks: number;
   hiddenDocuments: number;
+  /** Of the hidden ones, how many are records (the text names them apart). */
+  hiddenRecords: number;
   /** "3 chunks, 1 stale, 1 unknown": the text of the group and of the toggle. */
   summary: string;
   /** Some chunk is stale or ambiguous: the graph opens by itself on desktop. */
@@ -131,8 +135,39 @@ interface SourceEntry {
   chunks: ChunkEntry[];
 }
 
+/** The source key: the `source_id` of a document, or the data source of the records (`record:`). */
 function sourceKeyOf(r: ChunkRow): string {
+  if (r.kind === "record") {
+    return `record:${r.dataSource ?? ""}`;
+  }
   return r.item.declaredC1?.[DECLARED_SOURCE_ID] || "";
+}
+
+/** The source holds records (the `record:` prefix of the key keeps it apart from documents, also without a data source). */
+const isRecords = (s: SourceEntry): boolean =>
+  s.chunks[0]?.row.kind === "record";
+
+/** The name of a source node: the document, or the data source of its records. */
+function sourceName(s: SourceEntry): string {
+  const first = s.chunks[0]?.row;
+  if (first?.kind === "record") return first.dataSource ?? "Unknown record";
+  return first?.document ?? "Unknown document";
+}
+
+/** "3 chunks", "2 records": the noun follows the kind of the entries (records are no chunks). */
+function itemsOf(
+  rows: readonly Pick<ChunkRow, "kind">[],
+  distinct = false,
+): string {
+  const records = rows.filter((r) => r.kind === "record").length;
+  const chunks = rows.length - records;
+  const d = distinct ? "distinct " : "";
+  return [
+    chunks > 0 || records === 0 ? plural(chunks, "chunk", `${d}chunks`) : null,
+    records > 0 ? plural(records, "record", `${d}records`) : null,
+  ]
+    .filter((x) => x !== null)
+    .join(", ");
 }
 
 /** One entry per `item_ref`, in the order of first appearance. */
@@ -203,8 +238,12 @@ function summaryOf(
   failedCalls: number,
 ): string {
   // A chunk delivered by two retrievals is one node: say so when the list has more rows.
-  const noun = rows > entries.length ? "distinct chunks" : "chunks";
-  const parts = [`${entries.length} ${entries.length === 1 ? "chunk" : noun}`];
+  const parts = [
+    itemsOf(
+      entries.map((e) => e.row),
+      rows > entries.length,
+    ),
+  ];
   for (const s of ["stale", "ambiguous", "unknown"] as const) {
     const n = entries.filter(
       (e) => e.row.item.lineage.sourceState === s,
@@ -252,6 +291,7 @@ function sourceSentence(e: ChunkEntry): string {
 function chunkNode(e: ChunkEntry): GraphNode {
   const r = e.row;
   const state = r.item.lineage.sourceState;
+  const record = r.kind === "record";
   const name = [r.document, r.ordinal, r.version]
     .filter((x) => x !== null)
     .join(" ");
@@ -262,13 +302,13 @@ function chunkNode(e: ChunkEntry): GraphNode {
   ].filter((x) => x !== null);
   return makeNode({
     id: `chunk:${r.item.ref}`,
-    kind: "chunk",
+    kind: record ? "record" : "chunk",
     state,
     column: "chunk",
     label: cut(r.ordinal ?? r.document),
     sub: `#${r.item.rank} · ${stateWord(state, e.deleted)}`,
     title: `${name} · ${r.item.ref}`,
-    aria: `${name}, ${e.ranks.length > 1 ? "ranks" : "rank"} ${e.ranks.join(", ")}, ${detail.join(", ")}`,
+    aria: `${record ? "Record " : ""}${name}, ${e.ranks.length > 1 ? "ranks" : "rank"} ${e.ranks.join(", ")}, ${detail.join(", ")}`,
     ref: r.item.ref,
     dotted: e.sourceKey === "",
     changedAfter,
@@ -327,9 +367,12 @@ function versionNode(
   if (first === undefined) return null;
   const unknownDoc = s.key === "";
   const label = first.row.servedVersion;
-  const indexes = [
-    ...new Set(v.chunks.flatMap((c) => c.row.item.lineage.indexNames)),
-  ].join(", ");
+  // A record has no index (D17): no index names on its version.
+  const indexes = isRecords(s)
+    ? ""
+    : [...new Set(v.chunks.flatMap((c) => c.row.item.lineage.indexNames))].join(
+        ", ",
+      );
   const aria = [
     `Version ${label} of ${name}`,
     moved,
@@ -393,17 +436,44 @@ function linkToRetrievals(
 function groupNode(s: SourceEntry, name: string): GraphNode {
   const summary = counts(s.chunks.map((c) => c.row.item.lineage.sourceState));
   const versions = plural(s.versions.length, "version", "versions");
+  const items = itemsOf(s.chunks.map((c) => c.row));
   return makeNode({
     id: `group:${s.key}`,
     kind: "group",
     state: worstState(s.chunks.map((c) => c.row.item.lineage.sourceState)),
     column: "chunk",
-    label: `${s.chunks.length} chunks`,
+    label: items,
     sub: cut(summary),
-    title: `${s.chunks.length} chunks of ${name}, ${versions}: ${summary}`,
-    aria: `${s.chunks.length} chunks of ${name}, ${versions}, ${summary}`,
+    title: `${items} of ${name}, ${versions}: ${summary}`,
+    aria: `${items} of ${name}, ${versions}, ${summary}`,
     toggles: s.key,
     dotted: s.key === "",
+  });
+}
+
+/** The node of a source: a document, or the data source of records. */
+function sourceNode(
+  s: SourceEntry,
+  name: string,
+  toggleable: boolean,
+  open: boolean,
+): GraphNode {
+  const unknownDoc = s.key === "";
+  const items = itemsOf(s.chunks.map((c) => c.row));
+  return makeNode({
+    id: `source:${s.key}`,
+    kind: "source",
+    state: unknownDoc
+      ? "unknown"
+      : worstState(s.chunks.map((c) => c.row.item.lineage.sourceState)),
+    column: "source",
+    label: cut(name),
+    // The key of a record source is internal: its title is the name alone.
+    title: unknownDoc || isRecords(s) ? name : `${name} · ${s.key}`,
+    aria: `${isRecords(s) ? "Source" : "Document"} ${name}, ${items}${open ? ", opened" : ""}`,
+    toggles: toggleable ? s.key : null,
+    expanded: open,
+    dotted: unknownDoc,
   });
 }
 
@@ -414,24 +484,10 @@ function addSource(
   mode: Mode,
   toggleable: boolean,
 ): void {
-  const states = s.chunks.map((c) => c.row.item.lineage.sourceState);
   const unknownDoc = s.key === "";
-  const name = s.chunks[0]?.row.document ?? "Unknown document";
+  const name = sourceName(s);
   const open = toggleable && mode === "chunks";
-  out.nodes.push(
-    makeNode({
-      id: `source:${s.key}`,
-      kind: "source",
-      state: unknownDoc ? "unknown" : worstState(states),
-      column: "source",
-      label: cut(name),
-      title: unknownDoc ? name : `${name} · ${s.key}`,
-      aria: `Document ${name}, ${plural(s.chunks.length, "chunk", "chunks")}${open ? ", opened" : ""}`,
-      toggles: toggleable ? s.key : null,
-      expanded: open,
-      dotted: unknownDoc,
-    }),
-  );
+  out.nodes.push(sourceNode(s, name, toggleable, open));
   const asGroup = mode !== "chunks";
   if (mode === "dense") {
     // Versions collapse into the document: source → group (or its only chunk).
@@ -460,9 +516,8 @@ function addSource(
 }
 
 function retrievalNode(c: CallRow): GraphNode {
-  const n = c.chunks.length;
   let sub = [
-    plural(n, "chunk", "chunks"),
+    itemsOf(c.chunks),
     c.durationMs === null ? null : formatMs(c.durationMs),
   ]
     .filter((x) => x !== null)
@@ -532,7 +587,7 @@ function addSources(
   fixed: number,
   group: boolean,
   expanded: ReadonlySet<string>,
-): { hiddenChunks: number; hiddenDocuments: number } {
+): { hiddenChunks: number; hiddenDocuments: number; hiddenRecords: number } {
   const total = (mode: (s: SourceEntry) => Mode): number =>
     sources.reduce((n, s) => n + sizeOf(s, mode(s)), fixed);
   const grouping = group || total(() => "chunks") > MAX_NODES;
@@ -550,17 +605,19 @@ function addSources(
   let used = fixed;
   let hiddenChunks = 0;
   let hiddenDocuments = 0;
+  let hiddenRecords = 0;
   for (const s of sources) {
     const mode = modes(s).find((m) => used + sizeOf(s, m) <= MAX_NODES);
     if (mode === undefined) {
       hiddenChunks += s.chunks.length;
       hiddenDocuments += 1;
+      if (isRecords(s)) hiddenRecords += s.chunks.length;
       continue;
     }
     used += sizeOf(s, mode);
     addSource(out, s, mode, groupable(s));
   }
-  return { hiddenChunks, hiddenDocuments };
+  return { hiddenChunks, hiddenDocuments, hiddenRecords };
 }
 
 /** Builds the graph of a turn; null when it has no retrieval to draw. */
@@ -577,7 +634,7 @@ export function buildLineageGraph(
     return null;
   }
   const out = new Collector();
-  const { hiddenChunks, hiddenDocuments } = addSources(
+  const { hiddenChunks, hiddenDocuments, hiddenRecords } = addSources(
     out,
     sourcesOf(entries),
     retrievals.length + 1,
@@ -600,6 +657,7 @@ export function buildLineageGraph(
     chunks: entries.length,
     hiddenChunks,
     hiddenDocuments,
+    hiddenRecords,
     summary: summaryOf(
       entries,
       retrievals.reduce((n, c) => n + c.chunks.length, 0),
@@ -744,7 +802,10 @@ function slotsOf(
 function columnWidth(nodes: GraphNode[]): number {
   const w = nodes.map((n) =>
     Math.max(
-      n.label.length * LABEL_CHAR + 44 + (n.changedAfter ? 10 : 0),
+      n.label.length * LABEL_CHAR +
+        44 +
+        (n.changedAfter ? 10 : 0) +
+        (n.kind === "record" ? 18 : 0),
       (n.sub?.length ?? 0) * SUB_CHAR + 18,
     ),
   );

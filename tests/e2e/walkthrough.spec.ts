@@ -1,4 +1,5 @@
 import { NO_VERSION } from "../../shared/version-key.ts";
+import { postTraces, waitNormalized } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
@@ -12,6 +13,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   context,
   seed,
   admin,
+  baseURL,
 }) => {
   test.setTimeout(240_000);
   const tenant = await seed.ingestedTenant("ctxobs");
@@ -309,7 +311,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       { path: "", rows: null },
       { path: "/conversations", rows: "conversation-row" },
       { path: `/turns/${first?.ref}`, rows: "chunk-row" },
-      { path: "/tools", rows: "action-row" },
+      // The fixture is from 18 Nov 2026 and Tools opens at 24 h (D18): the day of the fixture is the range.
+      {
+        path: "/tools?from=2026-11-18T00:00:00Z&to=2026-11-19T00:00:00Z",
+        rows: "action-row",
+      },
       { path: "/documents", rows: "catalog-doc-row" },
       { path: "/documents?tab=never-retrieved", rows: "never-doc-row" },
       { path: "/sources", rows: "source-row" },
@@ -383,5 +389,297 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       await expect(document).toContainText(documentTitle);
       await expect(document).not.toContainText(item.source_id);
     }
+  });
+
+  // A tool that read two records of a data source (C7), on a tenant whose only retrieval is that
+  // read (S4 comes from records): the turn names them `<source> · <id>`, the graph draws their
+  // nodes, and the turn is no `no_retrieval` omission. The same agent's turn with no read is one.
+  await test.step("6-1 records of a tool in the turn and the graph", async () => {
+    const source = "orders";
+    const ids = ["A-1", "A-2"];
+    const records = await seed.emptyTenant("records");
+    const str = (key: string, value: string) => ({
+      key,
+      value: { stringValue: value },
+    });
+    const list = (key: string, values: string[]) => ({
+      key,
+      value: {
+        arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+      },
+    });
+    const identity = (conversation: string) => [
+      str("user.id", "carol"),
+      str("session.id", conversation),
+    ];
+    const nano = (ms: number) =>
+      String((1_800_000_000_000n + BigInt(ms)) * 1_000_000n);
+    const span = (
+      id: string,
+      parent: string,
+      name: string,
+      from: number,
+      to: number,
+      attributes: (ReturnType<typeof str> | ReturnType<typeof list>)[],
+      trace = "6a",
+    ) => ({
+      traceId: trace.repeat(16),
+      spanId: id,
+      parentSpanId: parent,
+      name,
+      kind: 1,
+      startTimeUnixNano: nano(from),
+      endTimeUnixNano: nano(to),
+      attributes,
+      status: { code: 0 },
+    });
+    const res = await postTraces({ baseUrl: baseURL ?? "" }, records.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "records-agent")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span(
+                  "6a00000000000001",
+                  "",
+                  "agent.turn",
+                  0,
+                  9_000,
+                  identity("conv-rec"),
+                ),
+                span(
+                  "6a00000000000002",
+                  "6a00000000000001",
+                  "agent.tool_call",
+                  1_000,
+                  2_000,
+                  [
+                    ...identity("conv-rec"),
+                    str("tool.name", "lookup_orders"),
+                    str("ctxflow.data.kind", "sql"),
+                    str("ctxflow.data.source", source),
+                    list("ctxflow.data.record_ids", ids),
+                    list("ctxflow.data.record_versions", ["3", "4"]),
+                  ],
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    // The same agent, later, answers without reading anything.
+    const none = await postTraces({ baseUrl: baseURL ?? "" }, records.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "records-agent")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span(
+                  "6b00000000000001",
+                  "",
+                  "agent.turn",
+                  20_000,
+                  29_000,
+                  identity("conv-none"),
+                  "6b",
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(none.status).toBe(200);
+    await waitNormalized(admin, records);
+
+    const [recordTurn] = await admin<{ ref: string; id: string }[]>`
+      select t.ref, t.id::text from turn t
+      join conversation c on c.id = t.conversation_id
+      where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-rec'`;
+    expect(recordTurn?.ref).toBeTruthy();
+    const [bareTurn] = await admin<{ id: string }[]>`
+      select t.id::text from turn t
+      join conversation c on c.id = t.conversation_id
+      where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-none'`;
+    expect(bareTurn?.id).toBeTruthy();
+    const noRetrievalOf = async (turnId: string | undefined) => {
+      const [row] = await admin<{ n: number }[]>`
+        select count(*)::int as n from omission
+        where turn_id = ${turnId ?? "0"} and kind = 'no_retrieval'`;
+      return row?.n;
+    };
+    expect(await noRetrievalOf(recordTurn?.id)).toBe(0);
+    expect(await noRetrievalOf(bareTurn?.id)).toBe(1);
+
+    // The phone step above left the page narrow, where the graph groups a source's items.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await seed.signIn(context, records);
+    await page.goto(
+      `/projects/${records.projectId}/environments/${records.environmentId}/turns/${recordTurn?.ref}`,
+    );
+    const rows = page.getByTestId("turn-context").getByTestId("chunk-row");
+    await expect(rows).toHaveCount(ids.length);
+    for (const id of ids) {
+      const row = page.locator(
+        `[data-testid="chunk-row"][data-kind="record"][data-ref="${source}/${id}"]`,
+      );
+      await expect(row.getByTestId("chunk-document")).toHaveText(
+        `${source} · ${id}`,
+      );
+    }
+    // No `no_retrieval` mark in the turn: the summary has no "No retrieval" part.
+    await expect(page.getByTestId("turn-summary")).not.toContainText(
+      /No retrieval/,
+    );
+
+    const graph = page.getByTestId("lineage-graph");
+    if ((await graph.count()) === 0) {
+      await page.getByTestId("lineage-graph-toggle").click();
+    }
+    await expect(graph).toBeVisible();
+    await expect(
+      graph.locator('[data-testid="graph-node"][data-kind="record"]'),
+    ).toHaveCount(ids.length);
+    for (const id of ids) {
+      await expect(
+        graph.locator(
+          `[data-testid="graph-node"][data-kind="record"][data-ref="${source}/${id}"]`,
+        ),
+      ).toHaveCount(1);
+    }
+  });
+  // A tool that POSTs to an API and wrote a record: the turn lists its call under the tool with the
+  // "write" mark, and Records says the last version written and by whom. Records reads a window
+  // that ends now (30 days at most), so the spans are dated minutes ago, not in a fixed year.
+  await test.step("6-2 operations in the turn and the writer in Records", async () => {
+    const calls = await seed.emptyTenant("calls");
+    const str = (key: string, value: string) => ({
+      key,
+      value: { stringValue: value },
+    });
+    const list = (key: string, values: string[]) => ({
+      key,
+      value: {
+        arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+      },
+    });
+    const base = BigInt(Date.now() - 10 * 60_000);
+    const nano = (ms: number) => String((base + BigInt(ms)) * 1_000_000n);
+    const trace = "7c".repeat(16);
+    const span = (
+      id: string,
+      parent: string,
+      name: string,
+      kind: number,
+      from: number,
+      to: number,
+      attributes: (ReturnType<typeof str> | ReturnType<typeof list>)[],
+    ) => ({
+      traceId: trace,
+      spanId: id,
+      parentSpanId: parent,
+      name,
+      kind,
+      startTimeUnixNano: nano(from),
+      endTimeUnixNano: nano(to),
+      attributes,
+      status: { code: 0 },
+    });
+    const identity = [str("user.id", "dave"), str("session.id", "conv-calls")];
+    const res = await postTraces({ baseUrl: baseURL ?? "" }, calls.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "orders-pipeline")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span(
+                  "7c00000000000001",
+                  "",
+                  "agent.turn",
+                  1,
+                  0,
+                  9_000,
+                  identity,
+                ),
+                span(
+                  "7c00000000000002",
+                  "7c00000000000001",
+                  "agent.tool_call",
+                  1,
+                  1_000,
+                  3_000,
+                  [...identity, str("tool.name", "update_customer")],
+                ),
+                span(
+                  "7c00000000000003",
+                  "7c00000000000002",
+                  "POST",
+                  3,
+                  1_100,
+                  1_220,
+                  [
+                    str("http.request.method", "POST"),
+                    str("url.template", "/customers/{id}"),
+                    str("server.address", "api.example.com"),
+                  ],
+                ),
+                span(
+                  "7c00000000000004",
+                  "7c00000000000002",
+                  "data.write",
+                  1,
+                  2_000,
+                  2_050,
+                  [
+                    str("ctxflow.data.source", "customers"),
+                    list("ctxflow.data.record_ids", ["1003"]),
+                    list("ctxflow.data.record_versions", ["8"]),
+                  ],
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    await waitNormalized(admin, calls);
+    const [callTurn] = await admin<{ ref: string }[]>`
+      select ref from turn where environment_id = ${calls.environmentId}`;
+    expect(callTurn?.ref).toBeTruthy();
+
+    await seed.signIn(context, calls);
+    await page.goto(
+      `/projects/${calls.projectId}/environments/${calls.environmentId}/turns/${callTurn?.ref}`,
+    );
+    const post = page
+      .getByTestId("operation")
+      .and(page.locator('[data-protocol="http"][data-method="POST"]'));
+    await expect(post).toHaveCount(1);
+    await expect(post.getByTestId("operation-access")).toHaveAttribute(
+      "data-access",
+      "write",
+    );
+    await expect(post.getByTestId("operation-access")).toContainText("write");
+
+    await page.goto(
+      `/projects/${calls.projectId}/environments/${calls.environmentId}/records`,
+    );
+    const record = page.locator(
+      '[data-testid="record-version-row"][data-record="customers/1003"]',
+    );
+    await expect(record).toHaveCount(1);
+    await expect(record.getByTestId("record-last-written")).toHaveText("v8");
+    await expect(record.getByTestId("record-writer")).toHaveText(
+      "orders-pipeline",
+    );
   });
 });

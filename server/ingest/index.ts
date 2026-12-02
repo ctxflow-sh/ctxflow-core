@@ -21,6 +21,7 @@ import {
   type AttributeCounter,
 } from "./attributes";
 import { derivedHashes } from "./text-hash";
+import { derivedUrlParts } from "./url-parts";
 import { emptyTally, type IgnoredTally } from "./ignored";
 import { capCount, trimKeys, trimValues, type Trimmed } from "./limits";
 import {
@@ -140,8 +141,13 @@ function keptAttributes(
     split.push(...parts.content);
     return parts.kept;
   });
-  // Hashes of what was taken off (ADR-016), added after the caps: they are the core's, not the producer's.
-  if (location === "span") result.kept.push(...derivedHashes(split));
+  // Hashes and URL parts of what was taken off (ADR-016), added after the caps: they are the core's, not the producer's.
+  if (location === "span") {
+    result.kept.push(
+      ...derivedHashes(split),
+      ...derivedUrlParts(split, result.kept),
+    );
+  }
   return result;
 }
 

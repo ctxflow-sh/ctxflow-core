@@ -5,6 +5,12 @@ import {
   type Page,
 } from "./agent-read";
 import { metricsQuerySchema } from "./metrics";
+import {
+  checkWindow,
+  windowFields,
+  type AppliedWindow,
+} from "./call-operations";
+import type { OperationAccess } from "./operation-access";
 
 /**
  * Actions per end user (M08 T3): the tool calls of the agent (kind `tool`, not retrieval or
@@ -131,9 +137,116 @@ export interface ActionCall {
   conversationTitle: string | null;
   /** ISO 8601, event time of the turn. */
   occurredAt: string;
+  /** What the call did, observed (D17): `write` if either side wrote. Null before the replay of an old chain. */
+  access: OperationAccess | null;
+  /** Milliseconds from the first start to the last end of the call's sides; null when no span reported them. */
+  durationMs: number | null;
 }
 
 /** Response of `GET .../actions/calls`: newest first. */
 export interface ActionCallPage extends Page<ActionCall> {
+  unavailable: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tools: GET /api/environments/:environmentId/actions/tools?from&to&agent (6-2 T12)
+// ---------------------------------------------------------------------------------------------
+
+/** Tools listed per response, most calls first. */
+export const MAX_TOOLS = 200;
+/** Destinations listed per tool, most calls first; `targetCount` says how many there are. */
+export const MAX_TARGETS_PER_TOOL = 50;
+
+/** Query of the per-tool view: `from` and `to` are required and at most 30 days apart (D18, AC11). */
+export const toolStatsQuerySchema = z
+  .object({
+    ...windowFields,
+    agent: z.coerce.number().int().positive().optional(),
+    /** Tools to skip, most calls first: the next page of a list longer than {@link MAX_TOOLS} starts at `nextOffset`. */
+    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  })
+  .superRefine(checkWindow);
+export type ToolStatsQuery = z.infer<typeof toolStatsQuerySchema>;
+
+/** An endpoint or table a tool reached: one line per distinct destination (D16 template, derived flag). */
+export interface ToolTarget {
+  protocol: "http" | "db" | "mcp";
+  /** HTTP method, database operation or MCP method. */
+  method: string | null;
+  /** HTTP host or MCP server (its name); null for a database. */
+  host: string | null;
+  /** Database system. */
+  system: string | null;
+  /** Route template (or the table, or the MCP resource); null when the call named none. */
+  target: string | null;
+  templateDerived: boolean;
+  calls: number;
+  /** `write` if any call of the line wrote, else `read` if all read, else `unknown`. */
+  access: OperationAccess;
+}
+
+/** Median and 95th percentile of the duration of the calls (D22), in milliseconds; null with no duration. */
+interface DurationStats {
+  medianMs: number | null;
+  p95Ms: number | null;
+}
+
+/** Most destinations of one tool a page of the targets read holds. */
+const MAX_TARGETS_PAGE = 100;
+
+/**
+ * Query of `GET .../actions/tools/targets`: the destinations of one tool, most calls first, a page
+ * at a time. Same window rule as the per-tool view (D18): `from` and `to` required, at most 30 days.
+ */
+export const toolTargetsQuerySchema = z
+  .object({
+    ...windowFields,
+    agent: z.coerce.number().int().positive().optional(),
+    /** The tool name as stored (`unknown` for the unnamed tool). */
+    toolName: z.string().min(1).max(4096),
+    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_TARGETS_PAGE)
+      .default(MAX_TARGETS_PER_TOOL),
+  })
+  .superRefine(checkWindow);
+export type ToolTargetsQuery = z.infer<typeof toolTargetsQuerySchema>;
+
+export interface ToolTargetsPage {
+  window: AppliedWindow;
+  items: ToolTarget[];
+  /** All distinct destinations of the tool in the window. */
+  targetCount: number;
+  /** `offset` of the next page; null on the last one. */
+  nextOffset: number | null;
+}
+
+interface ToolStats {
+  /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool" (R5). */
+  toolName: string;
+  calls: number;
+  failures: number;
+  /** Calls by what they did, observed: reads, writes and `unknown` (visible, never hidden). */
+  reads: number;
+  writes: number;
+  unknown: number;
+  duration: DurationStats;
+  /** Destinations the tool's operations reached; model transport is left out (R2). */
+  targets: ToolTarget[];
+  /** All distinct destinations; more than `targets` holds when the list was cut. */
+  targetCount: number;
+}
+
+export interface ToolStatsPage {
+  window: AppliedWindow;
+  items: ToolStats[];
+  /** Distinct tools in the window; more than `items` holds when the list was cut. */
+  toolCount: number;
+  /** `offset` of the next page of tools; null on the last one. */
+  nextOffset: number | null;
+  /** Why the actions cannot be computed (tool calls not received); then no figure is a 0. */
   unavailable: string | null;
 }

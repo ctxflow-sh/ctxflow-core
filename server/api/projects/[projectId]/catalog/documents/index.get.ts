@@ -68,7 +68,7 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
       const pageIds = parsed
         .slice(0, query.limit)
         .flatMap((r) => (r.source_key === "" ? [] : [r.source_key]));
-      const versions = await sourceVersions(tx, scope, pageIds);
+      const versions = await sourceVersions(tx, scope, pageIds, "document");
       const titles = await sourceTitles(tx, scope, pageIds);
       return [parsed, coverageRows, versions, titles] as const;
     },
