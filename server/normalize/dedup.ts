@@ -42,6 +42,8 @@
  *    enclosing spans or overlapping time, best match first.
  * 6. A turn without a conversation key takes the one the trace's spans carry (earliest first).
  *    The turn also takes the user the trace names (`user.id`, smallest `userRef`), for S2.
+ * 7. Operations (HTTP, database and MCP calls) are united and tied to their tool call, turn or
+ *    nothing by `operations.ts`; they never create a turn.
  */
 import {
   clusterBySpan,
@@ -71,12 +73,14 @@ import {
   SpanIndex,
   type SpanInfo,
 } from "./trace-index";
+import { resolveOperations } from "./operations";
 import type {
   ContextItemDraft,
   ConversationDraft,
   PrincipalDraft,
   Entities,
   LlmCallDraft,
+  ResolvedOperation,
   ToolCallDraft,
   TurnDraft,
 } from "./types";
@@ -85,9 +89,12 @@ import type {
 export type TraceEntities = Pick<
   Entities,
   "turns" | "toolCalls" | "contextItems"
->;
+> & { operations: ResolvedOperation[] };
 
-const NOTHING: TraceEntities = { turns: [], toolCalls: [], contextItems: [] };
+/** The turn, tool calls and items of a trace, before its operations. */
+type TurnEntities = Omit<TraceEntities, "operations">;
+
+const NOTHING: TurnEntities = { turns: [], toolCalls: [], contextItems: [] };
 
 /** Share of the union that two turn spans must overlap to be one turn seen twice. */
 const SAME_TURN_OVERLAP = 0.5;
@@ -735,23 +742,23 @@ function dedupPairItems(
 }
 
 /**
- * Unites the drafts of one trace (see the file header). `spans` are all the spans of the trace,
- * also those no adapter described.
+ * Turn, tool calls and items of one trace, and the final span of every span merged into a tool
+ * call (empty when the trace has no turn).
  */
-export function dedup(
+function dedupTurn(
   drafts: readonly Entities[],
-  spans: readonly SpanInfo[],
-): TraceEntities {
-  const index = new SpanIndex(spans);
+  index: SpanIndex,
+): TurnEntities & { spanMap: ReadonlyMap<string, string> } {
+  const none = { ...NOTHING, spanMap: new Map<string, string>() };
   const turns = drafts.flatMap((d) => d.turns);
   const active = [
     ...drafts.flatMap((d) => d.toolCalls),
     ...drafts.flatMap((d) => d.llmCalls),
   ];
   const traceId = turns[0]?.traceId ?? active[0]?.traceId;
-  if (traceId === undefined) return NOTHING;
+  if (traceId === undefined) return none;
   if (!turns.some((t) => t.kind === "agent") && active.length === 0) {
-    return NOTHING;
+    return none;
   }
   const toolDrafts = drafts.flatMap((d) => d.toolCalls);
   const llmDrafts = drafts.flatMap((d) => d.llmCalls);
@@ -769,7 +776,7 @@ export function dedup(
   );
   const candidate = chooseTurn(turns, index);
   const chosen = candidate ?? synthesizeTurn(traceId, index, active);
-  if (chosen === undefined) return NOTHING;
+  if (chosen === undefined) return none;
   const turn = withLlmUsage(
     chosen,
     leafCalls(mergeLlm(llmDrafts, index, described), index, described),
@@ -790,5 +797,24 @@ export function dedup(
       paired,
       remapItems(items, spanMap, index, twins),
     ),
+    spanMap,
   };
+}
+
+/**
+ * Unites the drafts of one trace (see the file header and `operations.ts`). `spans` are all the
+ * spans of the trace, also those no adapter described.
+ */
+export function dedup(
+  drafts: readonly Entities[],
+  spans: readonly SpanInfo[],
+): TraceEntities {
+  const index = new SpanIndex(spans);
+  const { spanMap, ...core } = dedupTurn(drafts, index);
+  const operations = resolveOperations(
+    drafts.flatMap((d) => d.operations),
+    index,
+    { hasTurn: core.turns.length > 0, toolSpanOf: (s) => spanMap.get(s) },
+  );
+  return { ...core, operations };
 }
