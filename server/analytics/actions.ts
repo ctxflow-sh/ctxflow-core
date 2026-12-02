@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { and, desc, eq, isNull, lte, max, sql, type SQL } from "drizzle-orm";
+import { ACCESS_VALUES, type OperationAccess } from "#shared/operation-access";
 import type {
   ActionCall,
   ActionSide,
@@ -14,7 +15,11 @@ import type {
   ActionTotals,
   ActionUsersPage,
   ActionUsersQuery,
+  ToolStatsPage,
+  ToolStatsQuery,
+  ToolTarget,
 } from "#shared/actions";
+import { MAX_TARGETS_PER_TOOL, MAX_TOOLS } from "#shared/actions";
 import { conversation, principal, toolCall, turn } from "../db/schema";
 import { conversationTopics } from "./display-facts";
 import type { LedgerContext } from "../ledger";
@@ -119,6 +124,16 @@ function logicalCalls(
           "remote",
         ),
       failed: sql<boolean>`bool_or(${toolCall.status} = 'error')`.as("failed"),
+      access: sql<
+        string | null
+      >`case when bool_or(${toolCall.access} = 'write') then 'write' when bool_or(${toolCall.access} is not null) then (case when bool_and(coalesce(${toolCall.access}, 'unknown') = 'read') then 'read' else 'unknown' end) else null end`.as(
+        "access",
+      ),
+      durationMs: sql<
+        number | null
+      >`(extract(epoch from (max(${toolCall.endedAt}) - min(${toolCall.startedAt}))) * 1000)::float8`.as(
+        "duration_ms",
+      ),
       status: sql<
         string | null
       >`case when bool_or(${toolCall.status} = 'error') then 'error' when bool_or(${toolCall.status} = 'ok') then 'ok' else max(${toolCall.status}) end`.as(
@@ -294,6 +309,11 @@ export async function listActionUsers(
   };
 }
 
+/** Narrows an access as stored. */
+function accessOf(access: string): OperationAccess {
+  return ACCESS_VALUES.find((a) => a === access) ?? "unknown";
+}
+
 /** Narrows a side as stored (`client` or `server`). */
 function isSide(side: string): side is ActionSide {
   return side === "client" || side === "server";
@@ -366,6 +386,8 @@ export async function listActionCalls(
       turnSeq: sq.turnSeq,
       occurredAt: sq.occurredAt,
       occurredAtText: sq.occurredAtText,
+      access: sq.access,
+      durationMs: sq.durationMs,
     })
     .from(sq)
     .leftJoin(principal, eq(principal.id, sq.principalId))
@@ -408,6 +430,8 @@ export async function listActionCalls(
       turnRef: requireTurnRef(turnRefByTurn, r.turnId),
       turnSeq: r.turnSeq,
       occurredAt: new Date(r.occurredAtText).toISOString(),
+      access: r.access === null ? null : accessOf(r.access),
+      durationMs: r.durationMs === null ? null : Math.round(r.durationMs),
     })),
     nextCursor:
       rows.length > query.limit && last
@@ -416,5 +440,154 @@ export async function listActionCalls(
           )
         : null,
     unavailable: null,
+  };
+}
+
+const toolRowsJson = z.array(
+  z.object({
+    tool_name: z.string(),
+    calls: z.number(),
+    failures: z.number(),
+    reads: z.number(),
+    writes: z.number(),
+    unknown: z.number(),
+    median_ms: z.number().nullable(),
+    p95_ms: z.number().nullable(),
+    tool_count: z.number(),
+  }),
+);
+const targetRowsJson = z.array(
+  z.object({
+    tool_name: z.string(),
+    protocol: z.enum(["http", "db", "mcp"]),
+    method: z.string().nullable(),
+    host: z.string().nullable(),
+    system: z.string().nullable(),
+    target: z.string().nullable(),
+    template_derived: z.boolean(),
+    calls: z.number(),
+    access: z.enum(ACCESS_VALUES),
+    target_count: z.number(),
+  }),
+);
+
+/**
+ * Per tool, in the window (6-2, D18): logical calls (a pair counts once) with what they did
+ * (reads, writes, `unknown`), failures, median and p95 duration (percentile_cont over the calls
+ * of the window, D22) and the endpoints and tables its operations reached. The model transport
+ * is left out (R2). Window on the event time of the turn.
+ */
+export async function listToolStats(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: ToolStatsQuery,
+): Promise<ToolStatsPage> {
+  const window = {
+    from: new Date(query.from).toISOString(),
+    to: new Date(query.to).toISOString(),
+  };
+  const unavailable = await unavailableActions(tx, chain, false);
+  if (unavailable !== null) {
+    return { window, items: [], toolCount: 0, unavailable };
+  }
+  const inWindow = sql`${turn.tenantId} = ${chain.tenantId} and ${turn.projectId} = ${chain.projectId} and ${turn.environmentId} = ${chain.environmentId}
+    and ${occurredAt} >= ${window.from}::timestamptz and ${occurredAt} < ${window.to}::timestamptz
+    ${query.agent === undefined ? sql`` : sql`and ${turn.agentId} = ${query.agent}`}`;
+  const tools = toolRowsJson.parse(
+    await tx.execute(sql`
+      with calls as (
+        select min(${toolCall.id}) as call_id,
+               (array_agg(${toolCall.toolName} order by (${toolCall.toolName} = 'unknown'), ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1] as tool_name,
+               bool_or(${toolCall.status} = 'error') as failed,
+               case when bool_or(${toolCall.access} = 'write') then 'write'
+                    when bool_or(${toolCall.access} is not null) and bool_and(coalesce(${toolCall.access}, 'unknown') = 'read') then 'read'
+                    else 'unknown' end as access,
+               (extract(epoch from (max(${toolCall.endedAt}) - min(${toolCall.startedAt}))) * 1000)::float8 as duration_ms
+        from ${toolCall}
+        join ${turn} on ${turn.id} = ${toolCall.turnId}
+        where ${toolCall.tenantId} = ${chain.tenantId} and ${toolCall.projectId} = ${chain.projectId}
+          and ${toolCall.environmentId} = ${chain.environmentId} and ${inWindow}
+        group by ${turn.id}, ${logicalCallKey}
+        having ${logicalToolCall}
+      )
+      select tool_name,
+             count(*)::int as calls,
+             (count(*) filter (where failed))::int as failures,
+             (count(*) filter (where access = 'read'))::int as reads,
+             (count(*) filter (where access = 'write'))::int as writes,
+             (count(*) filter (where access = 'unknown'))::int as unknown,
+             percentile_cont(0.5) within group (order by duration_ms) as median_ms,
+             percentile_cont(0.95) within group (order by duration_ms) as p95_ms,
+             (count(*) over ())::int as tool_count
+      from calls
+      group by tool_name
+      order by calls desc, tool_name
+      limit ${MAX_TOOLS}`),
+  );
+  // Destinations: one line per distinct (protocol, method, host, system, template) of a tool. An
+  // MCP pair is one call: its server row is left out. Protocol calls and the model transport
+  // are not destinations of the tool.
+  const targets = targetRowsJson.parse(
+    await tx.execute(sql`
+      select tool_name, protocol, method, host, system, target, template_derived, calls, access, target_count
+      from (
+        select tc.tool_name as tool_name, co.protocol as protocol, co.operation as method, (case when co.protocol = 'mcp' then co.server_name else co.host end) as host,
+               co.system as system, coalesce(co.target_template, co.target) as target,
+               co.template_derived as template_derived,
+               count(*)::int as calls,
+               case when bool_or(co.access = 'write') then 'write'
+                    when bool_and(co.access = 'read') then 'read' else 'unknown' end as access,
+               (count(*) over (partition by tc.tool_name))::int as target_count,
+               row_number() over (partition by tc.tool_name order by count(*) desc, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), coalesce(co.target_template, co.target)) as pos
+        from call_operation co
+        join tool_call tc on tc.id = co.tool_call_id
+        join turn t on t.id = co.turn_id
+        where co.tenant_id = ${chain.tenantId} and co.project_id = ${chain.projectId} and co.environment_id = ${chain.environmentId}
+          and not co.model_transport and not co.protocol_call
+          and (co.pair_id is null or co.side = 'client')
+          and coalesce(t.started_at, t.ended_at, t.created_at) >= ${window.from}::timestamptz
+          and coalesce(t.started_at, t.ended_at, t.created_at) < ${window.to}::timestamptz
+          ${query.agent === undefined ? sql`` : sql`and t.agent_id = ${query.agent}`}
+        group by tc.tool_name, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), co.system, coalesce(co.target_template, co.target), co.template_derived
+      ) x
+      where pos <= ${MAX_TARGETS_PER_TOOL}
+      order by tool_name, pos`),
+  );
+  const byTool = new Map<string, { list: ToolTarget[]; total: number }>();
+  for (const t of targets) {
+    const entry = byTool.get(t.tool_name) ?? {
+      list: [],
+      total: t.target_count,
+    };
+    entry.list.push({
+      protocol: t.protocol,
+      method: t.method,
+      host: t.host,
+      system: t.system,
+      target: t.target,
+      templateDerived: t.template_derived,
+      calls: t.calls,
+      access: t.access,
+    });
+    byTool.set(t.tool_name, entry);
+  }
+  return {
+    window,
+    toolCount: tools[0]?.tool_count ?? 0,
+    unavailable: null,
+    items: tools.map((t) => ({
+      toolName: t.tool_name,
+      calls: t.calls,
+      failures: t.failures,
+      reads: t.reads,
+      writes: t.writes,
+      unknown: t.unknown,
+      duration: {
+        medianMs: t.median_ms === null ? null : Math.round(t.median_ms),
+        p95Ms: t.p95_ms === null ? null : Math.round(t.p95_ms),
+      },
+      targets: byTool.get(t.tool_name)?.list ?? [],
+      targetCount: byTool.get(t.tool_name)?.total ?? 0,
+    })),
   };
 }

@@ -5,6 +5,12 @@ import {
   type Page,
 } from "./agent-read";
 import { metricsQuerySchema } from "./metrics";
+import {
+  appliedWindowSchema,
+  checkWindow,
+  windowFields,
+} from "./call-operations";
+import { ACCESS_VALUES, type OperationAccess } from "./operation-access";
 
 /**
  * Actions per end user (M08 T3): the tool calls of the agent (kind `tool`, not retrieval or
@@ -131,9 +137,83 @@ export interface ActionCall {
   conversationTitle: string | null;
   /** ISO 8601, event time of the turn. */
   occurredAt: string;
+  /** What the call did, observed (D17): `write` if either side wrote. Null before the replay of an old chain. */
+  access: OperationAccess | null;
+  /** Milliseconds from the first start to the last end of the call's sides; null when no span reported them. */
+  durationMs: number | null;
 }
 
 /** Response of `GET .../actions/calls`: newest first. */
 export interface ActionCallPage extends Page<ActionCall> {
   unavailable: string | null;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Tools: GET /api/environments/:environmentId/actions/tools?from&to&agent (6-2 T12)
+// ---------------------------------------------------------------------------------------------
+
+/** Tools listed per response, most calls first. */
+export const MAX_TOOLS = 200;
+/** Destinations listed per tool, most calls first; `targetCount` says how many there are. */
+export const MAX_TARGETS_PER_TOOL = 50;
+
+/** Query of the per-tool view: `from` and `to` are required and at most 30 days apart (D18, AC11). */
+export const toolStatsQuerySchema = z
+  .object({
+    ...windowFields,
+    agent: z.coerce.number().int().positive().optional(),
+  })
+  .superRefine(checkWindow);
+export type ToolStatsQuery = z.infer<typeof toolStatsQuerySchema>;
+
+/** An endpoint or table a tool reached: one line per distinct destination (D16 template, derived flag). */
+export const toolTargetSchema = z.object({
+  protocol: z.enum(["http", "db", "mcp"]),
+  /** HTTP method, database operation or MCP method. */
+  method: z.string().nullable(),
+  /** HTTP host or MCP server (its name); null for a database. */
+  host: z.string().nullable(),
+  /** Database system. */
+  system: z.string().nullable(),
+  /** Route template (or the table, or the MCP resource); null when the call named none. */
+  target: z.string().nullable(),
+  templateDerived: z.boolean(),
+  calls: z.number(),
+  /** `write` if any call of the line wrote, else `read` if all read, else `unknown`. */
+  access: z.enum(ACCESS_VALUES),
+});
+export type ToolTarget = z.infer<typeof toolTargetSchema>;
+
+/** Median and 95th percentile of the duration of the calls (D22), in milliseconds; null with no duration. */
+export const durationStatsSchema = z.object({
+  medianMs: z.number().nullable(),
+  p95Ms: z.number().nullable(),
+});
+export type DurationStats = z.infer<typeof durationStatsSchema>;
+
+export const toolStatsSchema = z.object({
+  /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool" (R5). */
+  toolName: z.string(),
+  calls: z.number(),
+  failures: z.number(),
+  /** Calls by what they did, observed: reads, writes and `unknown` (visible, never hidden). */
+  reads: z.number(),
+  writes: z.number(),
+  unknown: z.number(),
+  duration: durationStatsSchema,
+  /** Destinations the tool's operations reached; model transport is left out (R2). */
+  targets: z.array(toolTargetSchema),
+  /** All distinct destinations; more than `targets` holds when the list was cut. */
+  targetCount: z.number(),
+});
+export type ToolStats = z.infer<typeof toolStatsSchema>;
+
+export const toolStatsPageSchema = z.object({
+  window: appliedWindowSchema,
+  items: z.array(toolStatsSchema),
+  /** Distinct tools in the window; more than `items` holds when the list was cut. */
+  toolCount: z.number(),
+  /** Why the actions cannot be computed (tool calls not received); then no figure is a 0. */
+  unavailable: z.string().nullable(),
+});
+export type ToolStatsPage = z.infer<typeof toolStatsPageSchema>;

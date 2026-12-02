@@ -30,6 +30,8 @@ import {
   type IndexHealth,
   type LagStats,
   type RecordsQuery,
+  type RecordVersionsPage,
+  type RecordVersionsQuery,
   type RecordsRead,
   type Ratio,
   type SourceFreshness,
@@ -40,6 +42,7 @@ import {
   missingSignalsReason,
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
+import { splitRecordRef } from "#shared/call-operations";
 import { versionKey } from "#shared/version-key";
 import { decodeJsonCursor } from "../utils/page";
 import { presentSignals } from "./metrics";
@@ -813,7 +816,12 @@ export async function sourceFreshness(
 const recordSourceRow = z.object({
   data_source: z.string(),
   records: z.number().int(),
+  written: z.number().int(),
 });
+
+/** SQL: the data source of a record ref `<source>/<id>` (everything before the last `/`). */
+const SOURCE_OF_REF = (column: string) =>
+  sql.raw(`regexp_replace(${column}, '/[^/]*$', '')`);
 
 /**
  * The records read in the turns of the range, grouped by the declared `ctxflow.data.source`, with
@@ -830,28 +838,136 @@ export async function recordsRead(
   const asOf = cursor?.asOf ?? new Date();
   const offset = cursor?.offset ?? 0;
   const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
+  const from = query.from ?? null;
+  const to = query.to ?? null;
   const rows = (
     await tx.execute(sql`
-      select ci.declared_c1 ->> 'ctxflow.data.source' as data_source,
-             count(distinct ci.item_ref)::int as records
-      from context_item ci
-      join tool_call tc on tc.id = ci.tool_call_id
-      join turn t on t.id = tc.turn_id
-      where ci.tenant_id = ${chain.tenantId} and ci.project_id = ${chain.projectId}
-        and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
-        and nullif(ci.declared_c1 ->> 'ctxflow.data.source', '') is not null
-        and ci.created_at <= ${asOf.toISOString()}::timestamptz
-        and (${query.from ?? null}::timestamptz is null or ${occurred} >= ${query.from ?? null}::timestamptz)
-        and (${query.to ?? null}::timestamptz is null or ${occurred} < ${query.to ?? null}::timestamptz)
-      group by 1
-      order by records desc, data_source
+      with reads as (
+        select ci.declared_c1 ->> 'ctxflow.data.source' as data_source,
+               count(distinct ci.item_ref)::int as records
+        from context_item ci
+        join tool_call tc on tc.id = ci.tool_call_id
+        join turn t on t.id = tc.turn_id
+        where ci.tenant_id = ${chain.tenantId} and ci.project_id = ${chain.projectId}
+          and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
+          and nullif(ci.declared_c1 ->> 'ctxflow.data.source', '') is not null
+          and ci.created_at <= ${asOf.toISOString()}::timestamptz
+          and (${from}::timestamptz is null or ${occurred} >= ${from}::timestamptz)
+          and (${to}::timestamptz is null or ${occurred} < ${to}::timestamptz)
+        group by 1
+      ), writes as (
+        select ${SOURCE_OF_REF("se.source_id")} as data_source,
+               count(distinct se.source_id)::int as written
+        from source_event se
+        where se.tenant_id = ${chain.tenantId} and se.project_id = ${chain.projectId}
+          and se.environment_id = ${chain.environmentId} and se.kind = 'record'
+          and se.created_at <= ${asOf.toISOString()}::timestamptz
+          and (${from}::timestamptz is null or se.observed_at >= ${from}::timestamptz)
+          and (${to}::timestamptz is null or se.observed_at < ${to}::timestamptz)
+        group by 1
+      )
+      select coalesce(r.data_source, w.data_source) as data_source,
+             coalesce(r.records, 0) as records, coalesce(w.written, 0) as written
+      from reads r full join writes w on w.data_source = r.data_source
+      order by records desc, written desc, data_source
       offset ${offset} limit ${query.limit + 1}`)
   ).map((r) => recordSourceRow.parse(r));
   const page = rows.slice(0, query.limit);
   return {
     environmentId: chain.environmentId,
     range: appliedRange(query.from ?? null, query.to ?? null),
-    items: page.map((r) => ({ dataSource: r.data_source, records: r.records })),
+    items: page.map((r) => ({
+      dataSource: r.data_source,
+      records: r.records,
+      written: r.written,
+    })),
+    nextCursor:
+      rows.length > query.limit
+        ? Buffer.from(
+            JSON.stringify([offset + query.limit, asOf.getTime()]),
+          ).toString("base64url")
+        : null,
+  };
+}
+
+const recordVersionSql = z.object({
+  source_id: z.string(),
+  last_read_at: z.string().nullable(),
+  reads: z.number().int(),
+  last_version: z.string().nullable(),
+  last_written_at: z.string().nullable(),
+  writer: z.string().nullable(),
+  writes: z.number().int(),
+});
+
+/**
+ * The records of a window one by one (6-2, AC8): the latest read, the latest written version, its
+ * writer and time, also for the writes outside any turn (an ETL job) and for a record written and
+ * never read. Reads are `record` context items of the turns of the window; writes are the
+ * `record` source events observed in it. Latest activity first, paged by offset at one instant.
+ */
+export async function recordVersions(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: RecordVersionsQuery,
+): Promise<RecordVersionsPage> {
+  const cursor =
+    query.cursor === undefined ? null : decodeSourcesCursor(query.cursor);
+  const asOf = cursor?.asOf ?? new Date();
+  const offset = cursor?.offset ?? 0;
+  const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
+  const from = new Date(query.from).toISOString();
+  const to = new Date(query.to).toISOString();
+  const source = query.source ?? null;
+  const rows = (
+    await tx.execute(sql`
+      with reads as (
+        select ci.item_ref as source_id, max(${occurred}) as last_read_at, count(*)::int as reads
+        from context_item ci
+        join tool_call tc on tc.id = ci.tool_call_id
+        join turn t on t.id = tc.turn_id
+        where ci.tenant_id = ${chain.tenantId} and ci.project_id = ${chain.projectId}
+          and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
+          and ci.created_at <= ${asOf.toISOString()}::timestamptz
+          and ${occurred} >= ${from}::timestamptz and ${occurred} < ${to}::timestamptz
+          and (${source}::text is null or ${SOURCE_OF_REF("ci.item_ref")} = ${source}::text)
+        group by 1
+      ), writes as (
+        select distinct on (se.source_id)
+               se.source_id, se.version as last_version, se.observed_at as last_written_at,
+               se.source_name as writer,
+               (count(*) over (partition by se.source_id))::int as writes
+        from source_event se
+        where se.tenant_id = ${chain.tenantId} and se.project_id = ${chain.projectId}
+          and se.environment_id = ${chain.environmentId} and se.kind = 'record'
+          and se.created_at <= ${asOf.toISOString()}::timestamptz
+          and se.observed_at >= ${from}::timestamptz and se.observed_at < ${to}::timestamptz
+          and (${source}::text is null or ${SOURCE_OF_REF("se.source_id")} = ${source}::text)
+        order by se.source_id, se.observed_at desc, se.id desc
+      )
+      select coalesce(r.source_id, w.source_id) as source_id,
+             r.last_read_at::text as last_read_at, coalesce(r.reads, 0) as reads,
+             w.last_version, w.last_written_at::text as last_written_at, w.writer,
+             coalesce(w.writes, 0) as writes
+      from reads r full join writes w on w.source_id = r.source_id
+      order by greatest(r.last_read_at, w.last_written_at) desc, 1
+      offset ${offset} limit ${query.limit + 1}`)
+  ).map((r) => recordVersionSql.parse(r));
+  const page = rows.slice(0, query.limit);
+  const iso = (t: string | null): string | null =>
+    t === null ? null : new Date(t).toISOString();
+  return {
+    window: { from, to },
+    items: page.map((r) => ({
+      sourceId: r.source_id,
+      ...splitRecordRef(r.source_id),
+      lastReadAt: iso(r.last_read_at),
+      reads: r.reads,
+      lastWrittenVersion: r.last_version,
+      lastWrittenAt: iso(r.last_written_at),
+      writer: r.writer,
+      writes: r.writes,
+    })),
     nextCursor:
       rows.length > query.limit
         ? Buffer.from(

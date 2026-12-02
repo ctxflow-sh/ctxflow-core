@@ -16,6 +16,11 @@ import {
   rangeOrdered,
 } from "./metrics";
 import { OMISSION_CATALOG } from "./omissions";
+import {
+  appliedWindowSchema,
+  checkWindow,
+  windowFields,
+} from "./call-operations";
 
 // ---------------------------------------------------------------------------------------------
 // Base
@@ -347,6 +352,8 @@ interface RecordSourceRow {
   dataSource: string;
   /** Distinct records (`item_ref`) read from the source in the range. */
   records: number;
+  /** Distinct records a `data.write` wrote in the range, also when nothing read them (6-2, AC8). */
+  written: number;
 }
 
 /** Response of `GET .../data/records`: the records read in the range, by data source. */
@@ -357,6 +364,47 @@ export interface RecordsRead {
   items: RecordSourceRow[];
   nextCursor: string | null;
 }
+
+/**
+ * Query of `GET .../data/record-versions`: the records of the window one by one. `from` and `to`
+ * are required, at most 30 days apart (D18); `source` keeps one data source.
+ */
+export const recordVersionsQuerySchema = z
+  .object({
+    ...windowFields,
+    source: z.string().min(1).max(4096).optional(),
+  })
+  .and(pageQuerySchema)
+  .superRefine(checkWindow);
+export type RecordVersionsQuery = z.infer<typeof recordVersionsQuerySchema>;
+
+/** One record: when it was last read and its last written version, who wrote it and when (6-2, D7). */
+export const recordVersionRowSchema = z.object({
+  /** `<source>/<id>`. */
+  sourceId: z.string(),
+  /** The part before the last `/` and the part after it. */
+  source: z.string(),
+  id: z.string(),
+  /** ISO 8601 of the latest turn that read it in the window; null when it was only written. */
+  lastReadAt: z.iso.datetime().nullable(),
+  reads: z.number(),
+  /** Version of the latest write in the window; null when none, or when the write named no version. */
+  lastWrittenVersion: z.string().nullable(),
+  /** ISO 8601 `observed_at` of the latest write; null when it was never written in the window. */
+  lastWrittenAt: z.iso.datetime().nullable(),
+  /** The writer, `service.name` of the `data.write` span: also an ETL job outside any turn. */
+  writer: z.string().nullable(),
+  writes: z.number(),
+});
+export type RecordVersionRow = z.infer<typeof recordVersionRowSchema>;
+
+export const recordVersionsPageSchema = z.object({
+  window: appliedWindowSchema,
+  /** Latest activity (read or write) first, then the source id. */
+  items: z.array(recordVersionRowSchema),
+  nextCursor: z.string().nullable(),
+});
+export type RecordVersionsPage = z.infer<typeof recordVersionsPageSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved` (M13 T3)
