@@ -311,7 +311,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       { path: "", rows: null },
       { path: "/conversations", rows: "conversation-row" },
       { path: `/turns/${first?.ref}`, rows: "chunk-row" },
-      { path: "/tools", rows: "action-row" },
+      // The fixture is from 18 Nov 2026 and Tools opens at 24 h (D18): the day of the fixture is the range.
+      {
+        path: "/tools?from=2026-11-18T00:00:00Z&to=2026-11-19T00:00:00Z",
+        rows: "action-row",
+      },
       { path: "/documents", rows: "catalog-doc-row" },
       { path: "/documents?tab=never-retrieved", rows: "never-doc-row" },
       { path: "/sources", rows: "source-row" },
