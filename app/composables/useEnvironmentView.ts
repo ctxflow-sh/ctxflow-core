@@ -229,6 +229,23 @@ export async function useEnvironmentView(
     return { from, to };
   });
 
+  /**
+   * Says it when `callWindow` cut the range the user asked for (D18): all time, or a custom range
+   * longer than 30 days (an open end counts as longer). Null when the window is the range.
+   */
+  const callWindowNote = computed<string | null>(() => {
+    const preset = rangePreset.value;
+    if (preset === "all") {
+      return "All time shows the last 30 days: the call views keep a window of 30 days at most.";
+    }
+    if (preset !== "custom") return null;
+    const { from, to } = explicit.value;
+    const end = to === undefined ? rangeAnchor.value : Date.parse(to);
+    return from === undefined || end - Date.parse(from) > MAX_WINDOW_MS
+      ? "This range is longer than 30 days: the call views show the last 30 days of it."
+      : null;
+  });
+
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
   const rangeKey = computed(
     () => `${range.value.from ?? ""}|${range.value.to ?? ""}`,
@@ -245,6 +262,8 @@ export async function useEnvironmentView(
     keys,
     range,
     callWindow,
+    /** Visible reason when `callWindow` is shorter than the range picked (null otherwise). */
+    callWindowNote,
     rangeKey,
     /** The picker's current choice; `custom` for a `?from&to` range. */
     rangePreset,

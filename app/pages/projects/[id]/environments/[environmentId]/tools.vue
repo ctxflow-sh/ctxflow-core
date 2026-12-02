@@ -14,13 +14,14 @@ import ToolStatsTable from "@/components/views/ToolStatsTable.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView();
+const env = await useEnvironmentView({ defaultRange: "24h" });
 useHead({ title: () => `Tools · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
@@ -38,6 +39,12 @@ const unattributed = computed(
 );
 const userInput = ref(user.value ?? "");
 watch(user, (v) => (userInput.value = v ?? ""));
+
+/** The range of the lists: the one of the call window, so the figures of the page agree (D18). */
+const listRange = computed(() => ({
+  ...env.range.value,
+  from: env.callWindow.value.from,
+}));
 
 const calls = useUrlCursor("cursor");
 const users = useUrlCursor("ucursor");
@@ -71,7 +78,7 @@ const {
   error: usersError,
   refresh: refreshUsers,
 } = await useFetch<ActionUsersPage>(`/api/environments/${eid}/actions/users`, {
-  query: computed(() => ({ ...env.range.value, cursor: users.cursor.value })),
+  query: computed(() => ({ ...listRange.value, cursor: users.cursor.value })),
 });
 const {
   data: callsPage,
@@ -80,7 +87,7 @@ const {
   refresh: refreshCalls,
 } = await useFetch<ActionCallPage>(`/api/environments/${eid}/actions/calls`, {
   query: computed(() => ({
-    ...env.range.value,
+    ...listRange.value,
     cursor: calls.cursor.value,
     user: user.value ?? undefined,
     unattributed: unattributed.value ? true : undefined,
@@ -159,7 +166,7 @@ async function ensureSummary(): Promise<void> {
   }
   const first = await requestFetch<ActionUsersPage>(
     `/api/environments/${eid}/actions/users`,
-    { query: { ...env.range.value, limit: 1 } },
+    { query: { ...listRange.value, limit: 1 } },
   );
   summary.value = first.summary;
 }
@@ -210,6 +217,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
       title="Tools"
       info="Tool calls made on behalf of each end user. Identity is the user id as the agent sent it; it is not verified."
     />
+    <WindowNote :note="env.callWindowNote.value" />
     <EnvironmentGate
       :state="env.state.value"
       :caps="env.caps.value"

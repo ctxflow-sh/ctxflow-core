@@ -6,11 +6,12 @@ import AppCallGroups from "@/components/views/AppCallGroups.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
 import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView();
+const env = await useEnvironmentView({ defaultRange: "24h" });
 useHead({ title: () => `App calls · ${env.environmentName} · ctxflow` });
 
 const {
@@ -78,6 +79,7 @@ async function loadMore(): Promise<void> {
       title="App calls"
       info="HTTP, database and MCP calls your app made outside the turns of the agent, grouped by service, host and route."
     />
+    <WindowNote :note="env.callWindowNote.value" />
     <EnvironmentGate
       :state="env.state.value"
       :caps="env.caps.value"

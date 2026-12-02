@@ -6,11 +6,12 @@ import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import RecordsBySource from "@/components/views/RecordsBySource.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
 import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView();
+const env = await useEnvironmentView({ defaultRange: "24h" });
 useHead({ title: () => `Records · ${env.environmentName} · ctxflow` });
 
 const {
@@ -51,6 +52,7 @@ function olderVersions(): void {
   <div class="mx-auto max-w-6xl">
     <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
     <ViewHeader title="Records" />
+    <WindowNote :note="env.callWindowNote.value" />
     <EnvironmentGate
       :state="env.state.value"
       :caps="env.caps.value"
