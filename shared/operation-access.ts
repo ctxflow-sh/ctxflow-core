@@ -144,6 +144,8 @@ const MCP_CLIENT_READ: ReadonlySet<string> = new Set([
   "completion/complete",
   "initialize",
   "ping",
+  "server/discover",
+  "subscriptions/listen",
 ]);
 const MCP_CLIENT_WRITE: ReadonlySet<string> = new Set([
   "resources/subscribe",
@@ -160,7 +162,10 @@ function accessOfMcpMethod(method: string | undefined): OperationAccess {
   return MCP_CLIENT_WRITE.has(method) ? "write" : UNKNOWN;
 }
 
-/** MCP methods of the protocol, grouped by turn in the UI (D12). */
+/**
+ * MCP methods of the protocol, grouped by turn in the UI (D12). `server/discover` and `subscriptions/listen`
+ * are in the 2026-07-28 schema (modelcontextprotocol repo, schema/draft/schema.ts).
+ */
 const MCP_PROTOCOL_METHODS: ReadonlySet<string> = new Set([
   "initialize",
   "ping",
@@ -170,6 +175,8 @@ const MCP_PROTOCOL_METHODS: ReadonlySet<string> = new Set([
   "resources/list",
   "resources/templates/list",
   "roots/list",
+  "server/discover",
+  "subscriptions/listen",
 ]);
 
 /** True for an MCP protocol method (D12): `notifications/*` and the list above. */
