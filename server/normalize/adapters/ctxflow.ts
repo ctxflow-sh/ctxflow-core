@@ -44,8 +44,10 @@ import {
   SOURCE_VERSION,
   SOURCE_VERSION_SPAN,
   USAGE_SPAN_NAME,
+  DATA_OPERATION,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
+import { parseDeclaredOperation } from "../../../shared/operation-access";
 import {
   declaredRecords,
   declaresRecordRead,
@@ -99,7 +101,8 @@ const NAME = "ctxflow";
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
 // 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
 // 17: an `mcp.tool` span names its server (6-2, D19).
-const VERSION = "17";
+// 18: a tool span with no name is the tool call "unknown"; a tool span carries `ctxflow.data.operation` (6-2, R5, D13).
+const VERSION = "18";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -107,6 +110,9 @@ const SPAN_STATUS_ERROR = 2;
 /** OTLP `SpanKind` values. */
 const SPAN_KIND_SERVER = 2;
 const SPAN_KIND_CLIENT = 3;
+
+/** Name of a tool call whose span names no tool (6-2, R5); the UI says "Unnamed tool". */
+const UNNAMED_TOOL = "unknown";
 
 /** Generic tool span of the examples (`tool.lookup`); not in the registry. */
 const TOOL_SPAN_PREFIX = "tool.";
@@ -200,7 +206,16 @@ function shapeOf(input: AdapterInput): Shape {
   else if (isDotTool) prefix = TOOL_SPAN_PREFIX;
   const named =
     prefix === undefined ? undefined : nonEmpty(span.name.slice(prefix.length));
-  const tool = declaredTool ?? named;
+  // A tool span that names no tool is still a tool call, "unknown" (6-2, R5); one that carries
+  // retrieval evidence stays the retrieval it was.
+  const unnamed =
+    declaredTool === undefined &&
+    named === undefined &&
+    (isClientName || isMcpTool || isDotTool) &&
+    documentKeys(a).indexes.length === 0 &&
+    itemIdentityOf(a) === undefined &&
+    !declaresRecordRead(a);
+  const tool = declaredTool ?? named ?? (unnamed ? UNNAMED_TOOL : undefined);
   const isToolCall =
     tool !== undefined && (isClientName || isMcpTool || isDotTool || hasAction);
   return {
@@ -302,6 +317,9 @@ function toolCallOf(
   fields: Pick<ToolCallDraft, "toolName" | "kind" | "side" | "status" | "prov">,
 ): ToolCallDraft {
   const { span } = ctx.input;
+  const declared = parseDeclaredOperation(
+    nonEmpty(ctx.input.spanAttributes.string(DATA_OPERATION)),
+  );
   // An `mcp.tool` span is the server side of an MCP call: it names its server (6-2, D19).
   const serverName = ctx.shape.isMcpTool
     ? mcpServerName(
@@ -322,6 +340,7 @@ function toolCallOf(
       ctx.shape.isMcpTool ||
       isRemoteCall(span.kind, ctx.input.spanAttributes.keys()),
     ...(serverName === undefined ? {} : { serverName }),
+    ...(declared === undefined ? {} : { declaredOperation: declared }),
     ...fields,
   };
 }

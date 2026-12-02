@@ -221,6 +221,8 @@ export interface ToolCallView {
   status: string | null;
   /** Links the client and server side of the same call. */
   pairId: string | null;
+  /** The call crosses a process boundary (span kind CLIENT, MCP or RPC), as the span says; Tools adds a server span. */
+  remote: boolean;
   /** ISO 8601 start and end of the call's span; null when the span did not report it (or predates it). */
   startedAt: string | null;
   endedAt: string | null;

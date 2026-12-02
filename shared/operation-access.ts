@@ -216,6 +216,23 @@ export function deriveAccess(input: AccessInput): AccessResult {
   return { access, basis: access === UNKNOWN ? "none" : "method" };
 }
 
+/**
+ * Access of a tool (D17), from what its child calls did (`children`: the access of each child
+ * operation, with `write` for every `data.write` under it). The declared operation of the tool is
+ * checked, not obeyed: it counts only when there is nothing observed. `write` if any child writes;
+ * else `read` if all read; with no child, the declared one; else `unknown`.
+ */
+export function deriveToolAccess(
+  children: readonly OperationAccess[],
+  declared: DeclaredOperation | undefined,
+): OperationAccess {
+  if (children.includes("write")) return "write";
+  if (children.length === 0) {
+    return declared === undefined ? UNKNOWN : accessOfDeclared(declared);
+  }
+  return children.every((c) => c === "read") ? "read" : UNKNOWN;
+}
+
 // --- Targets and route templates ---
 
 /** A target cut at the first `?` or `#`: the query and the fragment never go on. */

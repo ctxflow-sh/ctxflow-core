@@ -17,8 +17,10 @@ import {
 } from "../values";
 import { titleOf } from "../../semconv";
 import { declaresRecordRead } from "../data-records";
+import { parseDeclaredOperation } from "../../../shared/operation-access";
 import {
   CONVERSATION_TITLE,
+  DATA_OPERATION,
   GEN_AI_AGENT_ID,
   GEN_AI_CONVERSATION_ID,
   GEN_AI_OPERATION,
@@ -65,7 +67,8 @@ import {
 const ADAPTER = "otel-genai";
 // 7: a tool span that declares a C7 record read (`ctxflow.data.*`) is a retrieval call.
 // 8: an MCP `tools/call` names its server (6-2, D19).
-const VERSION = "8";
+// 9: a tool span carries `ctxflow.data.operation` (6-2, D13).
+const VERSION = "9";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
@@ -284,6 +287,7 @@ function addTool(ctx: Ctx, kind: ToolKind, named = false): void {
   const { input } = ctx;
   const pair = pairId(input);
   const serverName = mcpServerOf(input);
+  const declared = parseDeclaredOperation(str(input, DATA_OPERATION));
   ctx.out.toolCalls.push({
     traceId: input.span.traceId,
     spanRef: input.span.spanId,
@@ -297,6 +301,7 @@ function addTool(ctx: Ctx, kind: ToolKind, named = false): void {
     status: spanStatus(input),
     ...(pair === undefined ? {} : { pairId: pair }),
     ...(serverName === undefined ? {} : { serverName }),
+    ...(declared === undefined ? {} : { declaredOperation: declared }),
     prov: ctx.prov,
   });
 }

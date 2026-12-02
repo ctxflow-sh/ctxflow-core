@@ -65,11 +65,13 @@ export const defaultRegistry = new AdapterRegistry(
   // chain once after the deploy. `ctxflow-core-tool-calls@1`: S3 (tools) counts a retrieval tool
   // with a name of its own as a tool call (`normalize/signals.ts`). `ctxflow-core-signals-s4@1`:
   // S4 (retrieval with ids) counts a `record` item like a scored item. `ctxflow-core-operations@1`:
-  // `call_operation` rows (6-2 T6, T7).
+  // `call_operation` rows (6-2 T6, T7). `ctxflow-core-tool-access@1`: `tool_call.access` from the
+  // child calls (6-2 T9).
   [
     "ctxflow-core-tool-calls@1",
     "ctxflow-core-signals-s4@1",
     "ctxflow-core-operations@1",
+    "ctxflow-core-tool-access@1",
   ],
 );
 

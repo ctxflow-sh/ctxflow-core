@@ -297,6 +297,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     tool: c.tool,
     status: c.status,
     pairId: c.pairId,
+    remote: c.remote,
     startedAt: c.startedAt?.toISOString() ?? null,
     endedAt: c.endedAt?.toISOString() ?? null,
     contextItems: byCall.get(c.id) ?? [],

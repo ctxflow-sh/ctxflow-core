@@ -246,7 +246,8 @@ export function callRows(turn: TurnDetail): CallRow[] {
         name: nameRow(spans).toolName,
         status,
         durationMs: durationOf(spans),
-        remote: first.pairId !== null,
+        // Same rule as the Tools view (`analytics/actions.ts`): a span that says remote, or a server span.
+        remote: spans.some((s) => s.remote || s.side === "server"),
         spans,
         tool: spans.some((s) => s.tool),
         retrieval:

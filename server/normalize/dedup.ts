@@ -73,7 +73,7 @@ import {
   SpanIndex,
   type SpanInfo,
 } from "./trace-index";
-import { resolveOperations } from "./operations";
+import { resolveOperations, withToolAccess } from "./operations";
 import { pickServerName } from "./values";
 import type {
   ContextItemDraft,
@@ -841,5 +841,9 @@ export function dedup(
     index,
     { hasTurn: core.turns.length > 0, toolSpanOf: (s) => spanMap.get(s) },
   );
-  return { ...core, operations };
+  return {
+    ...core,
+    toolCalls: withToolAccess(core.toolCalls, operations),
+    operations,
+  };
 }

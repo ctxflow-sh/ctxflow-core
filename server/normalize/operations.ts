@@ -16,15 +16,20 @@
  * 5. An MCP client and server span of the same method are one call (R3): the same explicit pair
  *    id, else the server descends from the client; both get one `pairId`. The server is named by
  *    the `service.name` of the server span, else the client address, else "Unknown server" (D19).
- * 6. Tool call: the nearest ancestor span that is a tool call (merged spans count as their final
+ * 6. Tool access (D17): see `withToolAccess`.
+ * 7. Tool call: the nearest ancestor span that is a tool call (merged spans count as their final
  *    span). With a turn and no tool call the operation belongs to the turn only; with no turn it
  *    belongs to nothing (App calls, D11). Operations never create turns.
  */
 import { mergeByKey } from "./evidence";
 import { UNKNOWN_MCP_SERVER } from "./values";
-import { deriveAccess } from "../../shared/operation-access";
+import {
+  deriveAccess,
+  deriveToolAccess,
+  type OperationAccess,
+} from "../../shared/operation-access";
 import type { SpanIndex } from "./trace-index";
-import type { OperationDraft, ResolvedOperation } from "./types";
+import type { OperationDraft, ResolvedOperation, ToolCallDraft } from "./types";
 
 /** What `dedup` knows about the tool calls of the trace. */
 export interface OperationContext {
@@ -256,5 +261,54 @@ export function resolveOperations(
       if (toolSpan !== undefined) resolved.toolSpanRef = toolSpan;
     }
     return resolved;
+  });
+}
+
+/**
+ * Tool calls with their observed `access` and shared declared operation (6-2, D17). The children
+ * of a tool are the operations that ran in it (model transport left out: it is the model's call,
+ * not the tool's) and `extraChildren`, the access of what else the tool did (a `data.write`),
+ * by tool span. The two sides of a paired call are one call: they share the children and the
+ * declared operation. Declared never overrides observed (`deriveToolAccess`).
+ */
+export function withToolAccess(
+  calls: readonly ToolCallDraft[],
+  operations: readonly ResolvedOperation[],
+  extraChildren: ReadonlyMap<string, readonly OperationAccess[]> = new Map(),
+): ToolCallDraft[] {
+  const groupOf = (c: ToolCallDraft): string => c.pairId ?? `span:${c.spanRef}`;
+  const groupBySpan = new Map(calls.map((c) => [c.spanRef, groupOf(c)]));
+  const children = new Map<string, OperationAccess[]>();
+  const add = (span: string, access: OperationAccess): void => {
+    const group = groupBySpan.get(span);
+    if (group === undefined) return;
+    const list = children.get(group) ?? [];
+    list.push(access);
+    children.set(group, list);
+  };
+  for (const op of operations) {
+    if (op.toolSpanRef !== undefined && !op.modelTransport) {
+      add(op.toolSpanRef, op.access);
+    }
+  }
+  for (const [span, list] of extraChildren) for (const a of list) add(span, a);
+  const declared = new Map<
+    string,
+    NonNullable<ToolCallDraft["declaredOperation"]>
+  >();
+  for (const c of calls) {
+    const group = groupOf(c);
+    if (c.declaredOperation !== undefined && !declared.has(group)) {
+      declared.set(group, c.declaredOperation);
+    }
+  }
+  return calls.map((c) => {
+    const group = groupOf(c);
+    const own = declared.get(group);
+    return {
+      ...c,
+      access: deriveToolAccess(children.get(group) ?? [], own),
+      ...(own === undefined ? {} : { declaredOperation: own }),
+    };
   });
 }
