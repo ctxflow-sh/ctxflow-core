@@ -5,11 +5,10 @@
 -- (`hash_mismatch` / `version_mismatch`). The spec guarantees no ordering inside one ms, so the rule is:
 -- same ms -> the write counts as before the read. `t_q = date_trunc('milliseconds', t) + 999 us` is the last
 -- instant of the ms of `t` and replaces `t` in every comparison of the read instant with an event time.
--- Storage and adapters do not change. Objects: `lineage_verdict` (the deciding lookups, the window tests and
+-- Storage and adapters do not change. Objects: `chunk_ref_of` (hash lookup of a chunk at the read time), `lineage_verdict` (the deciding lookups, the window tests and
 -- the first-observation test), `c6_slice` (the `t_canon` breakpoint search must use the same `t_q`, or items
 -- of one ms would share a verdict computed at another instant) and `context_item_resolved` (chunk lookup by
 -- hash / id at the read time). Every other line is the one of 0059 / 0053 / 0046.
--- filter, and the `source_name` shown is the writer of the deciding event. Every other line is the one of 0053.
 CREATE OR REPLACE FUNCTION "lineage_verdict"(
   p_tenant text, p_project text, p_environment text, p_kind text, p_item_ref text,
   p_source_id text, p_source_key text, p_span_hash text, p_span_version text,
@@ -600,3 +599,30 @@ LEFT JOIN LATERAL (
     AND e.tenant_id = ci.tenant_id AND e.project_id = ci.project_id AND e.environment_id = ci.environment_id AND e.chunk_id = rc.chunk_ref AND e.observed_at <= tt.t_q
     AND e.op <> 'delete' AND e.source_id IS NOT NULL AND (e.origin = 'pipeline' OR NOT tt.pipe)
   ORDER BY e.observed_at DESC, e.id DESC LIMIT 1) cs ON true;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION "chunk_ref_of"(
+  p_tenant text, p_project text, p_environment text, p_item_ref text, p_text_hash text,
+  p_t timestamptz)
+RETURNS text
+LANGUAGE sql STABLE AS $ref$
+SELECT CASE
+  WHEN p_text_hash IS NULL OR p_t IS NULL THEN p_item_ref
+  WHEN EXISTS (SELECT 1 FROM index_event e
+               WHERE e.tenant_id = p_tenant AND e.project_id = p_project
+                 AND e.environment_id = p_environment AND e.chunk_id = p_item_ref
+                 AND (e.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))) THEN p_item_ref
+  ELSE coalesce((
+    SELECT CASE WHEN count(*) = 1 THEN min(c.chunk_id) END
+    FROM (SELECT DISTINCT h.chunk_id FROM index_event h
+          WHERE h.tenant_id = p_tenant AND h.project_id = p_project
+            AND h.environment_id = p_environment AND h.text_hash = p_text_hash
+            AND h.observed_at <= date_trunc('milliseconds', p_t) + interval '999 microseconds' AND (h.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
+            AND (SELECT l.op <> 'delete' AND l.text_hash = p_text_hash FROM index_event l
+                 WHERE l.tenant_id = p_tenant AND l.project_id = p_project
+                   AND l.environment_id = p_environment AND l.index_name = h.index_name
+                   AND l.chunk_id = h.chunk_id AND l.observed_at <= date_trunc('milliseconds', p_t) + interval '999 microseconds'
+                   AND (l.origin = 'pipeline' OR NOT (SELECT env_has_pipeline(p_tenant, p_project, p_environment)))
+                 ORDER BY l.observed_at DESC, l.id DESC LIMIT 1)) c),
+    p_item_ref)
+END
+$ref$;

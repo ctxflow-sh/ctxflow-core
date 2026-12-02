@@ -1379,6 +1379,16 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const tenant = await seedTenant(admin, "lineage-record-ms-tie");
     const cookie = await seedSession(admin, tenant);
     const source = "GET /orders/{id}";
+    // v8 was written earlier, so a read judged before the v9 write would find v8 and be stale.
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          recordWriteBody(source, ["2001"], ["8"], "08:09:00"),
+        )
+      ).status,
+    ).toBe(200);
     // The write ends at T + 0.010384 ms; the read starts at T (the OTel SDK floors a start to the ms),
     // so its start is before the end of the write although the read came after it.
     expect(
