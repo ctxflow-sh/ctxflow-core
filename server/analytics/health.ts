@@ -285,7 +285,8 @@ async function failedByTool(
         sql`${tool} is not null`,
       ),
     )
-    .groupBy(tool);
+    // Group by the first select column: repeating the parametrized sub-select makes Postgres reject the grouping (42803).
+    .groupBy(sql`1`);
   const refs = await turnRefs(
     tx,
     chain,
