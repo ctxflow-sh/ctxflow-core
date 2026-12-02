@@ -282,13 +282,22 @@ function isIdSegment(segment: string): boolean {
   if (NUMERIC.test(segment) || UUID.test(segment) || LONG_HEX.test(segment)) {
     return true;
   }
-  // A base64url id mixes letters and digits; a long plain word or slug does not.
-  return (
-    BASE64URL.test(segment) && /\d/.test(segment) && /[A-Za-z]/.test(segment)
-  );
+  // A base64url id mixes letters and digits. A lowercase slug with separators
+  // (`release-notes-2024-q1-final`, `john_doe_1990`) is a name, not an id.
+  if (
+    !BASE64URL.test(segment) ||
+    !/\d/.test(segment) ||
+    !/[A-Za-z]/.test(segment)
+  ) {
+    return false;
+  }
+  return !(/[-_]/.test(segment) && segment === segment.toLowerCase());
 }
 
-/** Route template derived from a real path: numeric, UUID, long hex and base64url segments become `{id}`. */
+/**
+ * Route template derived from a real path: numeric, UUID, long hex and base64url segments become
+ * `{id}`. A lowercase slug with `-` or `_` separators stays as it is.
+ */
 export function deriveTemplate(path: string): string {
   return path
     .split("/")
