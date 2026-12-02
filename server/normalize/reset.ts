@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   agent,
+  callOperation,
   contextItem,
   conversation,
   environmentSignal,
@@ -50,6 +51,7 @@ export async function clearDerived(
 ): Promise<void> {
   await tx.delete(indexEvent).where(at(indexEvent, chain));
   await tx.delete(sourceEvent).where(at(sourceEvent, chain));
+  await tx.delete(callOperation).where(at(callOperation, chain));
   await tx.delete(contextItem).where(at(contextItem, chain));
   await tx.delete(toolCall).where(at(toolCall, chain));
   await tx.delete(turn).where(at(turn, chain));

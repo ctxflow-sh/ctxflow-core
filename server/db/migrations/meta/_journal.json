@@ -379,6 +379,13 @@
       "when": 1797400000000,
       "tag": "0053_source_event_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0054_call_operation",
+      "breakpoints": true
     }
   ]
 }

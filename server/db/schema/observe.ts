@@ -162,6 +162,12 @@ export const sourceEvent = pgTable(
     kind: text("kind", { enum: ["document", "record"] })
       .notNull()
       .default("document"),
+    /**
+     * Trace and span of the `data.write` that reported the event (6-2). Null for observer events and
+     * always null in the chain key: the key does not carry the trace.
+     */
+    traceRef: text("trace_ref"),
+    spanRef: text("span_ref"),
     ...observed,
     /** Hash of the original computed in the customer's network (level N2). */
     sourceHash: text("source_hash"),
