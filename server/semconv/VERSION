@@ -1,4 +1,4 @@
-ref: local edge branch feat/calls-visible HEAD 9fd01aeefbb5f0f9959380867de5b69f5c34fa17, re-sync from pushed commit before PR
+ref: 9fd01aeefbb5f0f9959380867de5b69f5c34fa17
 sha: 9fd01aeefbb5f0f9959380867de5b69f5c34fa17
 semconv: 0.2.4
 repo: ctxflow-sh/ctxflow-edge
