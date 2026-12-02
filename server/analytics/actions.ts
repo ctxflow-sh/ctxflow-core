@@ -495,15 +495,14 @@ export async function listToolStats(
     query.agent === undefined
       ? sql``
       : sql`and ${turn.agentId} = ${query.agent}`;
-  const agentOnT =
-    query.agent === undefined ? sql`` : sql`and t.agent_id = ${query.agent}`;
   const inWindow = sql`${turn.tenantId} = ${chain.tenantId} and ${turn.projectId} = ${chain.projectId} and ${turn.environmentId} = ${chain.environmentId}
     and ${occurredAt} >= ${window.from}::timestamptz and ${occurredAt} < ${window.to}::timestamptz
     ${agentOnTurn}`;
-  const tools = toolRowsJson.parse(
-    await tx.execute(sql`
-      with calls as (
+  // The logical calls of the window, the unit of every figure: a client and a server row of one pair
+  // are one call, named by the same rule (`isToolCall`, `logicalCallKey`) and keeping all their row ids.
+  const callsCte = sql`calls as (
         select min(${toolCall.id}) as call_id,
+               array_agg(${toolCall.id}) as ids,
                (array_agg(${toolCall.toolName} order by (${toolCall.toolName} = ${UNNAMED_TOOL}), ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1] as tool_name,
                bool_or(${toolCall.status} = 'error') as failed,
                case when bool_or(${toolCall.access} = 'write') then 'write'
@@ -516,7 +515,10 @@ export async function listToolStats(
           and ${toolCall.environmentId} = ${chain.environmentId} and ${inWindow}
         group by ${turn.id}, ${logicalCallKey}
         having ${logicalToolCall}
-      )
+      )`;
+  const tools = toolRowsJson.parse(
+    await tx.execute(sql`
+      with ${callsCte}
       select tool_name,
              count(*)::int as calls,
              (count(*) filter (where failed))::int as failures,
@@ -532,30 +534,29 @@ export async function listToolStats(
       limit ${MAX_TOOLS}`),
   );
   // Destinations: one line per distinct (protocol, method, host, system, template) of a tool. An
-  // MCP pair is one call: its server row is left out. Protocol calls and the model transport
-  // are not destinations of the tool.
+  // operation belongs to the tool of its logical call, whichever row of the pair it hangs on, so
+  // it is never attributed to a twin of another name. An MCP pair is one call: its server row is
+  // left out. Protocol calls and the model transport are not destinations of the tool.
   const targets = targetRowsJson.parse(
     await tx.execute(sql`
+      with ${callsCte},
+      call_ids as (select tool_name, unnest(ids) as tool_call_id from calls)
       select tool_name, protocol, method, host, system, target, template_derived, calls, access, target_count
       from (
-        select tc.tool_name as tool_name, co.protocol as protocol, co.operation as method, (case when co.protocol = 'mcp' then co.server_name else co.host end) as host,
+        select ci.tool_name as tool_name, co.protocol as protocol, co.operation as method, (case when co.protocol = 'mcp' then co.server_name else co.host end) as host,
                co.system as system, coalesce(co.target_template, co.target) as target,
                co.template_derived as template_derived,
                count(*)::int as calls,
                case when bool_or(co.access = 'write') then 'write'
                     when bool_and(co.access = 'read') then 'read' else 'unknown' end as access,
-               (count(*) over (partition by tc.tool_name))::int as target_count,
-               row_number() over (partition by tc.tool_name order by count(*) desc, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), coalesce(co.target_template, co.target)) as pos
+               (count(*) over (partition by ci.tool_name))::int as target_count,
+               row_number() over (partition by ci.tool_name order by count(*) desc, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), coalesce(co.target_template, co.target)) as pos
         from call_operation co
-        join tool_call tc on tc.id = co.tool_call_id
-        join turn t on t.id = co.turn_id
+        join call_ids ci on ci.tool_call_id = co.tool_call_id
         where co.tenant_id = ${chain.tenantId} and co.project_id = ${chain.projectId} and co.environment_id = ${chain.environmentId}
           and not co.model_transport and not co.mcp_transport and not co.protocol_call
           and (co.pair_id is null or co.side = 'client')
-          and coalesce(t.started_at, t.ended_at, t.created_at) >= ${window.from}::timestamptz
-          and coalesce(t.started_at, t.ended_at, t.created_at) < ${window.to}::timestamptz
-          ${agentOnT}
-        group by tc.tool_name, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), co.system, coalesce(co.target_template, co.target), co.template_derived
+        group by ci.tool_name, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), co.system, coalesce(co.target_template, co.target), co.template_derived
       ) x
       where pos <= ${MAX_TARGETS_PER_TOOL}
       order by tool_name, pos`),
