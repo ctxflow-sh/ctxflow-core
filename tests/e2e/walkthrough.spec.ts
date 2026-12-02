@@ -550,4 +550,132 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       ).toHaveCount(1);
     }
   });
+  // A tool that POSTs to an API and wrote a record: the turn lists its call under the tool with the
+  // "write" mark, and Records says the last version written and by whom. Records reads a window
+  // that ends now (30 days at most), so the spans are dated minutes ago, not in a fixed year.
+  await test.step("6-2 operations in the turn and the writer in Records", async () => {
+    const calls = await seed.emptyTenant("calls");
+    const str = (key: string, value: string) => ({
+      key,
+      value: { stringValue: value },
+    });
+    const list = (key: string, values: string[]) => ({
+      key,
+      value: {
+        arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+      },
+    });
+    const base = BigInt(Date.now() - 10 * 60_000);
+    const nano = (ms: number) => String((base + BigInt(ms)) * 1_000_000n);
+    const trace = "7c".repeat(16);
+    const span = (
+      id: string,
+      parent: string,
+      name: string,
+      kind: number,
+      from: number,
+      to: number,
+      attributes: (ReturnType<typeof str> | ReturnType<typeof list>)[],
+    ) => ({
+      traceId: trace,
+      spanId: id,
+      parentSpanId: parent,
+      name,
+      kind,
+      startTimeUnixNano: nano(from),
+      endTimeUnixNano: nano(to),
+      attributes,
+      status: { code: 0 },
+    });
+    const identity = [str("user.id", "dave"), str("session.id", "conv-calls")];
+    const res = await postTraces({ baseUrl: baseURL ?? "" }, calls.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [str("service.name", "orders-pipeline")] },
+          scopeSpans: [
+            {
+              scope: { name: "ctxflow-otel" },
+              spans: [
+                span(
+                  "7c00000000000001",
+                  "",
+                  "agent.turn",
+                  1,
+                  0,
+                  9_000,
+                  identity,
+                ),
+                span(
+                  "7c00000000000002",
+                  "7c00000000000001",
+                  "agent.tool_call",
+                  1,
+                  1_000,
+                  3_000,
+                  [...identity, str("tool.name", "update_customer")],
+                ),
+                span(
+                  "7c00000000000003",
+                  "7c00000000000002",
+                  "POST",
+                  3,
+                  1_100,
+                  1_220,
+                  [
+                    str("http.request.method", "POST"),
+                    str("url.template", "/customers/{id}"),
+                    str("server.address", "api.example.com"),
+                  ],
+                ),
+                span(
+                  "7c00000000000004",
+                  "7c00000000000002",
+                  "data.write",
+                  1,
+                  2_000,
+                  2_050,
+                  [
+                    str("ctxflow.data.source", "customers"),
+                    list("ctxflow.data.record_ids", ["1003"]),
+                    list("ctxflow.data.record_versions", ["8"]),
+                  ],
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    await waitNormalized(admin, calls);
+    const [callTurn] = await admin<{ ref: string }[]>`
+      select ref from turn where environment_id = ${calls.environmentId}`;
+    expect(callTurn?.ref).toBeTruthy();
+
+    await seed.signIn(context, calls);
+    await page.goto(
+      `/projects/${calls.projectId}/environments/${calls.environmentId}/turns/${callTurn?.ref}`,
+    );
+    const post = page
+      .getByTestId("operation")
+      .and(page.locator('[data-protocol="http"][data-method="POST"]'));
+    await expect(post).toHaveCount(1);
+    await expect(post.getByTestId("operation-access")).toHaveAttribute(
+      "data-access",
+      "write",
+    );
+    await expect(post.getByTestId("operation-access")).toContainText("write");
+
+    await page.goto(
+      `/projects/${calls.projectId}/environments/${calls.environmentId}/records`,
+    );
+    const record = page.locator(
+      '[data-testid="record-version-row"][data-record="customers/1003"]',
+    );
+    await expect(record).toHaveCount(1);
+    await expect(record.getByTestId("record-last-written")).toHaveText("v8");
+    await expect(record.getByTestId("record-writer")).toHaveText(
+      "orders-pipeline",
+    );
+  });
 });
