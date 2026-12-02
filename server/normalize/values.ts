@@ -107,3 +107,10 @@ export function isRemoteCall(
   }
   return false;
 }
+
+/**
+ * Key of the derived attribute that marks which content attribute the ingest took URL parts from
+ * (`url.full` or `http.url`): the parts it added (`url.scheme`, `server.address`, `server.port`,
+ * `url.path`) are the core's, not the producer's (ADR-016). Not a `ctxflow.*` key.
+ */
+export const DERIVED_URL_SOURCE_KEY = "ctxflow_core.derived.url_source";

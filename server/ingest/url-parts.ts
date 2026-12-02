@@ -1,0 +1,75 @@
+/**
+ * URL parts derived by the core (ADR-016): the ingest takes the full URL off the span (it is
+ * content, it may carry a query or credentials), so the parts that are safe to show are made here,
+ * before, and kept as standard attributes. Never the query, the fragment or the userinfo.
+ */
+import { DERIVED_URL_SOURCE_KEY } from "../normalize/values";
+import type { KeyValue } from "./otlp-schema";
+
+/** The safe parts of an absolute URL. `port` is only the explicit one. */
+interface UrlParts {
+  scheme: string;
+  host: string;
+  port?: number;
+  path: string;
+}
+
+/** Parts of an absolute URL with a host; undefined for anything else (relative, malformed, no host). */
+function parseUrlParts(text: string): UrlParts | undefined {
+  let url: URL;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return undefined;
+  }
+  // WHATWG keeps the brackets of an IPv6 host; `server.address` does not.
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (host === "") return undefined;
+  return {
+    scheme: url.protocol.replace(/:$/, ""),
+    host,
+    ...(url.port === "" ? {} : { port: Number(url.port) }),
+    path: url.pathname === "" ? "/" : url.pathname,
+  };
+}
+
+/** Content attributes the parts are taken from, in order of precedence (the stable key wins). */
+const URL_SOURCE_KEYS = ["url.full", "http.url"] as const;
+
+function stringOf(list: readonly KeyValue[], key: string): string | undefined {
+  return list.find((a) => a.key === key)?.value?.stringValue;
+}
+
+/**
+ * The derived URL attributes of a span: from `url.full` (else `http.url`) among its `content`
+ * attributes, the parts the producer did not send among its `kept` ones. Nothing when the URL is
+ * missing or invalid. A producer value is never overwritten.
+ */
+export function derivedUrlParts(
+  content: readonly KeyValue[],
+  kept: readonly KeyValue[],
+): KeyValue[] {
+  const source = URL_SOURCE_KEYS.find(
+    (key) => stringOf(content, key) !== undefined,
+  );
+  const parts =
+    source === undefined
+      ? undefined
+      : parseUrlParts(stringOf(content, source) ?? "");
+  if (source === undefined || parts === undefined) return [];
+  const sent = new Set(kept.map((a) => a.key));
+  const candidates: KeyValue[] = [
+    { key: "url.scheme", value: { stringValue: parts.scheme } },
+    { key: "server.address", value: { stringValue: parts.host } },
+    ...(parts.port === undefined
+      ? []
+      : [{ key: "server.port", value: { intValue: String(parts.port) } }]),
+    { key: "url.path", value: { stringValue: parts.path } },
+  ];
+  const added = candidates.filter((a) => !sent.has(a.key));
+  if (added.length === 0) return [];
+  return [
+    ...added,
+    { key: DERIVED_URL_SOURCE_KEY, value: { stringValue: source } },
+  ];
+}
