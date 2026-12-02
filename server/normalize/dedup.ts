@@ -873,9 +873,20 @@ export function dedup(
   for (const w of recordWrites) {
     if (w.toolSpanRef !== undefined) written.set(w.toolSpanRef, ["write"]);
   }
+  // A tool that returned C7 records read them (D17: observed, not declared).
+  const recordReaders = new Set(
+    core.contextItems
+      .filter((i) => i.kind === "record")
+      .map((i) => i.toolSpanRef),
+  );
   return {
     ...core,
-    toolCalls: withToolAccess(core.toolCalls, operations, written),
+    toolCalls: withToolAccess(
+      core.toolCalls,
+      operations,
+      written,
+      recordReaders,
+    ),
     operations,
     recordWrites,
   };

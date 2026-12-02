@@ -68,7 +68,8 @@ const ADAPTER = "otel-genai";
 // 7: a tool span that declares a C7 record read (`ctxflow.data.*`) is a retrieval call.
 // 8: an MCP `tools/call` names its server (6-2, D19).
 // 9: a tool span carries `ctxflow.data.operation` (6-2, D13).
-const VERSION = "9";
+// 10: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
+const VERSION = "10";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 export const LLM_OPERATIONS: ReadonlySet<string> = new Set([

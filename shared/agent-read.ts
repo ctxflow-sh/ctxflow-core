@@ -3,6 +3,12 @@ import { metricsQuerySchema } from "./metrics";
 import type { ItemLineage, VersionFacts } from "./lineage";
 import type { Omission, UnavailableOmissionKind } from "./omissions";
 import { OMISSION_KINDS, type OmissionKind } from "./omission-kinds";
+import type {
+  CallActivity,
+  ModelTransport,
+  ProtocolCalls,
+} from "./call-operations";
+import type { DeclaredOperation, OperationAccess } from "./operation-access";
 
 /** Context items returned per tool call; more set `contextItemsTruncated`. */
 export const MAX_ITEMS_PER_CALL = 200;
@@ -229,6 +235,16 @@ export interface ToolCallView {
   contextItems: ContextItemView[];
   /** True when the call returned more than `MAX_ITEMS_PER_CALL` items (the first are shown). */
   contextItemsTruncated: boolean;
+  /** MCP server of the call (D19); null for a tool that is no MCP call. */
+  serverName: string | null;
+  /** What the tool did, observed in its child calls and `data.write` (D17); null before the replay of an old chain. */
+  access: OperationAccess | null;
+  /** What the tool said it does (`ctxflow.data.operation`), as declared; checked, not obeyed (D17). */
+  declaredOperation: DeclaredOperation | null;
+  /** The tool declared one thing and its calls did another: the UI says "declared read · observed write". */
+  declaredMismatch: boolean;
+  /** Its HTTP, database and MCP calls (protocol calls and model transport are apart), and the records it wrote. */
+  activity: CallActivity;
 }
 
 /**
@@ -269,6 +285,12 @@ export interface TurnDetail extends TurnSummary {
   principalRef: string | null;
   closed: boolean;
   toolCalls: ToolCallView[];
+  /** Calls and record writes that ran in no tool ("Outside a tool"). */
+  outsideTool: CallActivity;
+  /** MCP protocol calls of the turn (D12). */
+  protocolCalls: ProtocolCalls;
+  /** HTTP transport of the model calls, folded under each (R2). */
+  modelTransport: ModelTransport[];
   /** Omissions of the turn, only of the kinds the environment can compute (see `Omission`). */
   omissions: Omission[];
   /** Omission kinds left out because the environment lacks their signals, each with the reason (never a 0). */

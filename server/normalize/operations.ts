@@ -316,12 +316,14 @@ export function resolveOperations(
  * of a tool are the operations that ran in it (model transport left out: it is the model's call,
  * not the tool's) and `extraChildren`, the access of what else the tool did (a `data.write`),
  * by tool span. The two sides of a paired call are one call: they share the children and the
- * declared operation. Declared never overrides observed (`deriveToolAccess`).
+ * declared operation. Declared never overrides observed (`deriveToolAccess`). `recordReaders` are
+ * the tool spans that returned C7 records: with no child operation they are observed `read`.
  */
 export function withToolAccess(
   calls: readonly ToolCallDraft[],
   operations: readonly ResolvedOperation[],
   extraChildren: ReadonlyMap<string, readonly OperationAccess[]> = new Map(),
+  recordReaders: ReadonlySet<string> = new Set(),
 ): ToolCallDraft[] {
   const groupOf = (c: ToolCallDraft): string => c.pairId ?? `span:${c.spanRef}`;
   const groupBySpan = new Map(calls.map((c) => [c.spanRef, groupOf(c)]));
@@ -349,12 +351,19 @@ export function withToolAccess(
       declared.set(group, c.declaredOperation);
     }
   }
+  const readers = new Set(
+    calls.filter((c) => recordReaders.has(c.spanRef)).map(groupOf),
+  );
   return calls.map((c) => {
     const group = groupOf(c);
     const own = declared.get(group);
     return {
       ...c,
-      access: deriveToolAccess(children.get(group) ?? [], own),
+      access: deriveToolAccess(
+        children.get(group) ?? [],
+        own,
+        readers.has(group),
+      ),
       ...(own === undefined ? {} : { declaredOperation: own }),
     };
   });

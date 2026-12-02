@@ -46,7 +46,8 @@ import { MODEL_TRANSPORT_OPERATIONS, pairId } from "./otel-genai";
 const ADAPTER = "otel-client";
 // 1: first version (6-2 T5). 2: review fixes (userinfo, model spans, times, server-to-client MCP).
 // 3: a server-to-client MCP request is named by the sending (CLIENT) span's service (6-2 review I1).
-const VERSION = "3";
+// 4: the stored operation keeps what decided its access (`access_basis`).
+const VERSION = "4";
 
 /** OTLP `SpanKind` values: UNSPECIFIED, INTERNAL, SERVER, CLIENT. */
 const KIND_UNSPECIFIED = 0;

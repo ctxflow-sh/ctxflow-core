@@ -19,6 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { DERIVED_SIGNALS, SIGNALS } from "../../../shared/capabilities";
 import {
+  ACCESS_BASIS_VALUES,
   ACCESS_VALUES,
   DECLARED_OPERATION_VALUES,
 } from "../../../shared/operation-access";
@@ -429,6 +430,10 @@ export const callOperation = pgTable(
       enum: DECLARED_OPERATION_VALUES,
     }),
     access: text("access", { enum: ACCESS_VALUES }).notNull(),
+    /** What decided `access`: the declared operation, the GraphQL type, the method (UI: "by method") or nothing. */
+    accessBasis: text("access_basis", { enum: ACCESS_BASIS_VALUES })
+      .notNull()
+      .default("none"),
     /** MCP protocol method, grouped in the UI (D12). */
     protocolCall: boolean("protocol_call").notNull().default(false),
     /** HTTP transport of a model call (R2): folded under it, not counted as a tool write. */
@@ -456,6 +461,10 @@ export const callOperation = pgTable(
     check(
       "call_operation_access_ck",
       sql`${t.access} in ('read', 'write', 'unknown')`,
+    ),
+    check(
+      "call_operation_access_basis_ck",
+      sql`${t.accessBasis} in ('declared', 'graphql', 'method', 'none')`,
     ),
     uniqueIndex("call_operation_key_uq").on(
       t.tenantId,

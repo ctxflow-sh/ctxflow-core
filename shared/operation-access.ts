@@ -19,7 +19,13 @@ export const DECLARED_OPERATION_VALUES = [
 ] as const;
 export type DeclaredOperation = (typeof DECLARED_OPERATION_VALUES)[number];
 /** What decided `access` (the UI says "by method" for `method`). */
-export type AccessBasis = "declared" | "graphql" | "method" | "none";
+export const ACCESS_BASIS_VALUES = [
+  "declared",
+  "graphql",
+  "method",
+  "none",
+] as const;
+export type AccessBasis = (typeof ACCESS_BASIS_VALUES)[number];
 
 type Protocol = "http" | "db" | "mcp";
 type GraphqlType = "query" | "mutation" | "subscription";
@@ -220,17 +226,35 @@ export function deriveAccess(input: AccessInput): AccessResult {
  * Access of a tool (D17), from what its child calls did (`children`: the access of each child
  * operation, with `write` for every `data.write` under it). The declared operation of the tool is
  * checked, not obeyed: it counts only when there is nothing observed. `write` if any child writes;
- * else `read` if all read; with no child, the declared one; else `unknown`.
+ * else `read` if all read; with no child, `read` when the tool returned C7 records (it read them:
+ * observed), else the declared one; else `unknown`.
  */
 export function deriveToolAccess(
   children: readonly OperationAccess[],
   declared: DeclaredOperation | undefined,
+  readRecords = false,
 ): OperationAccess {
   if (children.includes("write")) return "write";
   if (children.length === 0) {
+    if (readRecords) return "read";
     return declared === undefined ? UNKNOWN : accessOfDeclared(declared);
   }
   return children.every((c) => c === "read") ? "read" : UNKNOWN;
+}
+
+/**
+ * The tool declared an operation and what it did is something else (D17): a declared `read` with
+ * an observed `write`, or a declared `write`, `update` or `delete` with an observed `read`. An
+ * `unknown` observation proves nothing.
+ */
+export function declaredMismatch(
+  declared: DeclaredOperation | null,
+  observed: OperationAccess | null,
+): boolean {
+  if (declared === null || observed === null || observed === UNKNOWN) {
+    return false;
+  }
+  return accessOfDeclared(declared) !== observed;
 }
 
 // --- Targets and route templates ---

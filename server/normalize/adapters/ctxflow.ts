@@ -103,7 +103,8 @@ const NAME = "ctxflow";
 // 17: an `mcp.tool` span names its server (6-2, D19).
 // 19: a `data.write` record event carries its trace and span (6-2 T10).
 // 18: a tool span with no name is the tool call "unknown"; a tool span carries `ctxflow.data.operation` (6-2, R5, D13).
-const VERSION = "19";
+// 20: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
+const VERSION = "20";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
