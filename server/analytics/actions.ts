@@ -505,7 +505,8 @@ function toolCallsCte(
                case when bool_or(${toolCall.access} = 'write') then 'write'
                     when bool_or(${toolCall.access} is not null) and bool_and(coalesce(${toolCall.access}, 'unknown') = 'read') then 'read'
                     else 'unknown' end as access,
-               (extract(epoch from (max(${toolCall.endedAt}) - min(${toolCall.startedAt}))) * 1000)::float8 as duration_ms
+               -- never negative (a clock that ran backwards must not skew the percentiles); null with no end
+               (case when max(${toolCall.endedAt}) is null then null else greatest(0, extract(epoch from (max(${toolCall.endedAt}) - min(${toolCall.startedAt}))) * 1000) end)::float8 as duration_ms
         from ${toolCall}
         join ${turn} on ${turn.id} = ${toolCall.turnId}
         where ${toolCall.tenantId} = ${chain.tenantId} and ${toolCall.projectId} = ${chain.projectId}

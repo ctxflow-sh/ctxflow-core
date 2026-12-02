@@ -100,7 +100,8 @@ export async function listAppCalls(
   query: AppCallsQuery,
 ): Promise<AppCallsPage> {
   const window = windowOf(query);
-  const duration = sql`(extract(epoch from (${callOperation.endedAt} - ${callOperation.startedAt})) * 1000)`;
+  // Never negative (a clock that ran backwards must not skew the percentiles); null with no end.
+  const duration = sql`(case when ${callOperation.endedAt} is null then null else greatest(0, extract(epoch from (${callOperation.endedAt} - ${callOperation.startedAt})) * 1000) end)`;
   const rows = groupRows.parse(
     await tx.execute(sql`
       select ${callOperation.serviceName} as service_name, ${callOperation.protocol} as protocol,
