@@ -16,6 +16,8 @@ import {
 } from "@lucide/vue";
 import type { AttentionItem } from "#shared/health";
 import { documentName } from "@/lib/format";
+import { toolLabel } from "@/lib/turn-view";
+import { UNNAMED_TOOL } from "#shared/agent-read";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 
 const props = defineProps<{
@@ -61,8 +63,8 @@ function rowOf(a: AttentionItem): Row {
       return {
         icon: WrenchOff,
         tone: "failed",
-        subject: a.tool,
-        code: true,
+        subject: toolLabel(a.tool),
+        code: a.tool !== UNNAMED_TOOL,
         what: "failed",
         count: plural(a.calls, "call"),
         to: props.pathOf(`turns/${a.turnRef}`),

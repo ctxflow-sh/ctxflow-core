@@ -47,7 +47,7 @@ defineEmits<{ newer: []; older: [] }>();
       <TableBody :class="CARD_BODY">
         <TableRow
           v-for="r in page.items"
-          :key="r.sourceId"
+          :key="`${r.source}\u0000${r.id}`"
           :class="CARD_ROW"
           data-testid="record-version-row"
           :data-record="r.sourceId"
@@ -56,7 +56,7 @@ defineEmits<{ newer: []; older: [] }>();
             <span
               class="font-mono text-[13px] break-all"
               data-testid="record-version-id"
-              >{{ r.sourceId }}</span
+              >{{ r.source }} · {{ r.id }}</span
             >
           </TableCell>
           <TableCell

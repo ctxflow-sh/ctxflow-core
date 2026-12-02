@@ -23,6 +23,7 @@ import {
   CARD_BODY,
   CARD_CELL,
   CARD_HEAD,
+  CARD_LABELLED,
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
@@ -119,8 +120,9 @@ const names = computed(
             >
           </TableCell>
           <TableCell
-            :class="CARD_CELL"
-            class="max-md:col-start-1 max-md:row-start-4"
+            :class="[CARD_CELL, CARD_LABELLED]"
+            class="max-md:col-start-1 max-md:row-start-4 max-md:empty:hidden"
+            data-label="Access"
           >
             <Badge
               v-if="a.access === 'write'"
@@ -138,8 +140,9 @@ const names = computed(
             >
           </TableCell>
           <TableCell
-            :class="CARD_CELL"
-            class="text-right text-sm text-muted-foreground tabular-nums max-md:col-start-2 max-md:row-start-4"
+            :class="[CARD_CELL, CARD_LABELLED]"
+            class="text-right text-sm text-muted-foreground tabular-nums max-md:col-start-2 max-md:row-start-4 max-md:empty:hidden"
+            data-label="Duration"
             data-testid="action-duration"
             >{{
               a.durationMs === null ? "" : formatMs(a.durationMs)

@@ -41,6 +41,13 @@ watch(
   () => (more.value = new Map()),
 );
 
+/** Identity of a destination line: what makes it distinct in the list the API returns. */
+function targetKey(d: ToolTarget): string {
+  return [d.protocol, d.method, d.host, d.system, d.target, d.templateDerived]
+    .map(String)
+    .join("\u0000");
+}
+
 /** The destinations of a tool shown so far: the embedded ones and the pages read after them. */
 function shownTargets(t: ToolStatsPage["items"][number]): ToolTarget[] {
   return [...t.targets, ...(more.value.get(t.toolName)?.items ?? [])];
@@ -125,8 +132,8 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
               </summary>
               <ul class="mt-1 flex flex-col gap-1">
                 <li
-                  v-for="(d, i) in shownTargets(t)"
-                  :key="i"
+                  v-for="d in shownTargets(t)"
+                  :key="targetKey(d)"
                   class="flex flex-wrap items-baseline gap-x-2"
                   data-testid="tool-stats-target"
                   :data-protocol="d.protocol"
