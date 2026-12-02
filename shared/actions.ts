@@ -189,6 +189,39 @@ interface DurationStats {
   p95Ms: number | null;
 }
 
+/** Most destinations of one tool a page of the targets read holds. */
+const MAX_TARGETS_PAGE = 100;
+
+/**
+ * Query of `GET .../actions/tools/targets`: the destinations of one tool, most calls first, a page
+ * at a time. Same window rule as the per-tool view (D18): `from` and `to` required, at most 30 days.
+ */
+export const toolTargetsQuerySchema = z
+  .object({
+    ...windowFields,
+    agent: z.coerce.number().int().positive().optional(),
+    /** The tool name as stored (`unknown` for the unnamed tool). */
+    toolName: z.string().min(1).max(4096),
+    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_TARGETS_PAGE)
+      .default(MAX_TARGETS_PER_TOOL),
+  })
+  .superRefine(checkWindow);
+export type ToolTargetsQuery = z.infer<typeof toolTargetsQuerySchema>;
+
+export interface ToolTargetsPage {
+  window: AppliedWindow;
+  items: ToolTarget[];
+  /** All distinct destinations of the tool in the window. */
+  targetCount: number;
+  /** `offset` of the next page; null on the last one. */
+  nextOffset: number | null;
+}
+
 interface ToolStats {
   /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool" (R5). */
   toolName: string;

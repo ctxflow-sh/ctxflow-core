@@ -18,6 +18,8 @@ import type {
   ToolStatsPage,
   ToolStatsQuery,
   ToolTarget,
+  ToolTargetsPage,
+  ToolTargetsQuery,
 } from "#shared/actions";
 import { MAX_TARGETS_PER_TOOL, MAX_TOOLS } from "#shared/actions";
 import { UNNAMED_TOOL } from "#shared/agent-read";
@@ -472,35 +474,30 @@ const targetRowsJson = z.array(
   }),
 );
 
-/**
- * Per tool, in the window (6-2, D18): logical calls (a pair counts once) with what they did
- * (reads, writes, `unknown`), failures, median and p95 duration (percentile_cont over the calls
- * of the window, D22) and the endpoints and tables its operations reached. The model transport
- * is left out (R2). Window on the event time of the turn.
- */
-export async function listToolStats(
-  tx: TenantTx,
-  chain: LedgerContext,
-  query: ToolStatsQuery,
-): Promise<ToolStatsPage> {
-  const window = {
+/** The window of a per-tool read, as ISO strings. */
+function windowOfQuery(query: { from: string; to: string }) {
+  return {
     from: new Date(query.from).toISOString(),
     to: new Date(query.to).toISOString(),
   };
-  const unavailable = await unavailableActions(tx, chain, false);
-  if (unavailable !== null) {
-    return { window, items: [], toolCount: 0, unavailable };
-  }
+}
+
+/**
+ * The logical calls of a window (the `calls` CTE), the unit of every per-tool figure: a client and
+ * a server row of one pair are one call, named by the same rule (`isToolCall`, `logicalCallKey`)
+ * and keeping all their row ids. Window on the event time of the turn.
+ */
+function toolCallsCte(
+  chain: LedgerContext,
+  window: { from: string; to: string },
+  agent: number | undefined,
+): SQL {
   const agentOnTurn =
-    query.agent === undefined
-      ? sql``
-      : sql`and ${turn.agentId} = ${query.agent}`;
+    agent === undefined ? sql`` : sql`and ${turn.agentId} = ${agent}`;
   const inWindow = sql`${turn.tenantId} = ${chain.tenantId} and ${turn.projectId} = ${chain.projectId} and ${turn.environmentId} = ${chain.environmentId}
     and ${occurredAt} >= ${window.from}::timestamptz and ${occurredAt} < ${window.to}::timestamptz
     ${agentOnTurn}`;
-  // The logical calls of the window, the unit of every figure: a client and a server row of one pair
-  // are one call, named by the same rule (`isToolCall`, `logicalCallKey`) and keeping all their row ids.
-  const callsCte = sql`calls as (
+  return sql`calls as (
         select min(${toolCall.id}) as call_id,
                array_agg(${toolCall.id}) as ids,
                (array_agg(${toolCall.toolName} order by (${toolCall.toolName} = ${UNNAMED_TOOL}), ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1] as tool_name,
@@ -516,9 +513,84 @@ export async function listToolStats(
         group by ${turn.id}, ${logicalCallKey}
         having ${logicalToolCall}
       )`;
+}
+
+/**
+ * Destinations of tools: one line per distinct (protocol, method, host, system, template) of a
+ * tool, most calls first, positions `offset + 1` to `offset + limit` (of one tool when `toolName`
+ * is given, of each tool otherwise). An operation belongs to the tool of its logical call,
+ * whichever row of the pair it hangs on, so it is never attributed to a twin of another name. An
+ * MCP pair is one call: its server row is left out. Protocol calls and the model transport are not
+ * destinations of the tool.
+ */
+async function toolTargetRows(
+  tx: TenantTx,
+  chain: LedgerContext,
+  window: { from: string; to: string },
+  agent: number | undefined,
+  page: { toolName?: string; offset: number; limit: number },
+) {
+  const host = sql`(case when co.protocol = 'mcp' then co.server_name else co.host end)`;
+  const target = sql`coalesce(co.target_template, co.target)`;
+  return targetRowsJson.parse(
+    await tx.execute(sql`
+      with ${toolCallsCte(chain, window, agent)},
+      call_ids as (
+        select tool_name, unnest(ids) as tool_call_id from calls
+        ${page.toolName === undefined ? sql`` : sql`where tool_name = ${page.toolName}`}
+      )
+      select tool_name, protocol, method, host, system, target, template_derived, calls, access, target_count
+      from (
+        select ci.tool_name as tool_name, co.protocol as protocol, co.operation as method, ${host} as host,
+               co.system as system, ${target} as target,
+               co.template_derived as template_derived,
+               count(*)::int as calls,
+               case when bool_or(co.access = 'write') then 'write'
+                    when bool_and(co.access = 'read') then 'read' else 'unknown' end as access,
+               (count(*) over (partition by ci.tool_name))::int as target_count,
+               row_number() over (partition by ci.tool_name order by count(*) desc, co.protocol, co.operation, ${host}, ${target}, co.system, co.template_derived) as pos
+        from call_operation co
+        join call_ids ci on ci.tool_call_id = co.tool_call_id
+        where co.tenant_id = ${chain.tenantId} and co.project_id = ${chain.projectId} and co.environment_id = ${chain.environmentId}
+          and not co.model_transport and not co.mcp_transport and not co.protocol_call
+          and (co.pair_id is null or co.side = 'client')
+        group by ci.tool_name, co.protocol, co.operation, ${host}, co.system, ${target}, co.template_derived
+      ) x
+      where pos > ${page.offset} and pos <= ${page.offset + page.limit}
+      order by tool_name, pos`),
+  );
+}
+
+const toTarget = (t: z.infer<typeof targetRowsJson>[number]): ToolTarget => ({
+  protocol: t.protocol,
+  method: t.method,
+  host: t.host,
+  system: t.system,
+  target: t.target,
+  templateDerived: t.template_derived,
+  calls: t.calls,
+  access: t.access,
+});
+
+/**
+ * Per tool, in the window (6-2, D18): logical calls (a pair counts once) with what they did
+ * (reads, writes, `unknown`), failures, median and p95 duration (percentile_cont over the calls
+ * of the window, D22) and the first endpoints and tables its operations reached (the rest through
+ * {@link listToolTargets}). The model transport is left out (R2). Window on the event time of the turn.
+ */
+export async function listToolStats(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: ToolStatsQuery,
+): Promise<ToolStatsPage> {
+  const window = windowOfQuery(query);
+  const unavailable = await unavailableActions(tx, chain, false);
+  if (unavailable !== null) {
+    return { window, items: [], toolCount: 0, unavailable };
+  }
   const tools = toolRowsJson.parse(
     await tx.execute(sql`
-      with ${callsCte}
+      with ${toolCallsCte(chain, window, query.agent)}
       select tool_name,
              count(*)::int as calls,
              (count(*) filter (where failed))::int as failures,
@@ -533,50 +605,17 @@ export async function listToolStats(
       order by calls desc, tool_name
       limit ${MAX_TOOLS}`),
   );
-  // Destinations: one line per distinct (protocol, method, host, system, template) of a tool. An
-  // operation belongs to the tool of its logical call, whichever row of the pair it hangs on, so
-  // it is never attributed to a twin of another name. An MCP pair is one call: its server row is
-  // left out. Protocol calls and the model transport are not destinations of the tool.
-  const targets = targetRowsJson.parse(
-    await tx.execute(sql`
-      with ${callsCte},
-      call_ids as (select tool_name, unnest(ids) as tool_call_id from calls)
-      select tool_name, protocol, method, host, system, target, template_derived, calls, access, target_count
-      from (
-        select ci.tool_name as tool_name, co.protocol as protocol, co.operation as method, (case when co.protocol = 'mcp' then co.server_name else co.host end) as host,
-               co.system as system, coalesce(co.target_template, co.target) as target,
-               co.template_derived as template_derived,
-               count(*)::int as calls,
-               case when bool_or(co.access = 'write') then 'write'
-                    when bool_and(co.access = 'read') then 'read' else 'unknown' end as access,
-               (count(*) over (partition by ci.tool_name))::int as target_count,
-               row_number() over (partition by ci.tool_name order by count(*) desc, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), coalesce(co.target_template, co.target)) as pos
-        from call_operation co
-        join call_ids ci on ci.tool_call_id = co.tool_call_id
-        where co.tenant_id = ${chain.tenantId} and co.project_id = ${chain.projectId} and co.environment_id = ${chain.environmentId}
-          and not co.model_transport and not co.mcp_transport and not co.protocol_call
-          and (co.pair_id is null or co.side = 'client')
-        group by ci.tool_name, co.protocol, co.operation, (case when co.protocol = 'mcp' then co.server_name else co.host end), co.system, coalesce(co.target_template, co.target), co.template_derived
-      ) x
-      where pos <= ${MAX_TARGETS_PER_TOOL}
-      order by tool_name, pos`),
-  );
+  const targets = await toolTargetRows(tx, chain, window, query.agent, {
+    offset: 0,
+    limit: MAX_TARGETS_PER_TOOL,
+  });
   const byTool = new Map<string, { list: ToolTarget[]; total: number }>();
   for (const t of targets) {
     const entry = byTool.get(t.tool_name) ?? {
       list: [],
       total: t.target_count,
     };
-    entry.list.push({
-      protocol: t.protocol,
-      method: t.method,
-      host: t.host,
-      system: t.system,
-      target: t.target,
-      templateDerived: t.template_derived,
-      calls: t.calls,
-      access: t.access,
-    });
+    entry.list.push(toTarget(t));
     byTool.set(t.tool_name, entry);
   }
   return {
@@ -597,5 +636,31 @@ export async function listToolStats(
       targets: byTool.get(t.tool_name)?.list ?? [],
       targetCount: byTool.get(t.tool_name)?.total ?? 0,
     })),
+  };
+}
+
+/**
+ * The destinations of one tool beyond the first ones {@link listToolStats} embeds: a page of
+ * `limit` lines from `offset`, most calls first, in the same window and agent (D1: none is
+ * unreachable).
+ */
+export async function listToolTargets(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: ToolTargetsQuery,
+): Promise<ToolTargetsPage> {
+  const window = windowOfQuery(query);
+  const rows = await toolTargetRows(tx, chain, window, query.agent, {
+    toolName: query.toolName,
+    offset: query.offset,
+    limit: query.limit,
+  });
+  const total = rows[0]?.target_count ?? 0;
+  const next = query.offset + query.limit;
+  return {
+    window,
+    items: rows.map(toTarget),
+    targetCount: total,
+    nextOffset: next < total ? next : null,
   };
 }

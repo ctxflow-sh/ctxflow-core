@@ -210,6 +210,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
             <ToolStatsTable
               v-if="toolStats.items.length > 0"
               :page="toolStats"
+              :environment-id="env.environmentId"
               class="mb-6"
             />
             <p

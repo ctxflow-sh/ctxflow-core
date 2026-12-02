@@ -4,8 +4,13 @@
  * `unknown`, median and p95 duration, and the endpoints and tables each one reached behind a fold.
  * The tool without a name is one row, "Unnamed tool". A table from `md`; a card per tool below.
  */
-import type { ToolStatsPage } from "#shared/actions";
+import type {
+  ToolStatsPage,
+  ToolTarget,
+  ToolTargetsPage,
+} from "#shared/actions";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -24,7 +29,60 @@ import {
 } from "@/lib/table-cards";
 import { formatStat, targetText, toolLabel } from "@/lib/turn-view";
 
-defineProps<{ page: ToolStatsPage }>();
+const props = defineProps<{ page: ToolStatsPage; environmentId: string }>();
+
+/** The destinations of a tool read past the ones the page embeds (D1: none is out of reach). */
+const more = ref(
+  new Map<string, { items: ToolTarget[]; failed: boolean; loading: boolean }>(),
+);
+watch(
+  () => props.page,
+  () => (more.value = new Map()),
+);
+
+/** The destinations of a tool shown so far: the embedded ones and the pages read after them. */
+function shownTargets(t: ToolStatsPage["items"][number]): ToolTarget[] {
+  return [...t.targets, ...(more.value.get(t.toolName)?.items ?? [])];
+}
+
+/** Reads the next page of destinations of a tool, from where the shown ones end. */
+async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
+  const state = more.value.get(t.toolName) ?? {
+    items: [],
+    failed: false,
+    loading: false,
+  };
+  if (state.loading) return;
+  more.value = new Map(more.value).set(t.toolName, {
+    ...state,
+    failed: false,
+    loading: true,
+  });
+  try {
+    const next = await $fetch<ToolTargetsPage>(
+      `/api/environments/${encodeURIComponent(props.environmentId)}/actions/tools/targets`,
+      {
+        query: {
+          from: props.page.window.from,
+          to: props.page.window.to,
+          toolName: t.toolName,
+          offset: t.targets.length + state.items.length,
+        },
+      },
+    );
+    more.value = new Map(more.value).set(t.toolName, {
+      items: [...state.items, ...next.items],
+      failed: false,
+      loading: false,
+    });
+  } catch {
+    more.value = new Map(more.value).set(t.toolName, {
+      ...state,
+      failed: true,
+      loading: false,
+    });
+  }
+}
 </script>
 
 <template>
@@ -66,7 +124,7 @@ defineProps<{ page: ToolStatsPage }>();
               </summary>
               <ul class="mt-1 flex flex-col gap-1">
                 <li
-                  v-for="(d, i) in t.targets"
+                  v-for="(d, i) in shownTargets(t)"
                   :key="i"
                   class="flex flex-wrap items-baseline gap-x-2"
                   data-testid="tool-stats-target"
@@ -89,6 +147,31 @@ defineProps<{ page: ToolStatsPage }>();
                   <span v-else>{{ d.access }}</span>
                 </li>
               </ul>
+              <div
+                v-if="shownTargets(t).length < t.targetCount"
+                class="mt-1 flex flex-wrap items-center gap-2"
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="more.get(t.toolName)?.loading === true"
+                  data-testid="tool-stats-targets-more"
+                  @click="loadMore(t)"
+                >
+                  Show more destinations
+                </Button>
+                <span
+                  class="tabular-nums"
+                  data-testid="tool-stats-targets-count"
+                  >{{ shownTargets(t).length }} of {{ t.targetCount }}</span
+                >
+                <span
+                  v-if="more.get(t.toolName)?.failed"
+                  class="text-destructive"
+                  data-testid="tool-stats-targets-error"
+                  >The destinations could not be loaded.</span
+                >
+              </div>
             </details>
           </TableCell>
           <TableCell
