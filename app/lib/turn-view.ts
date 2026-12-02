@@ -16,6 +16,11 @@ import {
   type ToolCallView,
   type TurnDetail,
 } from "#shared/agent-read";
+import type { CallActivity, OperationView } from "#shared/call-operations";
+import type {
+  DeclaredOperation,
+  OperationAccess,
+} from "#shared/operation-access";
 import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 import { chunkParts, displayName } from "#shared/display-name";
@@ -76,6 +81,16 @@ export interface CallRow {
   tool: boolean;
   chunks: ChunkRow[];
   truncated: boolean;
+  /** MCP server of the call (D19); null for a tool that is no MCP call. */
+  serverName: string | null;
+  /** What the tool did, observed (D17); null when no span says (an old chain). */
+  access: OperationAccess | null;
+  /** What the tool said it does; checked against `access`, never obeyed. */
+  declaredOperation: DeclaredOperation | null;
+  /** The declared operation and the observed one differ: "declared read · observed write". */
+  declaredMismatch: boolean;
+  /** Operations and record writes of every span of the call; the transport of an MCP call is folded in the operation. */
+  activity: CallActivity;
 }
 
 /** One part of the summary line: a figure and its state colour. */
@@ -225,6 +240,23 @@ function nameRow(spans: ToolCallView[]): ToolCallView {
   return row;
 }
 
+/** The tool's access over the spans of its call: any write wins, then read; null when no span says. */
+function accessOf(spans: ToolCallView[]): OperationAccess | null {
+  const all = spans.map((s) => s.access);
+  if (all.includes("write")) return "write";
+  if (all.includes("read")) return "read";
+  return all.includes("unknown") ? "unknown" : null;
+}
+
+/** Operations, writes and transport of every span of a call, in the order of the spans. */
+function activityOf(spans: ToolCallView[]): CallActivity {
+  return {
+    operations: spans.flatMap((s) => s.activity.operations),
+    writes: spans.flatMap((s) => s.activity.writes),
+    transport: spans.flatMap((s) => s.activity.transport),
+  };
+}
+
 /** The calls of a turn in order, pairs merged, with their chunk rows. */
 export function callRows(turn: TurnDetail): CallRow[] {
   const groups: ToolCallView[][] = [];
@@ -258,6 +290,14 @@ export function callRows(turn: TurnDetail): CallRow[] {
           spans.some((s) => s.kind === "retrieval"),
         chunks: withItems.contextItems.map((item) => chunkRowOf(item)),
         truncated: withItems.contextItemsTruncated,
+        serverName:
+          spans.find((s) => s.serverName !== null)?.serverName ?? null,
+        access: accessOf(spans),
+        declaredOperation:
+          spans.find((s) => s.declaredOperation !== null)?.declaredOperation ??
+          null,
+        declaredMismatch: spans.some((s) => s.declaredMismatch),
+        activity: activityOf(spans),
       },
     ];
   });
@@ -382,4 +422,77 @@ export function tabTone(
 /** `420 ms`, `2.1 s`. */
 export function formatMs(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+}
+
+/** The name of a tool for people: the tool without a name is "Unnamed tool" (R5). */
+export function toolLabel(toolName: string): string {
+  return toolName === UNNAMED_TOOL ? "Unnamed tool" : toolName;
+}
+
+/** A call or a write is something to list under a tool or under "Outside a tool". */
+export function hasActivity(a: CallActivity): boolean {
+  return a.operations.length > 0 || a.writes.length > 0;
+}
+
+/**
+ * The line of an operation, parts joined by ` · `: `POST /customers/1003 · api.example.com · 201 ·
+ * 120 ms`, `UPDATE client.orders · postgresql · 12 ms`, `resources/read · files-mcp · file:///a.pdf`. A
+ * part the span did not report is left out; an HTTP call with nothing at all reads `HTTP` (AC18).
+ */
+export function operationText(op: OperationView): string {
+  const parts: string[] = [];
+  if (op.protocol === "http") {
+    const head = [op.method, op.target].filter((p) => p !== null).join(" ");
+    const host =
+      op.host === null
+        ? null
+        : op.port === null
+          ? op.host
+          : `${op.host}:${op.port}`;
+    parts.push(head, host ?? "");
+    if (op.statusCode !== null) parts.push(String(op.statusCode));
+    if (head === "" && host === null) parts[0] = "HTTP";
+  } else if (op.protocol === "db") {
+    const head = [op.method, op.target].filter((p) => p !== null).join(" ");
+    parts.push(head === "" ? "Database" : head, op.system ?? "");
+  } else {
+    parts.push(op.method ?? "MCP", op.serverName ?? "", op.target ?? "");
+  }
+  if (op.durationMs !== null) parts.push(formatMs(op.durationMs));
+  return parts.filter((p) => p !== "").join(" · ");
+}
+
+/** The mark of an operation's access: `write` says by method when the method decided it. */
+export function accessMark(op: OperationView): string {
+  return op.access === "write" && op.accessBasis === "method"
+    ? "write (by method)"
+    : op.access;
+}
+
+/** `8` as `v8`; a version that is no plain number stays as the writer declared it. */
+export function writtenVersion(version: string | null): string | null {
+  if (version === null) return null;
+  return /^\d+$/.test(version) ? `v${version}` : version;
+}
+
+/** The line of a record write: `wrote orders · 1003 v8`; a record with no source is just its id. */
+export function writeText(w: {
+  source: string;
+  id: string;
+  version: string | null;
+}): string {
+  const record = w.source === "" ? w.id : `${w.source} · ${w.id}`;
+  const version = writtenVersion(w.version);
+  return `wrote ${record}${version === null ? "" : ` ${version}`}`;
+}
+
+/** The note of a tool that declared an operation: `declared read · observed write` when they differ. */
+export function declaredText(
+  declared: DeclaredOperation,
+  observed: OperationAccess | null,
+  mismatch: boolean,
+): string {
+  return mismatch && observed !== null
+    ? `declared ${declared} · observed ${observed}`
+    : `declared ${declared}`;
 }

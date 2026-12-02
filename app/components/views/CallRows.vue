@@ -5,10 +5,18 @@
  */
 import { ChevronRight, Wrench } from "@lucide/vue";
 import CopyId from "@/components/app/CopyId.vue";
+import CallActivityLines from "@/components/views/CallActivityLines.vue";
 import TextBlock from "@/components/views/TextBlock.vue";
+import { Badge } from "@/components/ui/badge";
 import type { TextValue } from "#shared/turn-text";
 import { NOT_RECEIVED, type CallTexts, type TextsOf } from "@/lib/turn-text";
-import { formatMs, type CallRow } from "@/lib/turn-view";
+import {
+  declaredText,
+  formatMs,
+  hasActivity,
+  toolLabel,
+  type CallRow,
+} from "@/lib/turn-view";
 
 const props = defineProps<{
   rows: CallRow[];
@@ -85,14 +93,30 @@ function toggle(id: number): void {
           ]"
           aria-hidden="true"
         />
-        <span class="min-w-0 truncate" data-testid="call-name">{{
-          c.name
-        }}</span>
-        <span
-          class="text-sm font-medium text-destructive"
-          data-testid="call-status"
-          >{{ c.status === "failed" ? "Failed" : "" }}</span
+        <span class="min-w-0 truncate"
+          ><span data-testid="call-name">{{ toolLabel(c.name) }}</span
+          ><span
+            v-if="c.serverName !== null"
+            class="text-muted-foreground"
+            data-testid="call-server"
+          >
+            · {{ c.serverName }}</span
+          ></span
         >
+        <span class="flex items-center gap-2">
+          <Badge
+            v-if="c.access === 'write'"
+            variant="outline"
+            data-testid="call-access"
+            data-access="write"
+            >write</Badge
+          >
+          <span
+            class="text-sm font-medium text-destructive"
+            data-testid="call-status"
+            >{{ c.status === "failed" ? "Failed" : "" }}</span
+          >
+        </span>
         <span
           class="text-right text-sm text-muted-foreground tabular-nums"
           data-testid="call-duration"
@@ -106,6 +130,25 @@ function toggle(id: number): void {
           aria-hidden="true"
         />
       </button>
+      <div
+        v-if="
+          c.declaredOperation !== null ||
+          hasActivity(c.activity) ||
+          c.activity.transport.length > 0
+        "
+        class="flex flex-col gap-1 border-t border-dashed border-border px-3 py-2 sm:pr-4 sm:pl-12"
+        data-testid="call-calls"
+      >
+        <p
+          v-if="c.declaredOperation !== null"
+          class="text-xs text-muted-foreground"
+          data-testid="call-declared"
+          :data-mismatch="c.declaredMismatch"
+        >
+          {{ declaredText(c.declaredOperation, c.access, c.declaredMismatch) }}
+        </p>
+        <CallActivityLines :activity="c.activity" />
+      </div>
       <div
         v-if="open.has(c.id)"
         :id="detailId(c.id)"
