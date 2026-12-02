@@ -71,6 +71,12 @@ export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
   "generate_content",
 ]);
 
+/** Operations whose HTTP client children are the transport of a model call (6-2 R2). */
+export const MODEL_TRANSPORT_OPERATIONS: ReadonlySet<string> = new Set([
+  ...LLM_OPERATIONS,
+  "embeddings",
+]);
+
 /** Non-empty string attribute (empty counts as absent). */
 function str(input: AdapterInput, key: string): string | undefined {
   return nonEmpty(input.spanAttributes.string(key));

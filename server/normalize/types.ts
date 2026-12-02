@@ -3,7 +3,13 @@
  * returns and the adapter contract. Adapters are pure: same input, same output, no I/O.
  */
 import { z } from "zod";
-import type { callOperation, sourceEvent } from "../db/schema";
+import type { sourceEvent } from "../db/schema";
+import type {
+  AccessBasis,
+  DeclaredOperation,
+  OperationAccess,
+} from "../../shared/operation-access";
+
 import type { JsonValue } from "../ledger";
 import type { DeclaredC1 } from "../semconv";
 
@@ -363,14 +369,11 @@ export interface PipelineSpanDraft {
   embedModel?: string;
   prov: Provenance;
 }
-/** `read`/`write` as stored in `call_operation.access`; `unknown` when no rule applies. */
-export type OperationAccess = (typeof callOperation.$inferSelect)["access"];
-/** What the app declared with `ctxflow.data.operation`. */
-export type DeclaredOperation = NonNullable<
-  (typeof callOperation.$inferSelect)["declaredOperation"]
->;
-/** What decided `access` (the UI says "by method" for `method`). */
-export type AccessBasis = "declared" | "graphql" | "method" | "none";
+export type {
+  AccessBasis,
+  DeclaredOperation,
+  OperationAccess,
+} from "../../shared/operation-access";
 /**
  * An HTTP, database or MCP call read from one span (6-2). Holds no content: no query text, no URL
  * query or fragment, no arguments. `dedup` (T6) decides turn, tool and model transport; the store (T7)
@@ -400,7 +403,7 @@ export interface OperationDraft {
   declaredOperation?: DeclaredOperation;
   /**
    * `graphql.operation.type` of the span itself, when valid. A GraphQL server span under an HTTP
-   * `POST` is another span: `dedup` (T6) applies it with `applyGraphqlType` (`operation-access.ts`).
+   * `POST` is another span: `dedup` reads it from the span tree (`SpanInfo.graphqlType`) and derives the access again.
    */
   graphqlType?: "query" | "mutation" | "subscription";
   access: OperationAccess;
@@ -412,6 +415,17 @@ export interface OperationDraft {
   endedAt?: Date;
   prov: Provenance;
 }
+/**
+ * An operation after `dedup` (6-2 T6): the draft with the tool call it ran in (`toolSpanRef`, the
+ * final span of the tool call; absent: "Outside a tool" or no turn), the model call it is the
+ * transport of (`llmCallRef`, R2), and the MCP pair and server of the whole trace.
+ */
+export interface ResolvedOperation extends OperationDraft {
+  toolSpanRef?: string;
+  llmCallRef?: string;
+  modelTransport: boolean;
+}
+
 /** A signal read from one span (S9 and S10: S1-S6 are derived from the canonical rows, see `signals.ts`). */
 export interface SignalDraft {
   signal: SignalKind;

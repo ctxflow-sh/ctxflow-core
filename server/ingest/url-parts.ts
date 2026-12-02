@@ -36,6 +36,13 @@ function parseUrlParts(text: string): UrlParts | undefined {
 /** Content attributes the parts are taken from, in order of precedence (the stable key wins). */
 const URL_SOURCE_KEYS = ["url.full", "http.url"] as const;
 
+/** Old keys that stand for a new one: sending the old one counts as sending the new one. */
+const OLD_TO_NEW: Readonly<Record<string, string>> = {
+  "net.peer.name": "server.address",
+  "net.peer.port": "server.port",
+  "http.scheme": "url.scheme",
+};
+
 function stringOf(list: readonly KeyValue[], key: string): string | undefined {
   return list.find((a) => a.key === key)?.value?.stringValue;
 }
@@ -49,15 +56,15 @@ export function derivedUrlParts(
   content: readonly KeyValue[],
   kept: readonly KeyValue[],
 ): KeyValue[] {
-  const source = URL_SOURCE_KEYS.find(
-    (key) => stringOf(content, key) !== undefined,
-  );
-  const parts =
-    source === undefined
-      ? undefined
-      : parseUrlParts(stringOf(content, source) ?? "");
-  if (source === undefined || parts === undefined) return [];
-  const sent = new Set(kept.map((a) => a.key));
+  // The first source that parses: an invalid `url.full` does not hide a good `http.url`.
+  const found = URL_SOURCE_KEYS.flatMap((key) => {
+    const parts = parseUrlParts(stringOf(content, key) ?? "");
+    return parts === undefined ? [] : [{ source: key, parts }];
+  })[0];
+  if (found === undefined) return [];
+  const { source, parts } = found;
+  // A producer value wins, under the new key or the old one.
+  const sent = new Set(kept.map((a) => OLD_TO_NEW[a.key] ?? a.key));
   const candidates: KeyValue[] = [
     { key: "url.scheme", value: { stringValue: parts.scheme } },
     { key: "server.address", value: { stringValue: parts.host } },

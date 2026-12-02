@@ -6,8 +6,20 @@
  * `graphql.operation.type`, then the HTTP method, the first database verb or the MCP method, then
  * `unknown`. A value outside the tables is ignored, never an error.
  */
-import { DECLARED_OPERATION_VALUES } from "../db/schema/agent";
-import type { AccessBasis, DeclaredOperation, OperationAccess } from "./types";
+
+/** `access` of an operation as stored in `call_operation.access`. */
+export const ACCESS_VALUES = ["read", "write", "unknown"] as const;
+export type OperationAccess = (typeof ACCESS_VALUES)[number];
+/** What the app can declare with `ctxflow.data.operation`. */
+export const DECLARED_OPERATION_VALUES = [
+  "read",
+  "write",
+  "update",
+  "delete",
+] as const;
+export type DeclaredOperation = (typeof DECLARED_OPERATION_VALUES)[number];
+/** What decided `access` (the UI says "by method" for `method`). */
+export type AccessBasis = "declared" | "graphql" | "method" | "none";
 
 type Protocol = "http" | "db" | "mcp";
 type GraphqlType = "query" | "mutation" | "subscription";
@@ -59,7 +71,9 @@ const HTTP_WRITE: ReadonlySet<string> = new Set([
 /** The HTTP method as shown: upper case when it is a known method, as received otherwise. */
 export function normalizeHttpMethod(method: string): string {
   const upper = method.toUpperCase();
-  return HTTP_READ.has(upper) || HTTP_WRITE.has(upper) ? upper : method;
+  return HTTP_READ.has(upper) || HTTP_WRITE.has(upper) || upper === "CONNECT"
+    ? upper
+    : method;
 }
 
 /** `GET`... read, `POST`... write; `CONNECT`, `_OTHER` and any other value are `unknown`. */
@@ -204,7 +218,7 @@ export function deriveAccess(input: AccessInput): AccessResult {
 
 // --- Targets and route templates ---
 
-/** A target without query, fragment or userinfo-like tail (a defensive cut: the ingest sends a path). */
+/** A target cut at the first `?` or `#`: the query and the fragment never go on. */
 export function stripQuery(target: string): string {
   const cut = target.search(/[?#]/);
   return cut < 0 ? target : target.slice(0, cut);
@@ -232,4 +246,33 @@ export function deriveTemplate(path: string): string {
     .split("/")
     .map((s) => (isIdSegment(s) ? "{id}" : s))
     .join("/");
+}
+
+/** Cuts userinfo (up to the last `@` of the authority) from a URI the `URL` parser rejects. */
+function cutUserinfo(text: string): string {
+  const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(.*)$/is.exec(text);
+  if (m === null) return text;
+  const [, scheme = "", authority = "", rest = ""] = m;
+  return `${scheme}${authority.slice(authority.lastIndexOf("@") + 1)}${rest}`;
+}
+
+/**
+ * A URL or MCP resource without userinfo, query or fragment. Parsed with `URL` when it can be (the
+ * `file:` and `postgres:` forms too); otherwise cut by hand at the last `@` of the authority.
+ */
+export function safeTarget(text: string): string {
+  const trimmed = text.trim();
+  try {
+    const url = new URL(trimmed);
+    if (url.host !== "" || url.protocol === "file:") {
+      url.username = "";
+      url.password = "";
+      url.search = "";
+      url.hash = "";
+      return url.href;
+    }
+  } catch {
+    // Not an absolute URL: cut by hand below.
+  }
+  return stripQuery(cutUserinfo(trimmed));
 }

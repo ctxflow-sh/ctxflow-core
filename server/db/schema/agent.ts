@@ -18,6 +18,10 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { DERIVED_SIGNALS, SIGNALS } from "../../../shared/capabilities";
+import {
+  ACCESS_VALUES,
+  DECLARED_OPERATION_VALUES,
+} from "../../../shared/operation-access";
 import type { DeclaredC1 } from "../../semconv";
 import { environment } from "./tenancy";
 
@@ -327,14 +331,6 @@ export const turn = pgTable(
     ),
   ],
 );
-
-const ACCESS_VALUES = ["read", "write", "unknown"] as const;
-export const DECLARED_OPERATION_VALUES = [
-  "read",
-  "write",
-  "update",
-  "delete",
-] as const;
 
 /** A tool call made during a turn. */
 export const toolCall = pgTable(
