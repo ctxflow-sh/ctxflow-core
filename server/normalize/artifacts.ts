@@ -1,6 +1,6 @@
 /**
- * Provenance graph of the data side (ADR-019, 7-1): from the steps of the touched traces, the
- * artifacts, their versions and the edges between versions. Pure, one place for the identity of
+ * Provenance graph of the data side (ADR-019, 7-1, 7-2b): from the steps of the touched traces, the
+ * artifacts, their versions, the pipeline runs and the edges between versions. Pure, one place for the identity of
  * a version (`versionKeyOf`) and for the edges of a step, so the store and later specs share them.
  *
  * Identity is `(kind, ref)`, a version is its label, else its hash, else unknown (`''`): two spans
@@ -40,6 +40,14 @@ export interface VersionRef {
   versionKey: string;
 }
 
+/** A pipeline run (`pipeline` row): the smallest name and the smallest other id any of its steps declared. */
+export interface PipelineRowDraft {
+  ref: string;
+  name?: string;
+  parentRef?: string;
+  prov: Provenance;
+}
+
 export interface ArtifactRowDraft {
   kind: ArtifactRefDraft["kind"];
   ref: string;
@@ -65,10 +73,12 @@ export interface EdgeDraft {
   stepSpanId?: string;
   input?: VersionRef;
   output?: VersionRef;
-  link: "declared" | "unobserved";
+  /** `matched`: a side is a plain value, which `artifact_plain_match` matches at read time. */
+  link: "declared" | "matched" | "unobserved";
   prov: Provenance;
 }
 export interface ArtifactGraph {
+  pipelines: PipelineRowDraft[];
   artifacts: ArtifactRowDraft[];
   versions: VersionRowDraft[];
   steps: StepDraft[];
@@ -79,22 +89,37 @@ function versionOf(r: ArtifactRefDraft): VersionRef {
   return { kind: r.kind, ref: r.ref, versionKey: versionKeyOf(r) };
 }
 
+/** `ingest.*` and `data.write` steps: they declare what they wrote, so a failed one gives no outputs (7-1). */
+const WRITER_STEP_KINDS: ReadonlySet<StepDraft["kind"]> = new Set([
+  "parse",
+  "chunk",
+  "embed",
+  "upsert",
+  "delete",
+  "data-write",
+]);
+
 /**
  * The edges of one step as `[input, output]` pairs, either side absent (see `EdgeDraft`): always
- * `input -> step` and `step -> output`, plus the explicit `input_i -> output_i` pair when the step
- * derives by pairs. A failed step keeps its inputs and drops its outputs, so no pair either.
+ * `input -> step` and `step -> output`, plus a pair when the step derives by pairs (positional for
+ * an upsert or an embedding, as declared for a generic step; `all` gives none). A failed `ingest.*`
+ * keeps its inputs and drops its outputs and pairs; a failed generic step keeps what it declared
+ * (7-2a writes only the outputs produced before the failure).
  */
 function stepLinks(
   s: StepDraft,
 ): { input?: ArtifactRefDraft; output?: ArtifactRefDraft }[] {
-  const outputs = s.status === "failed" ? [] : s.outputs;
-  const pairs =
-    s.derivation === "pairs"
-      ? outputs.flatMap((output, i) => {
-          const input = s.inputs[i];
-          return input === undefined ? [] : [{ input, output }];
-        })
-      : [];
+  const dropOutputs = s.status === "failed" && WRITER_STEP_KINDS.has(s.kind);
+  const outputs = dropOutputs ? [] : s.outputs;
+  let pairs: { input: ArtifactRefDraft; output: ArtifactRefDraft }[] = [];
+  if (!dropOutputs && s.derivation === "pairs") {
+    pairs = outputs.flatMap((output, i) => {
+      const input = s.inputs[i];
+      return input === undefined ? [] : [{ input, output }];
+    });
+  } else if (!dropOutputs && s.derivation === "explicit") {
+    pairs = s.pairs ?? [];
+  }
   return [
     ...s.inputs.map((input) => ({ input })),
     ...outputs.map((output) => ({ output })),
@@ -105,19 +130,17 @@ function stepLinks(
 /**
  * The writer name of the namespace of an artifact a step touches: only the step that writes it, and
  * only when it worked (`upsert` or `delete` for a chunk, `parse` for a document, `data-write` for a
- * record). None for an artifact the step only reads, derives or did not write.
+ * record). None for an artifact the step only reads, derives or did not write, for a generic step
+ * and for a kind a client declared.
  */
 function namespaceOf(s: StepDraft, r: ArtifactRefDraft): string | undefined {
   if (s.status === "failed") return undefined;
-  const writers: Record<
-    ArtifactRefDraft["kind"],
-    readonly StepDraft["kind"][]
-  > = {
+  const writers: Readonly<Record<string, readonly StepDraft["kind"][]>> = {
     chunk: ["upsert", "delete"],
     document: ["parse"],
     record: ["data-write"],
   };
-  return writers[r.kind].includes(s.kind) ? s.serviceName : undefined;
+  return writers[r.kind]?.includes(s.kind) === true ? s.serviceName : undefined;
 }
 
 /** Artifacts and versions named by the edges of a graph, folded by rules that do not depend on the order. */
@@ -169,12 +192,14 @@ class Registry {
   }
 }
 
-/** Ids of the chunks the `ingest.chunk` steps of each trace name, also when the step failed. */
+/** Ids of the chunks the `ingest.chunk` steps of each trace name; a failed one declared none (7-1 review). */
 function chunksNamedByTrace(
   steps: readonly StepDraft[],
 ): Map<string, Set<string>> {
   const named = new Map<string, Set<string>>();
-  for (const s of steps.filter((x) => x.kind === "chunk")) {
+  for (const s of steps.filter(
+    (x) => x.kind === "chunk" && x.status !== "failed",
+  )) {
     const ids = named.get(s.traceId) ?? new Set<string>();
     for (const o of s.outputs) ids.add(o.ref);
     named.set(s.traceId, ids);
@@ -200,6 +225,51 @@ function unobservedEdges(
       prov: s.prov,
     }));
 }
+
+/** The smaller of two texts by UTF-8 bytes; the one that exists when the other does not. */
+function smallest(
+  a: string | undefined,
+  b: string | undefined,
+): string | undefined {
+  if (a === undefined || b === undefined) return a ?? b;
+  return compareBytes(a, b) <= 0 ? a : b;
+}
+
+/** The pipeline run a step names, as a row; a parent that is the pipeline itself is no parent. */
+function pipelineRowOf(s: StepDraft, p: NonNullable<StepDraft["pipeline"]>) {
+  const row: PipelineRowDraft = { ref: p.ref, prov: s.prov };
+  if (p.name !== undefined) row.name = p.name;
+  if (p.parentRef !== undefined && p.parentRef !== p.ref) {
+    row.parentRef = p.parentRef;
+  }
+  return row;
+}
+
+/** Two sightings of one run: the smallest name and the smallest parent, whatever the order. */
+function foldPipeline(a: PipelineRowDraft, b: PipelineRowDraft) {
+  const row: PipelineRowDraft = { ref: a.ref, prov: a.prov };
+  const name = smallest(a.name, b.name);
+  const parentRef = smallest(a.parentRef, b.parentRef);
+  if (name !== undefined) row.name = name;
+  if (parentRef !== undefined) row.parentRef = parentRef;
+  return row;
+}
+
+/** Pipeline runs named by the steps, folded by rules that do not depend on the order. */
+function pipelinesOf(steps: readonly StepDraft[]): PipelineRowDraft[] {
+  const rows = new Map<string, PipelineRowDraft>();
+  for (const s of steps) {
+    if (s.pipeline === undefined) continue;
+    const row = pipelineRowOf(s, s.pipeline);
+    const known = rows.get(row.ref);
+    rows.set(row.ref, known === undefined ? row : foldPipeline(known, row));
+  }
+  return [...rows.values()];
+}
+
+/** Matched when a side of the row is a plain value (`kind ''`), else declared. */
+const linkOf = (input?: ArtifactRefDraft, output?: ArtifactRefDraft) =>
+  input?.kind === "" || output?.kind === "" ? "matched" : "declared";
 
 /**
  * Graph of the steps of any number of traces. A step with an unnamed input or output has no edge
@@ -228,7 +298,7 @@ export function buildArtifactGraph(
         stepSpanId: s.spanId,
         ...(input === undefined ? {} : { input: registry.touch(s, input) }),
         ...(output === undefined ? {} : { output: registry.touch(s, output) }),
-        link: "declared",
+        link: linkOf(input, output),
         prov: s.prov,
       });
     }
@@ -246,6 +316,7 @@ export function buildArtifactGraph(
     }
   }
   return {
+    pipelines: pipelinesOf(steps),
     artifacts: [...registry.artifacts.values()],
     versions: [...registry.versions.values()],
     steps,
