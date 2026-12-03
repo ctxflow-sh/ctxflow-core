@@ -44,14 +44,16 @@
  *    The turn also takes the user the trace names (`user.id`, smallest `userRef`), for S2.
  * 7. Operations (HTTP, database and MCP calls) are united and tied to their tool call, turn or
  *    nothing by `operations.ts`; they never create a turn.
- * 8. Steps (ADR-019 rule 14, 7-2b). A span that is a step (`ctxflow.step.name`, `ingest.*`,
- *    `data.write`...) cuts its subtree as a scope; a span belongs to the nearest step above it. The
- *    outer scope (what is outside every step) goes through rules 1-7 as a trace without steps, so
- *    a trace with no step is unchanged, and a pipeline opened inside a chat turn keeps the chat turn.
- *    Inside a step each agent with no agent above it is the root of a turn, and the others fold as in
- *    rule 2; a CHAIN makes no turn, no turn is synthesized, a turn has no conversation and carries
- *    the step span; a tool call, item or LLM call belongs to the turn whose root is its nearest
- *    ancestor (activity outside an agent has no turn and its tool calls and items are not stored).
+ * 8. Steps (ADR-019 rule 14, 7-2b). Every step (`ctxflow.step.name`, `ingest.*`, `data.write`...)
+ *    creates a scope and a span or operation takes the nearest step as `step_span_ref`. A scope with
+ *    no agent of its own is transparent: its LLM calls, tool calls, items and operations belong to the
+ *    scope around it, and with no turn around it the trace goes through rules 1-7 as without steps
+ *    (so a trace with no step is unchanged, a chat with a pipeline keeps its turn and tokens, and a
+ *    synthesized turn stays). A scope with an agent of its own gives one turn per agent that has no
+ *    agent above it (the others fold as in rule 2; no conversation, the step span), and the turn
+ *    around excludes that subtree: tools, items, operations and tokens. The tool and turn of an
+ *    operation are found going up to the first agent scope, crossing transparent ones. A candidate
+ *    completes at most one turn, and one that wraps several turns lends nothing.
  */
 import {
   clusterBySpan,
@@ -871,6 +873,47 @@ function dedupTurn(
   };
 }
 
+/**
+ * The candidates each root of a step scope may complete; a candidate goes to at most one root. One
+ * under a root belongs to it. One above roots belongs to the only root below it, and lends nothing
+ * when it wraps several (a `CHAIN` around sibling agents has no usage of their own). One that is a
+ * peer (no root above or below) goes to the root it overlaps most.
+ */
+function lendCandidates(
+  merged: readonly TurnDraft[],
+  roots: readonly TurnDraft[],
+  rootIds: ReadonlySet<string>,
+  index: SpanIndex,
+): Map<string, TurnDraft[]> {
+  const out = new Map<string, TurnDraft[]>();
+  const give = (root: string, o: TurnDraft): void => {
+    out.set(root, [...(out.get(root) ?? []), o]);
+  };
+  for (const o of merged) {
+    if (rootIds.has(o.rootSpanId)) continue;
+    const above = index.findAncestor(o.rootSpanId, (a) => rootIds.has(a));
+    if (above !== undefined) {
+      give(above, o);
+      continue;
+    }
+    const below = roots.filter((r) =>
+      index.isAncestor(o.rootSpanId, r.rootSpanId),
+    );
+    if (below.length > 1) continue;
+    const [only] = below;
+    if (only !== undefined) {
+      give(only.rootSpanId, o);
+      continue;
+    }
+    const [best] = roots
+      .map((r) => ({ r, near: overlap(turnInterval(r), turnInterval(o)) }))
+      .filter((p) => p.near >= SAME_TURN_OVERLAP)
+      .sort((a, b) => b.near - a.near);
+    if (best !== undefined) give(best.r.rootSpanId, o);
+  }
+  return out;
+}
+
 /** The turns of one step scope: the same entities as a trace, and who owns which span. */
 interface ScopeEntities extends TurnEntities {
   spanMap: ReadonlyMap<string, string>;
@@ -918,17 +961,9 @@ function dedupStep(
     (a, b) =>
       startOf(a) - startOf(b) || a.rootSpanId.localeCompare(b.rootSpanId),
   );
-  // A candidate that is not a root can only complete the root it is under, or one of no root.
+  const lent = lendCandidates(merged, roots, rootIds, index);
   const completed = roots.map((root) =>
-    completeTurn(
-      root,
-      merged.filter((o) => {
-        if (o === root || rootIds.has(o.rootSpanId)) return false;
-        const above = index.findAncestor(o.rootSpanId, (a) => rootIds.has(a));
-        return above === undefined || above === root.rootSpanId;
-      }),
-      index,
-    ),
+    completeTurn(root, lent.get(root.rootSpanId) ?? [], index),
   );
   const owners = new Map<string, string>();
   for (const { turn, members } of completed) {
@@ -983,14 +1018,20 @@ function linkRecordWrites(
   drafts: readonly Entities[],
   index: SpanIndex,
   spanMap: ReadonlyMap<string, string>,
+  agentScopeOf: ScopeOf,
 ): RecordWriteLink[] {
   const seen = new Map<string, RecordWriteLink>();
   for (const e of drafts.flatMap((d) => d.sourceEvents)) {
     if (e.traceRef === undefined || e.spanRef === undefined) continue;
     const key = `${e.traceRef}/${e.spanRef}`;
     if (seen.has(key)) continue;
+    const scope = agentScopeOf(e.spanRef);
     const tool = index.findAncestor(e.spanRef, (a) => spanMap.has(a));
-    const toolSpanRef = tool === undefined ? undefined : spanMap.get(tool);
+    // A tool above an agent scope is not the tool of what runs in it.
+    const toolSpanRef =
+      tool === undefined || agentScopeOf(tool) !== scope
+        ? undefined
+        : spanMap.get(tool);
     seen.set(key, {
       traceId: e.traceRef,
       spanRef: e.spanRef,
@@ -1034,6 +1075,8 @@ interface Scopes {
   turnOf(spanId: string): string | undefined;
   /** Step span the span runs in; undefined outside any step. */
   stepOf: ScopeOf;
+  /** Nearest step with an agent of its own above the span (itself included); undefined for none. */
+  agentScopeOf: ScopeOf;
 }
 
 /**
@@ -1045,7 +1088,15 @@ function dedupScoped(
   index: SpanIndex,
   stepSpans: ReadonlySet<string>,
 ): TurnEntities & { spanMap: ReadonlyMap<string, string> } & Scopes {
-  const scopeOf = stepScopeOf(stepSpans, index);
+  const stepOf = stepScopeOf(stepSpans, index);
+  // A step with no agent of its own is transparent: what runs in it belongs to the scope around it.
+  const agentSteps = new Set(
+    drafts
+      .flatMap((d) => d.turns)
+      .filter((t) => t.kind === "agent")
+      .flatMap((t) => stepOf(t.rootSpanId) ?? []),
+  );
+  const scopeOf = stepScopeOf(agentSteps, index);
   const buckets = scopeDrafts(drafts, scopeOf);
   const outer = dedupTurn([buckets.get(undefined) ?? emptyEntities()], index);
   const outerRoot = outer.turns[0]?.rootSpanId;
@@ -1086,7 +1137,8 @@ function dedupScoped(
       ...found.flatMap((f) => [...f.spanMap]),
     ]),
     turnOf,
-    stepOf: scopeOf,
+    stepOf,
+    agentScopeOf: scopeOf,
   };
 }
 
@@ -1109,11 +1161,19 @@ export function dedup(
     const { spanMap, ...single } = dedupTurn(drafts, index);
     const root = single.turns[0]?.rootSpanId;
     core = { ...single, spanMap };
-    scopes = { turnOf: () => root, stepOf: () => undefined };
+    scopes = {
+      turnOf: () => root,
+      stepOf: () => undefined,
+      agentScopeOf: () => undefined,
+    };
   } else {
-    const { turnOf, stepOf, ...scoped } = dedupScoped(drafts, index, stepSpans);
+    const { turnOf, stepOf, agentScopeOf, ...scoped } = dedupScoped(
+      drafts,
+      index,
+      stepSpans,
+    );
     core = scoped;
-    scopes = { turnOf, stepOf };
+    scopes = { turnOf, stepOf, agentScopeOf };
   }
   const spanMap = core.spanMap;
   const operations = resolveOperations(
@@ -1121,7 +1181,12 @@ export function dedup(
     index,
     { ...scopes, toolSpanOf: (s) => spanMap.get(s) },
   );
-  const recordWrites = linkRecordWrites(drafts, index, spanMap);
+  const recordWrites = linkRecordWrites(
+    drafts,
+    index,
+    spanMap,
+    scopes.agentScopeOf,
+  );
   // A `data.write` under a tool is a write of that tool (D17).
   const written = new Map<string, "write"[]>();
   for (const w of recordWrites) {

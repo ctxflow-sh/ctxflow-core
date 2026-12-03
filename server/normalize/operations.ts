@@ -43,6 +43,8 @@ export interface OperationContext {
   turnOf(spanId: string): string | undefined;
   /** Step span the span runs in; undefined outside any step. */
   stepOf(spanId: string): string | undefined;
+  /** Nearest step with an agent of its own above the span (itself included); a tool call outside it is not the span's tool. */
+  agentScopeOf(spanId: string): string | undefined;
   /** Final span of the tool call that `spanId` is (or was merged into); undefined for any other span. */
   toolSpanOf(spanId: string): string | undefined;
 }
@@ -319,7 +321,12 @@ export function resolveOperations(
       op.spanRef,
       (a) => context.toolSpanOf(a) !== undefined,
     );
-    const toolSpan = tool === undefined ? undefined : context.toolSpanOf(tool);
+    // A tool above an agent scope is not the tool of what runs in it.
+    const toolSpan =
+      tool === undefined ||
+      context.agentScopeOf(tool) !== context.agentScopeOf(op.spanRef)
+        ? undefined
+        : context.toolSpanOf(tool);
     if (toolSpan !== undefined) resolved.toolSpanRef = toolSpan;
     // Its tool's turn, else the turn above it, else none (App calls).
     const turn = context.turnOf(toolSpan ?? op.spanRef);
