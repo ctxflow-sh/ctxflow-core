@@ -224,6 +224,7 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
             :turn-to="turnTo"
             :run-to="runTo"
             :chain="chain"
+            hide-steps
           />
         </section>
         <section class="flex flex-col gap-2" data-testid="run-steps">
