@@ -240,6 +240,8 @@ export interface TurnNode {
   seq: number | null;
   conversationRef: string | null;
   conversationTitle: string | null;
+  /** ISO 8601 first time the conversation was seen; null with no conversation. It names an untitled conversation (`displayName`). */
+  conversationStartedAt: string | null;
   startedAt: string | null;
   depth: number;
 }

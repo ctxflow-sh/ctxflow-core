@@ -1879,11 +1879,26 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     );
     expect(expanded.nodes.length).toBeLessThanOrEqual(40);
     expect(expanded.bounds.nodesCut).toBeGreaterThan(0);
+    // C3: the members that do not fit stay in a remainder group; the steps after them are not lost.
+    const remainder = expanded.nodes.find(
+      (n) => n.type === "group" && n.groupKey === groupNode.groupKey,
+    );
+    expect(remainder?.type === "group" ? remainder.count : 0).toBeGreaterThan(
+      0,
+    );
     expect(
-      expanded.nodes.some(
-        (n) => n.type === "group" && n.groupKey === groupNode.groupKey,
-      ),
-    ).toBe(false);
+      expanded.nodes.filter((n) => n.type === "step").map((n) => n.name),
+    ).toEqual(expect.arrayContaining(["split", "embed", "dedup"]));
+    expect(
+      expanded.nodes.filter((n) => n.type === "turn").length,
+    ).toBeGreaterThan(0);
+    const shownChunks = expanded.nodes.filter(
+      (n) => n.type === "artifact" && n.kind === "chunk",
+    ).length;
+    expect(shownChunks).toBeGreaterThan(0);
+    expect(
+      shownChunks + (remainder?.type === "group" ? remainder.count : 0),
+    ).toBe(groupNode.count);
 
     // A small run ends at the turn that retrieved its chunk, with the version it read.
     const miniRun = byName.get("mini");

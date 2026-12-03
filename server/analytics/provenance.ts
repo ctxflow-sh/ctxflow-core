@@ -743,6 +743,7 @@ const turnRows = z.array(
     started_at: z.string().nullable(),
     conversation_ref: z.string().nullable(),
     conversation_title: z.string().nullable(),
+    conversation_started_at: z.string().nullable(),
   }),
 );
 
@@ -756,7 +757,8 @@ async function readTurnNodes(
   const rows = turnRows.parse(
     await tx.execute(sql`
       select t.id, t.ref, t.seq, ${ISO("t.started_at")} as started_at,
-             c.ref as conversation_ref, c.title as conversation_title
+             c.ref as conversation_ref, c.title as conversation_title,
+             ${ISO("c.first_seen")} as conversation_started_at
       from turn t
       left join conversation c on c.tenant_id = t.tenant_id and c.project_id = t.project_id
                               and c.environment_id = t.environment_id and c.id = t.conversation_id
@@ -770,6 +772,7 @@ async function readTurnNodes(
       seq: r.seq,
       conversationRef: r.conversation_ref,
       conversationTitle: r.conversation_title,
+      conversationStartedAt: r.conversation_started_at,
       startedAt: r.started_at,
     });
   }
@@ -796,9 +799,19 @@ async function readCandidates(
 }
 
 /** The graph as the grouping and the limits see it: nodes by id, edges, and what each may hide. */
+/** A group the caller asked to expand: how to fold members back into it when the node cap leaves no room. */
+interface ExpandedGroup {
+  group: Omit<GroupNode, "id" | "count" | "states" | "depth">;
+  anchor: { id: string; role: Role };
+  edgeKind: ProvenanceEdge["kind"];
+  /** The members left visible, in the order the group gave them. */
+  shown: readonly ProvenanceNode[];
+}
+
 interface Draft {
   nodes: Map<string, ProvenanceNode>;
   edges: ProvenanceEdge[];
+  expanded: ExpandedGroup[];
 }
 
 const artifactOf = (d: Draft, nodeId: string): ArtifactNode | undefined => {
@@ -859,10 +872,20 @@ function hideMembers(
   )
     return;
   const hidden = expanded ? visible.slice(MAX_EXPANDED_GROUP) : visible;
+  if (expanded) {
+    d.expanded.push({
+      group,
+      anchor,
+      edgeKind,
+      shown: visible.slice(0, MAX_EXPANDED_GROUP),
+    });
+  }
   if (hidden.length === 0) return;
   const ids = new Set(hidden.map((m) => m.id));
   const id = `group:${group.groupKey}`;
-  const states: Partial<Record<VersionState, number>> = {};
+  const known = d.nodes.get(id);
+  const states: Partial<Record<VersionState, number>> =
+    known?.type === "group" ? { ...known.states } : {};
   for (const m of hidden) {
     if (m.type === "artifact") {
       states[m.versionState] = (states[m.versionState] ?? 0) + 1;
@@ -871,9 +894,12 @@ function hideMembers(
   d.nodes.set(id, {
     ...group,
     id,
-    count: hidden.length,
+    count: hidden.length + (known?.type === "group" ? known.count : 0),
     states,
-    depth: Math.min(...hidden.map((m) => m.depth)),
+    depth: Math.min(
+      ...hidden.map((m) => m.depth),
+      ...(known?.type === "group" ? [known.depth] : []),
+    ),
   });
   const outputs = anchor.role === "outputs";
   const first = d.edges.find((e) =>
@@ -885,13 +911,15 @@ function hideMembers(
   // (or arrive at) the group, one per other end, so the walk goes on past the group.
   d.edges = moveEdgesToGroup(d.edges, ids, id, anchor.id);
   for (const m of hidden) d.nodes.delete(m.id);
-  d.edges.push({
-    ...(first ?? emptyEdge()),
-    id: `${id}:edge`,
-    kind: edgeKind,
-    from: outputs ? anchor.id : id,
-    to: outputs ? id : anchor.id,
-  });
+  if (!d.edges.some((e) => e.id === `${id}:edge`)) {
+    d.edges.push({
+      ...(first ?? emptyEdge()),
+      id: `${id}:edge`,
+      kind: edgeKind,
+      from: outputs ? anchor.id : id,
+      to: outputs ? id : anchor.id,
+    });
+  }
 }
 
 function emptyEdge(): ProvenanceEdge {
@@ -1064,8 +1092,46 @@ function compareNodes(a: ProvenanceNode, b: ProvenanceNode): number {
   );
 }
 
+/**
+ * Folds the members of expanded groups that do not fit back into their group (a remainder group), so
+ * the structure of the graph (steps, groups, the nodes on the path from the start) is never emptied by
+ * the members of one group. The room for members is what the cap leaves after every other node.
+ */
+function foldExpandedOverCap(d: Draft): void {
+  if (d.expanded.length === 0) return;
+  const live = d.expanded.map((x) => ({
+    ...x,
+    shown: x.shown.filter((m) => d.nodes.has(m.id)),
+  }));
+  // A member can be shown by two groups (an output of one step, an input of the next): counted once.
+  const members = [
+    ...new Map(live.flatMap((x) => x.shown).map((m) => [m.id, m])).values(),
+  ].sort(compareNodes);
+  const base = d.nodes.size - members.length;
+  let room = Math.max(0, MAX_PROVENANCE_NODES - base);
+  // A group without a remainder node needs one more node when some of its members are folded.
+  for (let again = true; again;) {
+    const keep = new Set(members.slice(0, room).map((m) => m.id));
+    const needed = live.filter(
+      (x) =>
+        x.shown.some((m) => !keep.has(m.id)) &&
+        !d.nodes.has(`group:${x.group.groupKey}`),
+    ).length;
+    const next = Math.max(0, MAX_PROVENANCE_NODES - base - needed);
+    again = next < room;
+    room = next;
+  }
+  const keep = new Set(members.slice(0, room).map((m) => m.id));
+  for (const x of live) {
+    const folded = x.shown.filter((m) => !keep.has(m.id));
+    if (folded.length === 0) continue;
+    hideMembers(d, x.group, folded, x.anchor, x.edgeKind, false);
+  }
+}
+
 /** At most `MAX_PROVENANCE_NODES` nodes, the nearest to the start first. */
 function capNodes(d: Draft): void {
+  foldExpandedOverCap(d);
   const kept = new Set(
     [...d.nodes.values()]
       .sort(compareNodes)
@@ -1218,7 +1284,7 @@ async function describe(
   const turnNodes = await readTurnNodes(tx, chain, [
     ...new Set(consumed.map((c) => c.turnId)),
   ]);
-  const draft: Draft = { nodes: new Map(), edges: [] };
+  const draft: Draft = { nodes: new Map(), edges: [], expanded: [] };
   for (const [key, n] of versions) {
     const node = artifactNodeOf(key, n, book, facts, candidates);
     if (node !== undefined) draft.nodes.set(key, node);
