@@ -334,13 +334,13 @@ describe("RLS of the provenance graph (real ingest of the spike fixture with its
     await waitNormalized(admin, other);
 
     // RLS is tenant and project: the app role of tenant A sees both environments.
-    const rows = (await app.begin(async (tx) => {
+    const rows = await app.begin(async (tx) => {
       await tx`select set_config('app.tenant_id', ${va.tenantId}, true)`;
       await tx`select set_config('app.project_id', ${va.projectId}, true)`;
       return tx<{ environment_id: string; hash: string }[]>`
         select environment_id, hash from artifact_version_live
         where artifact_ref = 'shared-chunk' order by hash`;
-    })) as { environment_id: string; hash: string }[];
+    });
     expect(rows).toEqual([
       { environment_id: va.environmentId, hash: hashA },
       { environment_id: other.environmentId, hash: hashB },
