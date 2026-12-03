@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** One pipeline run: its steps as a tree and the graph of what came of it, down to the turns that received it (7-3). */
+/** One pipeline run: the graph of what came of it, down to the turns that received it, and below it its steps in the view the reader chose (7-3). */
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import type { LocationQueryRaw } from "vue-router";
 import type { PipelineRunDetail } from "#shared/pipelines";
@@ -15,12 +15,13 @@ import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isAbort, isNotFound } from "@/lib/errors";
 import { formatDateTime, formatSeconds } from "@/lib/format";
-import { countsText } from "@/lib/pipeline-steps";
+import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
 
-const TABS = [
-  { id: "steps", label: "Steps" },
-  { id: "graph", label: "Graph" },
-] as const;
+const STEP_VIEW_LABELS: Record<StepsView, string> = {
+  name: "By step",
+  worker: "By worker",
+  time: "By time",
+};
 
 const view = await useEnvironmentView();
 const route = useRoute();
@@ -57,17 +58,24 @@ const name = computed(() =>
 );
 useHead({ title: () => `${name.value} · Pipelines · ctxflow` });
 
-const tab = computed(() => (route.query.tab === "graph" ? "graph" : "steps"));
-const tabQuery = (id: string): LocationQueryRaw => ({
-  ...route.query,
-  tab: id === "steps" ? undefined : id,
-});
-const tabs = TABS.map((t) => ({ ...t, to: { query: tabQuery(t.id) } }));
-
-/** The run's graph is read when the Graph tab is open: forward, down to the turns. */
-const base = computed<ProvenanceStart | null>(() =>
-  tab.value === "graph" ? { start: "run", run: runRef } : null,
+/** The view of the steps, in the URL (`steps`); by step name when absent or not one of them. */
+const stepsView = computed<StepsView>(
+  () => STEP_VIEWS.find((v) => v === route.query.steps) ?? "name",
 );
+const stepsQuery = (id: StepsView): LocationQueryRaw => ({
+  ...route.query,
+  steps: id === "name" ? undefined : id,
+});
+const stepViewTabs = computed(() =>
+  STEP_VIEWS.map((id) => ({
+    id,
+    label: STEP_VIEW_LABELS[id],
+    to: { query: stepsQuery(id) },
+  })),
+);
+
+/** The run's graph: forward, down to the turns. */
+const base = ref<ProvenanceStart | null>({ start: "run", run: runRef });
 const chain = useProvenanceGraph(view.environmentId, base, "forward");
 const turnTo = (ref: string): string => view.pathOf(`turns/${ref}`);
 const runTo = (ref: string): string => view.pathOf(`pipelines/${ref}`);
@@ -178,11 +186,7 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
             /></span>
           </p>
         </header>
-        <AlertLine
-          v-if="unretried"
-          tone="failed"
-          :action="{ label: 'Graph', to: { query: tabQuery('graph') } }"
-        >
+        <AlertLine v-if="unretried" tone="failed">
           Step
           {{ displayName({ kind: "step", name: unretried.name }).label }}
           failed<template v-if="unretried.attempt !== null">
@@ -199,54 +203,8 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
             ></template
           >
         </AlertLine>
-        <LinkTabs
-          :tabs="tabs"
-          :current="tab"
-          label="Run"
-          testid="run-tabs"
-          item-testid="run-tab-"
-        />
-        <template v-if="tab === 'steps'">
-          <PipelineSteps
-            v-if="run.steps.length > 0"
-            :steps="run.steps"
-            :steps-truncated="run.stepsTruncated"
-            :turn-to="turnTo"
-          />
-          <p
-            v-else
-            class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-          >
-            This run has no steps.
-          </p>
-          <section v-if="run.children.length > 0" data-testid="run-children">
-            <h2 class="mb-1 text-sm font-medium">Child runs</h2>
-            <ul
-              class="divide-y divide-border rounded-lg border border-border bg-card"
-            >
-              <li
-                v-for="c in run.children"
-                :key="c.ref"
-                class="px-4 py-2 text-sm"
-              >
-                <NuxtLink
-                  :to="runTo(c.ref)"
-                  class="text-primary underline-offset-2 hover:underline"
-                  data-testid="run-child"
-                  >{{ childName(c) }}</NuxtLink
-                >
-                <span class="ml-2 text-muted-foreground">{{
-                  c.status === "failed"
-                    ? `${c.failedSteps} failed`
-                    : c.open
-                      ? "open"
-                      : "ok"
-                }}</span>
-              </li>
-            </ul>
-          </section>
-        </template>
-        <template v-else>
+        <section class="flex flex-col gap-2" data-testid="run-graph">
+          <h2 class="text-sm font-medium">Graph</h2>
           <ViewError
             v-if="chain.error.value"
             what="the graph"
@@ -267,7 +225,58 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
             :run-to="runTo"
             :chain="chain"
           />
-        </template>
+        </section>
+        <section class="flex flex-col gap-2" data-testid="run-steps">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-medium">Steps</h2>
+            <LinkTabs
+              :tabs="stepViewTabs"
+              :current="stepsView"
+              label="Steps view"
+              testid="steps-view"
+              item-testid="steps-view-"
+            />
+          </div>
+          <PipelineSteps
+            v-if="run.steps.length > 0"
+            :steps="run.steps"
+            :steps-truncated="run.stepsTruncated"
+            :turn-to="turnTo"
+            :view="stepsView"
+          />
+          <p
+            v-else
+            class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+          >
+            This run has no steps.
+          </p>
+        </section>
+        <section v-if="run.children.length > 0" data-testid="run-children">
+          <h2 class="mb-1 text-sm font-medium">Child runs</h2>
+          <ul
+            class="divide-y divide-border rounded-lg border border-border bg-card"
+          >
+            <li
+              v-for="c in run.children"
+              :key="c.ref"
+              class="px-4 py-2 text-sm"
+            >
+              <NuxtLink
+                :to="runTo(c.ref)"
+                class="text-primary underline-offset-2 hover:underline"
+                data-testid="run-child"
+                >{{ childName(c) }}</NuxtLink
+              >
+              <span class="ml-2 text-muted-foreground">{{
+                c.status === "failed"
+                  ? `${c.failedSteps} failed`
+                  : c.open
+                    ? "open"
+                    : "ok"
+              }}</span>
+            </li>
+          </ul>
+        </section>
       </div>
     </EnvironmentGate>
   </div>

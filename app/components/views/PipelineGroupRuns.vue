@@ -1,0 +1,80 @@
+<script setup lang="ts">
+/** The runs of one open group of the grouped list: the first page, and the next ones on request. */
+import type { RouteLocationRaw } from "vue-router";
+import type { PipelineRunPage, PipelineRunSummary } from "#shared/pipelines";
+import PipelineRunList from "@/components/views/PipelineRunList.vue";
+import ViewError from "@/components/views/ViewError.vue";
+import { Button } from "@/components/ui/button";
+
+const props = defineProps<{
+  environmentId: string;
+  /** Filters, range, `groupBy` and `group` of the API for this group's runs. */
+  query: Record<string, string | number | undefined>;
+  rowTo: (row: PipelineRunSummary) => RouteLocationRaw;
+}>();
+
+const url = `/api/environments/${encodeURIComponent(props.environmentId)}/pipelines`;
+const {
+  data: first,
+  error,
+  refresh,
+} = useFetch<PipelineRunPage>(url, {
+  query: computed(() => ({ ...props.query, limit: 20 })),
+});
+/** Runs of the later pages, and the cursor that leads to the next one. */
+const more = ref<PipelineRunSummary[]>([]);
+const cursor = ref<string | null>(null);
+watch(
+  first,
+  (page) => {
+    more.value = [];
+    cursor.value = page?.nextCursor ?? null;
+  },
+  { immediate: true },
+);
+const rows = computed(() => [...(first.value?.items ?? []), ...more.value]);
+const loading = ref(false);
+const moreError = ref(false);
+async function loadMore(): Promise<void> {
+  if (cursor.value === null || loading.value) return;
+  loading.value = true;
+  moreError.value = false;
+  try {
+    const page = await $fetch<PipelineRunPage>(url, {
+      query: { ...props.query, limit: 20, cursor: cursor.value },
+    });
+    more.value = [...more.value, ...page.items];
+    cursor.value = page.nextCursor;
+  } catch {
+    moreError.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="p-2" data-testid="pipeline-group-runs">
+    <ViewError v-if="error" what="the runs of this group" @retry="refresh()" />
+    <PipelineRunList v-else-if="rows.length > 0" :rows="rows" :row-to="rowTo" />
+    <p v-else-if="first" class="p-2 text-sm text-muted-foreground">
+      No runs in this group.
+    </p>
+    <div v-if="cursor !== null" class="flex items-center gap-3 pt-2">
+      <Button
+        variant="outline"
+        size="sm"
+        :disabled="loading"
+        data-testid="pipeline-group-more"
+        @click="loadMore"
+        >Show more</Button
+      >
+      <span
+        v-if="moreError"
+        class="text-sm text-destructive"
+        data-testid="pipeline-group-more-error"
+        >Could not load more runs.</span
+      >
+    </div>
+  </div>
+</template>

@@ -1,45 +1,41 @@
 /**
- * Helpers of the steps of a run (7-3): the tree by `parentSpanRef` and the words for the counts of
+ * Helpers of the steps of a run (7-3): how they group for the view selector and the words for the counts of
  * artifacts a step took and made. Pure; the page owns the data.
  */
 import type { ArtifactCount, StepView } from "#shared/pipelines";
 
-/** Levels of nesting drawn; deeper steps stay flat at the last level. */
-const MAX_STEP_LEVELS = 4;
+/** How the steps of a run are listed: one row per step name, per worker, or all by start time. */
+export const STEP_VIEWS = ["name", "worker", "time"] as const;
+export type StepsView = (typeof STEP_VIEWS)[number];
 
-export interface StepRow {
-  step: StepView;
-  /** Nesting level, 0 at the top, at most `MAX_STEP_LEVELS - 1`. */
-  level: number;
-  /** The step runs inside another one. */
-  nested: boolean;
+/** The steps of one group: they keep the order of the run (start time). */
+export interface StepGroup {
+  /** Step name or worker (`service.name`); `""` for steps with no worker. */
+  key: string;
+  steps: StepView[];
+  /** Failed and no later attempt took over. */
+  failed: number;
+  /** Failed and a later attempt took over. */
+  retried: number;
 }
 
-/** Steps depth first: a step, then the steps that run inside it, each level by start time. */
-export function stepRows(steps: readonly StepView[]): StepRow[] {
-  const key = (traceId: string, span: string): string => `${traceId}:${span}`;
-  const present = new Set(steps.map((s) => key(s.traceId, s.spanId)));
-  const children = new Map<string, StepView[]>();
-  const top: StepView[] = [];
+/** The steps grouped by name or by worker, in the order of each group's first step. */
+export function groupSteps(
+  steps: readonly StepView[],
+  by: Exclude<StepsView, "time">,
+): StepGroup[] {
+  const groups = new Map<string, StepGroup>();
   for (const s of steps) {
-    const parent =
-      s.parentSpanRef === null ? null : key(s.traceId, s.parentSpanRef);
-    if (parent === null || !present.has(parent)) top.push(s);
-    else children.set(parent, [...(children.get(parent) ?? []), s]);
-  }
-  const rows: StepRow[] = [];
-  const visit = (s: StepView, depth: number): void => {
-    rows.push({
-      step: s,
-      level: Math.min(depth, MAX_STEP_LEVELS - 1),
-      nested: depth > 0,
-    });
-    for (const c of children.get(key(s.traceId, s.spanId)) ?? []) {
-      visit(c, depth + 1);
+    const key = by === "name" ? s.name : (s.serviceName ?? "");
+    const group = groups.get(key) ?? { key, steps: [], failed: 0, retried: 0 };
+    group.steps.push(s);
+    if (s.status === "failed") {
+      if (s.superseded) group.retried += 1;
+      else group.failed += 1;
     }
-  };
-  for (const s of top) visit(s, 0);
-  return rows;
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 function plural(n: number, word: string): string {
