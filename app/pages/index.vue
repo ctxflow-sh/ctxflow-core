@@ -44,12 +44,16 @@ async function mostRecent(): Promise<{
   environmentId: string;
 } | null> {
   const fetcher = useRequestFetch();
-  const lists = await Promise.all(
+  // A project whose request fails (403, 500) is skipped: `/` falls back to the project list.
+  const settled = await Promise.allSettled(
     (projects.value ?? []).map((p) =>
       fetcher<EnvironmentRow[]>(
         `/api/projects/${encodeURIComponent(p.id)}/environments`,
       ),
     ),
+  );
+  const lists = settled.flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
   );
   let newest: { row: EnvironmentRow; at: number } | null = null;
   for (const row of lists.flat()) {
