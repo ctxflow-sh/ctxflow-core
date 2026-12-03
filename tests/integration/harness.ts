@@ -190,6 +190,7 @@ export async function resetDerived(
     await tx`select last_seq from normalize_cursor where environment_id = ${env} for update`;
     await tx`delete from artifact_edge where environment_id = ${env}`;
     await tx`delete from step where environment_id = ${env}`;
+    await tx`delete from pipeline where environment_id = ${env}`;
     await tx`delete from artifact_version where environment_id = ${env}`;
     await tx`delete from artifact where environment_id = ${env}`;
     await tx`delete from index_event where environment_id = ${env}`;

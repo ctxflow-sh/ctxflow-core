@@ -7,7 +7,12 @@ import {
   waitNormalized,
   type RunningServer,
 } from "./harness.ts";
-import { pipelineBody } from "./pipeline-spans.ts";
+import {
+  pipelineBody,
+  requestBody,
+  stepSpan,
+  type OtlpSpan,
+} from "./pipeline-spans.ts";
 import { seedEnvironment, seedTenant, type Tenant } from "./seed.ts";
 
 let admin: postgres.Sql;
@@ -344,6 +349,140 @@ describe("RLS of the provenance graph (real ingest of the spike fixture with its
     expect(rows).toEqual([
       { environment_id: va.environmentId, hash: hashA },
       { environment_id: other.environmentId, hash: hashB },
+    ]);
+  }, 120_000);
+});
+
+/** Pipeline runs and the read surface of plain values (7-2b): a table and the views over it. */
+const pipelineRelations = [
+  "pipeline",
+  "pipeline_run",
+  "step_superseded",
+  "artifact_plain_match",
+  "artifact_edge_resolved",
+] as const;
+
+describe("RLS of the pipeline runs and the plain-value views (real step spans, in both tenants and in two environments of one)", () => {
+  let server: RunningServer;
+  let va: Tenant;
+  let vb: Tenant;
+
+  /** A run with a failed step that a retry took over, and a plain value that matches a declared artifact. */
+  const runSpans = (run: string, parent?: string, base = 0): OtlpSpan[] => {
+    const pipeline = {
+      id: run,
+      ...(parent === undefined ? {} : { parent }),
+    };
+    return [
+      stepSpan({
+        name: "make",
+        trace: base + 1,
+        span: base + 1,
+        pipeline,
+        outputs: [{ kind: "doc", id: "ref-1", hash: "r1" }],
+      }),
+      stepSpan({
+        name: "use",
+        trace: base + 2,
+        span: base + 2,
+        pipeline,
+        inputs: [{ id: "ref-1" }],
+      }),
+      stepSpan({
+        name: "ocr",
+        trace: base + 3,
+        span: base + 3,
+        attempt: 1,
+        failed: true,
+        pipeline,
+        inputs: [{ kind: "page", id: "pg-1" }],
+      }),
+      stepSpan({
+        name: "ocr",
+        trace: base + 3,
+        span: base + 4,
+        attempt: 2,
+        from: 2000,
+        to: 3000,
+        pipeline,
+        inputs: [{ kind: "page", id: "pg-1" }],
+      }),
+    ];
+  };
+
+  const send = async (tenant: Tenant, ...spans: OtlpSpan[]) => {
+    expect(
+      (await postTraces(server, tenant.secret, requestBody("svc", ...spans)))
+        .status,
+    ).toBe(200);
+    await waitNormalized(admin, tenant);
+  };
+
+  beforeAll(async () => {
+    server = await startServer();
+    va = await seedTenant(admin, "rls-pl-a");
+    vb = await seedTenant(admin, "rls-pl-b");
+    await send(va, ...runSpans("run-a"));
+    await send(vb, ...runSpans("run-b"));
+  }, 300_000);
+
+  afterAll(() => {
+    server?.process.kill("SIGTERM");
+  });
+
+  it.each(pipelineRelations)(
+    "%s has rows in both tenants and the app role reads only its own",
+    async (relation) => {
+      const ownA = await rowsOf(relation, va);
+      const ownB = await rowsOf(relation, vb);
+      expect(ownA).toBeGreaterThan(0);
+      expect(ownB).toBeGreaterThan(0);
+      const asA = await readView(relation, va, va);
+      expect(asA.tenants).toEqual([va.tenantId]);
+      expect(asA.rows).toBe(ownA);
+      expect(await readView(relation, vb, vb)).toMatchObject({ rows: ownB });
+      expect(await readView(relation, va, vb)).toEqual({
+        tenants: [],
+        rows: 0,
+      });
+    },
+  );
+
+  it("a child run of environment B with the same parent id as one of A is not a child of A's run (two environments of one tenant)", async () => {
+    const other = await seedEnvironment(admin, va, "rls-pl-env-b");
+    await send(va, ...runSpans("child-a", "shared-parent", 10));
+    await send(va, ...runSpans("shared-parent", undefined, 20));
+    await send(other, ...runSpans("child-b", "shared-parent", 30));
+    // RLS is tenant and project: the app role of tenant A sees both environments.
+    const rows = await app.begin(async (tx) => {
+      await tx`select set_config('app.tenant_id', ${va.tenantId}, true)`;
+      await tx`select set_config('app.project_id', ${va.projectId}, true)`;
+      return tx<
+        {
+          pipeline_ref: string;
+          environment_id: string;
+          parent_ref: string | null;
+          parent_env: string | null;
+        }[]
+      >`
+        select c.pipeline_ref, c.environment_id, c.parent_ref, p.environment_id as parent_env
+        from pipeline_run c left join pipeline_run p on p.pipeline_id = c.parent_pipeline_id
+        where c.pipeline_ref in ('child-a', 'child-b') order by c.pipeline_ref`;
+    });
+    // B has no run `shared-parent`: its child has no parent run, and A's child has A's.
+    expect(rows).toEqual([
+      {
+        pipeline_ref: "child-a",
+        environment_id: va.environmentId,
+        parent_ref: "shared-parent",
+        parent_env: va.environmentId,
+      },
+      {
+        pipeline_ref: "child-b",
+        environment_id: other.environmentId,
+        parent_ref: "shared-parent",
+        parent_env: null,
+      },
     ]);
   }, 120_000);
 });

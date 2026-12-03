@@ -13,6 +13,14 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import {
+  agentsInSteps,
+  httpSpan,
+  llmSpan,
+  requestBody,
+  spanOf,
+  type OtlpSpan,
+} from "./pipeline-spans.ts";
+import {
   seedEnvironment,
   seedSession,
   seedTenant,
@@ -988,4 +996,88 @@ describe("observer events: index.change and source.version (POST /v1/traces)", (
       await app.end();
     }
   }, 180_000);
+});
+
+describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
+  /** Posts the spans of one trace as a request and waits for the normalizer. */
+  async function send(tenant: Tenant, ...spans: OtlpSpan[]): Promise<void> {
+    const res = await postTraces(
+      server,
+      tenant.secret,
+      requestBody("svc", ...spans),
+    );
+    expect(res.status).toBe(200);
+    await waitNormalized(admin, tenant);
+  }
+
+  it("the spans of two agents in two steps, with no step or pipeline key, give one turn of the trace that owns every tool call, item and operation", async () => {
+    const tenant = await seedTenant(admin, "uc14-agents");
+    await send(tenant, ...agentsInSteps(1, false));
+    const turns = await admin<
+      { root_span_id: string; step_span_ref: string | null }[]
+    >`select root_span_id, step_span_ref from turn where environment_id = ${tenant.environmentId}`;
+    // Rule 2: the outermost agent, earliest first; the other agents are no turn of their own.
+    expect(turns).toEqual([{ root_span_id: spanOf(2), step_span_ref: null }]);
+    const tools = await admin<{ span_ref: string; root: string }[]>`
+      select c.span_ref, t.root_span_id as root from tool_call c join turn t on t.id = c.turn_id
+      where c.environment_id = ${tenant.environmentId} order by c.span_ref`;
+    expect(tools.map((t) => [t.span_ref, t.root])).toEqual([
+      [spanOf(3), spanOf(2)],
+      [spanOf(7), spanOf(2)],
+      [spanOf(12), spanOf(2)],
+    ]);
+    const ops = await admin<
+      { span_ref: string; step_span_ref: string | null; root: string | null }[]
+    >`select o.span_ref, o.step_span_ref, t.root_span_id as root
+      from call_operation o left join turn t on t.id = o.turn_id
+      where o.environment_id = ${tenant.environmentId} order by o.span_ref`;
+    expect(ops).toEqual([
+      { span_ref: spanOf(4), step_span_ref: null, root: spanOf(2) },
+      { span_ref: spanOf(9), step_span_ref: null, root: spanOf(2) },
+    ]);
+    const [steps] = await admin<{ n: number }[]>`
+      select (select count(*) from step where environment_id = ${tenant.environmentId})::int
+           + (select count(*) from pipeline where environment_id = ${tenant.environmentId})::int as n`;
+    expect(steps?.n).toBe(0);
+  });
+
+  it("a trace with only an LLM call gets its trace-root turn; a trace with only an HTTP call gives an App call with no turn", async () => {
+    const tenant = await seedTenant(admin, "uc14-plain");
+    await send(
+      tenant,
+      llmSpan({
+        trace: 1,
+        span: 1,
+        tokensIn: 7,
+        tokensOut: 8,
+      }),
+    );
+    await send(tenant, httpSpan({ trace: 2, span: 2 }));
+    const turns = await admin<
+      {
+        root_span_id: string;
+        method: string;
+        step_span_ref: string | null;
+        tokens_in: number | null;
+      }[]
+    >`select root_span_id, method, step_span_ref, tokens_in::int from turn where environment_id = ${tenant.environmentId}`;
+    expect(turns).toEqual([
+      {
+        root_span_id: spanOf(1),
+        method: "trace-root",
+        step_span_ref: null,
+        tokens_in: 7,
+      },
+    ]);
+    const ops = await admin<
+      {
+        span_ref: string;
+        turn_id: number | null;
+        step_span_ref: string | null;
+      }[]
+    >`select span_ref, turn_id, step_span_ref from call_operation where environment_id = ${tenant.environmentId}`;
+    expect(ops).toEqual([
+      { span_ref: spanOf(2), turn_id: null, step_span_ref: null },
+    ]);
+  });
 });
