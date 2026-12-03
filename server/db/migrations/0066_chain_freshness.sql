@@ -12,14 +12,14 @@
 --   no `t`                                                       unknown  no_retrieval_time
 --   no version (plain value, version unknown)                    unknown  no_version
 --   no write of the version in `W`                               unknown  not_written_before_read
---   a delete after `last_v`                                      stale    deleted
+--   a delete at or after `last_v`                                stale    deleted
 --   a write after `last_v` of another comparable version         stale    newer_version
 --   another version at or after `last_v` that is unknown, not
 --     comparable or written at the same instant                  unknown  unclear_later_write
 --   otherwise                                                    current  latest_at_read
 -- Comparable: both `v:` labels or both `h:` hashes (plain sha256 since 0046; `hashes_comparable` is
 -- gone); a label against a hash is not. `newer_step_id` is the
--- earliest step that outputs the newer version, from `artifact_edge`; null when no edge says it.
+-- earliest step that outputs the newer version after `last_v` and by the read, from `artifact_edge`; null when no edge says it.
 CREATE OR REPLACE FUNCTION "artifact_state_at"(
   p_tenant text, p_project text, p_environment text,
   p_artifact_ids bigint[], p_version_ids bigint[], p_t timestamptz)
@@ -98,7 +98,7 @@ LEFT JOIN LATERAL (
     FROM w
   )
   SELECT lv.last_v,
-         min(c.at) FILTER (WHERE c.cls = 'delete' AND c.at > lv.last_v) AS del_at,
+         min(c.at) FILTER (WHERE c.cls = 'delete' AND c.at >= lv.last_v) AS del_at,
          min(c.at) FILTER (WHERE c.cls = 'known' AND c.at > lv.last_v) AS newer_at,
          (array_agg(c.version_key ORDER BY c.at, c.ord)
             FILTER (WHERE c.cls = 'known' AND c.at > lv.last_v))[1] AS newer_key,
@@ -115,6 +115,7 @@ LEFT JOIN LATERAL (
   JOIN step st ON st.tenant_id = p_tenant AND st.project_id = p_project
               AND st.environment_id = p_environment AND st.id = ed.step_id
   WHERE nvv.id IS NOT NULL
+    AND coalesce(st.ended_at, st.started_at) > x.last_v AND coalesce(st.ended_at, st.started_at) <= tq.t_q
     AND ed.tenant_id = p_tenant AND ed.project_id = p_project AND ed.environment_id = p_environment
     AND ed.output_version_id = nvv.id AND ed.input_version_id IS NULL AND ed.step_id IS NOT NULL
   ORDER BY coalesce(st.ended_at, st.started_at), ed.id

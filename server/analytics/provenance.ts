@@ -1412,9 +1412,9 @@ export async function readProvenance(
     hopsCut,
   );
   // The freshness of the chain at the read (7-4): only for an item of an instrumented environment, over
-  // the nodes before they are grouped.
+  // the nodes before they are grouped. A forward walk holds the descendants, not the chain the agent read.
   const fresh =
-    query.start === "item" && instrumented
+    query.start === "item" && direction === "backward" && instrumented
       ? await chainFreshness(tx, chain, {
           nodes: [...graph.versions.entries()].map(([key, n]) => ({
             key,

@@ -2202,18 +2202,18 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
       ids: [id],
       hashes: [hash],
     });
-  /** A second `ocr` of the same page that writes t-1@T2 and ends at `at` plus `to` ms. */
-  const ocrAgain = (at: string, from: number, to: number) =>
+  /** Another `ocr` of the same page that writes t-1@`hash` and ends at `at` plus `to` ms; `n` tells the runs apart. */
+  const ocrAgain = (at: string, from: number, to: number, hash = "T2", n = 0) =>
     stepSpan({
       name: "ocr",
-      trace: 3,
-      span: 6,
+      trace: 3 + n,
+      span: 6 + n,
       at,
       from,
       to,
       pipeline,
       inputs: [{ kind: "page", id: "p-1", hash: "P1" }],
-      outputs: [{ kind: "text", id: "t-1", hash: "T2" }],
+      outputs: [{ kind: "text", id: "t-1", hash }],
     });
 
   /** A tenant with the pdf pipeline, the index write and one read of c-1 at 09:00:00; `more` is posted before the read. */
@@ -2325,13 +2325,38 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     expect((await chainOf(after.tenant, after.cookie)).chain).toMatchObject({
       state: "current",
     });
-    const same = await scenario("pv-uc19-same", [
-      requestBody("svc", ocrAgain("09:00:00", -500, 0)),
-    ]);
+    // A state event of d-1 with no step, 0.5 ms after the read start (written by hand: a span always has its
+    // step edge at the whole ms): only the 1 ms floor counts it before the read.
+    const same = await scenario("pv-uc19-same");
+    await admin`insert into source_event (tenant_id, project_id, environment_id, source_name, source_id,
+        kind, op, level, observed_at, source_hash, event_id, confidence, method, adapter, adapter_version, origin)
+      values (${same.tenant.tenantId}, ${same.tenant.projectId}, ${same.tenant.environmentId}, 'corpus', 'd-1',
+        'document', 'insert', 'N2', '2027-01-15T09:00:00.000500Z', ${hex("d")}, 'it-same-ms',
+        'observed', 'span', 'it', '1', 'pipeline')`;
     expect((await chainOf(same.tenant, same.cookie)).chain).toMatchObject({
       state: "stale",
       reason: "newer_version",
     });
+
+    // v1, v2, v1 again before the read: the last write of the version is the latest, so it is current.
+    const back = await scenario("pv-uc19-back", [
+      requestBody("svc", ocrAgain("08:30:00", 0, 1000)),
+      requestBody("svc", ocrAgain("08:45:00", 0, 1000, "T1", 1)),
+    ]);
+    const gBack = await chainOf(back.tenant, back.cookie);
+    expect(gBack.chain).toMatchObject({
+      state: "current",
+      reason: "judged_current",
+    });
+    expect(nodeNamed(gBack, "t-1").atRead).toMatchObject({
+      state: "current",
+      reason: "latest_at_read",
+    });
+
+    // Forward from the item holds its descendants, not what the agent read: no chain.
+    expect(
+      (await chainOf(before.tenant, before.cookie, "&direction=forward")).chain,
+    ).toBeNull();
 
     // The document deleted by another service before the read: deleted.
     const del = await scenario("pv-uc19-del", [
@@ -2356,6 +2381,21 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
       newerVersionLabel: null,
       newerStepId: null,
     });
+
+    // A delete at the same instant as the last write of the version wins.
+    const delSame = await scenario("pv-uc19-delsame", [
+      pipelineBody({
+        name: "ingest.delete",
+        service: "cleaner",
+        trace: 7,
+        span: 9,
+        at: "08:00:01",
+        sourceId: "d-1",
+      }),
+    ]);
+    expect((await chainOf(delSame.tenant, delSame.cookie)).chain).toMatchObject(
+      { state: "stale", reason: "deleted" },
+    );
 
     // A label written after a hash cannot be ordered against it: unknown, not stale (I3).
     const mixed = await scenario("pv-uc19-mixed", [
@@ -2681,6 +2721,33 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
       ["ocr-batch", [{ kind: "page", ref: "p-3", versionLabel: null }]],
     ]);
 
+    // A failed step with pair rows that passed p-1 on to t-8: only p-2 is not through.
+    const paired = await pdf2("pv-uc21-pairs", [
+      stepSpan({
+        name: "ocr-pair",
+        trace: 21,
+        span: 12,
+        at: "08:08:00",
+        pipeline: pl,
+        inputs: pages.slice(0, 2),
+        outputs: [{ kind: "text", id: "t-8", hash: "T8" }],
+        derived: [[0]],
+        failed: true,
+      }),
+    ]);
+    const pairedRun = (
+      await runsOfApi(paired.tenant, paired.cookie)
+    ).items.find((r) => r.name === "pdf2");
+    expect(pairedRun).toMatchObject({ status: "failed", notThrough: 2 });
+    const pairedDetail = await getJson<PipelineRunDetail>(
+      server,
+      paired.cookie,
+      `${api(paired.tenant)}/pipelines/${pairedRun?.ref}`,
+    );
+    expect(
+      pairedDetail.steps.find((s) => s.name === "ocr-pair")?.notThrough,
+    ).toEqual([{ kind: "page", ref: "p-2", versionLabel: null }]);
+
     // An upsert that failed with no pipeline and was done again in another trace: no omission; with no retry: one.
     const loose = await seedTenant(admin, "pv-uc21-loose");
     const looseCookie = await seedSession(admin, loose);
@@ -2722,6 +2789,38 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
         failed: true,
       }),
     );
+    // Two upserts of one trace, no pipeline: c-8 is read, c-9 failed and was not done again. The gap joins by trace.
+    await send(
+      loose,
+      pipelineBody({
+        name: "ingest.upsert",
+        service: "idx",
+        trace: 34,
+        span: 34,
+        at: "08:30:00",
+        ids: ["c-8"],
+        hashes: [hex("8")],
+      }),
+    );
+    await send(
+      loose,
+      pipelineBody({
+        name: "ingest.upsert",
+        service: "idx",
+        trace: 34,
+        span: 35,
+        at: "08:30:05",
+        ids: ["c-9"],
+        hashes: [hex("9")],
+        failed: true,
+      }),
+    );
+    await send(loose, chunkReadBody("2", "09:00:00", ["c-8"], [hex("8")]));
+    expect(
+      (await chainOf(loose, looseCookie, "", "2")).chain?.gaps,
+    ).toMatchObject([
+      { stepId: `step:${await stepIdOf(loose, spanOf(35))}`, notThrough: 1 },
+    ]);
     const byTrace = new Map(
       (await runsOfApi(loose, looseCookie)).items.map(
         (r) => [r.ref, r] as const,
