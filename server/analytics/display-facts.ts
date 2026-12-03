@@ -19,7 +19,7 @@ import type { TenantTx } from "../utils/tenant";
 import { logicalCallKey } from "./slice";
 
 /** `(a, b, c)` of bound values, for an `in` list. */
-function inList(values: readonly (string | number)[]): SQL {
+export function inList(values: readonly (string | number)[]): SQL {
   return sql`(${sql.join(
     values.map((v) => sql`${v}`),
     sql`, `,

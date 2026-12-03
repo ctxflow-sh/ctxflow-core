@@ -42,6 +42,7 @@ import {
 } from "../../../../analytics/turn-operations";
 import { declaredMismatch } from "#shared/operation-access";
 import { turnIdByRef } from "../../../../analytics/refs";
+import { stepContextOf } from "../../../../analytics/pipelines";
 
 /** A non-empty value the span declared for `key` (C1), else null. */
 function declaredOf(
@@ -175,7 +176,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         declared.map(({ item, sourceId }) => [item.id, sourceId]),
       );
       const kindOf = new Map(declared.map(({ item }) => [item.id, item.kind]));
-      const [lineage, context, ordinals] = await Promise.all([
+      const [lineage, context, ordinals, step] = await Promise.all([
         itemLineages(
           tx,
           chain,
@@ -214,6 +215,10 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
               itemRef: item.itemRef,
             })),
         ),
+        // The step the turn runs in (7-3); null outside any step.
+        row.turn.stepSpanRef === null
+          ? null
+          : stepContextOf(tx, chain, row.turn.traceId, row.turn.stepSpanRef),
       ]);
       return {
         row,
@@ -225,6 +230,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         lineage,
         context,
         ordinals,
+        step,
         versions,
         titles,
       };
@@ -244,6 +250,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     lineage,
     context,
     ordinals,
+    step,
     versions,
     titles,
   } = found;
@@ -304,6 +311,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   );
   const toolCalls: ToolCallView[] = calls.map((c) => ({
     id: c.id,
+    spanRef: c.spanRef,
     toolName: c.toolName,
     side: c.side,
     kind: c.kind,
@@ -327,6 +335,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   }));
   return {
     ...toTurnSummary(row.turn, counts),
+    step,
     conversationKey: row.conversationKey,
     conversation: context,
     agent:
