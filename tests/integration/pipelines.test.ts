@@ -13,6 +13,7 @@ import {
   agentSpan,
   agentsInSteps,
   attribute,
+  chainSpan,
   chunkReadBody,
   doubleList,
   httpSpan,
@@ -805,6 +806,93 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       },
     ]);
   });
+
+  it("UC12: an outer agent that contains a step turn sums only its own LLM calls: neither a CHAIN's aggregate nor its own aggregate includes the step's tokens", async () => {
+    const tenant = await seedTenant(admin, "pl-uc12-usage");
+    const tokens = (n: number) => [
+      attribute("gen_ai.usage.input_tokens", n),
+      attribute("gen_ai.usage.output_tokens", n),
+    ];
+    const shape = (
+      trace: number,
+      outer: { chain: boolean; agentTokens?: number },
+    ): OtlpSpan[] => [
+      chainSpan({
+        trace,
+        span: 1,
+        from: 0,
+        to: 5000,
+        tokensIn: outer.chain ? 100 : undefined,
+        tokensOut: outer.chain ? 100 : undefined,
+      }),
+      agentSpan({
+        agent: "outer",
+        trace,
+        span: 2,
+        parent: 1,
+        from: 100,
+        to: 4900,
+        attributes:
+          outer.agentTokens === undefined ? [] : tokens(outer.agentTokens),
+      }),
+      llmSpan({
+        trace,
+        span: 3,
+        parent: 2,
+        from: 200,
+        to: 800,
+        tokensIn: 10,
+        tokensOut: 10,
+      }),
+      stepSpan({
+        name: "inner",
+        trace,
+        span: 4,
+        parent: 2,
+        from: 1000,
+        to: 4000,
+        pipeline: { id: `p-${trace}`, name: "usage" },
+      }),
+      agentSpan({
+        agent: "inner",
+        trace,
+        span: 5,
+        parent: 4,
+        from: 1100,
+        to: 3900,
+      }),
+      llmSpan({
+        trace,
+        span: 6,
+        parent: 5,
+        from: 1200,
+        to: 3800,
+        tokensIn: 7,
+        tokensOut: 7,
+      }),
+    ];
+    // Trace 1: a CHAIN above the outer agent donates 100. Trace 2: the outer agent reports 17 itself.
+    await sendSpans(tenant, ...shape(1, { chain: true }));
+    await sendSpans(tenant, ...shape(2, { chain: false, agentTokens: 17 }));
+    const turns = await admin<
+      {
+        trace_id: string;
+        root_span_id: string;
+        tokens_in: number | null;
+        tokens_out: number | null;
+      }[]
+    >`select trace_id, root_span_id, tokens_in::int, tokens_out::int
+      from turn where environment_id = ${tenant.environmentId}
+      order by trace_id, root_span_id`;
+    expect(
+      turns.map((t) => [t.trace_id, t.root_span_id, t.tokens_in, t.tokens_out]),
+    ).toEqual([
+      [traceOf(1), spanOf(2), 10, 10],
+      [traceOf(1), spanOf(5), 7, 7],
+      [traceOf(2), spanOf(2), 10, 10],
+      [traceOf(2), spanOf(5), 7, 7],
+    ]);
+  }, 120_000);
 
   it("UC13: plain values match at read time: one candidate, ambiguous, none, plain bridge, by hash; same result in the reverse order; malformed lists; a list over the limit", async () => {
     const sha = hex("d");

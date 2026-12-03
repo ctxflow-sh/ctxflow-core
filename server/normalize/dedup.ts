@@ -811,13 +811,23 @@ function dedupPairItems(
   });
 }
 
+/** The turn without aggregate usage: it is then summed from its own LLM calls (`withLlmUsage`). */
+function withoutUsage(turn: TurnDraft): TurnDraft {
+  const rest = { ...turn };
+  delete rest.tokensIn;
+  delete rest.tokensOut;
+  return rest;
+}
+
 /**
  * Turn, tool calls and items of one trace, and the final span of every span merged into a tool
- * call (empty when the trace has no turn).
+ * call (empty when the trace has no turn). `ownsStepTurn` tells a turn root that contains the turn
+ * of a step below it: its usage is only its own calls, never an aggregate that includes the step's.
  */
 function dedupTurn(
   drafts: readonly Entities[],
   index: SpanIndex,
+  ownsStepTurn?: (rootSpanId: string) => boolean,
 ): TurnEntities & { spanMap: ReadonlyMap<string, string> } {
   const none = { ...NOTHING, spanMap: new Map<string, string>() };
   const turns = drafts.flatMap((d) => d.turns);
@@ -845,7 +855,10 @@ function dedupTurn(
     described,
   );
   const candidate = chooseTurn(turns, index);
-  const chosen = candidate ?? synthesizeTurn(traceId, index, active);
+  const owning =
+    candidate !== undefined && ownsStepTurn?.(candidate.rootSpanId) === true;
+  const kept = owning ? withoutUsage(candidate) : candidate;
+  const chosen = kept ?? synthesizeTurn(traceId, index, active);
   if (chosen === undefined) return none;
   const turn = withLlmUsage(
     chosen,
@@ -934,6 +947,7 @@ function dedupStep(
   index: SpanIndex,
   stepSpan: string,
   userRef: string | undefined,
+  ownsStepTurn: (rootSpanId: string) => boolean,
 ): ScopeEntities | undefined {
   const turns = drafts.turns;
   if (!turns.some((t) => t.kind === "agent")) return undefined;
@@ -962,9 +976,12 @@ function dedupStep(
       startOf(a) - startOf(b) || a.rootSpanId.localeCompare(b.rootSpanId),
   );
   const lent = lendCandidates(merged, roots, rootIds, index);
-  const completed = roots.map((root) =>
-    completeTurn(root, lent.get(root.rootSpanId) ?? [], index),
-  );
+  const completed = roots.map((root) => {
+    const done = completeTurn(root, lent.get(root.rootSpanId) ?? [], index);
+    return ownsStepTurn(done.turn.rootSpanId)
+      ? { ...done, turn: withoutUsage(done.turn) }
+      : done;
+  });
   const owners = new Map<string, string>();
   for (const { turn, members } of completed) {
     for (const m of members) owners.set(m, turn.rootSpanId);
@@ -1098,14 +1115,41 @@ function dedupScoped(
   );
   const scopeOf = stepScopeOf(agentSteps, index);
   const buckets = scopeDrafts(drafts, scopeOf);
-  const outer = dedupTurn([buckets.get(undefined) ?? emptyEntities()], index);
+  // An agent that runs in a step scope has a turn of its own; the turns above it lend no usage to it.
+  const stepAgents = drafts
+    .flatMap((d) => d.turns)
+    .filter((t) => t.kind === "agent" && scopeOf(t.rootSpanId) !== undefined);
+  const ownsStepTurnIn =
+    (scope: string | undefined) =>
+    (root: string): boolean =>
+      stepAgents.some(
+        (a) =>
+          scopeOf(a.rootSpanId) !== scope &&
+          index.isAncestor(root, a.rootSpanId),
+      );
+  const outer = dedupTurn(
+    [buckets.get(undefined) ?? emptyEntities()],
+    index,
+    ownsStepTurnIn(undefined),
+  );
   const outerRoot = outer.turns[0]?.rootSpanId;
   const userRef = traceUser(drafts.flatMap((d) => d.principals));
   const inSteps = [...buckets]
     .flatMap(([scope, bucket]) =>
       scope === undefined
         ? []
-        : [{ scope, scoped: dedupStep(bucket, index, scope, userRef) }],
+        : [
+            {
+              scope,
+              scoped: dedupStep(
+                bucket,
+                index,
+                scope,
+                userRef,
+                ownsStepTurnIn(scope),
+              ),
+            },
+          ],
     )
     .sort((a, b) => a.scope.localeCompare(b.scope));
   const owners = new Map<string, ReadonlyMap<string, string>>();
