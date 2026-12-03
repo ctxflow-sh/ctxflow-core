@@ -3,7 +3,16 @@
  * artifacts and the chunk writes, over `from` (inclusive) and `to` (exclusive). Every figure reads
  * a table or view that already exists (`evidence_event`, `pipeline_run_list`, `step_omission`,
  * `artifact`, `artifact_version`, `index_event`, `api_key`); a figure whose signal is missing is
- * `unavailable` with the reason, never 0. Holds no content. Every query pins the chain key.
+ * `unavailable` with the reason, never 0. Holds no content. Every query pins the chain key, the
+ * subqueries too.
+ *
+ * Measured (2026-12-03, built server, `ctxflow_app`, one environment of 10 000 steps in 100 runs,
+ * 29 800 edges and a ledger of 160 000 spans over 60 days; indexes as of 0069):
+ *   `GET /api/environments/:id/health`  all time: 140-150 ms warm (230-260 ms the first call);
+ *   range of 7 days: 70-80 ms. Under the 300 ms of annex B, so no index on `evidence_event.received_at`
+ *   was added and `l` (last run per pipeline) reads the run list once, unbounded.
+ *   Annex A lists: filters, search, groups and facets of `GET .../pipelines` 30-45 ms warm (100 ms
+ *   the first call); the slowest statement of that run was 16.5 ms.
  */
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { sql, type SQL } from "drizzle-orm";
@@ -56,19 +65,28 @@ function inRange(column: string, query: HealthQuery): SQL {
 const dayOf = (column: string): SQL =>
   sql.raw(`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD')`);
 
-/** The days of the series, oldest first: the last ones up to the end of the range, or up to today. */
+/** The UTC midnight of the day of `at`, in ms. */
+const dayStart = (at: Date): number =>
+  Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
+
+/**
+ * The days of the series, oldest first: from the day the range starts to the day it ends (today when
+ * it has no end), at most {@link KPI_SPARK_DAYS} (the last ones). A range with no start gets the maximum.
+ */
 export function seriesDays(query: HealthQuery): string[] {
-  const end =
-    query.to === undefined ? new Date() : new Date(Date.parse(query.to) - 1);
-  const last = Date.UTC(
-    end.getUTCFullYear(),
-    end.getUTCMonth(),
-    end.getUTCDate(),
+  const last = dayStart(
+    query.to === undefined ? new Date() : new Date(Date.parse(query.to) - 1),
   );
-  return Array.from({ length: KPI_SPARK_DAYS }, (_, i) =>
-    new Date(last - (KPI_SPARK_DAYS - 1 - i) * DAY_MS)
-      .toISOString()
-      .slice(0, 10),
+  const first =
+    query.from === undefined
+      ? last
+      : dayStart(new Date(Date.parse(query.from)));
+  const length =
+    query.from === undefined
+      ? KPI_SPARK_DAYS
+      : Math.min(KPI_SPARK_DAYS, Math.max(1, (last - first) / DAY_MS + 1));
+  return Array.from({ length }, (_, i) =>
+    new Date(last - (length - 1 - i) * DAY_MS).toISOString().slice(0, 10),
   );
 }
 
@@ -185,7 +203,7 @@ const runsRow = z.object({
       name: z.string().nullable(),
       run_ref: z.string(),
       started_at: z.string(),
-      status: z.enum(["ok", "failed"]),
+      status: z.enum(["ok", "failed", "open"]),
     }),
   ),
 });
@@ -228,7 +246,8 @@ async function pipelineFigures(
       where ${chainSql("o", chain)} and o.pipeline_id is null
         and o.trace_ref in (select trace_ref from w where failed_steps > 0 and pipeline_id is null)),
     l as materialized (
-      select distinct on (coalesce(r.name, '')) r.name, r.run_ref, r.started_at, r.status
+      select distinct on (coalesce(r.name, '')) r.name, r.run_ref, r.started_at,
+             case when r.status = 'failed' then 'failed' when r.open then 'open' else 'ok' end as status
       from r order by coalesce(r.name, ''), r.started_at desc, r.run_ref desc)
     select
       (select coalesce(json_agg(json_build_object('day', d.day, 'runs', d.runs, 'failed', d.failed) order by d.day), '[]'::json)
@@ -351,7 +370,9 @@ async function documentsUpdated(
                      and a.environment_id = v.environment_id and a.id = v.artifact_id
       where ${chainSql("v", chain)} and a.kind = 'document' and ${inRange("v.created_at", query)}
         and exists (select 1 from artifact_version p
-                    where p.artifact_id = v.artifact_id and p.id < v.id)`),
+                    where p.tenant_id = v.tenant_id and p.project_id = v.project_id
+                      and p.environment_id = v.environment_id
+                      and p.artifact_id = v.artifact_id and p.id < v.id)`),
   ]);
   if (z.array(z.object({ found: z.boolean() })).parse(any)[0]?.found !== true)
     return unavailable(

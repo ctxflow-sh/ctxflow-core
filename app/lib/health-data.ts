@@ -5,7 +5,7 @@
  */
 import type { RouteLocationRaw } from "vue-router";
 import type { Figure } from "#shared/data-views";
-import type { HealthData } from "#shared/health";
+import type { HealthData, PipelineLastRun } from "#shared/health";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
 import type { StateTone } from "./state-tone";
 
@@ -118,6 +118,13 @@ function sideTile(
   };
 }
 
+/** The tone of a last run: an open run is no verdict yet. */
+const RUN_TONE: Record<PipelineLastRun["status"], StateTone> = {
+  failed: "failed",
+  open: "neutral",
+  ok: "ok",
+};
+
 /** The four groups of the data side, in display order. */
 export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
   const { range, pathOf } = links;
@@ -222,9 +229,9 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
       linesTitle: "Last run per pipeline",
       lines: (lastRuns?.runs ?? []).map((r) => ({
         id: r.runRef,
-        tone: r.status === "failed" ? "failed" : "ok",
+        tone: RUN_TONE[r.status],
         subject: r.name ?? "Unnamed run",
-        what: r.status === "failed" ? "failed" : "ok",
+        what: r.status,
         when: formatDateTime(r.startedAt),
         to: pathOf(`pipelines/${encodeURIComponent(r.runRef)}`),
       })),
@@ -274,7 +281,7 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           artifacts.chunks,
           {
             id: "chunks",
-            label: "Chunks written",
+            label: "Index writes",
             to: to("index-health"),
           },
           (v) => ({

@@ -46,8 +46,8 @@ export const healthQuerySchema = z
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type HealthQuery = z.infer<typeof healthQuerySchema>;
 
-/** Days of the per-day series of the data figures: the last ones of the range. */
-export const KPI_SPARK_DAYS = 14;
+/** Most days of the per-day series of the data figures: the series covers the range, its last days when longer (or with no start). */
+export const KPI_SPARK_DAYS = 90;
 
 /** Pipelines listed by "last run per pipeline"; the rest is counted in `more`. */
 export const MAX_LAST_RUNS = 5;
@@ -75,7 +75,8 @@ export interface PipelineLastRun {
   runRef: string;
   /** ISO 8601. */
   startedAt: string;
-  status: "ok" | "failed";
+  /** `failed` before `open` before `ok`, as the run page shows it. */
+  status: "ok" | "failed" | "open";
 }
 
 /** Runs started in the range, in total and per UTC day. */
