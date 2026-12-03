@@ -56,12 +56,24 @@ export interface PipelineRunSummary {
   /** Distinct step names by start, at most `RUN_STEP_NAMES_SHOWN`, and how many there are. */
   stepNames: string[];
   stepNameCount: number;
+  /** Inputs of its failed steps that did not get through (7-4): distinct, no retry took them. */
+  notThrough: number;
 }
 
 export type PipelineRunPage = Page<PipelineRunSummary> & {
   /** The environment has at least one step: false says the pipelines are not instrumented (P8). */
   instrumented: boolean;
 };
+
+/** Most inputs a step lists as not through; the rest is in `notThroughCount`. */
+export const MAX_STEP_NOT_THROUGH = 50;
+
+/** An input of a failed step that no later attempt took: what it is, never its content. */
+export interface NotThroughInput {
+  kind: string;
+  ref: string;
+  versionLabel: string | null;
+}
 
 /** A number of artifacts of one kind on one side of a step; `kind` is `""` for plain values. */
 export interface ArtifactCount {
@@ -81,6 +93,9 @@ export interface StepView extends Omit<StepNode, "id" | "type" | "depth"> {
   /** HTTP, database and MCP calls of the step that belong to no turn, oldest first, at most `MAX_STEP_CALLS`. */
   calls: OperationView[];
   callsTruncated: boolean;
+  /** Inputs that did not get through, at most `MAX_STEP_NOT_THROUGH` (7-4). */
+  notThrough: NotThroughInput[];
+  notThroughCount: number;
 }
 
 export interface PipelineRunDetail extends PipelineRunSummary {

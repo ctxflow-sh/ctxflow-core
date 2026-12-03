@@ -10,8 +10,10 @@ import {
   MAX_RUN_CHILDREN,
   MAX_RUN_STEPS,
   MAX_STEP_CALLS,
+  MAX_STEP_NOT_THROUGH,
   RUN_STEP_NAMES_SHOWN,
   type ArtifactCount,
+  type NotThroughInput,
   type PipelineRunDetail,
   type PipelineRunPage,
   type PipelineRunSummary,
@@ -41,6 +43,7 @@ const runRows = z.array(
     step_count: z.number(),
     failed_steps: z.number(),
     trace_count: z.number(),
+    not_through: z.number(),
   }),
 );
 
@@ -65,11 +68,38 @@ export async function isInstrumented(
   return rows[0]?.found === true;
 }
 
-const RUN_COLUMNS = sql`run_ref, kind, name, parent_ref, parent_name, started_at::text as started_at,
-  to_char(started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as started_at_iso,
-  to_char(ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as ended_at,
-  open, status, step_count::int as step_count, failed_steps::int as failed_steps,
-  trace_count::int as trace_count`;
+const RUN_COLUMNS = sql`p.run_ref, p.kind, p.name, p.parent_ref, p.parent_name, p.started_at::text as started_at,
+  to_char(p.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as started_at_iso,
+  to_char(p.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as ended_at,
+  p.open, p.status, p.step_count::int as step_count, p.failed_steps::int as failed_steps,
+  p.trace_count::int as trace_count,
+  (coalesce(d.n, 0) + coalesce(t.n, 0))::int as not_through`;
+
+/**
+ * The runs `page` selects (rows of `pipeline_run_list` as `r`, already filtered and limited) with the
+ * inputs of their failed steps that did not get through (7-4, `step_omission`): one aggregate per kind of
+ * run, left-joined, over the steps of the page only. A declared run joins by pipeline, a run of a
+ * trace by trace; no run has a subquery of its own. `order` is the order of the output.
+ */
+function runsWithNotThrough(chain: LedgerContext, page: SQL, order: SQL): SQL {
+  const entry = sql`count(distinct o.input_artifact_id::text || ':' || coalesce(o.input_version_id::text, ''))::int`;
+  return sql`
+    with p as materialized (${page})
+    select ${RUN_COLUMNS}
+    from p
+    left join (
+      select o.pipeline_id, ${entry} as n
+      from step_omission o
+      where ${chainSql("o", chain)} and o.pipeline_id in (select pipeline_id from p)
+      group by o.pipeline_id) d on d.pipeline_id = p.pipeline_id
+    left join (
+      select o.trace_ref, ${entry} as n
+      from step_omission o
+      where ${chainSql("o", chain)} and o.pipeline_id is null
+        and o.trace_ref in (select trace_ref from p)
+      group by o.trace_ref) t on t.trace_ref = p.trace_ref
+    order by ${order}`;
+}
 
 /** Distinct step names of each run by first start, at most `RUN_STEP_NAMES_SHOWN`, and how many there are. */
 async function stepNamesOf(
@@ -121,6 +151,7 @@ function summaryOf(
     traceCount: r.trace_count,
     stepNames: step?.names ?? [],
     stepNameCount: step?.count ?? 0,
+    notThrough: r.not_through,
   };
 }
 
@@ -150,16 +181,21 @@ export async function listRuns(
   const after =
     query.cursor === undefined ? null : decodeRunCursor(query.cursor);
   const [rows, instrumented] = await Promise.all([
-    tx.execute(sql`
-      select ${RUN_COLUMNS}
-      from pipeline_run_list r
-      where ${chainSql("r", chain)}
-        ${query.status === undefined ? sql`` : sql`and r.status = ${query.status}`}
-        ${query.from === undefined ? sql`` : sql`and r.started_at >= ${query.from}::timestamptz`}
-        ${query.to === undefined ? sql`` : sql`and r.started_at < ${query.to}::timestamptz`}
-        ${after === null ? sql`` : sql`and (r.started_at, r.run_ref) < (${after.startedAt}::timestamptz, ${after.ref})`}
-      order by r.started_at desc, r.run_ref desc
-      limit ${query.limit + 1}`),
+    tx.execute(
+      runsWithNotThrough(
+        chain,
+        sql`
+          select r.* from pipeline_run_list r
+          where ${chainSql("r", chain)}
+            ${query.status === undefined ? sql`` : sql`and r.status = ${query.status}`}
+            ${query.from === undefined ? sql`` : sql`and r.started_at >= ${query.from}::timestamptz`}
+            ${query.to === undefined ? sql`` : sql`and r.started_at < ${query.to}::timestamptz`}
+            ${after === null ? sql`` : sql`and (r.started_at, r.run_ref) < (${after.startedAt}::timestamptz, ${after.ref})`}
+          order by r.started_at desc, r.run_ref desc
+          limit ${query.limit + 1}`,
+        sql`p.started_at desc, p.run_ref desc`,
+      ),
+    ),
     isInstrumented(tx, chain),
   ]);
   const found = runRows.parse(rows);
@@ -370,6 +406,55 @@ async function stepCalls(
   return out;
 }
 
+/**
+ * The inputs each failed step did not get through (`step_omission`): at most `MAX_STEP_NOT_THROUGH` by
+ * kind and id, and how many there are. An input is the artifact and its version, never its content.
+ */
+async function stepNotThrough(
+  tx: TenantTx,
+  chain: LedgerContext,
+  stepIds: readonly number[],
+): Promise<Map<number, { inputs: NotThroughInput[]; count: number }>> {
+  const out = new Map<number, { inputs: NotThroughInput[]; count: number }>();
+  if (stepIds.length === 0) return out;
+  const rows = z
+    .array(
+      z.object({
+        step_id: z.coerce.number(),
+        kind: z.string(),
+        artifact_ref: z.string(),
+        version_label: z.string().nullable(),
+        total: z.number(),
+      }),
+    )
+    .parse(
+      await tx.execute(sql`
+        select x.step_id, a.kind, a.artifact_ref, v.version_label, x.total
+        from (
+          select o.step_id, o.input_artifact_id, o.input_version_id,
+                 row_number() over (partition by o.step_id order by o.input_artifact_id, o.input_version_id nulls first) as rn,
+                 count(*) over (partition by o.step_id)::int as total
+          from (select distinct step_id, input_artifact_id, input_version_id
+                from step_omission o
+                where ${chainSql("o", chain)} and o.step_id in ${inList(stepIds)}) o
+        ) x
+        join artifact a on ${chainSql("a", chain)} and a.id = x.input_artifact_id
+        left join artifact_version v on ${chainSql("v", chain)} and v.id = x.input_version_id
+        where x.rn <= ${MAX_STEP_NOT_THROUGH}
+        order by x.step_id, x.rn`),
+    );
+  for (const r of rows) {
+    const known = out.get(r.step_id) ?? { inputs: [], count: r.total };
+    known.inputs.push({
+      kind: r.kind,
+      ref: r.artifact_ref,
+      versionLabel: r.version_label,
+    });
+    out.set(r.step_id, known);
+  }
+  return out;
+}
+
 /** The run `runRef` with its children and steps; null when the environment has no such run. */
 export async function readRun(
   tx: TenantTx,
@@ -377,20 +462,28 @@ export async function readRun(
   runRef: string,
 ): Promise<PipelineRunDetail | null> {
   const found = runRows.parse(
-    await tx.execute(sql`
-      select ${RUN_COLUMNS}
-      from pipeline_run_list r
-      where ${chainSql("r", chain)} and r.run_ref = ${runRef}`),
+    await tx.execute(
+      runsWithNotThrough(
+        chain,
+        sql`select r.* from pipeline_run_list r
+            where ${chainSql("r", chain)} and r.run_ref = ${runRef}`,
+        sql`p.run_ref`,
+      ),
+    ),
   );
   const run = found[0];
   if (run === undefined) return null;
   const [childRows, stepRowsFound] = await Promise.all([
-    tx.execute(sql`
-      select ${RUN_COLUMNS}
-      from pipeline_run_list r
-      where ${chainSql("r", chain)} and r.parent_ref = ${runRef}
-      order by r.started_at, r.run_ref
-      limit ${MAX_RUN_CHILDREN}`),
+    tx.execute(
+      runsWithNotThrough(
+        chain,
+        sql`select r.* from pipeline_run_list r
+            where ${chainSql("r", chain)} and r.parent_ref = ${runRef}
+            order by r.started_at, r.run_ref
+            limit ${MAX_RUN_CHILDREN}`,
+        sql`p.started_at, p.run_ref`,
+      ),
+    ),
     tx.execute(sql`
       select s.id, s.trace_ref, s.span_ref, s.name, s.status, s.attempt, ${ISO("s.started_at")} as started_at,
              ${ISO("s.ended_at")} as ended_at, s.service_name, s.parent_span_ref, s.declared,
@@ -408,7 +501,7 @@ export async function readRun(
   const children = runRows.parse(childRows);
   const allSteps = stepRows.parse(stepRowsFound);
   const steps = allSteps.slice(0, MAX_RUN_STEPS);
-  const [names, facts, turns, calls] = await Promise.all([
+  const [names, facts, turns, calls, notThrough] = await Promise.all([
     stepNamesOf(tx, chain, [runRef, ...children.map((c) => c.run_ref)]),
     stepEdgeFacts(
       tx,
@@ -417,6 +510,11 @@ export async function readRun(
     ),
     stepTurns(tx, chain, steps),
     stepCalls(tx, chain, steps),
+    stepNotThrough(
+      tx,
+      chain,
+      steps.map((s) => s.id),
+    ),
   ]);
   return {
     ...summaryOf(run, names),
@@ -443,6 +541,8 @@ export async function readRun(
         turns: turns.get(key) ?? [],
         calls: calls.get(key)?.calls ?? [],
         callsTruncated: calls.get(key)?.truncated ?? false,
+        notThrough: notThrough.get(s.id)?.inputs ?? [],
+        notThroughCount: notThrough.get(s.id)?.count ?? 0,
       };
     }),
   };

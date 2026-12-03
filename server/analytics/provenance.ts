@@ -25,6 +25,7 @@ import {
 import { contextItem, toolCall } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
+import { chainFreshness } from "./chain-freshness";
 import { chunkKey, chunkOrdinals, inList, sourceTitles } from "./display-facts";
 import {
   chainSql,
@@ -98,6 +99,8 @@ async function itemStart(
 ): Promise<{
   starts: (Start & { match: ConsumptionMatch })[];
   turnId: number;
+  /** When the item was read: ISO for the response and exact text for SQL; null when no time is known. */
+  readAt: { iso: string; exact: string } | null;
 }> {
   const turnId = await turnIdByRef(tx, chain, query.turn);
   if (turnId === null) throw notFound("Turn");
@@ -133,8 +136,25 @@ async function itemStart(
           from artifact_of_item(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}, ${item.id})`,
     ),
   );
+  const read = z
+    .array(
+      z.object({ iso: z.string().nullable(), exact: z.string().nullable() }),
+    )
+    .parse(
+      await tx.execute(sql`
+        select ${ISO("coalesce(tc.started_at, t.started_at)")} as iso,
+               coalesce(tc.started_at, t.started_at)::text as exact
+        from tool_call tc
+        left join turn t on t.tenant_id = tc.tenant_id and t.project_id = tc.project_id
+                        and t.environment_id = tc.environment_id and t.id = tc.turn_id
+        where ${chainSql("tc", chain)} and tc.id = ${call.id}`),
+    )[0];
   return {
     turnId,
+    readAt:
+      read?.iso == null || read.exact === null
+        ? null
+        : { iso: read.iso, exact: read.exact },
     starts: rows.map((r) => ({
       artifactId: r.artifact_id,
       versionId: r.artifact_version_id,
@@ -1128,6 +1148,7 @@ function artifactNodeOf(
         ? { candidates: candidates.get(n.versionId ?? 0) ?? 0 }
         : null,
     facts: facts.get(`${artifact.kind}\0${artifact.artifact_ref}`) ?? NO_FACTS,
+    atRead: null,
   };
 }
 
@@ -1239,9 +1260,11 @@ export async function readProvenance(
   let itemMatches: (Start & { match: ConsumptionMatch })[] = [];
   let startMatch: ProvenanceGraph["start"]["match"] = null;
   let startsCut = 0;
+  let readAt: Awaited<ReturnType<typeof itemStart>>["readAt"] = null;
   if (query.start === "item") {
     const item = await itemStart(tx, chain, query);
     itemTurnId = item.turnId;
+    readAt = item.readAt;
     itemMatches = item.starts;
     starts = item.starts;
     startMatch = item.starts[0]?.match ?? "none";
@@ -1268,6 +1291,7 @@ export async function readProvenance(
       nodesCut: 0,
     },
     instrumented,
+    chain: null,
   });
   if (starts.length === 0) return empty();
   const walked = await walk(tx, chain, direction, starts, query.depth + 1);
@@ -1317,6 +1341,29 @@ export async function readProvenance(
     direction,
     hopsCut,
   );
+  // The freshness of the chain at the read (7-4): only for an item of an instrumented environment, over
+  // the nodes before they are grouped.
+  const fresh =
+    query.start === "item" && instrumented
+      ? await chainFreshness(tx, chain, {
+          nodes: [...graph.versions.entries()].map(([key, n]) => ({
+            key,
+            artifactId: n.artifactId,
+            versionId: n.versionId,
+            depth: n.depth,
+          })),
+          stepIds: [...graph.steps.keys()],
+          readAt,
+          walkCut: depthReached || hopsCut,
+          ambiguous: startMatch === "ambiguous",
+        })
+      : null;
+  if (fresh !== null) {
+    for (const [key, atRead] of fresh.atRead) {
+      const node = draft.nodes.get(key);
+      if (node?.type === "artifact") draft.nodes.set(key, { ...node, atRead });
+    }
+  }
   groupSiblings(draft, query.expand ?? []);
   markAmbiguousStarts(
     draft,
@@ -1333,5 +1380,6 @@ export async function readProvenance(
     start: { match: startMatch },
     bounds: { depth: query.depth, depthReached, hopsCut, nodesCut },
     instrumented,
+    chain: fresh?.freshness ?? null,
   };
 }

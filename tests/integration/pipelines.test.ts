@@ -2126,3 +2126,604 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(plain.step).toBeNull();
   }, 120_000);
 });
+
+describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that did not get through (UC21)", () => {
+  const H1 = hex("1");
+  const pipeline = { id: "pdf", name: "pdf" };
+  const doc = { kind: "document", id: "d-1", hash: "D1" };
+  const text = { kind: "text", id: "t-1", hash: "T1" };
+  const chunk = { kind: "chunk", id: "c-1", hash: H1 };
+
+  /** fetch -> d-1, extract -> p-1, ocr -> t-1@T1, split -> c-1@H1 (all before 08:01), written to the index at 08:00:08. */
+  const pdfSteps = (plain = false): OtlpSpan[] => {
+    const page = plain
+      ? { id: "p-1" }
+      : { kind: "page", id: "p-1", hash: "P1" };
+    return [
+      stepSpan({
+        name: "fetch",
+        trace: 1,
+        span: 1,
+        at: "08:00:00",
+        pipeline,
+        outputs: [doc],
+      }),
+      stepSpan({
+        name: "extract",
+        trace: 1,
+        span: 2,
+        at: "08:00:02",
+        pipeline,
+        inputs: [doc],
+        outputs: [page],
+      }),
+      stepSpan({
+        name: "ocr",
+        trace: 1,
+        span: 3,
+        at: "08:00:04",
+        pipeline,
+        inputs: [page],
+        outputs: [text],
+      }),
+      stepSpan({
+        name: "split",
+        trace: 1,
+        span: 4,
+        at: "08:00:06",
+        pipeline,
+        inputs: [text],
+        outputs: [chunk],
+      }),
+    ];
+  };
+  const upsert = (id = "c-1", hash = H1, service = "idx", span = 5) =>
+    pipelineBody({
+      name: "ingest.upsert",
+      service,
+      trace: 2,
+      span,
+      at: "08:00:08",
+      ids: [id],
+      hashes: [hash],
+    });
+  /** A second `ocr` of the same page that writes t-1@T2 and ends at `at` plus `to` ms. */
+  const ocrAgain = (at: string, from: number, to: number) =>
+    stepSpan({
+      name: "ocr",
+      trace: 3,
+      span: 6,
+      at,
+      from,
+      to,
+      pipeline,
+      inputs: [{ kind: "page", id: "p-1", hash: "P1" }],
+      outputs: [{ kind: "text", id: "t-1", hash: "T2" }],
+    });
+
+  /** A tenant with the pdf pipeline, the index write and one read of c-1 at 09:00:00; `more` is posted before the read. */
+  async function scenario(label: string, more: unknown[] = [], plain = false) {
+    const tenant = await seedTenant(admin, label);
+    const cookie = await seedSession(admin, tenant);
+    await send(tenant, requestBody("svc", ...pdfSteps(plain)));
+    await send(tenant, upsert());
+    for (const body of more) await send(tenant, body);
+    await send(tenant, chunkReadBody("1", "09:00:00", ["c-1"], [H1]));
+    return { tenant, cookie };
+  }
+  /** The graph from the item `rank` of the read `label`. */
+  async function chainOf(
+    tenant: Tenant,
+    cookie: string,
+    extra = "",
+    label = "1",
+  ) {
+    const { turnRef, call } = await readTurnOf(tenant, cookie, label);
+    return getJson<ProvenanceGraph>(
+      server,
+      cookie,
+      `${api(tenant)}/provenance?start=item&turn=${turnRef}&call=${call}&rank=0${extra}`,
+    );
+  }
+  /** C4 and C6 of the item of the read `label`, as the turn page gives them. */
+  async function lineageOf(tenant: Tenant, cookie: string) {
+    const { turnRef } = await readTurnOf(tenant, cookie, "1");
+    const turn = await getJson<TurnDetail>(
+      server,
+      cookie,
+      `${api(tenant)}/turns/${turnRef}`,
+    );
+    const l = turn.toolCalls[0]?.contextItems[0]?.lineage;
+    if (l === undefined) throw new Error("no lineage");
+    return {
+      validity: l.validity,
+      validityReasonCode: l.validityReasonCode,
+      sourceState: l.sourceState,
+      sourceReasonCode: l.sourceReasonCode,
+    };
+  }
+  const nodeNamed = (g: ProvenanceGraph, ref: string) => {
+    const n = g.nodes.find((x) => x.type === "artifact" && x.ref === ref);
+    if (n === undefined || n.type !== "artifact")
+      throw new Error(`no node ${ref}`);
+    return n;
+  };
+
+  it("UC19: stale when a newer version of a link was written before the read, current when after; same ms, deleted, plain value, not comparable, cut, ambiguous and no item", async () => {
+    // The base: nothing newer anywhere.
+    const base = await scenario("pv-uc19-base");
+    const g0 = await chainOf(base.tenant, base.cookie);
+    expect(g0.chain).toEqual({
+      state: "current",
+      reason: "judged_current",
+      at: "2027-01-15T09:00:00.000Z",
+      staleNodeIds: [],
+      unjudged: 0,
+      gaps: [],
+    });
+    expect(nodeNamed(g0, "c-1").atRead).toEqual({
+      state: "current",
+      reason: "latest_at_read",
+      newerVersionLabel: null,
+      newerAt: null,
+      newerStepId: null,
+    });
+    const lineage0 = await lineageOf(base.tenant, base.cookie);
+
+    // A second ocr wrote t-1@T2 before the read: the text link is stale, the row of the turn is the same.
+    const before = await scenario("pv-uc19-before", [
+      requestBody("svc", ocrAgain("08:30:00", 0, 1000)),
+    ]);
+    const g1 = await chainOf(before.tenant, before.cookie);
+    const t1 = nodeNamed(g1, "t-1");
+    expect(g1.chain).toMatchObject({
+      state: "stale",
+      reason: "newer_version",
+      staleNodeIds: [t1.id],
+      unjudged: 0,
+    });
+    expect(t1.atRead).toMatchObject({
+      state: "stale",
+      reason: "newer_version",
+      newerAt: "2027-01-15T08:30:01.000Z",
+    });
+    // The newer version names the step that wrote it, by the id of a step node.
+    expect(t1.atRead?.newerStepId).toBe(
+      `step:${await stepIdOf(before.tenant, spanOf(6))}`,
+    );
+    expect(await lineageOf(before.tenant, before.cookie)).toEqual(lineage0);
+    // `start=artifact` has no chain and no `atRead`.
+    const art = await getJson<ProvenanceGraph>(
+      server,
+      before.cookie,
+      `${api(before.tenant)}/provenance?start=artifact&kind=chunk&ref=c-1`,
+    );
+    expect(art.chain).toBeNull();
+    expect(
+      art.nodes.flatMap((n) => (n.type === "artifact" ? [n.atRead] : [])),
+    ).toSatisfy((all: unknown[]) => all.every((a) => a === null));
+
+    // After the read: current. In the same ms as the read: the write counts before it.
+    const after = await scenario("pv-uc19-after", [
+      requestBody("svc", ocrAgain("09:30:00", 0, 1000)),
+    ]);
+    expect((await chainOf(after.tenant, after.cookie)).chain).toMatchObject({
+      state: "current",
+    });
+    const same = await scenario("pv-uc19-same", [
+      requestBody("svc", ocrAgain("09:00:00", -500, 0)),
+    ]);
+    expect((await chainOf(same.tenant, same.cookie)).chain).toMatchObject({
+      state: "stale",
+      reason: "newer_version",
+    });
+
+    // The document deleted by another service before the read: deleted.
+    const del = await scenario("pv-uc19-del", [
+      pipelineBody({
+        name: "ingest.delete",
+        service: "cleaner",
+        trace: 7,
+        span: 9,
+        at: "08:40:00",
+        sourceId: "d-1",
+      }),
+    ]);
+    const g2 = await chainOf(del.tenant, del.cookie);
+    expect(g2.chain).toMatchObject({
+      state: "stale",
+      reason: "deleted",
+      staleNodeIds: [nodeNamed(g2, "d-1").id],
+    });
+    expect(nodeNamed(g2, "d-1").atRead).toMatchObject({
+      state: "stale",
+      reason: "deleted",
+      newerVersionLabel: null,
+      newerStepId: null,
+    });
+
+    // A label written after a hash cannot be ordered against it: unknown, not stale (I3).
+    const mixed = await scenario("pv-uc19-mixed", [
+      pipelineBody({
+        name: "ingest.parse",
+        service: "parser",
+        trace: 8,
+        span: 10,
+        at: "08:35:00",
+        sourceId: "d-1",
+        sourceVersion: "v1",
+      }),
+    ]);
+    const g3 = await chainOf(mixed.tenant, mixed.cookie);
+    expect(nodeNamed(g3, "d-1").atRead).toMatchObject({
+      state: "unknown",
+      reason: "unclear_later_write",
+    });
+    expect(g3.chain).toMatchObject({ state: "unknown", reason: "unclear" });
+
+    // A plain value between two steps has no version: it does not block `current`, it is counted.
+    const plain = await scenario("pv-uc19-plain", [], true);
+    expect((await chainOf(plain.tenant, plain.cookie)).chain).toMatchObject({
+      state: "current",
+      reason: "judged_current",
+      unjudged: 1,
+    });
+
+    // The walk cut at depth 1: unknown, `chain_cut`.
+    expect(
+      (await chainOf(base.tenant, base.cookie, "&depth=1")).chain,
+    ).toMatchObject({
+      state: "unknown",
+      reason: "chain_cut",
+    });
+
+    // An item that matches two artifacts is `ambiguous_item`; one with no id is in no graph.
+    const amb = await scenario("pv-uc19-amb");
+    await send(amb.tenant, upsert("c-9", H1, "idx-a", 11));
+    await send(amb.tenant, upsert("c-9", hex("2"), "idx-b", 12));
+    await send(amb.tenant, chunkReadBody("3", "09:02:00", ["c-9"], [""]));
+    await send(amb.tenant, chunkReadBody("4", "09:03:00", [""], [""]));
+    expect(
+      (await chainOf(amb.tenant, amb.cookie, "", "3")).chain,
+    ).toMatchObject({
+      state: "unknown",
+      reason: "ambiguous_item",
+      gaps: [],
+    });
+    expect((await chainOf(amb.tenant, amb.cookie, "", "4")).chain).toBeNull();
+  }, 600_000);
+
+  it("UC20: the two-hop chain of 7-1 agrees with C6, and an environment with no steps has no chain", async () => {
+    const run = async (label: string, parseAgain: boolean) => {
+      const tenant = await seedTenant(admin, label);
+      const cookie = await seedSession(admin, tenant);
+      const parse = (span: number, at: string, version: string) =>
+        pipelineBody({
+          name: "ingest.parse",
+          service: "parser",
+          trace: 1,
+          span,
+          at,
+          sourceId: "doc-1",
+          sourceVersion: version,
+          sourceHash: hex("a"),
+        });
+      await send(tenant, parse(1, "08:00:00", "v1"));
+      await send(
+        tenant,
+        pipelineBody({
+          name: "ingest.chunk",
+          service: "splitter",
+          trace: 1,
+          span: 2,
+          at: "08:01:00",
+          sourceId: "doc-1",
+          sourceVersion: "v1",
+          ids: ["c-1"],
+          hashes: [H1],
+        }),
+      );
+      await send(
+        tenant,
+        pipelineBody({
+          name: "ingest.upsert",
+          service: "idx-a",
+          trace: 2,
+          span: 3,
+          at: "08:02:00",
+          sourceId: "doc-1",
+          sourceVersion: "v1",
+          ids: ["c-1"],
+          hashes: [H1],
+        }),
+      );
+      if (parseAgain) await send(tenant, parse(4, "08:30:00", "v2"));
+      await send(tenant, chunkReadBody("1", "09:00:00", ["c-1"], [H1]));
+      return { tenant, cookie };
+    };
+    const stale = await run("pv-uc20-v2", true);
+    const g = await chainOf(stale.tenant, stale.cookie);
+    expect(await lineageOf(stale.tenant, stale.cookie)).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "version_mismatch",
+    });
+    expect(g.chain).toMatchObject({
+      state: "stale",
+      reason: "newer_version",
+      staleNodeIds: [nodeNamed(g, "doc-1").id],
+    });
+    const fresh = await run("pv-uc20-v1", false);
+    expect(await lineageOf(fresh.tenant, fresh.cookie)).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "version_match",
+    });
+    expect((await chainOf(fresh.tenant, fresh.cookie)).chain).toMatchObject({
+      state: "current",
+    });
+    // No step in the environment: not instrumented, no chain.
+    const empty = await seedTenant(admin, "pv-uc20-empty");
+    const emptyCookie = await seedSession(admin, empty);
+    await send(empty, chunkReadBody("1", "09:00:00", ["c-1"], [H1]));
+    const none = await chainOf(empty, emptyCookie);
+    expect({ instrumented: none.instrumented, chain: none.chain }).toEqual({
+      instrumented: false,
+      chain: null,
+    });
+  }, 600_000);
+
+  /** pdf2: extract d-2 -> p-1..p-3, ocr of each page in its own trace (p-3 fails), merge t-1 t-2 -> m-1, split -> c-5, upsert, read c-5. */
+  async function pdf2(label: string, more: OtlpSpan[] = []) {
+    const tenant = await seedTenant(admin, label);
+    const cookie = await seedSession(admin, tenant);
+    const pl = { id: "pdf2", name: "pdf2" };
+    const page = (n: number) => ({ kind: "page", id: `p-${n}`, hash: `P${n}` });
+    const t = (n: number) => ({ kind: "text", id: `t-${n}`, hash: `T${n}` });
+    await send(
+      tenant,
+      requestBody(
+        "svc",
+        stepSpan({
+          name: "extract",
+          trace: 11,
+          span: 1,
+          at: "08:00:00",
+          pipeline: pl,
+          inputs: [{ kind: "document", id: "d-2", hash: "D2" }],
+          outputs: [page(1), page(2), page(3)],
+        }),
+        stepSpan({
+          name: "ocr",
+          trace: 12,
+          span: 2,
+          at: "08:01:00",
+          pipeline: pl,
+          inputs: [page(1)],
+          outputs: [t(1)],
+        }),
+        stepSpan({
+          name: "ocr",
+          trace: 13,
+          span: 3,
+          at: "08:01:10",
+          pipeline: pl,
+          inputs: [page(2)],
+          outputs: [t(2)],
+        }),
+        stepSpan({
+          name: "ocr",
+          trace: 14,
+          span: 4,
+          at: "08:01:20",
+          pipeline: pl,
+          inputs: [page(3)],
+          failed: true,
+        }),
+        stepSpan({
+          name: "merge",
+          trace: 15,
+          span: 5,
+          at: "08:02:00",
+          pipeline: pl,
+          inputs: [t(1), t(2)],
+          outputs: [{ kind: "doc", id: "m-1", hash: "M1" }],
+        }),
+        stepSpan({
+          name: "split",
+          trace: 15,
+          span: 6,
+          at: "08:02:10",
+          pipeline: pl,
+          inputs: [{ kind: "doc", id: "m-1", hash: "M1" }],
+          outputs: [{ kind: "chunk", id: "c-5", hash: hex("5") }],
+        }),
+        ...more,
+      ),
+    );
+    await send(
+      tenant,
+      pipelineBody({
+        name: "ingest.upsert",
+        service: "idx",
+        trace: 16,
+        span: 7,
+        at: "08:03:00",
+        ids: ["c-5"],
+        hashes: [hex("5")],
+      }),
+    );
+    await send(tenant, chunkReadBody("1", "09:00:00", ["c-5"], [hex("5")]));
+    return { tenant, cookie };
+  }
+  const runsOfApi = (tenant: Tenant, cookie: string) =>
+    getJson<PipelineRunPage>(server, cookie, `${api(tenant)}/pipelines`);
+
+  it("UC21: a failed ocr with no retry leaves p-3 not through, in the list, the run and a gap of the chain; a retry or a partial retry changes it", async () => {
+    const open = await pdf2("pv-uc21-open");
+    const list = await runsOfApi(open.tenant, open.cookie);
+    const run = list.items.find((r) => r.name === "pdf2");
+    expect(run).toMatchObject({ status: "failed", notThrough: 1 });
+    const detail = await getJson<PipelineRunDetail>(
+      server,
+      open.cookie,
+      `${api(open.tenant)}/pipelines/${run?.ref}`,
+    );
+    expect(detail.notThrough).toBe(1);
+    const failed = detail.steps.find((s) => s.status === "failed");
+    expect(failed?.notThroughCount).toBe(1);
+    expect(failed?.notThrough).toEqual([
+      { kind: "page", ref: "p-3", versionLabel: null },
+    ]);
+    expect(
+      detail.steps
+        .filter((s) => s !== failed)
+        .every((s) => s.notThroughCount === 0 && s.notThrough.length === 0),
+    ).toBe(true);
+    // The chain of c-5 does not pass through ocr(p-3), but the run does: a gap that names it.
+    const g = await chainOf(open.tenant, open.cookie);
+    const failedNode = g.nodes.find(
+      (n) => n.type === "step" && n.status === "failed",
+    );
+    expect(g.chain?.gaps).toEqual([
+      {
+        stepId: `step:${failed === undefined ? "" : await stepIdOf(open.tenant, failed.spanId)}`,
+        name: "ocr",
+        notThrough: 1,
+      },
+    ]);
+    expect(failedNode).toBeUndefined();
+
+    // A retry that ends ok takes p-3 over: nothing is left.
+    const retried = await pdf2("pv-uc21-retry", [
+      stepSpan({
+        name: "ocr",
+        trace: 17,
+        span: 8,
+        at: "08:05:00",
+        pipeline: { id: "pdf2", name: "pdf2" },
+        inputs: [{ kind: "page", id: "p-3", hash: "P3" }],
+        outputs: [{ kind: "text", id: "t-3", hash: "T3" }],
+      }),
+    ]);
+    const rr = (await runsOfApi(retried.tenant, retried.cookie)).items.find(
+      (r) => r.name === "pdf2",
+    );
+    expect(rr).toMatchObject({ status: "ok", notThrough: 0 });
+    expect((await chainOf(retried.tenant, retried.cookie)).chain?.gaps).toEqual(
+      [],
+    );
+
+    // A failed ocr that took p-1 p-2 p-3 and a later ok one that took p-1 p-2: p-3 is still not through.
+    const pl = { id: "pdf2", name: "pdf2" };
+    const pages = [1, 2, 3].map((n) => ({
+      kind: "page",
+      id: `p-${n}`,
+      hash: `P${n}`,
+    }));
+    const partial = await pdf2("pv-uc21-partial", [
+      stepSpan({
+        name: "ocr-batch",
+        trace: 18,
+        span: 9,
+        at: "08:06:00",
+        pipeline: pl,
+        inputs: pages,
+        failed: true,
+      }),
+      stepSpan({
+        name: "ocr-batch",
+        trace: 19,
+        span: 10,
+        at: "08:07:00",
+        pipeline: pl,
+        inputs: pages.slice(0, 2),
+        outputs: [{ kind: "text", id: "t-9", hash: "T9" }],
+      }),
+      // The first failed ocr of p-3 is retried, so only the batch is left.
+      stepSpan({
+        name: "ocr",
+        trace: 20,
+        span: 11,
+        at: "08:05:00",
+        pipeline: pl,
+        inputs: [pages[2] ?? { id: "x" }],
+        outputs: [{ kind: "text", id: "t-3", hash: "T3" }],
+      }),
+    ]);
+    const pr = (await runsOfApi(partial.tenant, partial.cookie)).items.find(
+      (r) => r.name === "pdf2",
+    );
+    expect(pr).toMatchObject({ status: "failed", notThrough: 1 });
+    const pd = await getJson<PipelineRunDetail>(
+      server,
+      partial.cookie,
+      `${api(partial.tenant)}/pipelines/${pr?.ref}`,
+    );
+    expect(
+      pd.steps
+        .filter((s) => s.notThroughCount > 0)
+        .map((s) => [s.name, s.notThrough]),
+    ).toEqual([
+      ["ocr-batch", [{ kind: "page", ref: "p-3", versionLabel: null }]],
+    ]);
+
+    // An upsert that failed with no pipeline and was done again in another trace: no omission; with no retry: one.
+    const loose = await seedTenant(admin, "pv-uc21-loose");
+    const looseCookie = await seedSession(admin, loose);
+    await send(
+      loose,
+      pipelineBody({
+        name: "ingest.upsert",
+        service: "idx",
+        trace: 31,
+        span: 31,
+        at: "08:00:00",
+        ids: ["c-6"],
+        hashes: [hex("6")],
+        failed: true,
+      }),
+    );
+    await send(
+      loose,
+      pipelineBody({
+        name: "ingest.upsert",
+        service: "idx",
+        trace: 32,
+        span: 32,
+        at: "08:10:00",
+        ids: ["c-6"],
+        hashes: [hex("6")],
+      }),
+    );
+    await send(
+      loose,
+      pipelineBody({
+        name: "ingest.upsert",
+        service: "idx",
+        trace: 33,
+        span: 33,
+        at: "08:20:00",
+        ids: ["c-7"],
+        hashes: [hex("7")],
+        failed: true,
+      }),
+    );
+    const byTrace = new Map(
+      (await runsOfApi(loose, looseCookie)).items.map(
+        (r) => [r.ref, r] as const,
+      ),
+    );
+    expect(byTrace.get(traceOf(31))?.notThrough).toBe(0);
+    expect(byTrace.get(traceOf(33))).toMatchObject({
+      status: "failed",
+      notThrough: 1,
+    });
+  }, 900_000);
+
+  /** Id of the step with this span in the environment of the tenant. */
+  async function stepIdOf(tenant: Tenant, spanId: string): Promise<number> {
+    const [row] = await admin<{ id: number }[]>`
+      select id from step where environment_id = ${tenant.environmentId} and span_ref = ${spanId}`;
+    if (row === undefined) throw new Error("no step");
+    return row.id;
+  }
+});

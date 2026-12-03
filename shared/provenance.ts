@@ -73,6 +73,62 @@ export type ProvenanceQuery = z.infer<typeof provenanceQuerySchema>;
  */
 export type VersionState = "current" | "replaced" | "deleted" | "unknown";
 
+/** Freshness of a link or of a whole chain at the time the item was read (7-4); never `current` from `unknown`. */
+export const CHAIN_STATES = ["current", "stale", "unknown"] as const;
+export type ChainState = (typeof CHAIN_STATES)[number];
+
+/** Why one version was judged as it was at the read (`artifact_state_at`). */
+export const LINK_REASONS = [
+  "latest_at_read",
+  "newer_version",
+  "deleted",
+  "no_version",
+  "not_written_before_read",
+  "unclear_later_write",
+  "no_retrieval_time",
+] as const;
+export type LinkReason = (typeof LINK_REASONS)[number];
+
+/** Why the whole chain of an item was judged as it was. */
+export const CHAIN_REASONS = [
+  "judged_current",
+  "newer_version",
+  "deleted",
+  "chain_cut",
+  "unclear",
+  "no_versions",
+  "ambiguous_item",
+  "no_retrieval_time",
+] as const;
+export type ChainReason = (typeof CHAIN_REASONS)[number];
+
+/** One sentence per reason, for the line the chain shows (no content, no ids). */
+export const LINK_REASON_TEXT: Record<LinkReason, string> = {
+  latest_at_read: "no newer version had been written when it was read",
+  newer_version: "a newer version was written before it was read",
+  deleted: "it was deleted before it was read",
+  no_version: "its version is not known",
+  not_written_before_read: "no write of this version was seen before the read",
+  unclear_later_write:
+    "another write came after it and the two cannot be ordered",
+  no_retrieval_time: "the time of the read is not known",
+};
+export const CHAIN_REASON_TEXT: Record<ChainReason, string> = {
+  judged_current: "no link had a newer version when the item was read",
+  newer_version: "a newer version of a link was written before the read",
+  deleted: "a link was deleted before the read",
+  chain_cut: "the chain is longer than what was checked",
+  unclear: "some links cannot be ordered against the read",
+  no_versions: "no link has a known version",
+  ambiguous_item: "the item matches more than one artifact",
+  no_retrieval_time: "the time of the read is not known",
+};
+
+/** Most nodes of artifact one chain verdict judges; more is `chain_cut`. */
+export const MAX_CHAIN_NODES = 200;
+/** Most stale nodes and most gaps one chain lists. */
+export const MAX_CHAIN_LISTED = 10;
+
 /** How a context item was resolved to an artifact (contract C-1 of 7-1). */
 export type ConsumptionMatch = "version" | "live" | "ambiguous" | "artifact";
 
@@ -115,6 +171,45 @@ export interface ArtifactNode {
    */
   ambiguous: { candidates: number } | null;
   facts: ArtifactFacts;
+  /**
+   * The state of this version when the item was read (7-4); null for any start but an item, and for a
+   * node the verdict left out (it judges 200 nodes at most). The box shows the state NOW (`versionState`).
+   */
+  atRead: AtRead | null;
+}
+
+/** The verdict of one version at the read of an item. */
+export interface AtRead {
+  state: ChainState;
+  reason: LinkReason;
+  /** Label of the version that made it `stale`; null when it has none or the cause is a delete. */
+  newerVersionLabel: string | null;
+  /** ISO 8601: when the write that made it `stale` happened. */
+  newerAt: string | null;
+  /** `step:<id>` of the step that wrote it, when an edge says so. */
+  newerStepId: string | null;
+}
+
+/** The inputs of a failed step of the runs of the chain that did not get through (`step_omission`). */
+export interface ChainGap {
+  /** `step:<id>`: the id of a step node. */
+  stepId: string;
+  name: string;
+  notThrough: number;
+}
+
+/** Freshness of the chain of an item at the time it was read; only with `start=item` (7-4). */
+export interface ChainFreshness {
+  state: ChainState;
+  reason: ChainReason;
+  /** ISO 8601: the time of the read the verdict is about. */
+  at: string | null;
+  /** Nodes that are `stale`, closest to the item first, at most `MAX_CHAIN_LISTED`. */
+  staleNodeIds: string[];
+  /** Nodes with no version: they do not block `current`, they cannot be judged. */
+  unjudged: number;
+  /** Failed steps of the runs of the chain with inputs that did not get through, at most `MAX_CHAIN_LISTED`. */
+  gaps: ChainGap[];
 }
 
 export interface StepNode {
@@ -208,4 +303,6 @@ export interface ProvenanceGraph {
   };
   /** The environment has at least one step: false says the pipelines are not instrumented (P8). */
   instrumented: boolean;
+  /** Freshness of the chain at the read; null for any start but an item, and for an item in no graph (7-4). */
+  chain: ChainFreshness | null;
 }

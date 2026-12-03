@@ -599,4 +599,86 @@ describe("RLS of the pipeline runs and the plain-value views (real step spans, i
     expect(read.item).toHaveLength(0);
     expect(read.consumers).toHaveLength(0);
   }, 180_000);
+
+  it("7-4: artifact_state_at and step_omission never read another environment of the same tenant, nor another tenant", async () => {
+    const other = await seedEnvironment(admin, va, "rls-fresh-env-b");
+    // The same chunk id in each environment, and a failed step with the same input in each.
+    for (const [tenant, hash, base] of [
+      [va, "aa".repeat(32), 100],
+      [other, "bb".repeat(32), 110],
+      [vb, "cc".repeat(32), 120],
+    ] as const) {
+      expect(
+        (
+          await postTraces(
+            server,
+            tenant.secret,
+            pipelineBody({
+              name: "ingest.upsert",
+              service: "indexer",
+              trace: base,
+              span: base,
+              at: "08:00:00",
+              ids: ["fresh-c"],
+              hashes: [hash],
+            }),
+          )
+        ).status,
+      ).toBe(200);
+      await send(
+        tenant,
+        stepSpan({
+          name: "ocr",
+          trace: base + 1,
+          span: base + 1,
+          failed: true,
+          pipeline: { id: `fresh-${base}` },
+          inputs: [{ kind: "page", id: "fresh-p", hash: "p1" }],
+        }),
+      );
+    }
+    const chunkOf = async (tenant: Tenant) => {
+      const [row] = await admin<{ id: number; version_id: number }[]>`
+        select a.id, v.id as version_id from artifact a join artifact_version v on v.artifact_id = a.id
+        where a.environment_id = ${tenant.environmentId} and a.kind = 'chunk' and a.artifact_ref = 'fresh-c'`;
+      if (row === undefined) throw new Error("no chunk");
+      return row;
+    };
+    const [a, b, c] = [
+      await chunkOf(va),
+      await chunkOf(other),
+      await chunkOf(vb),
+    ];
+    const at = "2027-01-15T09:00:00Z";
+    const read = await app.begin(async (tx) => {
+      await tx`select set_config('app.tenant_id', ${va.tenantId}, true)`;
+      await tx`select set_config('app.project_id', ${va.projectId}, true)`;
+      const state = (env: Tenant, node: { id: number; version_id: number }) =>
+        tx`select * from artifact_state_at(${env.tenantId}, ${env.projectId}, ${env.environmentId},
+          array[${node.id}]::bigint[], array[${node.version_id}]::bigint[], ${at}::timestamptz)`;
+      const omissions = (env: Tenant) => tx<{ step_id: number }[]>`
+        select step_id from step_omission
+        where tenant_id = ${env.tenantId} and project_id = ${env.projectId} and environment_id = ${env.environmentId}`;
+      return {
+        own: await state(va, a),
+        crossEnv: await state(va, b),
+        crossTenant: await state(va, c),
+        ownOmissions: await omissions(va),
+        otherEnvOmissions: await omissions(other),
+        otherTenantOmissions: await omissions(vb),
+      };
+    });
+    // Not vacuous: A's own chunk is judged, and A has one omission.
+    expect(read.own).toHaveLength(1);
+    expect(read.own[0]).toMatchObject({
+      state: "current",
+      reason: "latest_at_read",
+    });
+    expect(read.ownOmissions).toHaveLength(1);
+    // The id of a chunk of B asked with the key of A gives no row; so do the omissions of B.
+    expect(read.crossEnv).toHaveLength(0);
+    expect(read.crossTenant).toHaveLength(0);
+    expect(read.otherEnvOmissions).toHaveLength(1);
+    expect(read.otherTenantOmissions).toHaveLength(0);
+  }, 180_000);
 });
