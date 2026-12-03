@@ -1,4 +1,4 @@
-ref: 9fd01aeefbb5f0f9959380867de5b69f5c34fa17
-sha: 9fd01aeefbb5f0f9959380867de5b69f5c34fa17
-semconv: 0.2.4
+ref: 4041d663147f6092df921eefe32812c476d3520e
+sha: 4041d663147f6092df921eefe32812c476d3520e
+semconv: 0.3.0
 repo: ctxflow-sh/ctxflow-edge
