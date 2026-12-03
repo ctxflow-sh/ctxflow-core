@@ -4,7 +4,7 @@ import {
   spanProjection,
   spanProjectionCursor,
 } from "../db/schema";
-import type { AppendHook, LedgerContext } from "../ledger";
+import type { AppendHook, AppendInfo, LedgerContext } from "../ledger";
 import {
   Attributes,
   resourcePayloadSchema,
@@ -15,12 +15,14 @@ import { stableRef } from "../utils/ref";
 import type { TenantTx } from "../utils/tenant";
 
 type Event = typeof evidenceEvent.$inferSelect;
+/** Restrict evidence to the full environment chain. */
 export const chainEvents = (c: LedgerContext) =>
   and(
     eq(evidenceEvent.tenantId, c.tenantId),
     eq(evidenceEvent.projectId, c.projectId),
     eq(evidenceEvent.environmentId, c.environmentId),
   );
+/** Restrict projection cursors to the full environment chain. */
 export const chainCursor = (c: LedgerContext) =>
   and(
     eq(spanProjectionCursor.tenantId, c.tenantId),
@@ -47,6 +49,7 @@ function duration(start: string, end: string): number | null {
     return null;
   return Number(delta) / 1e6;
 }
+/** Project safe span metadata, keeping the latest receipt for each span. */
 export async function projectEvents(
   tx: TenantTx,
   chain: LedgerContext,
@@ -108,8 +111,7 @@ export async function projectEvents(
       endedAt: time(s.endTimeUnixNano),
       receivedAt: event.receivedAt,
       durationMs: duration(s.startTimeUnixNano, s.endTimeUnixNano),
-      status:
-        s.status.code === 1 ? "ok" : s.status.code === 2 ? "error" : "unset",
+      status: ["unset", "ok", "error"][s.status.code] ?? "unset",
       seq: event.seq,
     };
     const key = `${s.traceId}:${s.spanId}`;
@@ -147,8 +149,9 @@ export async function projectEvents(
         setWhere: sql`${spanProjection.seq} < excluded.seq`,
       });
 }
+/** Build the atomic append hook for a chain's projection and cursor. */
 export function projectionHook(chain: LedgerContext): AppendHook {
-  return async (tx, seqs, info) => {
+  return async (tx, seqs, info: AppendInfo) => {
     await tx
       .insert(spanProjectionCursor)
       .values({

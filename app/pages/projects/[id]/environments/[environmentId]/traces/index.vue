@@ -69,8 +69,7 @@ function validWindow(
     end - start <= MAX_WINDOW
   );
 }
-function canonicalize(): Record<string, string> {
-  const raw = stringQuery.value;
+function canonicalFilters(raw: Record<string, string>) {
   const next: Record<string, string> = {};
   let changedBinding = false;
   for (const key of queryKeys) {
@@ -93,6 +92,13 @@ function canonicalize(): Record<string, string> {
     changedBinding = true;
     dateNotice.value = true;
   }
+  return { next, changedBinding };
+}
+function canonicalize(): Record<string, string> {
+  const raw = stringQuery.value;
+  const result = canonicalFilters(raw);
+  const next = result.next;
+  let changedBinding = result.changedBinding;
   if (next.sort === "newest") delete next.sort;
   if (next.limit === "25") delete next.limit;
   if (raw.tab === "spans") next.tab = "spans";
@@ -192,13 +198,10 @@ function apply() {
   for (const key of ["q", "service", "status", "from", "to"] as const) {
     const v = draft.value[key].trim();
     Reflect.deleteProperty(next, key);
-    if (v)
-      next[key] =
-        key === "from"
-          ? from!.toISOString()
-          : key === "to"
-            ? to!.toISOString()
-            : v;
+    if (!v) continue;
+    if (key === "from") next[key] = from!.toISOString();
+    else if (key === "to") next[key] = to!.toISOString();
+    else next[key] = v;
   }
   sheetOpen.value = false;
   replaceQuery(next);
@@ -287,13 +290,11 @@ const filtered = computed(() =>
     Boolean(validQuery.value[k]),
   ),
 );
-const order = computed(() =>
-  query.value.sort === "oldest"
-    ? "oldest first"
-    : query.value.sort === "duration_desc"
-      ? "longest duration first"
-      : "newest first",
-);
+const order = computed(() => {
+  if (query.value.sort === "oldest") return "oldest first";
+  if (query.value.sort === "duration_desc") return "longest duration first";
+  return "newest first";
+});
 </script>
 <template>
   <div class="mx-auto min-w-0 max-w-6xl space-y-4" data-testid="trace-explorer">

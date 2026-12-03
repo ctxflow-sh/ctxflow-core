@@ -1,3 +1,4 @@
+import type { TraceIndexing } from "#shared/trace-read";
 import { and, asc, eq, gt } from "drizzle-orm";
 import {
   evidenceChainHead,
@@ -7,7 +8,11 @@ import {
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { chainCursor, chainEvents, projectEvents } from "./project";
-export async function catchUp(tx: TenantTx, chain: LedgerContext) {
+/** Advance an eligible chain by one bounded batch and report readiness. */
+export async function catchUp(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<TraceIndexing> {
   await tx.insert(spanProjectionCursor).values(chain).onConflictDoNothing();
   const [cursor] = await tx
     .select()

@@ -5,6 +5,7 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { catchUp } from "./backfill";
 
+/** Authorize and execute a bounded environment-scoped trace read. */
 export async function readTrace<T>(
   event: H3Event,
   read: (
@@ -39,6 +40,7 @@ export async function readTrace<T>(
     throw error;
   }
 }
+/** Validate a trace query and return a safe client error on failure. */
 export function parseTraceQuery<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success)

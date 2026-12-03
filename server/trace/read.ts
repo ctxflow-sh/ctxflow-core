@@ -176,6 +176,21 @@ function encode(
     }),
   ).toString("base64url");
 }
+function pageResult<T>(
+  rows: T[],
+  limit: number,
+  window: TraceWindow,
+  cursorFor: (last: T) => string,
+) {
+  const items = rows.slice(0, limit);
+  const last = items.at(-1);
+  return {
+    items,
+    window,
+    nextCursor: rows.length > limit && last ? cursorFor(last) : null,
+  };
+}
+/** List projected spans within the effective received-time window. */
 export async function listSpans(
   tx: TenantTx,
   chain: LedgerContext,
@@ -189,28 +204,22 @@ export async function listSpans(
     sql`select ${spanColumns} from span_projection where ${filters(chain, query, p.window)} and ${after(query.sort, value, ref, p.parsed)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
   const rows = z
-      .array(spanRow)
-      .parse(result)
-      .slice(0, p.limit + 1),
-    items = rows.slice(0, p.limit),
-    last = items.at(-1);
-  return {
-    items,
-    window: p.window,
-    nextCursor:
-      rows.length > p.limit && last
-        ? encode(
-            chain,
-            "span",
-            p.window,
-            p.binding,
-            query.sort,
-            query.sort === "duration_desc" ? last.durationMs : last.receivedAt,
-            last.spanRef,
-          )
-        : null,
-  };
+    .array(spanRow)
+    .parse(result)
+    .slice(0, p.limit + 1);
+  return pageResult(rows, p.limit, p.window, (last) =>
+    encode(
+      chain,
+      "span",
+      p.window,
+      p.binding,
+      query.sort,
+      query.sort === "duration_desc" ? last.durationMs : last.receivedAt,
+      last.spanRef,
+    ),
+  );
 }
+/** List trace summaries after filtering matching spans. */
 export async function listTraces(
   tx: TenantTx,
   chain: LedgerContext,
@@ -230,28 +239,20 @@ export async function listTraces(
   const result = await tx.execute(
     sql`with candidates as (select distinct trace_ref from span_projection where ${filters(chain, query, p.window)}), grouped as (select ${aggregate} from span_projection where ${windowFilter} and trace_ref in (select trace_ref from candidates) group by trace_ref) select * from grouped where ${after(query.sort, value, ref, p.parsed)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
-  const rows = z.array(traceRow).parse(result),
-    items = rows.slice(0, p.limit),
-    last = items.at(-1);
-  return {
-    items,
-    window: p.window,
-    nextCursor:
-      rows.length > p.limit && last
-        ? encode(
-            chain,
-            "trace",
-            p.window,
-            p.binding,
-            query.sort,
-            query.sort === "duration_desc"
-              ? last.durationMs
-              : last.lastReceivedAt,
-            last.traceRef,
-          )
-        : null,
-  };
+  const rows = z.array(traceRow).parse(result);
+  return pageResult(rows, p.limit, p.window, (last) =>
+    encode(
+      chain,
+      "trace",
+      p.window,
+      p.binding,
+      query.sort,
+      query.sort === "duration_desc" ? last.durationMs : last.lastReceivedAt,
+      last.traceRef,
+    ),
+  );
 }
+/** Return bounded observed spans and summary for one trace. */
 export async function detail(
   tx: TenantTx,
   chain: LedgerContext,

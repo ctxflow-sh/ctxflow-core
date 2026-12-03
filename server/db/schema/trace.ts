@@ -1,7 +1,6 @@
 import {
   bigint,
   doublePrecision,
-  foreignKey,
   index,
   pgTable,
   primaryKey,
@@ -9,7 +8,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { environment } from "./tenancy";
+import { chainKey, environmentFk } from "./agent";
 
 export const spanProjection = pgTable(
   "span_projection",
@@ -17,9 +16,7 @@ export const spanProjection = pgTable(
     id: bigint("id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     traceId: text("trace_id").notNull(),
     spanId: text("span_id").notNull(),
     traceRef: text("trace_ref").notNull(),
@@ -38,15 +35,7 @@ export const spanProjection = pgTable(
     seq: bigint("seq", { mode: "number" }).notNull(),
   },
   (t) => [
-    foreignKey({
-      columns: [t.tenantId, t.projectId, t.environmentId],
-      foreignColumns: [
-        environment.tenantId,
-        environment.projectId,
-        environment.id,
-      ],
-      name: "span_projection_environment_fk",
-    }).onDelete("cascade"),
+    environmentFk("span_projection_environment_fk", t).onDelete("cascade"),
     uniqueIndex("span_projection_identity_uq").on(
       t.tenantId,
       t.projectId,
@@ -86,9 +75,7 @@ export const spanProjection = pgTable(
 export const spanProjectionCursor = pgTable(
   "span_projection_cursor",
   {
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
     attemptedAt: timestamp("attempted_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -97,14 +84,8 @@ export const spanProjectionCursor = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.tenantId, t.projectId, t.environmentId] }),
-    foreignKey({
-      columns: [t.tenantId, t.projectId, t.environmentId],
-      foreignColumns: [
-        environment.tenantId,
-        environment.projectId,
-        environment.id,
-      ],
-      name: "span_projection_cursor_environment_fk",
-    }).onDelete("cascade"),
+    environmentFk("span_projection_cursor_environment_fk", t).onDelete(
+      "cascade",
+    ),
   ],
 );

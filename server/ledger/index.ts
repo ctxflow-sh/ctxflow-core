@@ -177,6 +177,7 @@ export type AppendHook = (
   info: AppendInfo,
 ) => Promise<void>;
 
+/** Run append hooks in order within the same transaction. */
 export function composeAppendHooks(
   ...hooks: (AppendHook | undefined)[]
 ): AppendHook {

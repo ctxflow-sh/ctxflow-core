@@ -4,18 +4,13 @@ import { useClipboard } from "@vueuse/core";
 import type { SpanSummary } from "#shared/trace-read";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
+import { rememberTraceList } from "./list-state";
 const props = defineProps<{
   rows: SpanSummary[];
   base: string;
   query: Record<string, string>;
 }>();
 const { copy } = useClipboard();
-function remember() {
-  sessionStorage.setItem(
-    `trace-list:${props.base}`,
-    JSON.stringify(props.query),
-  );
-}
 </script>
 <template>
   <div
@@ -46,7 +41,7 @@ function remember() {
             class="block truncate font-medium hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
             :title="r.name"
             data-testid="span-link"
-            @click="remember"
+            @click="rememberTraceList(props.base, props.query)"
             >{{ r.name || "—" }}</NuxtLink
           >
           <p
