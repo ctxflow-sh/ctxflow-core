@@ -128,7 +128,7 @@ async function edgesOf(tenant: Tenant): Promise<EdgeRow[]> {
     left join artifact_version ov on ov.id = e.output_version_id
     left join artifact oa on oa.id = ov.artifact_id
     where e.tenant_id = ${tenant.tenantId} and e.project_id = ${tenant.projectId} and e.environment_id = ${tenant.environmentId}
-    order by s.name, ir nulls first, or_ nulls first`;
+    order by s.name, ir nulls first, or_ nulls first, ok nulls first, ik nulls first`;
   return rows.map((r) => ({
     step: r.step,
     trace_ref: r.trace_ref,
@@ -1449,7 +1449,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       );
     };
 
-    // c-1: document@v -> (ingest.chunk) -> chunk@h -> (ingest.upsert) -> chunk@h -> turn, declared; the
+    // c-1: document@v -> (ingest.chunk) -> chunk@h -> (ingest.upsert) -> chunk@h -> turn, declared. The
+    // chunk@h is one node, so the upsert is a 2-cycle on it (the graph contract allows a back edge); the
     // unobserved link the upsert's C1 keys give is hidden because a declared route joins the same versions.
     const c1 = await chain("1");
     expect(c1.start).toEqual({ match: "version" });
@@ -1509,6 +1510,12 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         .sort(),
     ).toEqual([`chunk:c-9@h:${H1}* (current)`, `chunk:c-9@h:${H2}* (current)`]);
     expect(c9.edges.filter((e) => e.kind === "consumption")).toHaveLength(2);
+    // AC8: each candidate node says how many candidates there are.
+    expect(
+      c9.nodes.flatMap((n) =>
+        n.type === "artifact" && n.start ? [n.ambiguous] : [],
+      ),
+    ).toEqual([{ candidates: 2 }, { candidates: 2 }]);
     expect(
       await admin<{ namespace_a: string; namespace_b: string }[]>`
         select namespace_a, namespace_b from artifact_collision
@@ -1544,6 +1551,17 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       [`${api(tenant)}/provenance?start=run&run=nope`, 404],
       [`${api(tenant)}/provenance?start=run&run=x&depth=13`, 400],
       [`${api(tenant)}/pipelines/nope`, 404],
+      ...["foo 1", "1", "2026-02-30 10:00:00+00"].map(
+        (time) =>
+          [
+            `${api(tenant)}/pipelines?cursor=${Buffer.from(JSON.stringify([time, "a".repeat(22)])).toString("base64url")}`,
+            400,
+          ] as const,
+      ),
+      [
+        `${api(tenant)}/pipelines?cursor=${Buffer.from(JSON.stringify(["2026-11-18 18:24:05.729+00", "x y"])).toString("base64url")}`,
+        400,
+      ],
     ] as const) {
       expect([path, (await getRaw(server, cookie, path)).status]).toEqual([
         path,
@@ -1691,6 +1709,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       }),
     );
     await send(tenant, chunkReadBody("2", "09:10:00", ["c-1"], [hash(1)]));
+    // A turn that reads the rewritten version: it must not hang on the version of the first write.
+    await send(tenant, chunkReadBody("3", "10:30:00", ["c-1"], [hash(777)]));
     await send(
       tenant,
       pipelineBody({
@@ -1823,6 +1843,26 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       grouped.nodes.filter((n) => n.type === "group").map(nodeLabel),
     ).toContain("group:50 chunk");
     expect(grouped.nodes.length).toBeLessThanOrEqual(40);
+    // C2: the group is a node of passage: what comes after the 50 chunks stays in the graph.
+    expect(
+      grouped.nodes.filter((n) => n.type === "step").map((n) => n.name),
+    ).toEqual(expect.arrayContaining(["split", "embed", "dedup"]));
+    expect(
+      grouped.nodes
+        .filter((n) => n.type === "artifact")
+        .map((n) => n.kind)
+        .sort(),
+    ).toEqual(expect.arrayContaining(["vector", "vector", "unique", "unique"]));
+    const groupId = grouped.nodes.find((n) => n.type === "group")?.id;
+    expect(
+      grouped.edges.some(
+        (e) =>
+          e.kind === "consumption" &&
+          e.from === groupId &&
+          grouped.nodes.some((n) => n.id === e.to && n.type === "turn"),
+      ),
+    ).toBe(true);
+    expect(grouped.bounds.nodesCut).toBe(0);
     // The failed attempt is an input that ended in failure; the retry went on.
     expect(
       grouped.edges.filter((e) => e.ended !== null).map((e) => e.ended),
@@ -1880,7 +1920,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       cookie,
       `${api(tenant)}/provenance?start=artifact&kind=chunk&ref=c-1&version=${encodeURIComponent(`h:${hash(1)}`)}&direction=forward`,
     );
-    expect(artifact.nodes.some((n) => n.type === "turn")).toBe(true);
+    // C3: only the turn that read this version hangs on it, not the one that read h:777.
+    expect(artifact.nodes.filter((n) => n.type === "turn")).toHaveLength(1);
     // c-5 went into `dedup`, which kept two of three by pairs: the edge into the step says it was dropped.
     const dropped = await getJson<ProvenanceGraph>(
       server,
@@ -1914,6 +1955,65 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       ).status,
     ).toBe(404);
   }, 300_000);
+
+  it("UC15: a plain value between two steps joins them: the walk goes on in both directions and the bounds report no cut", async () => {
+    const tenant = await seedTenant(admin, "pv-uc15-plain");
+    const cookie = await seedSession(admin, tenant);
+    await sendSpans(
+      tenant,
+      stepSpan({
+        name: "make",
+        trace: 1,
+        span: 1,
+        from: 0,
+        to: 1000,
+        pipeline: { id: "flow", name: "flow" },
+        inputs: [{ kind: "source", id: "s-1" }],
+        outputs: [{ kind: "document", id: "ref-1", hash: hex("1") }],
+      }),
+      // The next step names the document by its id only (a plain value).
+      stepSpan({
+        name: "use",
+        trace: 1,
+        span: 2,
+        from: 2000,
+        to: 3000,
+        pipeline: { id: "flow", name: "flow" },
+        inputs: [{ id: "ref-1" }],
+        outputs: [{ kind: "vector", id: "v-1" }],
+      }),
+    );
+    const walk = (query: string) =>
+      getJson<ProvenanceGraph>(
+        server,
+        cookie,
+        `${api(tenant)}/provenance?${query}`,
+      );
+    const wanted = ["make", "use"];
+    for (const graph of [
+      await walk("start=artifact&kind=vector&ref=v-1&direction=backward"),
+      await walk("start=artifact&kind=source&ref=s-1&direction=forward"),
+    ]) {
+      expect(
+        graph.nodes
+          .filter((n) => n.type === "step")
+          .map((n) => n.name)
+          .sort(),
+      ).toEqual(wanted);
+      expect(
+        graph.nodes
+          .filter((n) => n.type === "artifact")
+          .map((n) => `${n.kind}:${n.ref}`)
+          .sort(),
+      ).toEqual(["document:ref-1", "source:s-1", "vector:v-1"]);
+      expect(graph.bounds).toEqual({
+        depth: 6,
+        depthReached: false,
+        hopsCut: false,
+        nodesCut: 0,
+      });
+    }
+  }, 120_000);
 
   it("UC17: a call inside a step is no App call; one in a trace with no step is; the step lists its own", async () => {
     const tenant = await seedTenant(admin, "pv-uc17");

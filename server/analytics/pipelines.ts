@@ -20,7 +20,7 @@ import {
 } from "#shared/pipelines";
 import { callOperation } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { decodeJsonCursor } from "../utils/page";
+import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { inList } from "./display-facts";
 import { inChain } from "./slice";
@@ -124,13 +124,17 @@ function summaryOf(
   };
 }
 
+/** A run ref: the 22 base64url characters of `pipeline.ref`, or the 32 hex characters of a trace id. */
+const RUN_REF = /^(?:[A-Za-z0-9_-]{22}|[0-9a-f]{32})$/;
+
 /** Keyset position of a page of runs: the exact start time (text, microseconds) and the ref of the last one. */
 function decodeRunCursor(cursor: string): { startedAt: string; ref: string } {
   const [startedAt, ref] = decodeJsonCursor(cursor);
   if (
     typeof startedAt !== "string" ||
     typeof ref !== "string" ||
-    Number.isNaN(new Date(startedAt).getTime())
+    !RUN_REF.test(ref) ||
+    !validCursorTime(startedAt)
   ) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
   }

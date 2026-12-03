@@ -184,7 +184,7 @@ async function runStart(
   chain: LedgerContext,
   runRef: string,
   direction: "backward" | "forward",
-): Promise<Start[]> {
+): Promise<{ starts: Start[]; cut: number }> {
   const runs = z
     .array(z.object({ kind: z.enum(["declared", "trace"]) }))
     .parse(
@@ -204,12 +204,12 @@ async function runStart(
             where not exists (select 1 from ins i where i.art = o.art and (i.ver is null or o.ver is null or o.ver = i.ver))
             union
             select i.art, i.ver from ins i where not exists (select 1 from outs o where o.step_id = i.step_id)`;
-  const rows = z.array(z.object({ art: id, ver: nullableId })).parse(
+  const rows = z.array(z.object({ art: id, ver: nullableId, total: id })).parse(
     await tx.execute(sql`
         with s as (${stepsOfRun(chain, runRef, run.kind)}), e as (
           select r.step_id, r.input_artifact_id as ia, r.input_version_id as iv,
                  r.output_artifact_id as oa, r.output_version_id as ov
-          from artifact_edge_resolved r
+          from artifact_edge_open r
           where ${chainSql("r", chain)} and r.step_id in (select id from s)
             and (r.input_artifact_id is null or r.output_artifact_id is null)
             and coalesce(r.input_match, r.output_match) is distinct from 'none'
@@ -217,11 +217,15 @@ async function runStart(
         outs as (select step_id, oa as art, ov as ver from e where oa is not null),
         picked as (${picked}),
         every as (select art, ver from ins union select art, ver from outs)
-        select art, ver from (select * from picked union all select * from every where not exists (select 1 from picked)) x
+        select art, ver, count(*) over () as total
+        from (select * from picked union all select * from every where not exists (select 1 from picked)) x
         order by art, ver nulls first
         limit ${MAX_RUN_STARTS}`),
   );
-  return rows.map((r) => ({ artifactId: r.art, versionId: r.ver }));
+  return {
+    starts: rows.map((r) => ({ artifactId: r.art, versionId: r.ver })),
+    cut: Math.max(0, (rows[0]?.total ?? 0) - rows.length),
+  };
 }
 
 async function walk(
@@ -273,6 +277,18 @@ function markStarts(
   }
 }
 
+/** Artifacts the rows reach with an unknown version (null): each one is a single node. */
+function openArtifacts(rows: readonly WalkRow[]): Set<number> {
+  const open = new Set<number>();
+  for (const r of rows) {
+    if (r.from_artifact_id !== null && r.from_version_id === null)
+      open.add(r.from_artifact_id);
+    if (r.to_artifact_id !== null && r.to_version_id === null)
+      open.add(r.to_artifact_id);
+  }
+  return open;
+}
+
 /** The nodes and edges the walk rows describe, with the depth of each node (steps from the start). */
 function graphOfRows(
   rows: readonly WalkRow[],
@@ -289,10 +305,14 @@ function graphOfRows(
   const versions = new Map<string, VersionNode>();
   const steps = new Map<number, number>();
   const edges: ProvenanceEdge[] = [];
+  // An artifact the walk reached with an unknown version (null) is one node: the unknown version
+  // stands for every version of it, so the versions seen with it join it and the chain is not cut.
+  const open = openArtifacts(rows);
   const touch = (r: WalkRow, end: "from" | "to"): string => {
     const artifactId = end === "from" ? r.from_artifact_id : r.to_artifact_id;
     if (artifactId === null) throw new Error("walk row without an artifact");
-    const versionId = end === "from" ? r.from_version_id : r.to_version_id;
+    const rowVersion = end === "from" ? r.from_version_id : r.to_version_id;
+    const versionId = open.has(artifactId) ? null : rowVersion;
     const match = end === "from" ? r.from_match : r.to_match;
     const depth = end === farEnd ? r.depth : r.depth - 1;
     const key = nodeKey(artifactId, versionId);
@@ -391,6 +411,7 @@ async function readVersionBook(
       where ${chainSql("a", chain)} and a.id in ${list}`),
   );
   for (const a of artifacts) book.artifacts.set(a.id, a);
+  if (artifacts.length === 0) return book;
   const identities = sql.join(
     artifacts.map(
       (a) => sql`(l.kind = ${a.kind} and l.artifact_ref = ${a.artifact_ref})`,
@@ -681,11 +702,18 @@ async function readConsumers(
   );
   const out: Consumption[] = [];
   for (const r of rows) {
-    const exact = nodeKey(r.artifact_id, r.artifact_version_id);
-    const any = [...versions.entries()]
+    // A read of one version hangs on that version's node (or on the node of unknown version of the
+    // artifact), never on another version; a read with no version hangs on the nearest node.
+    const nodes = [...versions.entries()]
       .filter(([, n]) => n.artifactId === r.artifact_id)
-      .sort((a, b) => a[1].depth - b[1].depth)[0];
-    const key = versions.has(exact) ? exact : any?.[0];
+      .filter(
+        ([, n]) =>
+          r.artifact_version_id === null ||
+          n.versionId === null ||
+          n.versionId === r.artifact_version_id,
+      )
+      .sort((a, b) => a[1].depth - b[1].depth);
+    const key = nodes[0]?.[0];
     if (key !== undefined)
       out.push({ nodeKey: key, turnId: r.turn_id, match: r.match });
   }
@@ -767,8 +795,37 @@ const artifactOf = (d: Draft, nodeId: string): ArtifactNode | undefined => {
 type Role = "inputs" | "outputs";
 
 /**
+ * The edges after a group hides `ids`: an edge of a member to the anchor or to another member is dropped
+ * (the caller adds the one edge to the anchor); any other edge of a member now ends at the group, one per
+ * other end and kind.
+ */
+function moveEdgesToGroup(
+  edges: readonly ProvenanceEdge[],
+  ids: ReadonlySet<string>,
+  groupId: string,
+  anchorId: string,
+): ProvenanceEdge[] {
+  const at = (nodeId: string): string => (ids.has(nodeId) ? groupId : nodeId);
+  const dropped = (e: ProvenanceEdge): boolean => {
+    const other = ids.has(e.from) ? e.to : e.from;
+    return other === anchorId || ids.has(other);
+  };
+  const touched = edges.filter((e) => ids.has(e.from) || ids.has(e.to));
+  const moved = new Map<string, ProvenanceEdge>();
+  for (const e of touched.filter((t) => !dropped(t))) {
+    const edge = { ...e, from: at(e.from), to: at(e.to) };
+    const key = `${edge.from}|${edge.to}|${edge.kind}`;
+    if (!moved.has(key)) moved.set(key, edge);
+  }
+  return [
+    ...edges.filter((e) => !ids.has(e.from) && !ids.has(e.to)),
+    ...moved.values(),
+  ];
+}
+
+/**
  * Hides the members of a group behind one `group` node: they leave the nodes, their edges to `anchor`
- * become one edge, and their other edges go with them. With `expanded`, the first `MAX_EXPANDED_GROUP`
+ * become one edge, and their other edges leave from the group. With `expanded`, the first `MAX_EXPANDED_GROUP`
  * members (by the order given) stay as they are.
  */
 function hideMembers(
@@ -779,7 +836,14 @@ function hideMembers(
   edgeKind: ProvenanceEdge["kind"],
   expanded: boolean,
 ): void {
-  const hidden = expanded ? members.slice(MAX_EXPANDED_GROUP) : [...members];
+  // A member another group already hides (an output of one step that is an input of the next) is counted once.
+  const visible = members.filter((m) => d.nodes.has(m.id));
+  if (
+    visible.length < members.length &&
+    visible.length <= PROVENANCE_GROUP_THRESHOLD
+  )
+    return;
+  const hidden = expanded ? visible.slice(MAX_EXPANDED_GROUP) : visible;
   if (hidden.length === 0) return;
   const ids = new Set(hidden.map((m) => m.id));
   const id = `group:${group.groupKey}`;
@@ -802,7 +866,9 @@ function hideMembers(
       ? e.from === anchor.id && ids.has(e.to)
       : ids.has(e.from) && e.to === anchor.id,
   );
-  d.edges = d.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
+  // The edges between the anchor and the members become one; the other edges of a member leave from
+  // (or arrive at) the group, one per other end, so the walk goes on past the group.
+  d.edges = moveEdgesToGroup(d.edges, ids, id, anchor.id);
   for (const m of hidden) d.nodes.delete(m.id);
   d.edges.push({
     ...(first ?? emptyEdge()),
@@ -928,7 +994,7 @@ function groupSiblings(d: Draft, expand: readonly string[]): void {
   groupTurns(d, expand);
 }
 
-/** Keeps the nodes joined to a start node by the edges that are left (a hidden member takes its branch with it). */
+/** Keeps the nodes joined to a start node by the edges that are left (the edges of a hidden member leave from its group, so none is cut off). */
 function pruneToStart(d: Draft): void {
   const starts = [...d.nodes.values()].filter(
     (n) => n.type === "artifact" && n.start,
@@ -983,9 +1049,8 @@ function compareNodes(a: ProvenanceNode, b: ProvenanceNode): number {
   );
 }
 
-/** At most `MAX_PROVENANCE_NODES` nodes, the nearest to the start first; returns how many were left out. */
-function capNodes(d: Draft): number {
-  const before = d.nodes.size;
+/** At most `MAX_PROVENANCE_NODES` nodes, the nearest to the start first. */
+function capNodes(d: Draft): void {
   const kept = new Set(
     [...d.nodes.values()]
       .sort(compareNodes)
@@ -995,7 +1060,19 @@ function capNodes(d: Draft): number {
   for (const id of [...d.nodes.keys()]) if (!kept.has(id)) d.nodes.delete(id);
   d.edges = d.edges.filter((e) => kept.has(e.from) && kept.has(e.to));
   pruneToStart(d);
-  return before - d.nodes.size;
+}
+
+/** An item that resolved to several artifact versions: each start node says how many candidates it has (AC8). */
+function markAmbiguousStarts(
+  d: Draft,
+  candidates: readonly (Start & { match: ConsumptionMatch })[],
+): void {
+  if (candidates.length === 0) return;
+  for (const [id, n] of d.nodes) {
+    if (n.type === "artifact" && n.start && n.ambiguous === null) {
+      d.nodes.set(id, { ...n, ambiguous: { candidates: candidates.length } });
+    }
+  }
 }
 
 const NO_FACTS: ArtifactFacts = {
@@ -1161,6 +1238,7 @@ export async function readProvenance(
   let itemTurnId: number | null = null;
   let itemMatches: (Start & { match: ConsumptionMatch })[] = [];
   let startMatch: ProvenanceGraph["start"]["match"] = null;
+  let startsCut = 0;
   if (query.start === "item") {
     const item = await itemStart(tx, chain, query);
     itemTurnId = item.turnId;
@@ -1170,7 +1248,12 @@ export async function readProvenance(
   } else if (query.start === "artifact") {
     starts = [await artifactStart(tx, chain, query)];
   } else {
-    starts = await runStart(tx, chain, query.run, direction);
+    ({ starts, cut: startsCut } = await runStart(
+      tx,
+      chain,
+      query.run,
+      direction,
+    ));
   }
   const instrumented = await isInstrumented(tx, chain);
   const empty = (): ProvenanceGraph => ({
@@ -1188,8 +1271,10 @@ export async function readProvenance(
   });
   if (starts.length === 0) return empty();
   const walked = await walk(tx, chain, direction, starts, query.depth + 1);
-  const hopsCut = walked.length > MAX_HOPS;
-  const rows = walked.slice(0, MAX_HOPS).filter((r) => r.depth <= query.depth);
+  // The walk asks one level more than `depth` only to know `depthReached`: a limit hit there cuts nothing asked for.
+  const inDepth = walked.filter((r) => r.depth <= query.depth);
+  const hopsCut = inDepth.length > MAX_HOPS;
+  const rows = inDepth.slice(0, MAX_HOPS);
   const depthReached = walked.some((r) => r.depth > query.depth);
   const readerTurn = itemTurnId;
   const graph = graphOfRows(rows, direction, starts);
@@ -1233,8 +1318,14 @@ export async function readProvenance(
     hopsCut,
   );
   groupSiblings(draft, query.expand ?? []);
+  markAmbiguousStarts(
+    draft,
+    itemMatches.filter((m) => m.match === "ambiguous"),
+  );
+  const grouped = draft.nodes.size;
   pruneToStart(draft);
-  const nodesCut = capNodes(draft);
+  capNodes(draft);
+  const nodesCut = grouped - draft.nodes.size + startsCut;
   return {
     direction,
     nodes: [...draft.nodes.values()].sort(compareNodes),

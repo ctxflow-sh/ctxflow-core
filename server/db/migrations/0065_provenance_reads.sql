@@ -228,8 +228,28 @@ ORDER BY coalesce(tc.started_at, t.started_at) DESC NULLS LAST, ci.id DESC
 LIMIT p_limit
 $consumers$;
 --> statement-breakpoint
+-- `artifact_edge_resolved` with the unknown version (`version_key = ''`, what a plain value that matched a
+-- declared artifact resolves to) given as null: a node of unknown version matches every version of its
+-- artifact (7-3 oracle 2), so the walk must not join it to the one row that holds the empty key.
+CREATE OR REPLACE VIEW "artifact_edge_open" WITH (security_invoker = on) AS
+SELECT r.edge_id, r.tenant_id, r.project_id, r.environment_id, r.trace_ref, r.span_ref,
+       r.step_id, r.link_confidence,
+       r.input_artifact_id,
+       CASE WHEN iu.id IS NULL THEN r.input_version_id END AS input_version_id,
+       r.input_match,
+       r.output_artifact_id,
+       CASE WHEN ou.id IS NULL THEN r.output_version_id END AS output_version_id,
+       r.output_match
+FROM artifact_edge_resolved r
+LEFT JOIN artifact_version iu ON iu.tenant_id = r.tenant_id AND iu.project_id = r.project_id
+                             AND iu.environment_id = r.environment_id AND iu.id = r.input_version_id
+                             AND iu.version_key = ''
+LEFT JOIN artifact_version ou ON ou.tenant_id = r.tenant_id AND ou.project_id = r.project_id
+                             AND ou.environment_id = r.environment_id AND ou.id = r.output_version_id
+                             AND ou.version_key = '';
+--> statement-breakpoint
 -- Bounded walk over the edges of 7-1 (rows input -> step and step -> output, plus pair rows for an
--- explicit derivation), read from `artifact_edge_resolved` (7-2b oracle 1: plain values already matched).
+-- explicit derivation), read from `artifact_edge_open` (`artifact_edge_resolved` of 7-2b oracle 1: plain values already matched).
 -- A node is an artifact version (`version_id` null: unknown version, it matches every version of the
 -- artifact, 7-3 oracle 2); a step is a node reached from an output (backward) or an input (forward),
 -- and its other side is the set the pairs allow: an input reaches an output when a pair names both, or
@@ -260,6 +280,12 @@ DECLARE
   r record;
   nk text;
 BEGIN
+  -- A start on the unknown version stands for every version of its artifact.
+  f_v := ARRAY(SELECT CASE WHEN EXISTS (SELECT 1 FROM artifact_version uv
+                                         WHERE uv.tenant_id = p_tenant AND uv.project_id = p_project AND uv.environment_id = p_environment
+                                           AND uv.id = s.v AND uv.version_key = '') THEN NULL ELSE s.v END
+               FROM unnest(p_artifact_ids, p_version_ids) WITH ORDINALITY AS s(a, v, o) ORDER BY s.o);
+  visited := ARRAY(SELECT s.a || ':' || coalesce(s.v, 0) FROM unnest(p_artifact_ids, f_v) AS s(a, v));
   IF p_direction NOT IN ('backward', 'forward') THEN
     RAISE EXCEPTION 'provenance_walk: direction must be backward or forward, got %', p_direction;
   END IF;
@@ -273,6 +299,9 @@ BEGIN
         cand_v AS MATERIALIZED (
           SELECT v.id FROM fr
           JOIN artifact_version v ON v.tenant_id = p_tenant AND v.project_id = p_project AND v.environment_id = p_environment AND v.artifact_id = fr.a AND (fr.v IS NULL OR v.id = fr.v)
+          UNION
+          SELECT uv.id FROM fr
+          JOIN artifact_version uv ON uv.tenant_id = p_tenant AND uv.project_id = p_project AND uv.environment_id = p_environment AND uv.artifact_id = fr.a AND uv.version_key = ''
           UNION
           SELECT pv.id FROM fr
           JOIN artifact a ON a.tenant_id = p_tenant AND a.project_id = p_project AND a.environment_id = p_environment AND a.id = fr.a AND a.kind <> ''
@@ -293,7 +322,7 @@ BEGIN
                  r.input_artifact_id AS in_art, r.input_version_id AS in_ver, r.input_match AS in_match,
                  r.output_artifact_id AS out_art, r.output_version_id AS out_ver, r.output_match AS out_match,
                  e.output_version_id AS raw, e.input_version_id AS raw_in, e.output_version_id AS raw_out
-          FROM artifact_edge_resolved r
+          FROM artifact_edge_open r
           JOIN artifact_edge e ON e.id = r.edge_id AND e.tenant_id = p_tenant AND e.project_id = p_project AND e.environment_id = p_environment
           WHERE r.tenant_id = p_tenant AND r.project_id = p_project AND r.environment_id = p_environment AND r.edge_id = ANY (ARRAY(SELECT id FROM cand_e))
             AND NOT (r.edge_id = ANY (seen))
@@ -315,7 +344,7 @@ BEGIN
         ), f_rows AS (
           SELECT r.edge_id, r.step_id, r.trace_ref, r.link_confidence,
                  r.input_artifact_id AS art, r.input_version_id AS ver, r.input_match AS match
-          FROM artifact_edge_resolved r
+          FROM artifact_edge_open r
           WHERE r.tenant_id = p_tenant AND r.project_id = p_project AND r.environment_id = p_environment AND r.edge_id = ANY (ARRAY(SELECT id FROM far_c))
             AND NOT (r.edge_id = ANY (seen))
             AND r.input_match IS DISTINCT FROM 'none' AND r.input_artifact_id IS NOT NULL
@@ -372,6 +401,9 @@ BEGIN
           SELECT v.id FROM fr
           JOIN artifact_version v ON v.tenant_id = p_tenant AND v.project_id = p_project AND v.environment_id = p_environment AND v.artifact_id = fr.a AND (fr.v IS NULL OR v.id = fr.v)
           UNION
+          SELECT uv.id FROM fr
+          JOIN artifact_version uv ON uv.tenant_id = p_tenant AND uv.project_id = p_project AND uv.environment_id = p_environment AND uv.artifact_id = fr.a AND uv.version_key = ''
+          UNION
           SELECT pv.id FROM fr
           JOIN artifact a ON a.tenant_id = p_tenant AND a.project_id = p_project AND a.environment_id = p_environment AND a.id = fr.a AND a.kind <> ''
           JOIN artifact pa ON pa.tenant_id = p_tenant AND pa.project_id = p_project AND pa.environment_id = p_environment AND pa.kind = '' AND pa.artifact_ref = a.artifact_ref
@@ -391,7 +423,7 @@ BEGIN
                  r.input_artifact_id AS in_art, r.input_version_id AS in_ver, r.input_match AS in_match,
                  r.output_artifact_id AS out_art, r.output_version_id AS out_ver, r.output_match AS out_match,
                  e.input_version_id AS raw, e.input_version_id AS raw_in, e.output_version_id AS raw_out
-          FROM artifact_edge_resolved r
+          FROM artifact_edge_open r
           JOIN artifact_edge e ON e.id = r.edge_id AND e.tenant_id = p_tenant AND e.project_id = p_project AND e.environment_id = p_environment
           WHERE r.tenant_id = p_tenant AND r.project_id = p_project AND r.environment_id = p_environment AND r.edge_id = ANY (ARRAY(SELECT id FROM cand_e))
             AND NOT (r.edge_id = ANY (seen))
@@ -413,7 +445,7 @@ BEGIN
         ), f_rows AS (
           SELECT r.edge_id, r.step_id, r.trace_ref, r.link_confidence,
                  r.output_artifact_id AS art, r.output_version_id AS ver, r.output_match AS match
-          FROM artifact_edge_resolved r
+          FROM artifact_edge_open r
           WHERE r.tenant_id = p_tenant AND r.project_id = p_project AND r.environment_id = p_environment AND r.edge_id = ANY (ARRAY(SELECT id FROM far_c))
             AND NOT (r.edge_id = ANY (seen))
             AND r.output_match IS DISTINCT FROM 'none' AND r.output_artifact_id IS NOT NULL
@@ -508,9 +540,9 @@ WHERE s.pipeline_id IS NULL
                     AND x.pipeline_id IS NOT NULL)
 GROUP BY s.tenant_id, s.project_id, s.environment_id, s.trace_ref;
 --> statement-breakpoint
-REVOKE ALL ON "artifact_collision", "pipeline_run_list" FROM PUBLIC, ctxflow_app;
+REVOKE ALL ON "artifact_collision", "pipeline_run_list", "artifact_edge_open" FROM PUBLIC, ctxflow_app;
 --> statement-breakpoint
-GRANT SELECT ON "artifact_collision", "pipeline_run_list" TO ctxflow_app;
+GRANT SELECT ON "artifact_collision", "pipeline_run_list", "artifact_edge_open" TO ctxflow_app;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION "artifact_of_item"(text, text, text, bigint) FROM PUBLIC;
 --> statement-breakpoint
@@ -529,7 +561,7 @@ DECLARE
   v text;
   f text;
 BEGIN
-  FOREACH v IN ARRAY ARRAY['artifact_collision', 'pipeline_run_list'] LOOP
+  FOREACH v IN ARRAY ARRAY['artifact_collision', 'pipeline_run_list', 'artifact_edge_open'] LOOP
     IF NOT EXISTS (
       SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relname = v AND c.relkind = 'v'

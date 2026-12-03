@@ -94,7 +94,10 @@ export interface ArtifactNode {
   /** Steps from the start: 0 is the start. */
   depth: number;
   start: boolean;
-  /** `v:<label>`, `h:<hash>` or `""` (unknown version); null when the node names no version. */
+  /**
+   * `v:<label>`, `h:<hash>`; null for a node of unknown version, which stands for every version of the
+   * artifact the walk met with it (the versions seen with it are folded into this one node).
+   */
   versionKey: string | null;
   versionLabel: string | null;
   /** 1-based, by first time the artifact was seen with it; null when never seen in a write. */
@@ -106,7 +109,10 @@ export interface ArtifactNode {
   namespaces: string[];
   /** A plain value: `value` (the id is the value) or `value_hash` (the id is its sha256). Null for a declared artifact. */
   plain: "value" | "value_hash" | null;
-  /** A plain value that matches several declared artifacts: it stays a plain node. */
+  /**
+   * `candidates`: how many declared artifacts a plain value matches (it stays a plain node), or how many
+   * artifact versions an item resolved to (each is a start node, `start.match = "ambiguous"`).
+   */
   ambiguous: { candidates: number } | null;
   facts: ArtifactFacts;
 }
@@ -162,6 +168,11 @@ export interface GroupNode {
 
 export type ProvenanceNode = ArtifactNode | StepNode | TurnNode | GroupNode;
 
+/**
+ * An edge of the graph. The graph is not always acyclic: a step that reads and writes the same artifact
+ * version (`ingest.upsert`: `chunk@h -> upsert -> chunk@h`) gives a 2-cycle, so an edge may go back to a
+ * node of lower or equal `depth`. A client that lays the graph out must tolerate it.
+ */
 export interface ProvenanceEdge {
   id: string;
   from: string;
@@ -192,7 +203,7 @@ export interface ProvenanceGraph {
     depthReached: boolean;
     /** The walk stopped at its row limit. */
     hopsCut: boolean;
-    /** Nodes left out of the response (40 at most are sent). */
+    /** Nodes left out of the response (40 at most are sent), and run start artifacts beyond the 100 a run gives. */
     nodesCut: number;
   };
   /** The environment has at least one step: false says the pipelines are not instrumented (P8). */
