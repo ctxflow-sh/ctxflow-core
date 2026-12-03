@@ -112,7 +112,7 @@ function statusQuery(id: string): LocationQueryRaw {
         </p>
         <PaginationBar
           v-if="rows.length > 0 || pager.hasNewer.value"
-          noun="runs"
+          :noun="rows.length === 1 ? 'run' : 'runs'"
           :shown="rows.length"
           :has-newer="pager.hasNewer.value"
           :has-older="nextCursor !== null"
