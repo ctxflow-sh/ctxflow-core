@@ -12,9 +12,11 @@ import CallRows from "@/components/views/CallRows.vue";
 import ChunkRows from "@/components/views/ChunkRows.vue";
 import LineageGraph from "@/components/views/LineageGraph.vue";
 import OperationLine from "@/components/views/OperationLine.vue";
+import ProvenanceSheet from "@/components/views/ProvenanceSheet.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
+import { environmentPath } from "@/lib/nav";
 import {
   formatMs,
   hasActivity,
@@ -101,6 +103,54 @@ async function pickChunk(ref: string): Promise<void> {
     ?.focus();
 }
 
+/**
+ * The chain of an item (7-3): `?chain=<spanRef>:<rank>` names the tool call and the rank of the
+ * item, so the link opens the same sheet after a reload or a replay.
+ */
+const route = useRoute();
+const router = useRouter();
+const projectId = String(route.params.id);
+const environmentId = String(route.params.environmentId);
+const chain = computed(() => {
+  const raw = route.query.chain;
+  const value = typeof raw === "string" ? raw : "";
+  const at = value.lastIndexOf(":");
+  const rank = Number(value.slice(at + 1));
+  return at > 0 && Number.isInteger(rank) && rank >= 0
+    ? { call: value.slice(0, at), rank }
+    : null;
+});
+/** The span of the call that holds the items of a retrieval row. */
+const callOf = (r: CallRow): string | null =>
+  (r.spans.find((s) => s.contextItems.length > 0) ?? r.spans[0])?.spanRef ??
+  null;
+const chainName = computed(() => {
+  const c = chain.value;
+  const row = c === null ? undefined : retrievalsOf(c.call, c.rank);
+  return row === undefined
+    ? "the item"
+    : [row.document, row.ordinal].filter((p) => p !== null).join(" · ");
+});
+function retrievalsOf(call: string, rank: number) {
+  return props.calls
+    .filter((r) => callOf(r) === call)
+    .flatMap((r) => r.chunks)
+    .find((x) => x.item.rank === rank);
+}
+function showChain(r: CallRow, rank: number): void {
+  const call = callOf(r);
+  if (call === null) return;
+  void router.replace({
+    query: { ...route.query, chain: `${call}:${rank}` },
+  });
+}
+function setChainOpen(open: boolean): void {
+  if (open) return;
+  const rest = { ...route.query };
+  delete rest.chain;
+  void router.replace({ query: rest });
+}
+
 const retrievals = computed(() => props.calls.filter((c) => c.retrieval));
 /** Tool calls by the server's definition: a native retrieval tool is here and in the context. */
 const tools = computed(() => props.calls.filter((c) => c.tool));
@@ -166,6 +216,25 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
           :rows="r.chunks"
           :default-open="picked ?? openChunk ?? null"
           :texts="chunkTexts(r)"
+          chainable
+          @chain="(rank) => showChain(r, rank)"
+        />
+        <ProvenanceSheet
+          v-if="chain"
+          :open="true"
+          :environment-id="environmentId"
+          :turn-ref="turn.ref"
+          :call="chain.call"
+          :rank="chain.rank"
+          :name="chainName"
+          :turn-to="
+            (ref) => environmentPath(projectId, environmentId, `turns/${ref}`)
+          "
+          :run-to="
+            (ref) =>
+              environmentPath(projectId, environmentId, `pipelines/${ref}`)
+          "
+          @update:open="setChainOpen"
         />
         <p
           v-if="retrievals.some((r) => r.truncated)"
