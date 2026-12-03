@@ -37,12 +37,36 @@ interface Golden {
   }[];
 }
 
-function isGolden(value: unknown): value is Golden {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function isGoldenSpan(value: unknown): value is GoldenSpan {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    "resourceSpans" in value &&
-    Array.isArray(value.resourceSpans)
+    isRecord(value) &&
+    typeof value["traceId"] === "string" &&
+    typeof value["spanId"] === "string" &&
+    (value["parentSpanId"] === undefined ||
+      typeof value["parentSpanId"] === "string") &&
+    (value["startTimeUnixNano"] === undefined ||
+      typeof value["startTimeUnixNano"] === "string") &&
+    (value["endTimeUnixNano"] === undefined ||
+      typeof value["endTimeUnixNano"] === "string")
+  );
+}
+
+/** Checks the nested structure the replay reads before narrowing to `Golden`. */
+function isGolden(value: unknown): value is Golden {
+  if (!isRecord(value) || !Array.isArray(value["resourceSpans"])) return false;
+  return value["resourceSpans"].every(
+    (rs: unknown) =>
+      isRecord(rs) &&
+      Array.isArray(rs["scopeSpans"]) &&
+      rs["scopeSpans"].every(
+        (ss: unknown) =>
+          isRecord(ss) &&
+          Array.isArray(ss["spans"]) &&
+          ss["spans"].every(isGoldenSpan),
+      ),
   );
 }
 

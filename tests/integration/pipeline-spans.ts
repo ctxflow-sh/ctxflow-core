@@ -379,6 +379,38 @@ export const llmSpan = (
     ],
   });
 
+/** An OpenInference `CHAIN` span, with the token usage it may carry (a turn of another dialect). */
+export const chainSpan = (
+  o: Omit<SpanOptions, "name"> & { tokensIn?: number; tokensOut?: number },
+) =>
+  otlpSpan({
+    ...o,
+    name: "chain",
+    attributes: [
+      attribute("openinference.span.kind", "CHAIN"),
+      ...(o.tokensIn === undefined
+        ? []
+        : [attribute("llm.token_count.prompt", o.tokensIn)]),
+      ...(o.tokensOut === undefined
+        ? []
+        : [attribute("llm.token_count.completion", o.tokensOut)]),
+      ...(o.attributes ?? []),
+    ],
+  });
+
+/** A `data.write` span (a step) that wrote one record. */
+export const dataWriteSpan = (o: Omit<SpanOptions, "name">) =>
+  otlpSpan({
+    ...o,
+    name: "data.write",
+    attributes: [
+      attribute("ctxflow.data.source", "crm"),
+      stringList("ctxflow.data.record_ids", ["r-1"]),
+      stringList("ctxflow.data.record_versions", ["v1"]),
+      ...(o.attributes ?? []),
+    ],
+  });
+
 /** A tool call of an agent (`agent.tool_call`); with `items` it returned those chunks by id (`hashes`: their text hashes). */
 export const toolSpan = (
   o: Omit<SpanOptions, "name"> & {

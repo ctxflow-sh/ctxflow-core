@@ -381,10 +381,6 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
 
   it("UC8: a decimal count in the derivation is refused (400), a whole double is read as an integer", async () => {
     const tenant = await seedTenant(admin, "pl-uc8c");
-    const inputs = [
-      { kind: "page", id: "a" },
-      { kind: "page", id: "b" },
-    ];
     const lists = (count: number) => [
       stringList("ctxflow.step.input_ids", ["a", "b"]),
       stringList("ctxflow.step.input_kinds", ["page", "page"]),
@@ -402,7 +398,6 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
         span: 1,
         attributes: [attribute("ctxflow.step.name", "derive"), ...lists(count)],
       });
-    expect(inputs).toHaveLength(2);
     const refused = await postTraces(
       server,
       tenant.secret,
@@ -544,7 +539,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     ).toBe("ok");
   });
 
-  it("UC10: an input nobody produces has no output row and no step is invented; an LLM call and an HTTP call in a step without an agent give no turn", async () => {
+  it("UC10: an input nobody produces has no output row and no step is invented; an LLM call and an HTTP call in a step without an agent belong to the synthesized turn of the trace", async () => {
     const tenant = await seedTenant(admin, "pl-uc10");
     await sendSpans(
       tenant,
@@ -570,18 +565,24 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     const edges = await edgesOf(tenant);
     expect(edges.filter((e) => e.output === "transcript:t-1@h:tt")).toEqual([]);
     expect((await stepsOf(tenant)).map((s) => s.name)).toEqual(["summarize"]);
-    const [turns] = await admin<{ n: number }[]>`
-      select count(*)::int as n from turn where environment_id = ${tenant.environmentId}`;
-    expect(turns?.n).toBe(0);
+    // The step has no agent: the trace goes through the rules of today, synthesized turn included.
+    const turns = await admin<
+      { root_span_id: string; method: string; tokens_in: number | null }[]
+    >`select root_span_id, method, tokens_in::int from turn where environment_id = ${tenant.environmentId}`;
+    expect(turns).toEqual([
+      { root_span_id: spanOf(1), method: "trace-root", tokens_in: 5 },
+    ]);
     const ops = await admin<
       {
         span_ref: string;
-        turn_id: number | null;
+        root: string | null;
         step_span_ref: string | null;
       }[]
-    >`select span_ref, turn_id, step_span_ref from call_operation where environment_id = ${tenant.environmentId}`;
+    >`select o.span_ref, t.root_span_id as root, o.step_span_ref
+      from call_operation o left join turn t on t.id = o.turn_id
+      where o.environment_id = ${tenant.environmentId}`;
     expect(ops).toEqual([
-      { span_ref: spanOf(3), turn_id: null, step_span_ref: spanOf(1) },
+      { span_ref: spanOf(3), root: spanOf(1), step_span_ref: spanOf(1) },
     ]);
   });
 
@@ -1025,6 +1026,104 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     await expect
       .poll(() => ignoredOf(tenant), { timeout: 10_000 })
       .toContain("ctxflow.step.output_ids");
+  });
+
+  it("UC13: the arrival order changes nothing: a child pipeline resolves its parent and a retry pair supersedes the failed attempt, by natural keys", async () => {
+    const requests = (): OtlpSpan[][] => [
+      [
+        stepSpan({
+          name: "load",
+          trace: 1,
+          span: 1,
+          pipeline: { id: "parent-run" },
+          outputs: [{ kind: "doc", id: "d-1", hash: "dd" }],
+        }),
+      ],
+      [
+        stepSpan({
+          name: "split",
+          trace: 2,
+          span: 2,
+          pipeline: { id: "child-run", parent: "parent-run" },
+          inputs: [{ kind: "doc", id: "d-1", hash: "dd" }],
+        }),
+      ],
+      [
+        stepSpan({
+          name: "ocr",
+          trace: 3,
+          span: 3,
+          attempt: 1,
+          failed: true,
+          pipeline: { id: "child-run", parent: "parent-run" },
+          inputs: [{ kind: "page", id: "pg-1" }],
+        }),
+      ],
+      [
+        stepSpan({
+          name: "ocr",
+          trace: 3,
+          span: 4,
+          attempt: 2,
+          from: 2000,
+          to: 3000,
+          pipeline: { id: "child-run", parent: "parent-run" },
+          inputs: [{ kind: "page", id: "pg-1" }],
+        }),
+      ],
+    ];
+    const forward = await seedTenant(admin, "pl-rev-a");
+    for (const spans of requests()) await sendSpans(forward, ...spans);
+    const reverse = await seedTenant(admin, "pl-rev-b");
+    for (const spans of requests().reverse())
+      await sendSpans(reverse, ...spans);
+    const shape = async (t: Tenant) => ({
+      runs: await admin`
+        select r.pipeline_ref, r.parent_ref, pp.pipeline_ref as resolved_parent, r.status, r.step_count::int
+        from pipeline_run r
+        left join pipeline pp on pp.id = r.parent_pipeline_id
+        where r.tenant_id = ${t.tenantId} and r.environment_id = ${t.environmentId}
+        order by r.pipeline_ref`,
+      superseded: await admin`
+        select s.name, s.attempt, s.status from step_superseded u join step s on s.id = u.step_id
+        where u.tenant_id = ${t.tenantId} and u.environment_id = ${t.environmentId}
+        order by s.name, s.attempt`,
+    });
+    const expected = await shape(forward);
+    expect(expected.runs).toEqual([
+      {
+        pipeline_ref: "child-run",
+        parent_ref: "parent-run",
+        resolved_parent: "parent-run",
+        status: "ok",
+        step_count: 3,
+      },
+      {
+        pipeline_ref: "parent-run",
+        parent_ref: null,
+        resolved_parent: null,
+        status: "ok",
+        step_count: 1,
+      },
+    ]);
+    expect(expected.superseded).toEqual([
+      { name: "ocr", attempt: 1, status: "failed" },
+    ]);
+    expect(await shape(reverse)).toEqual(expected);
+  });
+
+  it("an attempt above the integer column range is left out and listed in declared.ignored; the largest one fits", async () => {
+    const tenant = await seedTenant(admin, "pl-attempt-max");
+    await sendSpans(
+      tenant,
+      stepSpan({ name: "big", trace: 1, span: 1, attempt: 2_147_483_648 }),
+      stepSpan({ name: "max", trace: 2, span: 2, attempt: 2_147_483_647 }),
+    );
+    const steps = await stepsOf(tenant);
+    const by = (name: string) => steps.find((s) => s.name === name);
+    expect(by("big")?.attempt).toBeNull();
+    expect(by("big")?.declared).toEqual({ ignored: ["ctxflow.step.attempt"] });
+    expect(by("max")?.attempt).toBe(2_147_483_647);
   });
 });
 
