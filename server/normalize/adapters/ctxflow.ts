@@ -731,10 +731,23 @@ function pipelineOf(
   };
 }
 
-/** `ctxflow.step.attempt` when it is a whole number from 1. */
-function attemptOf(a: AdapterInput["spanAttributes"]): number | undefined {
+/** Largest `step.attempt` the integer column stores. */
+const MAX_ATTEMPT = 2_147_483_647;
+
+/**
+ * `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number
+ * above the column range is not stored and its key is reported in `ignored`.
+ */
+function attemptOf(a: AdapterInput["spanAttributes"]): {
+  attempt?: number;
+  ignored: string[];
+} {
   const n = a.number(STEP_ATTEMPT);
-  return n !== undefined && Number.isSafeInteger(n) && n >= 1 ? n : undefined;
+  if (n === undefined || !Number.isSafeInteger(n) || n < 1)
+    return { ignored: [] };
+  return n > MAX_ATTEMPT
+    ? { ignored: [STEP_ATTEMPT] }
+    : { attempt: n, ignored: [] };
 }
 
 /**
@@ -748,7 +761,17 @@ function addStep(
 ): void {
   const { span, spanAttributes: a } = ctx.input;
   const pipeline = pipelineOf(a);
-  const attempt = attemptOf(a);
+  const { attempt, ignored: attemptIgnored } = attemptOf(a);
+  const ignored =
+    attemptIgnored.length === 0
+      ? declared
+      : {
+          ...declared,
+          ignored: [
+            ...(Array.isArray(declared["ignored"]) ? declared["ignored"] : []),
+            ...attemptIgnored,
+          ],
+        };
   ctx.out.steps.push({
     ...step,
     traceId: span.traceId,
@@ -760,7 +783,7 @@ function addStep(
     ...(BigInt(span.endTimeUnixNano) === 0n ? {} : { endedAt: ctx.endedAt }),
     serviceName: writerName(ctx),
     declared: Object.fromEntries(
-      Object.entries(declared).filter(
+      Object.entries(ignored).filter(
         (e): e is [string, string | boolean | string[]] => e[1] !== undefined,
       ),
     ),
