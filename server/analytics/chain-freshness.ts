@@ -20,6 +20,7 @@ import {
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { inList } from "./display-facts";
+import { withoutJit } from "./lineage";
 import { arraySql, chainSql, ISO } from "./pipelines";
 
 /** A version node of the walk: its id in the response, the artifact and the version (null: unknown). */
@@ -149,6 +150,7 @@ export async function chainFreshness(
     atRead: new Map<string, AtRead>(),
   });
   if (input.ambiguous) return verdict("unknown", "ambiguous_item");
+  await withoutJit(tx);
   const gaps = await gapsOf(tx, chain, input.stepIds);
   if (input.readAt === null) {
     const none = verdict("unknown", "no_retrieval_time");

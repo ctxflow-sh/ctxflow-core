@@ -27,6 +27,7 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { chainFreshness } from "./chain-freshness";
 import { chunkKey, chunkOrdinals, inList, sourceTitles } from "./display-facts";
+import { withoutJit } from "./lineage";
 import {
   arraySql,
   chainSql,
@@ -1409,6 +1410,7 @@ export async function readProvenance(
   chain: LedgerContext,
   query: ProvenanceQuery,
 ): Promise<ProvenanceGraph> {
+  await withoutJit(tx);
   const direction =
     query.direction ?? (query.start === "run" ? "forward" : "backward");
   const resolved = await resolveStart(tx, chain, query, direction);

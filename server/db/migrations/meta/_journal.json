@@ -477,6 +477,13 @@
       "when": 1798800000000,
       "tag": "0067_step_superseded_indexed",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0068_step_views_probes",
+      "breakpoints": true
     }
   ]
 }

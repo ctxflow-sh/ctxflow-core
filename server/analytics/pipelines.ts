@@ -31,6 +31,7 @@ import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { inList } from "./display-facts";
+import { withoutJit } from "./lineage";
 import { inChain } from "./slice";
 import { operationViews } from "./turn-operations";
 
@@ -432,11 +433,12 @@ async function listRunGroups(
 }
 
 /** The runs of a query: the groups when it groups with no group chosen, else a page of runs. */
-export function readRuns(
+export async function readRuns(
   tx: TenantTx,
   chain: LedgerContext,
   query: PipelinesQuery,
 ): Promise<PipelineRunPage | PipelineGroupPage> {
+  await withoutJit(tx);
   return query.groupBy !== undefined && query.group === undefined
     ? listRunGroups(tx, chain, query, query.groupBy)
     : listRuns(tx, chain, query);
@@ -759,6 +761,7 @@ export async function readRun(
   chain: LedgerContext,
   runRef: string,
 ): Promise<PipelineRunDetail | null> {
+  await withoutJit(tx);
   const found = runRows.parse(
     await tx.execute(
       runsWithNotThrough(
