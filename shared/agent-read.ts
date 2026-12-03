@@ -219,6 +219,8 @@ export interface ContextItemView {
 
 export interface ToolCallView {
   id: number;
+  /** Span id of the call: with the turn ref and the item rank it names an item in the same way after a replay (`id` does not). */
+  spanRef: string;
   toolName: string;
   side: string;
   kind: string | null;
@@ -279,7 +281,20 @@ export const neighboursQuerySchema = z.object({
   radius: z.coerce.number().int().min(1).max(20).default(10),
 });
 
+/** The step a turn runs in (7-3): a turn of an agent that ran inside a pipeline step has no conversation. */
+export interface TurnStepContext {
+  /** Ref of the run page; null when the run has none (a step with no pipeline in a trace that has some). */
+  runRef: string | null;
+  /** Declared name of the run, null when none. */
+  runName: string | null;
+  stepName: string;
+  stepStatus: "ok" | "failed";
+  attempt: number | null;
+}
+
 export interface TurnDetail extends TurnSummary {
+  /** The step the turn runs in; null for a turn outside any step. */
+  step: TurnStepContext | null;
   /** The conversation the turn belongs to; null when it names none. */
   conversation: ConversationContext | null;
   /** The conversation id as emitted by the instrumentation; null when the turn names none. */

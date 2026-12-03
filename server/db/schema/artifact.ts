@@ -87,6 +87,11 @@ export const pipeline = pgTable(
     ...chainKey,
     /** Bounded `ctxflow.pipeline.id`. */
     pipelineRef: text("pipeline_ref").notNull(),
+    /**
+     * Opaque id for URLs, stable across a replay: `stableRef(environment_id, pipeline_ref)` (see
+     * `server/utils/ref.ts`; migration 0065 fills the old rows with the same formula in SQL).
+     */
+    ref: text("ref").notNull(),
     name: text("name"),
     /** Bounded id of the pipeline that started this one; never its own id. */
     parentRef: text("parent_ref"),
@@ -100,6 +105,12 @@ export const pipeline = pgTable(
       t.projectId,
       t.environmentId,
       t.pipelineRef,
+    ),
+    uniqueIndex("pipeline_ref_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.ref,
     ),
   ],
 );
@@ -162,6 +173,13 @@ export const step = pgTable(
     index("step_pipeline_idx")
       .on(t.pipelineId)
       .where(sql`${t.pipelineId} is not null`),
+    // Serves the list of runs: steps of an environment by start time.
+    index("step_started_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.startedAt,
+    ),
     uniqueIndex("step_key_uq").on(
       t.tenantId,
       t.projectId,

@@ -1267,6 +1267,7 @@ async function upsertPipelines(
         part.map((d) => ({
           ...keyOf(chain),
           pipelineRef: d.ref,
+          ref: stableRef(chain.environmentId, d.ref),
           name: d.name ?? null,
           parentRef: d.parentRef ?? null,
           ...provenanceColumns(d.prov),

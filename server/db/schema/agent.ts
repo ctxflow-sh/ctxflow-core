@@ -498,10 +498,10 @@ export const callOperation = pgTable(
       t.targetTemplate,
       t.startedAt,
     ),
-    // App traffic is the rows with no turn: a window scan reads those only, not every call of the turns.
+    // App traffic is the rows with no turn and no step: a window scan reads those only, not every call of the turns and steps.
     index("call_operation_app_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.startedAt)
-      .where(sql`${t.turnId} is null`),
+      .where(sql`${t.turnId} is null and ${t.stepSpanRef} is null`),
   ],
 );
 
@@ -562,6 +562,13 @@ export const contextItem = pgTable(
       t.projectId,
       t.sourceMd5,
     ),
+    // Serve the consumers of an artifact (7-3): the items that name it by id, and the ones that carry its text hash.
+    index("context_item_item_ref_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.itemRef)
+      .where(sql`${t.identified}`),
+    index("context_item_text_hash_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.textHash)
+      .where(sql`${t.textHash} is not null`),
     environmentFk("context_item_environment_fk", t),
     chainIdUnique("context_item_chain_id_uq", t),
     parentFk("context_item_tool_call_fk", t, t.toolCallId, toolCall).onDelete(
