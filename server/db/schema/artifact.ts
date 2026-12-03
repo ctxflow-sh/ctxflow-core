@@ -173,6 +173,14 @@ export const step = pgTable(
     index("step_pipeline_idx")
       .on(t.pipelineId)
       .where(sql`${t.pipelineId} is not null`),
+    // Serves `step_superseded` and `step_omission`: the attempts of a step (same pipeline and name).
+    index("step_pipeline_name_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.pipelineId,
+      t.name,
+    ),
     // Serves the list of runs: steps of an environment by start time.
     index("step_started_idx").on(
       t.tenantId,
