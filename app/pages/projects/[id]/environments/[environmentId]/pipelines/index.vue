@@ -4,6 +4,7 @@ import type { LocationQueryRaw } from "vue-router";
 import type { PipelineRunPage } from "#shared/pipelines";
 import RangePicker from "@/components/app/RangePicker.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import LinkTabs from "@/components/views/LinkTabs.vue";
 import NotInstrumented from "@/components/views/NotInstrumented.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import PipelineRunList from "@/components/views/PipelineRunList.vue";
@@ -52,6 +53,9 @@ function statusQuery(id: string): LocationQueryRaw {
   );
   return id === "failed" ? { ...rest, status: "failed" } : rest;
 }
+const statusTabs = computed(() =>
+  STATUSES.map((s) => ({ ...s, to: { query: statusQuery(s.id) } })),
+);
 </script>
 
 <template>
@@ -74,26 +78,14 @@ function statusQuery(id: string): LocationQueryRaw {
         testid="pipelines-not-instrumented"
       />
       <template v-else-if="page">
-        <nav
-          class="mb-3 flex gap-1.5"
-          aria-label="Status"
-          data-testid="pipeline-status-filter"
-        >
-          <NuxtLink
-            v-for="s in STATUSES"
-            :key="s.id"
-            :to="{ query: statusQuery(s.id) }"
-            :class="[
-              'rounded-md border px-2.5 py-1 font-mono text-xs',
-              (status ?? 'all') === s.id
-                ? 'border-primary bg-accent text-accent-foreground'
-                : 'border-border text-muted-foreground hover:text-foreground',
-            ]"
-            :aria-current="(status ?? 'all') === s.id ? 'page' : undefined"
-            :data-testid="`pipeline-status-${s.id}`"
-            >{{ s.label }}</NuxtLink
-          >
-        </nav>
+        <LinkTabs
+          class="mb-3"
+          :tabs="statusTabs"
+          :current="status ?? 'all'"
+          label="Status"
+          testid="pipeline-status-filter"
+          item-testid="pipeline-status-"
+        />
         <PipelineRunList
           v-if="rows.length > 0"
           :rows="rows"

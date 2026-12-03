@@ -1505,6 +1505,36 @@ async function writeArtifactGraph(
   });
 }
 
+/** The turns stored for `traceIds`: id, key and conversation. */
+async function turnsOfTraces(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+): Promise<
+  {
+    id: number;
+    traceId: string;
+    rootSpanId: string;
+    conversationId: number | null;
+  }[]
+> {
+  const rows = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    rows.push(
+      ...(await tx
+        .select({
+          id: turn.id,
+          traceId: turn.traceId,
+          rootSpanId: turn.rootSpanId,
+          conversationId: turn.conversationId,
+        })
+        .from(turn)
+        .where(and(inChain(turn, chain), inArray(turn.traceId, part)))),
+    );
+  }
+  return rows;
+}
+
 /**
  * Writes the entities of one batch. `traceIds` are all the traces rebuilt in it, also those that
  * now yield nothing (their stale rows are removed); `trace` is their merged output and `aggregate`
@@ -1527,15 +1557,7 @@ export async function writeEntities(
   // Conversations the touched turns belong to now; their numbering changes if a turn moves or
   // disappears. Conversations are never deleted here: they exist because the ledger mentions
   // them, whatever happens to their turns (only `resetNormalization` removes them).
-  const priorTurns: { id: number; conversationId: number | null }[] = [];
-  for (const part of chunks(traceIds, IN_CHUNK)) {
-    priorTurns.push(
-      ...(await tx
-        .select({ id: turn.id, conversationId: turn.conversationId })
-        .from(turn)
-        .where(and(inChain(turn, chain), inArray(turn.traceId, part)))),
-    );
-  }
+  const priorTurns = await turnsOfTraces(tx, chain, traceIds);
   const priorConversations = new Set(
     priorTurns.flatMap((t) =>
       t.conversationId === null ? [] : [t.conversationId],
@@ -1580,17 +1602,9 @@ export async function writeEntities(
   );
 
   // Ids of the turns of these traces (one per trace after `dedup`).
-  const turnRows: { id: number; trace: string; root: string }[] = [];
-  for (const part of chunks(traceIds, IN_CHUNK)) {
-    turnRows.push(
-      ...(await tx
-        .select({ id: turn.id, trace: turn.traceId, root: turn.rootSpanId })
-        .from(turn)
-        .where(and(inChain(turn, chain), inArray(turn.traceId, part)))),
-    );
-  }
+  const turnRows = await turnsOfTraces(tx, chain, traceIds);
   const turnIdByKey = new Map(
-    turnRows.map((r) => [turnKey(r.trace, r.root), r.id]),
+    turnRows.map((r) => [turnKey(r.traceId, r.rootSpanId), r.id]),
   );
   const turnByKey = new Map<string, number>();
   for (const t of trace.turns) {

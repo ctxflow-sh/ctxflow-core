@@ -1313,6 +1313,92 @@ async function describe(
   return draft;
 }
 
+type ItemMatch = Start & { match: ConsumptionMatch };
+
+/** Where the walk of a query starts, and what the start says of the item read (items only). */
+interface Resolved {
+  starts: Start[];
+  startsCut: number;
+  startMatch: ProvenanceGraph["start"]["match"];
+  itemTurnId: number | null;
+  itemMatches: readonly ItemMatch[];
+  readAt: Awaited<ReturnType<typeof itemStart>>["readAt"];
+}
+
+/** The start nodes of a query by its kind: a read item, an artifact or a run. */
+async function resolveStart(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: ProvenanceQuery,
+  direction: "backward" | "forward",
+): Promise<Resolved> {
+  const none = {
+    startsCut: 0,
+    startMatch: null,
+    itemTurnId: null,
+    itemMatches: [],
+    readAt: null,
+  } as const;
+  if (query.start === "item") {
+    const item = await itemStart(tx, chain, query);
+    return {
+      ...none,
+      starts: item.starts,
+      startMatch: item.starts[0]?.match ?? "none",
+      itemTurnId: item.turnId,
+      itemMatches: item.starts,
+      readAt: item.readAt,
+    };
+  }
+  if (query.start === "artifact") {
+    return { ...none, starts: [await artifactStart(tx, chain, query)] };
+  }
+  const run = await runStart(tx, chain, query.run, direction);
+  return { ...none, starts: run.starts, startsCut: run.cut };
+}
+
+/** The consumptions the item read matched in the graph, and for a forward walk the turns that read its nodes. */
+async function readConsumptions(
+  tx: TenantTx,
+  chain: LedgerContext,
+  graph: ReturnType<typeof graphOfRows>,
+  kinds: ReadonlyMap<number, string>,
+  direction: "backward" | "forward",
+  resolved: Resolved,
+): Promise<Consumption[]> {
+  const readerTurn = resolved.itemTurnId;
+  const fromItem: Consumption[] =
+    readerTurn === null
+      ? []
+      : resolved.itemMatches.flatMap((m) =>
+          [...graph.versions.entries()]
+            .filter(
+              ([, n]) =>
+                n.start &&
+                n.artifactId === m.artifactId &&
+                (m.versionId === null ||
+                  n.versionId === null ||
+                  n.versionId === m.versionId),
+            )
+            .map(([key]) => ({
+              nodeKey: key,
+              turnId: readerTurn,
+              match: m.match,
+            })),
+        );
+  const forward =
+    direction === "forward"
+      ? await readConsumers(tx, chain, graph.versions, kinds)
+      : [];
+  const seen = new Set<string>();
+  return [...fromItem, ...forward].filter((c) => {
+    const key = `${c.nodeKey}|${c.turnId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * The provenance graph of the query. 404 for a turn, call, item, run, artifact or version that does not
  * exist in the environment. An item that is in no graph (`resource`, `unverifiable:`) gives no nodes and
@@ -1325,89 +1411,37 @@ export async function readProvenance(
 ): Promise<ProvenanceGraph> {
   const direction =
     query.direction ?? (query.start === "run" ? "forward" : "backward");
-  let starts: Start[];
-  let itemTurnId: number | null = null;
-  let itemMatches: (Start & { match: ConsumptionMatch })[] = [];
-  let startMatch: ProvenanceGraph["start"]["match"] = null;
-  let startsCut = 0;
-  let readAt: Awaited<ReturnType<typeof itemStart>>["readAt"] = null;
-  if (query.start === "item") {
-    const item = await itemStart(tx, chain, query);
-    itemTurnId = item.turnId;
-    readAt = item.readAt;
-    itemMatches = item.starts;
-    starts = item.starts;
-    startMatch = item.starts[0]?.match ?? "none";
-  } else if (query.start === "artifact") {
-    starts = [await artifactStart(tx, chain, query)];
-  } else {
-    ({ starts, cut: startsCut } = await runStart(
-      tx,
-      chain,
-      query.run,
-      direction,
-    ));
-  }
+  const resolved = await resolveStart(tx, chain, query, direction);
+  const { starts, startMatch, itemMatches } = resolved;
   const instrumented = await isInstrumented(tx, chain);
-  const empty = (): ProvenanceGraph => ({
-    direction,
-    nodes: [],
-    edges: [],
-    start: { match: startMatch },
-    bounds: {
-      depth: query.depth,
-      depthReached: false,
-      hopsCut: false,
-      nodesCut: 0,
-    },
-    instrumented,
-    chain: null,
-  });
-  if (starts.length === 0) return empty();
+  if (starts.length === 0) {
+    return {
+      direction,
+      nodes: [],
+      edges: [],
+      start: { match: startMatch },
+      bounds: {
+        depth: query.depth,
+        depthReached: false,
+        hopsCut: false,
+        nodesCut: 0,
+      },
+      instrumented,
+      chain: null,
+    };
+  }
   const walked = await walk(tx, chain, direction, starts, query.depth + 1);
   // The walk asks one level more than `depth` only to know `depthReached`: a limit hit there cuts nothing asked for.
   const inDepth = walked.filter((r) => r.depth <= query.depth);
   const hopsCut = inDepth.length > MAX_HOPS;
   const rows = inDepth.slice(0, MAX_HOPS);
   const depthReached = walked.some((r) => r.depth > query.depth);
-  const readerTurn = itemTurnId;
   const graph = graphOfRows(rows, direction, starts);
   const draft = await describe(
     tx,
     chain,
     graph,
-    async (kinds) => {
-      const fromItem: Consumption[] =
-        readerTurn === null
-          ? []
-          : itemMatches.flatMap((m) =>
-              [...graph.versions.entries()]
-                .filter(
-                  ([, n]) =>
-                    n.start &&
-                    n.artifactId === m.artifactId &&
-                    (m.versionId === null ||
-                      n.versionId === null ||
-                      n.versionId === m.versionId),
-                )
-                .map(([key]) => ({
-                  nodeKey: key,
-                  turnId: readerTurn,
-                  match: m.match,
-                })),
-            );
-      const forward =
-        direction === "forward"
-          ? await readConsumers(tx, chain, graph.versions, kinds)
-          : [];
-      const seen = new Set<string>();
-      return [...fromItem, ...forward].filter((c) => {
-        const key = `${c.nodeKey}|${c.turnId}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    },
+    (kinds) => readConsumptions(tx, chain, graph, kinds, direction, resolved),
     direction,
     hopsCut,
   );
@@ -1423,7 +1457,7 @@ export async function readProvenance(
             depth: n.depth,
           })),
           stepIds: [...graph.steps.keys()],
-          readAt,
+          readAt: resolved.readAt,
           walkCut: depthReached || hopsCut,
           ambiguous: startMatch === "ambiguous",
         })
@@ -1442,7 +1476,7 @@ export async function readProvenance(
   const grouped = draft.nodes.size;
   pruneToStart(draft);
   capNodes(draft);
-  const nodesCut = grouped - draft.nodes.size + startsCut;
+  const nodesCut = grouped - draft.nodes.size + resolved.startsCut;
   return {
     direction,
     nodes: [...draft.nodes.values()].sort(compareNodes),

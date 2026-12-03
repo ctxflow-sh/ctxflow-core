@@ -7,6 +7,7 @@ import { displayName } from "#shared/display-name";
 import CopyId from "@/components/app/CopyId.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import LinkTabs from "@/components/views/LinkTabs.vue";
 import PipelineSteps from "@/components/views/PipelineSteps.vue";
 import ProvenanceGraph from "@/components/views/ProvenanceGraph.vue";
 import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
@@ -61,6 +62,7 @@ const tabQuery = (id: string): LocationQueryRaw => ({
   ...route.query,
   tab: id === "steps" ? undefined : id,
 });
+const tabs = TABS.map((t) => ({ ...t, to: { query: tabQuery(t.id) } }));
 
 /** The run's graph is read when the Graph tab is open: forward, down to the turns. */
 const base = computed<ProvenanceStart | null>(() =>
@@ -197,22 +199,13 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
             ></template
           >
         </AlertLine>
-        <nav class="flex gap-1.5" aria-label="Run" data-testid="run-tabs">
-          <NuxtLink
-            v-for="t in TABS"
-            :key="t.id"
-            :to="{ query: tabQuery(t.id) }"
-            :class="[
-              'rounded-md border px-2.5 py-1 font-mono text-xs',
-              tab === t.id
-                ? 'border-primary bg-accent text-accent-foreground'
-                : 'border-border text-muted-foreground hover:text-foreground',
-            ]"
-            :aria-current="tab === t.id ? 'page' : undefined"
-            :data-testid="`run-tab-${t.id}`"
-            >{{ t.label }}</NuxtLink
-          >
-        </nav>
+        <LinkTabs
+          :tabs="tabs"
+          :current="tab"
+          label="Run"
+          testid="run-tabs"
+          item-testid="run-tab-"
+        />
         <template v-if="tab === 'steps'">
           <PipelineSteps
             v-if="run.steps.length > 0"
