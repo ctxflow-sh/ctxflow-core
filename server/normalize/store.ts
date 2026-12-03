@@ -1142,6 +1142,8 @@ async function upsertArtifacts(
       });
   }
   const ids = new Map<string, number>();
+  // The kind goes with the ref: the only index starts `(chain, kind, artifact_ref)`, a lookup by ref alone scans the environment.
+  const kinds = [...new Set(drafts.map((d) => d.kind))];
   for (const part of chunks([...new Set(drafts.map((d) => d.ref))], IN_CHUNK)) {
     const rows = await tx
       .select({
@@ -1151,7 +1153,11 @@ async function upsertArtifacts(
       })
       .from(artifact)
       .where(
-        and(inChain(artifact, chain), inArray(artifact.artifactRef, part)),
+        and(
+          inChain(artifact, chain),
+          inArray(artifact.kind, kinds),
+          inArray(artifact.artifactRef, part),
+        ),
       );
     for (const r of rows) ids.set(artifactKey(r.kind, r.ref), r.id);
   }
@@ -1331,7 +1337,16 @@ async function writeEdges(
     inputVersionId: number | null;
     outputVersionId: number | null;
   }) => `${r.traceRef}/${r.spanRef}/${r.inputVersionId}/${r.outputVersionId}`;
-  const wanted = new Set(rows.map(edgeKey));
+  // One row per key: `ON CONFLICT DO UPDATE` cannot touch a row twice in a statement. A declared edge beats an unobserved one.
+  const byKey = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    const known = byKey.get(edgeKey(r));
+    if (known === undefined || known.linkConfidence === "unobserved") {
+      byKey.set(edgeKey(r), r);
+    }
+  }
+  const unique = [...byKey.values()];
+  const wanted = new Set(byKey.keys());
   const stale: number[] = [];
   for (const part of chunks(traceIds, IN_CHUNK)) {
     const existing = await tx
@@ -1355,9 +1370,31 @@ async function writeEdges(
         and(inChain(artifactEdge, chain), inArray(artifactEdge.id, slice)),
       ),
   );
-  // An edge is a function of its span and its two versions, so an existing row needs no update
-  // (stale ones are gone). No conflict target: the key is `NULLS NOT DISTINCT`, which `ON CONFLICT (columns)` cannot infer.
-  await insertIgnoringDuplicates(tx, artifactEdge, rows);
+  // The key is `NULLS NOT DISTINCT`, which `ON CONFLICT (columns)` infers. A row that exists is
+  // refreshed: its step, confidence and provenance follow the latest rebuild.
+  for (const part of chunks(unique)) {
+    await tx
+      .insert(artifactEdge)
+      .values(part)
+      .onConflictDoUpdate({
+        target: [
+          artifactEdge.tenantId,
+          artifactEdge.projectId,
+          artifactEdge.environmentId,
+          artifactEdge.traceRef,
+          artifactEdge.spanRef,
+          artifactEdge.inputVersionId,
+          artifactEdge.outputVersionId,
+        ],
+        ...replaceOnConflict(
+          {
+            stepId: artifactEdge.stepId,
+            linkConfidence: artifactEdge.linkConfidence,
+          },
+          replaceProv(artifactEdge),
+        ),
+      });
+  }
 }
 
 /** The provenance graph of the rebuilt traces (7-1): aggregates first, then the per-trace rows that point at them. */

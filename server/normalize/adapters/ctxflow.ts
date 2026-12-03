@@ -111,7 +111,8 @@ const NAME = "ctxflow";
 // 21: `dedup` counts a sub-tool in its parent's access and never folds two unnamed tools together (6-2 review).
 // 22: a `record` event carries its data source and record id apart (6-2 review).
 // 23: `ingest.*` and `data.write` spans give a step of the provenance graph, also when they failed (7-1).
-const VERSION = "23";
+// 24: a step gives the edges input -> step, step -> output and the pair, an artifact declares its namespaces only from the writer, a resent span is one step (7-1 review).
+const VERSION = "24";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;

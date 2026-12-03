@@ -19,6 +19,20 @@ function versionKeyOf(
   return r.hash === undefined ? "" : `h:${r.hash}`;
 }
 
+const utf8 = new TextEncoder();
+
+/** Compares two strings by their UTF-8 bytes, the order of Postgres `collate "C"` (not the UTF-16 order of `<`). */
+function compareBytes(a: string, b: string): number {
+  const x = utf8.encode(a);
+  const y = utf8.encode(b);
+  const n = Math.min(x.length, y.length);
+  for (let i = 0; i < n; i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return x.length - y.length;
+}
+
 /** A version by natural key. */
 export interface VersionRef {
   kind: ArtifactRefDraft["kind"];
@@ -65,29 +79,45 @@ function versionOf(r: ArtifactRefDraft): VersionRef {
   return { kind: r.kind, ref: r.ref, versionKey: versionKeyOf(r) };
 }
 
-/** The edges of one step as `[input, output]` pairs, either side absent (see `EdgeDraft`). A failed step keeps its inputs and drops its outputs. */
+/**
+ * The edges of one step as `[input, output]` pairs, either side absent (see `EdgeDraft`): always
+ * `input -> step` and `step -> output`, plus the explicit `input_i -> output_i` pair when the step
+ * derives by pairs. A failed step keeps its inputs and drops its outputs, so no pair either.
+ */
 function stepLinks(
   s: StepDraft,
 ): { input?: ArtifactRefDraft; output?: ArtifactRefDraft }[] {
   const outputs = s.status === "failed" ? [] : s.outputs;
-  if (s.derivation === "pairs") {
-    if (outputs.length === 0) return s.inputs.map((input) => ({ input }));
-    return outputs.flatMap((output, i) => {
-      const input = s.inputs[i];
-      return input === undefined ? [] : [{ input, output }];
-    });
-  }
+  const pairs =
+    s.derivation === "pairs"
+      ? outputs.flatMap((output, i) => {
+          const input = s.inputs[i];
+          return input === undefined ? [] : [{ input, output }];
+        })
+      : [];
   return [
     ...s.inputs.map((input) => ({ input })),
     ...outputs.map((output) => ({ output })),
+    ...pairs,
   ];
 }
 
-/** The writer name of the namespace of an artifact a step touches; none for an artifact the step only reads or does not own. */
+/**
+ * The writer name of the namespace of an artifact a step touches: only the step that writes it, and
+ * only when it worked (`upsert` or `delete` for a chunk, `parse` for a document, `data-write` for a
+ * record). None for an artifact the step only reads, derives or did not write.
+ */
 function namespaceOf(s: StepDraft, r: ArtifactRefDraft): string | undefined {
-  if (r.kind === "document")
-    return s.kind === "parse" ? s.serviceName : undefined;
-  return s.serviceName;
+  if (s.status === "failed") return undefined;
+  const writers: Record<
+    ArtifactRefDraft["kind"],
+    readonly StepDraft["kind"][]
+  > = {
+    chunk: ["upsert", "delete"],
+    document: ["parse"],
+    record: ["data-write"],
+  };
+  return writers[r.kind].includes(s.kind) ? s.serviceName : undefined;
 }
 
 /** Artifacts and versions named by the edges of a graph, folded by rules that do not depend on the order. */
@@ -113,7 +143,7 @@ class Registry {
       });
     } else if (ref.hash !== undefined) {
       known.hash =
-        known.hash === undefined || ref.hash < known.hash
+        known.hash === undefined || compareBytes(ref.hash, known.hash) < 0
           ? ref.hash
           : known.hash;
     }
@@ -134,7 +164,7 @@ class Registry {
       namespace !== undefined &&
       !known.namespaces.includes(namespace)
     ) {
-      known.namespaces = [...known.namespaces, namespace].sort();
+      known.namespaces = [...known.namespaces, namespace].sort(compareBytes);
     }
   }
 }
@@ -155,17 +185,16 @@ function chunksNamedByTrace(
 /** The links from the document a write step names by its C1 keys to the chunks it wrote that no chunk step of its trace names. */
 function unobservedEdges(
   s: StepDraft,
+  document: VersionRef,
   named: ReadonlySet<string> | undefined,
   registry: Registry,
 ): EdgeDraft[] {
-  const { document } = s;
-  if (document === undefined || s.status === "failed") return [];
   return s.outputs
     .filter((output) => named?.has(output.ref) !== true)
     .map((output) => ({
       traceId: s.traceId,
       spanId: s.spanId,
-      input: registry.touch(s, document),
+      input: document,
       output: registry.touch(s, output),
       link: "unobserved",
       prov: s.prov,
@@ -177,7 +206,17 @@ function unobservedEdges(
  * for it. The unobserved link of an `ingest.upsert` that declares its document is dropped for the
  * chunks an `ingest.chunk` of the same trace names (that step gives the declared one).
  */
-export function buildArtifactGraph(steps: readonly StepDraft[]): ArtifactGraph {
+export function buildArtifactGraph(
+  allSteps: readonly StepDraft[],
+): ArtifactGraph {
+  // The ledger has no uniqueness by span: a resent span gives the same step twice. The first wins.
+  const seen = new Set<string>();
+  const steps = allSteps.filter((s) => {
+    const key = `${s.traceId}\0${s.spanId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const registry = new Registry();
   const edges: EdgeDraft[] = [];
   const named = chunksNamedByTrace(steps);
@@ -193,12 +232,23 @@ export function buildArtifactGraph(steps: readonly StepDraft[]): ArtifactGraph {
         prov: s.prov,
       });
     }
-    edges.push(...unobservedEdges(s, named.get(s.traceId), registry));
+    // The declared document is registered whether or not an unobserved edge comes out of it, so the
+    // aggregates only depend on the set of spans (P6), not on which span arrives first.
+    if (s.document !== undefined && s.status !== "failed") {
+      edges.push(
+        ...unobservedEdges(
+          s,
+          registry.touch(s, s.document),
+          named.get(s.traceId),
+          registry,
+        ),
+      );
+    }
   }
   return {
     artifacts: [...registry.artifacts.values()],
     versions: [...registry.versions.values()],
-    steps: [...steps],
+    steps,
     edges,
   };
 }

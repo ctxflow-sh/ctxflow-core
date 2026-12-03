@@ -95,7 +95,7 @@ export const step = pgTable(
     ...chainKey,
     traceRef: text("trace_ref").notNull(),
     spanRef: text("span_ref").notNull(),
-    /** `ctxflow.step.name` when a span declares it, else the span name (`ingest.chunk`, `data.write`...). */
+    /** the span name (`ingest.chunk`, `data.write`...); 7-2b will read `ctxflow.step.name` when a span declares it. */
     name: text("name").notNull(),
     status: text("status", { enum: ["ok", "failed"] }).notNull(),
     /** Attempt number of a retried step; no span attribute carries it yet. */
