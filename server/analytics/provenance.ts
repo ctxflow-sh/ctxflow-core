@@ -799,9 +799,12 @@ async function readCandidates(
 }
 
 /** The graph as the grouping and the limits see it: nodes by id, edges, and what each may hide. */
+/** What a group node says before its members are counted. */
+type GroupHead = Omit<GroupNode, "id" | "count" | "states" | "depth">;
+
 /** A group the caller asked to expand: how to fold members back into it when the node cap leaves no room. */
 interface ExpandedGroup {
-  group: Omit<GroupNode, "id" | "count" | "states" | "depth">;
+  group: GroupHead;
   anchor: { id: string; role: Role };
   edgeKind: ProvenanceEdge["kind"];
   /** The members left visible, in the order the group gave them. */
@@ -851,6 +854,29 @@ function moveEdgesToGroup(
   ];
 }
 
+/** The group node for `hidden` members; with `known` (a remainder already there) the counts add up. */
+function groupNodeOf(
+  group: GroupHead,
+  id: string,
+  hidden: readonly ProvenanceNode[],
+  known: ProvenanceNode | undefined,
+): GroupNode {
+  const before = known?.type === "group" ? known : undefined;
+  const states: Partial<Record<VersionState, number>> = { ...before?.states };
+  for (const m of hidden) {
+    if (m.type === "artifact") {
+      states[m.versionState] = (states[m.versionState] ?? 0) + 1;
+    }
+  }
+  return {
+    ...group,
+    id,
+    count: hidden.length + (before?.count ?? 0),
+    states,
+    depth: Math.min(...hidden.map((m) => m.depth), before?.depth ?? Infinity),
+  };
+}
+
 /**
  * Hides the members of a group behind one `group` node: they leave the nodes, their edges to `anchor`
  * become one edge, and their other edges leave from the group. With `expanded`, the first `MAX_EXPANDED_GROUP`
@@ -858,7 +884,7 @@ function moveEdgesToGroup(
  */
 function hideMembers(
   d: Draft,
-  group: Omit<GroupNode, "id" | "count" | "states" | "depth">,
+  group: GroupHead,
   members: readonly ProvenanceNode[],
   anchor: { id: string; role: Role },
   edgeKind: ProvenanceEdge["kind"],
@@ -883,24 +909,7 @@ function hideMembers(
   if (hidden.length === 0) return;
   const ids = new Set(hidden.map((m) => m.id));
   const id = `group:${group.groupKey}`;
-  const known = d.nodes.get(id);
-  const states: Partial<Record<VersionState, number>> =
-    known?.type === "group" ? { ...known.states } : {};
-  for (const m of hidden) {
-    if (m.type === "artifact") {
-      states[m.versionState] = (states[m.versionState] ?? 0) + 1;
-    }
-  }
-  d.nodes.set(id, {
-    ...group,
-    id,
-    count: hidden.length + (known?.type === "group" ? known.count : 0),
-    states,
-    depth: Math.min(
-      ...hidden.map((m) => m.depth),
-      ...(known?.type === "group" ? [known.depth] : []),
-    ),
-  });
+  d.nodes.set(id, groupNodeOf(group, id, hidden, d.nodes.get(id)));
   const outputs = anchor.role === "outputs";
   const first = d.edges.find((e) =>
     outputs

@@ -10,10 +10,7 @@ interface NavOverride {
   path: string;
 }
 
-/**
- * The override of the page on screen; null for the route's own item. It carries its path, so the
- * override of a page that is leaving never marks the page that comes next.
- */
+/** The override of the page on screen; its path keeps a leaving page from marking the next one. */
 export function useNavOverride() {
   return useState<NavOverride | null>(NAV_OVERRIDE_STATE, () => null);
 }
