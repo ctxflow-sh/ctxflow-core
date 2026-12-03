@@ -275,8 +275,9 @@ function onKey(e: KeyboardEvent): void {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lg-root,
-  .lg-root * {
+  .lg-node,
+  .lg-edge,
+  .lg-label {
     animation: none !important;
     transition: none !important;
   }
