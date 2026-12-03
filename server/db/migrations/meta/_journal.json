@@ -442,6 +442,13 @@
       "when": 1798300000000,
       "tag": "0062_artifact_graph",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798400000000,
+      "tag": "0063_artifact_live_tiebreak",
+      "breakpoints": true
     }
   ]
 }
