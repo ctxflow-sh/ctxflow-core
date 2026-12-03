@@ -10,7 +10,12 @@ import {
   toLedgerBatch,
   type WireFormat,
 } from "../../ingest";
-import { LedgerLimitError, appendSpans } from "../../ledger";
+import {
+  LedgerLimitError,
+  appendSpans,
+  composeAppendHooks,
+} from "../../ledger";
+import { projectionHook } from "../../trace/project";
 import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
 import { projectStoresText, textHook } from "../../text/store";
@@ -126,7 +131,11 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       environmentId: key.environmentId,
     };
     if (ingest.batch.spans.length > 0) {
-      await appendSpans(chain, ingest.batch, textHook(chain, ingest));
+      await appendSpans(
+        chain,
+        ingest.batch,
+        composeAppendHooks(textHook(chain, ingest), projectionHook(chain)),
+      );
       // Not awaited: normalization never delays or fails the OTLP response.
       requestNormalize(chain);
     }
