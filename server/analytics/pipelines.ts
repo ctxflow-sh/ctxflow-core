@@ -462,6 +462,32 @@ async function stepNotThrough(
   return out;
 }
 
+/** The steps of a run, oldest first, one past the cap so the caller can tell it cut them. */
+async function runStepRows(
+  tx: TenantTx,
+  chain: LedgerContext,
+  kind: "declared" | "trace",
+  runRef: string,
+): Promise<z.infer<typeof stepRows>> {
+  return stepRows.parse(
+    await tx.execute(
+      sql`
+      select s.id, s.trace_ref, s.span_ref, s.name, s.status, s.attempt, ${ISO("s.started_at")} as started_at,
+             ${ISO("s.ended_at")} as ended_at, s.service_name, s.parent_span_ref, s.declared,
+             (sup.step_id is not null) as superseded
+      from step s
+      left join pipeline p on p.tenant_id = s.tenant_id and p.project_id = s.project_id
+                          and p.environment_id = s.environment_id and p.id = s.pipeline_id
+      left join step_superseded sup on sup.tenant_id = s.tenant_id and sup.project_id = s.project_id
+                                   and sup.environment_id = s.environment_id and sup.step_id = s.id
+      where ${chainSql("s", chain)}
+        and ${kind === "declared" ? sql`p.ref = ${runRef}` : sql`s.pipeline_id is null and s.trace_ref = ${runRef}`}
+      order by s.started_at, s.span_ref
+      limit ${MAX_RUN_STEPS + 1}`,
+    ),
+  );
+}
+
 /** The run `runRef` with its children and steps; null when the environment has no such run. */
 export async function readRun(
   tx: TenantTx,
@@ -480,7 +506,7 @@ export async function readRun(
   );
   const run = found[0];
   if (run === undefined) return null;
-  const [childRows, stepRowsFound] = await Promise.all([
+  const [childRows, allSteps] = await Promise.all([
     tx.execute(
       runsWithNotThrough(
         chain,
@@ -491,22 +517,9 @@ export async function readRun(
         sql`p.started_at, p.run_ref`,
       ),
     ),
-    tx.execute(sql`
-      select s.id, s.trace_ref, s.span_ref, s.name, s.status, s.attempt, ${ISO("s.started_at")} as started_at,
-             ${ISO("s.ended_at")} as ended_at, s.service_name, s.parent_span_ref, s.declared,
-             (sup.step_id is not null) as superseded
-      from step s
-      left join pipeline p on p.tenant_id = s.tenant_id and p.project_id = s.project_id
-                          and p.environment_id = s.environment_id and p.id = s.pipeline_id
-      left join step_superseded sup on sup.tenant_id = s.tenant_id and sup.project_id = s.project_id
-                                   and sup.environment_id = s.environment_id and sup.step_id = s.id
-      where ${chainSql("s", chain)}
-        and ${run.kind === "declared" ? sql`p.ref = ${runRef}` : sql`s.pipeline_id is null and s.trace_ref = ${runRef}`}
-      order by s.started_at, s.span_ref
-      limit ${MAX_RUN_STEPS + 1}`),
+    runStepRows(tx, chain, run.kind, runRef),
   ]);
   const children = runRows.parse(childRows);
-  const allSteps = stepRows.parse(stepRowsFound);
   const steps = allSteps.slice(0, MAX_RUN_STEPS);
   const [names, facts, turns, calls, notThrough] = await Promise.all([
     stepNamesOf(tx, chain, [runRef, ...children.map((c) => c.run_ref)]),

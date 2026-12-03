@@ -25,7 +25,7 @@ import {
   type PlacedEdge,
   type PlacedNode,
 } from "@/lib/graph-canvas";
-import { versionLabel } from "@/lib/format";
+import { plural, versionLabel } from "@/lib/format";
 import type { StateTone } from "@/lib/state-tone";
 
 /** The longest label of a node; longer ones are cut with an ellipsis. */
@@ -82,9 +82,6 @@ const SEVERITY: Record<VersionState, number> = {
   replaced: 2,
   deleted: 3,
 };
-
-const plural = (n: number, one: string, many: string): string =>
-  `${n} ${n === 1 ? one : many}`;
 
 function cut(text: string): string {
   return text.length <= MAX_LABEL ? text : `${text.slice(0, MAX_LABEL - 1)}…`;
@@ -198,7 +195,7 @@ function artifactNode(n: ArtifactNode): ProvNode {
   const sub =
     n.ambiguous === null
       ? versionWord(n)
-      : `unclear · ${plural(n.ambiguous.candidates, "candidate", "candidates")}`;
+      : `unclear · ${plural(n.ambiguous.candidates, "candidate")}`;
   const what = n.kind === "" ? "value" : n.kind;
   return {
     ...BASE,
@@ -280,7 +277,7 @@ function turnNode(n: TurnNode): ProvNode {
 
 /** `50 chunks`, `3 turns`, `4 values`. */
 function groupWhat(n: GroupNode): string {
-  if (n.of === "turn") return plural(n.count, "turn", "turns");
+  if (n.of === "turn") return plural(n.count, "turn");
   if (n.kind === null || n.kind === "") return `${n.count} values`;
   return `${n.count} ${n.kind}${n.kind.endsWith("s") ? "" : "s"}`;
 }
@@ -418,10 +415,8 @@ export function projectProvenance(graph: ProvenanceGraph): ProvModel {
     (e) => e.source.confidence === "unobserved",
   ).length;
   const parts = [
-    plural(steps, "step", "steps"),
-    unobserved > 0
-      ? `${plural(unobserved, "link", "links")} not observed`
-      : null,
+    plural(steps, "step"),
+    unobserved > 0 ? `${plural(unobserved, "link")} not observed` : null,
   ].filter((p) => p !== null);
   return { nodes, edges, summary: parts.join(" · ") };
 }

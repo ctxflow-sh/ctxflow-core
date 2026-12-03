@@ -10,7 +10,7 @@
 import { DECLARED_SOURCE_ID, type TurnDetail } from "#shared/agent-read";
 import type { C6State } from "#shared/lineage";
 import { edgePath } from "@/lib/graph-canvas";
-import { statusHint, statusLabel } from "@/lib/format";
+import { plural, statusHint, statusLabel } from "@/lib/format";
 import { formatMs, nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
@@ -273,9 +273,6 @@ function makeNode(
   };
 }
 
-const plural = (n: number, one: string, many: string): string =>
-  `${n} ${n === 1 ? one : many}`;
-
 /** The sentence of the source state of a chunk, for its accessible name. */
 function sourceSentence(e: ChunkEntry): string {
   const state = e.row.item.lineage.sourceState;
@@ -436,7 +433,7 @@ function linkToRetrievals(
 /** The node that stands for all the chunks of a document. */
 function groupNode(s: SourceEntry, name: string): GraphNode {
   const summary = counts(s.chunks.map((c) => c.row.item.lineage.sourceState));
-  const versions = plural(s.versions.length, "version", "versions");
+  const versions = plural(s.versions.length, "version");
   const items = itemsOf(s.chunks.map((c) => c.row));
   return makeNode({
     id: `group:${s.key}`,

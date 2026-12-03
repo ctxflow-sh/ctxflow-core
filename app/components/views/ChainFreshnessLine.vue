@@ -13,6 +13,7 @@ import {
   type ProvenanceGraph,
 } from "#shared/provenance";
 import AlertLine from "@/components/views/AlertLine.vue";
+import { plural } from "@/lib/format";
 import { artifactName } from "@/lib/provenance-graph";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 
@@ -38,8 +39,6 @@ const staleNames = computed(() =>
     return n?.type === "artifact" ? [artifactName(n)] : [];
   }),
 );
-const plural = (n: number, word: string): string =>
-  `${n} ${word}${n === 1 ? "" : "s"}`;
 const gapText = computed(() =>
   props.freshness.gaps
     .map(
