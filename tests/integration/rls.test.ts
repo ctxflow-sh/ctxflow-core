@@ -8,6 +8,7 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import {
+  chunkReadBody,
   pipelineBody,
   requestBody,
   stepSpan,
@@ -360,6 +361,8 @@ const pipelineRelations = [
   "step_superseded",
   "artifact_plain_match",
   "artifact_edge_resolved",
+  "pipeline_run_list",
+  "artifact_collision",
 ] as const;
 
 describe("RLS of the pipeline runs and the plain-value views (real step spans, in both tenants and in two environments of one)", () => {
@@ -424,6 +427,32 @@ describe("RLS of the pipeline runs and the plain-value views (real step spans, i
     vb = await seedTenant(admin, "rls-pl-b");
     await send(va, ...runSpans("run-a"));
     await send(vb, ...runSpans("run-b"));
+    // A chunk live in two indexes with two hashes: a row of `artifact_collision` in each tenant (7-3).
+    for (const tenant of [va, vb]) {
+      for (const [index, hash, span] of [
+        ["idx-a", "aa", 91],
+        ["idx-b", "bb", 92],
+      ] as const) {
+        expect(
+          (
+            await postTraces(
+              server,
+              tenant.secret,
+              pipelineBody({
+                name: "ingest.upsert",
+                service: index,
+                trace: span,
+                span,
+                at: "08:00:00",
+                ids: ["col-1"],
+                hashes: [hash.repeat(32)],
+              }),
+            )
+          ).status,
+        ).toBe(200);
+      }
+      await waitNormalized(admin, tenant);
+    }
   }, 300_000);
 
   afterAll(() => {
@@ -485,4 +514,89 @@ describe("RLS of the pipeline runs and the plain-value views (real step spans, i
       },
     ]);
   }, 120_000);
+
+  it("the walk, the item resolution and the consumers of an environment never read another environment of the same tenant", async () => {
+    const other = await seedEnvironment(admin, va, "rls-walk-env-b");
+    // The same artifact (`doc`, `ref-1`) in both environments, each with its own steps and its own read.
+    await send(va, ...runSpans("walk-a", undefined, 60));
+    await send(other, ...runSpans("walk-b", undefined, 70));
+    for (const [tenant, label] of [
+      [va, "1"],
+      [other, "2"],
+    ] as const) {
+      // A chunk written and read in each environment, under the same id.
+      for (const body of [
+        pipelineBody({
+          name: "ingest.upsert",
+          service: "indexer",
+          trace: 80,
+          span: 80,
+          at: "08:00:00",
+          ids: ["shared-c"],
+          hashes: ["cc".repeat(32)],
+        }),
+        chunkReadBody(label, "09:00:00", ["shared-c"], ["cc".repeat(32)]),
+      ]) {
+        expect((await postTraces(server, tenant.secret, body)).status).toBe(
+          200,
+        );
+        await waitNormalized(admin, tenant);
+      }
+    }
+    const idOf = async (tenant: Tenant, kind: string, ref: string) => {
+      const [row] = await admin<{ id: number }[]>`
+        select id from artifact where environment_id = ${tenant.environmentId} and kind = ${kind} and artifact_ref = ${ref}`;
+      if (row === undefined) throw new Error(`no artifact ${kind}/${ref}`);
+      return row.id;
+    };
+    const itemOf = async (tenant: Tenant) => {
+      const [row] = await admin<{ id: number }[]>`
+        select id from context_item where environment_id = ${tenant.environmentId} limit 1`;
+      if (row === undefined) throw new Error("no item");
+      return row.id;
+    };
+    const docA = await idOf(va, "doc", "ref-1");
+    const docB = await idOf(other, "doc", "ref-1");
+    const chunkA = await idOf(va, "chunk", "shared-c");
+    const chunkB = await idOf(other, "chunk", "shared-c");
+    expect(docA).not.toBe(docB);
+    expect(chunkA).not.toBe(chunkB);
+    const itemA = await itemOf(va);
+    const itemB = await itemOf(other);
+    // RLS is tenant and project: the app role of tenant A sees both environments, so the chain key decides.
+    const read = await app.begin(async (tx) => {
+      await tx`select set_config('app.tenant_id', ${va.tenantId}, true)`;
+      await tx`select set_config('app.project_id', ${va.projectId}, true)`;
+      const walk = (env: Tenant, direction: string, artifact: number) =>
+        tx<{ step_id: number | null }[]>`
+          select step_id from provenance_walk(${env.tenantId}, ${env.projectId}, ${env.environmentId}, ${direction},
+            array[${artifact}]::bigint[], array[null]::bigint[], 6, 100)`;
+      return {
+        ownForward: await walk(va, "forward", docA),
+        crossForward: await walk(va, "forward", docB),
+        crossBackward: await walk(va, "backward", docB),
+        ownItem:
+          await tx`select * from artifact_of_item(${va.tenantId}, ${va.projectId}, ${va.environmentId}, ${itemA})`,
+        item: await tx`select * from artifact_of_item(${va.tenantId}, ${va.projectId}, ${va.environmentId}, ${itemB})`,
+        ownConsumers:
+          await tx`select * from artifact_consumers(${va.tenantId}, ${va.projectId}, ${va.environmentId}, array[${chunkA}]::bigint[], 10)`,
+        consumers:
+          await tx`select * from artifact_consumers(${va.tenantId}, ${va.projectId}, ${va.environmentId}, array[${chunkB}]::bigint[], 10)`,
+        ownSteps: await tx<{ environment_id: string }[]>`
+          select distinct s.environment_id from step s
+          where s.id = any (array(select step_id from provenance_walk(${va.tenantId}, ${va.projectId}, ${va.environmentId},
+            'forward', array[${docA}]::bigint[], array[null]::bigint[], 6, 100) where step_id is not null))`,
+      };
+    });
+    // Not vacuous: A's own walk finds A's steps, all of A.
+    expect(read.ownForward.length).toBeGreaterThan(0);
+    expect(read.ownItem).toHaveLength(1);
+    expect(read.ownConsumers).toHaveLength(1);
+    expect(read.ownSteps).toEqual([{ environment_id: va.environmentId }]);
+    // B's artifact and item asked in A's chain key give nothing.
+    expect(read.crossForward).toHaveLength(0);
+    expect(read.crossBackward).toHaveLength(0);
+    expect(read.item).toHaveLength(0);
+    expect(read.consumers).toHaveLength(0);
+  }, 180_000);
 });
