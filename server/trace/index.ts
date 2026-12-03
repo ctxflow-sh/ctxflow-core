@@ -6,12 +6,14 @@ import type { TenantTx } from "../utils/tenant";
 import { catchUp } from "./backfill";
 
 /** Authorize and execute a bounded environment-scoped trace read. */
-export async function readTrace<T>(
+export async function readTrace<P, T>(
   event: H3Event,
+  prepare: (chain: LedgerContext) => P,
   read: (
     tx: TenantTx,
     chain: LedgerContext,
     indexing: Awaited<ReturnType<typeof catchUp>>,
+    prepared: P,
   ) => Promise<T>,
 ): Promise<T> {
   const ctx = await requirePermission(event, { environment: ["read"] });
@@ -22,11 +24,25 @@ export async function readTrace<T>(
       statusMessage: "Invalid environment",
     });
   try {
-    return await withEnvironment(ctx, environmentId, async (tx, chain) => {
-      await tx.execute(sql`set local statement_timeout = '3s'`);
-      const indexing = await catchUp(tx, chain);
-      return read(tx, chain, indexing);
-    });
+    const result = await withEnvironment(
+      ctx,
+      environmentId,
+      async (tx, chain) => {
+        const prepared = prepare(chain);
+        await tx.execute(sql`set local statement_timeout = '3s'`);
+        const indexing = await catchUp(tx, chain);
+        try {
+          const value = await tx.transaction((inner) =>
+            read(inner, chain, indexing, prepared),
+          );
+          return { ok: true as const, value };
+        } catch (error) {
+          return { ok: false as const, error };
+        }
+      },
+    );
+    if (!result.ok) throw result.error;
+    return result.value;
   } catch (error) {
     let cause: unknown = error;
     while (typeof cause === "object" && cause !== null) {

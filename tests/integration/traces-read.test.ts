@@ -358,14 +358,71 @@ it("isolates tenants and catches up historical ledger in bounded cooldown batche
   const bRef = bPage.items[0]!.traceRef;
   await admin`delete from span_projection where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
   await admin`delete from span_projection_cursor where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
-  const first = await page(a.cookie, `${base(a.tenant)}/spans`);
-  expect(first.indexing.state).toBe("building");
+  // Hold a real cursor row lock: invalid requests must be rejected before attempting catch-up.
+  await admin`insert into span_projection_cursor (tenant_id, project_id, environment_id) values (${a.tenant.tenantId}, ${a.tenant.projectId}, ${a.tenant.environmentId})`;
+  let releaseLock!: () => void;
+  let locked!: () => void;
+  const lockHeld = new Promise<void>((resolve) => {
+    locked = resolve;
+  });
+  const lockRelease = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+  const lockTransaction = admin.begin(async (tx) => {
+    await tx`select last_seq from span_projection_cursor where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId} for update`;
+    locked();
+    await lockRelease;
+  });
+  const invalidPaths = [
+    `${base(a.tenant)}/spans?traceId=invalid`,
+    `${base(a.tenant)}/traces/not-a-ref`,
+    `${base(a.tenant)}/spans?cursor=invalid`,
+    `${base(a.tenant)}/traces?from=2025-02-02T00:00:00Z&to=2025-02-01T00:00:00Z`,
+  ];
+  const invalidStatuses: number[] = [];
+  let anonymousStatus: number;
+  try {
+    await lockHeld;
+    for (const path of invalidPaths) {
+      invalidStatuses.push((await getRaw(server, a.cookie, path)).status);
+    }
+    anonymousStatus = (
+      await fetch(`${server.baseUrl}${base(a.tenant)}/spans?traceId=invalid`)
+    ).status;
+  } finally {
+    releaseLock();
+    await lockTransaction;
+  }
   const count = async () =>
     (
       await admin<
         { n: number }[]
       >`select count(*)::int as n from span_projection where tenant_id = ${a.tenant.tenantId}`
     )[0]!.n;
+  const cursor = async () =>
+    (
+      await admin<{ last_seq: string; attempted_at: Date | null }[]>`
+    select last_seq, attempted_at from span_projection_cursor where tenant_id = ${a.tenant.tenantId}
+      and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`
+    )[0]!;
+  const missingPath = `${base(a.tenant)}/traces/${"a".repeat(22)}`;
+  const missingFirst = await getRaw(server, a.cookie, missingPath);
+  const afterMissing = await count();
+  const firstCursor = await cursor();
+  const missingAgain = await getRaw(server, a.cookie, missingPath);
+  const afterRepeat = await count();
+  const secondCursor = await cursor();
+  expect(invalidStatuses).toEqual([400, 400, 400, 400]);
+  expect(anonymousStatus).toBe(401);
+  expect(missingFirst.status).toBe(404);
+  expect(afterMissing).toBeGreaterThan(0);
+  expect(afterMissing).toBeLessThanOrEqual(1000);
+  expect(firstCursor.attempted_at).not.toBeNull();
+  expect(missingAgain.status).toBe(404);
+  expect(afterRepeat).toBe(afterMissing);
+  expect(secondCursor).toEqual(firstCursor);
+  const first = await page(a.cookie, `${base(a.tenant)}/spans`);
+  expect(first.indexing.state).toBe("building");
   const n = await count();
   expect(n).toBeGreaterThan(0);
   expect(n).toBeLessThanOrEqual(1000);

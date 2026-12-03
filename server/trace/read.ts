@@ -25,8 +25,9 @@ const cursorSchema = z.object({
   ref: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
 });
 type Cursor = z.infer<typeof cursorSchema>;
-function prepare(
-  chain: LedgerContext,
+/** Validate cursor binding and freeze the effective window before maintenance. */
+export function prepareTraceQuery(
+  environmentId: string,
   query: SpansQuery | TracesQuery,
   type: "span" | "trace",
 ) {
@@ -43,7 +44,7 @@ function prepare(
       throw bad();
     }
     if (
-      parsed.environmentId !== chain.environmentId ||
+      parsed.environmentId !== environmentId ||
       parsed.type !== type ||
       parsed.filters !== binding ||
       parsed.sort !== query.sort ||
@@ -195,9 +196,9 @@ export async function listSpans(
   tx: TenantTx,
   chain: LedgerContext,
   query: SpansQuery,
+  p: ReturnType<typeof prepareTraceQuery>,
 ) {
-  const p = prepare(chain, query, "span"),
-    value =
+  const value =
       query.sort === "duration_desc" ? sql`duration_ms` : sql`received_at`,
     ref = sql`span_ref`;
   const result = await tx.execute(
@@ -224,9 +225,9 @@ export async function listTraces(
   tx: TenantTx,
   chain: LedgerContext,
   query: TracesQuery,
+  p: ReturnType<typeof prepareTraceQuery>,
 ) {
-  const p = prepare(chain, query, "trace"),
-    value =
+  const value =
       query.sort === "duration_desc"
         ? sql`"durationMs"`
         : sql`"lastReceivedAt"`,
