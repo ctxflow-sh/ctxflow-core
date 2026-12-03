@@ -29,7 +29,15 @@ const props = defineProps<{
   defaultOpen?: string | null;
   /** Text of each chunk by rank (ADR-014), shown in the detail; absent where text is not shown. */
   texts?: TextsOf<Map<number, TextValue>>;
+  /** The call this list belongs to can be walked back (7-3): rows offer "Show chain". */
+  chainable?: boolean;
 }>();
+const emit = defineEmits<{ chain: [rank: number] }>();
+
+/** An item with no id of its own and no text hash, or no chunk or record, is not in the chain (I2). */
+function chainless(r: ChunkRow): boolean {
+  return r.item.ref.startsWith("unverifiable:");
+}
 
 /** Text of a chunk: undefined while loading, null when it failed, else its value (or "not received"). */
 function textOf(r: ChunkRow): TextValue | null | undefined {
@@ -305,6 +313,24 @@ watch(
             </dd>
           </div>
         </dl>
+        <p v-if="chainable" class="text-xs" data-testid="chunk-chain">
+          <span class="mr-1.5 text-muted-foreground">Chain</span>
+          <span
+            v-if="chainless(r)"
+            class="text-muted-foreground"
+            data-testid="chunk-chain-none"
+            >Not in the chain: the item has no id or text hash.</span
+          >
+          <button
+            v-else
+            type="button"
+            class="rounded-sm text-sm text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            data-testid="chunk-chain-open"
+            @click="emit('chain', r.item.rank)"
+          >
+            Show chain →
+          </button>
+        </p>
       </div>
     </li>
   </ol>
