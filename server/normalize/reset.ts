@@ -23,6 +23,7 @@ import {
   evidenceLink,
   normalizeCursor,
   normalizeSkipped,
+  pipeline,
   principal,
   sourceEvent,
   step,
@@ -55,6 +56,7 @@ export async function clearDerived(
 ): Promise<void> {
   await tx.delete(artifactEdge).where(at(artifactEdge, chain));
   await tx.delete(step).where(at(step, chain));
+  await tx.delete(pipeline).where(at(pipeline, chain));
   await tx.delete(artifactVersion).where(at(artifactVersion, chain));
   await tx.delete(artifact).where(at(artifact, chain));
   await tx.delete(indexEvent).where(at(indexEvent, chain));
