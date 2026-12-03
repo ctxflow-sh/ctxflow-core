@@ -17,6 +17,7 @@ import {
   INDEX_CHANGE_SPAN,
   INGEST_CHUNK_SPAN,
   INGEST_DELETE_SPAN,
+  INGEST_EMBED_SPAN,
   INGEST_PARSE_SPAN,
   INGEST_UPSERT_SPAN,
   OBSERVE_CHUNK_ID,
@@ -58,6 +59,7 @@ import {
   emptyEntities,
   type Adapter,
   type AdapterInput,
+  type ArtifactRefDraft,
   type ContextItemDraft,
   type Entities,
   MalformedObserverSpan,
@@ -66,6 +68,7 @@ import {
   type PipelineSpanDraft,
   type SourceEventDraft,
   type Provenance,
+  type StepDraft,
   type ToolCallDraft,
 } from "../types";
 import {
@@ -107,7 +110,8 @@ const NAME = "ctxflow";
 // 20: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
 // 21: `dedup` counts a sub-tool in its parent's access and never folds two unnamed tools together (6-2 review).
 // 22: a `record` event carries its data source and record id apart (6-2 review).
-const VERSION = "22";
+// 23: `ingest.*` and `data.write` spans give a step of the provenance graph, also when they failed (7-1).
+const VERSION = "23";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -656,6 +660,15 @@ function writerName(ctx: Ctx): string {
  */
 function addIngestSpan(ctx: Ctx): void {
   const { span } = ctx.input;
+  const keys = ingestKeys(ctx.input.spanAttributes);
+  addStep(ctx, ingestStep(ctx, keys), {
+    source_id: keys.sourceId,
+    source_version: keys.sourceVersion,
+    source_hash: keys.sourceHash,
+    id_mode: keys.idMode,
+    chunker_version: keys.chunkerVersion,
+    embed_model: keys.embedModel,
+  });
   // A parse, write or delete that failed changed nothing: it is no event.
   if (
     span.name !== INGEST_CHUNK_SPAN &&
@@ -663,7 +676,6 @@ function addIngestSpan(ctx: Ctx): void {
   ) {
     return;
   }
-  const keys = ingestKeys(ctx.input.spanAttributes);
   const prov: Provenance = {
     ...ctx.prov,
     confidence: "observed",
@@ -680,6 +692,116 @@ function addIngestSpan(ctx: Ctx): void {
     addSourceEvent(ctx, keys, prov, "delete");
   }
   addPipelineSpan(ctx, kind, keys, prov);
+}
+
+/** What a step takes and gives; `addStep` adds the fields every step has. */
+type StepShape = Pick<StepDraft, "kind" | "inputs" | "outputs" | "derivation"> &
+  Partial<Pick<StepDraft, "document">>;
+
+/** Adds the step of the provenance graph the span is (7-1), also when it failed. */
+function addStep(
+  ctx: Ctx,
+  step: StepShape,
+  declared: Readonly<Record<string, string | undefined>>,
+): void {
+  const { span } = ctx.input;
+  ctx.out.steps.push({
+    ...step,
+    traceId: span.traceId,
+    spanId: span.spanId,
+    name: span.name,
+    status: span.status.code === SPAN_STATUS_ERROR ? "failed" : "ok",
+    startedAt: ctx.startedAt,
+    ...(BigInt(span.endTimeUnixNano) === 0n ? {} : { endedAt: ctx.endedAt }),
+    serviceName: writerName(ctx),
+    declared: Object.fromEntries(
+      Object.entries(declared).filter(
+        (e): e is [string, string] => e[1] !== undefined,
+      ),
+    ),
+    prov: { ...ctx.prov, confidence: "observed", method: "ingest-span" },
+  });
+}
+
+/** The document a span names by its C1 keys; its version is the label, else the hash. */
+function documentRefOf(
+  keys: ReturnType<typeof ingestKeys>,
+): ArtifactRefDraft | undefined {
+  if (keys.sourceId === undefined) return undefined;
+  return {
+    kind: "document",
+    ref: keys.sourceId,
+    ...(keys.sourceVersion === undefined
+      ? {}
+      : { versionLabel: keys.sourceVersion }),
+    ...(keys.sourceHash === undefined ? {} : { hash: keys.sourceHash }),
+  };
+}
+
+/** The chunks a span lists: each valid id once (the first wins), with its text hash by position. */
+function chunkRefsOf(a: AdapterInput["spanAttributes"]): ArtifactRefDraft[] {
+  const hashes = rawList(a, CHUNKS_TEXT_HASHES);
+  const seen = new Set<string>();
+  const refs: ArtifactRefDraft[] = [];
+  rawList(a, CHUNKS_IDS).forEach((id, i) => {
+    if (typeof id !== "string" || id === "" || seen.has(id)) return;
+    seen.add(id);
+    const hash = hashes[i];
+    refs.push({
+      kind: "chunk",
+      ref: id,
+      ...(typeof hash === "string" && hash !== "" ? { hash } : {}),
+    });
+  });
+  return refs;
+}
+
+/** What each `ingest.*` span takes and gives (ADR-019, 7-1 "Qué step da cada span"). */
+function ingestStep(ctx: Ctx, keys: ReturnType<typeof ingestKeys>): StepShape {
+  const document = documentRefOf(keys);
+  const chunks = chunkRefsOf(ctx.input.spanAttributes);
+  const none: Pick<StepShape, "inputs" | "outputs" | "derivation"> = {
+    inputs: [],
+    outputs: [],
+    derivation: "all",
+  };
+  switch (ctx.input.span.name) {
+    case INGEST_PARSE_SPAN:
+      return {
+        ...none,
+        kind: "parse",
+        outputs: document === undefined ? [] : [document],
+      };
+    case INGEST_CHUNK_SPAN:
+      return {
+        ...none,
+        kind: "chunk",
+        inputs: document === undefined ? [] : [document],
+        outputs: chunks,
+      };
+    case INGEST_EMBED_SPAN:
+      return {
+        kind: "embed",
+        inputs: chunks,
+        outputs: chunks,
+        derivation: "pairs",
+      };
+    case INGEST_UPSERT_SPAN:
+      return {
+        kind: "upsert",
+        inputs: chunks,
+        outputs: chunks,
+        derivation: "pairs",
+        ...(document === undefined ? {} : { document }),
+      };
+    default:
+      return {
+        ...none,
+        kind: "delete",
+        inputs:
+          chunks.length > 0 || document === undefined ? chunks : [document],
+      };
+  }
 }
 
 /** Kind of the spans that name chunks. */
@@ -741,8 +863,25 @@ function addSourceEvent(
  */
 function addRecordWrite(ctx: Ctx): void {
   const { span, spanAttributes: a } = ctx.input;
-  if (span.status.code === SPAN_STATUS_ERROR) return;
   const declared = declaredRecords(a);
+  addStep(
+    ctx,
+    {
+      kind: "data-write",
+      inputs: [],
+      outputs:
+        declared === null
+          ? []
+          : declared.records.map((r) => ({
+              kind: "record",
+              ref: `${declared.source}/${r.id}`,
+              ...(r.version === undefined ? {} : { versionLabel: r.version }),
+            })),
+      derivation: "all",
+    },
+    {},
+  );
+  if (span.status.code === SPAN_STATUS_ERROR) return;
   if (declared === null) return;
   const prov: Provenance = {
     ...ctx.prov,
@@ -806,6 +945,7 @@ function addPipelineSpan(
 const INGEST_WRITE_SPANS: ReadonlySet<string> = new Set([
   INGEST_PARSE_SPAN,
   INGEST_CHUNK_SPAN,
+  INGEST_EMBED_SPAN,
   INGEST_UPSERT_SPAN,
   INGEST_DELETE_SPAN,
 ]);

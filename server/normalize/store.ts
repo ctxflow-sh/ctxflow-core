@@ -13,6 +13,9 @@ import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import {
   agent,
+  artifact,
+  artifactEdge,
+  artifactVersion,
   callOperation,
   contextItem,
   conversation,
@@ -21,6 +24,7 @@ import {
   indexEvent,
   principal,
   sourceEvent,
+  step,
   toolCall,
   turn,
 } from "../db/schema";
@@ -34,6 +38,13 @@ import {
   aggregateSignals,
   type SignalAggregate,
 } from "./aggregate";
+import type {
+  ArtifactGraph,
+  ArtifactRowDraft,
+  EdgeDraft,
+  VersionRef,
+  VersionRowDraft,
+} from "./artifacts";
 import { unionSeqs } from "./evidence";
 import { sourceKeyOf } from "./keys";
 import { clipUtf8 } from "./values";
@@ -53,6 +64,7 @@ import {
   type ResolvedOperation,
   type SignalKind,
   type SourceEventDraft,
+  type StepDraft,
   type ToolCallDraft,
   type TurnDraft,
 } from "./types";
@@ -203,6 +215,25 @@ function replaceProv(t: {
       t.adapterVersion,
       t.evidenceIds,
     ],
+  };
+}
+
+/**
+ * `ON CONFLICT DO UPDATE` of a per-trace row: `columns` and the provenance take the proposed
+ * values, only when one would change.
+ */
+function replaceOnConflict(
+  columns: Record<string, PgColumn>,
+  prov: ReturnType<typeof replaceProv>,
+) {
+  return {
+    set: {
+      ...Object.fromEntries(
+        Object.entries(columns).map(([key, c]) => [key, excluded(c)]),
+      ),
+      ...prov.set,
+    },
+    setWhere: anyChange(...Object.values(columns), ...prov.columns),
   };
 }
 
@@ -637,13 +668,7 @@ async function writeOperations(
           callOperation.traceRef,
           callOperation.spanRef,
         ],
-        set: {
-          ...Object.fromEntries(
-            Object.entries(columns).map(([key, c]) => [key, excluded(c)]),
-          ),
-          ...prov.set,
-        },
-        setWhere: anyChange(...Object.values(columns), ...prov.columns),
+        ...replaceOnConflict(columns, prov),
       });
   }
   // Rows of these traces that the rebuild no longer yields (a span folded away, a trace that
@@ -1078,6 +1103,286 @@ async function deriveConversationAgents(
   });
 }
 
+/** Natural key of an artifact in the maps of `writeArtifactGraph`. */
+const artifactKey = (kind: string, ref: string) => `${kind}\0${ref}`;
+
+/**
+ * Artifacts merged into the stored rows: the namespaces are united and sorted (byte order, the same
+ * as the draft's), so the result does not depend on the order the batches arrive in. Returns the
+ * ids by `artifactKey`.
+ */
+async function upsertArtifacts(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly ArtifactRowDraft[],
+): Promise<Map<string, number>> {
+  const united = sql`(select coalesce(array_agg(distinct n collate "C" order by n collate "C"), '{}'::text[]) from unnest(${artifact.namespaces} || ${excluded(artifact.namespaces)}) as n)`;
+  for (const part of chunks(drafts)) {
+    await tx
+      .insert(artifact)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          kind: d.kind,
+          artifactRef: d.ref,
+          namespaces: d.namespaces,
+          ...provenanceColumns(d.prov),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          artifact.tenantId,
+          artifact.projectId,
+          artifact.environmentId,
+          artifact.kind,
+          artifact.artifactRef,
+        ],
+        set: { namespaces: united },
+        setWhere: sql`${artifact.namespaces} is distinct from ${united}`,
+      });
+  }
+  const ids = new Map<string, number>();
+  for (const part of chunks([...new Set(drafts.map((d) => d.ref))], IN_CHUNK)) {
+    const rows = await tx
+      .select({
+        id: artifact.id,
+        kind: artifact.kind,
+        ref: artifact.artifactRef,
+      })
+      .from(artifact)
+      .where(
+        and(inChain(artifact, chain), inArray(artifact.artifactRef, part)),
+      );
+    for (const r of rows) ids.set(artifactKey(r.kind, r.ref), r.id);
+  }
+  return ids;
+}
+
+/**
+ * Versions merged into the stored rows: the hash is the smallest ever declared (`least` ignores
+ * nulls). Returns the ids by `artifactKey` + version key.
+ */
+async function upsertVersions(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly VersionRowDraft[],
+  artifactIds: ReadonlyMap<string, number>,
+): Promise<Map<string, number>> {
+  const rows = drafts.flatMap((d) => {
+    const artifactId = artifactIds.get(artifactKey(d.kind, d.ref));
+    return artifactId === undefined
+      ? []
+      : [
+          {
+            ...keyOf(chain),
+            artifactId,
+            versionKey: d.versionKey,
+            hash: d.hash ?? null,
+            versionLabel: d.versionLabel ?? null,
+            ...provenanceColumns(d.prov),
+          },
+        ];
+  });
+  const smallest = sql`least(${artifactVersion.hash} collate "C", ${excluded(artifactVersion.hash)} collate "C")`;
+  for (const part of chunks(rows)) {
+    await tx
+      .insert(artifactVersion)
+      .values(part)
+      .onConflictDoUpdate({
+        target: [artifactVersion.artifactId, artifactVersion.versionKey],
+        set: {
+          hash: smallest,
+          versionLabel: sql`coalesce(${artifactVersion.versionLabel}, ${excluded(artifactVersion.versionLabel)})`,
+        },
+        setWhere: sql`${artifactVersion.hash} is distinct from ${smallest}
+          or ${artifactVersion.versionLabel} is distinct from
+            coalesce(${artifactVersion.versionLabel}, ${excluded(artifactVersion.versionLabel)})`,
+      });
+  }
+  const ids = new Map<string, number>();
+  for (const part of chunks(
+    [...new Set(rows.map((r) => r.artifactId))],
+    IN_CHUNK,
+  )) {
+    const found = await tx
+      .select({
+        id: artifactVersion.id,
+        artifactId: artifactVersion.artifactId,
+        versionKey: artifactVersion.versionKey,
+      })
+      .from(artifactVersion)
+      .where(
+        and(
+          inChain(artifactVersion, chain),
+          inArray(artifactVersion.artifactId, part),
+        ),
+      );
+    for (const r of found) ids.set(`${r.artifactId}\0${r.versionKey}`, r.id);
+  }
+  return ids;
+}
+
+/** Steps of the rebuilt traces (per-trace rows): upserted by span, the ones a trace no longer yields are deleted with their edges. Returns the ids by `trace/span`. */
+async function writeSteps(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+  drafts: readonly StepDraft[],
+): Promise<Map<string, number>> {
+  const prov = replaceProv(step);
+  const columns = {
+    name: step.name,
+    status: step.status,
+    attempt: step.attempt,
+    startedAt: step.startedAt,
+    endedAt: step.endedAt,
+    serviceName: step.serviceName,
+    declared: step.declared,
+  };
+  for (const part of chunks(drafts)) {
+    await tx
+      .insert(step)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          traceRef: d.traceId,
+          spanRef: d.spanId,
+          name: d.name,
+          status: d.status,
+          attempt: null,
+          startedAt: d.startedAt,
+          endedAt: d.endedAt ?? null,
+          serviceName: d.serviceName,
+          declared: Object.keys(d.declared).length === 0 ? null : d.declared,
+          ...provColumns(d.prov),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          step.tenantId,
+          step.projectId,
+          step.environmentId,
+          step.traceRef,
+          step.spanRef,
+        ],
+        ...replaceOnConflict(columns, prov),
+      });
+  }
+  const wanted = new Set(drafts.map((d) => `${d.traceId}/${d.spanId}`));
+  const ids = new Map<string, number>();
+  const stale: number[] = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    const rows = await tx
+      .select({ id: step.id, traceRef: step.traceRef, spanRef: step.spanRef })
+      .from(step)
+      .where(and(inChain(step, chain), inArray(step.traceRef, part)));
+    for (const r of rows) {
+      const key = `${r.traceRef}/${r.spanRef}`;
+      if (wanted.has(key)) ids.set(key, r.id);
+      else stale.push(r.id);
+    }
+  }
+  await inSlices(stale, (slice) =>
+    tx.delete(step).where(and(inChain(step, chain), inArray(step.id, slice))),
+  );
+  return ids;
+}
+
+/** Edges of the rebuilt traces (per-trace rows): new ones inserted, the ones a trace no longer yields deleted. */
+async function writeEdges(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+  drafts: readonly EdgeDraft[],
+  stepIds: ReadonlyMap<string, number>,
+  versionIdOf: (v: VersionRef) => number | undefined,
+): Promise<void> {
+  const rows = drafts.flatMap((d) => {
+    const input = d.input === undefined ? null : (versionIdOf(d.input) ?? null);
+    const output =
+      d.output === undefined ? null : (versionIdOf(d.output) ?? null);
+    const stepId =
+      d.stepSpanId === undefined
+        ? null
+        : (stepIds.get(`${d.traceId}/${d.stepSpanId}`) ?? null);
+    if (
+      (d.input !== undefined && input === null) ||
+      (d.output !== undefined && output === null) ||
+      (d.stepSpanId !== undefined && stepId === null)
+    ) {
+      return [];
+    }
+    return [
+      {
+        ...keyOf(chain),
+        traceRef: d.traceId,
+        spanRef: d.spanId,
+        stepId,
+        inputVersionId: input,
+        outputVersionId: output,
+        linkConfidence: d.link,
+        ...provColumns(d.prov),
+      },
+    ];
+  });
+  const edgeKey = (r: {
+    traceRef: string;
+    spanRef: string;
+    inputVersionId: number | null;
+    outputVersionId: number | null;
+  }) => `${r.traceRef}/${r.spanRef}/${r.inputVersionId}/${r.outputVersionId}`;
+  const wanted = new Set(rows.map(edgeKey));
+  const stale: number[] = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    const existing = await tx
+      .select({
+        id: artifactEdge.id,
+        traceRef: artifactEdge.traceRef,
+        spanRef: artifactEdge.spanRef,
+        inputVersionId: artifactEdge.inputVersionId,
+        outputVersionId: artifactEdge.outputVersionId,
+      })
+      .from(artifactEdge)
+      .where(
+        and(inChain(artifactEdge, chain), inArray(artifactEdge.traceRef, part)),
+      );
+    for (const r of existing) if (!wanted.has(edgeKey(r))) stale.push(r.id);
+  }
+  await inSlices(stale, (slice) =>
+    tx
+      .delete(artifactEdge)
+      .where(
+        and(inChain(artifactEdge, chain), inArray(artifactEdge.id, slice)),
+      ),
+  );
+  // An edge is a function of its span and its two versions, so an existing row needs no update
+  // (stale ones are gone). No conflict target: the key is `NULLS NOT DISTINCT`, which `ON CONFLICT (columns)` cannot infer.
+  await insertIgnoringDuplicates(tx, artifactEdge, rows);
+}
+
+/** The provenance graph of the rebuilt traces (7-1): aggregates first, then the per-trace rows that point at them. */
+async function writeArtifactGraph(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+  graph: ArtifactGraph,
+): Promise<void> {
+  const artifactIds = await upsertArtifacts(tx, chain, graph.artifacts);
+  const versionIds = await upsertVersions(
+    tx,
+    chain,
+    graph.versions,
+    artifactIds,
+  );
+  const stepIds = await writeSteps(tx, chain, traceIds, graph.steps);
+  await writeEdges(tx, chain, traceIds, graph.edges, stepIds, (v) => {
+    const artifactId = artifactIds.get(artifactKey(v.kind, v.ref));
+    return artifactId === undefined
+      ? undefined
+      : versionIds.get(`${artifactId}\0${v.versionKey}`);
+  });
+}
+
 /**
  * Writes the entities of one batch. `traceIds` are all the traces rebuilt in it, also those that
  * now yield nothing (their stale rows are removed); `trace` is their merged output and `aggregate`
@@ -1089,6 +1394,7 @@ export async function writeEntities(
   traceIds: readonly string[],
   trace: TraceEntities,
   aggregate: AggregateEntities,
+  graph: ArtifactGraph,
 ): Promise<void> {
   const agents = aggregateAgents(aggregate.agents);
   const principals = aggregatePrincipals(aggregate.principals);
@@ -1293,6 +1599,7 @@ export async function writeEntities(
     aggregate.sourceEvents,
   );
   await linkRecordWrites(tx, chain, trace.recordWrites);
+  await writeArtifactGraph(tx, chain, traceIds, graph);
   await upsertSignals(tx, chain, signals);
   if (traceIds.length > 0) await deriveSignals(tx, chain, traceIds);
 

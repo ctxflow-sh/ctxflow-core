@@ -20,6 +20,7 @@
  * `resetNormalization` clears the table, which retries them.
  */
 import type { z } from "zod";
+import { buildArtifactGraph } from "./artifacts";
 import { pipelineIndexEvents } from "./pipeline";
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
@@ -460,7 +461,13 @@ async function processEvents(
     trace.recordWrites.push(...merged.recordWrites);
   }
   const { aggregate } = drafted;
-  await writeEntities(tx, chain, traceIds, trace, aggregate);
+  // Steps of every touched trace, in `seq` order of their spans: the graph is a function of them.
+  const graph = buildArtifactGraph(
+    [...drafted.perTrace.values()].flatMap((drafts) =>
+      drafts.flatMap((d) => d.steps),
+    ),
+  );
+  await writeEntities(tx, chain, traceIds, trace, aggregate, graph);
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   type AgentDraft,
   type ConversationDraft,
   type Entities,
+  type ArtifactRefDraft,
   type PrincipalDraft,
   type Provenance,
   type SpanPayload,
@@ -38,6 +39,11 @@ export function sourceKeyOf(
 ): string | null {
   const id = declared?.["ctxflow.source_id"];
   return id === undefined || id === "" ? null : boundKey(id);
+}
+
+/** The artifact reference with its id bounded, as `artifact.artifact_ref` stores it. */
+function boundRef(r: ArtifactRefDraft): ArtifactRefDraft {
+  return { ...r, ref: boundKey(r.ref) };
 }
 
 /** Same drafts with every natural key (and reference to one) bounded. */
@@ -75,6 +81,12 @@ function boundKeys(out: Entities): Entities {
       sourceName: boundKey(d.sourceName),
       sourceId: boundKey(d.sourceId),
       eventId: boundKey(d.eventId),
+    })),
+    steps: out.steps.map((d) => ({
+      ...d,
+      inputs: d.inputs.map(boundRef),
+      outputs: d.outputs.map(boundRef),
+      ...(d.document === undefined ? {} : { document: boundRef(d.document) }),
     })),
     turns: out.turns.map((d) => {
       const { serviceName, conversationKey, ...rest } = d;

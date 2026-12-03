@@ -381,6 +381,42 @@ export interface PipelineSpanDraft {
   embedModel?: string;
   prov: Provenance;
 }
+/** An artifact version a step names: its identity `(kind, ref)` and what tells its version (label, else hash). */
+export interface ArtifactRefDraft {
+  kind: "document" | "chunk" | "record";
+  /** The id; `boundKeys` bounds it, so it is the stored `artifact_ref`. */
+  ref: string;
+  /** Declared version label (`source_version`, record version). */
+  versionLabel?: string;
+  hash?: string;
+}
+/**
+ * One ingestion span as a step of the provenance graph (7-1), also when the span failed. The
+ * adapter lists what the span names; `artifacts.ts` turns it into versions and edges (a failed
+ * step keeps its inputs and drops its outputs). `derivation`: `all` is one input to every
+ * output (a split), `pairs` is `output_i <- input_i` (an upsert or an embedding).
+ */
+export interface StepDraft {
+  kind: "parse" | "chunk" | "embed" | "upsert" | "delete" | "data-write";
+  traceId: string;
+  spanId: string;
+  /** Span name. */
+  name: string;
+  status: "ok" | "failed";
+  startedAt: Date;
+  /** Absent when the span has no end time. */
+  endedAt?: Date;
+  /** Who wrote: the `service.name`; the namespace of what the step writes. */
+  serviceName: string;
+  /** C1 and C2 keys of the span as they arrived. */
+  declared: Record<string, string>;
+  inputs: ArtifactRefDraft[];
+  outputs: ArtifactRefDraft[];
+  derivation: "all" | "pairs";
+  /** The document the C1 keys of an `ingest.upsert` name (the unobserved link, ADR-019 rule 5). */
+  document?: ArtifactRefDraft;
+  prov: Provenance;
+}
 /**
  * An HTTP, database or MCP call read from one span (6-2). Holds no content: no query text, no URL
  * query or fragment, no arguments. `dedup` (T6) decides turn, tool and model transport; the store (T7)
@@ -465,6 +501,7 @@ export interface Entities {
   indexEvents: IndexEventDraft[];
   sourceEvents: SourceEventDraft[];
   pipelineSpans: PipelineSpanDraft[];
+  steps: StepDraft[];
   operations: OperationDraft[];
   signals: SignalDraft[];
 }
@@ -482,6 +519,7 @@ export function emptyEntities(): Entities {
     indexEvents: [],
     sourceEvents: [],
     pipelineSpans: [],
+    steps: [],
     operations: [],
     signals: [],
   };
