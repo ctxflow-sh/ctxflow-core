@@ -188,8 +188,9 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
           >
           and was not retried<template v-if="countsText(unretried.inputs)">
             · took {{ countsText(unretried.inputs) }}</template
-          >.<template v-if="unretried.notThroughCount > 0">
-            <span data-testid="alert-not-through">
+          >.<template v-if="unretried.notThroughCount > 0"
+            >{{ " "
+            }}<span data-testid="alert-not-through">
               {{ unretried.notThroughCount }}
               {{ unretried.notThroughCount === 1 ? "input" : "inputs" }} did not
               get through.</span

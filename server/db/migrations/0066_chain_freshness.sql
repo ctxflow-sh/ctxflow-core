@@ -20,6 +20,10 @@
 -- Comparable: both `v:` labels or both `h:` hashes (plain sha256 since 0046; `hashes_comparable` is
 -- gone); a label against a hash is not. `newer_step_id` is the
 -- earliest step that outputs the newer version after `last_v` and by the read, from `artifact_edge`; null when no edge says it.
+-- EXPLAIN ANALYZE (AC15), 10 000 steps and their edges in one environment, as `ctxflow_app` with RLS on:
+--   artifact_state_at over 200 chunk and document nodes: execution 5.3 ms (planning 0.04 ms).
+--   chain gaps (`step_omission` of the steps of two runs): execution 1.8 ms, planning 5.7 ms; the seed
+--     has no failed step, so the timing is of the empty case.
 CREATE OR REPLACE FUNCTION "artifact_state_at"(
   p_tenant text, p_project text, p_environment text,
   p_artifact_ids bigint[], p_version_ids bigint[], p_t timestamptz)

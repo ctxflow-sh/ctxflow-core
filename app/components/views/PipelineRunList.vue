@@ -111,7 +111,10 @@ function secondary(r: PipelineRunSummary): string {
           r.stepCount
         }}</span>
         <span
-          :class="['inline-flex items-center gap-1 text-sm', statusOf(r).tone]"
+          :class="[
+            'inline-flex flex-wrap items-center gap-x-1 text-sm',
+            statusOf(r).tone,
+          ]"
           data-testid="pipeline-status"
         >
           <component
@@ -122,9 +125,10 @@ function secondary(r: PipelineRunSummary): string {
           {{ statusOf(r).word }}
           <span
             v-if="r.notThrough > 0"
-            class="text-muted-foreground"
+            class="whitespace-nowrap text-muted-foreground md:basis-full md:text-xs"
             data-testid="pipeline-not-through"
-            >· {{ r.notThrough }} not through</span
+            ><span class="md:hidden" aria-hidden="true">·&nbsp;</span
+            >{{ r.notThrough }} not through</span
           >
           <span class="text-muted-foreground md:hidden"
             >· {{ r.stepCount }} {{ r.stepCount === 1 ? "step" : "steps" }} ·
