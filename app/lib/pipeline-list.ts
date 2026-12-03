@@ -13,7 +13,7 @@ export const PIPELINE_FILTER_KEYS = [
   "artifactKind",
   "artifactRef",
 ] as const;
-export type PipelineFilterKey = (typeof PIPELINE_FILTER_KEYS)[number];
+type PipelineFilterKey = (typeof PIPELINE_FILTER_KEYS)[number];
 /** Every key holds text; `""` is no filter. */
 export type PipelineFilterState = Record<PipelineFilterKey, string>;
 

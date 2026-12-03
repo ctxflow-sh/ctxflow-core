@@ -30,12 +30,11 @@ function toggle(key: string): void {
 }
 const uid = useId();
 const bodyId = (key: string): string => `step-group-${uid}-${key}`;
-const labelOf = (key: string): string =>
-  props.view === "name"
-    ? displayName({ kind: "step", name: key }).label
-    : key === ""
-      ? "No service name"
-      : key;
+function labelOf(key: string): string {
+  if (props.view === "name")
+    return displayName({ kind: "step", name: key }).label;
+  return key === "" ? "No service name" : key;
+}
 </script>
 
 <template>

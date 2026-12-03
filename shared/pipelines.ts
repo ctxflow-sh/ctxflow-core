@@ -70,10 +70,11 @@ export const pipelinesQuerySchema = metricsQuerySchema
   });
 export type PipelinesQuery = z.infer<typeof pipelinesQuerySchema>;
 
-/** Groups of a `status` grouping: `failed` or `ok` by the status of the run, and `notThrough` for the runs with inputs that did not get through (so a run can be in two). */
-export const PIPELINE_STATUS_GROUPS = ["failed", "notThrough", "ok"] as const;
-
-/** One group of the grouped list. For `day` the key is the UTC day `YYYY-MM-DD`; `""` is no name / no worker. */
+/**
+ * One group of the grouped list. For `day` the key is the UTC day `YYYY-MM-DD`; `""` is no name / no worker.
+ * The `status` keys are `failed` or `ok` by the status of the run, and `notThrough` for the runs with inputs
+ * that did not get through (so a run can be in two).
+ */
 export interface PipelineRunGroup {
   key: string;
   label: string;

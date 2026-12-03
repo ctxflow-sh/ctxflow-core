@@ -277,16 +277,16 @@ function inGroup(
   }
 }
 
+const AND = sql` and `;
+const NOTHING = sql``;
 const andOf = (conditions: SQL[]): SQL =>
-  conditions.length === 0
-    ? sql``
-    : sql`and ${sql.join(conditions, sql` and `)}`;
+  conditions.length === 0 ? NOTHING : sql`and ${sql.join(conditions, AND)}`;
 
 /**
  * The runs of the environment, newest first (keyset on start time, ref), by start time in `from` .. `to`,
  * narrowed by the filters; with `groupBy` and `group`, the runs of that group.
  */
-export async function listRuns(
+async function listRuns(
   tx: TenantTx,
   chain: LedgerContext,
   query: PipelinesQuery,
@@ -305,11 +305,12 @@ export async function listRuns(
   // The runs with inputs not through are read once: every failed run's omissions, then the cut and the page.
   const byNotThrough =
     query.groupBy === "status" && query.group === "notThrough";
+  const cap = byNotThrough ? NOTHING : sql`limit ${query.limit + 1}`;
   const select = sql`
     select r.* from pipeline_run_list r
     where ${chainSql("r", chain)} ${andOf(conditions)}
     order by r.started_at desc, r.run_ref desc
-    ${byNotThrough ? sql`` : sql`limit ${query.limit + 1}`}`;
+    ${cap}`;
   const withNotThrough = runsWithNotThrough(
     chain,
     select,
@@ -354,18 +355,22 @@ const groupRows = z.array(
   }),
 );
 
+const STATUS_LABELS: Record<string, string> = {
+  failed: "Failed",
+  notThrough: "Inputs not through",
+  ok: "Ok",
+};
+
+const EMPTY_LABELS: Partial<Record<PipelineGroupBy, string>> = {
+  name: "Unnamed",
+  worker: "No service name",
+};
+
 /** Words of a group by its key. */
 function groupLabel(groupBy: PipelineGroupBy, key: string): string {
-  if (groupBy === "name") return key === "" ? "Unnamed" : key;
-  if (groupBy === "worker") return key === "" ? "No service name" : key;
-  if (groupBy === "status") {
-    return key === "failed"
-      ? "Failed"
-      : key === "notThrough"
-        ? "Inputs not through"
-        : "Ok";
-  }
-  return key;
+  if (groupBy === "status") return STATUS_LABELS[key] ?? key;
+  if (key !== "") return key;
+  return EMPTY_LABELS[groupBy] ?? key;
 }
 
 /**
@@ -374,7 +379,7 @@ function groupLabel(groupBy: PipelineGroupBy, key: string): string {
  * with its not-through inputs is read, as there is no page to limit it to. A run falls in the `worker`
  * groups of all its steps, in the `failed` or `ok` group and also in `notThrough` when it has such inputs, and in one group of the others.
  */
-export async function listRunGroups(
+async function listRunGroups(
   tx: TenantTx,
   chain: LedgerContext,
   query: PipelinesQuery,
