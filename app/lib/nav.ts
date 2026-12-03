@@ -19,6 +19,7 @@ import {
   Radio,
   RefreshCw,
   Users,
+  Workflow,
   Wrench,
 } from "@lucide/vue";
 import { DOCS } from "#shared/docs";
@@ -48,6 +49,12 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         segment: "conversations",
         label: "Conversations",
         icon: MessagesSquare,
+      },
+      {
+        id: "pipelines",
+        segment: "pipelines",
+        label: "Pipelines",
+        icon: Workflow,
       },
       { id: "tools", segment: "tools", label: "Tools", icon: Wrench },
       {
@@ -118,15 +125,19 @@ export function environmentPath(
 
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the organization page, else null. Turns belong to Conversations.
+ * else the organization page, else null. Turns belong to Conversations, unless the page says
+ * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */
-export function activeNavId(path: string): string | null {
+export function activeNavId(
+  path: string,
+  override: string | null = null,
+): string | null {
   const match = /^\/projects\/[^/]+\/environments\/[^/]+(?:\/([^/]+))?/.exec(
     path,
   );
   if (match !== null) {
     const segment = match[1] ?? "";
-    if (segment === "turns") return "conversations";
+    if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
   if (path === "/members" || path.startsWith("/members/")) return "members";
