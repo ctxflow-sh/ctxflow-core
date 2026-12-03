@@ -7,6 +7,7 @@ import {
   getRaw,
   ingestFixture,
   postTraces,
+  resetDerived,
   startServer,
   waitNormalized,
   type RunningServer,
@@ -527,34 +528,6 @@ async function itemsOf(t: Tenant) {
     where i.environment_id = ${t.environmentId} order by c.side, i.rank`;
 }
 
-/**
- * Same steps as `resetNormalization` (`server/normalize/reset.ts`; the tests cannot import server
- * code): lock the cursor row (creating it if missing), delete the derived rows children first,
- * and zero the cursor with its error state.
- */
-async function resetDerived(t: Tenant): Promise<void> {
-  const env = t.environmentId;
-  await admin.begin(async (tx) => {
-    await tx`insert into normalize_cursor (tenant_id, project_id, environment_id)
-      values (${t.tenantId}, ${t.projectId}, ${env}) on conflict do nothing`;
-    await tx`select last_seq from normalize_cursor where environment_id = ${env} for update`;
-    await tx`delete from index_event where environment_id = ${env}`;
-    await tx`delete from source_event where environment_id = ${env}`;
-    await tx`delete from context_item where environment_id = ${env}`;
-    await tx`delete from tool_call where environment_id = ${env}`;
-    await tx`delete from turn where environment_id = ${env}`;
-    await tx`delete from conversation where environment_id = ${env}`;
-    await tx`delete from signal_contribution where environment_id = ${env}`;
-    await tx`delete from environment_signal where environment_id = ${env}`;
-    await tx`delete from principal where environment_id = ${env}`;
-    await tx`delete from agent where environment_id = ${env}`;
-    await tx`delete from evidence_link where environment_id = ${env}`;
-    await tx`delete from normalize_skipped where environment_id = ${env}`;
-    await tx`update normalize_cursor set last_seq = 0, updated_at = now(), attempts = 0,
-      last_error = null, failed_at = null, retry_at = null where environment_id = ${env}`;
-  });
-}
-
 describe("two dialects on the same turn (POST /v1/traces)", () => {
   it("gives one turn, one tool call per side and call, items once; incremental equals rebuild", async () => {
     const tenant = await seedTenant(admin, "dedup");
@@ -648,7 +621,7 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
     expect(before.conversation.ref).toBe(migrated?.conversation);
     expect(before.turn.ref).toBe(migrated?.turn);
 
-    await resetDerived(tenant);
+    await resetDerived(admin, tenant);
     await waitNormalized(admin, tenant, 150_000);
     expect(await snapshot(tenant)).toEqual(incremental);
 

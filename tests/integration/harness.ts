@@ -173,3 +173,38 @@ export async function ingestFixture(
   await waitNormalized(admin, tenant);
   return tenant;
 }
+
+/**
+ * Same steps as `resetNormalization` (`server/normalize/reset.ts`; the tests cannot import server
+ * code): lock the cursor row (creating it if missing), delete the derived rows children first,
+ * and zero the cursor with its error state.
+ */
+export async function resetDerived(
+  admin: postgres.Sql,
+  t: Tenant,
+): Promise<void> {
+  const env = t.environmentId;
+  await admin.begin(async (tx) => {
+    await tx`insert into normalize_cursor (tenant_id, project_id, environment_id)
+      values (${t.tenantId}, ${t.projectId}, ${env}) on conflict do nothing`;
+    await tx`select last_seq from normalize_cursor where environment_id = ${env} for update`;
+    await tx`delete from artifact_edge where environment_id = ${env}`;
+    await tx`delete from step where environment_id = ${env}`;
+    await tx`delete from artifact_version where environment_id = ${env}`;
+    await tx`delete from artifact where environment_id = ${env}`;
+    await tx`delete from index_event where environment_id = ${env}`;
+    await tx`delete from source_event where environment_id = ${env}`;
+    await tx`delete from context_item where environment_id = ${env}`;
+    await tx`delete from tool_call where environment_id = ${env}`;
+    await tx`delete from turn where environment_id = ${env}`;
+    await tx`delete from conversation where environment_id = ${env}`;
+    await tx`delete from signal_contribution where environment_id = ${env}`;
+    await tx`delete from environment_signal where environment_id = ${env}`;
+    await tx`delete from principal where environment_id = ${env}`;
+    await tx`delete from agent where environment_id = ${env}`;
+    await tx`delete from evidence_link where environment_id = ${env}`;
+    await tx`delete from normalize_skipped where environment_id = ${env}`;
+    await tx`update normalize_cursor set last_seq = 0, updated_at = now(), attempts = 0,
+      last_error = null, failed_at = null, retry_at = null where environment_id = ${env}`;
+  });
+}

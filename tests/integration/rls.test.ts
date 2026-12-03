@@ -1,7 +1,14 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { ingestFixture, startServer, type RunningServer } from "./harness.ts";
-import { seedTenant, type Tenant } from "./seed.ts";
+import {
+  ingestFixture,
+  postTraces,
+  startServer,
+  waitNormalized,
+  type RunningServer,
+} from "./harness.ts";
+import { pipelineBody } from "./pipeline-spans.ts";
+import { seedEnvironment, seedTenant, type Tenant } from "./seed.ts";
 
 let admin: postgres.Sql;
 let app: postgres.Sql;
@@ -183,6 +190,30 @@ describe("ledger is append-only for the app role", () => {
   });
 });
 
+/** Distinct tenant ids and row count the app role reads from `view` in the given context. */
+async function readView(
+  view: string,
+  tenant: Tenant,
+  project: Tenant,
+): Promise<{ tenants: string[]; rows: number }> {
+  return app.begin(async (tx) => {
+    await tx`select set_config('app.tenant_id', ${tenant.tenantId}, true)`;
+    await tx`select set_config('app.project_id', ${project.projectId}, true)`;
+    const [row] = await tx<{ tenants: string[]; rows: number }[]>`
+      select coalesce(array_agg(distinct tenant_id), '{}') as tenants, count(*)::int as rows
+      from ${tx(view)}`;
+    if (row === undefined) throw new Error(`no result for ${view}`);
+    return row;
+  }) as Promise<{ tenants: string[]; rows: number }>;
+}
+
+/** Rows of `view` that belong to the tenant, read as the superuser (no RLS). */
+async function rowsOf(view: string, tenant: Tenant): Promise<number> {
+  const [row] = await admin<{ rows: number }[]>`
+    select count(*)::int as rows from ${admin(view)} where tenant_id = ${tenant.tenantId}`;
+  return row?.rows ?? 0;
+}
+
 /** Analytic views over the derived tables: `security_invoker`, so the RLS of the tables applies. */
 const analyticViews = [
   "metric_m3",
@@ -197,30 +228,6 @@ describe("RLS of the analytic views (real ingest of the spike fixture in both te
   let server: RunningServer;
   let va: Tenant;
   let vb: Tenant;
-
-  /** Distinct tenant ids and row count the app role reads from `view` in the given context. */
-  async function readView(
-    view: string,
-    tenant: Tenant,
-    project: Tenant,
-  ): Promise<{ tenants: string[]; rows: number }> {
-    return app.begin(async (tx) => {
-      await tx`select set_config('app.tenant_id', ${tenant.tenantId}, true)`;
-      await tx`select set_config('app.project_id', ${project.projectId}, true)`;
-      const [row] = await tx<{ tenants: string[]; rows: number }[]>`
-        select coalesce(array_agg(distinct tenant_id), '{}') as tenants, count(*)::int as rows
-        from ${tx(view)}`;
-      if (row === undefined) throw new Error(`no result for ${view}`);
-      return row;
-    }) as Promise<{ tenants: string[]; rows: number }>;
-  }
-
-  /** Rows of `view` that belong to the tenant, read as the superuser (no RLS). */
-  async function rowsOf(view: string, tenant: Tenant): Promise<number> {
-    const [row] = await admin<{ rows: number }[]>`
-      select count(*)::int as rows from ${admin(view)} where tenant_id = ${tenant.tenantId}`;
-    return row?.rows ?? 0;
-  }
 
   beforeAll(async () => {
     server = await startServer();
@@ -254,4 +261,89 @@ describe("RLS of the analytic views (real ingest of the spike fixture in both te
       expect(crossed).toEqual({ tenants: [], rows: 0 });
     },
   );
+});
+
+/** Provenance graph of the pipeline (7-1): tables and the live-version view, all `security_invoker` or RLS-forced. */
+const artifactRelations = [
+  "artifact",
+  "artifact_version",
+  "step",
+  "artifact_edge",
+  "artifact_version_live",
+] as const;
+
+describe("RLS of the provenance graph (real ingest of the spike fixture with its ingest spans, in both tenants)", () => {
+  let server: RunningServer;
+  let va: Tenant;
+  let vb: Tenant;
+
+  beforeAll(async () => {
+    server = await startServer();
+    va = await ingestFixture(admin, server, "ctxobs", { pipeline: true });
+    vb = await ingestFixture(admin, server, "ctxobs", { pipeline: true });
+  }, 300_000);
+
+  afterAll(() => {
+    server?.process.kill("SIGTERM");
+  });
+
+  it.each(artifactRelations)(
+    "%s has rows in both tenants and the app role reads only its own",
+    async (relation) => {
+      const ownA = await rowsOf(relation, va);
+      const ownB = await rowsOf(relation, vb);
+      expect(ownA).toBeGreaterThan(0);
+      expect(ownB).toBeGreaterThan(0);
+
+      const asA = await readView(relation, va, va);
+      expect(asA.tenants).toEqual([va.tenantId]);
+      expect(asA.rows).toBe(ownA);
+
+      const asB = await readView(relation, vb, vb);
+      expect(asB.tenants).toEqual([vb.tenantId]);
+      expect(asB.rows).toBe(ownB);
+
+      expect(await readView(relation, va, vb)).toEqual({
+        tenants: [],
+        rows: 0,
+      });
+    },
+  );
+
+  it("artifact_version_live gives an artifact of one environment only the versions of that environment (two environments of one tenant)", async () => {
+    const other = await seedEnvironment(admin, va, "rls-env-b");
+    const write = (tenant: Tenant, hash: string) =>
+      postTraces(
+        server,
+        tenant.secret,
+        pipelineBody({
+          name: "ingest.upsert",
+          service: "indexer",
+          trace: 1,
+          span: 1,
+          at: "08:00:00",
+          ids: ["shared-chunk"],
+          hashes: [hash],
+        }),
+      );
+    const hashA = "aa".repeat(32);
+    const hashB = "bb".repeat(32);
+    expect((await write(va, hashA)).status).toBe(200);
+    expect((await write(other, hashB)).status).toBe(200);
+    await waitNormalized(admin, va);
+    await waitNormalized(admin, other);
+
+    // RLS is tenant and project: the app role of tenant A sees both environments.
+    const rows = (await app.begin(async (tx) => {
+      await tx`select set_config('app.tenant_id', ${va.tenantId}, true)`;
+      await tx`select set_config('app.project_id', ${va.projectId}, true)`;
+      return tx<{ environment_id: string; hash: string }[]>`
+        select environment_id, hash from artifact_version_live
+        where artifact_ref = 'shared-chunk' order by hash`;
+    })) as { environment_id: string; hash: string }[];
+    expect(rows).toEqual([
+      { environment_id: va.environmentId, hash: hashA },
+      { environment_id: other.environmentId, hash: hashB },
+    ]);
+  }, 120_000);
 });
