@@ -53,6 +53,13 @@ export function chainSql(alias: string, chain: LedgerContext): SQL {
   return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
 }
 
+/** `array[1, null, 3]::bigint[]` of ids, null for an unknown version, as parameters. */
+export const arraySql = (values: readonly (number | null)[]): SQL =>
+  sql`array[${sql.join(
+    values.map((v) => (v === null ? sql`null::bigint` : sql`${v}::bigint`)),
+    sql`, `,
+  )}]::bigint[]`;
+
 /** True when the environment has at least one step: a client with none is not instrumented (P8). */
 export async function isInstrumented(
   tx: TenantTx,

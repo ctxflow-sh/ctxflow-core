@@ -120,6 +120,12 @@ function secondary(r: PipelineRunSummary): string {
             aria-hidden="true"
           />
           {{ statusOf(r).word }}
+          <span
+            v-if="r.notThrough > 0"
+            class="text-muted-foreground"
+            data-testid="pipeline-not-through"
+            >· {{ r.notThrough }} not through</span
+          >
           <span class="text-muted-foreground md:hidden"
             >· {{ r.stepCount }} {{ r.stepCount === 1 ? "step" : "steps" }} ·
             {{ duration(r) }}</span

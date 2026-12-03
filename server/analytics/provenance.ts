@@ -28,6 +28,7 @@ import type { TenantTx } from "../utils/tenant";
 import { chainFreshness } from "./chain-freshness";
 import { chunkKey, chunkOrdinals, inList, sourceTitles } from "./display-facts";
 import {
+  arraySql,
   chainSql,
   declaredText,
   ISO,
@@ -73,12 +74,6 @@ interface Start {
 
 const nodeKey = (artifactId: number, versionId: number | null): string =>
   `artifact:${artifactId}:${versionId ?? 0}`;
-
-const arraySql = (values: readonly (number | null)[]): SQL =>
-  sql`array[${sql.join(
-    values.map((v) => (v === null ? sql`null::bigint` : sql`${v}::bigint`)),
-    sql`, `,
-  )}]::bigint[]`;
 
 const notFound = (what: string) =>
   createError({ statusCode: 404, statusMessage: `${what} not found` });

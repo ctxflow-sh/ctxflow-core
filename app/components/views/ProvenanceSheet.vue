@@ -5,6 +5,7 @@
  * tool call and the rank, so a link to it survives a replay. An environment with no steps says how to
  * get the chain (P8) instead of drawing a graph of one node.
  */
+import ChainFreshnessLine from "@/components/views/ChainFreshnessLine.vue";
 import NotInstrumented from "@/components/views/NotInstrumented.vue";
 import ProvenanceGraph from "@/components/views/ProvenanceGraph.vue";
 import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
@@ -82,6 +83,11 @@ const noStep = computed(
             This item is not in the provenance graph yet.
           </p>
           <template v-else>
+            <ChainFreshnessLine
+              v-if="chain.graph.value.chain"
+              :freshness="chain.graph.value.chain"
+              :nodes="chain.graph.value.nodes"
+            />
             <ProvenanceGraph
               :graph="chain.graph.value"
               :turn-to="turnTo"

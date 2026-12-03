@@ -75,7 +75,7 @@ export type VersionState = "current" | "replaced" | "deleted" | "unknown";
 
 /** Freshness of a link or of a whole chain at the time the item was read (7-4); never `current` from `unknown`. */
 export const CHAIN_STATES = ["current", "stale", "unknown"] as const;
-export type ChainState = (typeof CHAIN_STATES)[number];
+type ChainState = (typeof CHAIN_STATES)[number];
 
 /** Why one version was judged as it was at the read (`artifact_state_at`). */
 export const LINK_REASONS = [
@@ -90,17 +90,15 @@ export const LINK_REASONS = [
 export type LinkReason = (typeof LINK_REASONS)[number];
 
 /** Why the whole chain of an item was judged as it was. */
-export const CHAIN_REASONS = [
-  "judged_current",
-  "newer_version",
-  "deleted",
-  "chain_cut",
-  "unclear",
-  "no_versions",
-  "ambiguous_item",
-  "no_retrieval_time",
-] as const;
-export type ChainReason = (typeof CHAIN_REASONS)[number];
+export type ChainReason =
+  | "judged_current"
+  | "newer_version"
+  | "deleted"
+  | "chain_cut"
+  | "unclear"
+  | "no_versions"
+  | "ambiguous_item"
+  | "no_retrieval_time";
 
 /** One sentence per reason, for the line the chain shows (no content, no ids). */
 export const LINK_REASON_TEXT: Record<LinkReason, string> = {

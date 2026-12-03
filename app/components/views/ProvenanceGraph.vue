@@ -20,7 +20,11 @@ import {
 } from "@lucide/vue";
 import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
-import type { ProvenanceGraph, StepNode } from "#shared/provenance";
+import {
+  LINK_REASON_TEXT,
+  type ProvenanceGraph,
+  type StepNode,
+} from "#shared/provenance";
 import CopyId from "@/components/app/CopyId.vue";
 import GraphCanvas from "@/components/views/GraphCanvas.vue";
 import { Button } from "@/components/ui/button";
@@ -125,6 +129,10 @@ function press(n: ProvNode): void {
 const pressable = (): boolean => true;
 const expandedOf = (n: ProvNode): boolean | undefined =>
   n.kind === "group" ? false : undefined;
+
+/** The id of a step node the graph shows; null for a step that is not in it. */
+const newerStep = (id: string | null): string | null =>
+  id !== null && props.graph.nodes.some((n) => n.id === id) ? id : null;
 
 const steps = computed(() =>
   props.graph.nodes
@@ -340,6 +348,30 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
               ? "The id matches several declared artifacts."
               : STATE_SENTENCE[selected.source.versionState]
           }}
+        </p>
+        <p
+          v-if="selected.source.atRead"
+          class="mt-1"
+          data-testid="provenance-detail-at-read"
+          :data-state="selected.source.atRead.state"
+        >
+          <span class="text-muted-foreground">At the read:</span>
+          {{ selected.source.atRead.state }} ·
+          {{ LINK_REASON_TEXT[selected.source.atRead.reason]
+          }}<template v-if="selected.source.atRead.newerVersionLabel">
+            (version {{ selected.source.atRead.newerVersionLabel }})</template
+          ><template v-if="selected.source.atRead.newerAt">
+            · {{ formatDateTime(selected.source.atRead.newerAt) }}</template
+          >
+          <Button
+            v-if="newerStep(selected.source.atRead.newerStepId)"
+            variant="link"
+            size="sm"
+            class="h-auto p-0 pl-1"
+            data-testid="provenance-show-newer-step"
+            @click="picked = selected.source.atRead.newerStepId"
+            >Show step</Button
+          >
         </p>
         <p
           v-if="selected.source.plain !== 'value_hash'"

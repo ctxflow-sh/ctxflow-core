@@ -200,6 +200,29 @@ const indent = (r: StepRow): string => `${r.level * 16}px`;
               <dd>{{ v }}</dd>
             </div>
           </dl>
+          <div v-if="r.step.notThroughCount > 0" data-testid="step-not-through">
+            <p class="text-muted-foreground">Not through</p>
+            <ul class="font-mono text-xs">
+              <li
+                v-for="n in r.step.notThrough"
+                :key="`${n.kind}:${n.ref}:${n.versionLabel ?? ''}`"
+                class="break-all"
+                data-testid="step-not-through-input"
+              >
+                {{ n.kind === "" ? "value" : n.kind }} {{ n.ref
+                }}<template v-if="n.versionLabel">
+                  · {{ n.versionLabel }}</template
+                >
+              </li>
+            </ul>
+            <p
+              v-if="r.step.notThroughCount > r.step.notThrough.length"
+              class="text-xs text-muted-foreground"
+            >
+              +{{ r.step.notThroughCount - r.step.notThrough.length }} more not
+              shown.
+            </p>
+          </div>
           <p
             v-if="r.step.turns.length > 0"
             class="flex flex-wrap gap-x-3 gap-y-1"

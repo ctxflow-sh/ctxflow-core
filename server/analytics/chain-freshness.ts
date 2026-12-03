@@ -4,7 +4,7 @@
  * did not get through (`step_omission`). Computed only for the graph of an item, never on the hot path
  * (C6, metrics, Health keep their own rule). Every read pins the chain key. Holds no content.
  */
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   CHAIN_STATES,
@@ -20,10 +20,10 @@ import {
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { inList } from "./display-facts";
-import { chainSql, ISO } from "./pipelines";
+import { arraySql, chainSql, ISO } from "./pipelines";
 
 /** A version node of the walk: its id in the response, the artifact and the version (null: unknown). */
-export interface ChainNode {
+interface ChainNode {
   key: string;
   artifactId: number;
   versionId: number | null;
@@ -55,12 +55,6 @@ const stateRows = z.array(
     newer_step_id: z.coerce.number().nullable(),
   }),
 );
-
-const arraySql = (values: readonly (number | null)[]): SQL =>
-  sql`array[${sql.join(
-    values.map((v) => (v === null ? sql`null::bigint` : sql`${v}::bigint`)),
-    sql`, `,
-  )}]::bigint[]`;
 
 /** Verdicts of the nodes at `read`, by node id; closest nodes first when there are more than the cap. */
 async function judge(
