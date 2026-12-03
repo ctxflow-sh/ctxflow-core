@@ -94,7 +94,7 @@ interface ChainParent extends ChainKeyColumns {
  * point at a row of another chain. The parent needs the matching `*_chain_id_uq` constraint. No
  * `SET NULL` action: it would null the chain key columns; the normalizer clears references itself.
  */
-function parentFk(
+export function parentFk(
   name: string,
   table: ChainKeyColumns,
   column: AnyPgColumn,
@@ -113,7 +113,7 @@ function parentFk(
 }
 
 /** Unique `(tenant_id, project_id, environment_id, id)`: the target of the composite FKs. */
-function chainIdUnique(name: string, t: ChainParent) {
+export function chainIdUnique(name: string, t: ChainParent) {
   return unique(name).on(t.tenantId, t.projectId, t.environmentId, t.id);
 }
 
