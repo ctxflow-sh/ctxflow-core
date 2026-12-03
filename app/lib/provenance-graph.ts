@@ -142,12 +142,20 @@ export function artifactVersion(a: ArtifactNode): string | null {
   return label === "no version" ? null : label;
 }
 
+/** Every version state, to walk a `states` count without casting its keys. */
+const VERSION_STATES = [
+  "current",
+  "unknown",
+  "replaced",
+  "deleted",
+] as const satisfies readonly VersionState[];
+
 function worstState(
   states: Partial<Record<VersionState, number>>,
 ): VersionState {
   let worst: VersionState = "current";
-  for (const [s, n] of Object.entries(states) as [VersionState, number][]) {
-    if (n > 0 && SEVERITY[s] > SEVERITY[worst]) worst = s;
+  for (const s of VERSION_STATES) {
+    if ((states[s] ?? 0) > 0 && SEVERITY[s] > SEVERITY[worst]) worst = s;
   }
   return worst;
 }
@@ -239,9 +247,22 @@ function stepNode(n: StepNode): ProvNode {
   };
 }
 
+/** "no conversation" only for a turn with none; else the conversation's name (its declared title, else dated). */
+function conversationSub(n: TurnNode): string {
+  if (n.conversationRef === null) return "no conversation";
+  if (n.conversationStartedAt === null)
+    return n.conversationTitle ?? "Conversation";
+  return displayName({
+    kind: "conversation",
+    sdkTitle: n.conversationTitle,
+    topics: { documents: [], documentCount: 0, tools: [], toolCount: 0 },
+    startedAt: n.conversationStartedAt,
+  }).label;
+}
+
 function turnNode(n: TurnNode): ProvNode {
   const label = turnLabel(n.seq);
-  const sub = n.conversationTitle ?? "no conversation";
+  const sub = conversationSub(n);
   return {
     ...BASE,
     id: n.id,
@@ -267,7 +288,7 @@ function groupWhat(n: GroupNode): string {
 function groupNode(n: GroupNode): ProvNode {
   const what = groupWhat(n);
   const state: ProvState = n.of === "turn" ? "turn" : worstState(n.states);
-  const counts = (Object.entries(n.states) as [VersionState, number][])
+  const counts = VERSION_STATES.map((s) => [s, n.states[s] ?? 0] as const)
     .filter(([, c]) => c > 0)
     .map(([s, c]) => `${c} ${s}`)
     .join(", ");

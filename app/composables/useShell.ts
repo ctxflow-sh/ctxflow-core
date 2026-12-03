@@ -4,9 +4,18 @@ import { activeNavId } from "@/lib/nav";
 /** Name of the state a page sets to mark another sidebar item than its route says (the turn of a step). */
 const NAV_OVERRIDE_STATE = "nav-override";
 
-/** The sidebar item a page marks instead of the one of its route; null for the route's own. */
+/** The sidebar item a page marks instead of the one of its route, and the path of the page that set it. */
+interface NavOverride {
+  id: string;
+  path: string;
+}
+
+/**
+ * The override of the page on screen; null for the route's own item. It carries its path, so the
+ * override of a page that is leaving never marks the page that comes next.
+ */
 export function useNavOverride() {
-  return useState<string | null>(NAV_OVERRIDE_STATE, () => null);
+  return useState<NavOverride | null>(NAV_OVERRIDE_STATE, () => null);
 }
 
 /** How often the status line looks again (the page itself polls faster until the first data). */
@@ -95,7 +104,12 @@ export function useShell() {
     status,
     now,
     activeId: computed(() =>
-      activeNavId(route.path, mounted.value ? navOverride.value : null),
+      activeNavId(
+        route.path,
+        mounted.value && navOverride.value?.path === route.path
+          ? navOverride.value.id
+          : null,
+      ),
     ),
   };
 }

@@ -38,8 +38,15 @@ const turn = computed(() => detail.value ?? null);
 /** The turn of a pipeline step goes back to its run, and the sidebar marks Pipelines (7-3, E7). */
 const step = computed(() => detail.value?.step ?? null);
 const navOverride = useNavOverride();
-navOverride.value = step.value === null ? null : "pipelines";
-onBeforeUnmount(() => (navOverride.value = null));
+// With `immediate` and the path of this page: a page that leaves later cannot clear the override of the one that arrives.
+watch(
+  step,
+  (now) => {
+    navOverride.value =
+      now === null ? null : { id: "pipelines", path: route.path };
+  },
+  { immediate: true },
+);
 /** The texts of the turn (ADR-014), loaded after the page: they never delay the turn. */
 const { data: textData, error: textError } = useLazyFetch<TurnText>(
   `/api/environments/${eid}/turns/${turnRef}/text`,

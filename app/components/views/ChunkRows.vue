@@ -34,9 +34,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ chain: [rank: number] }>();
 
-/** An item with no id of its own and no text hash, or no chunk or record, is not in the chain (I2). */
+/** An item with no id of its own and no text hash, or a resource (no artifact), is not in the chain (I2). */
 function chainless(r: ChunkRow): boolean {
-  return r.item.ref.startsWith("unverifiable:");
+  return r.item.ref.startsWith("unverifiable:") || r.item.kind === "resource";
 }
 
 /** Text of a chunk: undefined while loading, null when it failed, else its value (or "not received"). */
@@ -319,7 +319,11 @@ watch(
             v-if="chainless(r)"
             class="text-muted-foreground"
             data-testid="chunk-chain-none"
-            >Not in the chain: the item has no id or text hash.</span
+            >{{
+              r.item.kind === "resource"
+                ? "Not in the chain: a resource has no artifact version."
+                : "Not in the chain: the item has no id or text hash."
+            }}</span
           >
           <button
             v-else

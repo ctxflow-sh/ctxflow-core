@@ -24,6 +24,7 @@ import {
   LINK_REASON_TEXT,
   type ProvenanceGraph,
   type StepNode,
+  type VersionState,
 } from "#shared/provenance";
 import CopyId from "@/components/app/CopyId.vue";
 import GraphCanvas from "@/components/views/GraphCanvas.vue";
@@ -121,12 +122,53 @@ const selected = computed(
     model.value.nodes.find((n) => n.start) ??
     null,
 );
+/** A turn node is a link to its page; the other nodes act on press. */
+const hrefOf = (n: ProvNode): string | undefined =>
+  n.source.type === "turn" ? props.turnTo(n.source.turnRef) : undefined;
 function press(n: ProvNode): void {
-  if (n.source.type === "turn") void navigateTo(props.turnTo(n.source.turnRef));
-  else if (n.source.type === "group") props.chain.expand(n.source.groupKey);
+  if (n.source.type === "group") expandGroup(n.source.groupKey);
   else picked.value = n.id;
 }
 const pressable = (): boolean => true;
+
+const canvas = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
+/** The group the reader opened: when its members arrive, the focus goes to the first one (design 5). */
+let opening: string | null = null;
+function expandGroup(key: string): void {
+  opening = key;
+  props.chain.expand(key);
+}
+/** The first member of the group `key` the graph shows (its order is the graph's), else null. */
+function firstMember(graph: ProvenanceGraph, key: string): string | null {
+  const [anchor = "", side = "", kind = ""] = key.split("|");
+  const ids = new Set(
+    graph.edges.flatMap((e) => {
+      if (key.startsWith("turns|"))
+        return e.kind === "consumption" && e.from === key.slice(6)
+          ? [e.to]
+          : [];
+      if (side === "out" && e.from === anchor) return [e.to];
+      if (side === "in" && e.to === anchor) return [e.from];
+      return [];
+    }),
+  );
+  return (
+    graph.nodes.find(
+      (n) =>
+        ids.has(n.id) &&
+        (n.type === "turn" || (n.type === "artifact" && n.kind === kind)),
+    )?.id ?? null
+  );
+}
+watch(
+  () => props.graph,
+  (graph) => {
+    if (opening === null) return;
+    const key = opening;
+    opening = null;
+    void canvas.value?.focusNode(firstMember(graph, key) ?? `group:${key}`);
+  },
+);
 const expandedOf = (n: ProvNode): boolean | undefined =>
   n.kind === "group" ? false : undefined;
 
@@ -146,7 +188,7 @@ function stepWord(s: StepNode): string {
 const stepLabel = (s: StepNode): string =>
   displayName({ kind: "step", name: s.name }).label;
 
-const STATE_SENTENCE: Record<string, string> = {
+const STATE_SENTENCE: Record<VersionState, string> = {
   current: "This version is the current one.",
   replaced: "A newer version replaced it.",
   deleted: "The artifact was deleted.",
@@ -168,12 +210,14 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
     </p>
 
     <GraphCanvas
+      ref="canvas"
       :build="build"
       :label="`Provenance chain: ${model.summary}`"
       scroll-label="Provenance chain, scrolls sideways (arrow keys)"
       testid="provenance-graph"
       :pressable="pressable"
       :look="look"
+      :href-of="hrefOf"
       :expanded-of="expandedOf"
       :edge-class="edgeClass"
       :edge-attrs="edgeAttrs"

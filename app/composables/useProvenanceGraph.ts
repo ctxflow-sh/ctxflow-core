@@ -74,11 +74,9 @@ export function useProvenanceGraph(
     expanded.value = [];
     graph.value = null;
   }
-  watch(base, () => {
-    reset();
-    void load();
-  });
-  watch([centre, way, depth, expanded], () => void load());
+  // One read per change: `reset()` moves the refs below, and their watcher is the only one that reads.
+  watch(base, reset);
+  watch([start, way, depth, expanded], () => void load());
   // A view that opens with a start (a deep link) reads at once.
   onMounted(() => void load());
 
@@ -107,7 +105,6 @@ export function useProvenanceGraph(
     /** Back to the start the owner gave. */
     back(): void {
       reset();
-      void load();
     },
     deeper(): void {
       depth.value = Math.min(MAX_DEPTH, depth.value + DEPTH_STEP);

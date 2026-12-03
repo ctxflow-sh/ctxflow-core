@@ -9,6 +9,7 @@ import ChainFreshnessLine from "@/components/views/ChainFreshnessLine.vue";
 import NotInstrumented from "@/components/views/NotInstrumented.vue";
 import ProvenanceGraph from "@/components/views/ProvenanceGraph.vue";
 import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
+import { artifactName } from "@/lib/provenance-graph";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -38,6 +39,14 @@ const base = computed<ProvenanceStart | null>(() =>
     : null,
 );
 const chain = useProvenanceGraph(props.environmentId, base, "backward");
+/** The item as the graph names it (the same name its start node shows); the turn's name until the graph arrives. */
+const title = computed(() => {
+  const graph = chain.graph.value;
+  const start = graph?.nodes.find((n) => n.type === "artifact" && n.start);
+  return start?.type === "artifact" && graph?.start.match !== "none"
+    ? artifactName(start)
+    : props.name;
+});
 const noStep = computed(
   () => chain.graph.value?.nodes.every((n) => n.type !== "step") ?? false,
 );
@@ -51,7 +60,7 @@ const noStep = computed(
       data-testid="provenance-sheet"
     >
       <SheetHeader>
-        <SheetTitle>Chain of {{ name }}</SheetTitle>
+        <SheetTitle>Chain of {{ title }}</SheetTitle>
         <SheetDescription>
           Where this item came from, step by step, as the pipeline reported it.
         </SheetDescription>

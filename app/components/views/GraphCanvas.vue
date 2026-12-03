@@ -27,6 +27,8 @@ const props = withDefaults(
     pressable: (node: N) => boolean;
     /** Border and background classes of a node. */
     look: (node: N) => string;
+    /** Where a node leads when it is a link (a real anchor: new tab, middle click); undefined for a button or an image. */
+    hrefOf?: (node: N) => string | undefined;
     /** `aria-expanded` of a node that toggles; undefined for none. */
     expandedOf?: (node: N) => boolean | undefined;
     edgeClass: (edge: E) => string;
@@ -39,12 +41,20 @@ const props = withDefaults(
   {
     testid: "lineage-graph",
     expandedOf: undefined,
+    hrefOf: undefined,
     nodeAttrs: undefined,
     edgeAttrs: undefined,
     labelClass: "text-warning",
   },
 );
 defineEmits<{ press: [node: N] }>();
+
+/** The tag of a node: an anchor with a destination, a button when it acts, else a labelled image. */
+const NuxtLink = resolveComponent("NuxtLink");
+function tagOf(node: N): typeof NuxtLink | "button" | "div" {
+  if (props.hrefOf?.(node) !== undefined) return NuxtLink;
+  return props.pressable(node) ? "button" : "div";
+}
 
 const scroller = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLElement | null>(null);
@@ -177,10 +187,15 @@ function onKey(e: KeyboardEvent): void {
       </TransitionGroup>
       <TransitionGroup name="lg" tag="div" class="absolute inset-0">
         <component
-          :is="pressable(n.node) ? 'button' : 'div'"
+          :is="tagOf(n.node)"
           v-for="n in layout.nodes"
           :key="n.node.id"
-          :type="pressable(n.node) ? 'button' : undefined"
+          :to="hrefOf?.(n.node)"
+          :type="
+            hrefOf?.(n.node) === undefined && pressable(n.node)
+              ? 'button'
+              : undefined
+          "
           :tabindex="n.node.id === activeId ? 0 : -1"
           :role="pressable(n.node) ? undefined : 'img'"
           :data-node-id="n.node.id"
@@ -206,7 +221,7 @@ function onKey(e: KeyboardEvent): void {
           :data-ref="n.node.ref ?? undefined"
           v-bind="nodeAttrs?.(n.node)"
           @focus="active = n.node.id"
-          @click="$emit('press', n.node)"
+          @click="hrefOf?.(n.node) === undefined && $emit('press', n.node)"
         >
           <slot name="node" :node="n.node" />
         </component>
