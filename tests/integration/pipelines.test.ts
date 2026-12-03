@@ -29,7 +29,12 @@ import {
   traceOf,
   type OtlpSpan,
 } from "./pipeline-spans.ts";
-import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import {
+  seedEnvironment,
+  seedSession,
+  seedTenant,
+  type Tenant,
+} from "./seed.ts";
 import type {
   ConversationSummary,
   Page,
@@ -1977,6 +1982,93 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       (await getRaw(server, otherCookie, `${api(tenant)}/pipelines/facets`))
         .status,
     ).not.toBe(200);
+    // Another environment of the SAME tenant with the same names, worker and chunk, and names of its
+    // own: the chain key keeps it out of every search, filter, group and picker of this one.
+    const envB = await seedEnvironment(admin, tenant, "pv-uc22-env-b");
+    await send(
+      envB,
+      requestBody(
+        "svc",
+        stepSpan({
+          name: "ocr",
+          trace: 1,
+          span: 1,
+          pipeline: { id: "pdf", name: "pdf-ingest" },
+          outputs: [{ kind: "chunk", id: "m-1", hash: hex("1") }],
+        }),
+        stepSpan({
+          name: "b-only-step",
+          trace: 1,
+          span: 2,
+          pipeline: { id: "pdf", name: "pdf-ingest" },
+          inputs: [{ kind: "chunk", id: "m-1", hash: hex("1") }],
+        }),
+      ),
+    );
+    await send(
+      envB,
+      requestBody(
+        "b-worker",
+        stepSpan({
+          name: "b-only-run",
+          trace: 2,
+          span: 1,
+          pipeline: { id: "b-only", name: "b-only" },
+        }),
+      ),
+    );
+    expect(await names("q=pdf")).toEqual(["pdf-ingest"]);
+    expect(await names("q=b-only")).toEqual([]);
+    expect(await names("worker=b-worker")).toEqual([]);
+    expect(await names("step=b-only-step")).toEqual([]);
+    expect(await names("name=b-only")).toEqual([]);
+    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual([
+      "ingest.upsert",
+      "mini",
+    ]);
+    expect(await names("worker=svc")).toHaveLength(4);
+    expect(await groups("groupBy=worker")).toEqual({
+      svc: [4, 1, 0],
+      "dedup-worker": [1, 0, 0],
+      "idx-a": [2, 0, 0],
+    });
+    expect(await groups("groupBy=name")).not.toHaveProperty("b-only");
+    expect(await groups("groupBy=status")).toEqual({
+      failed: [1, 1, 0],
+      ok: [5, 0, 0],
+    });
+    const factsA = await getJson<PipelineFacets>(
+      server,
+      cookie,
+      `${api(tenant)}/pipelines/facets`,
+    );
+    expect(factsA.names).toEqual(["broken", "mini", "page", "pdf-ingest"]);
+    expect(factsA.workers).toEqual(["dedup-worker", "idx-a", "svc"]);
+    expect(factsA.steps).not.toContain("b-only-step");
+    expect(factsA.steps).not.toContain("b-only-run");
+    // And the other way: B sees only its own rows.
+    const namesB = async (query: string) =>
+      (
+        await getJson<PipelineRunPage>(
+          server,
+          cookie,
+          `${api(envB)}/pipelines?limit=50&${query}`,
+        )
+      ).items
+        .map(runName)
+        .sort();
+    expect(await namesB("worker=svc")).toEqual(["pdf-ingest"]);
+    expect(await namesB("worker=idx-a")).toEqual([]);
+    expect(await namesB("name=broken")).toEqual([]);
+    expect(
+      (
+        await getJson<PipelineFacets>(
+          server,
+          cookie,
+          `${api(envB)}/pipelines/facets`,
+        )
+      ).workers,
+    ).toEqual(["b-worker", "svc"]);
     // Paging by keyset: two pages of two give the same rows as one.
     const first = await getJson<PipelineRunPage>(
       server,
@@ -2908,6 +3000,23 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     const list = await runsOfApi(open.tenant, open.cookie);
     const run = list.items.find((r) => r.name === "pdf2");
     expect(run).toMatchObject({ status: "failed", notThrough: 1 });
+    // The group of runs with inputs not through holds the run (7-3 annex).
+    const ntGroup = (query: string) =>
+      getJson<PipelineRunPage>(
+        server,
+        open.cookie,
+        `${api(open.tenant)}/pipelines?groupBy=status&group=notThrough${query}`,
+      );
+    expect((await ntGroup("")).items.map((r) => r.name)).toEqual(["pdf2"]);
+    expect(
+      (
+        await getJson<PipelineGroupPage>(
+          server,
+          open.cookie,
+          `${api(open.tenant)}/pipelines?groupBy=status`,
+        )
+      ).groups.find((g) => g.key === "notThrough"),
+    ).toMatchObject({ runs: 1, failedRuns: 1, notThroughRuns: 1 });
     // Health counts the input once, as the list does.
     const openHealth = await getJson<HealthSummary>(
       server,
