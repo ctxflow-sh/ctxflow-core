@@ -33,13 +33,16 @@ const id = () =>
  * AND project, FORCE) lives in migration 0062_artifact_graph.sql, NOT here.
  */
 
+/** What a step keeps of the span as it came: C1 and C2 keys of an ingest span (text), `truncated` and `ignored` of a generic step. */
+export type StepDeclared = Record<string, string | boolean | string[]>;
+
 /** An artifact by identity `(environment, kind, artifact_ref)`; the namespace is an attribute, not part of the key. */
 export const artifact = pgTable(
   "artifact",
   {
     id: id(),
     ...chainKey,
-    /** `document`, `chunk` or `record` in 7-1; no CHECK so later specs add kinds without a migration. */
+    /** `document`, `chunk`, `record`, a kind a client declared, or `''` for a plain value (7-2b); no CHECK so later specs add kinds without a migration. */
     kind: text("kind").notNull(),
     /** Bounded id (`boundKey`): `chunk_id`, `source_id` or `<data_source>/<record_id>`. */
     artifactRef: text("artifact_ref").notNull(),
@@ -59,6 +62,44 @@ export const artifact = pgTable(
       t.environmentId,
       t.kind,
       t.artifactRef,
+    ),
+    // The match of a plain value looks an artifact up by ref alone (`artifact_plain_match`).
+    index("artifact_ref_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.artifactRef,
+    ),
+  ],
+);
+
+/**
+ * A run of a pipeline (7-2b), by the id the application gave it. Aggregate like `conversation`: the
+ * name is the smallest one any step declared, the parent the smallest other id (`parent_ref` is
+ * text, no FK: a child can arrive before its parent, in another process). Commutative, so an
+ * incremental run and a rebuild give the same row; the run's times and status are the view
+ * `pipeline_run`. RLS in migration 0064_pipelines_steps.sql.
+ */
+export const pipeline = pgTable(
+  "pipeline",
+  {
+    id: id(),
+    ...chainKey,
+    /** Bounded `ctxflow.pipeline.id`. */
+    pipelineRef: text("pipeline_ref").notNull(),
+    name: text("name"),
+    /** Bounded id of the pipeline that started this one; never its own id. */
+    parentRef: text("parent_ref"),
+    ...derived,
+  },
+  (t) => [
+    environmentFk("pipeline_environment_fk", t),
+    chainIdUnique("pipeline_chain_id_uq", t),
+    uniqueIndex("pipeline_key_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.pipelineRef,
     ),
   ],
 );
@@ -87,7 +128,7 @@ export const artifactVersion = pgTable(
   ],
 );
 
-/** One ingestion span (`ingest.*`, `data.write`), also when it failed. Per-trace row. */
+/** One step span (`ctxflow.step.name`, `ingest.*`, `data.write`), also when it failed. Per-trace row. */
 export const step = pgTable(
   "step",
   {
@@ -95,24 +136,32 @@ export const step = pgTable(
     ...chainKey,
     traceRef: text("trace_ref").notNull(),
     spanRef: text("span_ref").notNull(),
-    /** the span name (`ingest.chunk`, `data.write`...); 7-2b will read `ctxflow.step.name` when a span declares it. */
+    /** `ctxflow.step.name`, else the span name (`ingest.chunk`, `data.write`...). */
     name: text("name").notNull(),
     status: text("status", { enum: ["ok", "failed"] }).notNull(),
-    /** Attempt number of a retried step; no span attribute carries it yet. */
+    /** `ctxflow.step.attempt` (from 1); null when the step does not say it. */
     attempt: integer("attempt"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     /** Null when the span has no end time. */
     endedAt: timestamp("ended_at", { withTimezone: true }),
     serviceName: text("service_name"),
-    /** C1 and C2 keys of the span as they arrived (`chunker_version`, `embed_model`, `id_mode`...). */
-    declared: jsonb("declared").$type<Record<string, string>>(),
+    /** The pipeline run it belongs to, from the keys of its own span; null without them. */
+    pipelineId: bigint("pipeline_id", { mode: "number" }),
+    /** Span of the nearest step above this one in the same trace; no FK (steps are rebuilt by trace). */
+    parentSpanRef: text("parent_span_ref"),
+    /** C1 and C2 keys of an ingest span as they arrived; for a generic step `truncated` and `ignored` (the parallel lists left out). */
+    declared: jsonb("declared").$type<StepDeclared>(),
     ...derived,
     ...perTraceEvidence,
   },
   (t) => [
     environmentFk("step_environment_fk", t),
     chainIdUnique("step_chain_id_uq", t),
+    parentFk("step_pipeline_fk", t, t.pipelineId, pipeline),
     check("step_status_ck", sql`${t.status} in ('ok', 'failed')`),
+    index("step_pipeline_idx")
+      .on(t.pipelineId)
+      .where(sql`${t.pipelineId} is not null`),
     uniqueIndex("step_key_uq").on(
       t.tenantId,
       t.projectId,
@@ -139,7 +188,7 @@ export const artifactEdge = pgTable(
     stepId: bigint("step_id", { mode: "number" }),
     inputVersionId: bigint("input_version_id", { mode: "number" }),
     outputVersionId: bigint("output_version_id", { mode: "number" }),
-    /** `matched` is reserved for 7-2b; `confidence` of `derived` is the provenance of the row. */
+    /** `matched`: a side is a plain value (7-2b); `confidence` of `derived` is the provenance of the row. */
     linkConfidence: text("link_confidence", {
       enum: ["declared", "matched", "unobserved"],
     }).notNull(),

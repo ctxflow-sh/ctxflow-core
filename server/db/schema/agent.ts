@@ -299,6 +299,8 @@ export const turn = pgTable(
     status: text("status"),
     /** Watermark: no more spans of the trace are expected. */
     closed: boolean("closed").notNull().default(false),
+    /** Span of the step this turn runs in (7-2b), null outside any step. Joins `step (trace_ref, span_ref)`; no FK. */
+    stepSpanRef: text("step_span_ref"),
     ...derived,
     ...perTraceEvidence,
   },
@@ -395,6 +397,8 @@ export const callOperation = pgTable(
     ...chainKey,
     traceRef: text("trace_ref").notNull(),
     spanRef: text("span_ref").notNull(),
+    /** Span of the step the call ran in (7-2b), null outside any step. Joins `step (trace_ref, span_ref)`; no FK. */
+    stepSpanRef: text("step_span_ref"),
     turnId: bigint("turn_id", { mode: "number" }),
     toolCallId: bigint("tool_call_id", { mode: "number" }),
     /** Span id of the call this operation is the transport of: the model call (R2) or the MCP call (`mcp_transport`). */
