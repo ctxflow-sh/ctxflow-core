@@ -14,7 +14,13 @@ import {
   RUN_STEP_NAMES_SHOWN,
   type ArtifactCount,
   type NotThroughInput,
+  MAX_FACET_VALUES,
+  MAX_RUN_GROUPS,
+  type PipelineFacets,
+  type PipelineGroupBy,
+  type PipelineGroupPage,
   type PipelineRunDetail,
+  type PipelineRunGroup,
   type PipelineRunPage,
   type PipelineRunSummary,
   type PipelinesQuery,
@@ -88,22 +94,27 @@ const RUN_COLUMNS = sql`p.run_ref, p.kind, p.name, p.parent_ref, p.parent_name, 
  * run, left-joined, over the steps of the page only. A declared run joins by pipeline, a run of a
  * trace by trace; no run has a subquery of its own. `order` is the order of the output.
  */
-function runsWithNotThrough(chain: LedgerContext, page: SQL, order: SQL): SQL {
+function runsWithNotThrough(
+  chain: LedgerContext,
+  page: SQL,
+  order: SQL,
+  columns: SQL = RUN_COLUMNS,
+): SQL {
   const entry = sql`count(distinct o.input_artifact_id::text || ':' || coalesce(o.input_version_id::text, ''))::int`;
   return sql`
     with p as materialized (${page})
-    select ${RUN_COLUMNS}
+    select ${columns}
     from p
     left join (
       select o.pipeline_id, ${entry} as n
       from step_omission o
-      where ${chainSql("o", chain)} and o.pipeline_id in (select pipeline_id from p)
+      where ${chainSql("o", chain)} and o.pipeline_id in (select pipeline_id from p where failed_steps > 0)
       group by o.pipeline_id) d on d.pipeline_id = p.pipeline_id
     left join (
       select o.trace_ref, ${entry} as n
       from step_omission o
       where ${chainSql("o", chain)} and o.pipeline_id is null
-        and o.trace_ref in (select trace_ref from p)
+        and o.trace_ref in (select trace_ref from p where failed_steps > 0)
       group by o.trace_ref) t on t.trace_ref = p.trace_ref
     order by ${order}`;
 }
@@ -179,7 +190,102 @@ function decodeRunCursor(cursor: string): { startedAt: string; ref: string } {
   return { startedAt, ref };
 }
 
-/** The runs of the environment, newest first (keyset on start time, ref), by start time in `from` .. `to`. */
+/** `%` and `_` of user text are plain characters in a `like` pattern. */
+const likeOf = (text: string): string => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+
+/**
+ * The run `r` (a row of `pipeline_run_list`) has a step with `cond` (a condition on `s`). Two hashed
+ * sub-selects by run key, never a join by `or`: a declared run is its pipeline's steps, a run of a trace its trace's.
+ */
+function hasStep(chain: LedgerContext, cond: SQL): SQL {
+  return sql`(r.pipeline_id in (select s.pipeline_id from step s where ${chainSql("s", chain)}
+                                  and s.pipeline_id is not null and ${cond})
+      or (r.pipeline_id is null and r.trace_ref in (select s.trace_ref from step s where ${chainSql("s", chain)}
+                                  and s.pipeline_id is null and ${cond})))`;
+}
+
+/** The UTC day `YYYY-MM-DD` of a group key, or a 400. */
+function validDay(key: string): string {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(key) ? Date.parse(key) : Number.NaN;
+  if (Number.isNaN(day) || new Date(day).toISOString().slice(0, 10) !== key) {
+    throw createError({ statusCode: 400, statusMessage: "Invalid group" });
+  }
+  return key;
+}
+
+/** Conditions of the query on the rows `r` of `pipeline_run_list`: range, status, search and filters (not the group). */
+function runFilters(chain: LedgerContext, query: PipelinesQuery): SQL[] {
+  const found: SQL[] = [];
+  if (query.status !== undefined) found.push(sql`r.status = ${query.status}`);
+  if (query.from !== undefined) {
+    found.push(sql`r.started_at >= ${query.from}::timestamptz`);
+  }
+  if (query.to !== undefined) {
+    found.push(sql`r.started_at < ${query.to}::timestamptz`);
+  }
+  if (query.q !== undefined) {
+    const like = likeOf(query.q);
+    found.push(sql`(r.name ilike ${like} or r.run_ref ilike ${like})`);
+  }
+  if (query.name !== undefined) found.push(sql`r.name = ${query.name}`);
+  if (query.worker !== undefined) {
+    found.push(hasStep(chain, sql`s.service_name = ${query.worker}`));
+  }
+  if (query.step !== undefined) {
+    found.push(hasStep(chain, sql`s.name = ${query.step}`));
+  }
+  if (query.artifactKind !== undefined && query.artifactRef !== undefined) {
+    const versions = sql`select v.id from artifact_version v
+      join artifact a on a.tenant_id = v.tenant_id and a.project_id = v.project_id
+                     and a.environment_id = v.environment_id and a.id = v.artifact_id
+      where ${chainSql("a", chain)} and a.kind = ${query.artifactKind} and a.artifact_ref = ${query.artifactRef}`;
+    found.push(
+      hasStep(
+        chain,
+        sql`s.id in (
+          select e.step_id from artifact_edge e where ${chainSql("e", chain)} and e.input_version_id in (${versions})
+          union
+          select e.step_id from artifact_edge e where ${chainSql("e", chain)} and e.output_version_id in (${versions}))`,
+      ),
+    );
+  }
+  return found;
+}
+
+/** The condition that a run `r` is in the group `key` of `groupBy`. */
+function inGroup(
+  chain: LedgerContext,
+  groupBy: PipelineGroupBy,
+  key: string,
+): SQL {
+  switch (groupBy) {
+    case "name":
+      return sql`coalesce(r.name, '') = ${key}`;
+    case "worker":
+      return hasStep(chain, sql`coalesce(s.service_name, '') = ${key}`);
+    case "day": {
+      const day = validDay(key);
+      return sql`r.started_at >= (${day}::date)::timestamp at time zone 'UTC'
+        and r.started_at < ((${day}::date + 1)::timestamp at time zone 'UTC')`;
+    }
+    case "status":
+      if (key === "failed") return sql`r.status = 'failed'`;
+      // Inputs not through come only from a failed run: the exact cut is `not_through > 0` in `listRuns`.
+      if (key === "notThrough") return sql`r.status = 'failed'`;
+      if (key === "ok") return sql`r.status = 'ok'`;
+      throw createError({ statusCode: 400, statusMessage: "Invalid group" });
+  }
+}
+
+const andOf = (conditions: SQL[]): SQL =>
+  conditions.length === 0
+    ? sql``
+    : sql`and ${sql.join(conditions, sql` and `)}`;
+
+/**
+ * The runs of the environment, newest first (keyset on start time, ref), by start time in `from` .. `to`,
+ * narrowed by the filters; with `groupBy` and `group`, the runs of that group.
+ */
 export async function listRuns(
   tx: TenantTx,
   chain: LedgerContext,
@@ -187,21 +293,34 @@ export async function listRuns(
 ): Promise<PipelineRunPage> {
   const after =
     query.cursor === undefined ? null : decodeRunCursor(query.cursor);
+  const conditions = runFilters(chain, query);
+  if (query.groupBy !== undefined && query.group !== undefined) {
+    conditions.push(inGroup(chain, query.groupBy, query.group));
+  }
+  if (after !== null) {
+    conditions.push(
+      sql`(r.started_at, r.run_ref) < (${after.startedAt}::timestamptz, ${after.ref})`,
+    );
+  }
+  // The runs with inputs not through are read once: every failed run's omissions, then the cut and the page.
+  const byNotThrough =
+    query.groupBy === "status" && query.group === "notThrough";
+  const select = sql`
+    select r.* from pipeline_run_list r
+    where ${chainSql("r", chain)} ${andOf(conditions)}
+    order by r.started_at desc, r.run_ref desc
+    ${byNotThrough ? sql`` : sql`limit ${query.limit + 1}`}`;
+  const withNotThrough = runsWithNotThrough(
+    chain,
+    select,
+    sql`p.started_at desc, p.run_ref desc`,
+  );
   const [rows, instrumented] = await Promise.all([
     tx.execute(
-      runsWithNotThrough(
-        chain,
-        sql`
-          select r.* from pipeline_run_list r
-          where ${chainSql("r", chain)}
-            ${query.status === undefined ? sql`` : sql`and r.status = ${query.status}`}
-            ${query.from === undefined ? sql`` : sql`and r.started_at >= ${query.from}::timestamptz`}
-            ${query.to === undefined ? sql`` : sql`and r.started_at < ${query.to}::timestamptz`}
-            ${after === null ? sql`` : sql`and (r.started_at, r.run_ref) < (${after.startedAt}::timestamptz, ${after.ref})`}
-          order by r.started_at desc, r.run_ref desc
-          limit ${query.limit + 1}`,
-        sql`p.started_at desc, p.run_ref desc`,
-      ),
+      byNotThrough
+        ? sql`select * from (${withNotThrough}) x where x.not_through > 0
+              order by x.started_at desc, x.run_ref desc limit ${query.limit + 1}`
+        : withNotThrough,
     ),
     isInstrumented(tx, chain),
   ]);
@@ -222,6 +341,147 @@ export async function listRuns(
           )
         : null,
     instrumented,
+  };
+}
+
+const groupRows = z.array(
+  z.object({
+    key: z.string(),
+    runs: z.number(),
+    failed_runs: z.number(),
+    not_through_runs: z.number(),
+    last_started_at: z.string(),
+  }),
+);
+
+/** Words of a group by its key. */
+function groupLabel(groupBy: PipelineGroupBy, key: string): string {
+  if (groupBy === "name") return key === "" ? "Unnamed" : key;
+  if (groupBy === "worker") return key === "" ? "No service name" : key;
+  if (groupBy === "status") {
+    return key === "failed"
+      ? "Failed"
+      : key === "notThrough"
+        ? "Inputs not through"
+        : "Ok";
+  }
+  return key;
+}
+
+/**
+ * The runs the filters select, grouped by `groupBy` (newest group first, at most `MAX_RUN_GROUPS`): the
+ * runs, those with a failed step and those with inputs not through, and the start of the newest. Every run
+ * with its not-through inputs is read, as there is no page to limit it to. A run falls in the `worker`
+ * groups of all its steps, in the `failed` or `ok` group and also in `notThrough` when it has such inputs, and in one group of the others.
+ */
+export async function listRunGroups(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: PipelinesQuery,
+  groupBy: PipelineGroupBy,
+): Promise<PipelineGroupPage> {
+  const columns = sql`p.run_ref, p.pipeline_id, p.trace_ref, p.name, p.started_at, p.status,
+    (coalesce(d.n, 0) + coalesce(t.n, 0))::int as not_through`;
+  const runs = runsWithNotThrough(
+    chain,
+    sql`select r.* from pipeline_run_list r where ${chainSql("r", chain)} ${andOf(runFilters(chain, query))}`,
+    sql`p.started_at desc`,
+    columns,
+  );
+  const keyed: Record<PipelineGroupBy, SQL> = {
+    name: sql`select coalesce(runs.name, '') as key, runs.* from runs`,
+    day: sql`select to_char(runs.started_at at time zone 'UTC', 'YYYY-MM-DD') as key, runs.* from runs`,
+    status: sql`select runs.status as key, runs.* from runs
+      union all select 'notThrough', runs.* from runs where runs.not_through > 0`,
+    worker: sql`select w.worker as key, runs.* from runs
+      join (select distinct coalesce(s.pipeline_id::text, s.trace_ref) as run_key, coalesce(s.service_name, '') as worker
+            from step s where ${chainSql("s", chain)}) w
+        on w.run_key = coalesce(runs.pipeline_id::text, runs.trace_ref)`,
+  };
+  const [rows, instrumented] = await Promise.all([
+    tx.execute(sql`
+      with runs as (${runs})
+      select k.key, count(*)::int as runs,
+             (count(*) filter (where k.status = 'failed'))::int as failed_runs,
+             (count(*) filter (where k.not_through > 0))::int as not_through_runs,
+             ${ISO("max(k.started_at)")} as last_started_at
+      from (${keyed[groupBy]}) k
+      group by k.key
+      order by max(k.started_at) desc, k.key
+      limit ${MAX_RUN_GROUPS + 1}`),
+    isInstrumented(tx, chain),
+  ]);
+  const found = groupRows.parse(rows);
+  return {
+    groups: found.slice(0, MAX_RUN_GROUPS).map((g): PipelineRunGroup => ({
+      key: g.key,
+      label: groupLabel(groupBy, g.key),
+      runs: g.runs,
+      failedRuns: g.failed_runs,
+      notThroughRuns: g.not_through_runs,
+      lastStartedAt: g.last_started_at,
+    })),
+    groupsTruncated: found.length > MAX_RUN_GROUPS,
+    instrumented,
+  };
+}
+
+/** The runs of a query: the groups when it groups with no group chosen, else a page of runs. */
+export function readRuns(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: PipelinesQuery,
+): Promise<PipelineRunPage | PipelineGroupPage> {
+  return query.groupBy !== undefined && query.group === undefined
+    ? listRunGroups(tx, chain, query, query.groupBy)
+    : listRuns(tx, chain, query);
+}
+
+/** Distinct values of one text column, sorted, one past the cap. */
+async function distinctTexts(tx: TenantTx, query: SQL): Promise<string[]> {
+  return z
+    .array(z.object({ value: z.string() }))
+    .parse(await tx.execute(query))
+    .map((r) => r.value);
+}
+
+/** Pipeline names, workers, step names and artifact kinds of the environment: what the filter pickers offer. */
+export async function pipelineFacets(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<PipelineFacets> {
+  const cap = sql`limit ${MAX_FACET_VALUES + 1}`;
+  const [names, workers, steps, kinds] = await Promise.all([
+    distinctTexts(
+      tx,
+      sql`select distinct p.name as value from pipeline p
+          where ${chainSql("p", chain)} and p.name is not null order by 1 ${cap}`,
+    ),
+    distinctTexts(
+      tx,
+      sql`select distinct s.service_name as value from step s
+          where ${chainSql("s", chain)} and s.service_name is not null order by 1 ${cap}`,
+    ),
+    distinctTexts(
+      tx,
+      sql`select distinct s.name as value from step s
+          where ${chainSql("s", chain)} order by 1 ${cap}`,
+    ),
+    distinctTexts(
+      tx,
+      sql`select distinct a.kind as value from artifact a
+          where ${chainSql("a", chain)} and a.kind <> '' order by 1 ${cap}`,
+    ),
+  ]);
+  const cut = (v: string[]): string[] => v.slice(0, MAX_FACET_VALUES);
+  return {
+    names: cut(names),
+    workers: cut(workers),
+    steps: cut(steps),
+    artifactKinds: cut(kinds),
+    truncated: [names, workers, steps, kinds].some(
+      (v) => v.length > MAX_FACET_VALUES,
+    ),
   };
 }
 

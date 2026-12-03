@@ -24,15 +24,84 @@ export const runParamsSchema = z.object({
   runRef: z.string().min(1).max(200),
 });
 
-/** Query of `GET .../pipelines`: the time range of the other lists (by the start of the run), a status and a page. */
-export const pipelinesQuerySchema = metricsQuerySchema.and(
-  z.object({
-    status: z.enum(["failed", "ok"]).optional(),
-    cursor: z.string().min(1).max(400).optional(),
-    limit: z.coerce.number().int().min(1).max(MAX_RUN_PAGE_SIZE).default(20),
-  }),
-);
+/** Largest text of a filter value (a name, a worker, a step name, an artifact id). */
+const MAX_FILTER_TEXT = 400;
+/** Most groups a grouped list returns, and most values a facet lists. */
+export const MAX_RUN_GROUPS = 100;
+export const MAX_FACET_VALUES = 300;
+
+/** What the list groups by. A run can fall in several `worker` groups (and in two `status` groups), in one group of the others. */
+export const PIPELINE_GROUP_BYS = ["name", "worker", "status", "day"] as const;
+export type PipelineGroupBy = (typeof PIPELINE_GROUP_BYS)[number];
+
+const filterText = z.string().trim().min(1).max(MAX_FILTER_TEXT);
+
+/**
+ * Query of `GET .../pipelines`: the time range of the other lists (by the start of the run), a status and a
+ * page, and the filters, all combinable. `q` is text on the pipeline name and the run ref; `name` is the
+ * exact pipeline name; `worker` is the `service.name` of any step of the run; `step` a step name the run
+ * contains; `artifactKind` with `artifactRef` an artifact the run touched as input or output.
+ * `groupBy` alone returns the groups (`PipelineGroupPage`); with `group` (a group `key`) it returns the runs of that group.
+ */
+export const pipelinesQuerySchema = metricsQuerySchema
+  .and(
+    z.object({
+      status: z.enum(["failed", "ok"]).optional(),
+      q: filterText.optional(),
+      name: filterText.optional(),
+      worker: filterText.optional(),
+      step: filterText.optional(),
+      artifactKind: filterText.optional(),
+      artifactRef: filterText.optional(),
+      groupBy: z.enum(PIPELINE_GROUP_BYS).optional(),
+      group: z.string().max(MAX_FILTER_TEXT).optional(),
+      cursor: z.string().min(1).max(400).optional(),
+      limit: z.coerce.number().int().min(1).max(MAX_RUN_PAGE_SIZE).default(20),
+    }),
+  )
+  .refine(
+    (q) => (q.artifactKind === undefined) === (q.artifactRef === undefined),
+    {
+      message: "artifactKind and artifactRef go together",
+    },
+  )
+  .refine((q) => q.group === undefined || q.groupBy !== undefined, {
+    message: "group needs groupBy",
+  });
 export type PipelinesQuery = z.infer<typeof pipelinesQuerySchema>;
+
+/** Groups of a `status` grouping: `failed` or `ok` by the status of the run, and `notThrough` for the runs with inputs that did not get through (so a run can be in two). */
+export const PIPELINE_STATUS_GROUPS = ["failed", "notThrough", "ok"] as const;
+
+/** One group of the grouped list. For `day` the key is the UTC day `YYYY-MM-DD`; `""` is no name / no worker. */
+export interface PipelineRunGroup {
+  key: string;
+  label: string;
+  runs: number;
+  /** Runs of the group with a failed step no later attempt took over. */
+  failedRuns: number;
+  /** Runs of the group with inputs that did not get through. */
+  notThroughRuns: number;
+  /** ISO 8601 start of the newest run of the group. */
+  lastStartedAt: string;
+}
+
+/** Answer of `GET .../pipelines?groupBy=...` with no `group`: the groups, newest first, at most `MAX_RUN_GROUPS`. */
+export interface PipelineGroupPage {
+  groups: PipelineRunGroup[];
+  groupsTruncated: boolean;
+  instrumented: boolean;
+}
+
+/** Answer of `GET .../pipelines/facets`: the values of the environment the filter pickers offer, from its data. */
+export interface PipelineFacets {
+  names: string[];
+  workers: string[];
+  steps: string[];
+  artifactKinds: string[];
+  /** Some list was cut at `MAX_FACET_VALUES`. */
+  truncated: boolean;
+}
 
 export interface PipelineRunSummary {
   /** Ref for the URL: a stable id of the pipeline, or the trace id for a run of a trace. */

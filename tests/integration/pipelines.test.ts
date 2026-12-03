@@ -38,8 +38,11 @@ import type {
 } from "../../shared/agent-read";
 import type { AppCallRowsPage, AppCallsPage } from "../../shared/data-views";
 import type {
+  PipelineFacets,
+  PipelineGroupPage,
   PipelineRunDetail,
   PipelineRunPage,
+  PipelineRunSummary,
 } from "../../shared/pipelines";
 import type { ProvenanceGraph, ProvenanceNode } from "../../shared/provenance";
 
@@ -1629,21 +1632,28 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         ],
         derived: [[0], [1]],
       }),
-      // Three chunks in, two out by pairs: the third is dropped.
-      stepSpan({
-        name: "dedup",
-        trace: 1,
-        span: 5,
-        from: 4100,
-        to: 4500,
-        pipeline: pdf,
-        inputs: chunks.slice(2, 5),
-        outputs: [
-          { kind: "unique", id: "u-3" },
-          { kind: "unique", id: "u-4" },
-        ],
-        derived: [[0], [1]],
-      }),
+    );
+    // The dedup step is written by another worker: the run is in two worker groups.
+    await send(
+      tenant,
+      requestBody(
+        "dedup-worker",
+        // Three chunks in, two out by pairs: the third is dropped.
+        stepSpan({
+          name: "dedup",
+          trace: 1,
+          span: 5,
+          from: 4100,
+          to: 4500,
+          pipeline: pdf,
+          inputs: chunks.slice(2, 5),
+          outputs: [
+            { kind: "unique", id: "u-3" },
+            { kind: "unique", id: "u-4" },
+          ],
+          derived: [[0], [1]],
+        }),
+      ),
     );
     await sendSpans(
       tenant,
@@ -1767,6 +1777,205 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       `${api(tenant)}/pipelines?status=failed`,
     );
     expect(failed.items.map((r) => r.name)).toEqual(["broken"]);
+
+    // Search, filters, groups (7-3 annex): the same dataset. A run of a trace is named by its step.
+    const runName = (r: PipelineRunSummary) => r.name ?? r.stepNames[0];
+    const names = async (query: string) =>
+      (
+        await getJson<PipelineRunPage>(
+          server,
+          cookie,
+          `${api(tenant)}/pipelines?limit=50&${query}`,
+        )
+      ).items
+        .map(runName)
+        .sort();
+    const miniRef = byName.get("mini")?.ref ?? "";
+    expect(list.items).toHaveLength(6);
+    // Text on the pipeline name (any case) and the run ref; `%` is a plain character.
+    expect(await names("q=pdf")).toEqual(["pdf-ingest"]);
+    expect(await names("q=PDF-ING")).toEqual(["pdf-ingest"]);
+    expect(await names(`q=${miniRef.slice(0, 10)}`)).toEqual(["mini"]);
+    expect(await names("q=%25")).toEqual([]);
+    expect(await names("q=nothing-like-it")).toEqual([]);
+    // Exact pipeline name, worker of any step (a run of a trace too), step name, artifact as input or output.
+    expect(await names("name=pdf-ingest")).toEqual(["pdf-ingest"]);
+    expect(await names("name=pdf")).toEqual([]);
+    expect(await names("worker=dedup-worker")).toEqual(["pdf-ingest"]);
+    expect(await names("worker=svc")).toEqual([
+      "broken",
+      "mini",
+      "page",
+      "pdf-ingest",
+    ]);
+    expect(await names("worker=idx-a")).toEqual([
+      "ingest.upsert",
+      "ingest.upsert",
+    ]);
+    expect(await names("step=ocr")).toEqual(["pdf-ingest"]);
+    expect(await names("step=ocr-page")).toEqual(["page"]);
+    expect(await names("step=oc")).toEqual([]);
+    expect(await names("artifactKind=page&artifactRef=pg-1")).toEqual([
+      "pdf-ingest",
+    ]);
+    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual([
+      "ingest.upsert",
+      "mini",
+    ]);
+    expect(await names("artifactKind=document&artifactRef=m-1")).toEqual([]);
+    // Combined with each other, with status and with paging.
+    expect(await names("worker=svc&status=failed")).toEqual(["broken"]);
+    expect(await names("q=pdf&step=dedup&worker=dedup-worker")).toEqual([
+      "pdf-ingest",
+    ]);
+    expect(await names("worker=svc&step=ingest.upsert")).toEqual([]);
+    expect(
+      await names("worker=idx-a&artifactKind=chunk&artifactRef=m-1"),
+    ).toEqual(["ingest.upsert"]);
+    const svcFirst = await getJson<PipelineRunPage>(
+      server,
+      cookie,
+      `${api(tenant)}/pipelines?worker=svc&limit=3`,
+    );
+    const svcSecond = await getJson<PipelineRunPage>(
+      server,
+      cookie,
+      `${api(tenant)}/pipelines?worker=svc&limit=3&cursor=${svcFirst.nextCursor}`,
+    );
+    expect(svcFirst.items).toHaveLength(3);
+    expect(svcSecond.items).toHaveLength(1);
+    expect(svcSecond.nextCursor).toBeNull();
+    for (const bad of [
+      "artifactKind=chunk",
+      "artifactRef=c-1",
+      "group=x",
+      "q=",
+      "groupBy=status&group=bogus",
+      "groupBy=day&group=2027-02-30",
+      "groupBy=colour",
+    ]) {
+      expect(
+        (await getRaw(server, cookie, `${api(tenant)}/pipelines?${bad}`))
+          .status,
+      ).toBe(400);
+    }
+    // The pickers come from the data.
+    const facets = await getJson<PipelineFacets>(
+      server,
+      cookie,
+      `${api(tenant)}/pipelines/facets`,
+    );
+    expect(facets.names).toEqual(["broken", "mini", "page", "pdf-ingest"]);
+    expect(facets.workers).toEqual(["dedup-worker", "idx-a", "svc"]);
+    expect(facets.steps).toEqual(
+      expect.arrayContaining(["dedup", "ocr", "ocr-page", "split"]),
+    );
+    expect(facets.artifactKinds).toEqual(
+      expect.arrayContaining(["chunk", "page", "text", "unique", "vector"]),
+    );
+    expect(facets.truncated).toBe(false);
+    // Groups: counts of runs, failed runs and runs with inputs not through.
+    const groups = async (query: string) =>
+      Object.fromEntries(
+        (
+          await getJson<PipelineGroupPage>(
+            server,
+            cookie,
+            `${api(tenant)}/pipelines?${query}`,
+          )
+        ).groups.map((g) => [g.key, [g.runs, g.failedRuns, g.notThroughRuns]]),
+      );
+    expect(await groups("groupBy=name")).toEqual({
+      "": [2, 0, 0],
+      broken: [1, 1, 0],
+      mini: [1, 0, 0],
+      page: [1, 0, 0],
+      "pdf-ingest": [1, 0, 0],
+    });
+    // The pdf run has a step of each of two workers: it is in both groups.
+    expect(await groups("groupBy=worker")).toEqual({
+      svc: [4, 1, 0],
+      "dedup-worker": [1, 0, 0],
+      "idx-a": [2, 0, 0],
+    });
+    expect(await names("groupBy=worker&group=dedup-worker")).toEqual([
+      "pdf-ingest",
+    ]);
+    expect(await names("groupBy=worker&group=svc")).toContain("pdf-ingest");
+    expect(await groups("groupBy=status")).toEqual({
+      failed: [1, 1, 0],
+      ok: [5, 0, 0],
+    });
+    expect(await names("groupBy=status&group=failed")).toEqual(["broken"]);
+    expect(await names("groupBy=status&group=ok")).toHaveLength(5);
+    expect(await names("groupBy=status&group=notThrough")).toEqual([]);
+    expect(await groups("groupBy=day")).toEqual({ "2027-01-15": [6, 1, 0] });
+    expect(await names("groupBy=day&group=2027-01-15")).toHaveLength(6);
+    expect(await names("groupBy=day&group=2027-01-16")).toEqual([]);
+    expect(await groups("groupBy=worker&q=pdf")).toEqual({
+      svc: [1, 0, 0],
+      "dedup-worker": [1, 0, 0],
+    });
+    const groupPaged = await getJson<PipelineRunPage>(
+      server,
+      cookie,
+      `${api(tenant)}/pipelines?groupBy=day&group=2027-01-15&limit=2`,
+    );
+    expect(groupPaged.items).toHaveLength(2);
+    expect(groupPaged.nextCursor).not.toBeNull();
+    // Another environment with the same names: its runs and values never cross.
+    const other = await seedTenant(admin, "pv-uc16-other");
+    const otherCookie = await seedSession(admin, other);
+    await send(
+      other,
+      requestBody(
+        "svc",
+        stepSpan({
+          name: "ocr",
+          trace: 1,
+          span: 1,
+          pipeline: { id: "pdf", name: "pdf-ingest" },
+          outputs: [{ kind: "chunk", id: "m-1", hash: hex("1") }],
+        }),
+      ),
+    );
+    for (const query of [
+      "q=pdf",
+      "name=pdf-ingest",
+      "worker=svc",
+      "step=ocr",
+      "artifactKind=chunk&artifactRef=m-1",
+    ]) {
+      const theirs = await getJson<PipelineRunPage>(
+        server,
+        otherCookie,
+        `${api(other)}/pipelines?${query}`,
+      );
+      expect(theirs.items).toHaveLength(1);
+      expect(theirs.items[0]?.ref).not.toBe(pdfRun.ref);
+    }
+    expect(
+      await getJson<PipelineGroupPage>(
+        server,
+        otherCookie,
+        `${api(other)}/pipelines?groupBy=worker`,
+      ),
+    ).toMatchObject({ groups: [{ key: "svc", runs: 1 }] });
+    expect(
+      await getJson<PipelineFacets>(
+        server,
+        otherCookie,
+        `${api(other)}/pipelines/facets`,
+      ),
+    ).toMatchObject({
+      names: ["pdf-ingest"],
+      workers: ["svc"],
+      steps: ["ocr"],
+    });
+    expect(
+      (await getRaw(server, otherCookie, `${api(tenant)}/pipelines/facets`))
+        .status,
+    ).not.toBe(200);
     // Paging by keyset: two pages of two give the same rows as one.
     const first = await getJson<PipelineRunPage>(
       server,
