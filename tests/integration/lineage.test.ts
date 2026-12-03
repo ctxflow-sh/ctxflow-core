@@ -15,6 +15,7 @@ import {
   type TurnDetail,
 } from "../../shared/agent-read";
 import type { ItemLineage } from "../../shared/lineage";
+import type { HealthSummary } from "../../shared/health";
 import type { EnvironmentMetrics, MetricResult } from "../../shared/metrics";
 import type { OmissionPage, OmissionSummary } from "../../shared/omissions";
 
@@ -997,6 +998,18 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       },
     });
     expect(c6.unlockedBy).toContain("ctxflow.source_id");
+
+    // Health's freshness by turn reads the same slice: one item per turn, so the same 5 of 10, over the
+    // turns with an item of known state.
+    const health = await getJson<HealthSummary>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/health`,
+    );
+    expect(health.data.freshness.value?.turns).toMatchObject({
+      numerator: 5,
+      denominator: 10,
+    });
 
     // Omission: one `stale_context` per stale item, with the C6 reason and the deciding evidence.
     const before = await staleOmissions(tenant, cookie);

@@ -6,5 +6,7 @@ import { environmentMetrics } from "../../../analytics/metrics";
  * `to` (exclusive) and `agent`. A metric whose signals are missing is `unavailable` with the reason.
  */
 export default defineEventHandler((event): Promise<EnvironmentMetrics> =>
-  readEnvironmentSlice(event, metricsQuerySchema, environmentMetrics),
+  readEnvironmentSlice(event, metricsQuerySchema, (tx, chain, query) =>
+    environmentMetrics(tx, chain, query),
+  ),
 );

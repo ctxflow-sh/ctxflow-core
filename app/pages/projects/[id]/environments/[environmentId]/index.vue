@@ -10,6 +10,7 @@ import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import HealthKpiGroup from "@/components/views/HealthKpiGroup.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import Sparkline from "@/components/views/Sparkline.vue";
 import StateCard from "@/components/views/StateCard.vue";
@@ -23,6 +24,7 @@ import {
   type HealthSummary,
   type HealthTileId,
 } from "#shared/health";
+import { dataGroups } from "@/lib/health-data";
 import { ISSUES } from "@/lib/issues";
 import {
   formatDateTime,
@@ -59,6 +61,17 @@ const range = computed(() => ({
   ...(env.range.value.from === undefined ? {} : { from: env.range.value.from }),
   ...(env.range.value.to === undefined ? {} : { to: env.range.value.to }),
 }));
+
+/** The data side: ingestion, pipelines, artifacts and freshness, each figure with its drill-down. */
+const groups = computed(() =>
+  health.value
+    ? dataGroups(health.value.data, {
+        range: range.value,
+        pathOf: env.pathOf,
+        keysHref: env.keysHref,
+      })
+    : [],
+);
 
 interface TileSpec {
   unit: string;
@@ -302,127 +315,135 @@ const alert = computed(() => {
       @check="env.recheck"
     >
       <ViewError v-if="error" what="the health figures" @retry="refresh()" />
-      <section
-        v-else-if="emptyRange"
-        class="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:px-5"
-        data-testid="health-empty-range"
-      >
-        <p class="flex-1 text-sm">
-          No turns {{ emptyRange.label }}.
-          <span class="text-muted-foreground"
-            >Last turn {{ formatDateTime(emptyRange.last) }}.</span
-          >
-        </p>
-        <div class="flex gap-2">
-          <Button
-            v-if="emptyRange.offer30d"
-            variant="outline"
-            size="sm"
-            data-testid="health-range-30d"
-            @click="env.setRange('30d')"
-            >Last 30 d</Button
-          >
-          <Button
-            variant="outline"
-            size="sm"
-            data-testid="health-range-all"
-            @click="env.setRange('all')"
-            >All time</Button
-          >
-        </div>
-      </section>
       <div v-else-if="health" class="flex flex-col gap-4 sm:gap-5">
-        <div
-          class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4"
-          data-testid="health-tiles"
+        <section
+          v-if="emptyRange"
+          class="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:px-5"
+          data-testid="health-empty-range"
         >
-          <StateCard
-            v-for="t in tiles"
-            :key="t.id"
-            :title="HEALTH_FIGURE_LABEL[t.id]"
-            :value="t.value"
-            :tone="t.tone"
-            :sub="t.sub"
-            :to="t.to"
-            :ratio="t.ratio"
-            :unavailable="
-              t.f.status === 'unavailable' ? { reason: t.f.reason } : undefined
-            "
-            :testid="`tile-${t.id}`"
-          >
-            <template #info>
-              <p>{{ t.spec.info }}</p>
-              <template v-if="t.f.status === 'partial'">
-                <p class="text-muted-foreground">{{ t.f.reason }}.</p>
-              </template>
-              <p v-if="t.f.status !== 'available' && t.f.unlockedBy">
-                <span class="text-muted-foreground">Unlocked by </span
-                ><DocLinkedText :text="t.f.unlockedBy" />
-              </p>
-            </template>
-          </StateCard>
-        </div>
-
-        <ul
-          class="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-5"
-          data-testid="health-secondary"
-        >
-          <li
-            v-for="(s, i) in secondary"
-            :key="s.id"
-            :class="[
-              'relative border-border',
-              i % 2 === 1 && 'border-l',
-              i >= 2 && 'border-t sm:border-t-0',
-              i === 2 && 'sm:border-l',
-              i === 4 && 'sm:border-l',
-            ]"
-          >
-            <InfoPopover
-              v-if="s.why"
-              :label="s.label"
-              :text="s.why.text"
-              :unlocked-by="s.why.unlockedBy"
-              :docs-path="s.why.docsPath"
-              class="absolute top-2.5 right-3 z-10"
-              :testid="`secondary-${s.id}-info`"
-            />
-            <NuxtLink
-              :to="s.to"
-              class="flex h-full items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-accent/30"
-              :data-testid="`secondary-${s.id}`"
+          <p class="flex-1 text-sm">
+            No turns {{ emptyRange.label }}.
+            <span class="text-muted-foreground"
+              >Last turn {{ formatDateTime(emptyRange.last) }}.</span
             >
-              <span class="flex flex-col">
-                <span
-                  class="text-xs text-muted-foreground"
-                  data-testid="secondary-label"
-                  >{{ s.label }}</span
-                >
-                <span
-                  :class="[
-                    'text-lg font-semibold tabular-nums',
-                    s.tone === 'attention' && 'text-warning',
-                    s.tone === 'failed' && 'text-destructive',
-                  ]"
-                  data-testid="secondary-value"
-                  >{{ s.value }}</span
-                >
-              </span>
-              <Sparkline
-                v-if="s.spark"
-                :values="s.spark"
-                class="text-muted-foreground"
-              />
-            </NuxtLink>
-          </li>
-        </ul>
+          </p>
+          <div class="flex gap-2">
+            <Button
+              v-if="emptyRange.offer30d"
+              variant="outline"
+              size="sm"
+              data-testid="health-range-30d"
+              @click="env.setRange('30d')"
+              >Last 30 d</Button
+            >
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="health-range-all"
+              @click="env.setRange('all')"
+              >All time</Button
+            >
+          </div>
+        </section>
+        <template v-else>
+          <div
+            class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4"
+            data-testid="health-tiles"
+          >
+            <StateCard
+              v-for="t in tiles"
+              :key="t.id"
+              :title="HEALTH_FIGURE_LABEL[t.id]"
+              :value="t.value"
+              :tone="t.tone"
+              :sub="t.sub"
+              :to="t.to"
+              :ratio="t.ratio"
+              :unavailable="
+                t.f.status === 'unavailable'
+                  ? { reason: t.f.reason }
+                  : undefined
+              "
+              :testid="`tile-${t.id}`"
+            >
+              <template #info>
+                <p>{{ t.spec.info }}</p>
+                <template v-if="t.f.status === 'partial'">
+                  <p class="text-muted-foreground">{{ t.f.reason }}.</p>
+                </template>
+                <p v-if="t.f.status !== 'available' && t.f.unlockedBy">
+                  <span class="text-muted-foreground">Unlocked by </span
+                  ><DocLinkedText :text="t.f.unlockedBy" />
+                </p>
+              </template>
+            </StateCard>
+          </div>
 
-        <AttentionRows
-          :items="health.attention"
-          :more="health.moreAttention"
-          :path-of="env.pathOf"
-          :range="range"
-        />
+          <ul
+            class="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-5"
+            data-testid="health-secondary"
+          >
+            <li
+              v-for="(s, i) in secondary"
+              :key="s.id"
+              :class="[
+                'relative border-border',
+                i % 2 === 1 && 'border-l',
+                i >= 2 && 'border-t sm:border-t-0',
+                i === 2 && 'sm:border-l',
+                i === 4 && 'sm:border-l',
+              ]"
+            >
+              <InfoPopover
+                v-if="s.why"
+                :label="s.label"
+                :text="s.why.text"
+                :unlocked-by="s.why.unlockedBy"
+                :docs-path="s.why.docsPath"
+                class="absolute top-2.5 right-3 z-10"
+                :testid="`secondary-${s.id}-info`"
+              />
+              <NuxtLink
+                :to="s.to"
+                class="flex h-full items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-accent/30"
+                :data-testid="`secondary-${s.id}`"
+              >
+                <span class="flex flex-col">
+                  <span
+                    class="text-xs text-muted-foreground"
+                    data-testid="secondary-label"
+                    >{{ s.label }}</span
+                  >
+                  <span
+                    :class="[
+                      'text-lg font-semibold tabular-nums',
+                      s.tone === 'attention' && 'text-warning',
+                      s.tone === 'failed' && 'text-destructive',
+                    ]"
+                    data-testid="secondary-value"
+                    >{{ s.value }}</span
+                  >
+                </span>
+                <Sparkline
+                  v-if="s.spark"
+                  :values="s.spark"
+                  class="text-muted-foreground"
+                />
+              </NuxtLink>
+            </li>
+          </ul>
+
+          <AttentionRows
+            :items="health.attention"
+            :more="health.moreAttention"
+            :path-of="env.pathOf"
+            :range="range"
+          />
+        </template>
+
+        <div class="flex flex-col gap-4" data-testid="health-data">
+          <HealthKpiGroup v-for="g in groups" :key="g.id" :group="g" />
+        </div>
 
         <details
           v-if="health.notMeasured.length > 0"

@@ -44,6 +44,7 @@ import type {
   PipelineRunPage,
   PipelineRunSummary,
 } from "../../shared/pipelines";
+import type { HealthSummary } from "../../shared/health";
 import type { ProvenanceGraph, ProvenanceNode } from "../../shared/provenance";
 
 let admin: postgres.Sql;
@@ -2155,6 +2156,65 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(graphShape(dropped).edges).toContain(
       `chunk:c-5@h:${hash(5)}* > step dedup [discarded]`,
     );
+    // Health, data side (7-3 annex B): each figure agrees with the view it links to or with the tables.
+    await admin`update api_key set last_rejected_at = now(), last_rejection_reason = 'revoked'
+      where id = ${tenant.keyId}`;
+    const health = await getJson<HealthSummary>(
+      server,
+      cookie,
+      `${api(tenant)}/health`,
+    );
+    const [ledger] = await admin<{ spans: number; traces: number }[]>`
+      select count(*)::int as spans, count(distinct trace_id)::int as traces from evidence_event
+      where tenant_id = ${tenant.tenantId} and project_id = ${tenant.projectId}
+        and environment_id = ${tenant.environmentId} and kind = 'span'`;
+    const received = health.data.ingest.received.value;
+    expect({ spans: received?.spans, traces: received?.traces }).toEqual(
+      ledger,
+    );
+    expect(received?.byDay.reduce((n, d) => n + d.spans, 0)).toBe(
+      ledger?.spans,
+    );
+    expect(health.data.ingest.lastReceived.agent).not.toBeNull();
+    expect(health.data.ingest.rejections.value).toEqual([
+      expect.objectContaining({ keyId: tenant.keyId, reason: "revoked" }),
+    ]);
+    // Runs and failed runs are the ones of the list and of its failed filter.
+    expect(health.data.pipelines.runs.value?.total).toBe(list.items.length);
+    expect(health.data.pipelines.failedRuns.value).toMatchObject({
+      numerator: failed.items.length,
+      denominator: list.items.length,
+    });
+    expect(health.data.pipelines.notThrough).toMatchObject({
+      status: "available",
+      value: 0,
+    });
+    expect(health.data.pipelines.duration.status).toBe("available");
+    expect(
+      health.data.pipelines.lastRuns.value?.runs
+        .map((r) => r.name ?? "(no name)")
+        .sort(),
+    ).toEqual(["(no name)", "broken", "mini", "page", "pdf-ingest"]);
+    // Artifacts: one artifact per declared id, by kind; no document was declared; the three index writes.
+    const kinds = Object.fromEntries(
+      (health.data.artifacts.created.value?.byKind ?? []).map((k) => [
+        k.kind,
+        k.artifacts,
+      ]),
+    );
+    expect(kinds.chunk).toBeGreaterThanOrEqual(50);
+    expect(kinds.page).toBe(1);
+    expect(health.data.artifacts.documentsUpdated).toMatchObject({
+      status: "unavailable",
+      value: null,
+    });
+    expect(health.data.artifacts.chunks.value).toEqual({
+      written: 3,
+      deleted: 0,
+    });
+    // C6 cannot be judged here (no S4 retrieval ids): unavailable with the reason, never 0.
+    expect(health.data.freshness.value).toBeNull();
+    expect(health.data.freshness.reason).not.toBe("");
     // An environment with no step is not instrumented.
     const plain = await seedTenant(admin, "pv-uc16-plain");
     const plainCookie = await seedSession(admin, plain);
@@ -2168,6 +2228,28 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       items: [],
       instrumented: false,
     });
+    // The same environment in Health: spans arrive, but pipelines and artifacts are unavailable, never 0.
+    const plainHealth = await getJson<HealthSummary>(
+      server,
+      plainCookie,
+      `${api(plain)}/health`,
+    );
+    expect(plainHealth.data.ingest.received.status).toBe("available");
+    expect(plainHealth.data.ingest.lastReceived.ingestion).toBeNull();
+    for (const figure of [
+      plainHealth.data.pipelines.runs,
+      plainHealth.data.pipelines.failedRuns,
+      plainHealth.data.pipelines.notThrough,
+      plainHealth.data.pipelines.duration,
+      plainHealth.data.pipelines.lastRuns,
+      plainHealth.data.artifacts.created,
+      plainHealth.data.artifacts.documentsUpdated,
+      plainHealth.data.artifacts.chunks,
+    ]) {
+      expect(figure).toMatchObject({ status: "unavailable", value: null });
+      expect(figure.reason).not.toBe("");
+    }
+    expect(plainHealth.data.ingest.rejections.value).toEqual([]);
     // A run of another environment is a 404.
     expect(
       (
@@ -2826,6 +2908,16 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     const list = await runsOfApi(open.tenant, open.cookie);
     const run = list.items.find((r) => r.name === "pdf2");
     expect(run).toMatchObject({ status: "failed", notThrough: 1 });
+    // Health counts the input once, as the list does.
+    const openHealth = await getJson<HealthSummary>(
+      server,
+      open.cookie,
+      `${api(open.tenant)}/health`,
+    );
+    expect(openHealth.data.pipelines.notThrough).toMatchObject({
+      status: "available",
+      value: 1,
+    });
     const detail = await getJson<PipelineRunDetail>(
       server,
       open.cookie,

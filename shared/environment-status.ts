@@ -143,6 +143,17 @@ function newestEvent(
   return newest;
 }
 
+/** Newest event of each side (ISO 8601); null for a side that never sent anything. */
+export function lastEventBySide(caps: EnvironmentCapabilities): {
+  agent: string | null;
+  ingestion: string | null;
+} {
+  return {
+    agent: newestEvent(caps, ["S1"]),
+    ingestion: newestEvent(caps, INGESTION_SIGNALS),
+  };
+}
+
 function sideOf(lastEventAt: string | null, now: number): SideStatus {
   if (lastEventAt === null) return { state: "waiting", lastEventAt };
   const silent = now - Date.parse(lastEventAt) > SILENT_AFTER_MS;

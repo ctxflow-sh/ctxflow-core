@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { AgentRef } from "./agent-read";
 import type { SignalId } from "./capabilities";
+import type { ApiKeyRejectionReason } from "./tenancy";
 import type { Figure, LagStats, Ratio } from "./data-views";
 import { RANGE_ORDER_ISSUE, rangeFields, rangeOrdered } from "./metrics";
 
@@ -44,6 +45,106 @@ export const healthQuerySchema = z
   .object(rangeFields)
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type HealthQuery = z.infer<typeof healthQuerySchema>;
+
+/** Days of the per-day series of the data figures: the last ones of the range. */
+export const KPI_SPARK_DAYS = 14;
+
+/** Pipelines listed by "last run per pipeline"; the rest is counted in `more`. */
+export const MAX_LAST_RUNS = 5;
+
+/** Spans the ledger received in the range per UTC day; a trace counts once, on the day of its first span in the range. */
+export interface IngestReceived {
+  spans: number;
+  traces: number;
+  byDay: { day: string; spans: number; traces: number }[];
+}
+
+/** The last 401 of a key (the only one kept: there is no count). */
+export interface KeyLastRejection {
+  keyId: string;
+  keyName: string;
+  /** ISO 8601. */
+  at: string;
+  reason: ApiKeyRejectionReason;
+}
+
+/** The newest run of a pipeline name. */
+export interface PipelineLastRun {
+  /** Pipeline name; null for a run with none. */
+  name: string | null;
+  runRef: string;
+  /** ISO 8601. */
+  startedAt: string;
+  status: "ok" | "failed";
+}
+
+/** Runs started in the range, in total and per UTC day. */
+export interface PipelineRunCounts {
+  total: number;
+  byDay: { day: string; runs: number }[];
+}
+
+/** Run duration (first step start to last step end) of the closed runs of the range. */
+export interface RunDuration {
+  p50Ms: number;
+  p95Ms: number;
+  /** Closed runs the percentiles are over. */
+  runs: number;
+}
+
+/** New artifacts and new versions of one `kind` (`""` is a plain value). */
+interface ArtifactKindCount {
+  kind: string;
+  artifacts: number;
+  versions: number;
+}
+
+/** Artifacts and versions first seen in the range: totals per kind and per UTC day. */
+export interface ArtifactsCreated {
+  byKind: ArtifactKindCount[];
+  byDay: { day: string; artifacts: number; versions: number }[];
+}
+
+/** Chunk writes (insert, update) and deletes the index events recorded in the range. */
+export interface ChunkWrites {
+  written: number;
+  deleted: number;
+}
+
+/** Turns that received an item whose version was already replaced when it was read, per UTC day. */
+export interface FreshnessTrend {
+  /** Turns with at least one item of known state, and those with a stale one among them. */
+  turns: Ratio;
+  byDay: { day: string; known: number; stale: number }[];
+}
+
+/** The figures of the data side. A figure with no signal is `unavailable` with the reason, never 0. */
+export interface HealthData {
+  ingest: {
+    received: Figure<IngestReceived>;
+    /** Newest event per side (ISO 8601); null before the first. */
+    lastReceived: { agent: string | null; ingestion: string | null };
+    /** Last rejection of each key that has one; unavailable without `apiKey:read`. */
+    rejections: Figure<KeyLastRejection[]>;
+  };
+  pipelines: {
+    runs: Figure<PipelineRunCounts>;
+    /** Runs with a failed step no later attempt took over, over the runs of the range. */
+    failedRuns: Figure<Ratio>;
+    /** Distinct inputs of failed steps that did not get through, in the runs of the range. */
+    notThrough: Figure<number>;
+    duration: Figure<RunDuration>;
+    /** The newest run of each pipeline name (all time), newest first, at most {@link MAX_LAST_RUNS}. */
+    lastRuns: Figure<{ runs: PipelineLastRun[]; more: number }>;
+  };
+  artifacts: {
+    created: Figure<ArtifactsCreated>;
+    /** Documents that got a version after their first one in the range. */
+    documentsUpdated: Figure<number>;
+    chunks: Figure<ChunkWrites>;
+  };
+  freshness: Figure<FreshnessTrend>;
+}
 
 /** The headline of the delivered context: items over turns. */
 export interface DeliveredSummary {
@@ -126,4 +227,6 @@ export interface HealthSummary {
   /** Rows the cap left out. */
   moreAttention: number;
   notMeasured: NotMeasured[];
+  /** The data side: ingestion, pipelines, artifacts and freshness of the context. */
+  data: HealthData;
 }

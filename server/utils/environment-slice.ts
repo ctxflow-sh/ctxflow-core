@@ -3,6 +3,7 @@ import { environmentParamsSchema } from "#shared/agent-read";
 import type { MetricsQuery } from "#shared/metrics";
 import { requireAgent } from "../analytics/slice";
 import type { LedgerContext } from "../ledger";
+import type { TenantContext } from "./require-permission";
 import type { TenantTx } from "./tenant";
 
 type Event = Parameters<typeof requirePermission>[0];
@@ -10,12 +11,17 @@ type Event = Parameters<typeof requirePermission>[0];
 /**
  * Runs a read of an environment slice (`from`, `to`, `agent` and the query of `schema`) as the
  * caller: `environment:read`, the environment's project, one read-only snapshot, and a 404 for an
- * agent of another environment. Another tenant's environment is a 404 as well.
+ * agent of another environment. `read` also gets the caller's context (role). Another tenant's environment is a 404 as well.
  */
 export async function readEnvironmentSlice<Q extends MetricsQuery, T>(
   event: Event,
   schema: z.ZodType<Q>,
-  read: (tx: TenantTx, chain: LedgerContext, query: Q) => Promise<T>,
+  read: (
+    tx: TenantTx,
+    chain: LedgerContext,
+    query: Q,
+    ctx: TenantContext,
+  ) => Promise<T>,
 ): Promise<T> {
   const ctx = await requirePermission(event, { environment: ["read"] });
   const { environmentId } = await getValidatedRouterParams(
@@ -32,7 +38,7 @@ export async function readEnvironmentSlice<Q extends MetricsQuery, T>(
         query.agent === undefined
           ? undefined
           : requireAgent(tx, chain, query.agent),
-        read(tx, chain, query),
+        read(tx, chain, query, ctx),
       ]);
       return result;
     },
