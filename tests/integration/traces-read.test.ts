@@ -70,15 +70,20 @@ function makeSpan(t: number, s: number, overrides: Partial<Span> = {}): Span {
     ...overrides,
   };
 }
-async function upload(t: Tenant, spans: Span[], service = "checkout") {
+async function upload(
+  t: Tenant,
+  spans: Span[],
+  service: string | null = "checkout",
+) {
   for (let i = 0; i < spans.length; i += 100) {
     const response = await postTraces(server, t.secret, {
       resourceSpans: [
         {
           resource: {
-            attributes: [
-              { key: "service.name", value: { stringValue: service } },
-            ],
+            attributes:
+              service === null
+                ? []
+                : [{ key: "service.name", value: { stringValue: service } }],
           },
           scopeSpans: [
             {
@@ -152,7 +157,7 @@ it("projects unknown OTLP spans atomically and returns safe resource/scope metad
   );
 });
 
-it("filters and keyset-paginates spans and traces with a frozen received window", async () => {
+it("filters every supported field on spans and traces and preserves full trace summaries", async () => {
   const { tenant, cookie } = await setup("filters");
   await upload(
     tenant,
@@ -235,6 +240,112 @@ it("filters and keyset-paginates spans and traces with a frozen received window"
   expect(traceSecond.items[0]?.traceRef).not.toBe(
     traceFirst.items[0]?.traceRef,
   );
+  // A has cart/OK and billing/error; B has cart/error plus a sibling.
+  await upload(tenant, [makeSpan(101, 11, { name: "cart-ok" })], "cart");
+  await upload(
+    tenant,
+    [makeSpan(101, 12, { name: "billing-error", status: { code: 2 } })],
+    "billing",
+  );
+  await upload(
+    tenant,
+    [
+      makeSpan(102, 13, { name: "percent%_span", status: { code: 2 } }),
+      makeSpan(102, 14, { name: "other-sibling", status: { code: 0 } }),
+    ],
+    "cart",
+  );
+  await upload(tenant, [makeSpan(103, 15, { name: "percentXXspan" })], "decoy");
+  const expectedMatches = (
+    endpoint: string,
+    spanIds: number[],
+    traceIds: number[],
+  ) =>
+    endpoint === "spans"
+      ? spanIds.map(span).sort()
+      : traceIds.map(trace).sort();
+  for (const endpoint of ["spans", "traces"]) {
+    const ids = async (query: string) =>
+      (await page(cookie, `${root}/${endpoint}?${query}`)).items
+        .map((item) => (endpoint === "spans" ? item.spanId : item.traceId))
+        .sort();
+    expect(await ids("service=cart")).toEqual(
+      expectedMatches(endpoint, [1, 2, 11, 13, 14], [10, 101, 102]),
+    );
+    for (const [status, spanIds, traceIds] of [
+      ["unset", [14], [102]],
+      ["ok", [2, 3, 4, 11, 15], [10, 11, 12, 101, 103]],
+      ["error", [1, 12, 13], [10, 101, 102]],
+    ] as const) {
+      expect(await ids(`status=${status}`)).toEqual(
+        expectedMatches(endpoint, [...spanIds], [...traceIds]),
+      );
+    }
+    expect(await ids(`traceId=${trace(101)}`)).toEqual(
+      expectedMatches(endpoint, [11, 12], [101]),
+    );
+    for (const term of ["%", "_", "%_"]) {
+      expect(await ids(`q=${encodeURIComponent(term)}`)).toEqual(
+        expectedMatches(endpoint, [13], [102]),
+      );
+    }
+  }
+  const directSpan = await page(cookie, `${root}/spans?spanId=${span(13)}`);
+  expect(directSpan.items.map((item) => item.spanId)).toEqual([span(13)]);
+  const persisted = await admin<
+    { trace_id: string; received_at: Date }[]
+  >`select trace_id, received_at from span_projection where tenant_id=${tenant.tenantId} and span_id=${span(13)}`;
+  expect(persisted).toHaveLength(1);
+  const instant = persisted[0]!.received_at.toISOString();
+  const next = new Date(persisted[0]!.received_at.getTime() + 1).toISOString();
+  const previous = new Date(
+    persisted[0]!.received_at.getTime() - 1,
+  ).toISOString();
+  for (const endpoint of ["spans", "traces"]) {
+    const request = async (query: string) =>
+      page(cookie, `${root}/${endpoint}?${query}`);
+    for (const [q, id] of [
+      ["percent%_span", trace(102)],
+      [trace(102), trace(102)],
+      [span(13), trace(102)],
+    ]) {
+      const result = await request(`q=${encodeURIComponent(q!)}`);
+      expect(result.items.map((item) => item.traceId)).toContain(id);
+      if (endpoint === "traces")
+        expect(result.items.find((item) => item.traceId === id)).toMatchObject({
+          spanCount: 2,
+          errorCount: 1,
+        });
+    }
+    expect(
+      (await request(`q=${encodeURIComponent("%_")}`)).items.every(
+        (item) => item.traceId === trace(102),
+      ),
+    ).toBe(true);
+    for (const status of ["unset", "ok", "error"]) {
+      const result = await request(`status=${status}&traceId=${trace(102)}`);
+      expect(result.items.length).toBe(status === "ok" ? 0 : 1);
+      if (endpoint === "traces" && result.items.length)
+        expect(result.items[0]).toMatchObject({ spanCount: 2, errorCount: 1 });
+    }
+    expect(
+      (await request(`service=cart&status=error&traceId=${trace(101)}`)).items,
+    ).toHaveLength(0);
+    const match = await request(
+      `service=cart&status=error&traceId=${trace(102)}`,
+    );
+    expect(match.items).toHaveLength(1);
+    if (endpoint === "traces")
+      expect(match.items[0]).toMatchObject({ spanCount: 2, errorCount: 1 });
+    const inclusive = await request(
+      `from=${encodeURIComponent(instant)}&to=${encodeURIComponent(next)}&traceId=${trace(102)}`,
+    );
+    expect(inclusive.items.length).toBeGreaterThan(0);
+    const exclusive = await request(
+      `from=${encodeURIComponent(previous)}&to=${encodeURIComponent(instant)}&traceId=${trace(102)}`,
+    );
+    expect(exclusive.items).toHaveLength(0);
+  }
 });
 
 it("rejects malformed or mismatched explorer queries without database leakage", async () => {
@@ -444,4 +555,430 @@ it("isolates tenants and catches up historical ledger in bounded cooldown batche
   expect((await fetch(`${server.baseUrl}${base(a.tenant)}/spans`)).status).toBe(
     401,
   );
+}, 120_000);
+
+it("globally sorts every supported span and trace column before keyset pagination", async () => {
+  const { tenant, cookie } = await setup("sorting");
+  const fixtures = [
+    {
+      t: 201,
+      s: 21,
+      name: "Alpha",
+      service: "Zulu",
+      status: 2,
+      duration: 1000,
+    },
+    {
+      t: 202,
+      s: 22,
+      name: "alpha",
+      service: "beta",
+      status: 1,
+      duration: 1000,
+    },
+    {
+      t: 203,
+      s: 23,
+      name: `B${"x".repeat(2100)}`,
+      service: `Long${"s".repeat(2100)}`,
+      status: 0,
+      duration: 3000,
+    },
+    { t: 204, s: 24, name: "zeta", service: null, status: 2, duration: null },
+    {
+      t: 205,
+      s: 25,
+      name: "Gamma",
+      service: "beta",
+      status: 1,
+      duration: 2000,
+    },
+  ];
+  for (const f of fixtures)
+    await upload(
+      tenant,
+      [
+        makeSpan(f.t, f.s, {
+          name: f.name,
+          status: { code: f.status },
+          endTimeUnixNano:
+            f.duration === null
+              ? "0"
+              : String(1700000000000000000n + BigInt(f.duration) * 1000000n),
+        }),
+      ],
+      f.service,
+    );
+  await upload(
+    tenant,
+    [makeSpan(201, 26, { name: "omega", status: { code: 2 } })],
+    "Zulu",
+  );
+  await upload(
+    tenant,
+    [makeSpan(201, 27, { name: "Aardvark", status: { code: 1 } })],
+    "Aardvark service",
+  );
+  const tied = [
+    { t: 206, s: 28, name: "Tie", service: "tie", status: 1, duration: 1000 },
+    { t: 207, s: 29, name: "tie", service: "tie", status: 1, duration: 1000 },
+  ];
+  await upload(
+    tenant,
+    tied.map((f) => makeSpan(f.t, f.s, { name: f.name })),
+    "tie",
+  );
+  const allFixtures = [...fixtures, ...tied];
+  const rows = await admin<
+    {
+      trace_id: string;
+      span_id: string;
+      trace_ref: string;
+      span_ref: string;
+      received_at: Date;
+    }[]
+  >`select trace_id, span_id, trace_ref, span_ref, received_at from span_projection where tenant_id=${tenant.tenantId}`;
+  expect(rows).toHaveLength(9);
+  const tieRows = rows.filter((row) =>
+    [span(28), span(29)].includes(row.span_id),
+  );
+  expect(tieRows).toHaveLength(2);
+  expect(tieRows[0]!.received_at.getTime()).toBe(
+    tieRows[1]!.received_at.getTime(),
+  );
+  const representatives = await page(
+    cookie,
+    `${base(tenant)}/traces?traceId=${trace(201)}`,
+  );
+  expect(representatives.items[0]).toMatchObject({
+    spanCount: 3,
+    errorCount: 2,
+    spanNames: ["Aardvark", "Alpha", "omega"],
+    serviceNames: ["Aardvark service", "Zulu"],
+  });
+  const fById = new Map(
+    [
+      ...allFixtures,
+      {
+        t: 201,
+        s: 27,
+        name: "Aardvark",
+        service: "Aardvark service",
+        status: 1,
+        duration: 1000,
+      },
+    ].map((f) => [span(f.s), f]),
+  );
+  const spanData = rows.map((row) => {
+    const f = fById.get(row.span_id) ?? {
+      t: 201,
+      s: 26,
+      name: "omega",
+      service: "Zulu",
+      status: 2,
+      duration: 1000,
+    };
+    return {
+      ref: row.span_ref,
+      name: f.name,
+      service: f.service,
+      status: ["unset", "ok", "error"][f.status]!,
+      duration: f.duration,
+      received: row.received_at.getTime(),
+      spans: 1,
+      errors: f.status === 2 ? 1 : 0,
+    };
+  });
+  const traceData = allFixtures.map((f) => {
+    const members = rows.filter((row) => row.trace_id === trace(f.t));
+    return {
+      ref: members[0]!.trace_ref,
+      name: f.t === 201 ? "Aardvark" : f.name,
+      service: f.t === 201 ? "Aardvark service" : f.service,
+      status: "",
+      duration: f.duration,
+      received: Math.max(...members.map((r) => r.received_at.getTime())),
+      spans: members.length,
+      errors: f.t === 201 ? 2 : f.status === 2 ? members.length : 0,
+    };
+  });
+  const orderings = [
+    ["newest", "received", -1],
+    ["oldest", "received", 1],
+    ["duration_desc", "duration", -1],
+    ["duration_asc", "duration", 1],
+    ["name_asc", "name", 1],
+    ["name_desc", "name", -1],
+    ["service_asc", "service", 1],
+    ["service_desc", "service", -1],
+  ] as const;
+  const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  for (const endpoint of ["spans", "traces"] as const) {
+    const data = endpoint === "spans" ? spanData : traceData;
+    const orderedRefs =
+      endpoint === "spans"
+        ? await admin<
+            { ref: string }[]
+          >`select span_ref as ref from span_projection where tenant_id=${tenant.tenantId} order by span_ref`
+        : await admin<
+            { ref: string }[]
+          >`select distinct trace_ref as ref from span_projection where tenant_id=${tenant.tenantId} order by ref`;
+    const refRank = new Map(orderedRefs.map((row, i) => [row.ref, i]));
+    const compareRef = (a: string, b: string) =>
+      refRank.get(a)! - refRank.get(b)!;
+    const options =
+      endpoint === "spans"
+        ? [
+            ...orderings,
+            ["status_asc", "status", 1] as const,
+            ["status_desc", "status", -1] as const,
+          ]
+        : [
+            ...orderings,
+            ["spans_asc", "spans", 1] as const,
+            ["spans_desc", "spans", -1] as const,
+            ["errors_asc", "errors", 1] as const,
+            ["errors_desc", "errors", -1] as const,
+          ];
+    for (const [sort, field, direction] of options) {
+      const expected = [...data]
+        .sort((a, b) => {
+          const av = a[field];
+          const bv = b[field];
+          if (av === null || bv === null)
+            return av === bv ? compareRef(a.ref, b.ref) : av === null ? 1 : -1;
+          const cmp =
+            typeof av === "string" && typeof bv === "string"
+              ? compareText(av.toLowerCase(), bv.toLowerCase())
+              : Number(av) - Number(bv);
+          return cmp === 0 ? compareRef(a.ref, b.ref) : direction * cmp;
+        })
+        .map((row) => row.ref);
+      let cursor: string | null = null;
+      const refs: string[] = [];
+      do {
+        const result: Page = await page(
+          cookie,
+          `${base(tenant)}/${endpoint}?sort=${sort}&limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        );
+        refs.push(
+          ...result.items.map((row) =>
+            endpoint === "spans" ? row.spanRef : row.traceRef,
+          ),
+        );
+        cursor = result.nextCursor;
+        expect(refs.length).toBeLessThanOrEqual(expected.length);
+      } while (cursor);
+      expect(refs, `${endpoint} ${sort}`).toEqual(expected);
+      expect(new Set(refs).size).toBe(expected.length);
+    }
+  }
+}, 120_000);
+
+it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort anchors before maintenance", async () => {
+  const { tenant, cookie } = await setup("cursor-v2");
+  const longName = `LongName${"n".repeat(2200)}`;
+  const longService = `LongService${"s".repeat(2200)}`;
+  await upload(tenant, [makeSpan(301, 31, { name: longName })], longService);
+  await upload(
+    tenant,
+    [makeSpan(302, 32, { name: `${longName}z` })],
+    `${longService}z`,
+  );
+  const persisted = await admin<
+    { received_at: Date }[]
+  >`select received_at from span_projection where tenant_id=${tenant.tenantId} order by received_at`;
+  expect(persisted).toHaveLength(2);
+  const from = new Date(
+    persisted[0]!.received_at.getTime() - 1000,
+  ).toISOString();
+  const to = new Date(
+    persisted.at(-1)!.received_at.getTime() + 1000,
+  ).toISOString();
+  const encode = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const decode = (value: string) =>
+    JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+  for (const endpoint of ["spans", "traces"] as const) {
+    for (const sort of ["newest", "oldest", "duration_desc"]) {
+      const path = `${base(tenant)}/${endpoint}?sort=${sort}&limit=1&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+      const first = await page(cookie, path);
+      expect(first.nextCursor).toBeTruthy();
+      const next = await page(
+        cookie,
+        `${path}&cursor=${encodeURIComponent(first.nextCursor!)}`,
+      );
+      const last = first.items[0]!;
+      const old = encode({
+        v: 1,
+        environmentId: tenant.environmentId,
+        type: endpoint === "spans" ? "span" : "trace",
+        window: { from, to },
+        filters: JSON.stringify({ sort }),
+        sort,
+        value:
+          sort === "duration_desc"
+            ? last.durationMs
+            : endpoint === "spans"
+              ? last.receivedAt
+              : (last as Item & { lastReceivedAt: string }).lastReceivedAt,
+        ref: endpoint === "spans" ? last.spanRef : last.traceRef,
+      });
+      const legacy = await page(
+        cookie,
+        `${path}&cursor=${encodeURIComponent(old)}`,
+      );
+      expect(legacy.items).toEqual(next.items);
+    }
+    for (const sort of ["name_asc", "service_asc"]) {
+      const q = "Long";
+      const path = `${base(tenant)}/${endpoint}?sort=${sort}&q=${q}&limit=1&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+      const first = await page(cookie, path);
+      expect(first.nextCursor).toBeTruthy();
+      expect(first.nextCursor!.length).toBeLessThanOrEqual(2000);
+      const decoded = decode(first.nextCursor!);
+      expect(decoded.v).toBe(2);
+      expect(JSON.stringify(decoded)).not.toContain(longName);
+      expect(JSON.stringify(decoded)).not.toContain(longService);
+      expect(JSON.stringify(decoded)).not.toContain(q);
+      expect(
+        (
+          await page(
+            cookie,
+            `${path}&cursor=${encodeURIComponent(first.nextCursor!)}`,
+          )
+        ).items,
+      ).toHaveLength(1);
+      for (const malformed of [
+        { ...decoded, v: 3 },
+        { ...decoded, type: endpoint === "spans" ? "trace" : "span" },
+        { ...decoded, key: { kind: "number", value: "NaN" } },
+      ])
+        expect(
+          (
+            await getRaw(
+              server,
+              cookie,
+              `${path}&cursor=${encodeURIComponent(encode(malformed))}`,
+            )
+          ).status,
+        ).toBe(400);
+      expect(
+        (
+          await getRaw(
+            server,
+            cookie,
+            `${path.replace(`sort=${sort}`, "sort=name_desc")}&cursor=${encodeURIComponent(first.nextCursor!)}`,
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await getRaw(
+            server,
+            cookie,
+            `${path.replace("q=Long", "q=other")}&cursor=${encodeURIComponent(first.nextCursor!)}`,
+          )
+        ).status,
+      ).toBe(400);
+    }
+    const wrongSort = endpoint === "spans" ? "spans_asc" : "status_asc";
+    expect(
+      (
+        await getRaw(
+          server,
+          cookie,
+          `${base(tenant)}/${endpoint}?sort=${wrongSort}`,
+        )
+      ).status,
+    ).toBe(400);
+  }
+  const path = `${base(tenant)}/spans?sort=name_asc&limit=1`;
+  const first = await page(cookie, path);
+  const anchor = first.items[0]!;
+  await admin`update span_projection_cursor set last_seq=0, attempted_at=null where tenant_id=${tenant.tenantId} and project_id=${tenant.projectId} and environment_id=${tenant.environmentId}`;
+  const before =
+    await admin`select last_seq, attempted_at from span_projection_cursor where tenant_id=${tenant.tenantId}`;
+  await admin`delete from span_projection where tenant_id=${tenant.tenantId} and trace_ref=${anchor.traceRef} and span_ref=${anchor.spanRef}`;
+  expect(
+    (
+      await getRaw(
+        server,
+        cookie,
+        `${path}&cursor=${encodeURIComponent(first.nextCursor!)}`,
+      )
+    ).status,
+  ).toBe(400);
+  const after =
+    await admin`select last_seq, attempted_at from span_projection_cursor where tenant_id=${tenant.tenantId}`;
+  expect(after).toEqual(before);
+  for (const endpoint of ["spans", "traces"] as const) {
+    for (const sort of ["name_asc", "service_asc"] as const) {
+      for (const mutation of ["missing", "changed"] as const) {
+        const scoped = await setup(`stale-${endpoint}-${sort}-${mutation}`);
+        await upload(
+          scoped.tenant,
+          [makeSpan(401, 41, { name: "a-first" })],
+          "a-service",
+        );
+        await upload(
+          scoped.tenant,
+          [makeSpan(402, 42, { name: "z-second" })],
+          "z-service",
+        );
+        const windowFrom = new Date(Date.now() - 86_400_000).toISOString();
+        const windowTo = new Date(Date.now() + 86_400_000).toISOString();
+        const requestPath = `${base(scoped.tenant)}/${endpoint}?sort=${sort}&limit=1&from=${encodeURIComponent(windowFrom)}&to=${encodeURIComponent(windowTo)}`;
+        const issued = await page(scoped.cookie, requestPath);
+        expect(issued.nextCursor).toBeTruthy();
+        const issuedAnchor = issued.items[0]!;
+        expect(issuedAnchor.traceId).toBe(trace(401));
+        if (mutation === "missing") {
+          await admin`delete from span_projection where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef}`;
+        } else {
+          const original = await admin<
+            { name: string; service_name: string }[]
+          >`select name, service_name from span_projection where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef} and received_at >= ${windowFrom}::timestamptz and received_at < ${windowTo}::timestamptz`;
+          expect(original).toMatchObject([
+            { name: "a-first", service_name: "a-service" },
+          ]);
+          await upload(
+            scoped.tenant,
+            [makeSpan(401, 41, { name: "zz-changed" })],
+            "zz-service",
+          );
+          const changed = await admin<
+            { name: string; service_name: string }[]
+          >`select name, service_name from span_projection where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef} and received_at >= ${windowFrom}::timestamptz and received_at < ${windowTo}::timestamptz`;
+          expect(changed).toMatchObject([
+            { name: "zz-changed", service_name: "zz-service" },
+          ]);
+          expect(
+            changed[0]![sort === "name_asc" ? "name" : "service_name"],
+          ).not.toBe(
+            original[0]![sort === "name_asc" ? "name" : "service_name"],
+          );
+        }
+        await admin`update span_projection_cursor set last_seq=0, attempted_at=null where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+        const snapshot =
+          await admin`select last_seq, attempted_at from span_projection_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+        expect(
+          (
+            await getRaw(
+              server,
+              scoped.cookie,
+              `${requestPath}&cursor=${encodeURIComponent(issued.nextCursor!)}`,
+            )
+          ).status,
+          `${endpoint} ${sort} ${mutation}`,
+        ).toBe(400);
+        const unchanged =
+          await admin`select last_seq, attempted_at from span_projection_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+        expect(unchanged, `${endpoint} ${sort} ${mutation}`).toEqual(snapshot);
+      }
+    }
+  }
 }, 120_000);

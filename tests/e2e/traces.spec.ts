@@ -120,6 +120,96 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     "data-trace-ref",
     firstRef!,
   );
+  for (const field of [
+    "name",
+    "service",
+    "received",
+    "duration",
+    "spans",
+    "errors",
+  ]) {
+    await expect(page.getByTestId(`sort-header-trace-${field}`)).toBeVisible();
+  }
+  const nameHeader = page.getByTestId("sort-header-trace-name");
+  await expect(nameHeader).toHaveAttribute("aria-label", /sort by trace.*asc/i);
+  const nameResponse = page.waitForResponse(
+    (response) =>
+      isTraceResponse(response.url()) &&
+      new URL(response.url()).searchParams.get("sort") === "name_asc",
+  );
+  await nameHeader.click();
+  const orderedTraces = (await (await nameResponse).json()) as {
+    items: { traceRef: string }[];
+  };
+  await expect(page).toHaveURL(/[?&]sort=name_asc/);
+  await expect
+    .poll(() =>
+      page
+        .getByTestId("trace-row")
+        .evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("data-trace-ref")),
+        ),
+    )
+    .toEqual(orderedTraces.items.map((row) => row.traceRef));
+  await expect(nameHeader).toHaveAttribute("aria-pressed", "true");
+  await expect(nameHeader).toHaveAttribute(
+    "aria-label",
+    /sorted asc.*sort desc/i,
+  );
+  await expect(page.getByTestId("sort-icon-trace-name")).toHaveAttribute(
+    "data-direction",
+    "asc",
+  );
+  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
+  await nameHeader.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/[?&]sort=name_desc/);
+  await expect(page.getByTestId("sort-icon-trace-name")).toHaveAttribute(
+    "data-direction",
+    "desc",
+  );
+  await page.keyboard.press("Space");
+  await expect(page).toHaveURL(/[?&]sort=name_asc/);
+  await page.getByTestId("pagination-older").click();
+  await expect(page).toHaveURL(/[?&]cursor=/);
+  await page.getByTestId("sort-header-trace-spans").click();
+  await expect(page).toHaveURL(/[?&]sort=spans_desc/);
+  await expect(page).not.toHaveURL(/[?&](cursor|windowFrom|windowTo)=/);
+  await expect(page.getByTestId("trace-sort")).toHaveValue("spans_desc");
+  const spanRequests: string[] = [];
+  const observeSpan = (request: import("@playwright/test").Request) => {
+    if (
+      new URL(request.url()).pathname ===
+      `/api/environments/${tenant.environmentId}/spans`
+    )
+      spanRequests.push(request.url());
+  };
+  page.on("request", observeSpan);
+  await page.getByTestId("trace-tab-spans").click();
+  await expect(page).toHaveURL(/[?&]tab=spans/);
+  await expect(page).not.toHaveURL(/[?&]sort=spans_desc/);
+  await expect(page.getByTestId("span-row").first()).toBeVisible();
+  expect(
+    spanRequests.every(
+      (url) => new URL(url).searchParams.get("sort") !== "spans_desc",
+    ),
+  ).toBe(true);
+  page.off("request", observeSpan);
+  for (const field of ["name", "service", "received", "duration", "status"]) {
+    await expect(page.getByTestId(`sort-header-span-${field}`)).toBeVisible();
+  }
+  await page.getByTestId("sort-header-span-status").click();
+  await expect(page).toHaveURL(/[?&]sort=status_asc/);
+  await expect(page.getByTestId("sort-icon-span-status")).toHaveAttribute(
+    "data-direction",
+    "asc",
+  );
+  await expect(page.getByTestId("trace-sort")).toHaveValue("status_asc");
+  await page.getByTestId("sort-header-span-name").click();
+  await expect(page).toHaveURL(/[?&]sort=name_asc/);
+  await page.getByTestId("trace-tab-traces").click();
+  await expect(page).toHaveURL(/[?&]sort=name_asc/);
+  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
   const explorerPath = `/projects/${tenant.projectId}/environments/${tenant.environmentId}/traces`;
   const queryRequests: string[] = [];
   const observeRequest = (request: import("@playwright/test").Request) => {
@@ -272,6 +362,14 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await page.getByTestId("back-to-traces").click();
   await expect(page.getByTestId("trace-explorer")).toBeVisible();
   await expect(page.getByTestId("trace-filters-open")).toBeVisible();
+  await expect(page.getByTestId("trace-sort")).toBeVisible();
+  await choose(
+    page.getByTestId("trace-sort"),
+    page,
+    "service_asc",
+    "Service A–Z",
+  );
+  await expect(page).toHaveURL(/[?&]sort=service_asc/);
   await page.getByTestId("trace-filters-open").click();
   await expect(page.getByTestId("trace-filters-sheet")).toBeVisible();
   await page.keyboard.press("Escape");

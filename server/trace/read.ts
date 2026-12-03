@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {
   SpansQuery,
+  SpanSort,
+  TraceSort,
   TracesQuery,
   TraceWindow,
   SpanSummary,
@@ -11,50 +14,152 @@ import type { TenantTx } from "../utils/tenant";
 
 const bad = () =>
   createError({ statusCode: 400, statusMessage: "Invalid trace query" });
-const cursorSchema = z.object({
-  v: z.literal(1),
-  environmentId: z.string(),
-  type: z.enum(["span", "trace"]),
-  window: z.object({
+const refSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+const windowSchema = z
+  .object({
     from: z.string().datetime({ offset: true }),
     to: z.string().datetime({ offset: true }),
-  }),
-  filters: z.string(),
-  sort: z.enum(["newest", "oldest", "duration_desc"]),
-  value: z.union([z.string(), z.number(), z.null()]),
-  ref: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
-});
-type Cursor = z.infer<typeof cursorSchema>;
-/** Validate cursor binding and freeze the effective window before maintenance. */
-export function prepareTraceQuery(
-  environmentId: string,
+  })
+  .strict();
+const legacySchema = z
+  .object({
+    v: z.literal(1),
+    environmentId: z.string(),
+    type: z.enum(["span", "trace"]),
+    window: windowSchema,
+    filters: z.string(),
+    sort: z.enum(["newest", "oldest", "duration_desc"]),
+    value: z.union([z.string(), z.number().finite(), z.null()]),
+    ref: refSchema,
+  })
+  .strict();
+const keySchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("timestamp"),
+      value: z.string().datetime({ offset: true }),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("number"),
+      value: z.number().finite().nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("status"),
+      value: z.enum(["error", "ok", "unset"]),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("text"),
+      fingerprint: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .nullable(),
+    })
+    .strict(),
+]);
+const v2Schema = z
+  .object({
+    v: z.literal(2),
+    environmentId: z.string(),
+    type: z.enum(["span", "trace"]),
+    window: windowSchema,
+    filterDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    sort: z.string(),
+    key: keySchema,
+    traceRef: refSchema,
+    spanRef: refSchema.optional(),
+  })
+  .strict();
+type Key = z.infer<typeof keySchema>;
+type Sort = SpansQuery["sort"] | TracesQuery["sort"];
+const hash = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+function kind(sort: Sort): Key["kind"] {
+  if (sort === "newest" || sort === "oldest") return "timestamp";
+  if (sort.startsWith("name_") || sort.startsWith("service_")) return "text";
+  if (sort.startsWith("status_")) return "status";
+  return "number";
+}
+function digest(type: "span" | "trace", query: SpansQuery | TracesQuery) {
+  return hash(
+    JSON.stringify([
+      type,
+      query.q ?? null,
+      query.service ?? null,
+      query.status ?? null,
+      query.traceId ?? null,
+      ("spanId" in query ? query.spanId : undefined) ?? null,
+    ]),
+  );
+}
+function parseCursor(
+  cursor: string | undefined,
+  chain: LedgerContext,
   query: SpansQuery | TracesQuery,
   type: "span" | "trace",
 ) {
-  const { cursor, from, to, limit, ...filters } = query;
+  const filters = Object.fromEntries(
+    Object.entries(query).filter(
+      ([key]) => !["cursor", "from", "to", "limit"].includes(key),
+    ),
+  );
   const binding = JSON.stringify(filters);
-  let parsed: Cursor | undefined;
+  let parsed:
+    z.infer<typeof legacySchema> | z.infer<typeof v2Schema> | undefined;
   if (cursor) {
     try {
       if (!/^[A-Za-z0-9_-]+$/.test(cursor)) throw bad();
-      parsed = cursorSchema.parse(
-        JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")),
+      const raw: unknown = JSON.parse(
+        Buffer.from(cursor, "base64url").toString("utf8"),
       );
+      parsed = z.union([legacySchema, v2Schema]).parse(raw);
     } catch {
       throw bad();
     }
     if (
-      parsed.environmentId !== environmentId ||
+      parsed.environmentId !== chain.environmentId ||
       parsed.type !== type ||
-      parsed.filters !== binding ||
-      parsed.sort !== query.sort ||
-      (query.sort === "duration_desc"
-        ? parsed.value !== null && typeof parsed.value !== "number"
-        : typeof parsed.value !== "string" ||
-          !Number.isFinite(Date.parse(parsed.value)))
+      parsed.sort !== query.sort
     )
       throw bad();
+    validateBinding(parsed, binding, query, type);
   }
+  return parsed;
+}
+function validateBinding(
+  parsed: z.infer<typeof legacySchema> | z.infer<typeof v2Schema>,
+  binding: string,
+  query: SpansQuery | TracesQuery,
+  type: "span" | "trace",
+) {
+  if (parsed.v === 1) {
+    const validValue =
+      parsed.sort === "duration_desc"
+        ? parsed.value === null || typeof parsed.value === "number"
+        : typeof parsed.value === "string" &&
+          Number.isFinite(Date.parse(parsed.value));
+    if (parsed.filters !== binding || !validValue) throw bad();
+  } else if (
+    parsed.filterDigest !== digest(type, query) ||
+    parsed.key.kind !== kind(query.sort) ||
+    (type === "span") !== Boolean(parsed.spanRef)
+  )
+    throw bad();
+}
+/** Validate and resolve cursor before maintenance. */
+export async function prepareTraceQuery(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: SpansQuery | TracesQuery,
+  type: "span" | "trace",
+) {
+  const { from, to, limit } = query;
+  const parsed = parseCursor(query.cursor, chain, query, type);
   const now = new Date();
   const window: TraceWindow = {
     from: from
@@ -73,8 +178,76 @@ export function prepareTraceQuery(
   const delta = Date.parse(window.to) - Date.parse(window.from);
   if (!Number.isFinite(delta) || delta <= 0 || delta > 31 * 86400000)
     throw bad();
-  return { window, parsed, binding, limit };
+  const { value, ref } = await resolveAnchor(
+    tx,
+    chain,
+    query,
+    type,
+    window,
+    parsed,
+  );
+  return { window, limit, value, ref, filterDigest: digest(type, query) };
 }
+async function resolveAnchor(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: SpansQuery | TracesQuery,
+  type: "span" | "trace",
+  window: TraceWindow,
+  parsed: ReturnType<typeof parseCursor>,
+) {
+  let value: string | number | null | undefined;
+  let ref: string | undefined;
+  if (parsed?.v === 1) {
+    value = parsed.value;
+    ref = parsed.ref;
+  }
+  if (parsed?.v === 2) {
+    ref = type === "span" ? parsed.spanRef : parsed.traceRef;
+    if (parsed.key.kind !== "text") value = parsed.key.value;
+    else {
+      value = await resolveTextAnchor(tx, chain, query, type, window, {
+        ...parsed,
+        key: parsed.key,
+      });
+    }
+  }
+  return { value, ref };
+}
+
+async function resolveTextAnchor(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: SpansQuery | TracesQuery,
+  type: "span" | "trace",
+  window: TraceWindow,
+  parsed: z.infer<typeof v2Schema> & { key: Extract<Key, { kind: "text" }> },
+) {
+  const expression = query.sort.startsWith("name_")
+    ? sql`name`
+    : sql`service_name`;
+  const normalized =
+    type === "span"
+      ? sql`lower(${expression}) collate "C"`
+      : sql`lower(min(${expression} collate "C")) collate "C"`;
+  const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${parsed.traceRef} and received_at >= ${window.from}::timestamptz and received_at < ${window.to}::timestamptz`;
+  const result = await tx.execute(
+    type === "span"
+      ? sql`select ${normalized} as value from span_projection where ${where} and span_ref=${parsed.spanRef}`
+      : sql`select ${normalized} as value from span_projection where ${where} having count(*) > 0`,
+  );
+  const rows = z
+    .array(z.object({ value: z.string().nullable() }))
+    .parse(result);
+  if (
+    rows.length !== 1 ||
+    (rows[0]!.value === null ? null : hash(rows[0]!.value)) !==
+      parsed.key.fingerprint
+  )
+    throw bad();
+  return rows[0]!.value;
+}
+type Prepared = Awaited<ReturnType<typeof prepareTraceQuery>>;
 function filters(
   chain: LedgerContext,
   query: SpansQuery | TracesQuery,
@@ -100,25 +273,22 @@ function filters(
   }
   return sql.join(parts, sql` and `);
 }
-function order(sort: SpansQuery["sort"], value: SQL, ref: SQL) {
-  return sort === "oldest"
-    ? sql`${value} asc, ${ref} asc`
+function ascending(sort: Sort) {
+  return sort === "oldest" || sort.endsWith("_asc");
+}
+function order(sort: Sort, value: SQL, ref: SQL) {
+  return ascending(sort)
+    ? sql`${value} asc nulls last, ${ref} asc`
     : sql`${value} desc nulls last, ${ref} asc`;
 }
-function after(
-  sort: SpansQuery["sort"],
-  value: SQL,
-  ref: SQL,
-  cursor: Cursor | undefined,
-) {
-  if (!cursor) return sql`true`;
-  if (sort === "duration_desc")
-    return cursor.value === null
-      ? sql`${value} is null and ${ref}>${cursor.ref}`
-      : sql`(${value}<${cursor.value} or ${value} is null or (${value}=${cursor.value} and ${ref}>${cursor.ref}))`;
-  return sort === "oldest"
-    ? sql`(${value}>${cursor.value}::timestamptz or (${value}=${cursor.value}::timestamptz and ${ref}>${cursor.ref}))`
-    : sql`(${value}<${cursor.value}::timestamptz or (${value}=${cursor.value}::timestamptz and ${ref}>${cursor.ref}))`;
+function after(sort: Sort, value: SQL, ref: SQL, p: Prepared) {
+  if (!p.ref) return sql`true`;
+  if (p.value === null) return sql`${value} is null and ${ref}>${p.ref}`;
+  const v =
+    kind(sort) === "timestamp" ? sql`${p.value}::timestamptz` : sql`${p.value}`;
+  return ascending(sort)
+    ? sql`(${value}>${v} or ${value} is null or (${value}=${v} and ${ref}>${p.ref}))`
+    : sql`(${value}<${v} or ${value} is null or (${value}=${v} and ${ref}>${p.ref}))`;
 }
 const dateString = z
   .union([z.date(), z.string()])
@@ -154,29 +324,83 @@ const traceRow = z.object({
   spanNames: z.array(z.string()),
 });
 const spanColumns = sql`trace_ref as "traceRef", span_ref as "spanRef", trace_id as "traceId", span_id as "spanId", parent_span_id as "parentSpanId", name, kind, service_name as "serviceName", scope_name as "scopeName", scope_version as "scopeVersion", started_at as "startedAt", ended_at as "endedAt", received_at as "receivedAt", duration_ms as "durationMs", status`;
-const aggregate = sql`trace_ref as "traceRef", min(trace_id) as "traceId", min(started_at) as "firstStartedAt", max(ended_at) as "lastEndedAt", max(received_at) as "lastReceivedAt", case when max(ended_at)>=min(started_at) then (extract(epoch from (max(ended_at)-min(started_at)))*1000)::float8 end as "durationMs", count(*)::int as "spanCount", count(*) filter (where status='error')::int as "errorCount", count(*) filter (where parent_span_id is null)::int as "rootCount", coalesce((array_agg(distinct service_name order by service_name) filter (where service_name is not null))[1:20], array[]::text[]) as "serviceNames", (array_agg(distinct name order by name))[1:20] as "spanNames"`;
+const aggregate = sql`trace_ref as "traceRef", min(trace_id) as "traceId", min(started_at) as "firstStartedAt", max(ended_at) as "lastEndedAt", max(received_at) as "lastReceivedAt", case when max(ended_at)>=min(started_at) then (extract(epoch from (max(ended_at)-min(started_at)))*1000)::float8 end as "durationMs", count(*)::int as "spanCount", count(*) filter (where status='error')::int as "errorCount", count(*) filter (where parent_span_id is null)::int as "rootCount", coalesce((array_agg(distinct service_name collate "C" order by service_name collate "C") filter (where service_name is not null))[1:20], array[]::text[]) as "serviceNames", (array_agg(distinct name collate "C" order by name collate "C"))[1:20] as "spanNames"`;
 function encode(
   chain: LedgerContext,
   type: "span" | "trace",
-  window: TraceWindow,
-  binding: string,
-  sort: SpansQuery["sort"],
-  value: string | number | null,
-  ref: string,
+  p: Prepared,
+  sort: Sort,
+  key: Key,
+  traceRef: string,
+  spanRef?: string,
 ) {
   return Buffer.from(
     JSON.stringify({
-      v: 1,
+      v: 2,
       environmentId: chain.environmentId,
       type,
-      window,
-      filters: binding,
+      window: p.window,
+      filterDigest: p.filterDigest,
       sort,
-      value,
-      ref,
+      key,
+      traceRef,
+      ...(spanRef ? { spanRef } : {}),
     }),
   ).toString("base64url");
 }
+function makeKey(sort: Sort, value: string | number | null): Key {
+  switch (kind(sort)) {
+    case "timestamp":
+      return { kind: "timestamp", value: dateString.parse(value) };
+    case "number":
+      return {
+        kind: "number",
+        value: z.number().finite().nullable().parse(value),
+      };
+    case "status":
+      return {
+        kind: "status",
+        value: z.enum(["error", "ok", "unset"]).parse(value),
+      };
+    case "text":
+      return {
+        kind: "text",
+        fingerprint: value === null ? null : hash(z.string().parse(value)),
+      };
+  }
+}
+const spanValue: Record<SpanSort, SQL> = {
+  newest: sql`received_at`,
+  oldest: sql`received_at`,
+  duration_desc: sql`duration_ms`,
+  duration_asc: sql`duration_ms`,
+  name_asc: sql`lower(name) collate "C"`,
+  name_desc: sql`lower(name) collate "C"`,
+  service_asc: sql`lower(service_name) collate "C"`,
+  service_desc: sql`lower(service_name) collate "C"`,
+  status_asc: sql`status collate "C"`,
+  status_desc: sql`status collate "C"`,
+};
+const traceValue: Record<TraceSort, SQL> = {
+  newest: sql`"lastReceivedAt"`,
+  oldest: sql`"lastReceivedAt"`,
+  duration_desc: sql`"durationMs"`,
+  duration_asc: sql`"durationMs"`,
+  name_asc: sql`lower("spanNames"[1]) collate "C"`,
+  name_desc: sql`lower("spanNames"[1]) collate "C"`,
+  service_asc: sql`lower("serviceNames"[1]) collate "C"`,
+  service_desc: sql`lower("serviceNames"[1]) collate "C"`,
+  spans_asc: sql`"spanCount"`,
+  spans_desc: sql`"spanCount"`,
+  errors_asc: sql`"errorCount"`,
+  errors_desc: sql`"errorCount"`,
+};
+const sortValue = z.union([
+  z.date().transform((v) => v.toISOString()),
+  z.string(),
+  z.number(),
+  z.null(),
+]);
 function pageResult<T>(
   rows: T[],
   limit: number,
@@ -196,41 +420,38 @@ export async function listSpans(
   tx: TenantTx,
   chain: LedgerContext,
   query: SpansQuery,
-  p: ReturnType<typeof prepareTraceQuery>,
+  p: Prepared,
 ) {
-  const value =
-      query.sort === "duration_desc" ? sql`duration_ms` : sql`received_at`,
+  const value = spanValue[query.sort],
     ref = sql`span_ref`;
   const result = await tx.execute(
-    sql`select ${spanColumns} from span_projection where ${filters(chain, query, p.window)} and ${after(query.sort, value, ref, p.parsed)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+    sql`select ${spanColumns}, ${value} as "sortValue" from span_projection where ${filters(chain, query, p.window)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
-  const rows = z
-    .array(spanRow)
-    .parse(result)
-    .slice(0, p.limit + 1);
-  return pageResult(rows, p.limit, p.window, (last) =>
+  const rows = z.array(spanRow.extend({ sortValue })).parse(result);
+  const resultPage = pageResult(rows, p.limit, p.window, (last) =>
     encode(
       chain,
       "span",
-      p.window,
-      p.binding,
+      p,
       query.sort,
-      query.sort === "duration_desc" ? last.durationMs : last.receivedAt,
+      makeKey(query.sort, last.sortValue),
+      last.traceRef,
       last.spanRef,
     ),
   );
+  return {
+    ...resultPage,
+    items: resultPage.items.map((row) => spanRow.parse(row)),
+  };
 }
 /** List trace summaries after filtering matching spans. */
 export async function listTraces(
   tx: TenantTx,
   chain: LedgerContext,
   query: TracesQuery,
-  p: ReturnType<typeof prepareTraceQuery>,
+  p: Prepared,
 ) {
-  const value =
-      query.sort === "duration_desc"
-        ? sql`"durationMs"`
-        : sql`"lastReceivedAt"`,
+  const value = traceValue[query.sort],
     ref = sql`"traceRef"`;
   const windowFilter = filters(
     chain,
@@ -238,20 +459,23 @@ export async function listTraces(
     p.window,
   );
   const result = await tx.execute(
-    sql`with candidates as (select distinct trace_ref from span_projection where ${filters(chain, query, p.window)}), grouped as (select ${aggregate} from span_projection where ${windowFilter} and trace_ref in (select trace_ref from candidates) group by trace_ref) select * from grouped where ${after(query.sort, value, ref, p.parsed)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+    sql`with candidates as (select distinct trace_ref from span_projection where ${filters(chain, query, p.window)}), grouped as (select ${aggregate} from span_projection where ${windowFilter} and trace_ref in (select trace_ref from candidates) group by trace_ref) select *, ${value} as "sortValue" from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
-  const rows = z.array(traceRow).parse(result);
-  return pageResult(rows, p.limit, p.window, (last) =>
+  const rows = z.array(traceRow.extend({ sortValue })).parse(result);
+  const resultPage = pageResult(rows, p.limit, p.window, (last) =>
     encode(
       chain,
       "trace",
-      p.window,
-      p.binding,
+      p,
       query.sort,
-      query.sort === "duration_desc" ? last.durationMs : last.lastReceivedAt,
+      makeKey(query.sort, last.sortValue),
       last.traceRef,
     ),
   );
+  return {
+    ...resultPage,
+    items: resultPage.items.map((row) => traceRow.parse(row)),
+  };
 }
 /** Return bounded observed spans and summary for one trace. */
 export async function detail(

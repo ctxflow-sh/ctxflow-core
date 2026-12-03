@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SortableHeader from "@/components/views/SortableHeader.vue";
+import { SPAN_SORT_OPTIONS } from "#shared/trace-read";
 import { Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
 import type { SpanSummary } from "#shared/trace-read";
@@ -6,11 +8,13 @@ import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
 import { rememberTraceList } from "./list-state";
 const props = defineProps<{
+  sort: string;
   rows: SpanSummary[];
   base: string;
   query: Record<string, string>;
 }>();
 const { copy } = useClipboard();
+defineEmits<{ sort: [value: string] }>();
 </script>
 <template>
   <div
@@ -20,8 +24,41 @@ const { copy } = useClipboard();
     <div
       class="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_9rem_6rem_5rem_5rem] gap-3 border-b px-4 py-2 text-xs text-muted-foreground md:grid"
     >
-      <span>Span</span><span>Service</span><span>Received</span
-      ><span>Duration</span><span>Status</span><span>Trace</span>
+      <SortableHeader
+        type="span"
+        field="name"
+        :current="sort"
+        :options="SPAN_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="span"
+        field="service"
+        :current="sort"
+        :options="SPAN_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="span"
+        field="received"
+        :current="sort"
+        :options="SPAN_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="span"
+        field="duration"
+        :current="sort"
+        :options="SPAN_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="span"
+        field="status"
+        :current="sort"
+        :options="SPAN_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      /><span>Trace</span>
     </div>
     <ul class="divide-y">
       <li

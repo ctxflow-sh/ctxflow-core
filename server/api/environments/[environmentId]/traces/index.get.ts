@@ -4,11 +4,11 @@ import { listTraces, prepareTraceQuery } from "../../../../trace/read";
 export default defineEventHandler((event) =>
   readTrace(
     event,
-    (chain) => {
+    async (tx, chain) => {
       const query = parseTraceQuery(tracesQuerySchema, getQuery(event));
       return {
         query,
-        prepared: prepareTraceQuery(chain.environmentId, query, "trace"),
+        prepared: await prepareTraceQuery(tx, chain, query, "trace"),
       };
     },
     async (tx, chain, indexing, { query, prepared }) => ({

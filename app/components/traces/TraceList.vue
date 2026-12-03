@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SortableHeader from "@/components/views/SortableHeader.vue";
+import { TRACE_SORT_OPTIONS } from "#shared/trace-read";
 import { Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
 import type { TraceSummary } from "#shared/trace-read";
@@ -6,11 +8,13 @@ import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
 import { rememberTraceList } from "./list-state";
 const props = defineProps<{
+  sort: string;
   rows: TraceSummary[];
   base: string;
   query: Record<string, string>;
 }>();
 const { copy } = useClipboard();
+defineEmits<{ sort: [value: string] }>();
 </script>
 <template>
   <div
@@ -20,8 +24,48 @@ const { copy } = useClipboard();
     <div
       class="hidden grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_9rem_7rem_4rem_4rem] gap-3 border-b px-4 py-2 text-xs text-muted-foreground md:grid"
     >
-      <span>Trace</span><span>Services</span><span>Received</span
-      ><span>Observed duration</span><span>Spans</span><span>Errors</span>
+      <SortableHeader
+        type="trace"
+        field="name"
+        :current="sort"
+        :options="TRACE_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="trace"
+        field="service"
+        :current="sort"
+        :options="TRACE_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="trace"
+        field="received"
+        :current="sort"
+        :options="TRACE_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="trace"
+        field="duration"
+        :current="sort"
+        :options="TRACE_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="trace"
+        field="spans"
+        :current="sort"
+        :options="TRACE_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
+      <SortableHeader
+        type="trace"
+        field="errors"
+        :current="sort"
+        :options="TRACE_SORT_OPTIONS"
+        @sort="$emit('sort', $event)"
+      />
     </div>
     <ul class="divide-y">
       <li

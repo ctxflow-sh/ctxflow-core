@@ -8,7 +8,7 @@ import { catchUp } from "./backfill";
 /** Authorize and execute a bounded environment-scoped trace read. */
 export async function readTrace<P, T>(
   event: H3Event,
-  prepare: (chain: LedgerContext) => P,
+  prepare: (tx: TenantTx, chain: LedgerContext) => P | Promise<P>,
   read: (
     tx: TenantTx,
     chain: LedgerContext,
@@ -28,8 +28,8 @@ export async function readTrace<P, T>(
       ctx,
       environmentId,
       async (tx, chain) => {
-        const prepared = prepare(chain);
         await tx.execute(sql`set local statement_timeout = '3s'`);
+        const prepared = await prepare(tx, chain);
         const indexing = await catchUp(tx, chain);
         try {
           const value = await tx.transaction((inner) =>

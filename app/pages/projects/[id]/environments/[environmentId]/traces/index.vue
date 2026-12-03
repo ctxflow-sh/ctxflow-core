@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import type { SpanPage, TracePage } from "#shared/trace-read";
-import { tracesQuerySchema } from "#shared/trace-read";
+import {
+  tracesQuerySchema,
+  spansQuerySchema,
+  TRACE_SORT_OPTIONS,
+  SPAN_SORT_OPTIONS,
+} from "#shared/trace-read";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import {
@@ -69,13 +74,23 @@ function validWindow(
     end - start <= MAX_WINDOW
   );
 }
+function validSortOrFilter(
+  key: (typeof queryKeys)[number],
+  value: string,
+  tab: string | undefined,
+) {
+  const schema =
+    key === "sort" && tab === "spans"
+      ? spansQuerySchema.shape.sort
+      : tracesQuerySchema.shape[key];
+  return schema.safeParse(value).success;
+}
 function canonicalFilters(raw: Record<string, string>) {
   const next: Record<string, string> = {};
   let changedBinding = false;
   for (const key of queryKeys) {
     const value = raw[key];
-    const valid =
-      value && tracesQuerySchema.shape[key].safeParse(value).success;
+    const valid = value && validSortOrFilter(key, value, raw.tab);
     if (
       valid &&
       !(key === "limit" && !["10", "25", "50", "100"].includes(value))
@@ -230,6 +245,9 @@ function switchTab(value: string) {
   const next = { ...validQuery.value };
   delete next.cursor;
   if (value === "spans") next.tab = "spans";
+  const schema = value === "spans" ? spansQuerySchema : tracesQuerySchema;
+  if (next.sort && !schema.shape.sort.safeParse(next.sort).success)
+    delete next.sort;
   replaceQuery(next);
 }
 const query = computed<Record<string, string | undefined>>(() => ({
@@ -244,6 +262,15 @@ const {
   status,
   refresh,
 } = await useFetch<TracePage | SpanPage>(url, { query, watch: false });
+const requestSignature = computed(() =>
+  JSON.stringify([tab.value, query.value]),
+);
+const loadedSignature = ref(requestSignature.value);
+const pageReady = computed(
+  () =>
+    status.value !== "pending" &&
+    loadedSignature.value === requestSignature.value,
+);
 watch(
   () => route.fullPath,
   async () => {
@@ -251,11 +278,14 @@ watch(
     if (await normalizeUrl()) return;
     syncDraft();
     dateError.value = "";
+    const requestedSignature = requestSignature.value;
     await refresh();
+    if (!error.value && requestSignature.value === requestedSignature)
+      loadedSignature.value = requestedSignature;
   },
 );
 function older() {
-  if (!page.value?.nextCursor) return;
+  if (!pageReady.value || !page.value?.nextCursor) return;
   const trail = stringQuery.value.cursor_trail
     ? stringQuery.value.cursor_trail.split(",")
     : [];
@@ -373,9 +403,15 @@ const order = computed(() => {
             data-testid="trace-sort"
             @change="change('sort', ($event.target as HTMLSelectElement).value)"
           >
-            <option value="newest">Newest received</option>
-            <option value="oldest">Oldest received</option>
-            <option value="duration_desc">Longest observed duration</option>
+            <option
+              v-for="option in tab === 'spans'
+                ? SPAN_SORT_OPTIONS
+                : TRACE_SORT_OPTIONS"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ option.label }}
+            </option>
           </select></label
         ><label class="space-y-1 text-sm"
           ><span class="block">Rows per page</span
@@ -423,7 +459,7 @@ const order = computed(() => {
         >Refresh can reveal more after a minute.</AlertDescription
       ></Alert
     >
-    <template v-if="status === 'pending'"
+    <template v-if="status === 'pending' && !page"
       ><Skeleton class="h-16 w-full" /><Skeleton class="h-16 w-full" /><Skeleton
         class="h-16 w-full"
     /></template>
@@ -438,16 +474,20 @@ const order = computed(() => {
         v-if="tab === 'traces'"
         :rows="traceRows"
         :base="base"
-        :query="stringQuery" /><SpanList
+        :query="stringQuery"
+        :sort="query.sort ?? 'newest'"
+        @sort="change('sort', $event)" /><SpanList
         v-else
         :rows="spanRows"
         :base="base"
-        :query="stringQuery" /><PaginationBar
+        :query="stringQuery"
+        :sort="query.sort ?? 'newest'"
+        @sort="change('sort', $event)" /><PaginationBar
         :shown="page.items.length"
         :noun="tab"
         :order="order"
-        :has-newer="pager.hasNewer.value"
-        :has-older="page.nextCursor !== null"
+        :has-newer="pageReady && pager.hasNewer.value"
+        :has-older="page.nextCursor !== null && pageReady"
         @newer="pager.newer()"
         @older="older"
     /></template>

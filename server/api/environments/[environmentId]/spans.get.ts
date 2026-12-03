@@ -4,11 +4,11 @@ import { listSpans, prepareTraceQuery } from "../../../trace/read";
 export default defineEventHandler((event) =>
   readTrace(
     event,
-    (chain) => {
+    async (tx, chain) => {
       const query = parseTraceQuery(spansQuerySchema, getQuery(event));
       return {
         query,
-        prepared: prepareTraceQuery(chain.environmentId, query, "span"),
+        prepared: await prepareTraceQuery(tx, chain, query, "span"),
       };
     },
     async (tx, chain, indexing, { query, prepared }) => ({
