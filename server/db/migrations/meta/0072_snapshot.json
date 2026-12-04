@@ -1,6 +1,6 @@
 {
-  "id": "5b36b716-7e4b-4fac-96c2-ca2b34b1ca44",
-  "prevId": "68667a9d-fb3a-494b-84bf-aaa0c2079f76",
+  "id": "a1f0efbe-0dcc-4f0e-a3af-965aac2ac845",
+  "prevId": "d1639e7c-6369-42e5-aac8-ef3988ec15a5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4021,6 +4021,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'generic'"
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -4294,6 +4301,10 @@
         "step_status_ck": {
           "name": "step_status_ck",
           "value": "\"step\".\"status\" in ('ok', 'failed')"
+        },
+        "step_kind_ck": {
+          "name": "step_kind_ck",
+          "value": "\"step\".\"kind\" in ('parse', 'chunk', 'embed', 'upsert', 'delete', 'run', 'document', 'data-write', 'generic')"
         }
       },
       "isRLSEnabled": false
