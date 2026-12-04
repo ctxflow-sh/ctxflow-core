@@ -66,14 +66,14 @@ export const defaultRegistry = new AdapterRegistry(
   // Steps after the adapters whose output is part of the version tag: changing one replays every
   // chain once after the deploy. `ctxflow-core-tool-calls@1`: S3 (tools) counts a retrieval tool
   // with a name of its own as a tool call (`normalize/signals.ts`). `ctxflow-core-signals-s4@1`:
-  // S4 (retrieval with ids) counts a `record` item like a scored item. `ctxflow-core-operations@2` (@2: review fixes of the nested twins and the unpaired MCP calls):
+  // S4 (retrieval with ids) counts a `record` item like a scored item. `ctxflow-core-operations@3` (@2: review fixes of the nested twins and the unpaired MCP calls; @3: the HTTP session traffic of an MCP endpoint is transport):
   // `call_operation` rows (6-2 T6, T7). `ctxflow-core-tool-access@1`: `tool_call.access` from the
   // child calls (6-2 T9). `ctxflow-core-step-turns@1`: a turn per agent inside each step, with its
   // step, and `step`, `pipeline` and `artifact_edge` rows of generic steps (7-2b).
   [
     "ctxflow-core-tool-calls@1",
     "ctxflow-core-signals-s4@1",
-    "ctxflow-core-operations@2",
+    "ctxflow-core-operations@3",
     "ctxflow-core-tool-access@1",
     "ctxflow-core-step-turns@1",
   ],
