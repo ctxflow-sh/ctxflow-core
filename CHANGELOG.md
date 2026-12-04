@@ -18,10 +18,10 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   change (additive):** `RecordWrite.origin` (`RecordWriteOrigin`). **Upgrade note:** migration
   `0072_span_projection_request` adds five nullable columns to `span_projection` (`http_method`,
   `http_target`, `http_status_code`, `mcp_method`, `mcp_tool`, filled for SERVER spans only; never
-  the query, a full URL or a header) and moves every trace index cursor back to the start, so each
-  environment projects its ledger again on its next trace read (Traces says older telemetry is
-  still being indexed meanwhile) and its older writes get their request then; the rows stay in
-  place. No adapter version changes, no normalizer replay.
+  the query, a full URL or a header) and fills them in the same migration for the existing rows
+  from the span the ledger stored, with the same rules as the projection (one `UPDATE` over the
+  SERVER rows, so older writes show their request right after deploy; no cursor reset, a row not
+  indexed yet gets its facts when it is projected). No adapter version changes, no normalizer replay.
 
 ## [0.3.0] - 2026-12-04
 
