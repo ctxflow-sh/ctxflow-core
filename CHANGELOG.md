@@ -4,6 +4,15 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+- A trace is a pipeline run only when it declares a pipeline or has ingestion steps (`ingest.parse`,
+  `chunk`, `embed`, `upsert`, `delete`, `run`, `document`). Traces of record writes (`data.write`) or
+  loose `step()` steps only, also inside an agent turn, leave Pipelines and the pipeline figures of
+  Health, and their steps no longer link to a run page. Health names a run with no pipeline name by
+  its step names, as Pipelines does. **API change (additive):** `PipelineLastRun.stepNames` and
+  `stepNameCount`. **Upgrade note:** migration `0071_pipelines_runs_rule` adds `step.kind`
+  (backfilled from the span name; a step renamed with `ctxflow.step.name` stays `generic` until its
+  trace is normalized again) and redefines the view `pipeline_run_list`.
+
 ## [0.3.0] - 2026-12-04
 
 - Added the Traces view for each environment: browse traces or spans with received-time, service,

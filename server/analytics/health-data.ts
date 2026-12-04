@@ -43,7 +43,7 @@ import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { withoutJit } from "./lineage";
-import { chainSql, isInstrumented, ISO } from "./pipelines";
+import { chainSql, isInstrumented, ISO, stepNamesOf } from "./pipelines";
 
 const DAY_MS = 86_400_000;
 
@@ -272,9 +272,16 @@ async function pipelineFigures(
     total: row.total,
     byDay: perDay(days, row.by_day, (day, r) => ({ day, runs: r?.runs ?? 0 })),
   });
+  const stepNames = await stepNamesOf(
+    tx,
+    chain,
+    row.last.map((r) => r.run_ref),
+  );
   const lastRuns: PipelineLastRun[] = row.last.map((r) => ({
     name: r.name,
     runRef: r.run_ref,
+    stepNames: stepNames.get(r.run_ref)?.names ?? [],
+    stepNameCount: stepNames.get(r.run_ref)?.count ?? 0,
     startedAt: r.started_at,
     status: r.status,
   }));
