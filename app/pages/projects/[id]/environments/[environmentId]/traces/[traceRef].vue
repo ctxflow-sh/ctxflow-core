@@ -2,6 +2,7 @@
 import type { TraceDetail } from "#shared/trace-read";
 import { traceRefParamsSchema } from "#shared/trace-read";
 import { Badge } from "@/components/ui/badge";
+import TraceTimeline from "@/components/traces/TraceTimeline.vue";
 import TraceTree from "@/components/traces/TraceTree.vue";
 import SpanMetadata from "@/components/traces/SpanMetadata.vue";
 import ViewError from "@/components/views/ViewError.vue";
@@ -105,6 +106,10 @@ function select(ref: string) {
           {{ data.missingParentCount }} spans have missing parents.
         </p>
       </section>
+      <TraceTimeline
+        :spans="data.spans"
+        :selected="selected?.spanRef ?? ''"
+        @select="select" />
       <div class="grid min-w-0 gap-4 md:grid-cols-2">
         <TraceTree
           :spans="data.spans"

@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { postTraces, waitNormalized } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 async function choose(
@@ -23,11 +24,107 @@ async function noHorizontalOverflow(page: Page) {
   ).toBe(true);
 }
 
+/** Nanoseconds since the epoch of a deterministic origin plus `ms`, as OTLP sends them. */
+const T0 = BigInt("1767261600000000000");
+const nanos = (ms: number) => String(T0 + BigInt(Math.round(ms * 1_000_000)));
+
+/** One trace with timing edge cases: overlap, nesting, error, sub-ms, zero, no end, inverted. */
+const GANTT_TRACE_ID = "6a000000000000000000000000000001";
+function ganttSpan(
+  spanId: string,
+  name: string,
+  parent: string,
+  start: string,
+  end: string,
+  code = 1,
+) {
+  return {
+    traceId: GANTT_TRACE_ID,
+    spanId,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: start,
+    endTimeUnixNano: end,
+    attributes: [],
+    status: { code },
+  };
+}
+const GANTT_TRACE = {
+  resourceSpans: [
+    {
+      resource: {
+        attributes: [
+          { key: "service.name", value: { stringValue: "gantt-service" } },
+        ],
+      },
+      scopeSpans: [
+        {
+          scope: { name: "gantt.e2e" },
+          spans: [
+            ganttSpan(
+              "6a00000000000001",
+              "gantt.root",
+              "",
+              nanos(0),
+              nanos(100),
+            ),
+            ganttSpan(
+              "6a00000000000002",
+              "gantt.retrieve",
+              "6a00000000000001",
+              nanos(10),
+              nanos(40),
+            ),
+            ganttSpan(
+              "6a00000000000003",
+              "gantt.generate",
+              "6a00000000000001",
+              nanos(30),
+              nanos(90),
+              2,
+            ),
+            ganttSpan(
+              "6a00000000000004",
+              "gantt.tool",
+              "6a00000000000003",
+              nanos(50),
+              nanos(50.25),
+            ),
+            ganttSpan(
+              "6a00000000000005",
+              "gantt.instant",
+              "6a00000000000001",
+              nanos(70),
+              nanos(70),
+            ),
+            ganttSpan(
+              "6a00000000000006",
+              "gantt.no-end",
+              "6a00000000000001",
+              nanos(20),
+              "0",
+            ),
+            ganttSpan(
+              "6a00000000000007",
+              "gantt.inverted",
+              "6a00000000000001",
+              nanos(60),
+              nanos(55),
+            ),
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 test("a user explores received traces and spans on desktop and mobile", async ({
   page,
   context,
   seed,
   admin,
+  baseURL,
 }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -541,4 +638,177 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     /copy span id/i,
   );
   await noHorizontalOverflow(page);
+
+  // Execution timeline: a deterministic trace, read back from SQL and HTTP before the browser.
+  const posted = await postTraces(
+    { baseUrl: baseURL! },
+    tenant.secret,
+    GANTT_TRACE,
+  );
+  expect(posted.status).toBe(200);
+  await waitNormalized(admin, tenant);
+  const ganttRows = await admin<
+    {
+      name: string;
+      span_ref: string;
+      trace_ref: string;
+      started_at: Date | null;
+      ended_at: Date | null;
+      duration_ms: number | null;
+      status: string;
+    }[]
+  >`
+    select name, span_ref, trace_ref, started_at, ended_at, duration_ms, status
+    from span_projection where tenant_id = ${tenant.tenantId}
+      and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}
+      and trace_id = ${GANTT_TRACE_ID}`;
+  const byName = new Map(ganttRows.map((r) => [r.name, r]));
+  expect(ganttRows).toHaveLength(7);
+  expect(byName.get("gantt.root")!.duration_ms).toBe(100);
+  expect(byName.get("gantt.tool")!.duration_ms).toBeCloseTo(0.25, 9);
+  expect(byName.get("gantt.instant")!.duration_ms).toBe(0);
+  expect(byName.get("gantt.generate")!.status).toBe("error");
+  expect(byName.get("gantt.no-end")!.ended_at).toBeNull();
+  expect(byName.get("gantt.no-end")!.duration_ms).toBeNull();
+  expect(byName.get("gantt.inverted")!.duration_ms).toBeNull();
+  const ganttRef = byName.get("gantt.root")!.trace_ref;
+  const detailResponse = await page.request.get(
+    `/api/environments/${tenant.environmentId}/traces/${ganttRef}`,
+  );
+  expect(detailResponse.status()).toBe(200);
+  const detail = (await detailResponse.json()) as {
+    spans: {
+      name: string;
+      startedAt: string | null;
+      durationMs: number | null;
+    }[];
+  };
+  expect(
+    Object.fromEntries(detail.spans.map((s) => [s.name, s.durationMs])),
+  ).toEqual(Object.fromEntries(ganttRows.map((r) => [r.name, r.duration_ms])));
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(
+    `${explorerPath}/${ganttRef}#span-${byName.get("gantt.root")!.span_ref}`,
+  );
+  const timeline = page.getByTestId("trace-timeline");
+  await expect(timeline).toBeVisible();
+  await expect(page.getByTestId("trace-timeline-extent")).toContainText(
+    "100.00 ms",
+  );
+  const timelineRows = timeline.getByTestId("trace-timeline-row");
+  await expect(timelineRows).toHaveCount(7);
+  const rowOf = (name: string) =>
+    timeline.locator(
+      `[data-testid="trace-timeline-row"][data-span-ref="${byName.get(name)!.span_ref}"]`,
+    );
+  for (const [name, mark] of [
+    ["gantt.root", "bar"],
+    ["gantt.retrieve", "bar"],
+    ["gantt.generate", "bar"],
+    ["gantt.tool", "bar"],
+    ["gantt.instant", "instant"],
+    ["gantt.no-end", "unavailable"],
+    ["gantt.inverted", "unavailable"],
+  ] as const) {
+    await expect(rowOf(name)).toHaveAttribute("data-mark", mark);
+  }
+  for (const name of ["gantt.no-end", "gantt.inverted"]) {
+    await expect(rowOf(name).getByTestId("trace-timeline-bar")).toHaveCount(0);
+    await expect(rowOf(name).getByTestId("trace-timeline-instant")).toHaveCount(
+      0,
+    );
+    await expect(
+      rowOf(name).getByTestId("trace-timeline-unavailable"),
+    ).toBeVisible();
+    await expect(rowOf(name).getByTestId("trace-timeline-duration")).toHaveText(
+      "—",
+    );
+  }
+  await expect(
+    rowOf("gantt.tool").getByTestId("trace-timeline-duration"),
+  ).toHaveText("0.250 ms");
+  await expect(
+    rowOf("gantt.instant").getByTestId("trace-timeline-duration"),
+  ).toHaveText("0.00 ms");
+  await expect(rowOf("gantt.generate")).toContainText("Error");
+  await expect(rowOf("gantt.generate")).toContainText("gantt-service");
+  // Bars sit on the axis in proportion to real offsets and durations (100 ms extent).
+  for (const [name, offset, duration] of [
+    ["gantt.root", 0, 100],
+    ["gantt.retrieve", 10, 30],
+    ["gantt.generate", 30, 60],
+    ["gantt.tool", 50, 0.25],
+  ] as const) {
+    const geometry = await rowOf(name)
+      .getByTestId("trace-timeline-bar")
+      .evaluate((bar) => {
+        const track = bar.parentElement!.getBoundingClientRect();
+        const box = bar.getBoundingClientRect();
+        return {
+          left: (box.left - track.left) / track.width,
+          width: box.width / track.width,
+          minWidth: 2 / track.width,
+        };
+      });
+    expect(geometry.left).toBeCloseTo(offset / 100, 2);
+    expect(geometry.width).toBeCloseTo(
+      Math.max(duration / 100, geometry.minWidth),
+      2,
+    );
+  }
+  const instantLeft = await rowOf("gantt.instant")
+    .getByTestId("trace-timeline-instant")
+    .evaluate((marker) => {
+      const track = marker.parentElement!.getBoundingClientRect();
+      const box = marker.getBoundingClientRect();
+      return (box.left + box.width / 2 - track.left) / track.width;
+    });
+  expect(instantLeft).toBeCloseTo(0.7, 2);
+  expect(
+    await timeline.evaluate((root) =>
+      [...root.querySelectorAll("[style]")].every(
+        (element) => !/NaN|Infinity/.test(element.getAttribute("style") ?? ""),
+      ),
+    ),
+  ).toBe(true);
+  // Selection stays in step across timeline, tree, URL hash and metadata.
+  await rowOf("gantt.generate").click();
+  await expect
+    .poll(() => new URL(page.url()).hash)
+    .toBe(`#span-${byName.get("gantt.generate")!.span_ref}`);
+  await expect(rowOf("gantt.generate")).toHaveAttribute("aria-current", "true");
+  await expect(
+    page.locator('[data-testid="trace-tree-node"][aria-current="true"]'),
+  ).toHaveAttribute("title", "gantt.generate");
+  await expect(page.getByTestId("span-detail")).toContainText("gantt.generate");
+  await rowOf("gantt.no-end").focus();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => new URL(page.url()).hash)
+    .toBe(`#span-${byName.get("gantt.no-end")!.span_ref}`);
+  await expect(page.getByTestId("span-detail")).toContainText("gantt.no-end");
+  await page
+    .locator('[data-testid="trace-tree-node"][title="gantt.tool"]')
+    .click();
+  await expect(rowOf("gantt.tool")).toHaveAttribute("aria-current", "true");
+  await expect(
+    timeline.locator('[data-testid="trace-timeline-row"][aria-current="true"]'),
+  ).toHaveCount(1);
+  for (const theme of ["dark", "light"] as const) {
+    if (theme === "light") {
+      await page.evaluate(() =>
+        localStorage.setItem("ctxflow-color-mode", "light"),
+      );
+      await page.reload();
+      await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    }
+    for (const width of [1280, 768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(timeline).toBeVisible();
+      await expect(timelineRows).toHaveCount(7);
+      await noHorizontalOverflow(page);
+    }
+  }
+  await page.evaluate(() => localStorage.removeItem("ctxflow-color-mode"));
 });
