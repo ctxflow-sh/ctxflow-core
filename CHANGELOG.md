@@ -4,6 +4,13 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+- Each record write in the turn detail opens to its write: the status, duration and writer of the
+  `data.write` span, the records that span wrote, the steps around it (from the tool call) and
+  under it with their status and duration, a link to the span, and a Lineage action that opens the
+  chain of the written record version. Additive API change: `RecordWriteView` in
+  `GET /api/environments/:environmentId/turns/:turnRef` gains `span`, `write` and `steps`; the
+  steps of the trace are read in one query. The provenance sheet can start from an artifact.
+
 ## [0.3.0] - 2026-12-04
 
 - Added the Traces view for each environment: browse traces or spans with received-time, service,
