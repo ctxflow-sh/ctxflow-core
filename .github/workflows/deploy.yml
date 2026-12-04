@@ -1,6 +1,6 @@
 name: Deploy
 
-# Deploys production (Cloudflare Workers + Neon) after CI succeeds on a push to main; also by hand from main (CI must have passed on that commit).
+# Deploys production (Cloudflare Workers + Neon) after CI succeeds on a push to main (CI also runs on staging; the `branches: [main]` filter below keeps those runs from deploying); also by hand from main (CI must have passed on that commit).
 # Environment `production` (deployment branches: main only) must hold the secrets DATABASE_MIGRATION_URL (owner role, Neon direct endpoint),
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Worker secrets (BETTER_AUTH_SECRET, OAuth) stay in `wrangler secret put`.
 on:
