@@ -11,14 +11,35 @@ import type {
   OperationView,
   ProtocolCalls,
   RecordWriteView,
+  StepSummary,
+  WriteStepView,
 } from "#shared/call-operations";
-import { callOperation, sourceEvent, turn } from "../db/schema";
+import { callOperation, sourceEvent, step, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { inChain } from "./slice";
 
 type OperationRow = typeof callOperation.$inferSelect;
+
+/** The step spans of the turn's trace that place a record write: its ancestors and its children. */
+export interface TraceStepRow {
+  spanRef: string;
+  parentSpanRef: string | null;
+  name: string;
+  status: "ok" | "failed";
+  attempt: number | null;
+  startedAt: Date;
+  endedAt: Date | null;
+}
+
+/** Where the turn sits, for the steps around a write: its trace and the step it runs in. */
+export interface TurnPlace {
+  environmentId: string;
+  traceId: string;
+  /** `turn.step_span_ref`: steps at or above it are above the turn, not around its writes. */
+  stepSpanRef: string | null;
+}
 
 /** A record a `data.write` of the turn's trace reported, with the span of the tool it ran in. */
 export interface RecordWriteRow {
@@ -29,6 +50,8 @@ export interface RecordWriteRow {
   version: string | null;
   writer: string;
   observedAt: string;
+  /** Span of the `data.write` that reported it; null when the event carries none. */
+  spanRef: string | null;
   /** Final span of the tool call; null: the write ran outside a tool. */
   toolSpanRef: string | null;
 }
@@ -38,7 +61,11 @@ export async function readTurnCalls(
   tx: TenantTx,
   chain: LedgerContext,
   turnId: number,
-): Promise<{ operations: OperationRow[]; writes: RecordWriteRow[] }> {
+): Promise<{
+  operations: OperationRow[];
+  writes: RecordWriteRow[];
+  steps: TraceStepRow[];
+}> {
   const operations = tx
     .select()
     .from(callOperation)
@@ -59,6 +86,7 @@ export async function readTurnCalls(
       version: sourceEvent.version,
       writer: sourceEvent.sourceName,
       observedAt: sql<string>`${sourceEvent.observedAt}::timestamptz::text`,
+      spanRef: sourceEvent.spanRef,
       toolSpanRef: sourceEvent.toolSpanRef,
     })
     .from(sourceEvent)
@@ -72,8 +100,34 @@ export async function readTurnCalls(
     )
     .where(and(...inChain(sourceEvent, chain), eq(sourceEvent.kind, "record")))
     .orderBy(asc(sourceEvent.observedAt), asc(sourceEvent.id));
-  const [ops, written] = await Promise.all([operations, writes]);
-  return { operations: ops, writes: written };
+  // The steps of the same trace, in one read for every write of the turn (no query per write).
+  const steps = tx
+    .select({
+      spanRef: step.spanRef,
+      parentSpanRef: step.parentSpanRef,
+      name: step.name,
+      status: step.status,
+      attempt: step.attempt,
+      startedAt: step.startedAt,
+      endedAt: step.endedAt,
+    })
+    .from(step)
+    .innerJoin(
+      turn,
+      and(
+        ...inChain(turn, chain),
+        eq(turn.traceId, step.traceRef),
+        eq(turn.id, turnId),
+      ),
+    )
+    .where(and(...inChain(step, chain)))
+    .orderBy(asc(step.startedAt), asc(step.id));
+  const [ops, written, traceSteps] = await Promise.all([
+    operations,
+    writes,
+    steps,
+  ]);
+  return { operations: ops, writes: written, steps: traceSteps };
 }
 
 const durationOf = (row: OperationRow): number | null =>
@@ -170,7 +224,119 @@ export function operationViews(
   );
 }
 
-function writeView(w: RecordWriteRow): RecordWriteView {
+/** Most steps listed under one write: a write with a runaway tree stays readable. */
+const MAX_INSIDE_STEPS = 50;
+
+/** Steps of a trace indexed for walking up (ancestors) and down (children) from a write span. */
+function stepTree(steps: readonly TraceStepRow[]) {
+  const byRef = new Map(steps.map((s) => [s.spanRef, s]));
+  const children = new Map<string, TraceStepRow[]>();
+  for (const s of steps) {
+    if (s.parentSpanRef === null) continue;
+    children.set(s.parentSpanRef, [
+      ...(children.get(s.parentSpanRef) ?? []),
+      s,
+    ]);
+  }
+  return { byRef, children };
+}
+
+type StepTree = ReturnType<typeof stepTree>;
+
+/** True when `s` is at or above the tool: it started before the tool did. */
+const startsBefore = (
+  s: TraceStepRow,
+  tool: { startedAt: Date | null } | undefined,
+): boolean =>
+  tool?.startedAt != null && s.startedAt.getTime() < tool.startedAt.getTime();
+
+/**
+ * The nearest steps above a write span, outermost first, up to the step the turn runs in
+ * (exclusive); with a tool, only those that started at or after the tool did.
+ */
+function stepsAround(
+  spanRef: string,
+  tool: { startedAt: Date | null } | undefined,
+  place: TurnPlace,
+  tree: StepTree,
+): TraceStepRow[] {
+  const around: TraceStepRow[] = [];
+  const seen = new Set<string>([spanRef]);
+  let cursor = tree.byRef.get(spanRef)?.parentSpanRef ?? null;
+  while (cursor !== null && cursor !== place.stepSpanRef && !seen.has(cursor)) {
+    seen.add(cursor);
+    const s = tree.byRef.get(cursor);
+    if (s === undefined || startsBefore(s, tool)) break;
+    around.unshift(s);
+    cursor = s.parentSpanRef;
+  }
+  return around;
+}
+
+/** Every step under a span, depth first in start order, at most `MAX_INSIDE_STEPS`. */
+function stepsInside(
+  spanRef: string,
+  tree: StepTree,
+): { step: TraceStepRow; depth: number }[] {
+  const out: { step: TraceStepRow; depth: number }[] = [];
+  const seen = new Set<string>([spanRef]);
+  const walk = (ref: string, depth: number): void => {
+    for (const child of tree.children.get(ref) ?? []) {
+      if (out.length >= MAX_INSIDE_STEPS || seen.has(child.spanRef)) return;
+      seen.add(child.spanRef);
+      out.push({ step: child, depth });
+      walk(child.spanRef, depth + 1);
+    }
+  };
+  walk(spanRef, 0);
+  return out;
+}
+
+/** The steps that place one write: `around` it (see `stepsAround`) and `inside` its span. */
+function writeSteps(
+  w: RecordWriteRow,
+  tool: { startedAt: Date | null } | undefined,
+  place: TurnPlace,
+  tree: StepTree,
+  summary: (s: TraceStepRow) => StepSummary,
+): WriteStepView[] {
+  if (w.spanRef === null) return [];
+  return [
+    ...stepsAround(w.spanRef, tool, place, tree).map(
+      (s, depth): WriteStepView => ({
+        ...summary(s),
+        relation: "around",
+        depth,
+      }),
+    ),
+    ...stepsInside(w.spanRef, tree).map(
+      ({ step: s, depth }): WriteStepView => ({
+        ...summary(s),
+        relation: "inside",
+        depth,
+      }),
+    ),
+  ];
+}
+
+function writeView(
+  w: RecordWriteRow,
+  tool: { startedAt: Date | null } | undefined,
+  place: TurnPlace,
+  tree: ReturnType<typeof stepTree>,
+): RecordWriteView {
+  const summary = (s: TraceStepRow): StepSummary => ({
+    span: spanLinkOf(place.environmentId, place.traceId, s.spanRef),
+    name: s.name,
+    status: s.status,
+    attempt: s.attempt,
+    startedAt: s.startedAt.toISOString(),
+    durationMs:
+      s.endedAt === null
+        ? null
+        : Math.max(0, s.endedAt.getTime() - s.startedAt.getTime()),
+  });
+  const own = w.spanRef === null ? undefined : tree.byRef.get(w.spanRef);
   return {
     sourceId: w.sourceId,
     source: w.dataSource ?? "",
@@ -178,6 +344,12 @@ function writeView(w: RecordWriteRow): RecordWriteView {
     version: w.version,
     writer: w.writer,
     observedAt: new Date(w.observedAt).toISOString(),
+    span:
+      w.spanRef === null
+        ? null
+        : spanLinkOf(place.environmentId, place.traceId, w.spanRef),
+    write: own === undefined ? null : summary(own),
+    steps: writeSteps(w, tool, place, tree, summary),
   };
 }
 
@@ -199,8 +371,12 @@ export interface TurnCalls {
 export function assembleTurnCalls(
   operations: readonly OperationRow[],
   writes: readonly RecordWriteRow[],
-  calls: readonly { id: number; spanRef: string }[],
+  calls: readonly { id: number; spanRef: string; startedAt: Date | null }[],
+  steps: readonly TraceStepRow[],
+  place: TurnPlace,
 ): TurnCalls {
+  const tree = stepTree(steps);
+  const toolBySpan = new Map(calls.map((c) => [c.spanRef, c]));
   const toolIdBySpan = new Map(calls.map((c) => [c.spanRef, c.id]));
   const toolIds = new Set(calls.map((c) => c.id));
   const byTool = new Map<number, CallActivity>();
@@ -252,9 +428,9 @@ export function assembleTurnCalls(
     else activityOf(toolId ?? null).transport.push(view);
   }
   for (const w of writes) {
-    const toolId =
-      w.toolSpanRef === null ? null : (toolIdBySpan.get(w.toolSpanRef) ?? null);
-    activityOf(toolId).writes.push(writeView(w));
+    const tool =
+      w.toolSpanRef === null ? undefined : toolBySpan.get(w.toolSpanRef);
+    activityOf(tool?.id ?? null).writes.push(writeView(w, tool, place, tree));
   }
   return {
     byTool,

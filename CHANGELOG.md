@@ -28,6 +28,12 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   `stepNameCount`. **Upgrade note:** migration `0071_pipelines_runs_rule` adds `step.kind`
   (backfilled from the span name; a step renamed with `ctxflow.step.name` stays `generic` until its
   trace is normalized again) and redefines the view `pipeline_run_list`.
+- Each record write in the turn detail opens to its write: the status, duration and writer of the
+  `data.write` span, the records that span wrote, the steps around it (from the tool call) and
+  under it with their status and duration, a link to the span, and a Lineage action that opens the
+  chain of the written record version. Additive API change: `RecordWriteView` in
+  `GET /api/environments/:environmentId/turns/:turnRef` gains `span`, `write` and `steps`; the
+  steps of the trace are read in one query. The provenance sheet can start from an artifact.
 
 ## [0.3.0] - 2026-12-04
 

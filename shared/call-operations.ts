@@ -69,6 +69,34 @@ export interface RecordWriteView {
   writer: string;
   /** ISO 8601. */
   observedAt: string;
+  /** The received `data.write` span that reported the record; null when the event carries none. */
+  span: SpanLink | null;
+  /** The step of that span (status, time, duration); null when the trace has no step row for it. */
+  write: StepSummary | null;
+  /** Steps around the write (between its tool and it, outermost first) and inside it, in trace order. */
+  steps: WriteStepView[];
+}
+
+/** A step span as the turn shows it: name, outcome and time. */
+export interface StepSummary {
+  /** The received span of the step, for the trace explorer. */
+  span: SpanLink;
+  /** `ctxflow.step.name`, else the span name (`step.name`). */
+  name: string;
+  status: "ok" | "failed";
+  /** `ctxflow.step.attempt`; null when the step does not say it. */
+  attempt: number | null;
+  /** ISO 8601. */
+  startedAt: string;
+  /** Milliseconds between start and end; null when the span has no end. */
+  durationMs: number | null;
+}
+
+/** A step in the chain of a record write: `around` runs above the write, `inside` runs under its span. */
+export interface WriteStepView extends StepSummary {
+  relation: "around" | "inside";
+  /** Nesting level among the steps of the same relation (0 is the outermost `around`, the first `inside`). */
+  depth: number;
 }
 
 /** What a tool call, or "Outside a tool", did in the turn. */

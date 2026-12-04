@@ -259,6 +259,12 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     turnCalls.operations,
     turnCalls.writes,
     calls,
+    turnCalls.steps,
+    {
+      environmentId,
+      traceId: row.turn.traceId,
+      stepSpanRef: row.turn.stepSpanRef,
+    },
   );
   const byCall = new Map<number, ContextItemView[]>();
   const truncated = new Set<number>();

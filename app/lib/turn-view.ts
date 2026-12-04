@@ -488,15 +488,25 @@ export function writtenVersion(version: string | null): string | null {
   return /^\d+$/.test(version) ? `v${version}` : version;
 }
 
-/** The line of a record write: `wrote orders · 1003 v8`; a record with no source is just its id. */
-export function writeText(w: {
+/** A written record: `orders · 1003 v8`; a record with no source is just its id. */
+export function recordText(w: {
   source: string;
   id: string;
   version: string | null;
 }): string {
   const record = w.source === "" ? w.id : `${w.source} · ${w.id}`;
-  const version = writtenVersion(w.version);
-  return ["wrote", record, version ?? ""].filter((p) => p !== "").join(" ");
+  return [record, writtenVersion(w.version) ?? ""]
+    .filter((p) => p !== "")
+    .join(" ");
+}
+
+/** The line of a record write: `wrote orders · 1003 v8`. */
+export function writeText(w: {
+  source: string;
+  id: string;
+  version: string | null;
+}): string {
+  return `wrote ${recordText(w)}`;
 }
 
 /** The note of a tool that declared an operation: `declared read · observed write` when they differ. */

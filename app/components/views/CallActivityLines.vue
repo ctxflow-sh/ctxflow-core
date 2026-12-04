@@ -1,29 +1,30 @@
 <script setup lang="ts">
 /**
  * What a tool call, or "Outside a tool", did (6-2): its operations in order and the records it
- * wrote (`wrote orders · 1003 v8`). Always visible: no call is hidden behind a fold (D1).
+ * wrote (`wrote orders · 1003 v8`, each opens its write). Always visible: no call is hidden behind a fold (D1).
  */
-import type { CallActivity } from "#shared/call-operations";
+import type { CallActivity, RecordWriteView } from "#shared/call-operations";
 import OperationLine from "@/components/views/OperationLine.vue";
-import { writeText } from "@/lib/turn-view";
+import RecordWriteLine from "@/components/views/RecordWriteLine.vue";
 
-defineProps<{ activity: CallActivity }>();
+const props = defineProps<{ activity: CallActivity }>();
+
+/** The records one `data.write` span wrote: a line opens with its siblings listed. */
+const siblingsOf = (w: RecordWriteView): RecordWriteView[] =>
+  w.span === null
+    ? [w]
+    : props.activity.writes.filter((o) => o.span?.spanRef === w.span?.spanRef);
 </script>
 
 <template>
   <ul class="divide-y divide-border/60" data-testid="call-activity">
     <OperationLine v-for="op in activity.operations" :key="op.id" :op="op" />
-    <li
+    <RecordWriteLine
       v-for="(w, i) in activity.writes"
       :key="`${w.sourceId}-${i}`"
-      class="py-1.5 text-sm"
-      data-testid="record-write"
-      :data-record="w.sourceId"
-      :data-version="w.version ?? ''"
-      :data-writer="w.writer"
-    >
-      {{ writeText(w) }}
-    </li>
+      :w="w"
+      :siblings="siblingsOf(w)"
+    />
     <li
       v-if="activity.transport.length > 0"
       class="py-1.5 text-xs text-muted-foreground"
