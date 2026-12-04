@@ -22,11 +22,11 @@ import {
 
 const props = defineProps<{
   environmentId: string;
-  /** The turn, the `span_ref` of the tool call that delivered the item and its rank in it. */
+  /** The item a turn received: its turn, the `span_ref` of the tool call that delivered it and its rank in it. */
   turnRef?: string;
   call?: string;
   rank?: number;
-  /** Where to start instead of a context item (a record a step wrote). */
+  /** Start of the walk when it is not an item of a turn (a record or an artifact version a step or a record page names). Wins over the item. */
   start?: ProvenanceStart;
   /** Visible name of the item. */
   name: string;

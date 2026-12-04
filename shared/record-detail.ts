@@ -1,0 +1,91 @@
+/**
+ * Contract of the record detail page: one record (its data source and id), its writes newest first
+ * with the steps around each write and the call that caused it, and the turns that read it. One
+ * definition for the server and the web. Nothing here carries content: ids, versions, names, counts
+ * and times only.
+ */
+import { z } from "zod";
+import type { OperationView } from "./call-operations";
+import { pageQuerySchema } from "./agent-read";
+import type { SpanLink } from "./trace-read";
+
+/** Most reads the page lists; `reads.total` counts all of them. */
+export const MAX_RECORD_READS = 10;
+
+/**
+ * Query of `GET /api/environments/:environmentId/data/record`. `source` is the declared data source
+ * (empty: the record has none) and `id` the record id, both as stored: either may hold a `/`.
+ * `cursor` and `limit` page the writes.
+ */
+export const recordDetailQuerySchema = pageQuerySchema.extend({
+  source: z.string().max(4096),
+  id: z.string().min(1).max(4096),
+});
+export type RecordDetailQuery = z.infer<typeof recordDetailQuerySchema>;
+
+/** A step span next to a write: its declared name (or span name), outcome and received span. */
+export interface RecordWriteStep {
+  /** `step.name`; the page shows it with `displayName({ kind: "step" })`. */
+  name: string;
+  status: "ok" | "failed";
+  /** `ctxflow.step.attempt`; null when the step does not say it. */
+  attempt: number | null;
+  span: SpanLink;
+}
+
+/** The turn a write ran in, and the tool call when the write was inside one. */
+interface RecordWriteTurn {
+  ref: string;
+  /** Order in the conversation; null without one. */
+  seq: number | null;
+  /** The tool the write ran in; null: the write ran outside any tool. */
+  tool: string | null;
+}
+
+/** One write of the record: a `record` source event. */
+export interface RecordWrite {
+  /** The version the write declared; null when it named none. */
+  version: string | null;
+  /** ISO 8601. */
+  writtenAt: string;
+  /** The writer: `service.name` of the `data.write` span, else `pipeline`. */
+  writer: string;
+  /** Outcome of the `data.write` span; null when its step row is missing. */
+  status: "ok" | "failed" | null;
+  /** The `data.write` span; null when the event has no trace. */
+  span: SpanLink | null;
+  turn: RecordWriteTurn | null;
+  /** Steps above the write, outermost first (the nearest enclosing step is last). */
+  stepsAbove: RecordWriteStep[];
+  /** Steps directly under the write span, in start order. */
+  stepsBelow: RecordWriteStep[];
+  /** The nearest HTTP, database or MCP call above the write span; null when the trace shows none. */
+  call: OperationView | null;
+}
+
+/** One read of the record by a turn. */
+export interface RecordRead {
+  turnRef: string;
+  turnSeq: number | null;
+  /** The tool call that returned it. */
+  tool: string;
+  /** ISO 8601: the start of the turn. */
+  readAt: string;
+}
+
+export interface RecordDetail {
+  environmentId: string;
+  /** `<source>/<id>`. */
+  sourceId: string;
+  source: string;
+  id: string;
+  /** Version of the newest write; null when there is none or it named no version. */
+  latestVersion: string | null;
+  /** ISO 8601 of the newest write; null when the record was only read. */
+  lastWrittenAt: string | null;
+  /** ISO 8601 of the newest turn that read it; null when it was only written. */
+  lastReadAt: string | null;
+  writeCount: number;
+  versions: { items: RecordWrite[]; nextCursor: string | null };
+  reads: { total: number; items: RecordRead[] };
+}

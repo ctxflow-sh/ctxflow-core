@@ -1,0 +1,297 @@
+/**
+ * The record detail page: the writes of one record (`record` source events) newest first, the steps
+ * around each write, the call that caused it and the turns that read it. One query per section; the
+ * steps and the call of a page of writes are read for all of them at once. Reads derived tables
+ * only and holds no content. Every query pins the chain key.
+ */
+import { and, inArray, sql, type SQL } from "drizzle-orm";
+import { z } from "zod";
+import {
+  MAX_RECORD_READS,
+  type RecordDetail,
+  type RecordDetailQuery,
+  type RecordRead,
+  type RecordWrite,
+  type RecordWriteStep,
+} from "#shared/record-detail";
+import { callOperation } from "../db/schema";
+import type { LedgerContext } from "../ledger";
+import type { TenantTx } from "../utils/tenant";
+import { spanLinkOf } from "../trace/refs";
+import { chainFilter, nextOffsetCursor, offsetPosition } from "./data-views";
+import { inChain } from "./slice";
+import { operationViews } from "./turn-operations";
+
+/** Steps above a write the walk follows at most (a guard, not a limit anyone reaches). */
+const MAX_STEP_DEPTH = 32;
+/** Span ancestors the search for the causing call follows at most. */
+const MAX_SPAN_DEPTH = 64;
+/** Steps listed under one write at most. */
+const MAX_STEPS_BELOW = 20;
+
+const ISO = (column: string): SQL =>
+  sql`to_char(${sql.raw(column)} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+const writeRow = z.object({
+  version: z.string().nullable(),
+  writer: z.string(),
+  written_at: z.string(),
+  trace_id: z.string().nullable(),
+  span_id: z.string().nullable(),
+  turn_ref: z.string().nullable(),
+  turn_seq: z.number().int().nullable(),
+  tool_name: z.string().nullable(),
+});
+
+const summaryRow = z.object({
+  writes: z.number().int(),
+  last_version: z.string().nullable(),
+  last_written_at: z.string().nullable(),
+});
+
+const readRow = z.object({
+  total: z.number().int(),
+  turn_ref: z.string(),
+  turn_seq: z.number().int().nullable(),
+  tool_name: z.string(),
+  read_at: z.string(),
+});
+
+const stepRow = z.object({
+  idx: z.number().int(),
+  rel: z.enum(["self", "above", "below"]),
+  depth: z.number().int(),
+  trace_id: z.string(),
+  span_id: z.string(),
+  name: z.string(),
+  status: z.enum(["ok", "failed"]),
+  attempt: z.number().int().nullable(),
+});
+
+const callRow = z.object({
+  idx: z.number().int(),
+  id: z.coerce.number().int(),
+});
+
+/** A page of writes as a `values` list: (index, trace, span), for the two joins below. */
+function writeKeys(
+  rows: readonly { trace_id: string | null; span_id: string | null }[],
+): SQL | null {
+  const keyed = rows.flatMap((r, i) =>
+    r.trace_id === null || r.span_id === null
+      ? []
+      : [sql`(${i}::int, ${r.trace_id}::text, ${r.span_id}::text)`],
+  );
+  return keyed.length === 0 ? null : sql.join(keyed, sql`, `);
+}
+
+/**
+ * The step rows of a page of writes in one query: the `data.write` step itself (`self`: its
+ * outcome), the steps above it by `parent_span_ref` (`above`, nearest first) and the steps directly
+ * under it (`below`).
+ */
+async function readSteps(
+  tx: TenantTx,
+  chain: LedgerContext,
+  keys: SQL,
+): Promise<z.infer<typeof stepRow>[]> {
+  const rows = await tx.execute(sql`
+    with recursive w(idx, trace_id, span_id) as (values ${keys}),
+    up as (
+      select w.idx, 0 as depth, s.trace_ref, s.span_ref, s.parent_span_ref, s.name, s.status, s.attempt
+      from w join step s on ${chainFilter("s", chain)}
+        and s.trace_ref = w.trace_id and s.span_ref = w.span_id
+      union all
+      select u.idx, u.depth + 1, s.trace_ref, s.span_ref, s.parent_span_ref, s.name, s.status, s.attempt
+      from up u join step s on ${chainFilter("s", chain)}
+        and s.trace_ref = u.trace_ref and s.span_ref = u.parent_span_ref
+      where u.depth < ${MAX_STEP_DEPTH}
+    ), below as (
+      select w.idx, s.trace_ref, s.span_ref, s.name, s.status, s.attempt, s.started_at,
+             row_number() over (partition by w.idx order by s.started_at, s.id) as rn
+      from w join step s on ${chainFilter("s", chain)}
+        and s.trace_ref = w.trace_id and s.parent_span_ref = w.span_id
+    )
+    select idx, case when depth = 0 then 'self' else 'above' end as rel, depth,
+           trace_ref as trace_id, span_ref as span_id, name, status, attempt
+    from up
+    union all
+    select idx, 'below', 0, trace_ref, span_ref, name, status, attempt
+    from below where rn <= ${MAX_STEPS_BELOW}
+    order by idx, rel, depth desc`);
+  return rows.map((r) => stepRow.parse(r));
+}
+
+/**
+ * The nearest call above each write span: the HTTP, database or MCP operation among the span's
+ * ancestors (`span_projection`, by parent id) with the smallest distance. The transport rows that
+ * are folded under a model or MCP call are not calls of their own.
+ */
+async function readCauseCalls(
+  tx: TenantTx,
+  chain: LedgerContext,
+  keys: SQL,
+): Promise<Map<number, typeof callOperation.$inferSelect>> {
+  const ids = (
+    await tx.execute(sql`
+      with recursive w(idx, trace_id, span_id) as (values ${keys}),
+      anc as (
+        select w.idx, w.trace_id, p.parent_span_id as span_id, 1 as depth
+        from w join span_projection p on ${chainFilter("p", chain)}
+          and p.trace_id = w.trace_id and p.span_id = w.span_id
+        where p.parent_span_id is not null
+        union all
+        select a.idx, a.trace_id, p.parent_span_id, a.depth + 1
+        from anc a join span_projection p on ${chainFilter("p", chain)}
+          and p.trace_id = a.trace_id and p.span_id = a.span_id
+        where p.parent_span_id is not null and a.depth < ${MAX_SPAN_DEPTH}
+      )
+      select distinct on (a.idx) a.idx, co.id
+      from anc a join call_operation co on ${chainFilter("co", chain)}
+        and co.trace_ref = a.trace_id and co.span_ref = a.span_id
+        and not co.model_transport and not co.mcp_transport
+      order by a.idx, a.depth, co.id`)
+  ).map((r) => callRow.parse(r));
+  if (ids.length === 0) return new Map();
+  const rows = await tx
+    .select()
+    .from(callOperation)
+    .where(
+      and(
+        ...inChain(callOperation, chain),
+        inArray(
+          callOperation.id,
+          ids.map((c) => c.id),
+        ),
+      ),
+    );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return new Map(
+    ids.flatMap((c) => {
+      const row = byId.get(c.id);
+      return row === undefined ? [] : [[c.idx, row] as const];
+    }),
+  );
+}
+
+const stepOf = (
+  environmentId: string,
+  r: z.infer<typeof stepRow>,
+): RecordWriteStep => ({
+  name: r.name,
+  status: r.status,
+  attempt: r.attempt,
+  span: spanLinkOf(environmentId, r.trace_id, r.span_id),
+});
+
+/**
+ * One record by its data source (`""` for none) and id: its latest facts, a page of its writes
+ * newest first and the turns that read it. `null` when nothing wrote or read it.
+ */
+export async function readRecordDetail(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: RecordDetailQuery,
+): Promise<RecordDetail | null> {
+  const { asOf, offset } = offsetPosition(query.cursor);
+  const asOfIso = asOf.toISOString();
+  const source = query.source === "" ? null : query.source;
+  const sourceId = source === null ? query.id : `${source}/${query.id}`;
+  const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
+  const [summary, writes, reads] = await Promise.all([
+    tx.execute(sql`
+      select count(*)::int as writes,
+             (array_agg(se.version order by se.observed_at desc, se.id desc))[1] as last_version,
+             ${ISO("max(se.observed_at)")} as last_written_at
+      from source_event se
+      where ${chainFilter("se", chain)} and se.kind = 'record'
+        and se.source_id = ${sourceId} and se.data_source is not distinct from ${source}::text`),
+    tx.execute(sql`
+      select se.version, se.source_name as writer, ${ISO("se.observed_at")} as written_at,
+             se.trace_ref as trace_id, se.span_ref as span_id,
+             t.ref as turn_ref, t.seq as turn_seq, tc.tool_name
+      from source_event se
+      left join turn t on ${chainFilter("t", chain)} and t.trace_id = se.trace_ref
+      left join tool_call tc on ${chainFilter("tc", chain)} and tc.turn_id = t.id
+        and tc.span_ref = se.tool_span_ref
+      where ${chainFilter("se", chain)} and se.kind = 'record'
+        and se.source_id = ${sourceId} and se.data_source is not distinct from ${source}::text
+        and se.created_at <= ${asOfIso}::timestamptz
+      order by se.observed_at desc, se.id desc
+      offset ${offset} limit ${query.limit + 1}`),
+    tx.execute(sql`
+      select (count(*) over ())::int as total, t.ref as turn_ref, t.seq as turn_seq,
+             tc.tool_name, ${ISO("coalesce(t.started_at, t.ended_at, t.created_at)")} as read_at
+      from context_item ci
+      join tool_call tc on tc.id = ci.tool_call_id
+      join turn t on t.id = tc.turn_id
+      where ${chainFilter("ci", chain)} and ci.kind = 'record' and ci.item_ref = ${sourceId}
+        and ci.declared_c1 ->> 'ctxflow.data.source' is not distinct from ${source}::text
+      order by ${occurred} desc, ci.id desc
+      limit ${MAX_RECORD_READS}`),
+  ]);
+  const head = summaryRow.parse(summary[0]);
+  const readRows = reads.map((r) => readRow.parse(r));
+  if (head.writes === 0 && readRows.length === 0) return null;
+
+  const rows = writes.map((r) => writeRow.parse(r));
+  const page = rows.slice(0, query.limit);
+  const keys = writeKeys(page);
+  const [steps, calls] =
+    keys === null
+      ? [[], new Map<number, typeof callOperation.$inferSelect>()]
+      : await Promise.all([
+          readSteps(tx, chain, keys),
+          readCauseCalls(tx, chain, keys),
+        ]);
+  const items: RecordWrite[] = page.map((w, i) => {
+    const mine = steps.filter((s) => s.idx === i);
+    const self = mine.find((s) => s.rel === "self");
+    const call = calls.get(i);
+    return {
+      version: w.version,
+      writtenAt: w.written_at,
+      writer: w.writer,
+      status: self?.status ?? null,
+      span:
+        w.trace_id === null || w.span_id === null
+          ? null
+          : spanLinkOf(chain.environmentId, w.trace_id, w.span_id),
+      turn:
+        w.turn_ref === null
+          ? null
+          : { ref: w.turn_ref, seq: w.turn_seq, tool: w.tool_name },
+      // `above` rows come nearest first from the walk; the page shows the outermost first.
+      stepsAbove: mine
+        .filter((s) => s.rel === "above")
+        .sort((a, b) => b.depth - a.depth)
+        .map((s) => stepOf(chain.environmentId, s)),
+      stepsBelow: mine
+        .filter((s) => s.rel === "below")
+        .map((s) => stepOf(chain.environmentId, s)),
+      call:
+        call === undefined ? null : (operationViews([call])[0]?.view ?? null),
+    };
+  });
+  const recentReads: RecordRead[] = readRows.map((r) => ({
+    turnRef: r.turn_ref,
+    turnSeq: r.turn_seq,
+    tool: r.tool_name,
+    readAt: r.read_at,
+  }));
+  return {
+    environmentId: chain.environmentId,
+    sourceId,
+    source: query.source,
+    id: query.id,
+    latestVersion: head.last_version,
+    lastWrittenAt: head.last_written_at,
+    lastReadAt: recentReads[0]?.readAt ?? null,
+    writeCount: head.writes,
+    versions: {
+      items,
+      nextCursor: nextOffsetCursor(rows.length, query.limit, offset, asOf),
+    },
+    reads: { total: readRows[0]?.total ?? 0, items: recentReads },
+  };
+}

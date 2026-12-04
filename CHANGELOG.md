@@ -34,6 +34,13 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   chain of the written record version. Additive API change: `RecordWriteView` in
   `GET /api/environments/:environmentId/turns/:turnRef` gains `span`, `write` and `steps`; the
   steps of the trace are read in one query. The provenance sheet can start from an artifact.
+- Added the record detail page, opened from a row of Records (`.../records/detail?source=&id=`): the
+  latest version, last written and last read, the version history (every write newest first, with
+  version, time, writer, outcome, the turn and tool, the steps around the write, the call above it
+  and links to its span and to the lineage of that version) and the latest reads. **API change:**
+  new `GET /api/environments/:environmentId/data/record` (contract in `shared/record-detail.ts`; the
+  writes are paged with `cursor` and `limit`; 404 when nothing wrote or read the record). The
+  provenance sheet also opens from an artifact version, not only from an item of a turn.
 
 ## [0.3.0] - 2026-12-04
 
