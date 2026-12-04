@@ -13,6 +13,13 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   an endpoint (host, port and route) that carries MCP calls in the same trace is now MCP transport:
   it is folded under its tool call and never sets the access of the tool. Normalizer step
   `ctxflow-core-operations@3`: the chains are replayed once after the deploy.
+- Fixed noise in the turn detail: the internal ASGI `http send` spans (only a response status code, no
+  request) and the SQLAlchemy `connect` span (a connection open, no operation or table) are no longer
+  shown as HTTP or Database calls. `otel-client` is version 7, so chains replay once after the deploy.
+- Fixed the trace title: the trace list and the trace page name a trace by its root span (the one with
+  no parent, the earliest if there are several), else by its earliest span when the root has not
+  arrived, instead of the first span name in alphabetical order. **API change (additive):**
+  `TraceSummary.name`; sorting by name sorts by it. `spanNames` is unchanged.
 
 ## [0.3.0] - 2026-12-04
 

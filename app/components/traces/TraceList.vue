@@ -14,6 +14,9 @@ const props = defineProps<{
   query: Record<string, string>;
 }>();
 const { copy } = useClipboard();
+/** A span name other than the title, shown under it. */
+const otherName = (row: TraceSummary) =>
+  row.spanNames.find((n) => n !== row.name);
 defineEmits<{ sort: [value: string] }>();
 </script>
 <template>
@@ -80,10 +83,10 @@ defineEmits<{ sort: [value: string] }>();
           <NuxtLink
             :to="{ path: `${base}/${r.traceRef}` }"
             class="block truncate font-medium hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            :title="r.spanNames[0] ?? r.traceId"
+            :title="r.name"
             data-testid="trace-link"
             @click="rememberTraceList(props.base, props.query)"
-            >{{ r.spanNames[0] ?? "—" }}</NuxtLink
+            >{{ r.name }}</NuxtLink
           >
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <Badge variant="soft">Observed</Badge
@@ -100,11 +103,11 @@ defineEmits<{ sort: [value: string] }>();
             </button>
           </div>
           <p
-            v-if="r.spanNames[1]"
+            v-if="otherName(r)"
             class="truncate text-xs text-muted-foreground"
-            :title="r.spanNames[1]"
+            :title="otherName(r)"
           >
-            {{ r.spanNames[1] }}
+            {{ otherName(r) }}
           </p>
         </div>
         <span

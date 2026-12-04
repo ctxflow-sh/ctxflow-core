@@ -216,7 +216,10 @@ export interface TraceSummary {
   errorCount: number;
   rootCount: number;
   serviceNames: string[];
+  /** Sorted distinct span names (not the title: see `name`). */
   spanNames: string[];
+  /** Title of the trace: its root span's name, else its earliest span's. */
+  name: string;
 }
 export interface SpanPage {
   items: SpanSummary[];
