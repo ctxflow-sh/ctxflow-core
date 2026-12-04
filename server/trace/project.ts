@@ -12,6 +12,7 @@ import {
   spanEventSchema,
 } from "../normalize/types";
 import { spanLinkOf } from "./refs";
+import { requestOf } from "./request";
 import type { TenantTx } from "../utils/tenant";
 
 type Event = typeof evidenceEvent.$inferSelect;
@@ -91,6 +92,10 @@ export async function projectEvents(
       s = payload.span;
     if (!resource || !scope)
       throw new Error("trace projection: missing metadata");
+    const kind =
+      ["unspecified", "internal", "server", "client", "producer", "consumer"][
+        s.kind
+      ] ?? "unspecified";
     const row: typeof spanProjection.$inferInsert = {
       ...chain,
       traceId: s.traceId,
@@ -98,10 +103,7 @@ export async function projectEvents(
       ...spanLinkOf(chain.environmentId, s.traceId, s.spanId),
       parentSpanId: s.parentSpanId || null,
       name: s.name,
-      kind:
-        ["unspecified", "internal", "server", "client", "producer", "consumer"][
-          s.kind
-        ] ?? "unspecified",
+      kind,
       serviceName:
         new Attributes(resource.attributes).string("service.name") ?? null,
       scopeName: scope.name || null,
@@ -112,6 +114,7 @@ export async function projectEvents(
       durationMs: duration(s.startTimeUnixNano, s.endTimeUnixNano),
       status: ["unset", "ok", "error"][s.status.code] ?? "unset",
       seq: event.seq,
+      ...requestOf(kind, s.name, new Attributes(s.attributes)),
     };
     const key = `${s.traceId}:${s.spanId}`;
     if ((latest.get(key)?.seq ?? -1) < event.seq) latest.set(key, row);
@@ -144,8 +147,14 @@ export async function projectEvents(
           durationMs: sql`excluded.duration_ms`,
           status: sql`excluded.status`,
           seq: sql`excluded.seq`,
+          httpMethod: sql`excluded.http_method`,
+          httpTarget: sql`excluded.http_target`,
+          httpStatusCode: sql`excluded.http_status_code`,
+          mcpMethod: sql`excluded.mcp_method`,
+          mcpTool: sql`excluded.mcp_tool`,
         },
-        setWhere: sql`${spanProjection.seq} < excluded.seq`,
+        // Equal seq: the same event projected again (a cursor reset) refreshes its row.
+        setWhere: sql`${spanProjection.seq} <= excluded.seq`,
       });
 }
 /** Build the atomic append hook for a chain's projection and cursor. */

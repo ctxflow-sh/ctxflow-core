@@ -2,6 +2,7 @@ import {
   bigint,
   doublePrecision,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -33,6 +34,12 @@ export const spanProjection = pgTable(
     durationMs: doublePrecision("duration_ms"),
     status: text("status").notNull(),
     seq: bigint("seq", { mode: "number" }).notNull(),
+    // Safe facts of an incoming request, kept for SERVER spans only (see `requestOf`).
+    httpMethod: text("http_method"),
+    httpTarget: text("http_target"),
+    httpStatusCode: integer("http_status_code"),
+    mcpMethod: text("mcp_method"),
+    mcpTool: text("mcp_tool"),
   },
   (t) => [
     environmentFk("span_projection_environment_fk", t).onDelete("cascade"),

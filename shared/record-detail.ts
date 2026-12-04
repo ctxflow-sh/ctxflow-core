@@ -1,8 +1,8 @@
 /**
  * Contract of the record detail page: one record (its data source and id), its writes newest first
- * with the steps around each write and the call that caused it, and the turns that read it. One
- * definition for the server and the web. Nothing here carries content: ids, versions, names, counts
- * and times only.
+ * with the steps around each write, the call that caused it and the request it served, and the
+ * turns that read it. One definition for the server and the web. Nothing here carries content: ids,
+ * versions, names, counts and times only.
  */
 import { z } from "zod";
 import type { OperationView } from "./call-operations";
@@ -61,6 +61,30 @@ export interface RecordWrite {
   stepsBelow: RecordWriteStep[];
   /** The nearest HTTP, database or MCP call above the write span; null when the trace shows none. */
   call: OperationView | null;
+  /** The nearest incoming request above the write span; null when the trace shows none. */
+  origin: RecordWriteOrigin | null;
+}
+
+/**
+ * The request a write served: the nearest SERVER span above it with an HTTP method (`POST
+ * /api/notes · 200`), or the server span of an MCP `tools/call` (`tools/call save_note`). Safe facts
+ * only: method, route template or path without query, status code, tool name.
+ */
+export interface RecordWriteOrigin {
+  protocol: "http" | "mcp";
+  /** HTTP method, or the MCP method (`tools/call`). */
+  method: string;
+  /** HTTP route template (else path), or the MCP tool; null when the span does not say it. */
+  target: string | null;
+  /** HTTP response status code; null for MCP or when the span does not say it. */
+  statusCode: number | null;
+  /** `service.name` of the server span. */
+  service: string | null;
+  /** The server span ended with an error status. */
+  failed: boolean;
+  /** True when the request is further from the write than `call` (or there is no call): show it first. */
+  outsideCall: boolean;
+  span: SpanLink;
 }
 
 /** One read of the record by a turn. */

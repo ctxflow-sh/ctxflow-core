@@ -42,6 +42,17 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   new `GET /api/environments/:environmentId/data/record` (contract in `shared/record-detail.ts`; the
   writes are paged with `cursor` and `limit`; 404 when nothing wrote or read the record). The
   provenance sheet also opens from an artifact version, not only from an item of a turn.
+  "Called from" also shows the request the write served, the nearest SERVER span above it: an HTTP
+  request (`Request POST /api/notes · 201 · notes-api`: method, route template or path without
+  query, status code, service) or the server span of an MCP `tools/call`
+  (`MCP tools/call save_note`), with the client call when both exist, outermost first. **API
+  change (additive):** `RecordWrite.origin` (`RecordWriteOrigin`). **Upgrade note:** migration
+  `0072_span_projection_request` adds five nullable columns to `span_projection` (`http_method`,
+  `http_target`, `http_status_code`, `mcp_method`, `mcp_tool`, filled for SERVER spans only; never
+  the query, a full URL or a header) and fills them in the same migration for the existing rows
+  from the span the ledger stored, with the same rules as the projection (one `UPDATE` over the
+  SERVER rows, so older writes show their request right after deploy; no cursor reset, a row not
+  indexed yet gets its facts when it is projected). No adapter version changes, no normalizer replay.
 
 ## [0.3.0] - 2026-12-04
 

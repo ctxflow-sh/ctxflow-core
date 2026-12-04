@@ -505,6 +505,13 @@
       "when": 1798900300000,
       "tag": "0071_pipelines_runs_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798900400000,
+      "tag": "0072_span_projection_request",
+      "breakpoints": true
     }
   ]
 }
