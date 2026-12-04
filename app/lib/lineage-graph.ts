@@ -9,7 +9,8 @@
  */
 import { DECLARED_SOURCE_ID, type TurnDetail } from "#shared/agent-read";
 import type { C6State } from "#shared/lineage";
-import { statusHint, statusLabel } from "@/lib/format";
+import { edgePath } from "@/lib/graph-canvas";
+import { plural, statusHint, statusLabel } from "@/lib/format";
 import { formatMs, nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
@@ -54,7 +55,7 @@ export interface GraphNode {
   deleted: boolean;
 }
 
-interface GraphEdge {
+export interface GraphEdge {
   id: string;
   from: string;
   to: string;
@@ -272,9 +273,6 @@ function makeNode(
   };
 }
 
-const plural = (n: number, one: string, many: string): string =>
-  `${n} ${n === 1 ? one : many}`;
-
 /** The sentence of the source state of a chunk, for its accessible name. */
 function sourceSentence(e: ChunkEntry): string {
   const state = e.row.item.lineage.sourceState;
@@ -435,7 +433,7 @@ function linkToRetrievals(
 /** The node that stands for all the chunks of a document. */
 function groupNode(s: SourceEntry, name: string): GraphNode {
   const summary = counts(s.chunks.map((c) => c.row.item.lineage.sourceState));
-  const versions = plural(s.versions.length, "version", "versions");
+  const versions = plural(s.versions.length, "version");
   const items = itemsOf(s.chunks.map((c) => c.row));
   return makeNode({
     id: `group:${s.key}`,
@@ -937,20 +935,12 @@ function finish(
     const a = byId.get(e.from);
     const b = byId.get(e.to);
     if (a === undefined || b === undefined) continue;
-    const h = orientation === "horizontal";
-    const x1 = h ? a.x + a.width : a.x + a.width / 2;
-    const y1 = h ? a.y + a.height / 2 : a.y + a.height;
-    const x2 = h ? b.x : b.x + b.width / 2;
-    const y2 = h ? b.y + b.height / 2 : b.y;
-    const c = h ? (x2 - x1) / 2 : (y2 - y1) / 2;
-    const d = h
-      ? `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`
-      : `M${x1} ${y1} C${x1} ${y1 + c} ${x2} ${y2 - c} ${x2} ${y2}`;
+    const { d, mx, my } = edgePath(a, b, orientation);
     edges.push({
       edge: e,
       d,
-      mx: (x1 + x2) / 2,
-      my: (y1 + y2) / 2,
+      mx,
+      my,
       column: a.column,
     });
   }

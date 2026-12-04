@@ -13,14 +13,19 @@ import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import {
   agent,
+  artifact,
+  artifactEdge,
+  artifactVersion,
   callOperation,
   contextItem,
   conversation,
   environmentSignal,
   evidenceLink,
   indexEvent,
+  pipeline,
   principal,
   sourceEvent,
+  step,
   toolCall,
   turn,
 } from "../db/schema";
@@ -34,6 +39,14 @@ import {
   aggregateSignals,
   type SignalAggregate,
 } from "./aggregate";
+import type {
+  ArtifactGraph,
+  ArtifactRowDraft,
+  EdgeDraft,
+  PipelineRowDraft,
+  VersionRef,
+  VersionRowDraft,
+} from "./artifacts";
 import { unionSeqs } from "./evidence";
 import { sourceKeyOf } from "./keys";
 import { clipUtf8 } from "./values";
@@ -53,6 +66,7 @@ import {
   type ResolvedOperation,
   type SignalKind,
   type SourceEventDraft,
+  type StepDraft,
   type ToolCallDraft,
   type TurnDraft,
 } from "./types";
@@ -203,6 +217,25 @@ function replaceProv(t: {
       t.adapterVersion,
       t.evidenceIds,
     ],
+  };
+}
+
+/**
+ * `ON CONFLICT DO UPDATE` of a per-trace row: `columns` and the provenance take the proposed
+ * values, only when one would change.
+ */
+function replaceOnConflict(
+  columns: Record<string, PgColumn>,
+  prov: ReturnType<typeof replaceProv>,
+) {
+  return {
+    set: {
+      ...Object.fromEntries(
+        Object.entries(columns).map(([key, c]) => [key, excluded(c)]),
+      ),
+      ...prov.set,
+    },
+    setWhere: anyChange(...Object.values(columns), ...prov.columns),
   };
 }
 
@@ -433,6 +466,7 @@ async function upsertTurns(
           tokensOut: d.tokensOut ?? null,
           model: d.model ?? null,
           status: d.status ?? null,
+          stepSpanRef: d.stepSpanRef ?? null,
           ...provColumns(d.prov),
         })),
       )
@@ -454,6 +488,7 @@ async function upsertTurns(
           tokensOut: excluded(turn.tokensOut),
           model: excluded(turn.model),
           status: excluded(turn.status),
+          stepSpanRef: excluded(turn.stepSpanRef),
           ...prov.set,
         },
         setWhere: anyChange(
@@ -466,21 +501,36 @@ async function upsertTurns(
           turn.tokensOut,
           turn.model,
           turn.status,
+          turn.stepSpanRef,
           ...prov.columns,
         ),
       });
   }
 }
 
+/** Key of a turn in the maps of `writeEntities`: its trace and root span. */
+const turnKey = (traceId: string, rootSpanId: string) =>
+  `${traceId}/${rootSpanId}`;
+
+/** The turn a draft of `dedup` belongs to (its `turnSpanRef`); undefined when it has none. */
+function turnIdOf(
+  turnByKey: ReadonlyMap<string, number>,
+  d: { traceId: string; turnSpanRef?: string },
+): number | undefined {
+  return d.turnSpanRef === undefined
+    ? undefined
+    : turnByKey.get(turnKey(d.traceId, d.turnSpanRef));
+}
+
 async function upsertToolCalls(
   tx: TenantTx,
   chain: LedgerContext,
   drafts: readonly ToolCallDraft[],
-  turnByTrace: Map<string, number>,
+  turnByKey: ReadonlyMap<string, number>,
 ): Promise<void> {
   const prov = replaceProv(toolCall);
   const rows = drafts.flatMap((d) => {
-    const turnId = turnByTrace.get(d.traceId);
+    const turnId = turnIdOf(turnByKey, d);
     return turnId === undefined ? [] : [{ d, turnId }];
   });
   for (const part of chunks(rows)) {
@@ -558,7 +608,7 @@ async function writeOperations(
   chain: LedgerContext,
   traceIds: readonly string[],
   operations: readonly ResolvedOperation[],
-  turnByTrace: ReadonlyMap<string, number>,
+  turnByKey: ReadonlyMap<string, number>,
   toolOf: (d: ResolvedOperation) => { id: number; turnId: number } | undefined,
 ): Promise<void> {
   const prov = replaceProv(callOperation);
@@ -568,7 +618,8 @@ async function writeOperations(
       ...keyOf(chain),
       traceRef: d.traceId,
       spanRef: d.spanRef,
-      turnId: tool?.turnId ?? turnByTrace.get(d.traceId) ?? null,
+      turnId: tool?.turnId ?? turnIdOf(turnByKey, d) ?? null,
+      stepSpanRef: d.stepSpanRef ?? null,
       toolCallId: tool?.id ?? null,
       llmCallRef: d.llmCallRef ?? null,
       serviceName: clip(d.serviceName),
@@ -599,6 +650,7 @@ async function writeOperations(
   });
   const columns = {
     turnId: callOperation.turnId,
+    stepSpanRef: callOperation.stepSpanRef,
     toolCallId: callOperation.toolCallId,
     llmCallRef: callOperation.llmCallRef,
     serviceName: callOperation.serviceName,
@@ -637,13 +689,7 @@ async function writeOperations(
           callOperation.traceRef,
           callOperation.spanRef,
         ],
-        set: {
-          ...Object.fromEntries(
-            Object.entries(columns).map(([key, c]) => [key, excluded(c)]),
-          ),
-          ...prov.set,
-        },
-        setWhere: anyChange(...Object.values(columns), ...prov.columns),
+        ...replaceOnConflict(columns, prov),
       });
   }
   // Rows of these traces that the rebuild no longer yields (a span folded away, a trace that
@@ -1078,6 +1124,417 @@ async function deriveConversationAgents(
   });
 }
 
+/** Natural key of an artifact in the maps of `writeArtifactGraph`. */
+const artifactKey = (kind: string, ref: string) => `${kind}\0${ref}`;
+
+/**
+ * Artifacts merged into the stored rows: the namespaces are united and sorted (byte order, the same
+ * as the draft's), so the result does not depend on the order the batches arrive in. Returns the
+ * ids by `artifactKey`.
+ */
+async function upsertArtifacts(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly ArtifactRowDraft[],
+): Promise<Map<string, number>> {
+  const united = sql`(select coalesce(array_agg(distinct n collate "C" order by n collate "C"), '{}'::text[]) from unnest(${artifact.namespaces} || ${excluded(artifact.namespaces)}) as n)`;
+  for (const part of chunks(drafts)) {
+    await tx
+      .insert(artifact)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          kind: d.kind,
+          artifactRef: d.ref,
+          namespaces: d.namespaces,
+          ...provenanceColumns(d.prov),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          artifact.tenantId,
+          artifact.projectId,
+          artifact.environmentId,
+          artifact.kind,
+          artifact.artifactRef,
+        ],
+        set: { namespaces: united },
+        setWhere: sql`${artifact.namespaces} is distinct from ${united}`,
+      });
+  }
+  const ids = new Map<string, number>();
+  // The kind goes with the ref: the only index starts `(chain, kind, artifact_ref)`, a lookup by ref alone scans the environment.
+  const kinds = [...new Set(drafts.map((d) => d.kind))];
+  for (const part of chunks([...new Set(drafts.map((d) => d.ref))], IN_CHUNK)) {
+    const rows = await tx
+      .select({
+        id: artifact.id,
+        kind: artifact.kind,
+        ref: artifact.artifactRef,
+      })
+      .from(artifact)
+      .where(
+        and(
+          inChain(artifact, chain),
+          inArray(artifact.kind, kinds),
+          inArray(artifact.artifactRef, part),
+        ),
+      );
+    for (const r of rows) ids.set(artifactKey(r.kind, r.ref), r.id);
+  }
+  return ids;
+}
+
+/**
+ * Versions merged into the stored rows: the hash is the smallest ever declared (`least` ignores
+ * nulls). Returns the ids by `artifactKey` + version key.
+ */
+async function upsertVersions(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly VersionRowDraft[],
+  artifactIds: ReadonlyMap<string, number>,
+): Promise<Map<string, number>> {
+  const rows = drafts.flatMap((d) => {
+    const artifactId = artifactIds.get(artifactKey(d.kind, d.ref));
+    return artifactId === undefined
+      ? []
+      : [
+          {
+            ...keyOf(chain),
+            artifactId,
+            versionKey: d.versionKey,
+            hash: d.hash ?? null,
+            versionLabel: d.versionLabel ?? null,
+            ...provenanceColumns(d.prov),
+          },
+        ];
+  });
+  const smallest = sql`least(${artifactVersion.hash} collate "C", ${excluded(artifactVersion.hash)} collate "C")`;
+  for (const part of chunks(rows)) {
+    await tx
+      .insert(artifactVersion)
+      .values(part)
+      .onConflictDoUpdate({
+        target: [artifactVersion.artifactId, artifactVersion.versionKey],
+        set: {
+          hash: smallest,
+          versionLabel: sql`coalesce(${artifactVersion.versionLabel}, ${excluded(artifactVersion.versionLabel)})`,
+        },
+        setWhere: sql`${artifactVersion.hash} is distinct from ${smallest}
+          or ${artifactVersion.versionLabel} is distinct from
+            coalesce(${artifactVersion.versionLabel}, ${excluded(artifactVersion.versionLabel)})`,
+      });
+  }
+  const ids = new Map<string, number>();
+  for (const part of chunks(
+    [...new Set(rows.map((r) => r.artifactId))],
+    IN_CHUNK,
+  )) {
+    const found = await tx
+      .select({
+        id: artifactVersion.id,
+        artifactId: artifactVersion.artifactId,
+        versionKey: artifactVersion.versionKey,
+      })
+      .from(artifactVersion)
+      .where(
+        and(
+          inChain(artifactVersion, chain),
+          inArray(artifactVersion.artifactId, part),
+        ),
+      );
+    for (const r of found) ids.set(`${r.artifactId}\0${r.versionKey}`, r.id);
+  }
+  return ids;
+}
+
+/**
+ * Pipeline runs merged into the stored rows: the name and the parent are the smallest ever declared
+ * (`least` ignores nulls), so the result does not depend on the order. Returns the ids by ref.
+ */
+async function upsertPipelines(
+  tx: TenantTx,
+  chain: LedgerContext,
+  drafts: readonly PipelineRowDraft[],
+): Promise<Map<string, number>> {
+  const name = sql`least(${pipeline.name} collate "C", ${excluded(pipeline.name)} collate "C")`;
+  const parent = sql`least(${pipeline.parentRef} collate "C", ${excluded(pipeline.parentRef)} collate "C")`;
+  for (const part of chunks(drafts)) {
+    await tx
+      .insert(pipeline)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          pipelineRef: d.ref,
+          ref: stableRef(chain.environmentId, d.ref),
+          name: d.name ?? null,
+          parentRef: d.parentRef ?? null,
+          ...provenanceColumns(d.prov),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          pipeline.tenantId,
+          pipeline.projectId,
+          pipeline.environmentId,
+          pipeline.pipelineRef,
+        ],
+        set: { name, parentRef: parent },
+        setWhere: sql`${pipeline.name} is distinct from ${name}
+          or ${pipeline.parentRef} is distinct from ${parent}`,
+      });
+  }
+  const ids = new Map<string, number>();
+  for (const part of chunks([...new Set(drafts.map((d) => d.ref))], IN_CHUNK)) {
+    const rows = await tx
+      .select({ id: pipeline.id, ref: pipeline.pipelineRef })
+      .from(pipeline)
+      .where(
+        and(inChain(pipeline, chain), inArray(pipeline.pipelineRef, part)),
+      );
+    for (const r of rows) ids.set(r.ref, r.id);
+  }
+  return ids;
+}
+
+/** Steps of the rebuilt traces (per-trace rows): upserted by span, the ones a trace no longer yields are deleted with their edges. Returns the ids by `trace/span`. */
+async function writeSteps(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+  drafts: readonly StepDraft[],
+  pipelineIds: ReadonlyMap<string, number>,
+): Promise<Map<string, number>> {
+  const prov = replaceProv(step);
+  const columns = {
+    name: step.name,
+    status: step.status,
+    attempt: step.attempt,
+    startedAt: step.startedAt,
+    endedAt: step.endedAt,
+    serviceName: step.serviceName,
+    pipelineId: step.pipelineId,
+    parentSpanRef: step.parentSpanRef,
+    declared: step.declared,
+  };
+  for (const part of chunks(drafts)) {
+    await tx
+      .insert(step)
+      .values(
+        part.map((d) => ({
+          ...keyOf(chain),
+          traceRef: d.traceId,
+          spanRef: d.spanId,
+          name: d.name,
+          status: d.status,
+          attempt: d.attempt ?? null,
+          startedAt: d.startedAt,
+          endedAt: d.endedAt ?? null,
+          serviceName: d.serviceName,
+          pipelineId:
+            d.pipeline === undefined
+              ? null
+              : (pipelineIds.get(d.pipeline.ref) ?? null),
+          parentSpanRef: d.parentSpanId ?? null,
+          declared: Object.keys(d.declared).length === 0 ? null : d.declared,
+          ...provColumns(d.prov),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          step.tenantId,
+          step.projectId,
+          step.environmentId,
+          step.traceRef,
+          step.spanRef,
+        ],
+        ...replaceOnConflict(columns, prov),
+      });
+  }
+  const wanted = new Set(drafts.map((d) => `${d.traceId}/${d.spanId}`));
+  const ids = new Map<string, number>();
+  const stale: number[] = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    const rows = await tx
+      .select({ id: step.id, traceRef: step.traceRef, spanRef: step.spanRef })
+      .from(step)
+      .where(and(inChain(step, chain), inArray(step.traceRef, part)));
+    for (const r of rows) {
+      const key = `${r.traceRef}/${r.spanRef}`;
+      if (wanted.has(key)) ids.set(key, r.id);
+      else stale.push(r.id);
+    }
+  }
+  await inSlices(stale, (slice) =>
+    tx.delete(step).where(and(inChain(step, chain), inArray(step.id, slice))),
+  );
+  return ids;
+}
+
+/** Edges of the rebuilt traces (per-trace rows): new ones inserted, the ones a trace no longer yields deleted. */
+async function writeEdges(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+  drafts: readonly EdgeDraft[],
+  stepIds: ReadonlyMap<string, number>,
+  versionIdOf: (v: VersionRef) => number | undefined,
+): Promise<void> {
+  const rows = drafts.flatMap((d) => {
+    const input = d.input === undefined ? null : (versionIdOf(d.input) ?? null);
+    const output =
+      d.output === undefined ? null : (versionIdOf(d.output) ?? null);
+    const stepId =
+      d.stepSpanId === undefined
+        ? null
+        : (stepIds.get(`${d.traceId}/${d.stepSpanId}`) ?? null);
+    if (
+      (d.input !== undefined && input === null) ||
+      (d.output !== undefined && output === null) ||
+      (d.stepSpanId !== undefined && stepId === null)
+    ) {
+      return [];
+    }
+    return [
+      {
+        ...keyOf(chain),
+        traceRef: d.traceId,
+        spanRef: d.spanId,
+        stepId,
+        inputVersionId: input,
+        outputVersionId: output,
+        linkConfidence: d.link,
+        ...provColumns(d.prov),
+      },
+    ];
+  });
+  const edgeKey = (r: {
+    traceRef: string;
+    spanRef: string;
+    inputVersionId: number | null;
+    outputVersionId: number | null;
+  }) => `${r.traceRef}/${r.spanRef}/${r.inputVersionId}/${r.outputVersionId}`;
+  // One row per key: `ON CONFLICT DO UPDATE` cannot touch a row twice in a statement. A declared edge beats an unobserved one.
+  const byKey = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    const known = byKey.get(edgeKey(r));
+    if (known === undefined || known.linkConfidence === "unobserved") {
+      byKey.set(edgeKey(r), r);
+    }
+  }
+  const unique = [...byKey.values()];
+  const wanted = new Set(byKey.keys());
+  const stale: number[] = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    const existing = await tx
+      .select({
+        id: artifactEdge.id,
+        traceRef: artifactEdge.traceRef,
+        spanRef: artifactEdge.spanRef,
+        inputVersionId: artifactEdge.inputVersionId,
+        outputVersionId: artifactEdge.outputVersionId,
+      })
+      .from(artifactEdge)
+      .where(
+        and(inChain(artifactEdge, chain), inArray(artifactEdge.traceRef, part)),
+      );
+    for (const r of existing) if (!wanted.has(edgeKey(r))) stale.push(r.id);
+  }
+  await inSlices(stale, (slice) =>
+    tx
+      .delete(artifactEdge)
+      .where(
+        and(inChain(artifactEdge, chain), inArray(artifactEdge.id, slice)),
+      ),
+  );
+  // The key is `NULLS NOT DISTINCT`, which `ON CONFLICT (columns)` infers. A row that exists is
+  // refreshed: its step, confidence and provenance follow the latest rebuild.
+  for (const part of chunks(unique)) {
+    await tx
+      .insert(artifactEdge)
+      .values(part)
+      .onConflictDoUpdate({
+        target: [
+          artifactEdge.tenantId,
+          artifactEdge.projectId,
+          artifactEdge.environmentId,
+          artifactEdge.traceRef,
+          artifactEdge.spanRef,
+          artifactEdge.inputVersionId,
+          artifactEdge.outputVersionId,
+        ],
+        ...replaceOnConflict(
+          {
+            stepId: artifactEdge.stepId,
+            linkConfidence: artifactEdge.linkConfidence,
+          },
+          replaceProv(artifactEdge),
+        ),
+      });
+  }
+}
+
+/** The provenance graph of the rebuilt traces (7-1): aggregates first, then the per-trace rows that point at them. */
+async function writeArtifactGraph(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+  graph: ArtifactGraph,
+): Promise<void> {
+  const pipelineIds = await upsertPipelines(tx, chain, graph.pipelines);
+  const artifactIds = await upsertArtifacts(tx, chain, graph.artifacts);
+  const versionIds = await upsertVersions(
+    tx,
+    chain,
+    graph.versions,
+    artifactIds,
+  );
+  const stepIds = await writeSteps(
+    tx,
+    chain,
+    traceIds,
+    graph.steps,
+    pipelineIds,
+  );
+  await writeEdges(tx, chain, traceIds, graph.edges, stepIds, (v) => {
+    const artifactId = artifactIds.get(artifactKey(v.kind, v.ref));
+    return artifactId === undefined
+      ? undefined
+      : versionIds.get(`${artifactId}\0${v.versionKey}`);
+  });
+}
+
+/** The turns stored for `traceIds`: id, key and conversation. */
+async function turnsOfTraces(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+): Promise<
+  {
+    id: number;
+    traceId: string;
+    rootSpanId: string;
+    conversationId: number | null;
+  }[]
+> {
+  const rows = [];
+  for (const part of chunks(traceIds, IN_CHUNK)) {
+    rows.push(
+      ...(await tx
+        .select({
+          id: turn.id,
+          traceId: turn.traceId,
+          rootSpanId: turn.rootSpanId,
+          conversationId: turn.conversationId,
+        })
+        .from(turn)
+        .where(and(inChain(turn, chain), inArray(turn.traceId, part)))),
+    );
+  }
+  return rows;
+}
+
 /**
  * Writes the entities of one batch. `traceIds` are all the traces rebuilt in it, also those that
  * now yield nothing (their stale rows are removed); `trace` is their merged output and `aggregate`
@@ -1089,6 +1546,7 @@ export async function writeEntities(
   traceIds: readonly string[],
   trace: TraceEntities,
   aggregate: AggregateEntities,
+  graph: ArtifactGraph,
 ): Promise<void> {
   const agents = aggregateAgents(aggregate.agents);
   const principals = aggregatePrincipals(aggregate.principals);
@@ -1099,15 +1557,7 @@ export async function writeEntities(
   // Conversations the touched turns belong to now; their numbering changes if a turn moves or
   // disappears. Conversations are never deleted here: they exist because the ledger mentions
   // them, whatever happens to their turns (only `resetNormalization` removes them).
-  const priorTurns: { id: number; conversationId: number | null }[] = [];
-  for (const part of chunks(traceIds, IN_CHUNK)) {
-    priorTurns.push(
-      ...(await tx
-        .select({ id: turn.id, conversationId: turn.conversationId })
-        .from(turn)
-        .where(and(inChain(turn, chain), inArray(turn.traceId, part)))),
-    );
-  }
+  const priorTurns = await turnsOfTraces(tx, chain, traceIds);
   const priorConversations = new Set(
     priorTurns.flatMap((t) =>
       t.conversationId === null ? [] : [t.conversationId],
@@ -1152,27 +1602,20 @@ export async function writeEntities(
   );
 
   // Ids of the turns of these traces (one per trace after `dedup`).
-  const turnRows: { id: number; trace: string; root: string }[] = [];
-  for (const part of chunks(traceIds, IN_CHUNK)) {
-    turnRows.push(
-      ...(await tx
-        .select({ id: turn.id, trace: turn.traceId, root: turn.rootSpanId })
-        .from(turn)
-        .where(and(inChain(turn, chain), inArray(turn.traceId, part)))),
-    );
-  }
+  const turnRows = await turnsOfTraces(tx, chain, traceIds);
   const turnIdByKey = new Map(
-    turnRows.map((r) => [`${r.trace}/${r.root}`, r.id]),
+    turnRows.map((r) => [turnKey(r.traceId, r.rootSpanId), r.id]),
   );
-  const turnByTrace = new Map<string, number>();
+  const turnByKey = new Map<string, number>();
   for (const t of trace.turns) {
-    const id = turnIdByKey.get(`${t.traceId}/${t.rootSpanId}`);
-    if (id !== undefined) turnByTrace.set(t.traceId, id);
+    const key = turnKey(t.traceId, t.rootSpanId);
+    const id = turnIdByKey.get(key);
+    if (id !== undefined) turnByKey.set(key, id);
   }
-  const keptTurns = new Set(turnByTrace.values());
+  const keptTurns = new Set(turnByKey.values());
   const keptTurnList = [...keptTurns];
 
-  await upsertToolCalls(tx, chain, trace.toolCalls, turnByTrace);
+  await upsertToolCalls(tx, chain, trace.toolCalls, turnByKey);
   const toolRows: { id: number; turnId: number; ref: string }[] = [];
   await inSlices(keptTurnList, async (slice) => {
     toolRows.push(
@@ -1189,14 +1632,22 @@ export async function writeEntities(
   const toolIdByKey = new Map(
     toolRows.map((r) => [`${r.turnId}/${r.ref}`, r.id]),
   );
-  const toolIdOfTool = (d: { traceId: string; spanRef: string }) => {
-    const turnId = turnByTrace.get(d.traceId);
+  const toolIdOfTool = (d: {
+    traceId: string;
+    spanRef: string;
+    turnSpanRef?: string;
+  }) => {
+    const turnId = turnIdOf(turnByKey, d);
     return turnId === undefined
       ? undefined
       : toolIdByKey.get(`${turnId}/${d.spanRef}`);
   };
   const toolIdOfItem = (d: ContextItemDraft) =>
-    toolIdOfTool({ traceId: d.traceId, spanRef: d.toolSpanRef });
+    toolIdOfTool({
+      traceId: d.traceId,
+      spanRef: d.toolSpanRef,
+      ...(d.turnSpanRef === undefined ? {} : { turnSpanRef: d.turnSpanRef }),
+    });
   await upsertContextItems(tx, chain, trace.contextItems, toolIdOfItem);
   // Operations before the stale tool calls and turns go: a row re-pointed here is not cascaded.
   const toolRowByKey = new Map(
@@ -1207,9 +1658,9 @@ export async function writeEntities(
     chain,
     traceIds,
     trace.operations,
-    turnByTrace,
+    turnByKey,
     (d) => {
-      const turnId = turnByTrace.get(d.traceId);
+      const turnId = turnIdOf(turnByKey, d);
       if (turnId === undefined || d.toolSpanRef === undefined) return undefined;
       return toolRowByKey.get(`${turnId}/${d.toolSpanRef}`);
     },
@@ -1293,6 +1744,7 @@ export async function writeEntities(
     aggregate.sourceEvents,
   );
   await linkRecordWrites(tx, chain, trace.recordWrites);
+  await writeArtifactGraph(tx, chain, traceIds, graph);
   await upsertSignals(tx, chain, signals);
   if (traceIds.length > 0) await deriveSignals(tx, chain, traceIds);
 

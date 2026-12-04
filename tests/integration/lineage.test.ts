@@ -15,6 +15,7 @@ import {
   type TurnDetail,
 } from "../../shared/agent-read";
 import type { ItemLineage } from "../../shared/lineage";
+import type { HealthSummary } from "../../shared/health";
 import type { EnvironmentMetrics, MetricResult } from "../../shared/metrics";
 import type { OmissionPage, OmissionSummary } from "../../shared/omissions";
 
@@ -998,6 +999,18 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     });
     expect(c6.unlockedBy).toContain("ctxflow.source_id");
 
+    // Health's freshness by turn reads the same slice: one item per turn, so the same 5 of 10, over the
+    // turns with an item of known state.
+    const health = await getJson<HealthSummary>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/health`,
+    );
+    expect(health.data.freshness.value?.turns).toMatchObject({
+      numerator: 5,
+      denominator: 10,
+    });
+
     // Omission: one `stale_context` per stale item, with the C6 reason and the deciding evidence.
     const before = await staleOmissions(tenant, cookie);
     expect(before.unavailable).toEqual([]);
@@ -1373,6 +1386,37 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       reasonCode: "version_mismatch",
       turnId: row?.id,
     });
+
+    // The provenance graph (7-1): the write is a step whose outputs are the record versions, and
+    // an item resolves to the version it declares when the graph has it.
+    const steps = await admin<{ name: string; status: string }[]>`
+      select name, status from step where environment_id = ${tenant.environmentId}`;
+    expect(steps).toEqual([{ name: "data.write", status: "ok" }]);
+    const outputs = await admin<{ record: string; version_key: string }[]>`
+      select a.artifact_ref as record, v.version_key
+      from artifact_edge e
+      join artifact_version v on v.id = e.output_version_id
+      join artifact a on a.id = v.artifact_id
+      where e.environment_id = ${tenant.environmentId} order by 1`;
+    expect(outputs).toEqual([
+      { record: `${source}/1003`, version_key: "v:8" },
+      { record: `${source}/1004`, version_key: "v:8" },
+    ]);
+    const resolved = await admin<
+      { item_ref: string; in_graph: boolean; version_key: string | null }[]
+    >`
+      select i.item_ref,
+        exists (select 1 from artifact a where a.environment_id = i.environment_id
+          and a.kind = 'record' and a.artifact_ref = i.item_ref) as in_graph,
+        (select v.version_key from artifact_version v join artifact a on a.id = v.artifact_id
+          where a.environment_id = i.environment_id and a.kind = 'record'
+            and a.artifact_ref = i.item_ref
+            and v.version_key = 'v:' || (i.declared_c1 ->> 'ctxflow.source_version')) as version_key
+      from context_item i where i.environment_id = ${tenant.environmentId} order by 1`;
+    expect(resolved).toEqual([
+      { item_ref: `${source}/1003`, in_graph: true, version_key: null },
+      { item_ref: `${source}/1004`, in_graph: true, version_key: "v:8" },
+    ]);
   }, 180_000);
 
   it("gives current to a record read that starts in the same millisecond as the end of the write of that version (OTel ms floor)", async () => {

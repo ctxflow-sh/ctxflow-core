@@ -1,32 +1,31 @@
 <script setup lang="ts">
 /** The two tabs of Catalog: what the agent consulted, and what the index holds that nobody does. */
+import LinkTabs from "@/components/views/LinkTabs.vue";
 import { CATALOG_TABS, type CatalogTab } from "@/lib/catalog-tabs";
 
-defineProps<{
+const props = defineProps<{
   /** The open tab. */
   current: CatalogTab;
   /** Query of the page (the `?from=&to=` range) kept when the tab changes. */
   query?: Record<string, unknown>;
 }>();
+
+const tabs = computed(() =>
+  CATALOG_TABS.map((t) => ({
+    ...t,
+    to: {
+      query: { ...props.query, tab: t.id === "consulted" ? undefined : t.id },
+    },
+  })),
+);
 </script>
 
 <template>
-  <nav class="flex gap-1.5" data-testid="catalog-tabs" aria-label="Documents">
-    <NuxtLink
-      v-for="t in CATALOG_TABS"
-      :key="t.id"
-      :to="{
-        query: { ...query, tab: t.id === 'consulted' ? undefined : t.id },
-      }"
-      :class="[
-        'rounded-md border px-2.5 py-1 font-mono text-xs',
-        current === t.id
-          ? 'border-primary bg-accent text-accent-foreground'
-          : 'border-border text-muted-foreground hover:text-foreground',
-      ]"
-      :aria-current="current === t.id ? 'page' : undefined"
-      :data-testid="`tab-${t.id}`"
-      >{{ t.label }}</NuxtLink
-    >
-  </nav>
+  <LinkTabs
+    :tabs="tabs"
+    :current="current"
+    label="Documents"
+    testid="catalog-tabs"
+    item-testid="tab-"
+  />
 </template>

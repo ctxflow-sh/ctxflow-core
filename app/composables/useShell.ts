@@ -1,5 +1,19 @@
-import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
+import { useDocumentVisibility, useIntervalFn, useMounted } from "@vueuse/core";
 import { activeNavId } from "@/lib/nav";
+
+/** Name of the state a page sets to mark another sidebar item than its route says (the turn of a step). */
+const NAV_OVERRIDE_STATE = "nav-override";
+
+/** The sidebar item a page marks instead of the one of its route, and the path of the page that set it. */
+interface NavOverride {
+  id: string;
+  path: string;
+}
+
+/** The override of the page on screen; its path keeps a leaving page from marking the next one. */
+export function useNavOverride() {
+  return useState<NavOverride | null>(NAV_OVERRIDE_STATE, () => null);
+}
 
 /** How often the status line looks again (the page itself polls faster until the first data). */
 const STATUS_POLL_MS = 30_000;
@@ -70,6 +84,9 @@ export function useShell() {
     });
   }
   const now = useClientNow();
+  const navOverride = useNavOverride();
+  // A page sets the override while it renders, after the shell: the server paints the route's own item and the override applies once mounted, so both renders agree.
+  const mounted = useMounted();
 
   return {
     organization,
@@ -83,6 +100,13 @@ export function useShell() {
     onEnvironment,
     status,
     now,
-    activeId: computed(() => activeNavId(route.path)),
+    activeId: computed(() =>
+      activeNavId(
+        route.path,
+        mounted.value && navOverride.value?.path === route.path
+          ? navOverride.value.id
+          : null,
+      ),
+    ),
   };
 }

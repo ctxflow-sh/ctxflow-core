@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** One turn: its context as rows, its tools, the answer in a line, and the turns of its conversation as one thread. */
-import { ChevronLeft } from "@lucide/vue";
+import { ChevronLeft, CircleCheck, CircleX, Workflow } from "@lucide/vue";
 import { isAbort, isNotFound } from "@/lib/errors";
 import type { TurnSummary } from "#shared/agent-read";
 import type { TurnText } from "#shared/turn-text";
@@ -35,6 +35,18 @@ if (isNotFound(error.value)) {
   });
 }
 const turn = computed(() => detail.value ?? null);
+/** The turn of a pipeline step goes back to its run, and the sidebar marks Pipelines (7-3, E7). */
+const step = computed(() => detail.value?.step ?? null);
+const navOverride = useNavOverride();
+// With `immediate` and the path of this page: a page that leaves later cannot clear the override of the one that arrives.
+watch(
+  step,
+  (now) => {
+    navOverride.value =
+      now === null ? null : { id: "pipelines", path: route.path };
+  },
+  { immediate: true },
+);
 /** The texts of the turn (ADR-014), loaded after the page: they never delay the turn. */
 const { data: textData, error: textError } = useLazyFetch<TurnText>(
   `/api/environments/${eid}/turns/${turnRef}/text`,
@@ -114,6 +126,15 @@ function queryString(v: unknown): string | null {
 <template>
   <div class="mx-auto max-w-5xl pb-16">
     <NuxtLink
+      v-if="step"
+      :to="view.pathOf(step.runRef ? `pipelines/${step.runRef}` : 'pipelines')"
+      class="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      data-testid="back-to-run"
+    >
+      <ChevronLeft class="size-4" /> {{ step.runName ?? "Pipelines" }}
+    </NuxtLink>
+    <NuxtLink
+      v-else
       :to="{ path: view.pathOf('conversations'), query: listQuery }"
       class="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       data-testid="back-to-conversations"
@@ -161,6 +182,46 @@ function queryString(v: unknown): string | null {
           <StoppedSignals :signals="stopped" />
           <div :key="turn.id" class="mt-6 flex flex-col gap-6">
             <header>
+              <p
+                v-if="step"
+                class="mb-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"
+                data-testid="turn-step"
+                :data-status="step.stepStatus"
+              >
+                <Workflow class="size-4" aria-hidden="true" />
+                <span
+                  >Step
+                  <span class="font-medium text-foreground">{{
+                    step.stepName
+                  }}</span></span
+                >
+                <template v-if="step.runName"
+                  ><span aria-hidden="true">·</span
+                  ><NuxtLink
+                    v-if="step.runRef"
+                    :to="view.pathOf(`pipelines/${step.runRef}`)"
+                    class="text-primary underline-offset-2 hover:underline"
+                    data-testid="turn-step-run"
+                    >{{ step.runName }}</NuxtLink
+                  ><span v-else>{{ step.runName }}</span></template
+                >
+                <span v-if="step.attempt !== null"
+                  >· try {{ step.attempt }}</span
+                >
+                <span
+                  :class="[
+                    'inline-flex items-center gap-1',
+                    step.stepStatus === 'ok'
+                      ? 'text-success'
+                      : 'text-destructive',
+                  ]"
+                  ><component
+                    :is="step.stepStatus === 'ok' ? CircleCheck : CircleX"
+                    class="size-3.5"
+                    aria-hidden="true"
+                  />{{ step.stepStatus === "ok" ? "ok" : "failed" }}</span
+                >
+              </p>
               <h1
                 class="text-2xl font-semibold tracking-[-0.02em]"
                 data-testid="view-title"

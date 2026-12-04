@@ -94,7 +94,7 @@ interface ChainParent extends ChainKeyColumns {
  * point at a row of another chain. The parent needs the matching `*_chain_id_uq` constraint. No
  * `SET NULL` action: it would null the chain key columns; the normalizer clears references itself.
  */
-function parentFk(
+export function parentFk(
   name: string,
   table: ChainKeyColumns,
   column: AnyPgColumn,
@@ -113,7 +113,7 @@ function parentFk(
 }
 
 /** Unique `(tenant_id, project_id, environment_id, id)`: the target of the composite FKs. */
-function chainIdUnique(name: string, t: ChainParent) {
+export function chainIdUnique(name: string, t: ChainParent) {
   return unique(name).on(t.tenantId, t.projectId, t.environmentId, t.id);
 }
 
@@ -299,6 +299,8 @@ export const turn = pgTable(
     status: text("status"),
     /** Watermark: no more spans of the trace are expected. */
     closed: boolean("closed").notNull().default(false),
+    /** Span of the step this turn runs in (7-2b), null outside any step. Joins `step (trace_ref, span_ref)`; no FK. */
+    stepSpanRef: text("step_span_ref"),
     ...derived,
     ...perTraceEvidence,
   },
@@ -395,6 +397,8 @@ export const callOperation = pgTable(
     ...chainKey,
     traceRef: text("trace_ref").notNull(),
     spanRef: text("span_ref").notNull(),
+    /** Span of the step the call ran in (7-2b), null outside any step. Joins `step (trace_ref, span_ref)`; no FK. */
+    stepSpanRef: text("step_span_ref"),
     turnId: bigint("turn_id", { mode: "number" }),
     toolCallId: bigint("tool_call_id", { mode: "number" }),
     /** Span id of the call this operation is the transport of: the model call (R2) or the MCP call (`mcp_transport`). */
@@ -494,10 +498,10 @@ export const callOperation = pgTable(
       t.targetTemplate,
       t.startedAt,
     ),
-    // App traffic is the rows with no turn: a window scan reads those only, not every call of the turns.
+    // App traffic is the rows with no turn and no step: a window scan reads those only, not every call of the turns and steps.
     index("call_operation_app_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.startedAt)
-      .where(sql`${t.turnId} is null`),
+      .where(sql`${t.turnId} is null and ${t.stepSpanRef} is null`),
   ],
 );
 
@@ -558,6 +562,13 @@ export const contextItem = pgTable(
       t.projectId,
       t.sourceMd5,
     ),
+    // Serve the consumers of an artifact (7-3): the items that name it by id, and the ones that carry its text hash.
+    index("context_item_item_ref_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.itemRef)
+      .where(sql`${t.identified}`),
+    index("context_item_text_hash_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.textHash)
+      .where(sql`${t.textHash} is not null`),
     environmentFk("context_item_environment_fk", t),
     chainIdUnique("context_item_chain_id_uq", t),
     parentFk("context_item_tool_call_fk", t, t.toolCallId, toolCall).onDelete(

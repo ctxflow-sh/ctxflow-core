@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
- * Landing of a signed-in user. With a last environment (the cookie of `useActiveEnvironment`) that
- * still exists, or when the user can see exactly one environment, it goes to that environment's
- * Health; else it lists the projects and the guides.
+ * Landing of a signed-in user. It goes to an environment's Health: the last one viewed (the cookie
+ * of `useActiveEnvironment`) when it still exists, else the only one the user can see, else the
+ * one that received data most recently (newest `lastEventAt` of either side of its status) among all of them. With none
+ * of these (no environment has data yet) it lists the projects and the guides.
  */
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import { Button } from "@/components/ui/button";
+import type { EnvironmentRow } from "#shared/environment-status";
 import { environmentPath } from "@/lib/nav";
 import { DOCS_HREF, QUICKSTART_HREF } from "@/lib/otlp";
 
@@ -35,7 +37,41 @@ function target(): { projectId: string; environmentId: string } | null {
     ? { projectId: only.projectId, environmentId: only.id }
     : null;
 }
-const to = target();
+
+/** The environment with the newest data among the environments of every project the user sees. */
+async function mostRecent(): Promise<{
+  projectId: string;
+  environmentId: string;
+} | null> {
+  const fetcher = useRequestFetch();
+  // A project whose request fails (403, 500) is skipped: `/` falls back to the project list.
+  const settled = await Promise.allSettled(
+    (projects.value ?? []).map((p) =>
+      fetcher<EnvironmentRow[]>(
+        `/api/projects/${encodeURIComponent(p.id)}/environments`,
+      ),
+    ),
+  );
+  const lists = settled.flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
+  );
+  let newest: { row: EnvironmentRow; at: number } | null = null;
+  for (const row of lists.flat()) {
+    // The newest event of either side: an environment that only runs an ingestion has data too.
+    const times = [
+      row.status.lastEventAt,
+      row.status.ingestion?.lastEventAt,
+    ].flatMap((t) => (t == null ? [] : [Date.parse(t)]));
+    const at = times.length === 0 ? null : Math.max(...times);
+    if (at !== null && (newest === null || at > newest.at))
+      newest = { row, at };
+  }
+  return newest === null
+    ? null
+    : { projectId: newest.row.projectId, environmentId: newest.row.id };
+}
+
+const to = target() ?? (await mostRecent());
 if (to !== null) {
   await navigateTo(environmentPath(to.projectId, to.environmentId), {
     replace: true,

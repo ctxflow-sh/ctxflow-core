@@ -224,6 +224,8 @@ type C6GroupRow = {
   sources_known?: number;
   /** JSON rows of the stale sources (only when asked for). */
   stale_sources?: unknown;
+  /** JSON turn counts of the slice (only when asked for). */
+  turn_counts?: unknown;
 };
 
 /** A source served stale in the slice: the turns it was served in and whether it was deleted. */
@@ -240,6 +242,17 @@ const staleSourcesJson = z.object({
   total: z.number(),
 });
 
+const turnCountsJson = z.object({
+  known: z.number(),
+  stale: z.number(),
+  byDay: z.array(
+    z.object({ day: z.string(), known: z.number(), stale: z.number() }),
+  ),
+});
+
+/** Turns of the slice by the state of their items, from the same `c6_slice` as the items. */
+type StaleTurnCounts = z.infer<typeof turnCountsJson>;
+
 /** C6 of a slice: the figures of the metric and what is known. */
 export interface C6Aggregate {
   /** Items with state `stale`. */
@@ -252,6 +265,11 @@ export interface C6Aggregate {
    * many there are in all. Null when not asked for.
    */
   staleSources: { rows: StaleSource[]; total: number } | null;
+  /**
+   * With `turnCounts`: the turns with an item of known state (`current` or `stale`), those with a
+   * `stale` one, and both per UTC day of the turn. Null when not asked for.
+   */
+  turnCounts: StaleTurnCounts | null;
 }
 
 /** Narrows a string from the database to one of `all`; null when it is none. */
@@ -315,7 +333,7 @@ export async function c6Aggregate(
   tx: TenantTx,
   chain: LedgerContext,
   query: Pick<MetricsQuery, "from" | "to" | "agent">,
-  options: { staleSources?: number } = {},
+  options: { staleSources?: number; turnCounts?: boolean } = {},
 ): Promise<C6Aggregate> {
   await withoutJit(tx);
   // The stale sources come from the same materialized slice: `c6_slice` runs once.
@@ -332,6 +350,19 @@ export async function c6Aggregate(
                      row_number() over (order by count(distinct turn_id) desc, source_id) as rk
               from r where source_state = 'stale' and source_id is not null
               group by source_id) x)`;
+  // Distinct turns over the same `r`: the freshness of the turns costs one pass, not a second `c6_slice`.
+  const turnCounts = options.turnCounts
+    ? sql`(select json_build_object(
+          'known', count(distinct turn_id) filter (where source_state in ('current', 'stale')),
+          'stale', count(distinct turn_id) filter (where source_state = 'stale'),
+          'byDay', coalesce((select json_agg(json_build_object('day', d.day, 'known', d.known, 'stale', d.stale)
+                                             order by d.day)
+                             from (select to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD') as day,
+                                          count(distinct turn_id) filter (where source_state in ('current', 'stale'))::int as known,
+                                          count(distinct turn_id) filter (where source_state = 'stale')::int as stale
+                                   from r group by 1) d), '[]'::json))
+        from r)`
+    : sql`null::json`;
   const rows = await tx.execute<C6GroupRow>(sql`
     with r as materialized (
       select * from c6_slice(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId},
@@ -348,7 +379,7 @@ export async function c6Aggregate(
                 filter (where source_state in ('current', 'stale')))::int as sources_known
       from r)
     select g.state, g.reason, g.level, g.n, s.sources_retrieved, s.sources_known,
-           ${staleSources} as stale_sources
+           ${staleSources} as stale_sources, ${turnCounts} as turn_counts
     from s left join g on true`);
   const { stale, current, ambiguous, total, knownByLevel, unknown } =
     foldGroups(rows);
@@ -371,5 +402,8 @@ export async function c6Aggregate(
       options.staleSources === undefined
         ? null
         : staleSourcesJson.parse(first?.stale_sources),
+    turnCounts: options.turnCounts
+      ? turnCountsJson.parse(first?.turn_counts)
+      : null,
   };
 }

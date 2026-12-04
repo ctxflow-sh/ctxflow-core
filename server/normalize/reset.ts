@@ -11,6 +11,9 @@ import { and, eq } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   agent,
+  artifact,
+  artifactEdge,
+  artifactVersion,
   callOperation,
   contextItem,
   conversation,
@@ -20,8 +23,10 @@ import {
   evidenceLink,
   normalizeCursor,
   normalizeSkipped,
+  pipeline,
   principal,
   sourceEvent,
+  step,
   toolCall,
   turn,
 } from "../db/schema";
@@ -49,6 +54,11 @@ export async function clearDerived(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<void> {
+  await tx.delete(artifactEdge).where(at(artifactEdge, chain));
+  await tx.delete(step).where(at(step, chain));
+  await tx.delete(pipeline).where(at(pipeline, chain));
+  await tx.delete(artifactVersion).where(at(artifactVersion, chain));
+  await tx.delete(artifact).where(at(artifact, chain));
   await tx.delete(indexEvent).where(at(indexEvent, chain));
   await tx.delete(sourceEvent).where(at(sourceEvent, chain));
   await tx.delete(callOperation).where(at(callOperation, chain));

@@ -1,6 +1,6 @@
 /**
- * App calls (6-2 T13, D11): the HTTP, database and MCP calls of traces with no turn, which never
- * create one. Grouped by (service, protocol, host, route template) with counts and the median and
+ * App calls (6-2 T13, D11): the HTTP, database and MCP calls that run in no turn and in no step
+ * (a step's own calls are in its run, 7-3), which never create a turn. Grouped by (service, protocol, host, route template) with counts and the median and
  * p95 duration over the raw rows of the window (R4, D22). An MCP client and server span that
  * paired are one call. Model and MCP transport (R2) are folded under the call they carry, as in
  * the turn view; one whose call is no row of these lists is a group of its own, marked as
@@ -46,8 +46,14 @@ const orphanTransport = (window: {
   where p.tenant_id = ${callOperation.tenantId} and p.project_id = ${callOperation.projectId}
     and p.environment_id = ${callOperation.environmentId} and p.trace_ref = ${callOperation.traceRef}
     and p.span_ref = ${callOperation.llmCallRef} and not p.model_transport and not p.mcp_transport
-    and p.turn_id is null
+    and p.turn_id is null and p.step_span_ref is null
     and p.started_at >= ${window.from}::timestamptz and p.started_at < ${window.to}::timestamptz)`;
+
+/** App traffic runs in no turn and in no step (7-3, `call_operation_app_idx` has the same predicate). */
+const OUTSIDE_TURNS_AND_STEPS: SQL[] = [
+  isNull(callOperation.turnId),
+  isNull(callOperation.stepSpanRef),
+];
 
 /**
  * Calls of app traffic in a window: no turn, a paired MCP call once, and a transport row only when
@@ -59,7 +65,7 @@ function appCallFilters(
 ): SQL[] {
   return [
     ...inChain(callOperation, chain),
-    isNull(callOperation.turnId),
+    ...OUTSIDE_TURNS_AND_STEPS,
     sql`(${TRANSPORT} is null or ${orphanTransport(window)})`,
     sql`(${callOperation.pairId} is null or ${callOperation.side} = 'client')`,
     sql`${callOperation.startedAt} >= ${window.from}::timestamptz`,
@@ -171,7 +177,7 @@ async function foldTransport(
     .where(
       and(
         ...inChain(callOperation, chain),
-        isNull(callOperation.turnId),
+        ...OUTSIDE_TURNS_AND_STEPS,
         or(
           eq(callOperation.modelTransport, true),
           eq(callOperation.mcpTransport, true),
@@ -239,7 +245,7 @@ export async function listAppCallRows(
                 ...new Set(page.map((r) => r.traceRef)),
               ]),
               eq(callOperation.side, "server"),
-              isNull(callOperation.turnId),
+              ...OUTSIDE_TURNS_AND_STEPS,
             ),
           );
   const last = page.at(-1);

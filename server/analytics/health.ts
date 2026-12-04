@@ -34,6 +34,7 @@ import {
   type AttentionItem,
   type DeliveredSummary,
   type HealthFigureId,
+  type FreshnessTrend,
   type HealthQuery,
   type HealthSummary,
   type HealthTileId,
@@ -44,16 +45,20 @@ import {
   type MetricId,
   type MetricResult,
 } from "#shared/metrics";
+import { lastEventBySide } from "#shared/environment-status";
 import { OMISSION_CATALOG } from "#shared/omissions";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import { agent, toolCall, turn } from "../db/schema";
 import { requireTurnRef, turnRefs } from "./refs";
 import type { LedgerContext } from "../ledger";
+import { canReadKeys } from "../utils/environment-status";
+import type { TenantContext } from "../utils/require-permission";
 import type { TenantTx } from "../utils/tenant";
 import { indexHealth, sourceFreshness } from "./data-views";
 import { readNeverRetrieved } from "./data-views-retrieval";
 import { readDelivered } from "./delivered";
-import { c6Aggregate } from "./lineage";
+import { healthData, seriesDays } from "./health-data";
+import { c6Aggregate, type C6Aggregate } from "./lineage";
 import {
   anyRetrievalCall,
   environmentMetrics,
@@ -363,6 +368,41 @@ function notMeasuredOf(
   });
 }
 
+/**
+ * Freshness of the context by turn: the turns of the range that got an item of a version already
+ * replaced when it was read, over the turns with an item of known state, and per day. It reads the
+ * `c6_slice` the stale tile already evaluated (one more pass over it), not the chain rule of 7-4:
+ * that one walks the chain of one item at a time, so over a range it would cost a walk per item
+ * for the same verdict (UC20: the two agree).
+ */
+function freshnessFigure(
+  c6: C6Aggregate | undefined,
+  stale: Figure<Ratio>,
+  days: readonly string[],
+): Figure<FreshnessTrend> {
+  const counts = c6?.turnCounts ?? null;
+  if (counts === null)
+    return unavailable(
+      stale.reason ?? "The freshness of the context is not measured here",
+      stale.unlockedBy,
+      stale.docsPath,
+    );
+  if (counts.known === 0)
+    return unavailable(
+      "No turn in this range received an item whose version could be compared with its source",
+      stale.unlockedBy,
+      stale.docsPath,
+    );
+  const byDay = new Map(counts.byDay.map((d) => [d.day, d]));
+  return available({
+    turns: ratioOf(counts.stale, counts.known),
+    byDay: days.map((day) => {
+      const d = byDay.get(day);
+      return { day, known: d?.known ?? 0, stale: d?.stale ?? 0 };
+    }),
+  });
+}
+
 /** Tone rank of a row: red first, then amber rows by kind. */
 const ATTENTION_RANK: Record<AttentionItem["kind"], number> = {
   failed_tool: 0,
@@ -377,6 +417,7 @@ export async function environmentHealth(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
+  ctx: Pick<TenantContext, "role">,
 ): Promise<HealthSummary> {
   const present = await presentSignals(tx, chain);
   const hasRetrieval = await anyRetrievalCall(tx, chain);
@@ -402,7 +443,10 @@ export async function environmentHealth(
   // C6 is read once: the tile and the stale rows come from the same `c6_slice`.
   const c6 =
     unavailableWhy(METRIC_CATALOG.C6, present, hasRetrieval) === null
-      ? c6Aggregate(tx, chain, query, { staleSources: MAX_ATTENTION })
+      ? c6Aggregate(tx, chain, query, {
+          staleSources: MAX_ATTENTION,
+          turnCounts: true,
+        })
       : Promise.resolve(undefined);
   const [
     metrics,
@@ -417,6 +461,7 @@ export async function environmentHealth(
     caps,
     sources,
     delivered,
+    data,
   ] = await Promise.all([
     c6.then((given) => environmentMetrics(tx, chain, query, given)),
     turnsOf(tx, chain, query),
@@ -432,9 +477,11 @@ export async function environmentHealth(
       ? sourceFreshness(tx, chain, { ...query, limit: MAX_ATTENTION })
       : null,
     readDelivered(tx, chain, query),
+    healthData(tx, chain, query, { canReadKeys: canReadKeys(ctx.role) }),
   ]);
   const stale = metricFigure(metrics.metrics, "C6");
-  const staleDocs = (await c6)?.staleSources ?? { rows: [], total: 0 };
+  const c6Slice = await c6;
+  const staleDocs = c6Slice?.staleSources ?? { rows: [], total: 0 };
 
   const noRetrievalTurns = noRetrieval.reduce((n, r) => n + r.turns, 0);
   const failedCalls = failed.reduce((n, r) => n + r.calls, 0);
@@ -547,5 +594,11 @@ export async function environmentHealth(
       },
       present,
     ),
+    data: {
+      ingest: { ...data.ingest, lastReceived: lastEventBySide(caps) },
+      pipelines: data.pipelines,
+      artifacts: data.artifacts,
+      freshness: freshnessFigure(c6Slice, stale, seriesDays(query)),
+    },
   };
 }

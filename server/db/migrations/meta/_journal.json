@@ -435,6 +435,62 @@
       "when": 1798200000000,
       "tag": "0061_read_time_ms_floor",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0062_artifact_graph",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798400000000,
+      "tag": "0063_artifact_live_tiebreak",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0064_pipelines_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798600000000,
+      "tag": "0065_provenance_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798700000000,
+      "tag": "0066_chain_freshness",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0067_step_superseded_indexed",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0068_step_views_probes",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798900100000,
+      "tag": "0069_step_omission_chain_key",
+      "breakpoints": true
     }
   ]
 }

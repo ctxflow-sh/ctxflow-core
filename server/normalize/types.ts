@@ -3,7 +3,7 @@
  * returns and the adapter contract. Adapters are pure: same input, same output, no I/O.
  */
 import { z } from "zod";
-import type { sourceEvent } from "../db/schema";
+import type { sourceEvent, StepDeclared } from "../db/schema";
 import type {
   AccessBasis,
   DeclaredOperation,
@@ -224,6 +224,8 @@ export interface TurnDraft {
   conversationKey?: string;
   /** The user the trace names (`user.id`); set by `dedup` from the principal drafts of the trace. */
   userRef?: string;
+  /** Span of the step the turn runs in (7-2b); set by `dedup`, absent outside any step. */
+  stepSpanRef?: string;
   serviceName?: string;
   startedAt?: Date;
   endedAt?: Date;
@@ -256,6 +258,8 @@ export interface ToolCallDraft {
   declaredOperation?: DeclaredOperation;
   /** Read or write the tool did, observed in its child calls (6-2, D17); set by `dedup`, never by an adapter. */
   access?: OperationAccess;
+  /** Root span of the turn the call belongs to; set by `dedup`, never by an adapter. */
+  turnSpanRef?: string;
   prov: Provenance;
 }
 /** An LLM call span (OpenInference `LLM`, OTel GenAI `chat`): its usage feeds the turn. Not stored. */
@@ -289,6 +293,8 @@ export interface ContextItemDraft {
   verifiable?: boolean;
   /** The item declares a real id (not a key made from its text hash, or from its position). Default true. */
   identified?: boolean;
+  /** Root span of the turn of its tool call; set by `dedup`, never by an adapter. */
+  turnSpanRef?: string;
   prov: Provenance;
 }
 /**
@@ -382,6 +388,71 @@ export interface PipelineSpanDraft {
   prov: Provenance;
 }
 /**
+ * An artifact version a step names: its identity `(kind, ref)` and what tells its version (label,
+ * else hash). `kind` is `document`, `chunk`, `record`, a kind a client declared, or `''` for a plain
+ * value (7-2b), which `artifact_plain_match` matches at read time.
+ */
+export interface ArtifactRefDraft {
+  kind: string;
+  /** The id; `boundKeys` bounds it, so it is the stored `artifact_ref`. */
+  ref: string;
+  /** Declared version label (`source_version`, record version). */
+  versionLabel?: string;
+  hash?: string;
+}
+/** The pipeline run a step names with its `ctxflow.pipeline.*` keys. */
+interface StepPipelineDraft {
+  /** The id; `boundKeys` bounds it. */
+  ref: string;
+  name?: string;
+  /** Id of the pipeline that started this one; never `ref` itself. */
+  parentRef?: string;
+}
+/**
+ * One span that is a step of the provenance graph (7-1, 7-2b), also when it failed: an `ingest.*` or
+ * `data.write` span, or any span with `ctxflow.step.name`. The adapter lists what the span names;
+ * `artifacts.ts` turns it into versions and edges. `derivation`: `all` is one input to every output
+ * (a split), `pairs` is `output_i <- input_i` (an upsert or an embedding), `explicit` is `pairs`
+ * as the span declared them. A failed `ingest.*` keeps its inputs and drops its outputs (it declares
+ * none); a failed generic step keeps both (7-2a writes the outputs it produced).
+ */
+export interface StepDraft {
+  kind:
+    | "parse"
+    | "chunk"
+    | "embed"
+    | "upsert"
+    | "delete"
+    | "data-write"
+    | "run"
+    | "document"
+    | "generic";
+  traceId: string;
+  spanId: string;
+  /** `ctxflow.step.name`, else the span name. */
+  name: string;
+  status: "ok" | "failed";
+  /** `ctxflow.step.attempt` when it is an integer from 1. */
+  attempt?: number;
+  startedAt: Date;
+  /** Absent when the span has no end time. */
+  endedAt?: Date;
+  /** Who wrote: the `service.name`; the namespace of what the step writes. */
+  serviceName: string;
+  declared: StepDeclared;
+  pipeline?: StepPipelineDraft;
+  /** Span of the nearest step above in the trace; set by the runner from the span tree. */
+  parentSpanId?: string;
+  inputs: ArtifactRefDraft[];
+  outputs: ArtifactRefDraft[];
+  derivation: "all" | "pairs" | "explicit";
+  /** `explicit`: the pairs of the span, only those whose two ends are named. */
+  pairs?: { input: ArtifactRefDraft; output: ArtifactRefDraft }[];
+  /** The document the C1 keys of an `ingest.upsert` name (the unobserved link, ADR-019 rule 5). */
+  document?: ArtifactRefDraft;
+  prov: Provenance;
+}
+/**
  * An HTTP, database or MCP call read from one span (6-2). Holds no content: no query text, no URL
  * query or fragment, no arguments. `dedup` (T6) decides turn, tool and model transport; the store (T7)
  * writes `call_operation`. `operation` is the HTTP method, database verb or MCP method.
@@ -429,6 +500,10 @@ export interface OperationDraft {
  */
 export interface ResolvedOperation extends OperationDraft {
   toolSpanRef?: string;
+  /** Root span of the turn the operation belongs to (its tool call's turn, else the turn above it); absent: no turn. */
+  turnSpanRef?: string;
+  /** Span of the step the operation ran in (7-2b); absent outside any step. */
+  stepSpanRef?: string;
   /** The call this operation is the transport of: the model call (R2), or the MCP call (its tool call span for a `tools/call`). */
   llmCallRef?: string;
   modelTransport: boolean;
@@ -465,6 +540,7 @@ export interface Entities {
   indexEvents: IndexEventDraft[];
   sourceEvents: SourceEventDraft[];
   pipelineSpans: PipelineSpanDraft[];
+  steps: StepDraft[];
   operations: OperationDraft[];
   signals: SignalDraft[];
 }
@@ -482,6 +558,7 @@ export function emptyEntities(): Entities {
     indexEvents: [],
     sourceEvents: [],
     pipelineSpans: [],
+    steps: [],
     operations: [],
     signals: [],
   };

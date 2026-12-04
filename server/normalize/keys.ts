@@ -9,6 +9,7 @@ import {
   type AgentDraft,
   type ConversationDraft,
   type Entities,
+  type ArtifactRefDraft,
   type PrincipalDraft,
   type Provenance,
   type SpanPayload,
@@ -38,6 +39,23 @@ export function sourceKeyOf(
 ): string | null {
   const id = declared?.["ctxflow.source_id"];
   return id === undefined || id === "" ? null : boundKey(id);
+}
+
+/**
+ * The artifact reference with every text that is part of an index bounded: the id (as
+ * `artifact.artifact_ref` stores it), the kind (a client declares it) and the hash and label of the
+ * version. A hash of a plain value that is a sha256 stays as it is.
+ */
+function boundRef(r: ArtifactRefDraft): ArtifactRefDraft {
+  return {
+    ...r,
+    kind: boundKey(r.kind),
+    ref: boundKey(r.ref),
+    ...(r.hash === undefined ? {} : { hash: boundKey(r.hash) }),
+    ...(r.versionLabel === undefined
+      ? {}
+      : { versionLabel: boundKey(r.versionLabel) }),
+  };
 }
 
 /** Same drafts with every natural key (and reference to one) bounded. */
@@ -75,6 +93,31 @@ function boundKeys(out: Entities): Entities {
       sourceName: boundKey(d.sourceName),
       sourceId: boundKey(d.sourceId),
       eventId: boundKey(d.eventId),
+    })),
+    steps: out.steps.map((d) => ({
+      ...d,
+      inputs: d.inputs.map(boundRef),
+      outputs: d.outputs.map(boundRef),
+      ...(d.document === undefined ? {} : { document: boundRef(d.document) }),
+      ...(d.pairs === undefined
+        ? {}
+        : {
+            pairs: d.pairs.map((p) => ({
+              input: boundRef(p.input),
+              output: boundRef(p.output),
+            })),
+          }),
+      ...(d.pipeline === undefined
+        ? {}
+        : {
+            pipeline: {
+              ...d.pipeline,
+              ref: boundKey(d.pipeline.ref),
+              ...(d.pipeline.parentRef === undefined
+                ? {}
+                : { parentRef: boundKey(d.pipeline.parentRef) }),
+            },
+          }),
     })),
     turns: out.turns.map((d) => {
       const { serviceName, conversationKey, ...rest } = d;

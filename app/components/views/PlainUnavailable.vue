@@ -8,10 +8,10 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 
 defineProps<{
-  /** The plain sentence, e.g. "Stale context is not measured here. It needs source reads from the ingestion." */
-  text: string;
-  /** Accessible name of the (i). */
-  label: string;
+  /** The plain sentence, e.g. "Stale context is not measured here. It needs source reads from the ingestion." Replaced by the default slot when given. */
+  text?: string;
+  /** Accessible name of the (i); without it there is no (i). */
+  label?: string;
   /** Server reason, shown in the (i). */
   reason?: string | null;
   /** What unlocks it, shown in the (i). */
@@ -28,8 +28,11 @@ defineProps<{
     :data-testid="testid"
   >
     <PlugZap class="size-4 shrink-0 text-warning" aria-hidden="true" />
-    <p>{{ text }}</p>
+    <p>
+      <slot>{{ text }}</slot>
+    </p>
     <InfoPopover
+      v-if="label"
       :label="label"
       :text="reason"
       :unlocked-by="unlockedBy"

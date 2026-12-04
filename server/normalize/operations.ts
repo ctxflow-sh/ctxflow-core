@@ -23,7 +23,8 @@
  * 6. Tool access (D17): see `withToolAccess`.
  * 7. Tool call: the nearest ancestor span that is a tool call (merged spans count as their final
  *    span). With a turn and no tool call the operation belongs to the turn only; with no turn it
- *    belongs to nothing (App calls, D11). Operations never create turns.
+ *    belongs to nothing (App calls, D11). Operations never create turns. The turn is its tool
+ *    call's, else the one above it (`dedup`, rule 8); the step is the one the span runs in.
  */
 import { mergeByKey } from "./evidence";
 import { SERVER_TO_CLIENT_METHODS } from "./adapters/otel-client";
@@ -38,8 +39,12 @@ import type { OperationDraft, ResolvedOperation, ToolCallDraft } from "./types";
 
 /** What `dedup` knows about the tool calls of the trace. */
 export interface OperationContext {
-  /** The trace has a turn: only then an operation can belong to a tool call. */
-  hasTurn: boolean;
+  /** Root span of the turn a span belongs to; undefined when it has none (7-2b: a step scope with no agent above it). */
+  turnOf(spanId: string): string | undefined;
+  /** Step span the span runs in; undefined outside any step. */
+  stepOf(spanId: string): string | undefined;
+  /** Nearest step with an agent of its own above the span (itself included); a tool call outside it is not the span's tool. */
+  agentScopeOf(spanId: string): string | undefined;
   /** Final span of the tool call that `spanId` is (or was merged into); undefined for any other span. */
   toolSpanOf(spanId: string): string | undefined;
 }
@@ -311,15 +316,23 @@ export function resolveOperations(
     if (op.protocol === "http") {
       Object.assign(resolved, transportOf(op, index, context));
     }
-    if (context.hasTurn) {
-      const tool = index.findAncestor(
-        op.spanRef,
-        (a) => context.toolSpanOf(a) !== undefined,
-      );
-      const toolSpan =
-        tool === undefined ? undefined : context.toolSpanOf(tool);
-      if (toolSpan !== undefined) resolved.toolSpanRef = toolSpan;
-    }
+    // A tool call exists only inside a turn, so a span outside every turn finds none.
+    const tool = index.findAncestor(
+      op.spanRef,
+      (a) => context.toolSpanOf(a) !== undefined,
+    );
+    // A tool above an agent scope is not the tool of what runs in it.
+    const toolSpan =
+      tool === undefined ||
+      context.agentScopeOf(tool) !== context.agentScopeOf(op.spanRef)
+        ? undefined
+        : context.toolSpanOf(tool);
+    if (toolSpan !== undefined) resolved.toolSpanRef = toolSpan;
+    // Its tool's turn, else the turn above it, else none (App calls).
+    const turn = context.turnOf(toolSpan ?? op.spanRef);
+    if (turn !== undefined) resolved.turnSpanRef = turn;
+    const step = context.stepOf(op.spanRef);
+    if (step !== undefined) resolved.stepSpanRef = step;
     return resolved;
   });
 }

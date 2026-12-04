@@ -17,7 +17,10 @@ import {
   INDEX_CHANGE_SPAN,
   INGEST_CHUNK_SPAN,
   INGEST_DELETE_SPAN,
+  INGEST_DOCUMENT_SPAN,
+  INGEST_EMBED_SPAN,
   INGEST_PARSE_SPAN,
+  INGEST_RUN_SPAN,
   INGEST_UPSERT_SPAN,
   OBSERVE_CHUNK_ID,
   OBSERVE_CONFIG_VERSION,
@@ -35,6 +38,9 @@ import {
   OBSERVE_SOURCE,
   OBSERVE_TEXT_HASH,
   OBSERVE_VERSION,
+  PIPELINE_ID,
+  PIPELINE_NAME,
+  PIPELINE_PARENT_ID,
   RETRIEVAL_ITEM_HASHES,
   RETRIEVAL_ITEM_IDS,
   RETRIEVAL_ITEM_VERIFIABLE,
@@ -44,10 +50,14 @@ import {
   SOURCE_ID,
   SOURCE_VERSION,
   SOURCE_VERSION_SPAN,
+  STEP_ATTEMPT,
+  STEP_NAME,
+  STEP_TRUNCATED,
   USAGE_SPAN_NAME,
   DATA_OPERATION,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
+import { readStepIO } from "../step-span";
 import { parseDeclaredOperation } from "../../../shared/operation-access";
 import {
   declaredRecords,
@@ -58,6 +68,7 @@ import {
   emptyEntities,
   type Adapter,
   type AdapterInput,
+  type ArtifactRefDraft,
   type ContextItemDraft,
   type Entities,
   MalformedObserverSpan,
@@ -66,6 +77,7 @@ import {
   type PipelineSpanDraft,
   type SourceEventDraft,
   type Provenance,
+  type StepDraft,
   type ToolCallDraft,
 } from "../types";
 import {
@@ -107,7 +119,10 @@ const NAME = "ctxflow";
 // 20: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
 // 21: `dedup` counts a sub-tool in its parent's access and never folds two unnamed tools together (6-2 review).
 // 22: a `record` event carries its data source and record id apart (6-2 review).
-const VERSION = "22";
+// 23: `ingest.*` and `data.write` spans give a step of the provenance graph, also when they failed (7-1).
+// 24: a step gives the edges input -> step, step -> output and the pair, an artifact declares its namespaces only from the writer, a resent span is one step (7-1 review).
+// 25: any span with `ctxflow.step.name` is a step with its pipeline, attempt and artifacts, `ingest.run` and `ingest.document` are steps (7-2b).
+const VERSION = "25";
 
 /** OTLP status code ERROR. */
 const SPAN_STATUS_ERROR = 2;
@@ -639,6 +654,20 @@ function ingestKeys(a: AdapterInput["spanAttributes"]) {
   };
 }
 
+/** The C1 and C2 keys of an ingestion span as a step keeps them. */
+function ingestDeclared(
+  keys: ReturnType<typeof ingestKeys>,
+): Record<string, string | undefined> {
+  return {
+    source_id: keys.sourceId,
+    source_version: keys.sourceVersion,
+    source_hash: keys.sourceHash,
+    id_mode: keys.idMode,
+    chunker_version: keys.chunkerVersion,
+    embed_model: keys.embedModel,
+  };
+}
+
 /** What the writer calls itself: the `service.name` of the pipeline (the name of its index and sources). */
 function writerName(ctx: Ctx): string {
   return (
@@ -656,6 +685,8 @@ function writerName(ctx: Ctx): string {
  */
 function addIngestSpan(ctx: Ctx): void {
   const { span } = ctx.input;
+  const keys = ingestKeys(ctx.input.spanAttributes);
+  addStep(ctx, ingestStep(ctx, keys), ingestDeclared(keys));
   // A parse, write or delete that failed changed nothing: it is no event.
   if (
     span.name !== INGEST_CHUNK_SPAN &&
@@ -663,7 +694,6 @@ function addIngestSpan(ctx: Ctx): void {
   ) {
     return;
   }
-  const keys = ingestKeys(ctx.input.spanAttributes);
   const prov: Provenance = {
     ...ctx.prov,
     confidence: "observed",
@@ -680,6 +710,214 @@ function addIngestSpan(ctx: Ctx): void {
     addSourceEvent(ctx, keys, prov, "delete");
   }
   addPipelineSpan(ctx, kind, keys, prov);
+}
+
+/** What a step takes and gives; `addStep` adds the fields every step has. */
+type StepShape = Pick<StepDraft, "kind" | "inputs" | "outputs" | "derivation"> &
+  Partial<Pick<StepDraft, "document" | "pairs">>;
+
+/** The pipeline run the keys of a step span name; none without an id. A parent that is the pipeline itself is no parent. */
+function pipelineOf(
+  a: AdapterInput["spanAttributes"],
+): StepDraft["pipeline"] | undefined {
+  const ref = nonEmpty(a.string(PIPELINE_ID));
+  if (ref === undefined) return undefined;
+  const name = nonEmpty(a.string(PIPELINE_NAME));
+  const parent = nonEmpty(a.string(PIPELINE_PARENT_ID));
+  return {
+    ref,
+    ...(name === undefined ? {} : { name }),
+    ...(parent === undefined || parent === ref ? {} : { parentRef: parent }),
+  };
+}
+
+/** Largest `step.attempt` the integer column stores. */
+const MAX_ATTEMPT = 2_147_483_647;
+
+/**
+ * `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number
+ * above the column range is not stored and its key is reported in `ignored`.
+ */
+function attemptOf(a: AdapterInput["spanAttributes"]): {
+  attempt?: number;
+  ignored: string[];
+} {
+  const n = a.number(STEP_ATTEMPT);
+  if (n === undefined || !Number.isSafeInteger(n) || n < 1)
+    return { ignored: [] };
+  return n > MAX_ATTEMPT
+    ? { ignored: [STEP_ATTEMPT] }
+    : { attempt: n, ignored: [] };
+}
+
+/**
+ * Adds the step of the provenance graph the span is (7-1, 7-2b), also when it failed. The name is
+ * `ctxflow.step.name`, else the span name; the pipeline and the attempt come from the span's own keys.
+ */
+function addStep(
+  ctx: Ctx,
+  step: StepShape,
+  declared: Readonly<Record<string, string | boolean | string[] | undefined>>,
+): void {
+  const { span, spanAttributes: a } = ctx.input;
+  const pipeline = pipelineOf(a);
+  const { attempt, ignored: attemptIgnored } = attemptOf(a);
+  const ignored =
+    attemptIgnored.length === 0
+      ? declared
+      : {
+          ...declared,
+          ignored: [
+            ...(Array.isArray(declared["ignored"]) ? declared["ignored"] : []),
+            ...attemptIgnored,
+          ],
+        };
+  ctx.out.steps.push({
+    ...step,
+    traceId: span.traceId,
+    spanId: span.spanId,
+    name: nonEmpty(a.string(STEP_NAME)) ?? span.name,
+    status: span.status.code === SPAN_STATUS_ERROR ? "failed" : "ok",
+    ...(attempt === undefined ? {} : { attempt }),
+    startedAt: ctx.startedAt,
+    ...(BigInt(span.endTimeUnixNano) === 0n ? {} : { endedAt: ctx.endedAt }),
+    serviceName: writerName(ctx),
+    declared: Object.fromEntries(
+      Object.entries(ignored).filter(
+        (e): e is [string, string | boolean | string[]] => e[1] !== undefined,
+      ),
+    ),
+    ...(pipeline === undefined ? {} : { pipeline }),
+    prov: { ...ctx.prov, confidence: "observed", method: "ingest-span" },
+  });
+}
+
+/**
+ * An `ingest.run` or `ingest.document` span is a step without artifacts; any other span with
+ * `ctxflow.step.name` is a generic step. A span that is neither adds nothing.
+ */
+function addOtherStep(ctx: Ctx): void {
+  const { span, spanAttributes: a } = ctx.input;
+  if (span.name === INGEST_RUN_SPAN || span.name === INGEST_DOCUMENT_SPAN) {
+    addStep(
+      ctx,
+      {
+        kind: span.name === INGEST_RUN_SPAN ? "run" : "document",
+        inputs: [],
+        outputs: [],
+        derivation: "all",
+      },
+      ingestDeclared(ingestKeys(a)),
+    );
+  } else if (nonEmpty(a.string(STEP_NAME)) !== undefined) {
+    addGenericStep(ctx);
+  }
+}
+
+/**
+ * A span with `ctxflow.step.name` that is not an `ingest.*` or `data.write` span: a generic step
+ * (7-2a). The inputs, outputs and derivation come from its parallel lists (`step-span.ts`);
+ * `truncated` and the lists left out are kept in `declared`.
+ */
+function addGenericStep(ctx: Ctx): void {
+  const io = readStepIO(ctx.input.spanAttributes);
+  addStep(
+    ctx,
+    {
+      kind: "generic",
+      inputs: io.inputs,
+      outputs: io.outputs,
+      derivation: io.derivation,
+      pairs: io.pairs,
+    },
+    {
+      ...(ctx.input.spanAttributes.bool(STEP_TRUNCATED) === true
+        ? { truncated: true }
+        : {}),
+      ...(io.ignored.length > 0 ? { ignored: io.ignored } : {}),
+    },
+  );
+}
+
+/** The document a span names by its C1 keys; its version is the label, else the hash. */
+function documentRefOf(
+  keys: ReturnType<typeof ingestKeys>,
+): ArtifactRefDraft | undefined {
+  if (keys.sourceId === undefined) return undefined;
+  return {
+    kind: "document",
+    ref: keys.sourceId,
+    ...(keys.sourceVersion === undefined
+      ? {}
+      : { versionLabel: keys.sourceVersion }),
+    ...(keys.sourceHash === undefined ? {} : { hash: keys.sourceHash }),
+  };
+}
+
+/** The chunks a span lists: each valid id once (the first wins), with its text hash by position. */
+function chunkRefsOf(a: AdapterInput["spanAttributes"]): ArtifactRefDraft[] {
+  const hashes = rawList(a, CHUNKS_TEXT_HASHES);
+  const seen = new Set<string>();
+  const refs: ArtifactRefDraft[] = [];
+  rawList(a, CHUNKS_IDS).forEach((id, i) => {
+    if (typeof id !== "string" || id === "" || seen.has(id)) return;
+    seen.add(id);
+    const hash = hashes[i];
+    refs.push({
+      kind: "chunk",
+      ref: id,
+      ...(typeof hash === "string" && hash !== "" ? { hash } : {}),
+    });
+  });
+  return refs;
+}
+
+/** What each `ingest.*` span takes and gives (ADR-019, 7-1 "Qué step da cada span"). */
+function ingestStep(ctx: Ctx, keys: ReturnType<typeof ingestKeys>): StepShape {
+  const document = documentRefOf(keys);
+  const chunks = chunkRefsOf(ctx.input.spanAttributes);
+  const none: Pick<StepShape, "inputs" | "outputs" | "derivation"> = {
+    inputs: [],
+    outputs: [],
+    derivation: "all",
+  };
+  switch (ctx.input.span.name) {
+    case INGEST_PARSE_SPAN:
+      return {
+        ...none,
+        kind: "parse",
+        outputs: document === undefined ? [] : [document],
+      };
+    case INGEST_CHUNK_SPAN:
+      return {
+        ...none,
+        kind: "chunk",
+        inputs: document === undefined ? [] : [document],
+        outputs: chunks,
+      };
+    case INGEST_EMBED_SPAN:
+      return {
+        kind: "embed",
+        inputs: chunks,
+        outputs: chunks,
+        derivation: "pairs",
+      };
+    case INGEST_UPSERT_SPAN:
+      return {
+        kind: "upsert",
+        inputs: chunks,
+        outputs: chunks,
+        derivation: "pairs",
+        ...(document === undefined ? {} : { document }),
+      };
+    default:
+      return {
+        ...none,
+        kind: "delete",
+        inputs:
+          chunks.length > 0 || document === undefined ? chunks : [document],
+      };
+  }
 }
 
 /** Kind of the spans that name chunks. */
@@ -741,8 +979,25 @@ function addSourceEvent(
  */
 function addRecordWrite(ctx: Ctx): void {
   const { span, spanAttributes: a } = ctx.input;
-  if (span.status.code === SPAN_STATUS_ERROR) return;
   const declared = declaredRecords(a);
+  addStep(
+    ctx,
+    {
+      kind: "data-write",
+      inputs: [],
+      outputs:
+        declared === null
+          ? []
+          : declared.records.map((r) => ({
+              kind: "record",
+              ref: `${declared.source}/${r.id}`,
+              ...(r.version === undefined ? {} : { versionLabel: r.version }),
+            })),
+      derivation: "all",
+    },
+    {},
+  );
+  if (span.status.code === SPAN_STATUS_ERROR) return;
   if (declared === null) return;
   const prov: Provenance = {
     ...ctx.prov,
@@ -806,6 +1061,7 @@ function addPipelineSpan(
 const INGEST_WRITE_SPANS: ReadonlySet<string> = new Set([
   INGEST_PARSE_SPAN,
   INGEST_CHUNK_SPAN,
+  INGEST_EMBED_SPAN,
   INGEST_UPSERT_SPAN,
   INGEST_DELETE_SPAN,
 ]);
@@ -863,6 +1119,8 @@ export const ctxflowAdapter: Adapter = {
       addRecordWrite(ctx);
       return ctx.out;
     }
+    // A step of another kind: what else the span says is read as before.
+    addOtherStep(ctx);
     const conversationKey = addIdentity(ctx);
     if (shape.isTurn) addTurn(ctx, conversationKey);
     if (shape.tool !== undefined) addTool(ctx, shape.tool);

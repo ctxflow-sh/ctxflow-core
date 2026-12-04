@@ -20,6 +20,7 @@
  * `resetNormalization` clears the table, which retries them.
  */
 import type { z } from "zod";
+import { buildArtifactGraph } from "./artifacts";
 import { pipelineIndexEvents } from "./pipeline";
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
@@ -38,7 +39,8 @@ import { dedup, type TraceEntities } from "./dedup";
 import { parseGraphqlType } from "../../shared/operation-access";
 import { prepareDrafts } from "./keys";
 import { clearDerived } from "./reset";
-import type { SpanInfo } from "./trace-index";
+import { SpanIndex, type SpanInfo } from "./trace-index";
+import { withStepParents } from "./step-scope";
 import { AdapterRegistry } from "./registry";
 import { writeEntities, type AggregateEntities } from "./store";
 import { nanoToDate } from "./values";
@@ -66,12 +68,14 @@ export const defaultRegistry = new AdapterRegistry(
   // with a name of its own as a tool call (`normalize/signals.ts`). `ctxflow-core-signals-s4@1`:
   // S4 (retrieval with ids) counts a `record` item like a scored item. `ctxflow-core-operations@2` (@2: review fixes of the nested twins and the unpaired MCP calls):
   // `call_operation` rows (6-2 T6, T7). `ctxflow-core-tool-access@1`: `tool_call.access` from the
-  // child calls (6-2 T9).
+  // child calls (6-2 T9). `ctxflow-core-step-turns@1`: a turn per agent inside each step, with its
+  // step, and `step`, `pipeline` and `artifact_edge` rows of generic steps (7-2b).
   [
     "ctxflow-core-tool-calls@1",
     "ctxflow-core-signals-s4@1",
     "ctxflow-core-operations@2",
     "ctxflow-core-tool-access@1",
+    "ctxflow-core-step-turns@1",
   ],
 );
 
@@ -460,7 +464,16 @@ async function processEvents(
     trace.recordWrites.push(...merged.recordWrites);
   }
   const { aggregate } = drafted;
-  await writeEntities(tx, chain, traceIds, trace, aggregate);
+  // Steps of every touched trace, in `seq` order of their spans, with the step above each one: the graph is a function of them.
+  const graph = buildArtifactGraph(
+    [...drafted.perTrace].flatMap(([traceId, drafts]) =>
+      withStepParents(
+        drafts.flatMap((d) => d.steps),
+        new SpanIndex(spansByTrace.get(traceId) ?? []),
+      ),
+    ),
+  );
+  await writeEntities(tx, chain, traceIds, trace, aggregate, graph);
 }
 
 /**

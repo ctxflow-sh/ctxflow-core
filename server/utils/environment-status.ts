@@ -80,7 +80,7 @@ async function readIngestRows(
 }
 
 /** True when the role may read API keys: only then does the status say which key was rejected. */
-function canReadKeys(role: OrgRole): boolean {
+export function canReadKeys(role: OrgRole): boolean {
   return roles[role].authorize({ apiKey: ["read"] }).success;
 }
 

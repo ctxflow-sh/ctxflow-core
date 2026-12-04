@@ -70,12 +70,50 @@ interface VersionEntity {
   firstSeenAt: string | null;
 }
 
+/**
+ * Facts of a pipeline run (7-3, E6): the declared name, else the names of its steps (`stepNames` out of
+ * `stepNameCount`, the `PipelineRunSummary` fields), else the start time.
+ */
+interface PipelineEntity {
+  kind: "pipeline";
+  /** `PipelineRunSummary.name`; null when the application declared none. */
+  sdkName: string | null;
+  stepNames: readonly string[];
+  stepNameCount: number;
+  /** ISO 8601 start of the run. */
+  startedAt: string;
+}
+
+/** Facts of a step: its declared name, or the span name of an `ingest.*` or `data.write` step. */
+interface StepEntity {
+  kind: "step";
+  /** `StepNode.name`. */
+  name: string;
+}
+
+/**
+ * Facts of an artifact that is no document, chunk or record (7-3, E6): a kind a client declared, or a
+ * plain value. `ref` is the id the client gave; for a plain `value` it is the value itself (7-2a bounds
+ * it), for a `value_hash` a sha256 that is never shown.
+ */
+interface ArtifactEntity {
+  kind: "artifact";
+  /** `ArtifactNode.kind`; `""` for a plain value. */
+  artifactKind: string;
+  ref: string;
+  /** `ArtifactNode.plain`. */
+  plain: "value" | "value_hash" | null;
+}
+
 export type DisplayEntity =
   | ConversationEntity
   | DocumentEntity
   | ChunkEntity
   | RecordEntity
-  | VersionEntity;
+  | VersionEntity
+  | PipelineEntity
+  | StepEntity
+  | ArtifactEntity;
 
 const UNKNOWN_DOCUMENT = "Unknown document";
 const UNKNOWN_RECORD = "Unknown record";
@@ -207,6 +245,73 @@ function versionName(e: VersionEntity): DisplayName {
   };
 }
 
+/** Fixed words of the steps core names itself (`ingest.*`, `data.write`); any other step shows its declared name. */
+const STEP_WORDS: Readonly<Record<string, string>> = {
+  "ingest.parse": "parse",
+  "ingest.chunk": "chunk",
+  "ingest.embed": "embed",
+  "ingest.upsert": "upsert",
+  "ingest.delete": "delete",
+  "ingest.run": "ingest run",
+  "ingest.document": "document",
+  "data.write": "record write",
+};
+
+function stepName(e: StepEntity): DisplayName {
+  const word = STEP_WORDS[e.name];
+  if (word !== undefined) return { label: word, origin: "derived" };
+  const name = declared(e.name);
+  return name === null
+    ? { label: "Step", origin: "derived" }
+    : { label: name, origin: "sdk" };
+}
+
+function pipelineName(e: PipelineEntity): DisplayName {
+  const name = declared(e.sdkName);
+  if (name !== null) return { label: name, origin: "sdk" };
+  const names = e.stepNames.map(
+    (n) => stepName({ kind: "step", name: n }).label,
+  );
+  if (names.length > 0) {
+    return {
+      label: listOf(names, Math.max(e.stepNameCount, names.length)),
+      origin: "derived",
+    };
+  }
+  const started = validTime(e.startedAt);
+  return {
+    label:
+      started === null
+        ? "Pipeline run"
+        : `Pipeline run · ${formatDateTime(started)}`,
+    origin: "derived",
+  };
+}
+
+/** The longest plain value shown as a name (the bound of 7-2a). */
+const MAX_PLAIN_VALUE = 256;
+
+function artifactName(e: ArtifactEntity): DisplayName {
+  if (e.plain === "value_hash") {
+    return { label: "hashed value", origin: "derived" };
+  }
+  const ref = declared(e.ref);
+  if (e.artifactKind === "") {
+    return {
+      label:
+        ref === null || e.plain === null
+          ? "Value"
+          : ref.slice(0, MAX_PLAIN_VALUE),
+      origin: "derived",
+    };
+  }
+  const kind = declared(e.artifactKind) ?? "artifact";
+  return {
+    label: ref === null ? kind : `${kind} ${ref}`,
+    origin: "derived",
+  };
+}
+
 /** The visible name of `entity`: the declared title when there is one, else the derived name. */
 export function displayName(entity: DisplayEntity): DisplayName {
   switch (entity.kind) {
@@ -220,6 +325,12 @@ export function displayName(entity: DisplayEntity): DisplayName {
       return recordName(entity);
     case "version":
       return versionName(entity);
+    case "pipeline":
+      return pipelineName(entity);
+    case "step":
+      return stepName(entity);
+    case "artifact":
+      return artifactName(entity);
   }
 }
 

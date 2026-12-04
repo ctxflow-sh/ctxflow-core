@@ -80,13 +80,13 @@ export const SIGNAL_CATALOG: Record<
     collected: true,
     name: "Index writes",
     unlockedBy:
-      "ingest.upsert spans of the ctxflow SDK in your ingestion (chunk ids, C1, text hashes)",
+      "ingest.upsert spans of the ctxflow SDK in your ingestion (chunk ids, C1, text hashes). An ingest.* span is a step with a known name; a generic step (ctxflow.step.name) does not count: it records derivation, not the state of an index",
   },
   S10: {
     collected: true,
     name: "Source reads",
     unlockedBy:
-      "ingest.parse spans of the ctxflow SDK in your ingestion (source id, version, hash); a data.write span (a record write) counts too",
+      "ingest.parse spans of the ctxflow SDK in your ingestion (source id, version, hash); a data.write span (a record write) counts too. An ingest.* span is a step with a known name; a generic step (ctxflow.step.name) does not count: it records derivation, not the state of a source",
   },
   S11: {
     collected: false,
