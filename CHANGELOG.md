@@ -1,8 +1,10 @@
 # Changelog
 
-Release notes for the product (v0.2) are in the docs repository: `docs/changelog.md` in ctxflow-docs. This file lists only what changes in this repository.
+Release notes for the product are in the docs repository: `docs/changelog.md` in ctxflow-docs. This file lists only what changes in this repository.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-04
 
 - Added the Traces view for each environment: browse traces or spans with received-time, service,
   status, search, sorting, pagination, and refresh controls, then open an observed span tree with
