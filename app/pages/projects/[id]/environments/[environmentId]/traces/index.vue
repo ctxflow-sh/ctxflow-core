@@ -320,11 +320,15 @@ const filtered = computed(() =>
     Boolean(validQuery.value[k]),
   ),
 );
-const order = computed(() => {
-  if (query.value.sort === "oldest") return "oldest first";
-  if (query.value.sort === "duration_desc") return "longest duration first";
-  return "newest first";
-});
+const sortOptions = computed(() =>
+  tab.value === "spans" ? SPAN_SORT_OPTIONS : TRACE_SORT_OPTIONS,
+);
+const order = computed(
+  () =>
+    sortOptions.value.find(
+      (option) => option.value === (query.value.sort ?? "newest"),
+    )?.label ?? "",
+);
 </script>
 <template>
   <div class="mx-auto min-w-0 max-w-6xl space-y-4" data-testid="trace-explorer">
@@ -404,9 +408,7 @@ const order = computed(() => {
             @change="change('sort', ($event.target as HTMLSelectElement).value)"
           >
             <option
-              v-for="option in tab === 'spans'
-                ? SPAN_SORT_OPTIONS
-                : TRACE_SORT_OPTIONS"
+              v-for="option in sortOptions"
               :key="option.value"
               :value="option.value"
             >
