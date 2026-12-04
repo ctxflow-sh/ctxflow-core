@@ -4,6 +4,10 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+- Every scrollbar of the web app has the same look, from the theme tokens: thin, transparent track,
+  rounded thumb. The browser's native controls (scrollbars, date and select inputs) follow the light
+  or dark theme.
+
 ## [0.3.0] - 2026-12-04
 
 - Added the Traces view for each environment: browse traces or spans with received-time, service,
