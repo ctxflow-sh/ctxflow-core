@@ -197,7 +197,7 @@ const hasResults = computed(() =>
     <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
     <ViewHeader
       title="Pipelines"
-      info="Runs of your data pipelines: the steps each ran, what failed, and the turns that received what they produced. A run of a trace groups the steps of a trace that declared no pipeline."
+      info="Runs of your data pipelines: the steps each ran, what failed, and the turns that received what they produced. A run of a trace groups the steps of a trace that declared no pipeline but ran ingestion steps (parse, chunk, upsert...). A trace of record writes or loose steps only is no run."
     />
     <EnvironmentGate
       :state="env.state.value"

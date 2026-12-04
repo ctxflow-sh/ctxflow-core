@@ -5,6 +5,7 @@
  */
 import type { RouteLocationRaw } from "vue-router";
 import type { Figure } from "#shared/data-views";
+import { displayName } from "#shared/display-name";
 import type { HealthData, PipelineLastRun } from "#shared/health";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
 import type { StateTone } from "./state-tone";
@@ -230,7 +231,13 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
       lines: (lastRuns?.runs ?? []).map((r) => ({
         id: r.runRef,
         tone: RUN_TONE[r.status],
-        subject: r.name ?? "Unnamed run",
+        subject: displayName({
+          kind: "pipeline",
+          sdkName: r.name,
+          stepNames: r.stepNames,
+          stepNameCount: r.stepNameCount,
+          startedAt: r.startedAt,
+        }).label,
         what: r.status,
         when: formatDateTime(r.startedAt),
         to: pathOf(`pipelines/${encodeURIComponent(r.runRef)}`),

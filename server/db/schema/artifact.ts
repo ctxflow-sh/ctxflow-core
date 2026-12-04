@@ -139,6 +139,19 @@ export const artifactVersion = pgTable(
   ],
 );
 
+/** The kinds of a step; `StepDraft["kind"]` of the normalizer. */
+export const STEP_KINDS = [
+  "parse",
+  "chunk",
+  "embed",
+  "upsert",
+  "delete",
+  "run",
+  "document",
+  "data-write",
+  "generic",
+] as const;
+
 /** One step span (`ctxflow.step.name`, `ingest.*`, `data.write`), also when it failed. Per-trace row. */
 export const step = pgTable(
   "step",
@@ -149,6 +162,12 @@ export const step = pgTable(
     spanRef: text("span_ref").notNull(),
     /** `ctxflow.step.name`, else the span name (`ingest.chunk`, `data.write`...). */
     name: text("name").notNull(),
+    /**
+     * What kind of span the step is: an `ingest.*` span (`parse`, `chunk`, `embed`, `upsert`, `delete`,
+     * `run`, `document`), a record write (`data-write`) or any other step (`generic`). Not part of the
+     * name: a step can be renamed with `ctxflow.step.name`. A run of a trace needs an ingest kind.
+     */
+    kind: text("kind", { enum: STEP_KINDS }).notNull().default("generic"),
     status: text("status", { enum: ["ok", "failed"] }).notNull(),
     /** `ctxflow.step.attempt` (from 1); null when the step does not say it. */
     attempt: integer("attempt"),
@@ -170,6 +189,10 @@ export const step = pgTable(
     chainIdUnique("step_chain_id_uq", t),
     parentFk("step_pipeline_fk", t, t.pipelineId, pipeline),
     check("step_status_ck", sql`${t.status} in ('ok', 'failed')`),
+    check(
+      "step_kind_ck",
+      sql`${t.kind} in ('parse', 'chunk', 'embed', 'upsert', 'delete', 'run', 'document', 'data-write', 'generic')`,
+    ),
     index("step_pipeline_idx")
       .on(t.pipelineId)
       .where(sql`${t.pipelineId} is not null`),
