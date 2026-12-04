@@ -8,9 +8,9 @@ export interface SpanTiming {
 }
 
 /** How a span shows on the axis: a measured bar, a zero-duration instant, or no plot at all. */
-export type TimelineMark = "bar" | "instant" | "unavailable";
+type TimelineMark = "bar" | "instant" | "unavailable";
 
-export interface TimelineRow<T extends SpanTiming> {
+interface TimelineRow<T extends SpanTiming> {
   span: T;
   mark: TimelineMark;
   /** Start, in ms after the origin; null when the timing is unavailable. */

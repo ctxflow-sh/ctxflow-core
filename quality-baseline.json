@@ -2,7 +2,7 @@
   "metrics": {
     "eslint/sonarjs/no-os-command-from-path": 1,
     "jscpd/clones": 4,
-    "jscpd/duplicatedLinesPct": 0.05,
+    "jscpd/duplicatedLinesPct": 0.04,
     "docs/excess": 0,
     "audit/highOrCritical": 0
   },

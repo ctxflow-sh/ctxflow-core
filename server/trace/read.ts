@@ -583,15 +583,17 @@ export async function detail(
         )
     : [];
   const room = MAX_DETAIL_SPANS - wanted.length;
+  const notWanted = spanRef ? sql` and span_ref<>${spanRef}` : sql``;
   const rows = z
     .array(spanRow)
     .parse(
       await tx.execute(
-        sql`select ${spanColumns} from span_projection where ${where}${spanRef ? sql` and span_ref<>${spanRef}` : sql``} order by span_id asc limit ${room + 1}`,
+        sql`select ${spanColumns} from span_projection where ${where}${notWanted} order by span_id asc limit ${room + 1}`,
       ),
     );
   const spans: SpanSummary[] = [...wanted, ...rows.slice(0, room)].sort(
-    (a, b) => (a.spanId < b.spanId ? -1 : a.spanId > b.spanId ? 1 : 0),
+    // Code unit order, as `order by span_id` gives for the lowercase hex ids.
+    (a, b) => Number(a.spanId > b.spanId) - Number(a.spanId < b.spanId),
   );
   const parents = [
     ...new Set(spans.flatMap((s) => (s.parentSpanId ? [s.parentSpanId] : []))),
