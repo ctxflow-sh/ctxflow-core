@@ -346,6 +346,107 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       );
     })
     .toBe(true);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(
+    page.getByTestId("sidebar").locator("xpath=ancestor::*[@data-state][1]"),
+  ).toHaveAttribute("data-state", "expanded");
+  await expect(page.getByTestId("trace-filters-open")).toBeVisible();
+  await page.getByTestId("trace-filters-open").click();
+  await expect(page.getByTestId("trace-filters-sheet")).toBeVisible();
+  for (const [field, value] of [
+    ["q", "trace-search"],
+    ["service", "checkout-service"],
+  ]) {
+    const input = page.getByTestId(`trace-filter-${field}`);
+    await expect(input).toBeVisible();
+    await input.fill(value!);
+    expect(
+      await input.evaluate((element) => {
+        const input = element as HTMLInputElement;
+        const bounds = input.getBoundingClientRect();
+        const sheet = input
+          .closest('[data-testid="trace-filters-sheet"]')!
+          .getBoundingClientRect();
+        const style = getComputedStyle(input);
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d")!;
+        context.font = `${style.fontSize} ${style.fontFamily}`;
+        return (
+          bounds.left >= sheet.left &&
+          bounds.right <= sheet.right &&
+          context.measureText(input.value).width <=
+            input.clientWidth -
+              parseFloat(style.paddingLeft) -
+              parseFloat(style.paddingRight)
+        );
+      }),
+    ).toBe(true);
+  }
+  await page.getByTestId("trace-filters-apply").click();
+  await expect(page.getByTestId("trace-filters-sheet")).not.toBeVisible();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("q"))
+    .toBe("trace-search");
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("service"))
+    .toBe("checkout-service");
+  await page.getByTestId("trace-filters-open").click();
+  await page.getByTestId("trace-filters-reset").click();
+  await expect(page.getByTestId("trace-filters-sheet")).not.toBeVisible();
+  await choose(page.getByTestId("trace-limit"), page, "10", "10");
+  await expect(page.getByTestId("sort-header-trace-name")).not.toBeVisible();
+  await expect(page.getByTestId("trace-sort")).toBeVisible();
+  await choose(
+    page.getByTestId("trace-sort"),
+    page,
+    "name_asc",
+    "Trace name A–Z",
+  );
+  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
+  await expect(page.getByTestId("pagination-older")).toBeEnabled();
+  await page.getByTestId("pagination-older").click();
+  await expect(page.getByTestId("pagination-newer")).toBeEnabled();
+  await page.getByTestId("pagination-newer").click();
+  await expect(page).not.toHaveURL(/[?&]cursor=/);
+  for (const tab of ["trace", "span"] as const) {
+    if (tab === "span") {
+      await page.getByTestId("trace-tab-spans").click();
+      await expect(page.getByTestId("sort-header-span-name")).not.toBeVisible();
+    }
+    const row = page
+      .getByTestId(`${tab}-row`)
+      .filter({
+        has: page.locator('span[title]:not([title=""])'),
+      })
+      .first();
+    const link = row.getByTestId(`${tab}-link`);
+    const service = row.locator('span[title]:not([title=""])').first();
+    for (const content of [link, service]) {
+      await expect(content).toBeVisible();
+      await expect(content).not.toBeEmpty();
+      expect(
+        await content.evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          const list = element
+            .closest('[data-testid$="-list"]')!
+            .getBoundingClientRect();
+          return (
+            bounds.width > 0 &&
+            bounds.left >= list.left &&
+            bounds.right <= list.right &&
+            bounds.left >= 0 &&
+            bounds.right <= window.innerWidth &&
+            element.scrollWidth <= element.clientWidth
+          );
+        }),
+      ).toBe(true);
+    }
+    await noHorizontalOverflow(page);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByTestId("trace-tab-traces").click();
+  await expect(page).not.toHaveURL(/[?&]tab=spans/);
+  await expect(page.getByTestId("trace-row").first()).toBeVisible();
   await page.getByTestId("trace-filter-q").fill(chosen!.trace_id);
   await page.getByTestId("trace-filters-apply").click();
   await expect(page.getByTestId("trace-row")).toHaveCount(1);

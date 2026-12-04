@@ -369,7 +369,7 @@ const order = computed(
       <TraceExplorerFilters
         v-if="!sheetOpen"
         v-model="draft"
-        class="max-md:hidden"
+        class="max-lg:hidden"
         @apply="apply"
         @reset="reset"
       />
@@ -377,7 +377,7 @@ const order = computed(
         ><SheetTrigger as-child
           ><Button
             variant="outline"
-            class="md:hidden"
+            class="lg:hidden"
             data-testid="trace-filters-open"
             >Filters</Button
           ></SheetTrigger

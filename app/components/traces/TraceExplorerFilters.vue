@@ -14,7 +14,7 @@ defineEmits<{ apply: []; reset: [] }>();
 </script>
 <template>
   <form
-    class="grid min-w-0 gap-3 md:grid-cols-5"
+    class="grid min-w-0 gap-3 lg:grid-cols-5"
     data-testid="trace-filters"
     @submit.prevent="$emit('apply')"
   >
@@ -69,7 +69,7 @@ defineEmits<{ apply: []; reset: [] }>();
         data-testid="trace-filter-to"
       />
     </div>
-    <div class="flex flex-wrap gap-2 md:col-span-5">
+    <div class="flex flex-wrap gap-2 lg:col-span-5">
       <Button size="sm" type="submit" data-testid="trace-filters-apply"
         >Apply filters</Button
       ><Button

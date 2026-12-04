@@ -22,7 +22,7 @@ defineEmits<{ sort: [value: string] }>();
     data-testid="span-list"
   >
     <div
-      class="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_9rem_6rem_5rem_5rem] gap-3 border-b px-4 py-2 text-xs text-muted-foreground md:grid"
+      class="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_9rem_6rem_5rem_5rem] gap-3 border-b px-4 py-2 text-xs text-muted-foreground lg:grid"
     >
       <SortableHeader
         type="span"
@@ -64,7 +64,7 @@ defineEmits<{ sort: [value: string] }>();
       <li
         v-for="r in rows"
         :key="r.spanRef"
-        class="grid min-w-0 gap-2 border-l-2 border-l-primary/30 px-4 py-3 text-sm transition-colors hover:bg-accent/30 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_9rem_6rem_5rem_5rem] md:items-center md:gap-3"
+        class="grid min-w-0 gap-2 border-l-2 border-l-primary/30 px-4 py-3 text-sm transition-colors hover:bg-accent/30 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_9rem_6rem_5rem_5rem] lg:items-center lg:gap-3"
         data-testid="span-row"
         :data-span-ref="r.spanRef"
         :data-received-at="r.receivedAt"
