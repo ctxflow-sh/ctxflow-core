@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { isAbort, isNotFound } from "@/lib/errors";
 import { formatDateTime, formatSeconds } from "@/lib/format";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
+import { traceTo } from "@/lib/trace-links";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",
@@ -184,6 +185,15 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
             <span class="inline-flex items-center gap-1"
               >· id <CopyId :value="run.ref" label="run id" testid="run-id"
             /></span>
+            <span v-if="run.traceRef !== null"
+              >·
+              <NuxtLink
+                :to="traceTo(view.pathOf, run.traceRef)"
+                class="text-primary underline-offset-2 hover:underline"
+                data-testid="run-trace-link"
+                >View trace</NuxtLink
+              ></span
+            >
           </p>
         </header>
         <AlertLine v-if="unretried" tone="failed">

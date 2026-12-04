@@ -8,8 +8,10 @@
 import type { OperationView } from "#shared/call-operations";
 import { formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
+import { spanTo } from "@/lib/trace-links";
 import { accessMark, operationText } from "@/lib/turn-view";
 
+const pathOf = useEnvPathOf();
 defineProps<{
   op: OperationView;
   /** Show when the call started (App calls, where no turn dates it). */
@@ -69,6 +71,12 @@ defineProps<{
         class="text-xs text-muted-foreground"
         data-testid="operation-unpaired"
         >server side, unpaired</span
+      >
+      <NuxtLink
+        :to="spanTo(pathOf, op.span)"
+        class="text-xs text-primary underline-offset-2 hover:underline"
+        data-testid="operation-span-link"
+        >span</NuxtLink
       >
     </div>
     <details

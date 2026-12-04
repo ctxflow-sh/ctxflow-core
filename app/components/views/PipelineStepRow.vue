@@ -17,12 +17,14 @@ import { displayName, turnLabel } from "#shared/display-name";
 import OperationLine from "@/components/views/OperationLine.vue";
 import { formatClock, formatSeconds } from "@/lib/format";
 import { countsText } from "@/lib/pipeline-steps";
+import { spanTo } from "@/lib/trace-links";
 
 const props = defineProps<{
   step: StepView;
   turnTo: (turnRef: string) => string;
 }>();
 
+const pathOf = useEnvPathOf();
 const open = ref(false);
 const uid = useId();
 const detailId = computed(
@@ -173,9 +175,27 @@ const declared = (s: StepView): [string, string][] =>
         </div>
         <div v-if="step.serviceName" class="flex gap-1.5">
           <dt class="text-muted-foreground">Writer</dt>
-          <dd>{{ step.serviceName }}</dd>
+          <dd>
+            <NuxtLink
+              :to="{
+                path: pathOf('pipelines'),
+                query: { worker: step.serviceName },
+              }"
+              class="text-primary underline-offset-2 hover:underline"
+              data-testid="step-worker-link"
+              >{{ step.serviceName }}</NuxtLink
+            >
+          </dd>
         </div>
       </dl>
+      <p>
+        <NuxtLink
+          :to="spanTo(pathOf, step.span)"
+          class="text-primary underline-offset-2 hover:underline"
+          data-testid="step-span-link"
+          >View span</NuxtLink
+        >
+      </p>
       <dl
         v-if="declared(step).length > 0"
         class="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-xs"
@@ -195,8 +215,17 @@ const declared = (s: StepView): [string, string][] =>
             class="break-all"
             data-testid="step-not-through-input"
           >
-            {{ n.kind === "" ? "value" : n.kind }} {{ n.ref
-            }}<template v-if="n.versionLabel"> · {{ n.versionLabel }}</template>
+            <NuxtLink
+              v-if="n.kind !== ''"
+              :to="{
+                path: pathOf('pipelines'),
+                query: { artifactKind: n.kind, artifactRef: n.ref },
+              }"
+              class="text-primary underline-offset-2 hover:underline"
+              data-testid="step-not-through-link"
+              >{{ n.kind }} {{ n.ref }}</NuxtLink
+            ><template v-else>value {{ n.ref }}</template
+            ><template v-if="n.versionLabel"> · {{ n.versionLabel }}</template>
           </li>
         </ul>
         <p

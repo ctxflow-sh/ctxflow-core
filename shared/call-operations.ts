@@ -5,6 +5,7 @@
  * query, fragment, userinfo, SQL, arguments or results (AC12).
  */
 import { z } from "zod";
+import type { SpanLink } from "./trace-read";
 import type {
   AccessBasis,
   DeclaredOperation,
@@ -14,6 +15,8 @@ import type {
 /** One operation of a turn: an HTTP, database or MCP call, or the pair of an MCP call. */
 export interface OperationView {
   id: number;
+  /** The received span of the call, for the trace explorer. */
+  span: SpanLink;
   protocol: "http" | "db" | "mcp";
   /**
    * Sides that reported it, `client` first. An MCP call whose client and server spans paired is
@@ -88,6 +91,8 @@ export interface ProtocolCalls {
 export interface ModelTransport {
   /** Span id of the model call (`call_operation.llm_call_ref`). */
   llmCallRef: string;
+  /** The received span of the model call, for the trace explorer. */
+  llmCall: SpanLink;
   operations: OperationView[];
 }
 

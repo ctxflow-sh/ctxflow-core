@@ -18,6 +18,7 @@ import {
 import { formatDateTime, statusHint, statusLabel } from "@/lib/format";
 import { displayName, turnLabel } from "#shared/display-name";
 import { formatMs, toolLabel } from "@/lib/turn-view";
+import { spanTo } from "@/lib/trace-links";
 import { Badge } from "@/components/ui/badge";
 import {
   CARD_BODY,
@@ -28,6 +29,7 @@ import {
   CARD_TABLE,
 } from "@/lib/table-cards";
 
+const pathOf = useEnvPathOf();
 const props = defineProps<{
   rows: ActionCall[];
   /** Link to the turn timeline of a row. */
@@ -181,6 +183,12 @@ const names = computed(
             >
               {{ turnLabel(a.turnSeq) }}
             </NuxtLink>
+            <NuxtLink
+              :to="spanTo(pathOf, a.span)"
+              class="ml-3 text-xs text-primary hover:underline"
+              data-testid="action-span-link"
+              >View span</NuxtLink
+            >
           </TableCell>
         </TableRow>
       </TableBody>

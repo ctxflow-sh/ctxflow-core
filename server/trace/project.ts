@@ -11,7 +11,7 @@ import {
   scopePayloadSchema,
   spanEventSchema,
 } from "../normalize/types";
-import { stableRef } from "../utils/ref";
+import { spanLinkOf } from "./refs";
 import type { TenantTx } from "../utils/tenant";
 
 type Event = typeof evidenceEvent.$inferSelect;
@@ -95,8 +95,7 @@ export async function projectEvents(
       ...chain,
       traceId: s.traceId,
       spanId: s.spanId,
-      traceRef: stableRef(chain.environmentId, s.traceId),
-      spanRef: stableRef(chain.environmentId, s.traceId, s.spanId),
+      ...spanLinkOf(chain.environmentId, s.traceId, s.spanId),
       parentSpanId: s.parentSpanId || null,
       name: s.name,
       kind:

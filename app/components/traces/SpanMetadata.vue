@@ -1,9 +1,20 @@
 <script setup lang="ts">
 import { Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
-import type { SpanSummary } from "#shared/trace-read";
+import type { SpanSummary, TraceLinks } from "#shared/trace-read";
 import { formatDateTime } from "@/lib/format";
-const props = defineProps<{ span: SpanSummary; spans: SpanSummary[] }>();
+const props = defineProps<{
+  span: SpanSummary;
+  spans: SpanSummary[];
+  links: TraceLinks;
+}>();
+const pathOf = useEnvPathOf();
+const turn = computed(() =>
+  props.links.turns.find((t) => t.spanRef === props.span.spanRef),
+);
+const run = computed(() =>
+  props.links.steps.find((s) => s.spanRef === props.span.spanRef),
+);
 const emit = defineEmits<{ select: [ref: string] }>();
 const parent = computed(() =>
   props.spans.find(
@@ -68,6 +79,20 @@ const facts = computed(() => [
       >
         <Copy class="size-4" /> Copy span ID
       </button>
+      <NuxtLink
+        v-if="turn"
+        :to="pathOf(`turns/${turn.ref}`)"
+        class="rounded text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        data-testid="span-turn-link"
+        >Open turn</NuxtLink
+      >
+      <NuxtLink
+        v-if="run"
+        :to="pathOf(`pipelines/${run.runRef}`)"
+        class="rounded text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        data-testid="span-run-link"
+        >Open pipeline run</NuxtLink
+      >
     </div>
     <dl class="mt-4 divide-y text-sm">
       <div

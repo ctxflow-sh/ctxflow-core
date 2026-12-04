@@ -29,6 +29,7 @@ import {
 import { callOperation } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
+import { spanLinkOf, traceRefOf } from "../trace/refs";
 import type { TenantTx } from "../utils/tenant";
 import { inList } from "./display-facts";
 import { withoutJit } from "./lineage";
@@ -151,6 +152,7 @@ async function stepNamesOf(
 }
 
 function summaryOf(
+  chain: LedgerContext,
   r: z.infer<typeof runRows>[number],
   names: Map<string, { names: string[]; count: number }>,
 ): PipelineRunSummary {
@@ -158,6 +160,9 @@ function summaryOf(
   return {
     ref: r.run_ref,
     kind: r.kind,
+    // The ref of a run of a trace is the raw trace id.
+    traceRef:
+      r.kind === "trace" ? traceRefOf(chain.environmentId, r.run_ref) : null,
     name: r.name,
     parentRef: r.parent_ref,
     parentName: r.parent_name,
@@ -335,7 +340,7 @@ async function listRuns(
   );
   const last = page.at(-1);
   return {
-    items: page.map((r) => summaryOf(r, names)),
+    items: page.map((r) => summaryOf(chain, r, names)),
     nextCursor:
       found.length > query.limit && last !== undefined
         ? Buffer.from(JSON.stringify([last.started_at, last.run_ref])).toString(
@@ -805,8 +810,8 @@ export async function readRun(
     ),
   ]);
   return {
-    ...summaryOf(run, names),
-    children: children.map((c) => summaryOf(c, names)),
+    ...summaryOf(chain, run, names),
+    children: children.map((c) => summaryOf(chain, c, names)),
     stepsTruncated: allSteps.length > MAX_RUN_STEPS,
     steps: steps.map((s): StepView => {
       const key = `${s.trace_ref}/${s.span_ref}`;
@@ -821,6 +826,7 @@ export async function readRun(
         runRef,
         traceId: s.trace_ref,
         spanId: s.span_ref,
+        span: spanLinkOf(chain.environmentId, s.trace_ref, s.span_ref),
         declared: declaredText(s.declared),
         parentSpanRef: s.parent_span_ref,
         inputs: facts.inputs.get(s.id) ?? [],
@@ -834,6 +840,17 @@ export async function readRun(
       };
     }),
   };
+}
+
+/**
+ * SQL of the run ref of a step `s` joined to its pipeline `p` (left join): the pipeline ref, else
+ * the raw trace id when the trace declares no pipeline, else null (the step has no run page).
+ */
+export function stepRunRefSql(chain: LedgerContext): SQL {
+  return sql`case when p.id is not null then p.ref
+                    when not exists (select 1 from step x where ${chainSql("x", chain)}
+                                       and x.trace_ref = s.trace_ref and x.pipeline_id is not null)
+                      then s.trace_ref end`;
 }
 
 /**
@@ -859,10 +876,7 @@ export async function stepContextOf(
     .parse(
       await tx.execute(sql`
         select s.name, s.status, s.attempt,
-               case when p.id is not null then p.ref
-                    when not exists (select 1 from step x where ${chainSql("x", chain)}
-                                       and x.trace_ref = s.trace_ref and x.pipeline_id is not null)
-                      then s.trace_ref end as run_ref,
+               ${stepRunRefSql(chain)} as run_ref,
                p.name as run_name
         from step s
         left join pipeline p on p.tenant_id = s.tenant_id and p.project_id = s.project_id

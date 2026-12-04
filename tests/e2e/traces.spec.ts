@@ -811,4 +811,230 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     }
   }
   await page.evaluate(() => localStorage.removeItem("ctxflow-color-mode"));
+
+  // Cross-view links. All expected refs are read from SQL after the real ingest.
+  const envPath = `/projects/${tenant.projectId}/environments/${tenant.environmentId}`;
+  const selectedRow = page.locator(
+    '[data-testid="trace-timeline-row"][aria-current="true"]',
+  );
+  const otlp = (traceId: string, spans: ReturnType<typeof linkSpan>[]) => ({
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: "service.name", value: { stringValue: "links-service" } },
+          ],
+        },
+        scopeSpans: [{ scope: { name: "links.e2e" }, spans }],
+      },
+    ],
+  });
+  const linkSpan = (
+    traceId: string,
+    spanId: string,
+    name: string,
+    parent: string,
+    attributes: { key: string; value: { stringValue: string } }[] = [],
+  ) => ({
+    traceId,
+    spanId,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: nanos(0),
+    endTimeUnixNano: nanos(10),
+    attributes,
+    status: { code: 1 },
+  });
+
+  await test.step("a step span opens its pipeline run and the run opens the span", async () => {
+    const stepTrace = "6b000000000000000000000000000001";
+    const posted = await postTraces(
+      { baseUrl: baseURL! },
+      tenant.secret,
+      otlp(stepTrace, [
+        linkSpan(stepTrace, "6b00000000000001", "links.root", ""),
+        linkSpan(
+          stepTrace,
+          "6b00000000000002",
+          "links.step",
+          "6b00000000000001",
+          [
+            { key: "ctxflow.step.name", value: { stringValue: "links-step" } },
+            { key: "ctxflow.pipeline.id", value: { stringValue: "links-run" } },
+            { key: "ctxflow.pipeline.name", value: { stringValue: "links" } },
+          ],
+        ),
+      ]),
+    );
+    expect(posted.status).toBe(200);
+    await waitNormalized(admin, tenant);
+    const [step] = await admin<
+      { trace_ref: string; span_ref: string; run_ref: string }[]
+    >`
+      select sp.trace_ref, sp.span_ref, p.ref as run_ref
+      from step s
+      join pipeline p on p.id = s.pipeline_id
+      join span_projection sp
+        on sp.tenant_id = s.tenant_id and sp.project_id = s.project_id
+       and sp.environment_id = s.environment_id
+       and sp.trace_id = s.trace_ref and sp.span_id = s.span_ref
+      where s.environment_id = ${tenant.environmentId} and s.trace_ref = ${stepTrace}`;
+    expect(step?.run_ref).toBeTruthy();
+    // The API says the same before the browser does.
+    const detail = (await (
+      await page.request.get(
+        `/api/environments/${tenant.environmentId}/traces/${step?.trace_ref}`,
+      )
+    ).json()) as { links: { steps: { spanRef: string; runRef: string }[] } };
+    expect(detail.links.steps).toEqual([
+      expect.objectContaining({
+        spanRef: step?.span_ref,
+        runRef: step?.run_ref,
+      }),
+    ]);
+
+    await page.goto(
+      `${envPath}/traces/${step?.trace_ref}#span-${step?.span_ref}`,
+    );
+    await expect(selectedRow).toHaveAttribute(
+      "data-span-ref",
+      step?.span_ref ?? "",
+    );
+    await expect(page.getByTestId("trace-run-link")).toHaveAttribute(
+      "href",
+      `${envPath}/pipelines/${step?.run_ref}`,
+    );
+    await page.getByTestId("span-run-link").click();
+    await expect(page).toHaveURL(`${envPath}/pipelines/${step?.run_ref}`);
+    await page.getByTestId("step-group-toggle").click();
+    await page.getByTestId("step-toggle").click();
+    await page.getByTestId("step-span-link").click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === `${envPath}/traces/${step?.trace_ref}` &&
+        url.hash === `#span-${step?.span_ref}`,
+    );
+    await expect(selectedRow).toHaveAttribute(
+      "data-span-ref",
+      step?.span_ref ?? "",
+    );
+  });
+
+  await test.step("a span beyond the 1000-span cap is still opened and selected", async () => {
+    const bigTrace = "6c000000000000000000000000000001";
+    const spans = Array.from({ length: 1001 }, (_, i) =>
+      linkSpan(
+        bigTrace,
+        `6c${i.toString(16).padStart(14, "0")}`,
+        `big.${i}`,
+        i === 0 ? "" : "6c00000000000000",
+      ),
+    );
+    const posted = await postTraces(
+      { baseUrl: baseURL! },
+      tenant.secret,
+      otlp(bigTrace, spans),
+    );
+    expect(posted.status).toBe(200);
+    await waitNormalized(admin, tenant);
+    const [last] = await admin<
+      { trace_ref: string; span_ref: string; name: string; n: number }[]
+    >`
+      select trace_ref, span_ref, name,
+        (select count(*)::int from span_projection where environment_id = ${tenant.environmentId} and trace_id = ${bigTrace}) as n
+      from span_projection
+      where environment_id = ${tenant.environmentId} and trace_id = ${bigTrace}
+      order by span_id desc limit 1`;
+    expect(last?.n).toBe(1001);
+    expect(last?.name).toBe("big.1000");
+    // Without `span`, the last span is cut; with it, it is kept.
+    const apiBase = `/api/environments/${tenant.environmentId}/traces/${last?.trace_ref}`;
+    const plain = (await (await page.request.get(apiBase)).json()) as {
+      truncated: boolean;
+      spans: { spanRef: string }[];
+    };
+    expect(plain.truncated).toBe(true);
+    expect(plain.spans.some((s) => s.spanRef === last?.span_ref)).toBe(false);
+    const asked = (await (
+      await page.request.get(`${apiBase}?span=${last?.span_ref}`)
+    ).json()) as { truncated: boolean; spans: { spanRef: string }[] };
+    expect(asked.spans.some((s) => s.spanRef === last?.span_ref)).toBe(true);
+    expect(asked.spans).toHaveLength(plain.spans.length);
+
+    await page.goto(
+      `${envPath}/traces/${last?.trace_ref}#span-${last?.span_ref}`,
+    );
+    await expect(page.getByTestId("trace-truncated")).toBeVisible();
+    await expect(selectedRow).toHaveAttribute(
+      "data-span-ref",
+      last?.span_ref ?? "",
+    );
+    await expect(page.getByTestId("span-detail")).toContainText(
+      last?.name ?? "",
+    );
+  });
+
+  await test.step("a Tools call opens its turn with the call open and its span", async () => {
+    await page.goto(
+      `${envPath}/tools?from=2026-11-18T00:00:00Z&to=2026-11-19T00:00:00Z`,
+    );
+    const row = page.getByTestId("action-row").first();
+    await expect(row).toBeVisible();
+    const turnHref =
+      (await row.getByTestId("action-turn-link").getAttribute("href")) ?? "";
+    const callId = new URL(turnHref, "http://x").searchParams.get("call") ?? "";
+    expect(callId).toMatch(/^\d+$/);
+    const [call] = await admin<
+      { trace_ref: string; span_ref: string; name: string }[]
+    >`
+      select sp.trace_ref, sp.span_ref, sp.name
+      from tool_call c join turn t on t.id = c.turn_id
+      join span_projection sp
+        on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
+       and sp.environment_id = t.environment_id
+       and sp.trace_id = t.trace_id and sp.span_id = c.span_ref
+      where c.id = ${callId} and t.environment_id = ${tenant.environmentId}`;
+    expect(call?.span_ref).toBeTruthy();
+    await expect(row.getByTestId("action-span-link")).toHaveAttribute(
+      "href",
+      `${envPath}/traces/${call?.trace_ref}#span-${call?.span_ref}`,
+    );
+
+    await row.getByTestId("action-turn-link").click();
+    await expect(page).toHaveURL(
+      (url) => url.searchParams.get("call") === callId,
+    );
+    const open = page.locator(
+      '[data-testid="call-toggle"][aria-expanded="true"]',
+    );
+    await expect(open).toHaveCount(1);
+    await expect(
+      page
+        .getByTestId("call-row")
+        .filter({ has: open })
+        .locator(
+          `[data-testid="call-span-link"][href$="#span-${call?.span_ref}"]`,
+        ),
+    ).toHaveCount(1);
+
+    await page.goBack();
+    await page
+      .getByTestId("action-row")
+      .first()
+      .getByTestId("action-span-link")
+      .click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === `${envPath}/traces/${call?.trace_ref}` &&
+        url.hash === `#span-${call?.span_ref}`,
+    );
+    await expect(selectedRow).toHaveAttribute(
+      "data-span-ref",
+      call?.span_ref ?? "",
+    );
+    await expect(page.getByTestId("span-detail")).toContainText(
+      call?.name ?? "",
+    );
+  });
 });

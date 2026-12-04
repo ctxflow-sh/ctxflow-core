@@ -195,6 +195,95 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await expect(page.getByTestId("chunk-row")).toHaveCount(0);
   await expect(page.getByTestId("lineage-graph")).toHaveCount(0);
 
+  // Cross-view links: turn -> root span in the trace explorer -> turn, and call -> its span. The
+  // expected refs are read from SQL (`span_projection` holds the hashed refs; `turn` and
+  // `tool_call` hold the raw ids).
+  await test.step("turn and tool call link to their spans in the trace explorer", async () => {
+    const [rootSpan] = await admin<
+      { trace_ref: string; span_ref: string; name: string }[]
+    >`
+      select sp.trace_ref, sp.span_ref, sp.name
+      from turn t join span_projection sp
+        on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
+       and sp.environment_id = t.environment_id
+       and sp.trace_id = t.trace_id and sp.span_id = t.root_span_id
+      where t.id = ${second?.id ?? "0"}`;
+    expect(rootSpan?.span_ref).toBeTruthy();
+    // The call is a client and server pair: one tool_call row, so one span, per side.
+    const toolSpans = await admin<{ span_ref: string; name: string }[]>`
+      select sp.span_ref, sp.name
+      from turn t
+      join tool_call c on c.turn_id = t.id
+      join span_projection sp
+        on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
+       and sp.environment_id = t.environment_id
+       and sp.trace_id = t.trace_id and sp.span_id = c.span_ref
+      where t.id = ${second?.id ?? "0"} order by sp.span_ref`;
+    expect(toolSpans.length).toBeGreaterThan(0);
+    const turnUrl = new RegExp(`/turns/${second?.ref}$`);
+    const selectedRow = page.locator(
+      '[data-testid="trace-timeline-row"][aria-current="true"]',
+    );
+
+    await page.getByTestId("conversation-ids").click();
+    await page.getByTestId("turn-trace-link").click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname.endsWith(`/traces/${rootSpan?.trace_ref}`) &&
+        url.hash === `#span-${rootSpan?.span_ref}`,
+    );
+    await expect(selectedRow).toHaveAttribute(
+      "data-span-ref",
+      rootSpan?.span_ref ?? "",
+    );
+    await expect(page.getByTestId("span-detail")).toContainText(
+      rootSpan?.name ?? "",
+    );
+    // Back to the same turn, from the turn list of the trace.
+    const turnLink = page.locator(
+      `[data-testid="trace-turn-link"][href$="/turns/${second?.ref}"]`,
+    );
+    await expect(turnLink).toHaveCount(1);
+    await expect(page.getByTestId("span-turn-link")).toHaveAttribute(
+      "href",
+      new RegExp(`/turns/${second?.ref}$`),
+    );
+    await turnLink.click();
+    await expect(page).toHaveURL(turnUrl);
+
+    // A call row opens its own span.
+    const call = page.getByTestId("turn-tools").getByTestId("call-row");
+    await expect(call).toHaveCount(1);
+    await call.getByTestId("call-toggle").click();
+    const spanLinks = call.getByTestId("call-span-link");
+    await expect(spanLinks).toHaveCount(toolSpans.length);
+    for (const sp of toolSpans) {
+      await expect(
+        call.locator(
+          `[data-testid="call-span-link"][href$="#span-${sp.span_ref}"]`,
+        ),
+      ).toHaveCount(1);
+    }
+    const toolSpan = toolSpans[0];
+    await call
+      .locator(
+        `[data-testid="call-span-link"][href$="#span-${toolSpan?.span_ref}"]`,
+      )
+      .click();
+    await expect(page).toHaveURL(
+      (url) => url.hash === `#span-${toolSpan?.span_ref}`,
+    );
+    await expect(selectedRow).toHaveAttribute(
+      "data-span-ref",
+      toolSpan?.span_ref ?? "",
+    );
+    await expect(page.getByTestId("span-detail")).toContainText(
+      toolSpan?.name ?? "",
+    );
+    await page.goBack();
+    await expect(page).toHaveURL(turnUrl);
+  });
+
   // The way back keeps the list.
   await page.getByTestId("back-to-conversations").click();
   await expect(page.getByTestId("conversation-row")).toHaveCount(12);

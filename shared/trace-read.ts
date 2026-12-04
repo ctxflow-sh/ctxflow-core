@@ -172,6 +172,18 @@ export const traceRefParamsSchema = z.object({
   environmentId: z.string().min(1),
   traceRef: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
 });
+/** The pair of hashed refs that opens one received span in the trace explorer. */
+export interface SpanLink {
+  traceRef: string;
+  spanRef: string;
+}
+/** Query of the trace detail: `span` is a span that must be among the spans returned. */
+export const traceDetailQuerySchema = z.object({
+  span: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{22}$/)
+    .optional(),
+});
 export type SpansQuery = z.infer<typeof spansQuerySchema>;
 export type TracesQuery = z.infer<typeof tracesQuerySchema>;
 export type TraceIndexing = { state: "ready" | "building" };
@@ -218,10 +230,21 @@ export interface TracePage {
   indexing: TraceIndexing;
   window: TraceWindow;
 }
+/** Turns and pipeline steps that came from spans of one trace, for the way back. */
+export interface TraceLinks {
+  turns: {
+    ref: string;
+    spanRef: string;
+    conversationRef: string | null;
+    seq: number | null;
+  }[];
+  steps: { spanRef: string; runRef: string; runName: string | null }[];
+}
 export interface TraceDetail {
   summary: TraceSummary;
   spans: SpanSummary[];
   truncated: boolean;
   missingParentCount: number;
   observation: "observed";
+  links: TraceLinks;
 }

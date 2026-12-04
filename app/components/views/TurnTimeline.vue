@@ -17,6 +17,7 @@ import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
 import { environmentPath } from "@/lib/nav";
+import { spanTo } from "@/lib/trace-links";
 import {
   formatMs,
   hasActivity,
@@ -111,6 +112,8 @@ const route = useRoute();
 const router = useRouter();
 const projectId = String(route.params.id);
 const environmentId = String(route.params.environmentId);
+const pathOf = (segment: string): string =>
+  environmentPath(projectId, environmentId, segment);
 const chain = computed(() => {
   const raw = route.query.chain;
   const value = typeof raw === "string" ? raw : "";
@@ -349,6 +352,14 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       </summary>
       <ul class="mt-2 divide-y divide-border/60">
         <template v-for="m in turn.modelTransport" :key="m.llmCallRef">
+          <li class="py-1.5 text-xs">
+            <NuxtLink
+              :to="spanTo(pathOf, m.llmCall)"
+              class="text-primary underline-offset-2 hover:underline"
+              data-testid="llm-span-link"
+              >View model call span</NuxtLink
+            >
+          </li>
           <OperationLine v-for="op in m.operations" :key="op.id" :op="op" />
         </template>
       </ul>

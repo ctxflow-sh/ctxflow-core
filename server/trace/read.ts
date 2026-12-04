@@ -8,9 +8,12 @@ import type {
   TracesQuery,
   TraceWindow,
   SpanSummary,
+  TraceLinks,
 } from "#shared/trace-read";
+import { chainSql, stepRunRefSql } from "../analytics/pipelines";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
+import { spanLinkOf } from "./refs";
 
 const bad = () =>
   createError({ statusCode: 400, statusMessage: "Invalid trace query" });
@@ -477,11 +480,88 @@ export async function listTraces(
     items: resultPage.items.map((row) => traceRow.parse(row)),
   };
 }
-/** Return bounded observed spans and summary for one trace. */
+/** Most spans the trace detail returns. */
+const MAX_DETAIL_SPANS = 1000;
+
+/** Most turns and steps listed as links of one trace. */
+const MAX_LINKS = 1000;
+
+/** The turns and pipeline steps that came from spans of the trace `traceId` (raw id). */
+async function traceLinks(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceId: string,
+): Promise<TraceLinks> {
+  const [turns, steps] = await Promise.all([
+    tx.execute(
+      sql`select t.ref, t.root_span_id as "rootSpanId", c.ref as "conversationRef", t.seq
+        from turn t
+        left join conversation c on c.tenant_id = t.tenant_id and c.project_id = t.project_id
+                                and c.environment_id = t.environment_id and c.id = t.conversation_id
+        where ${chainSql("t", chain)} and t.trace_id = ${traceId}
+        order by t.started_at nulls last, t.id
+        limit ${MAX_LINKS}`,
+    ),
+    tx.execute(
+      sql`select s.span_ref as "spanId", ${stepRunRefSql(chain)} as "runRef", p.name as "runName"
+        from step s
+        left join pipeline p on p.tenant_id = s.tenant_id and p.project_id = s.project_id
+                            and p.environment_id = s.environment_id and p.id = s.pipeline_id
+        where ${chainSql("s", chain)} and s.trace_ref = ${traceId}
+        order by s.started_at, s.span_ref
+        limit ${MAX_LINKS}`,
+    ),
+  ]);
+  return {
+    turns: z
+      .array(
+        z.object({
+          ref: z.string(),
+          rootSpanId: z.string(),
+          conversationRef: z.string().nullable(),
+          seq: z.number().nullable(),
+        }),
+      )
+      .parse(turns)
+      .map((t) => ({
+        ref: t.ref,
+        spanRef: spanLinkOf(chain.environmentId, traceId, t.rootSpanId).spanRef,
+        conversationRef: t.conversationRef,
+        seq: t.seq,
+      })),
+    steps: z
+      .array(
+        z.object({
+          spanId: z.string(),
+          runRef: z.string().nullable(),
+          runName: z.string().nullable(),
+        }),
+      )
+      .parse(steps)
+      .flatMap((s) =>
+        s.runRef === null
+          ? []
+          : [
+              {
+                spanRef: spanLinkOf(chain.environmentId, traceId, s.spanId)
+                  .spanRef,
+                runRef: s.runRef,
+                runName: s.runName,
+              },
+            ],
+      ),
+  };
+}
+
+/**
+ * Return bounded observed spans and summary for one trace. The span `spanRef`, when the trace has
+ * it, is always among the spans, even when the trace has more than `MAX_DETAIL_SPANS`.
+ */
 export async function detail(
   tx: TenantTx,
   chain: LedgerContext,
   traceRef: string,
+  spanRef?: string,
 ) {
   const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${traceRef}`;
   const [summary] = z
@@ -493,14 +573,26 @@ export async function detail(
     );
   if (!summary)
     throw createError({ statusCode: 404, statusMessage: "Trace not found" });
+  const wanted = spanRef
+    ? z
+        .array(spanRow)
+        .parse(
+          await tx.execute(
+            sql`select ${spanColumns} from span_projection where ${where} and span_ref=${spanRef}`,
+          ),
+        )
+    : [];
+  const room = MAX_DETAIL_SPANS - wanted.length;
   const rows = z
     .array(spanRow)
     .parse(
       await tx.execute(
-        sql`select ${spanColumns} from span_projection where ${where} order by span_id asc limit 1001`,
+        sql`select ${spanColumns} from span_projection where ${where}${spanRef ? sql` and span_ref<>${spanRef}` : sql``} order by span_id asc limit ${room + 1}`,
       ),
     );
-  const spans: SpanSummary[] = rows.slice(0, 1000);
+  const spans: SpanSummary[] = [...wanted, ...rows.slice(0, room)].sort(
+    (a, b) => (a.spanId < b.spanId ? -1 : a.spanId > b.spanId ? 1 : 0),
+  );
   const parents = [
     ...new Set(spans.flatMap((s) => (s.parentSpanId ? [s.parentSpanId] : []))),
   ];
@@ -518,10 +610,11 @@ export async function detail(
   return {
     summary,
     spans,
-    truncated: rows.length > 1000,
+    truncated: rows.length > room,
     missingParentCount: spans.filter(
       (s) => s.parentSpanId && !ids.has(s.parentSpanId),
     ).length,
     observation: "observed" as const,
+    links: await traceLinks(tx, chain, summary.traceId),
   };
 }

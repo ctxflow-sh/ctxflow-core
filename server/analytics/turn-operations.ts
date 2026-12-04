@@ -15,6 +15,7 @@ import type {
 import { callOperation, sourceEvent, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
+import { spanLinkOf } from "../trace/refs";
 import { inChain } from "./slice";
 
 type OperationRow = typeof callOperation.$inferSelect;
@@ -98,6 +99,7 @@ function viewOf(
   };
   return {
     id: row.id,
+    span: spanLinkOf(row.environmentId, row.traceRef, row.spanRef),
     protocol: row.protocol,
     sides,
     paired: sides.length > 1,
@@ -215,7 +217,13 @@ export function assembleTurnCalls(
     byTool.set(toolId, created);
     return created;
   };
-  const transport = new Map<string, OperationView[]>();
+  const transport = new Map<
+    string,
+    {
+      trace: Pick<OperationRow, "environmentId" | "traceRef">;
+      ops: OperationView[];
+    }
+  >();
   const protocol: OperationView[] = [];
   const viewBySpan = new Map<string, OperationView>();
   const mcpTransport: { view: OperationView; ref: string }[] = [];
@@ -224,7 +232,10 @@ export function assembleTurnCalls(
     for (const span of spans) viewBySpan.set(span, view);
     if (row.modelTransport) {
       const ref = row.llmCallRef ?? "";
-      transport.set(ref, [...(transport.get(ref) ?? []), view]);
+      transport.set(ref, {
+        trace: row,
+        ops: [...(transport.get(ref)?.ops ?? []), view],
+      });
     } else if (row.mcpTransport) {
       mcpTransport.push({ view, ref: row.llmCallRef ?? "" });
     } else if (row.protocolCall) {
@@ -257,8 +268,9 @@ export function assembleTurnCalls(
       ],
       operations: protocol,
     },
-    modelTransport: [...transport].map(([llmCallRef, ops]) => ({
+    modelTransport: [...transport].map(([llmCallRef, { trace, ops }]) => ({
       llmCallRef,
+      llmCall: spanLinkOf(trace.environmentId, trace.traceRef, llmCallRef),
       operations: ops,
     })),
   };

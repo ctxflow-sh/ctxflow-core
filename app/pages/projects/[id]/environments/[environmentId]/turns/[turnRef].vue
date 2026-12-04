@@ -162,6 +162,7 @@ function queryString(v: unknown): string | null {
             }
           "
           :trace-id="turn.traceId"
+          :trace-link="turn.span"
           :turn-count="turn.conversation?.turnCount ?? 1"
           :started-at="turn.conversation?.startedAt ?? turn.startedAt"
           :ended-at="turn.conversation?.endedAt ?? turn.endedAt"
