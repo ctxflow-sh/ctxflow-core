@@ -36,6 +36,7 @@ import type {
   SourcesTotals,
 } from "#shared/data-views";
 
+const pathOf = useEnvPathOf();
 const props = defineProps<{
   data: SourceFreshness;
   /** Page above the current one exists (the cursor trail is the page's). */
@@ -215,6 +216,15 @@ function fig(k: keyof SourcesTotals): Figure<number> {
                 <span class="ml-2 text-xs text-muted-foreground">{{
                   r.sourceName
                 }}</span>
+                <NuxtLink
+                  :to="{
+                    path: pathOf('conversations'),
+                    query: { document: r.sourceId },
+                  }"
+                  class="ml-2 text-xs text-primary hover:underline"
+                  data-testid="source-conversations-link"
+                  >Conversations</NuxtLink
+                >
               </span>
             </TableCell>
             <TableCell :class="[CARD_CELL, CARD_LABELLED]" data-label="Version">

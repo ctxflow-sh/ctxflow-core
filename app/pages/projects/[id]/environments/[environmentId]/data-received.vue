@@ -35,7 +35,14 @@ const rejection = computed(() => status.value?.rejection ?? null);
       title="Data received"
       :info="`What the environment sends, what stopped and what each signal unlocks. An environment with no data for over ${SILENT_AFTER_MS / 3_600_000} hours is silent.`"
       class="!mb-0"
-    />
+    >
+      <NuxtLink
+        :to="env.pathOf('traces')"
+        class="text-sm text-primary underline-offset-2 hover:underline"
+        data-testid="data-received-traces-link"
+        >View traces</NuxtLink
+      >
+    </ViewHeader>
     <!-- One alert per screen: a rejected key outranks a silent agent, which outranks a stopped signal. A quiet ingestion is not an alert: it sends on changes only. -->
     <AlertLine
       v-if="rejection"

@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 
+const pathOf = useEnvPathOf();
+
 defineProps<{
   page: ActionUsersPage;
   /** User id currently filtered; null when none. */
@@ -52,7 +54,19 @@ function lastCall(t: ActionTotals): string {
           :data-user-ref="u.userRef"
           @click="$emit('selectUser', u.userRef)"
         >
-          <TableCell class="font-mono text-[13px]">{{ u.userRef }}</TableCell>
+          <TableCell class="font-mono text-[13px]"
+            >{{ u.userRef }}
+            <NuxtLink
+              :to="{
+                path: pathOf('conversations'),
+                query: { user: u.userRef },
+              }"
+              class="ml-2 font-sans text-xs text-primary hover:underline"
+              data-testid="action-user-conversations-link"
+              @click.stop
+              >Conversations</NuxtLink
+            ></TableCell
+          >
           <TableCell class="text-right tabular-nums">{{ u.calls }}</TableCell>
           <TableCell class="text-right tabular-nums">
             <Badge v-if="u.failures > 0" variant="destructive">{{

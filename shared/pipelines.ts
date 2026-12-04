@@ -8,6 +8,7 @@ import { metricsQuerySchema } from "./metrics";
 import type { Page } from "./agent-read";
 import type { OperationView } from "./call-operations";
 import type { StepNode } from "./provenance";
+import type { SpanLink } from "./trace-read";
 
 /** Largest page of runs. */
 const MAX_RUN_PAGE_SIZE = 50;
@@ -108,6 +109,8 @@ export interface PipelineRunSummary {
   /** Ref for the URL: a stable id of the pipeline, or the trace id for a run of a trace. */
   ref: string;
   kind: "declared" | "trace";
+  /** Hashed ref of the trace of a run of kind `trace`; null for a declared run (it can cover several traces). */
+  traceRef: string | null;
   /** Name the application declared; null when none (the view composes one from `stepNames`). */
   name: string | null;
   /** The run that started this one, when it is in the environment. */
@@ -152,6 +155,8 @@ export interface ArtifactCount {
 }
 
 export interface StepView extends Omit<StepNode, "id" | "type" | "depth"> {
+  /** The received span of the step, for the trace explorer. */
+  span: SpanLink;
   /** `span_id` of the step this one runs in (same trace); null at the top. */
   parentSpanRef: string | null;
   inputs: ArtifactCount[];

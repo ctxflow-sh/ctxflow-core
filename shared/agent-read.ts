@@ -9,6 +9,7 @@ import type {
   ProtocolCalls,
 } from "./call-operations";
 import type { DeclaredOperation, OperationAccess } from "./operation-access";
+import type { SpanLink } from "./trace-read";
 
 /** The stored name of a tool call that names no tool (6-2, R5); every user-facing text says "Unnamed tool". */
 export const UNNAMED_TOOL = "unknown";
@@ -221,6 +222,8 @@ export interface ToolCallView {
   id: number;
   /** Span id of the call: with the turn ref and the item rank it names an item in the same way after a replay (`id` does not). */
   spanRef: string;
+  /** The received span of the call, for the trace explorer. */
+  span: SpanLink;
   toolName: string;
   side: string;
   kind: string | null;
@@ -293,6 +296,8 @@ export interface TurnStepContext {
 }
 
 export interface TurnDetail extends TurnSummary {
+  /** The received root span of the turn, for the trace explorer. */
+  span: SpanLink;
   /** The step the turn runs in; null for a turn outside any step. */
   step: TurnStepContext | null;
   /** The conversation the turn belongs to; null when it names none. */

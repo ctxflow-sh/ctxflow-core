@@ -5,6 +5,7 @@
  * copy buttons: never inline.
  */
 import { Fingerprint } from "@lucide/vue";
+import type { SpanLink } from "#shared/trace-read";
 import type {
   AgentRef,
   ConversationTopics,
@@ -19,6 +20,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { formatDateTime, formatSeconds } from "@/lib/format";
+import { spanTo } from "@/lib/trace-links";
 
 const props = defineProps<{
   user: string | null;
@@ -32,6 +34,8 @@ const props = defineProps<{
   } | null;
   /** Trace id of the open turn. */
   traceId: string;
+  /** Root span of the open turn in the trace explorer. */
+  traceLink: SpanLink;
   /** Totals of the conversation, from the server (`TurnDetail.conversation`). */
   turnCount: number;
   startedAt: string | null;
@@ -39,6 +43,7 @@ const props = defineProps<{
   omissionsByKind: OmissionCounts;
 }>();
 
+const pathOf = useEnvPathOf();
 const nameLabel = computed(() =>
   props.name === null
     ? null
@@ -121,7 +126,15 @@ const duration = computed(() =>
         </div>
         <div>
           <p class="text-muted-foreground">Trace of this turn</p>
-          <CopyId :value="traceId" label="trace id" testid="turn-trace" />
+          <div class="flex items-center gap-3">
+            <CopyId :value="traceId" label="trace id" testid="turn-trace" />
+            <NuxtLink
+              :to="spanTo(pathOf, traceLink)"
+              class="text-primary underline-offset-2 hover:underline"
+              data-testid="turn-trace-link"
+              >View trace</NuxtLink
+            >
+          </div>
         </div>
       </PopoverContent>
     </Popover>

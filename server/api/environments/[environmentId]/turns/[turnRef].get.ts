@@ -43,6 +43,7 @@ import {
 import { declaredMismatch } from "#shared/operation-access";
 import { turnIdByRef } from "../../../../analytics/refs";
 import { stepContextOf } from "../../../../analytics/pipelines";
+import { spanLinkOf } from "../../../../trace/refs";
 
 /** A non-empty value the span declared for `key` (C1), else null. */
 function declaredOf(
@@ -312,6 +313,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   const toolCalls: ToolCallView[] = calls.map((c) => ({
     id: c.id,
     spanRef: c.spanRef,
+    span: spanLinkOf(environmentId, row.turn.traceId, c.spanRef),
     toolName: c.toolName,
     side: c.side,
     kind: c.kind,
@@ -335,6 +337,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   }));
   return {
     ...toTurnSummary(row.turn, counts),
+    span: spanLinkOf(environmentId, row.turn.traceId, row.turn.rootSpanId),
     step,
     conversationKey: row.conversationKey,
     conversation: context,

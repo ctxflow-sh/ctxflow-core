@@ -21,7 +21,9 @@ export default async function globalSetup(
   const stack = setupStack("E2E");
   try {
     const authSecret = randomBytes(32).toString("hex");
-    const server = await startBuiltServer(stack.appUrl, authSecret);
+    const server = await startBuiltServer(stack.appUrl, authSecret, {
+      CTXFLOW_TRUSTED_IP_HEADER: "x-ctxflow-e2e-client-ip",
+    });
     process.env[E2E_ENV.adminUrl] = stack.adminUrl;
     process.env[E2E_ENV.baseUrl] = server.baseUrl;
     process.env[E2E_ENV.authSecret] = authSecret;

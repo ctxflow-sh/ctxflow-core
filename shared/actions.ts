@@ -11,6 +11,7 @@ import {
   type AppliedWindow,
 } from "./call-operations";
 import type { OperationAccess } from "./operation-access";
+import type { SpanLink } from "./trace-read";
 
 /**
  * Actions per end user (M08 T3): the tool calls of the agent (kind `tool`, not retrieval or
@@ -109,6 +110,8 @@ export type ActionSide = "client" | "server";
 export interface ActionCall {
   /** Smallest tool call id of the pair: stable, and the keyset tie-break. */
   id: number;
+  /** The received span of the call, for the trace explorer. */
+  span: SpanLink;
   toolName: string;
   /** `error` if either side failed, else `ok` if either succeeded, else the status as derived. */
   status: string | null;

@@ -24,6 +24,7 @@ import {
 import { writtenVersion } from "@/lib/turn-view";
 import type { RecordVersionsPage } from "#shared/data-views";
 
+const pathOf = useEnvPathOf();
 defineProps<{
   page: RecordVersionsPage;
   /** Page above the current one exists. */
@@ -57,6 +58,15 @@ defineEmits<{ newer: []; older: [] }>();
               class="font-mono text-[13px] break-all"
               data-testid="record-version-id"
               >{{ r.source }} · {{ r.id }}</span
+            >
+            <NuxtLink
+              :to="{
+                path: pathOf('pipelines'),
+                query: { artifactKind: 'record', artifactRef: r.sourceId },
+              }"
+              class="ml-2 text-xs text-primary hover:underline"
+              data-testid="record-pipelines-link"
+              >Pipelines</NuxtLink
             >
           </TableCell>
           <TableCell

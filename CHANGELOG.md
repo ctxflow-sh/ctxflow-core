@@ -4,6 +4,32 @@ Release notes for the product (v0.2) are in the docs repository: `docs/changelog
 
 ## [Unreleased]
 
+- Added the Traces view for each environment: browse traces or spans with received-time, service,
+  status, search, sorting, pagination, and refresh controls, then open an observed span tree with
+  safe metadata and stable links. Desktop headers sort every displayed data column in both
+  directions, while tablet and mobile layouts use compact cards and filter sheets. The selector and
+  headers cover received time, duration, name, service, and the tab-specific span/error or status
+  counts; pagination uses opaque cursors with deterministic tie-breaks.
+- The trace page shows an execution timeline (Gantt) above the span tree: each received span is a
+  bar on an axis relative to the earliest span start, its width from the reported duration (sub-ms
+  kept). A zero-duration span is a marker; a span with no end or an end before its start is listed
+  as "No timing", never drawn. Selecting a row selects the same span in the tree, the metadata and
+  the URL. UI only: no API or storage change.
+- **Links to and from Traces.** Each turn, tool call, model call, HTTP/DB/MCP operation, pipeline
+  step and Tools call links to the received span it came from; a pipeline run of a trace links to
+  the trace. The trace page links back to the turns and pipeline runs of its spans. **API change
+  (additive):** `SpanLink` (`traceRef`, `spanRef`, the hashed refs of the trace explorer) as
+  `TurnDetail.span`, `ToolCallView.span`, `OperationView.span` (so `AppCallRow` and step calls),
+  `ModelTransport.llmCall`, `StepView.span` and `ActionCall.span`; `PipelineRunSummary.traceRef`
+  (a run of kind `trace` only); `TraceDetail.links` (`turns`, `steps`). The trace detail endpoint takes `span` (a span ref) and always returns
+  that span, also in a trace over the 1,000-span limit. A span can carry more than one item (the
+  records of a `data.write`, the data of a tool with no span of its own), so a link opens the span
+  that carries the item. Also: Tools opens the turn on the call (`?call=`), users link between
+  Tools and Conversations, sources link to their conversations, records to the pipeline runs that
+  touched them, steps to the runs of their worker and of the artifacts they did not pass on, and
+  Data received to Traces. The trace page reads the `#span-` hash after it mounts, so a reload or a
+  shared link selects that span in the timeline and the tree.
+
 - **Provenance and pipeline reads (7-3).** **API change (additive):** `GET /api/environments/:environmentId/provenance` (`start=item|artifact|run`, `direction`, `depth` up to 12, `expand`) returns a `ProvenanceGraph` (at most 40 nodes, groups of more than 6 siblings, `bounds` for what was left out); `GET .../pipelines` and `GET .../pipelines/:runRef` list the runs (declared pipelines and runs of a trace with no pipeline) and give one run with its steps, counts by kind, turns and calls. `ToolCallView.spanRef` and `TurnDetail.step` are new. Contracts: `shared/provenance.ts`, `shared/pipelines.ts`. **Behaviour change:** App calls leave out the calls that run inside a step (`turn_id is null and step_span_ref is null`; they are in `StepView.calls`). **Upgrade note:** migration `0065_provenance_reads` adds `pipeline.ref` (backfilled with the formula of 0051), the function `artifact_of_item`, the view `artifact_collision`, `provenance_walk`, `artifact_consumers`, the view `pipeline_run_list`, rewrites `artifact_plain_match` with the same columns and rules (so it can be read one value at a time) and builds the indexes `context_item_item_ref_idx`, `context_item_text_hash_idx`, `step_started_idx` and a new `call_operation_app_idx`. **Deploy off hours:** the `context_item` indexes block writes to that table while they build.
 - **Migration `0061_read_time_ms_floor`: freshness compares at the millisecond.** The OTel JS SDK floors a span start to the ms while the end is start plus a sub-ms delta, so a read that started right after a write in the same process could carry a start before the write's end, and the read of v2 was judged against v1 (false `stale_context`: `hash_mismatch` or `version_mismatch`). `lineage_verdict`, `c6_slice`, `context_item_resolved` and `chunk_ref_of` now compare the read instant at the 1 ms floor, write first on ties (an event of the same ms as `t` is before the read). Known residual error: a write that ends in the same ms after the read started, or in the last microsecond of the ms (its +1 µs moves it to the next ms), counts as before. `CREATE OR REPLACE` only: storage and adapters do not change, no replay.
 - **Migration `0060_record_partial_indexes`.** Partial indexes `context_item_record_idx` and `source_event_record_idx` (only the `record` rows) serve the record reads and record writes of Data received, so an environment with no records answers at once. Additive, no backfill.

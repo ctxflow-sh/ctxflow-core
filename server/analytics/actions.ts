@@ -24,6 +24,7 @@ import type {
 import { MAX_TARGETS_PER_TOOL, MAX_TOOLS } from "#shared/actions";
 import { UNNAMED_TOOL } from "#shared/agent-read";
 import { conversation, principal, toolCall, turn } from "../db/schema";
+import { spanLinkOf } from "../trace/refs";
 import { conversationTopics } from "./display-facts";
 import type { LedgerContext } from "../ledger";
 import {
@@ -107,6 +108,12 @@ function logicalCalls(
   return tx
     .select({
       id: sql<number>`min(${toolCall.id})`.mapWith(Number).as("call_id"),
+      // Span of the call whose id is `id` (the smallest of the pair).
+      spanRef:
+        sql<string>`(array_agg(${toolCall.spanRef} order by ${toolCall.id}))[1]`.as(
+          "span_ref",
+        ),
+      traceId: turn.traceId,
       turnId: turn.id,
       turnSeq: turn.seq,
       conversationId: turn.conversationId,
@@ -156,6 +163,7 @@ function logicalCalls(
     .where(and(...filters))
     .groupBy(
       turn.id,
+      turn.traceId,
       turn.seq,
       turn.conversationId,
       turn.agentId,
@@ -374,6 +382,8 @@ export async function listActionCalls(
   const rows = await tx
     .select({
       id: sq.id,
+      spanRef: sq.spanRef,
+      traceId: sq.traceId,
       toolName: sq.toolName,
       status: sq.status,
       remote: sq.remote,
@@ -414,6 +424,7 @@ export async function listActionCalls(
   return {
     items: page.map((r): ActionCall => ({
       id: r.id,
+      span: spanLinkOf(chain.environmentId, r.traceId, r.spanRef),
       toolName: r.toolName,
       status: r.status,
       remote: r.remote,

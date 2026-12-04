@@ -1,0 +1,250 @@
+import { z } from "zod";
+const commonOptions = [
+  {
+    value: "newest",
+    label: "Newest received",
+    field: "received",
+    header: "Received",
+    direction: "desc",
+    defaultDirection: "desc",
+  },
+  {
+    value: "oldest",
+    label: "Oldest received",
+    field: "received",
+    header: "Received",
+    direction: "asc",
+    defaultDirection: "desc",
+  },
+  {
+    value: "duration_desc",
+    label: "Longest observed duration",
+    field: "duration",
+    header: "Duration",
+    direction: "desc",
+    defaultDirection: "desc",
+  },
+  {
+    value: "duration_asc",
+    label: "Shortest observed duration",
+    field: "duration",
+    header: "Duration",
+    direction: "asc",
+    defaultDirection: "desc",
+  },
+  {
+    value: "name_asc",
+    label: "NAME name A–Z",
+    field: "name",
+    header: "NAME",
+    direction: "asc",
+    defaultDirection: "asc",
+  },
+  {
+    value: "name_desc",
+    label: "NAME name Z–A",
+    field: "name",
+    header: "NAME",
+    direction: "desc",
+    defaultDirection: "asc",
+  },
+  {
+    value: "service_asc",
+    label: "Service A–Z",
+    field: "service",
+    header: "SERVICE",
+    direction: "asc",
+    defaultDirection: "asc",
+  },
+  {
+    value: "service_desc",
+    label: "Service Z–A",
+    field: "service",
+    header: "SERVICE",
+    direction: "desc",
+    defaultDirection: "asc",
+  },
+] as const;
+export const TRACE_SORT_OPTIONS = [
+  ...commonOptions.map((o) => ({
+    ...o,
+    label: o.label.replace("NAME", "Trace"),
+    header:
+      o.field === "duration"
+        ? "Observed duration"
+        : o.header.replace("NAME", "Trace").replace("SERVICE", "Services"),
+  })),
+  {
+    value: "spans_asc",
+    label: "Fewest spans",
+    field: "spans",
+    header: "Spans",
+    direction: "asc",
+    defaultDirection: "desc",
+  },
+  {
+    value: "spans_desc",
+    label: "Most spans",
+    field: "spans",
+    header: "Spans",
+    direction: "desc",
+    defaultDirection: "desc",
+  },
+  {
+    value: "errors_asc",
+    label: "Fewest errors",
+    field: "errors",
+    header: "Errors",
+    direction: "asc",
+    defaultDirection: "desc",
+  },
+  {
+    value: "errors_desc",
+    label: "Most errors",
+    field: "errors",
+    header: "Errors",
+    direction: "desc",
+    defaultDirection: "desc",
+  },
+] as const;
+export const SPAN_SORT_OPTIONS = [
+  ...commonOptions.map((o) => ({
+    ...o,
+    label: o.label.replace("NAME", "Span"),
+    header: o.header.replace("NAME", "Span").replace("SERVICE", "Service"),
+  })),
+  {
+    value: "status_asc",
+    label: "Status A–Z",
+    field: "status",
+    header: "Status",
+    direction: "asc",
+    defaultDirection: "asc",
+  },
+  {
+    value: "status_desc",
+    label: "Status Z–A",
+    field: "status",
+    header: "Status",
+    direction: "desc",
+    defaultDirection: "asc",
+  },
+] as const;
+export type TraceSort = (typeof TRACE_SORT_OPTIONS)[number]["value"];
+export type SpanSort = (typeof SPAN_SORT_OPTIONS)[number]["value"];
+export type SortOption = {
+  value: TraceSort | SpanSort;
+  label: string;
+  field: string;
+  header: string;
+  direction: "asc" | "desc";
+  defaultDirection: "asc" | "desc";
+};
+
+const common = z.object({
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+  q: z.string().max(200).optional(),
+  service: z.string().max(200).optional(),
+  status: z.enum(["unset", "ok", "error"]).optional(),
+  traceId: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/)
+    .optional(),
+  cursor: z.string().min(1).max(2000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+export const tracesQuerySchema = common.extend({
+  sort: z
+    .enum(TRACE_SORT_OPTIONS.map((option) => option.value))
+    .default("newest"),
+});
+export const spansQuerySchema = common.extend({
+  sort: z
+    .enum(SPAN_SORT_OPTIONS.map((option) => option.value))
+    .default("newest"),
+  spanId: z
+    .string()
+    .regex(/^[0-9a-f]{16}$/)
+    .optional(),
+});
+export const traceRefParamsSchema = z.object({
+  environmentId: z.string().min(1),
+  traceRef: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+});
+/** The pair of hashed refs that opens one received span in the trace explorer. */
+export interface SpanLink {
+  traceRef: string;
+  spanRef: string;
+}
+/** Query of the trace detail: `span` is a span that must be among the spans returned. */
+export const traceDetailQuerySchema = z.object({
+  span: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{22}$/)
+    .optional(),
+});
+export type SpansQuery = z.infer<typeof spansQuerySchema>;
+export type TracesQuery = z.infer<typeof tracesQuerySchema>;
+export type TraceIndexing = { state: "ready" | "building" };
+export type TraceWindow = { from: string; to: string };
+export interface SpanSummary {
+  traceRef: string;
+  spanRef: string;
+  traceId: string;
+  spanId: string;
+  parentSpanId: string | null;
+  name: string;
+  kind: string;
+  serviceName: string | null;
+  scopeName: string | null;
+  scopeVersion: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  receivedAt: string;
+  durationMs: number | null;
+  status: string;
+}
+export interface TraceSummary {
+  traceRef: string;
+  traceId: string;
+  firstStartedAt: string | null;
+  lastEndedAt: string | null;
+  lastReceivedAt: string;
+  durationMs: number | null;
+  spanCount: number;
+  errorCount: number;
+  rootCount: number;
+  serviceNames: string[];
+  spanNames: string[];
+}
+export interface SpanPage {
+  items: SpanSummary[];
+  nextCursor: string | null;
+  indexing: TraceIndexing;
+  window: TraceWindow;
+}
+export interface TracePage {
+  items: TraceSummary[];
+  nextCursor: string | null;
+  indexing: TraceIndexing;
+  window: TraceWindow;
+}
+/** Turns and pipeline steps that came from spans of one trace, for the way back. */
+export interface TraceLinks {
+  turns: {
+    ref: string;
+    spanRef: string;
+    conversationRef: string | null;
+    seq: number | null;
+  }[];
+  steps: { spanRef: string; runRef: string; runName: string | null }[];
+}
+export interface TraceDetail {
+  summary: TraceSummary;
+  spans: SpanSummary[];
+  truncated: boolean;
+  missingParentCount: number;
+  observation: "observed";
+  links: TraceLinks;
+}

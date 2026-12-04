@@ -17,6 +17,7 @@ defineProps<{
   rowTo: (row: ConversationSummary) => RouteLocationRaw;
 }>();
 
+const pathOf = useEnvPathOf();
 const { copy, copied, text } = useClipboard({ copiedDuring: 1500 });
 const agentName = (r: ConversationSummary): string =>
   r.agent?.name ?? r.agent?.serviceName ?? "Unknown agent";
@@ -70,10 +71,15 @@ const nameOf = (r: ConversationSummary) =>
             class="truncate text-sm text-muted-foreground"
             data-testid="conversation-secondary"
           >
-            <template v-if="r.principalRef !== null">{{
-              r.principalRef
-            }}</template><span v-else class="italic">No user</span> ·
-            {{ agentName(r)
+            <NuxtLink
+              v-if="r.principalRef !== null"
+              :to="{ path: pathOf('tools'), query: { user: r.principalRef } }"
+              class="relative z-10 hover:text-foreground hover:underline"
+              data-testid="conversation-user-link"
+              >{{ r.principalRef }}</NuxtLink><span v-else class="italic"
+              >No user</span
+            >
+            · {{ agentName(r)
             }}<span class="md:hidden"> · {{ r.turnCount }} turns</span>
           </span>
         </div>

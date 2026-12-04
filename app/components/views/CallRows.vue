@@ -8,6 +8,7 @@ import CopyId from "@/components/app/CopyId.vue";
 import CallActivityLines from "@/components/views/CallActivityLines.vue";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { Badge } from "@/components/ui/badge";
+import { spanTo } from "@/lib/trace-links";
 import type { TextValue } from "#shared/turn-text";
 import { NOT_RECEIVED, type CallTexts, type TextsOf } from "@/lib/turn-text";
 import {
@@ -35,6 +36,7 @@ function textOf(
   return values.get(c.id)?.[part] ?? NOT_RECEIVED;
 }
 
+const pathOf = useEnvPathOf();
 const open = ref(new Set<number>());
 const uid = useId();
 const detailId = (id: number): string => `call-detail-${uid}-${id}`;
@@ -211,6 +213,18 @@ function toggle(id: number): void {
             </dd>
           </div>
         </dl>
+        <p class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <NuxtLink
+            v-for="s in c.spans"
+            :key="s.id"
+            :to="spanTo(pathOf, s.span)"
+            class="text-primary underline-offset-2 hover:underline"
+            data-testid="call-span-link"
+            >View span<template v-if="c.spans.length > 1">
+              ({{ s.side }})</template
+            ></NuxtLink
+          >
+        </p>
       </div>
     </li>
   </ol>

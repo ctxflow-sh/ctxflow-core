@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { test as base, expect, type BrowserContext } from "@playwright/test";
 import postgres from "postgres";
 import { ingestFixture } from "../integration/harness.ts";
@@ -56,6 +57,17 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     use,
   ) => {
     await use(requiredEnv(E2E_ENV.baseUrl));
+  },
+  contextOptions: async ({ contextOptions }, use) => {
+    // Each browser keeps one address for its entire journey, like a real client.
+    const address = `fd00:${randomBytes(14).toString("hex").match(/.{4}/g)!.join(":")}`;
+    await use({
+      ...contextOptions,
+      extraHTTPHeaders: {
+        ...contextOptions.extraHTTPHeaders,
+        "x-ctxflow-e2e-client-ip": address,
+      },
+    });
   },
   seed: async ({ admin, baseURL }, use) => {
     const server = { baseUrl: baseURL ?? requiredEnv(E2E_ENV.baseUrl) };

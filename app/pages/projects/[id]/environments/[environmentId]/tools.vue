@@ -203,7 +203,11 @@ function clearFilter(): void {
   setFilter({});
 }
 
-const turnTo = (row: { turnRef: string }) => env.pathOf(`turns/${row.turnRef}`);
+/** The turn page opens the call (`?call=`): the id of an action is a tool call id. */
+const turnTo = (row: { turnRef: string; id: number }) => ({
+  path: env.pathOf(`turns/${row.turnRef}`),
+  query: { call: String(row.id) },
+});
 const conversationTo = (row: { conversationRef: string | null }) =>
   row.conversationRef === null
     ? null

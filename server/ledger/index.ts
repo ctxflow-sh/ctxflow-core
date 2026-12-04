@@ -166,10 +166,25 @@ function prepare(batch: LedgerBatch): {
  * Work that must commit with an append (or roll it back by throwing), on the same transaction:
  * `spanSeqs[i]` is the `seq` given to `batch.spans[i]`. It must not write evidence.
  */
+export interface AppendInfo {
+  previousHeadSeq: number;
+  headSeq: number;
+}
+
 export type AppendHook = (
   tx: TenantTx,
   spanSeqs: readonly number[],
+  info: AppendInfo,
 ) => Promise<void>;
+
+/** Run append hooks in order within the same transaction. */
+export function composeAppendHooks(
+  ...hooks: (AppendHook | undefined)[]
+): AppendHook {
+  return async (tx, seqs, info) => {
+    for (const hook of hooks) if (hook) await hook(tx, seqs, info);
+  };
+}
 
 /**
  * Appends a batch to the chain in one transaction: the resource and scope events that the chain
@@ -242,6 +257,7 @@ export function appendSpans(
         await onAppend(
           tx,
           prepared.spans.map((_, i) => first + i),
+          { previousHeadSeq: head.seq, headSeq: seq },
         );
       }
       return { appended: rows.length, headSeq: seq };
