@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * One write of a record (version history): its version, time, writer and outcome, the turn and tool
- * when the write ran in a turn, the call above it, the step chain around it (`data.write` between its
+ * when the write ran in a turn, where it came from (the request it served and the call above it,
+ * outermost first), the step chain around it (`data.write` between its
  * enclosing steps and the steps under it) and the links to its span and to the lineage of the version.
  */
 import { ChevronRight, CircleCheck, CircleX } from "@lucide/vue";
@@ -37,6 +38,26 @@ const chain = computed(() => {
     },
     ...props.write.stepsBelow.map(step),
   ];
+});
+/** `Request POST /api/notes · 200 · notes-api` or `MCP tools/call save_note · notes-mcp`. */
+const originText = computed(() => {
+  const o = props.write.origin;
+  if (o === null) return null;
+  const head = [o.method, o.target ?? ""].filter((p) => p !== "").join(" ");
+  return [
+    o.protocol === "http" ? `Request ${head}` : `MCP ${head}`,
+    o.statusCode === null ? "" : String(o.statusCode),
+    o.service ?? "",
+  ]
+    .filter((p) => p !== "")
+    .join(" · ");
+});
+/** The lines of "Called from", outermost first: the request outside the call, or inside it. */
+const fromLines = computed(() => {
+  const { origin, call } = props.write;
+  const lines: ("origin" | "call")[] = call === null ? [] : ["call"];
+  if (origin === null) return lines;
+  return origin.outsideCall ? ["origin", ...lines] : [...lines, "origin"];
 });
 defineEmits<{ lineage: [] }>();
 </script>
@@ -111,10 +132,43 @@ defineEmits<{ lineage: [] }>();
       ><template v-else>, outside a tool</template>
     </p>
 
-    <div v-if="write.call !== null" data-testid="write-call">
+    <div
+      v-if="write.call !== null || write.origin !== null"
+      data-testid="write-call"
+    >
       <p class="text-xs text-muted-foreground">Called from</p>
       <ul>
-        <OperationLine :op="write.call" />
+        <template v-for="line in fromLines" :key="line">
+          <li
+            v-if="line === 'origin' && write.origin !== null"
+            class="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-1.5 text-sm"
+            data-testid="write-origin"
+            :data-protocol="write.origin.protocol"
+            :data-method="write.origin.method"
+          >
+            <span
+              class="min-w-0 [overflow-wrap:anywhere]"
+              data-testid="write-origin-text"
+              >{{ originText }}</span
+            >
+            <span
+              v-if="write.origin.failed"
+              class="text-sm font-medium text-destructive"
+              data-testid="write-origin-failed"
+              >Failed</span
+            >
+            <NuxtLink
+              :to="spanTo(pathOf, write.origin.span)"
+              class="text-xs text-primary underline-offset-2 hover:underline"
+              data-testid="write-origin-span-link"
+              >span</NuxtLink
+            >
+          </li>
+          <OperationLine
+            v-else-if="line === 'call' && write.call !== null"
+            :op="write.call"
+          />
+        </template>
       </ul>
     </div>
 

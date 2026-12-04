@@ -1,8 +1,8 @@
 /**
  * The record detail page: the writes of one record (`record` source events) newest first, the steps
- * around each write, the call that caused it and the turns that read it. One query per section; the
- * steps and the call of a page of writes are read for all of them at once. Reads derived tables
- * only and holds no content. Every query pins the chain key.
+ * around each write, the call that caused it, the request it served and the turns that read it. One
+ * query per section; the steps, the call and the request of a page of writes are read for all of
+ * them at once. Reads derived tables only and holds no content. Every query pins the chain key.
  */
 import { and, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import {
   type RecordDetailQuery,
   type RecordRead,
   type RecordWrite,
+  type RecordWriteOrigin,
   type RecordWriteStep,
 } from "#shared/record-detail";
 import { callOperation } from "../db/schema";
@@ -68,10 +69,21 @@ const stepRow = z.object({
   attempt: z.number().int().nullable(),
 });
 
-const callRow = z.object({
+const ancestorRow = z.object({
   idx: z.number().int(),
-  id: z.coerce.number().int(),
+  rel: z.enum(["call", "origin"]),
+  depth: z.number().int(),
+  call_id: z.coerce.number().int().nullable(),
+  span_id: z.string(),
+  service_name: z.string().nullable(),
+  http_method: z.string().nullable(),
+  http_target: z.string().nullable(),
+  http_status_code: z.number().int().nullable(),
+  mcp_method: z.string().nullable(),
+  mcp_tool: z.string().nullable(),
+  status: z.string(),
 });
+type AncestorRow = z.infer<typeof ancestorRow>;
 
 /** A page of writes as a `values` list: (index, trace, span), for the two joins below. */
 function writeKeys(
@@ -122,17 +134,24 @@ async function readSteps(
   return rows.map((r) => stepRow.parse(r));
 }
 
+/** What the span ancestors of a page of writes show: the nearest call and the nearest request. */
+interface Ancestry {
+  calls: Map<number, { row: typeof callOperation.$inferSelect; depth: number }>;
+  origins: Map<number, AncestorRow>;
+}
+
 /**
- * The nearest call above each write span: the HTTP, database or MCP operation among the span's
- * ancestors (`span_projection`, by parent id) with the smallest distance. The transport rows that
- * are folded under a model or MCP call are not calls of their own.
+ * The span ancestors of each write span (`span_projection`, by parent id) in one walk, and from them
+ * the nearest call (the HTTP, database or MCP operation with the smallest distance; the transport
+ * rows folded under a model or MCP call are not calls of their own) and the nearest incoming request
+ * (a SERVER span with an HTTP method, or the server span of an MCP `tools/call`).
  */
-async function readCauseCalls(
+async function readAncestry(
   tx: TenantTx,
   chain: LedgerContext,
   keys: SQL,
-): Promise<Map<number, typeof callOperation.$inferSelect>> {
-  const ids = (
+): Promise<Ancestry> {
+  const found = (
     await tx.execute(sql`
       with recursive w(idx, trace_id, span_id) as (values ${keys}),
       anc as (
@@ -145,33 +164,78 @@ async function readCauseCalls(
         from anc a join span_projection p on ${chainFilter("p", chain)}
           and p.trace_id = a.trace_id and p.span_id = a.span_id
         where p.parent_span_id is not null and a.depth < ${MAX_SPAN_DEPTH}
+      ), calls as (
+        select distinct on (a.idx) a.idx, 'call' as rel, a.depth, co.id as call_id, a.span_id,
+               null::text as service_name, null::text as http_method, null::text as http_target,
+               null::int as http_status_code, null::text as mcp_method, null::text as mcp_tool,
+               '' as status
+        from anc a join call_operation co on ${chainFilter("co", chain)}
+          and co.trace_ref = a.trace_id and co.span_ref = a.span_id
+          and not co.model_transport and not co.mcp_transport
+        order by a.idx, a.depth, co.id
+      ), origins as (
+        select distinct on (a.idx) a.idx, 'origin' as rel, a.depth, null::bigint as call_id,
+               a.span_id, p.service_name, p.http_method, p.http_target, p.http_status_code,
+               p.mcp_method, p.mcp_tool, p.status
+        from anc a join span_projection p on ${chainFilter("p", chain)}
+          and p.trace_id = a.trace_id and p.span_id = a.span_id
+        where p.kind = 'server' and (p.http_method is not null or p.mcp_method = 'tools/call')
+        order by a.idx, a.depth
       )
-      select distinct on (a.idx) a.idx, co.id
-      from anc a join call_operation co on ${chainFilter("co", chain)}
-        and co.trace_ref = a.trace_id and co.span_ref = a.span_id
-        and not co.model_transport and not co.mcp_transport
-      order by a.idx, a.depth, co.id`)
-  ).map((r) => callRow.parse(r));
-  if (ids.length === 0) return new Map();
-  const rows = await tx
-    .select()
-    .from(callOperation)
-    .where(
-      and(
-        ...inChain(callOperation, chain),
-        inArray(
-          callOperation.id,
-          ids.map((c) => c.id),
-        ),
-      ),
-    );
+      select * from calls union all select * from origins`)
+  ).map((r) => ancestorRow.parse(r));
+  const callIds = found.flatMap((r) => (r.call_id === null ? [] : [r.call_id]));
+  const rows =
+    callIds.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(callOperation)
+          .where(
+            and(
+              ...inChain(callOperation, chain),
+              inArray(callOperation.id, callIds),
+            ),
+          );
   const byId = new Map(rows.map((r) => [r.id, r]));
-  return new Map(
-    ids.flatMap((c) => {
-      const row = byId.get(c.id);
-      return row === undefined ? [] : [[c.idx, row] as const];
-    }),
-  );
+  const calls: Ancestry["calls"] = new Map();
+  const origins: Ancestry["origins"] = new Map();
+  for (const r of found) {
+    if (r.rel === "origin") origins.set(r.idx, r);
+    const row = r.call_id === null ? undefined : byId.get(r.call_id);
+    if (row !== undefined) calls.set(r.idx, { row, depth: r.depth });
+  }
+  return { calls, origins };
+}
+
+/** The request a write served, from its nearest SERVER ancestor; `outsideCall` against the call's distance. */
+function originOf(
+  environmentId: string,
+  traceId: string,
+  r: AncestorRow,
+  callDepth: number | undefined,
+): RecordWriteOrigin {
+  const base = {
+    service: r.service_name,
+    failed: r.status === "error",
+    outsideCall: callDepth === undefined || r.depth > callDepth,
+    span: spanLinkOf(environmentId, traceId, r.span_id),
+  };
+  return r.http_method !== null
+    ? {
+        ...base,
+        protocol: "http",
+        method: r.http_method,
+        target: r.http_target,
+        statusCode: r.http_status_code,
+      }
+    : {
+        ...base,
+        protocol: "mcp",
+        method: r.mcp_method ?? "tools/call",
+        target: r.mcp_tool,
+        statusCode: null,
+      };
 }
 
 const stepOf = (
@@ -237,17 +301,18 @@ export async function readRecordDetail(
   const rows = writes.map((r) => writeRow.parse(r));
   const page = rows.slice(0, query.limit);
   const keys = writeKeys(page);
-  const [steps, calls] =
+  const [steps, ancestry] =
     keys === null
-      ? [[], new Map<number, typeof callOperation.$inferSelect>()]
+      ? [[], { calls: new Map(), origins: new Map() } satisfies Ancestry]
       : await Promise.all([
           readSteps(tx, chain, keys),
-          readCauseCalls(tx, chain, keys),
+          readAncestry(tx, chain, keys),
         ]);
   const items: RecordWrite[] = page.map((w, i) => {
     const mine = steps.filter((s) => s.idx === i);
     const self = mine.find((s) => s.rel === "self");
-    const call = calls.get(i);
+    const call = ancestry.calls.get(i);
+    const origin = ancestry.origins.get(i);
     return {
       version: w.version,
       writtenAt: w.written_at,
@@ -270,7 +335,13 @@ export async function readRecordDetail(
         .filter((s) => s.rel === "below")
         .map((s) => stepOf(chain.environmentId, s)),
       call:
-        call === undefined ? null : (operationViews([call])[0]?.view ?? null),
+        call === undefined
+          ? null
+          : (operationViews([call.row])[0]?.view ?? null),
+      origin:
+        origin === undefined || w.trace_id === null
+          ? null
+          : originOf(chain.environmentId, w.trace_id, origin, call?.depth),
     };
   });
   const recentReads: RecordRead[] = readRows.map((r) => ({
