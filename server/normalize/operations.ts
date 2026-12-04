@@ -17,6 +17,11 @@
  *    transport of that call (R2): `modelTransport`, `llmCallRef` = that span. One whose nearest
  *    dialect ancestor is the client side of an MCP call is its JSON-RPC transport: `mcpTransport`,
  *    `llmCallRef` = the MCP call's span (its tool call span for a `tools/call`).
+ *    The session traffic of the same MCP server has no MCP call span above it (the `initialized`
+ *    notification, the event stream `GET`, the closing `DELETE`): an HTTP call to an endpoint
+ *    (host, port and route) where this trace shows a transport above is the transport too, never
+ *    a read or write of the tool it ran in. It is held under its tool call, else it is a group of
+ *    its own.
  * 5. An MCP client and server span of the same method are one call (R3): the same explicit pair
  *    id, else the server descends from the client; both get one `pairId`. The server is named by
  *    the `service.name` of the server span, else the client address, else "Unknown server" (D19).
@@ -292,6 +297,36 @@ function transportOf(
     : {};
 }
 
+/** Endpoint of an HTTP call: host, port and route; undefined when the call has no host or no route (nothing to match). */
+function endpointOf(op: ResolvedOperation): string | undefined {
+  const route = op.targetTemplate ?? op.target;
+  if (op.host === undefined || route === undefined) return undefined;
+  return [op.host, op.port ?? "", route].join("\u0000");
+}
+
+/**
+ * Rule 4, session traffic: an HTTP call to an endpoint that carries MCP calls in this trace is
+ * transport too, though no MCP call span is above it. Held under its tool call, if it has one.
+ */
+function foldSessionTransport(ops: readonly ResolvedOperation[]): void {
+  const endpoints = new Set(
+    ops.flatMap((o) => {
+      const endpoint = o.mcpTransport ? endpointOf(o) : undefined;
+      return endpoint === undefined ? [] : [endpoint];
+    }),
+  );
+  if (endpoints.size === 0) return;
+  for (const op of ops) {
+    if (op.protocol !== "http" || op.modelTransport || op.mcpTransport) {
+      continue;
+    }
+    const endpoint = endpointOf(op);
+    if (endpoint === undefined || !endpoints.has(endpoint)) continue;
+    op.mcpTransport = true;
+    if (op.toolSpanRef !== undefined) op.llmCallRef = op.toolSpanRef;
+  }
+}
+
 /** The operations of one trace (see the file header), ordered by start time. */
 export function resolveOperations(
   drafts: readonly OperationDraft[],
@@ -301,7 +336,7 @@ export function resolveOperations(
   const unique = mergeByKey([...drafts].sort(byStart), (d) => d.spanRef);
   const ops = applyGraphql(foldNested(unique, index), index);
   const pairs = pairMcp(ops, index);
-  return ops.sort(byStart).map((op): ResolvedOperation => {
+  const resolvedOps = ops.sort(byStart).map((op): ResolvedOperation => {
     const pair = pairs.get(op.spanRef);
     const resolved: ResolvedOperation = {
       ...op,
@@ -335,6 +370,8 @@ export function resolveOperations(
     if (step !== undefined) resolved.stepSpanRef = step;
     return resolved;
   });
+  foldSessionTransport(resolvedOps);
+  return resolvedOps;
 }
 
 /** Tool groups nested in each tool group (a sub-tool, a nested `tools/call`), from the tool span to the span around it. */

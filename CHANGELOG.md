@@ -4,6 +4,13 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+- Fixed: with the MCP streamable HTTP transport, the session requests that carry no MCP call (the
+  `initialized` notification `POST`, the event stream `GET`, the closing `DELETE`) were counted as
+  reads and writes of the tool they ran in, so a read-only tool showed as a write. An HTTP call to
+  an endpoint (host, port and route) that carries MCP calls in the same trace is now MCP transport:
+  it is folded under its tool call and never sets the access of the tool. Normalizer step
+  `ctxflow-core-operations@3`: the chains are replayed once after the deploy.
+
 ## [0.3.0] - 2026-12-04
 
 - Added the Traces view for each environment: browse traces or spans with received-time, service,
