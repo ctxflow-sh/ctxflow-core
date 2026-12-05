@@ -13,9 +13,10 @@ export const organizationNameSchema = z
  * that the server checks for R1 and R1b before the endpoint runs.
  */
 export const memberChangeBodySchema = z.object({
-  organizationId: z.string().min(1).optional(),
-  memberId: z.string().min(1).optional(),
-  memberIdOrEmail: z.string().min(1).optional(),
+  // Empty strings are accepted: Better Auth reads them as missing, and the guard must too.
+  organizationId: z.string().optional(),
+  memberId: z.string().optional(),
+  memberIdOrEmail: z.string().optional(),
   role: z.union([z.string(), z.array(z.string())]).optional(),
 });
 

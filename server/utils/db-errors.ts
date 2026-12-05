@@ -61,3 +61,24 @@ export function isDataError(error: unknown): boolean {
   const code = innermostCode(error);
   return code !== undefined && /^(22|23|54)/.test(code);
 }
+
+/**
+ * True when the error is the `member_keep_owner` trigger (migration 0074) refusing a change that
+ * would leave an organization without an owner: check violation 23514 of that constraint, also
+ * when wrapped.
+ */
+export function isLastOwnerViolation(error: unknown): boolean {
+  let current: unknown = error;
+  while (typeof current === "object" && current !== null) {
+    if (
+      "code" in current &&
+      current.code === "23514" &&
+      "constraint_name" in current &&
+      current.constraint_name === "member_keep_owner"
+    ) {
+      return true;
+    }
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return false;
+}

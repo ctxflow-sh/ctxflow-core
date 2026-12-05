@@ -30,6 +30,8 @@ export default defineEventHandler(async (event) => {
           or(eq(member.userId, ctx.userId), eq(member.id, memberId)),
         ),
       )
+      // Fixed order: opposite transfers between the same two members cannot deadlock.
+      .orderBy(member.id)
       .for("update");
     const self = rows.find((r) => r.userId === ctx.userId);
     const target = rows.find((r) => r.id === memberId);

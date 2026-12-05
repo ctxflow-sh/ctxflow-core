@@ -127,6 +127,8 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         "/organization/invite-member": { window: 60, max: 10 },
       },
     },
+    // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
+    onAPIError: { throw: true },
     database: drizzleAdapter(db, { provider: "pg", schema }),
     socialProviders: {
       ...(google === null ? {} : { google }),
@@ -140,8 +142,9 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         const body = memberChangeBodySchema.safeParse(ctx.body);
         // Without a session or a valid body Better Auth answers 401 / 400 itself.
         if (!current || !body.success) return;
+        // Better Auth treats an empty id as missing and falls back to the active organization.
         const organizationId =
-          body.data.organizationId ?? current.session.activeOrganizationId;
+          body.data.organizationId || current.session.activeOrganizationId;
         if (!organizationId) return;
         await assertMemberChangeAllowed(db, {
           ...body.data,

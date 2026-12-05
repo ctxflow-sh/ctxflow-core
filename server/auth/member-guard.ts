@@ -66,7 +66,7 @@ export async function assertMemberChangeAllowed(
   const target = await findTarget(
     db,
     members,
-    change.memberIdOrEmail ?? change.memberId,
+    change.memberIdOrEmail || change.memberId,
   );
   if (!target) return;
 
@@ -103,7 +103,7 @@ async function findTarget(
   const [user] = await db
     .select({ id: schema.user.id })
     .from(schema.user)
-    .where(eq(schema.user.email, idOrEmail));
+    .where(eq(schema.user.email, idOrEmail.toLowerCase()));
   return members.find((m) => m.userId === user?.id);
 }
 

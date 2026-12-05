@@ -95,6 +95,19 @@ describe("L1 invite, accept, remove", () => {
     expect((await getRaw(server, invitee.cookie, "/api/projects")).status).toBe(
       200,
     );
+    // A key the member creates belongs to the environment, not to the member.
+    const createdKey = await sendJson(
+      server,
+      invitee.cookie,
+      "POST",
+      `/api/projects/${t.projectId}/environments/${t.environmentId}/api-keys`,
+      { name: "by-member" },
+    );
+    expect(createdKey.status).toBe(200);
+    const { secret: memberKey } = (await createdKey.json()) as {
+      secret: string;
+    };
+    expect((await postTraces(server, memberKey, OTLP)).status).toBe(200);
 
     const removed = await sendJson(
       server,
@@ -111,6 +124,7 @@ describe("L1 invite, accept, remove", () => {
       403,
     );
     expect((await postTraces(server, t.secret, OTLP)).status).toBe(200);
+    expect((await postTraces(server, memberKey, OTLP)).status).toBe(200);
   });
 });
 
@@ -178,6 +192,17 @@ describe("L4 roles and the last owner", () => {
       },
     );
     expect(removeOwner.status).toBe(403);
+    const rolesNow = async () =>
+      Object.fromEntries(
+        (
+          await admin`select id, role from member where organization_id = ${t.tenantId}`
+        ).map((r) => [r.id, r.role]),
+      );
+    expect(await rolesNow()).toEqual({
+      [ownerMember]: "owner",
+      [adminMember]: "admin",
+      [plainMember]: "member",
+    });
 
     // The owner makes a co-owner; with two owners one can then be demoted.
     expect((await change(owner, plainMember, "owner")).status).toBe(200);
@@ -262,6 +287,12 @@ describe("D4 members part: member and viewer", () => {
         },
       );
       expect(transfer.status).toBe(403);
+      const [after] =
+        await admin`select role from member where id = ${otherMember}`;
+      expect(after?.role).toBe("viewer");
+      const [still] =
+        await admin`select id from member where id = ${otherMember}`;
+      expect(still?.id).toBe(otherMember);
     },
   );
 });
