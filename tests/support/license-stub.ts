@@ -24,6 +24,8 @@ export interface LicenseStub {
   baseUrl: string;
   kid: string;
   publicKey: string;
+  /** Base URL of the control API (`/control/...`). */
+  controlUrl: string;
   /** POSTs to a control endpoint (`/control/...`) and returns its JSON answer. */
   control: (path: string, body?: unknown) => Promise<unknown>;
   /** Every license call received so far. */
@@ -47,6 +49,7 @@ export async function startLicenseStub(): Promise<LicenseStub> {
     baseUrl: `http://127.0.0.1:${ready.port}`,
     kid: ready.kid,
     publicKey: ready.publicKey,
+    controlUrl: control,
     control: async (path, body = {}) => {
       const res = await fetch(`${control}${path}`, {
         method: "POST",

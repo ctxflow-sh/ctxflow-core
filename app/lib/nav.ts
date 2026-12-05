@@ -19,6 +19,7 @@ import {
   MessagesSquare,
   Radio,
   RefreshCw,
+  ShieldCheck,
   Users,
   Workflow,
   Wrench,
@@ -112,6 +113,7 @@ export interface OrganizationNavItem {
 export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
   { id: "members", href: "/members", label: "Members", icon: Users },
   { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
+  { id: "license", href: "/license", label: "License", icon: ShieldCheck },
   { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
 
@@ -142,6 +144,7 @@ export function activeNavId(
     if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
+  if (path === "/license" || path.startsWith("/license/")) return "license";
   if (path === "/members" || path.startsWith("/members/")) return "members";
   if (path === "/" || path === "/projects" || path.startsWith("/projects/"))
     return "projects";

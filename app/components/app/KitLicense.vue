@@ -1,75 +1,72 @@
 <script setup lang="ts">
 /** Static design of the 0.6.0 license screens for the UI kit, with fake data. */
-import CloudPlanPanel from "@/components/app/CloudPlanPanel.vue";
 import FeatureGate from "@/components/app/FeatureGate.vue";
 import LicenseActivate from "@/components/app/LicenseActivate.vue";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
 import LicensePanel from "@/components/app/LicensePanel.vue";
-import type {
-  ActivationState,
-  LicenseFeature,
-  LicenseView,
-  LimitUsage,
-} from "@/lib/license-view";
+import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
+import type { ActivationState } from "@/lib/license-view";
+import type { EntitlementsResponse } from "#shared/entitlements";
+import type { LicenseStatus } from "#shared/license";
 
-const INSTANCE_ID = "inst_7f3a9c21e0b4";
-const FEATURES: LicenseFeature[] = [
-  { name: "example_feature_a", label: "Example feature A" },
-  { name: "example_feature_b", label: "Example feature B" },
-  { name: "example_feature_c", label: "Example feature C" },
-];
+const LABELS: Record<string, string> = {
+  example_feature_a: "Example feature A",
+  example_feature_b: "Example feature B",
+};
+const FEATURES = Object.keys(LABELS);
+const DAY = 86_400;
+const T0 = 1_798_000_000;
 
-const GATE_FEATURE: LicenseFeature = {
-  name: "example_feature_a",
-  label: "Example feature A",
+const base: LicenseStatus = {
+  state: "unlicensed",
+  instanceId: "inst_7f3a9c21e0b4",
+  plan: null,
+  features: [],
+  exp: null,
+  subEnd: null,
+  subEndWarning: false,
+  lastRenewedAt: null,
+  clockSkewSeconds: null,
+  clockSkewWarning: false,
+  keyFromEnv: false,
+};
+const licensed: LicenseStatus = {
+  ...base,
+  state: "active",
+  plan: "plan_a",
+  features: FEATURES,
+  exp: T0 + 20 * DAY,
+  subEnd: T0 + 300 * DAY,
+  lastRenewedAt: T0 - 2 * DAY,
 };
 
-const panels: { label: string; license: LicenseView }[] = [
-  { label: "Community", license: { state: "community", features: [] } },
-  {
-    label: "Active",
-    license: {
-      state: "active",
-      plan: "Team",
-      features: FEATURES,
-      exp: "2027-01-04",
-      subEnd: "2027-12-05",
-      lastRenewal: "2 days ago",
-    },
-  },
+const panels: { label: string; status: LicenseStatus; canManage: boolean }[] = [
+  { label: "Not licensed", status: base, canManage: true },
+  { label: "Active", status: licensed, canManage: true },
   {
     label: "Active · subscription ends in under 30 days",
-    license: {
-      state: "active",
-      plan: "Team",
-      features: FEATURES,
-      exp: "2027-01-04",
-      subEnd: "2027-01-20",
-      lastRenewal: "2 days ago",
-      subEndSoon: true,
-    },
+    status: { ...licensed, subEnd: T0 + 25 * DAY, subEndWarning: true },
+    canManage: true,
   },
   {
     label: "Grace",
-    license: {
-      state: "grace",
-      plan: "Team",
-      features: FEATURES,
-      exp: "2027-01-18",
-      subEnd: "2027-12-05",
-      lastRenewal: "9 days ago",
-    },
+    status: { ...licensed, state: "grace", exp: T0 - 3 * DAY },
+    canManage: true,
   },
   {
     label: "Expired",
-    license: {
-      state: "expired",
-      plan: "Team",
-      features: FEATURES,
-      exp: "2027-01-18",
-      subEnd: "2027-12-05",
-      lastRenewal: "23 days ago",
-    },
+    status: { ...licensed, state: "expired", exp: T0 - 30 * DAY },
+    canManage: true,
+  },
+  {
+    label: "Key set by the environment",
+    status: { ...base, keyFromEnv: true },
+    canManage: true,
+  },
+  {
+    label: "Active · read-only (not an admin)",
+    status: licensed,
+    canManage: false,
   },
 ];
 
@@ -82,10 +79,127 @@ const activations: ActivationState[] = [
   "network",
 ];
 
-const cloudLimits: LimitUsage[] = [
-  { name: "example_limit_a", used: 42, limit: 100 },
-  { name: "example_limit_b", used: 9, limit: 10 },
-  { name: "example_limit_c", used: 3, limit: null },
+/** The error a failed `$fetch` gives for a refusal with this `data`. */
+const refused = (data: Record<string, unknown>) => ({ data: { data } });
+
+const gates: { label: string; error: unknown; canManage: boolean }[] = [
+  {
+    label: "feature_not_licensed · admin",
+    error: refused({
+      code: "feature_not_licensed",
+      feature: "example_feature_a",
+    }),
+    canManage: true,
+  },
+  {
+    label: "feature_not_licensed · member",
+    error: refused({
+      code: "feature_not_licensed",
+      feature: "example_feature_a",
+    }),
+    canManage: false,
+  },
+  {
+    label: "limit_reached · admin",
+    error: refused({ code: "limit_reached", limit: "max_projects", max: 3 }),
+    canManage: true,
+  },
+];
+
+const orgFeatures = FEATURES.map((name) => ({
+  name,
+  label: LABELS[name] ?? name,
+}));
+const orgPlans: {
+  label: string;
+  entitlements: EntitlementsResponse;
+  canRefresh: boolean;
+}[] = [
+  {
+    label: "Free · owner",
+    entitlements: { plan: "free", features: [], limits: {}, license: null },
+    canRefresh: true,
+  },
+  {
+    label: "Org cert active · owner",
+    entitlements: {
+      plan: "plan_a",
+      features: orgFeatures,
+      limits: { max_members: 10, max_projects: 3 },
+      license: {
+        scope: "org",
+        plan: "plan_a",
+        state: "active",
+        exp: T0 + 20 * DAY,
+        subEnd: T0 + 300 * DAY,
+      },
+    },
+    canRefresh: true,
+  },
+  {
+    label: "Org cert active · member",
+    entitlements: {
+      plan: "plan_a",
+      features: orgFeatures,
+      limits: { max_members: 10 },
+      license: {
+        scope: "org",
+        plan: "plan_a",
+        state: "active",
+        exp: T0 + 20 * DAY,
+        subEnd: T0 + 300 * DAY,
+      },
+    },
+    canRefresh: false,
+  },
+  {
+    label: "Org cert in grace · owner",
+    entitlements: {
+      plan: "plan_a",
+      features: orgFeatures,
+      limits: {},
+      license: {
+        scope: "org",
+        plan: "plan_a",
+        state: "grace",
+        exp: T0 - 3 * DAY,
+        subEnd: T0 + 300 * DAY,
+      },
+    },
+    canRefresh: true,
+  },
+  {
+    label: "Org cert expired · owner",
+    entitlements: {
+      plan: "free",
+      features: [],
+      limits: {},
+      license: {
+        scope: "org",
+        plan: "plan_a",
+        state: "expired",
+        exp: T0 - 30 * DAY,
+        subEnd: T0 + 300 * DAY,
+      },
+    },
+    canRefresh: true,
+  },
+  {
+    label: "Covered by the instance license · member",
+    entitlements: {
+      plan: "plan_a",
+      features: orgFeatures,
+      limits: {},
+      license: {
+        scope: "instance",
+        plan: "plan_a",
+        state: "active",
+        exp: T0 + 20 * DAY,
+        subEnd: T0 + 300 * DAY,
+      },
+    },
+    canRefresh: false,
+  },
 ];
 </script>
 
@@ -94,8 +208,8 @@ const cloudLimits: LimitUsage[] = [
     <div>
       <h3 class="mb-1 text-base font-semibold">License page · self-hosted</h3>
       <p class="mb-5 text-sm text-muted-foreground">
-        One page, five states. The server resolves the state; the UI shows it.
-        The instance id is always visible.
+        One page, five states and the key set by the environment. The server
+        resolves the state; the UI shows it. The instance id is always visible.
       </p>
       <div class="flex flex-col gap-10">
         <div v-for="p in panels" :key="p.label">
@@ -103,7 +217,11 @@ const cloudLimits: LimitUsage[] = [
             {{ p.label }}
           </p>
           <div class="rounded-xl border border-dashed border-border p-6">
-            <LicensePanel :license="p.license" :instance-id="INSTANCE_ID" />
+            <LicensePanel
+              :status="p.status"
+              :feature-labels="LABELS"
+              :can-manage="p.canManage"
+            />
           </div>
         </div>
       </div>
@@ -122,7 +240,7 @@ const cloudLimits: LimitUsage[] = [
           <p class="font-mono text-[11px] text-muted-foreground uppercase">
             {{ s }}
           </p>
-          <LicenseActivate :state="s" plan="Team" />
+          <LicenseActivate :state="s" plan="plan_a" />
         </div>
       </div>
     </div>
@@ -134,36 +252,53 @@ const cloudLimits: LimitUsage[] = [
         see nothing; paid areas show the empty state below.
       </p>
       <div class="flex flex-col gap-4">
-        <LicenseBanner kind="sub_end" date="2027-01-20" />
-        <LicenseBanner kind="grace" date="2027-01-18" />
-        <LicenseBanner kind="expired" date="2027-01-18" />
+        <LicenseBanner kind="sub_end" date="20 Jan 2027" />
+        <LicenseBanner kind="grace" date="18 Jan 2027" />
+        <LicenseBanner kind="expired" date="18 Jan 2027" />
       </div>
     </div>
 
     <div>
       <h3 class="mb-1 text-base font-semibold">
-        403 feature_not_licensed · paid area
+        Refused request · 403 feature_not_licensed, 409 limit_reached
       </h3>
       <p class="mb-5 text-sm text-muted-foreground">
-        Generic: takes the feature name. The button shows to admins only.
+        Generic: takes the reason the server gave. The button shows to admins
+        only.
       </p>
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <FeatureGate :feature="GATE_FEATURE" can-manage />
-        <FeatureGate :feature="GATE_FEATURE" />
+        <div v-for="g in gates" :key="g.label" class="flex flex-col gap-2">
+          <p class="font-mono text-[11px] text-muted-foreground uppercase">
+            {{ g.label }}
+          </p>
+          <FeatureGate
+            :error="g.error"
+            :feature-labels="LABELS"
+            :can-manage="g.canManage"
+          />
+        </div>
       </div>
     </div>
 
     <div>
-      <h3 class="mb-1 text-base font-semibold">Cloud mode</h3>
+      <h3 class="mb-1 text-base font-semibold">Organization plan</h3>
       <p class="mb-5 text-sm text-muted-foreground">
-        The same route shows the org plan and usage against its limits. No
-        instance id, no key form.
+        From the entitlements of the active organization. Only owners can
+        refresh. There is no billing here.
       </p>
-      <CloudPlanPanel
-        plan="Team"
-        period-end="2027-01-04"
-        :limits="cloudLimits"
-      />
+      <div class="flex flex-col gap-10">
+        <div v-for="o in orgPlans" :key="o.label">
+          <p class="mb-3 font-mono text-[11px] text-muted-foreground uppercase">
+            {{ o.label }}
+          </p>
+          <div class="rounded-xl border border-dashed border-border p-6">
+            <OrgPlanPanel
+              :entitlements="o.entitlements"
+              :can-refresh="o.canRefresh"
+            />
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>

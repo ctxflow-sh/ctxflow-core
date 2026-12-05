@@ -12,7 +12,9 @@ import {
 } from "@/components/ui/card";
 import type { ActivationState } from "@/lib/license-view";
 
-defineProps<{ state: ActivationState; plan?: string }>();
+defineProps<{ state: ActivationState; plan?: string | null }>();
+
+const emit = defineEmits<{ action: [] }>();
 
 const ERRORS: Record<
   Exclude<ActivationState, "loading" | "success">,
@@ -20,8 +22,8 @@ const ERRORS: Record<
 > = {
   invalid: {
     title: "This link is not valid",
-    body: "The key or token was not accepted. Use the latest email, or enter the key by hand.",
-    action: "Enter a key",
+    body: "The token was not accepted. Use the latest email, or enter the key by hand.",
+    action: "Open license page",
   },
   full: {
     title: "No instances left",
@@ -73,7 +75,9 @@ const ERRORS: Record<
         state === "loading"
           ? "Contacting the license server."
           : state === "success"
-            ? `Plan ${plan ?? ""} is active on this instance.`
+            ? plan
+              ? `Plan ${plan} is active on this instance.`
+              : "This instance is licensed."
             : ERRORS[state].body
       }}</CardDescription>
     </CardHeader>
@@ -86,6 +90,7 @@ const ERRORS: Record<
       <Button
         :variant="state === 'success' ? 'default' : 'outline'"
         data-testid="activate-action"
+        @click="emit('action')"
       >
         {{ state === "success" ? "Go to license" : ERRORS[state].action }}
       </Button>

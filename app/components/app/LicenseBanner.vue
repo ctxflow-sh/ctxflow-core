@@ -2,10 +2,11 @@
 /** App-wide notice about the license. Shown to instance admins only; the parent decides who. */
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-
-type LicenseBannerKind = "sub_end" | "grace" | "expired";
+import type { LicenseBannerKind } from "@/lib/license-view";
 
 defineProps<{ kind: LicenseBannerKind; date: string }>();
+
+const emit = defineEmits<{ action: [] }>();
 
 const COPY: Record<LicenseBannerKind, { title: string; body: string }> = {
   sub_end: {
@@ -35,8 +36,13 @@ const COPY: Record<LicenseBannerKind, { title: string; body: string }> = {
         COPY[kind].body.replace("{date}", date)
       }}</AlertDescription>
     </div>
-    <Button size="sm" variant="outline" data-testid="license-banner-action">
-      {{ kind === "sub_end" ? "View license" : "Renew now" }}
+    <Button
+      size="sm"
+      variant="outline"
+      data-testid="license-banner-action"
+      @click="emit('action')"
+    >
+      View license
     </Button>
   </Alert>
 </template>

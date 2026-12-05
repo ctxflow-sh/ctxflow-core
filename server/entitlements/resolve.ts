@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { H3Event } from "h3";
-import { LIMIT_NAMES } from "#shared/entitlements";
+import { LIMIT_NAMES, type EntitlementLicense } from "#shared/entitlements";
 import type { CertPayload } from "#shared/license";
 import { orgLicense } from "../db/schema";
 import { getLicenseCert } from "../license/cache";
@@ -20,6 +20,8 @@ export interface Entitlements {
   features: readonly string[];
   /** Limit values by name; a name that is absent has no limit. */
   limits: Readonly<Record<string, number>>;
+  /** The cert the plan comes from, or the expired org cert; null for none. */
+  license: EntitlementLicense | null;
 }
 
 /** Keeps the feature names this build knows; names from a newer cert are ignored. */
@@ -40,20 +42,43 @@ function knownLimits(limits: Readonly<Record<string, number>>) {
  * The unlicensed plan, in both modes: no paid features, and the limits of `CTXFLOW_PLANS_CONFIG`
  * when it is set (none otherwise). The config never grants a feature.
  */
-function freePlan(): Entitlements {
+function freePlan(license: EntitlementLicense | null = null): Entitlements {
   return {
     plan: "free",
     features: [],
     limits: knownLimits(getPlansConfig()?.free.limits ?? {}),
+    license,
+  };
+}
+
+/** The cert facts the UI shows, with the state at `now`. Never called for an `unlicensed` state. */
+function licenseInfo(
+  payload: CertPayload,
+  now: number,
+  maxSeenNow: number,
+): EntitlementLicense | null {
+  const { state } = licenseState(payload, now, maxSeenNow);
+  if (state === "unlicensed") return null;
+  return {
+    scope: payload.scope,
+    plan: payload.plan,
+    state,
+    exp: payload.exp,
+    subEnd: payload.sub_end,
   };
 }
 
 /** What a verified cert gives. */
-function fromCert(payload: CertPayload): Entitlements {
+function fromCert(
+  payload: CertPayload,
+  now: number,
+  maxSeenNow: number,
+): Entitlements {
   return {
     plan: payload.plan,
     features: knownFeatures(payload.features),
     limits: knownLimits(payload.limits),
+    license: licenseInfo(payload, now, maxSeenNow),
   };
 }
 
@@ -153,13 +178,14 @@ export async function getEntitlements(
   const { status, payload, maxSeenNow } = await getLicenseCert();
   const now = nowSeconds();
   if (payload !== null && isLive(payload, now, maxSeenNow)) {
-    return fromCert(payload);
+    return fromCert(payload, now, maxSeenNow);
   }
   if (orgId === null) return freePlan();
   const orgCert = await orgCertOf(orgId, status.instanceId);
-  return orgCert !== null && isLive(orgCert, now, maxSeenNow)
-    ? fromCert(orgCert)
-    : freePlan();
+  if (orgCert === null) return freePlan();
+  return isLive(orgCert, now, maxSeenNow)
+    ? fromCert(orgCert, now, maxSeenNow)
+    : freePlan(licenseInfo(orgCert, now, maxSeenNow));
 }
 
 /** True when the paid feature is on. */

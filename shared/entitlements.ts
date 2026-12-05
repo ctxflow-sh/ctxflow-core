@@ -41,10 +41,26 @@ export function isAlwaysFree(name: string): boolean {
   return (ALWAYS_FREE as readonly string[]).includes(name);
 }
 
+/** The cert behind the entitlements of an organization: whose it is, its plan and its dates. */
+export interface EntitlementLicense {
+  /** `instance` when the instance cert covers every org, `org` for the cert of this org. */
+  scope: "instance" | "org";
+  /** Plan name as written in the cert. */
+  plan: string;
+  /** `active`, `grace` or `expired` (an expired cert gives no features: the plan above is `free`). */
+  state: "active" | "grace" | "expired";
+  /** Epoch seconds: end of the lease (instance cert) or of the paid period (org cert). */
+  exp: number;
+  /** Epoch seconds: end of the subscription. */
+  subEnd: number;
+}
+
 /** Body of `GET /api/entitlements`. A limit that is absent has no limit. */
 export interface EntitlementsResponse {
   /** Name of the plan (a label, never a price). */
   plan: string;
   features: FeatureDef[];
   limits: Record<string, number>;
+  /** The cert the plan comes from (or the last org cert, when it expired); null when there is none. */
+  license: EntitlementLicense | null;
 }

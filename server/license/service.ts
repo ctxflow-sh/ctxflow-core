@@ -98,6 +98,7 @@ export function statusOf(
     clockSkewSeconds: skew,
     clockSkewWarning:
       skew !== null && Math.abs(skew) > CLOCK_SKEW_WARNING_SECONDS,
+    keyFromEnv: (process.env.CTXFLOW_LICENSE_KEY?.trim() ?? "") !== "",
   };
 }
 

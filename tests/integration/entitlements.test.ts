@@ -172,6 +172,7 @@ const FREE: EntitlementsResponse = {
   plan: "free",
   features: [],
   limits: { max_projects: 1 },
+  license: null,
 };
 const PAID_FEATURES = [{ name: FEATURE, label: "Test paid feature" }];
 
@@ -184,7 +185,7 @@ describe("entitlements over HTTP (V3)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect((await paid(cookieB)).status).toBe(200);
-    expect(await entitlements(cookieA)).toEqual({
+    expect(await entitlements(cookieA)).toMatchObject({
       plan: "paid",
       features: PAID_FEATURES,
       limits: { max_members: 5 },
@@ -214,7 +215,7 @@ describe("entitlements over HTTP (V3)", () => {
     ).toEqual({ status: 200 });
     expect((await paid(cookieA)).status).toBe(200);
     await expectNotLicensed(cookieB);
-    expect(await entitlements(cookieA)).toEqual({
+    expect(await entitlements(cookieA)).toMatchObject({
       plan: "paid",
       features: PAID_FEATURES,
       limits: { max_members: 3 },

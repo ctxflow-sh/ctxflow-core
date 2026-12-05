@@ -117,6 +117,8 @@ export const licenseStatusSchema = z.object({
   clockSkewSeconds: z.number().int().nullable(),
   /** True when the skew is above 5 minutes. */
   clockSkewWarning: z.boolean(),
+  /** True when `CTXFLOW_LICENSE_KEY` is set: the key comes from the environment (the value is never sent). */
+  keyFromEnv: z.boolean(),
 });
 export type LicenseStatus = z.infer<typeof licenseStatusSchema>;
 
