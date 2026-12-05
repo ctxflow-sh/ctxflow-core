@@ -1,11 +1,11 @@
-import type { LicenseStatus } from "#shared/license";
+import type { LicenseStatusResponse } from "#shared/license";
 
-/** License status of the instance, from `GET /api/license` (any signed-in user may read it). */
+/** License status of the instance, from `GET /api/license` (any signed-in user may read it; `canManage` says whether the caller is an instance admin). */
 export function useLicenseStatus() {
   const fetcher = useRequestFetch();
-  const { data, refresh, error, status } = useAsyncData<LicenseStatus>(
+  const { data, refresh, error, status } = useAsyncData<LicenseStatusResponse>(
     "license-status",
-    () => fetcher<LicenseStatus>("/api/license"),
+    () => fetcher<LicenseStatusResponse>("/api/license"),
   );
   return {
     status: data,
@@ -15,8 +15,8 @@ export function useLicenseStatus() {
   };
 }
 
-/** Owner of the active organization: the proxy of the server rule for instance admin and org owner. */
+/** Whether the caller is an instance admin: the `canManage` the server computed for `GET /api/license`. */
 export function useCanManageLicense() {
-  const { can } = useOrgRole();
-  return computed(() => can({ organization: ["delete"] }));
+  const { status } = useLicenseStatus();
+  return computed(() => status.value?.canManage === true);
 }

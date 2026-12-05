@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { licenseStatusSchema } from "../../shared/license.ts";
-import { E2E_ENV } from "./global-setup.ts";
+import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
 import { expect, test } from "./fixtures.ts";
 
 const FEATURE = "ctxflow_test_paid_feature";
@@ -42,7 +42,11 @@ test("an instance admin activates the license with a key in the form", async ({
   context,
   seed,
 }) => {
-  await seed.signIn(context, await seed.emptyTenant("e2e-license-form"));
+  await seed.signIn(
+    context,
+    await seed.emptyTenant("e2e-license-form"),
+    E2E_INSTANCE_ADMIN_EMAIL,
+  );
   const key = await newLicense();
 
   await page.goto("/license");
@@ -77,7 +81,7 @@ test("the activation link, opened signed out, activates the instance after sign-
   await expect(page).toHaveURL(/\/login\?next=[^#]*$/);
 
   // Sign in (a session cookie, no mailbox) and go where `next` points.
-  await seed.signIn(context, tenant);
+  await seed.signIn(context, tenant, E2E_INSTANCE_ADMIN_EMAIL);
   await page.goto("/license/activate");
 
   await expect(page.getByTestId("activate-success")).toBeVisible();

@@ -72,7 +72,7 @@ const feature = computed(() =>
       View license
     </Button>
     <p v-else class="text-xs text-muted-foreground">
-      Ask an organization owner to review the license.
+      Ask an instance administrator to review the license.
     </p>
   </div>
 </template>

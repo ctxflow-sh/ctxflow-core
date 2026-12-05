@@ -10,7 +10,11 @@ import {
   inject,
   it,
 } from "vitest";
-import { GRACE_SECONDS, type LicenseStatus } from "../../shared/license";
+import {
+  GRACE_SECONDS,
+  type LicenseStatus,
+  type LicenseStatusResponse,
+} from "../../shared/license";
 import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
 import {
   getRaw,
@@ -25,6 +29,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let admin: postgres.Sql;
 let stub: LicenseStub;
 let cookie: string;
+/** Verified email of the seeded user: the instance admin of every core, unless a test says otherwise. */
+let adminEmail: string;
 let keySeq = 0;
 const servers: RunningServer[] = [];
 
@@ -39,6 +45,7 @@ async function startCore(
     ]),
     NUXT_LICENSE_SERVER_URL: stub.baseUrl,
     NUXT_LICENSE_CACHE_SECONDS: String(cacheSeconds),
+    CTXFLOW_INSTANCE_ADMINS: adminEmail,
     ...env,
   });
   servers.push(core);
@@ -57,10 +64,10 @@ async function newLicense(over: Record<string, unknown> = {}): Promise<string> {
   return key;
 }
 
-async function status(core: RunningServer): Promise<LicenseStatus> {
+async function status(core: RunningServer): Promise<LicenseStatusResponse> {
   return (await (
     await getRaw(core, cookie, "/api/license")
-  ).json()) as LicenseStatus;
+  ).json()) as LicenseStatusResponse;
 }
 
 const post = (core: RunningServer, path: string, body: unknown = {}) =>
@@ -99,7 +106,12 @@ const callsTo = async (path: string) =>
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   stub = await startLicenseStub();
-  cookie = await seedSession(admin, await seedTenant(admin, "license-act"));
+  const tenant = await seedTenant(admin, "license-act");
+  cookie = await seedSession(admin, tenant);
+  const [owner] = await admin<{ email: string }[]>`
+    select u.email from "user" u join member m on m.user_id = u.id
+    where m.organization_id = ${tenant.tenantId}`;
+  adminEmail = owner?.email ?? "";
 });
 
 beforeEach(async () => {
@@ -288,6 +300,44 @@ describe("license activation and renewal (V2)", () => {
     // The retry presented the same token as the lost call; the next one the rotated token.
     expect(renews[1]?.token).toBe(renews[0]?.token);
     expect(renews[2]?.token).not.toBe(renews[1]?.token);
+  });
+
+  it("(h) only a verified email listed in CTXFLOW_INSTANCE_ADMINS manages the license", async () => {
+    const key = await newLicense();
+
+    // The user owns an org, but is not listed: 403, and `canManage` is false.
+    const other = await startCore({
+      CTXFLOW_INSTANCE_ADMINS: "someone-else@example.test",
+    });
+    expect((await post(other, "/api/license/activate", { key })).status).toBe(
+      403,
+    );
+    expect((await status(other)).canManage).toBe(false);
+    expect((await status(other)).state).toBe("unlicensed");
+
+    // Unset (fail closed): nobody is an instance admin.
+    const unset = await startCore({ CTXFLOW_INSTANCE_ADMINS: "" });
+    expect((await post(unset, "/api/license/activate", { key })).status).toBe(
+      403,
+    );
+
+    // Listed, with another case and spaces around it: allowed.
+    const listed = await startCore({
+      CTXFLOW_INSTANCE_ADMINS: ` x@example.test , ${adminEmail.toUpperCase()} `,
+    });
+    expect((await status(listed)).canManage).toBe(true);
+    expect((await post(listed, "/api/license/activate", { key })).status).toBe(
+      200,
+    );
+    expect((await status(listed)).state).toBe("active");
+
+    // Listed but not verified: 403.
+    await admin`update "user" set email_verified = false where email = ${adminEmail}`;
+    try {
+      expect((await post(listed, "/api/license/renew")).status).toBe(403);
+    } finally {
+      await admin`update "user" set email_verified = true where email = ${adminEmail}`;
+    }
   });
 
   it("(g) maps 401, 409 and 410 of the license server to their results", async () => {

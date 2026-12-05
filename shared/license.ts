@@ -122,6 +122,12 @@ export const licenseStatusSchema = z.object({
 });
 export type LicenseStatus = z.infer<typeof licenseStatusSchema>;
 
+/** Body of `GET /api/license`: the status plus whether the caller is an instance admin (`CTXFLOW_INSTANCE_ADMINS`). */
+export const licenseStatusResponseSchema = licenseStatusSchema.extend({
+  canManage: z.boolean(),
+});
+export type LicenseStatusResponse = z.infer<typeof licenseStatusResponseSchema>;
+
 /** Body of `POST /api/license/cert`: the cert as pasted (raw JSON text). */
 export const pasteCertBodySchema = z.object({
   cert: z.string().trim().min(1).max(65536),

@@ -30,8 +30,12 @@ export interface Seeder {
     name: string,
     options?: { observe?: boolean },
   ): Promise<Tenant>;
-  /** Signs in a fresh owner of `tenant` in `context`: a signed session cookie, no mailbox. */
-  signIn(context: BrowserContext, tenant: Tenant): Promise<void>;
+  /** Signs in an owner of `tenant` in `context` (a fresh user, or the verified user of `email`): a signed session cookie, no mailbox. */
+  signIn(
+    context: BrowserContext,
+    tenant: Tenant,
+    email?: string,
+  ): Promise<void>;
 }
 
 interface Fixtures {
@@ -77,11 +81,13 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
         seedEnvironment(admin, tenant, label),
       ingestedTenant: (name, options) =>
         ingestFixture(admin, server, name, options),
-      signIn: async (context, tenant) => {
+      signIn: async (context, tenant, email) => {
         const cookie = await seedSession(
           admin,
           tenant,
           requiredEnv(E2E_ENV.authSecret),
+          "owner",
+          email,
         );
         const [name = "", value = ""] = cookie.split(/=(.*)/s);
         await context.addCookies([{ name, value, url: server.baseUrl }]);

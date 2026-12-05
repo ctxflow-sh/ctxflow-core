@@ -126,6 +126,9 @@ async function entitlements(cookie: string): Promise<EntitlementsResponse> {
   ).json()) as EntitlementsResponse;
 }
 
+/** Verified email of the user of tenant A, listed as the instance admin of the server. */
+const INSTANCE_ADMIN_EMAIL = "ent-instance-admin@example.test";
+
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   stub = await startLicenseStub();
@@ -133,6 +136,7 @@ beforeAll(async () => {
     NUXT_LICENSE_CACHE_SECONDS: "0",
     NUXT_LICENSE_SERVER_URL: stub.baseUrl,
     NUXT_ENTITLEMENTS_CACHE_SECONDS: "0",
+    CTXFLOW_INSTANCE_ADMINS: INSTANCE_ADMIN_EMAIL,
     // The free plan takes its limits from here; the config never grants a feature.
     CTXFLOW_PLANS_CONFIG: JSON.stringify({
       free: { limits: { max_projects: 1 } },
@@ -145,7 +149,13 @@ beforeAll(async () => {
   const tenantA = await seedTenant(admin, "ent-a");
   orgA = tenantA.tenantId;
   tenantAForSessions = tenantA;
-  cookieA = await seedSession(admin, tenantA);
+  cookieA = await seedSession(
+    admin,
+    tenantA,
+    undefined,
+    "owner",
+    INSTANCE_ADMIN_EMAIL,
+  );
   const tenantB = await seedTenant(admin, "ent-b");
   orgB = tenantB.tenantId;
   cookieB = await seedSession(admin, tenantB);

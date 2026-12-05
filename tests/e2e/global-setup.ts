@@ -12,6 +12,9 @@ export const E2E_ENV = {
   licenseStubUrl: "CTXFLOW_E2E_RUNTIME_LICENSE_STUB_URL",
 } as const;
 
+/** Verified email that the e2e server lists in `CTXFLOW_INSTANCE_ADMINS`. */
+export const E2E_INSTANCE_ADMIN_EMAIL = "e2e-instance-admin@example.test";
+
 /**
  * Real Postgres (compose project `ctxflow-e2e-<pid>`, or the `CTXFLOW_E2E_*_URL` database in CI),
  * migrated, the app built, the license-server stub, and the built server started with a generated
@@ -28,6 +31,7 @@ export default async function globalSetup(
     const authSecret = randomBytes(32).toString("hex");
     const server = await startBuiltServer(stack.appUrl, authSecret, {
       CTXFLOW_TRUSTED_IP_HEADER: "x-ctxflow-e2e-client-ip",
+      CTXFLOW_INSTANCE_ADMINS: E2E_INSTANCE_ADMIN_EMAIL,
       CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
         { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
       ]),

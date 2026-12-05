@@ -137,10 +137,14 @@ async function resetLicense(): Promise<void> {
   await admin`delete from licensing.license_iat_seen`;
 }
 
+/** Verified email of the signed-in user, listed as the instance admin of the server. */
+const INSTANCE_ADMIN_EMAIL = "license-instance-admin@example.test";
+
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   server = await startServer({
     NUXT_LICENSE_CACHE_SECONDS: "0",
+    CTXFLOW_INSTANCE_ADMINS: INSTANCE_ADMIN_EMAIL,
     CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify(
       [active, standby].map((k) => ({
         alg: "Ed25519",
@@ -149,7 +153,13 @@ beforeAll(async () => {
       })),
     ),
   });
-  cookie = await seedSession(admin, await seedTenant(admin, "license"));
+  cookie = await seedSession(
+    admin,
+    await seedTenant(admin, "license"),
+    undefined,
+    "owner",
+    INSTANCE_ADMIN_EMAIL,
+  );
   instanceId = (await status()).instanceId;
 });
 
