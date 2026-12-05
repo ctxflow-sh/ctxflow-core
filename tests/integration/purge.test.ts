@@ -264,4 +264,54 @@ describe("purge (ADR-021, D2): delete an environment with data", () => {
     }
     expect(await rowsOf(e2.environmentId)).toEqual(e2Before);
   }, 300_000);
+
+  it("keeps the app role from writing deleted_at (no grace bypass)", async () => {
+    const t = await ingestFixture(admin, server, "ctxobs", { observe: true });
+    const app = postgres(inject("appUrl"));
+    const asApp = async <T>(
+      fn: (tx: postgres.TransactionSql) => Promise<T>,
+    ): Promise<T> =>
+      app.begin(async (tx) => {
+        await tx`select set_config('app.tenant_id', ${t.tenantId}, true), set_config('app.project_id', ${t.projectId}, true)`;
+        return fn(tx);
+      }) as Promise<T>;
+    try {
+      // A bare UPDATE (no WHERE) that sets deleted_at fails the WITH CHECK, on both tables.
+      await expect(
+        asApp(
+          (tx) =>
+            tx`update environment set deleted_at = now() - interval '30 days'`,
+        ),
+      ).rejects.toThrow(/row-level security/);
+      await expect(
+        asApp(
+          (tx) =>
+            tx`update project set deleted_at = now() - interval '30 days'`,
+        ),
+      ).rejects.toThrow(/row-level security/);
+      // An INSERT with deleted_at set fails too.
+      await expect(
+        asApp(
+          (tx) =>
+            tx`insert into environment (id, tenant_id, project_id, name, slug, deleted_at)
+              values (${`env-bypass-${t.environmentId}`}, ${t.tenantId}, ${t.projectId}, 'x', 'x', now() - interval '30 days')`,
+        ),
+      ).rejects.toThrow(/row-level security/);
+      await expect(
+        asApp(
+          (tx) =>
+            tx`insert into project (id, tenant_id, name, slug, deleted_at)
+              values (${`prj-bypass-${t.projectId}`}, ${t.tenantId}, 'x', 'x', now() - interval '30 days')`,
+        ),
+      ).rejects.toThrow(/row-level security/);
+    } finally {
+      await app.end();
+    }
+    const [row] = await admin<{ n: number }[]>`
+      select count(*)::int as n from (
+        select 1 from environment where tenant_id = ${t.tenantId} and deleted_at is not null
+        union all
+        select 1 from project where tenant_id = ${t.tenantId} and deleted_at is not null) x`;
+    expect(row?.n).toBe(0);
+  }, 60_000);
 });

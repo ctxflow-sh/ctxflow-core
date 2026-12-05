@@ -49,9 +49,16 @@ CREATE INDEX "environment_deleted_idx" ON "environment" ("deleted_at") WHERE "de
 -- under them (ledger, derived rows, consulted_item) have tenant and project policies and do not
 -- follow: a read that spans a whole project must restrict `environment_id` to live environments
 -- (server/utils/live-environment.ts). The app role cannot set deleted_at itself (an UPDATE must
--- leave the new row visible): ctxflow_mark_deleted below does it.
+-- leave the new row visible): ctxflow_mark_deleted below does it. WITH CHECK carries the same
+-- `deleted_at IS NULL`, so the app role cannot insert a deleted row either (no grace bypass).
 ALTER POLICY "tenant_isolation" ON "project"
   USING (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')
+    AND (nullif(current_setting('app.project_id', true), '') IS NULL
+         OR id = nullif(current_setting('app.project_id', true), ''))
+    AND deleted_at IS NULL
+  )
+  WITH CHECK (
     tenant_id = nullif(current_setting('app.tenant_id', true), '')
     AND (nullif(current_setting('app.project_id', true), '') IS NULL
          OR id = nullif(current_setting('app.project_id', true), ''))
@@ -60,6 +67,13 @@ ALTER POLICY "tenant_isolation" ON "project"
 --> statement-breakpoint
 ALTER POLICY "tenant_isolation" ON "environment"
   USING (
+    tenant_id = nullif(current_setting('app.tenant_id', true), '')
+    AND (nullif(current_setting('app.project_id', true), '') IS NULL
+         OR project_id = nullif(current_setting('app.project_id', true), ''))
+    AND deleted_at IS NULL
+
+  )
+  WITH CHECK (
     tenant_id = nullif(current_setting('app.tenant_id', true), '')
     AND (nullif(current_setting('app.project_id', true), '') IS NULL
          OR project_id = nullif(current_setting('app.project_id', true), ''))
@@ -543,6 +557,19 @@ BEGIN
   IF (SELECT count(*) FROM pg_proc p WHERE p.proname IN ('ctxflow_purge_due', 'ctxflow_purge_step', 'ctxflow_mark_deleted')
         AND p.proowner = 'ctxflow_purger'::regrole) <> 3 THEN
     RAISE EXCEPTION 'the purge functions must be owned by ctxflow_purger';
+  END IF;
+  -- The app role must not write deleted_at (grace bypass): both policies check it on write.
+  SELECT string_agg(c.relname, ', ') INTO bad
+  FROM pg_policy pol
+  JOIN pg_class c ON c.oid = pol.polrelid
+  WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('project', 'environment')
+    AND pol.polname = 'tenant_isolation'
+    AND (pol.polwithcheck IS NULL
+         OR pg_get_expr(pol.polwithcheck, pol.polrelid) NOT LIKE '%deleted_at IS NULL%');
+  IF bad IS NOT NULL OR (SELECT count(*) FROM pg_policy pol JOIN pg_class c ON c.oid = pol.polrelid
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('project', 'environment')
+         AND pol.polname = 'tenant_isolation') <> 2 THEN
+    RAISE EXCEPTION 'the tenant_isolation WITH CHECK must reference deleted_at IS NULL on: %', coalesce(bad, 'project, environment');
   END IF;
 END
 $$;
