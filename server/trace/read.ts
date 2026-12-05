@@ -220,6 +220,17 @@ async function resolveAnchor(
 
 /** Title of a trace over its spans (an aggregate): see `aggregate`. The sort and the cursor use it. */
 const traceTitle = sql`(array_agg(name order by (parent_span_id is not null), started_at nulls last, name collate "C"))[1]`;
+/** The text sort value of one span or one trace, the same as `spanValue` and `traceValue`. */
+function anchorValue(type: "span" | "trace", byName: boolean): SQL {
+  if (type === "span")
+    return byName
+      ? sql`lower(name) collate "C"`
+      : sql`lower(service_name) collate "C"`;
+  // A trace sorts by its title, or by its first service name.
+  return byName
+    ? sql`lower(${traceTitle}) collate "C"`
+    : sql`lower(min(service_name collate "C")) collate "C"`;
+}
 async function resolveTextAnchor(
   tx: TenantTx,
   chain: LedgerContext,
@@ -228,15 +239,7 @@ async function resolveTextAnchor(
   window: TraceWindow,
   parsed: z.infer<typeof v2Schema> & { key: Extract<Key, { kind: "text" }> },
 ) {
-  const byName = query.sort.startsWith("name_");
-  const expression = byName ? sql`name` : sql`service_name`;
-  // Same value as `traceValue`: a trace sorts by its title, or by its first service name.
-  const normalized =
-    type === "span"
-      ? sql`lower(${expression}) collate "C"`
-      : byName
-        ? sql`lower(${traceTitle}) collate "C"`
-        : sql`lower(min(${expression} collate "C")) collate "C"`;
+  const normalized = anchorValue(type, query.sort.startsWith("name_"));
   const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${parsed.traceRef} and received_at >= ${window.from}::timestamptz and received_at < ${window.to}::timestamptz`;
   const result = await tx.execute(
     type === "span"
