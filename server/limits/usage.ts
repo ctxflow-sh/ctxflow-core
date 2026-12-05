@@ -7,7 +7,8 @@ import {
   utcMonthStart,
   type LimitName,
 } from "#shared/limits";
-import { getLimit } from "./get-limit";
+import { getOrgLimit, orgEntitlements } from "../entitlements/resolve";
+import { logLine } from "../log";
 
 /** `YYYY-MM-DD` of a UTC instant, the value of a `date` column. */
 const dateOf = (at: Date): string => at.toISOString().slice(0, 10);
@@ -54,14 +55,34 @@ export function monthSpans(tenantId: string, at: Date): Promise<number> {
   });
 }
 
+/** Spans at which ingest stops (`spans.per_month` x `spans.hard_cap_factor`) given effective limits, or null (no cap). */
+export function hardCapOf(
+  limits: Readonly<Record<string, number>>,
+): number | null {
+  const quota = limits["spans.per_month"];
+  const factor = limits["spans.hard_cap_factor"];
+  return quota === undefined || factor === undefined
+    ? null
+    : Math.ceil(quota * factor);
+}
+
 /**
- * Spans at which ingest stops (`spans.per_month` x `spans.hard_cap_factor`), or null (no cap). An
- * invalid configured value counts as unset: ingest must not drop data on a configuration error.
+ * Hard cap of an organization, from its effective limits (license first, then configuration), or
+ * null (no cap). Ingest fails open: an invalid configured value counts as unset and a failed
+ * license read is logged and counts as no cap, because ingest must not drop data on an error.
  */
-export function hardCap(): number | null {
-  const quota = getLimit("spans.per_month", { onInvalid: "unset" });
-  const factor = getLimit("spans.hard_cap_factor", { onInvalid: "unset" });
-  return quota === null || factor === null ? null : Math.ceil(quota * factor);
+export async function hardCap(tenantId: string): Promise<number | null> {
+  try {
+    return hardCapOf((await orgEntitlements(tenantId)).limits);
+  } catch (error) {
+    logLine(
+      "error",
+      "limits: could not read the limits, no hard cap",
+      {},
+      error,
+    );
+    return null;
+  }
 }
 
 /** Units of the named per-day limit already used by an organization on the UTC day of `at`. Reads only. */
@@ -95,7 +116,7 @@ export async function consumeDaily(
   name: LimitName,
   at: Date,
 ): Promise<boolean> {
-  const limit = getLimit(name);
+  const limit = await getOrgLimit(tenantId, name);
   if (limit === null) return true;
   const rows = await withTenant({ tenantId }, (tx) =>
     tx

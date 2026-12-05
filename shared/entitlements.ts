@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { limitValueSchema } from "./license";
 
 /** A paid feature: a stable name and the label the UI shows. */
 const featureDefSchema = z.object({
@@ -66,11 +67,12 @@ const entitlementLicenseSchema = z.object({
 
 export type EntitlementLicense = z.infer<typeof entitlementLicenseSchema>;
 
-/** What the grant seam returns; limits with a name that is not a `LimitName` are dropped later. */
+/** What the grant seam returns; limits with a name that is not a `LimitName` are dropped later. A `free` grant has no limits. */
 export const grantedEntitlementsSchema = z.object({
   plan: z.string().min(1),
   features: z.array(z.string()),
-  limits: z.record(z.string(), z.number().positive().finite()),
+  /** Limits the license sets: a value, or null for no limit; a name that is absent uses the configured value. */
+  limits: z.record(z.string(), limitValueSchema),
   /** The cert the grant comes from (or the expired org cert behind a `free` grant); absent for none. */
   license: entitlementLicenseSchema.nullish(),
 });

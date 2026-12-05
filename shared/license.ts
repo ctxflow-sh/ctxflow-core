@@ -28,8 +28,14 @@ export const CLOCK_SKEW_WARNING_SECONDS = 5 * 60;
 export const LICENSE_SCOPES = ["instance", "org"] as const;
 export type LicenseScope = (typeof LICENSE_SCOPES)[number];
 
-/** Non-negative safe integer (never a float): epoch seconds, limit values. */
+/** Non-negative safe integer (never a float): epoch seconds. */
 const epochSeconds = z.number().int().nonnegative();
+
+/**
+ * Value of one limit in a license cert or a grant: a positive integer, or null for "no limit"
+ * (which overrides a value set in the configuration). A name that is absent defers to the configuration.
+ */
+export const limitValueSchema = z.number().int().positive().nullable();
 
 /** One signature of the envelope; `kid` is 16 hex of the SHA-256 of the raw public key. */
 export const certSignatureSchema = z.object({
@@ -59,8 +65,8 @@ const certBase = z.object({
   plan: z.string().min(1),
   /** Names of paid features; names the running version does not know are ignored. */
   features: z.array(z.string()),
-  /** Limit values by name; a name that is absent has no limit. */
-  limits: z.record(z.string(), z.number().int().nonnegative()),
+  /** Limit values by name: a positive integer, or null for no limit; a name that is absent uses the configured value. */
+  limits: z.record(z.string(), limitValueSchema),
   iat: epochSeconds,
   /** End of the lease (instance cert) or of the paid period (org cert). */
   exp: epochSeconds,

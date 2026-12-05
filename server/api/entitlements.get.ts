@@ -4,7 +4,7 @@ import { getEntitlements } from "../entitlements/resolve";
 
 /**
  * What the active organization may use: plan, the paid features that are on (with their
- * labels), the limits and the cert they come from. A limit that is absent has no limit. Usage is not included yet.
+ * labels), the limits and the cert they come from. A limit that is absent has no limit.
  */
 export default defineEventHandler(
   async (event): Promise<EntitlementsResponse> => {

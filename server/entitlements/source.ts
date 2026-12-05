@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import type { H3Event } from "h3";
 import type {
   EntitlementLicense,
   GrantedEntitlements,
@@ -11,7 +10,6 @@ import { activeKeyring } from "../license/keyring";
 import { nowSeconds } from "../license/service";
 import { licenseState } from "../license/state";
 import { verifyCert } from "../license/verify";
-import { configuredLimits } from "../limits/get-limit";
 import { envSeconds } from "../utils/env";
 import { withTenant } from "../utils/tenant";
 
@@ -121,11 +119,11 @@ async function orgCertOf(
  * The one seam for grants from outside the instance configuration. A live (`active` or `grace`)
  * instance cert gives its features and limits to every org; else a live cert of this org; else
  * null (plan `free`). An expired org cert gives nothing but is still reported in `license`. The
- * caller has already checked the membership of `tenantId`. Beyond that, the instance cert path
- * reads nothing per call (per-node caches). A live cert's limits replace the configured ones.
+ * caller has already checked the membership of `tenantId` (or is trusted server code). Beyond
+ * that, the instance cert path reads nothing per call (per-node caches). The limits of a grant
+ * are the cert's own; `resolve.ts` combines them with the configured ones.
  */
 export async function grantedEntitlements(
-  _event: H3Event,
   tenantId: string | null,
 ): Promise<GrantedEntitlements | null> {
   const { status, payload, maxSeenNow } = await getLicenseCert();
@@ -142,5 +140,5 @@ export async function grantedEntitlements(
   // Expired: the free plan, with the expired cert still reported.
   return license === null
     ? null
-    : { plan: "free", features: [], limits: configuredLimits(), license };
+    : { plan: "free", features: [], limits: {}, license };
 }

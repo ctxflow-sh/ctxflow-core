@@ -26,6 +26,7 @@ import {
 import { CERT_SIGNING_PREFIX, type LicenseStatus } from "../../shared/license";
 import {
   getRaw,
+  postTraces,
   sendJson,
   startServer,
   type RunningServer,
@@ -66,7 +67,7 @@ const refusalSchema = z.object({ data: gateErrorSchema });
 let admin: postgres.Sql;
 /** Server with the named limits unset and no cert. */
 let plain: RunningServer;
-/** Server with the named limits set. */
+/** Server with the named limits set (and the test keyring, for the org certs of the license limits tests). */
 let limited: RunningServer;
 let cookie = "";
 let limitedCookie = "";
@@ -87,6 +88,12 @@ beforeAll(async () => {
     CTXFLOW_LIMITS_SPANS_PER_MONTH: "1000",
     CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR: "1.5",
     CTXFLOW_LIMITS_EXPORT_PER_DAY: "3",
+    // The org certs of the "license limits" tests: read at every request, signed with `key`.
+    CTXFLOW_LICENSE_CACHE_SECONDS: "0",
+    CTXFLOW_ENTITLEMENTS_CACHE_SECONDS: "0",
+    CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
+      { alg: "Ed25519", kid: key.kid, publicKey: key.publicKey },
+    ]),
   });
   const tenant = await seedTenant(admin, "ent");
   cookie = await seedSession(admin, tenant);
@@ -310,7 +317,8 @@ describe("entitlements with a license cert over HTTP", () => {
     expect(await licensed(cookieA)).toEqual({
       plan: "paid",
       features: PAID_FEATURES,
-      limits: { "spans.per_month": 5000 },
+      // The cert's value for a name it sets, the configured one for the rest.
+      limits: { "spans.per_month": 5000, "export.per_day": 7 },
       license: {
         scope: "instance",
         plan: "paid",
@@ -494,6 +502,157 @@ describe("entitlements with a license cert over HTTP", () => {
         ((await res.json()) as { statusMessage?: string }).statusMessage,
       ).toBe("Not a member of the active organization");
     }
+  });
+});
+
+/** One span, as OTLP/JSON. */
+const ONE_SPAN = {
+  resourceSpans: [
+    {
+      resource: { attributes: [] },
+      scopeSpans: [
+        {
+          scope: { name: "it" },
+          spans: [
+            {
+              traceId: "0af7651916cd43dd8448eb211c80319c",
+              spanId: "00f067aa0ba902b7",
+              name: "license-limits",
+              kind: 1,
+              startTimeUnixNano: "1700000000000000000",
+              endTimeUnixNano: "1700000001000000000",
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+/** A seeded tenant, its owner session and an org cert with `limits`, pushed; read by the `limited` server. */
+async function licensedTenant(
+  label: string,
+  limits: Record<string, number | null>,
+): Promise<{ tenant: Tenant; cookie: string }> {
+  const tenant = await seedTenant(admin, label);
+  const cookie = await seedSession(admin, tenant);
+  expect((await pushOrgCert(orgCert(tenant.tenantId, { limits }))).status).toBe(
+    200,
+  );
+  return { tenant, cookie };
+}
+
+describe("license limits replace the configured ones, name by name", () => {
+  beforeEach(async () => {
+    await admin`delete from licensing.instance_license`;
+    await admin`delete from licensing.license_iat_seen`;
+    await admin`delete from licensing.org_license`;
+  });
+
+  // The `limited` server configures spans.per_month 1000, factor 1.5 and export.per_day 3.
+  it("ingest: the cert sets spans.per_month, the configured factor still applies: 429 at cert value x factor", async () => {
+    const { tenant } = await licensedTenant("lim-spans", {
+      "spans.per_month": 2,
+    });
+    // Cap = 2 x 1.5 = 3: three requests below it, the fourth refused (not at 1000, not at 2).
+    for (let i = 0; i < 3; i++) {
+      expect((await postTraces(limited, tenant.secret, ONE_SPAN)).status).toBe(
+        200,
+      );
+    }
+    const refused = await postTraces(limited, tenant.secret, ONE_SPAN);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).not.toBeNull();
+  });
+
+  it("export: a null in the cert lifts the configured limit for that org only", async () => {
+    const licensedOrg = await licensedTenant("lim-export", {
+      "export.per_day": null,
+    });
+    const plainTenant = await seedTenant(admin, "lim-export-free");
+    const plainCookie = await seedSession(admin, plainTenant);
+    const exportOf = async (cookie: string, t: Tenant) => {
+      const res = await getRaw(
+        limited,
+        cookie,
+        `/api/projects/${t.projectId}/export`,
+      );
+      await res.text();
+      return res.status;
+    };
+    // The configured limit is 3 a day: the licensed org goes past it.
+    for (let i = 0; i < 5; i++) {
+      expect(await exportOf(licensedOrg.cookie, licensedOrg.tenant)).toBe(200);
+    }
+    for (let i = 0; i < 3; i++) {
+      expect(await exportOf(plainCookie, plainTenant)).toBe(200);
+    }
+    expect(await exportOf(plainCookie, plainTenant)).toBe(429);
+  });
+
+  it("members.max and projects.max: 409 limit_reached from the cert, what exists stays", async () => {
+    // The seeded org has its owner and one project: members 1 of 2, projects 1 of 1.
+    const { tenant, cookie } = await licensedTenant("lim-count", {
+      "members.max": 2,
+      "projects.max": 1,
+    });
+    const invite = (email: string) =>
+      sendJson(
+        limited,
+        cookie,
+        "POST",
+        "/api/auth/organization/invite-member",
+        {
+          email,
+          role: "member",
+        },
+      );
+    expect((await invite("first@example.test")).status).toBe(200);
+    // The pending invitation holds the second seat.
+    const full = await invite("second@example.test");
+    expect(full.status).toBe(409);
+    expect(refusalSchema.parse(await full.json()).data).toEqual({
+      code: "limit_reached",
+      limit: "members.max",
+      max: 2,
+    });
+    const project = await sendJson(limited, cookie, "POST", "/api/projects", {
+      name: "Second project",
+    });
+    expect(project.status).toBe(409);
+    expect(refusalSchema.parse(await project.json()).data).toEqual({
+      code: "limit_reached",
+      limit: "projects.max",
+      max: 1,
+    });
+    const [members] = await admin<{ n: number }[]>`
+      select count(*)::int as n from member where organization_id = ${tenant.tenantId}`;
+    expect(members?.n).toBe(1);
+    const projects = (await (
+      await getRaw(limited, cookie, "/api/projects")
+    ).json()) as { id: string }[];
+    expect(projects.map((p) => p.id)).toEqual([tenant.projectId]);
+  });
+
+  it("retention.max_days: 409 limit_reached above the limit, saved at the limit", async () => {
+    const { tenant, cookie } = await licensedTenant("lim-retention", {
+      "retention.max_days": 30,
+    });
+    const path = `/api/projects/${tenant.projectId}/environments/${tenant.environmentId}/settings`;
+    const above = await sendJson(limited, cookie, "PATCH", path, {
+      ledgerRetentionDays: 31,
+    });
+    expect(above.status).toBe(409);
+    expect(refusalSchema.parse(await above.json()).data).toEqual({
+      code: "limit_reached",
+      limit: "retention.max_days",
+      max: 30,
+    });
+    const equal = await sendJson(limited, cookie, "PATCH", path, {
+      ledgerRetentionDays: 30,
+    });
+    expect(equal.status).toBe(200);
+    expect(await equal.json()).toEqual({ ledgerRetentionDays: 30 });
   });
 });
 

@@ -91,6 +91,21 @@ function hasAllowedValues(value: unknown): boolean {
   return false;
 }
 
+/**
+ * `hasAllowedValues` for a cert payload, with one exception: a value of `limits` may be null (no
+ * limit for that name). A null anywhere else is still refused.
+ */
+function hasAllowedPayloadValues(payload: Record<string, unknown>): boolean {
+  const { limits, ...rest } = payload;
+  if (!hasAllowedValues(rest)) return false;
+  if (limits === undefined) return true;
+  return hasAllowedValues(
+    isPlainObject(limits)
+      ? Object.values(limits).filter((value) => value !== null)
+      : limits,
+  );
+}
+
 /** One signature against the bytes: false when the key is bad, the signature is not base64url or it does not verify. */
 async function signatureHolds(
   entry: KeyringEntry,
@@ -143,7 +158,7 @@ export async function verifyCert(
   if (signatures.length > MAX_CERT_SIGNATURES) {
     return reject("too_many_signatures");
   }
-  if (!hasAllowedValues(payload)) return reject("payload_values");
+  if (!hasAllowedPayloadValues(payload)) return reject("payload_values");
   const canonical = canonicalize(payload);
   if (canonical === undefined) return reject("malformed");
   const message = new TextEncoder().encode(CERT_SIGNING_PREFIX + canonical);

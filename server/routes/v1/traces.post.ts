@@ -134,9 +134,9 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       environmentId: key.environmentId,
     };
     if (ingest.batch.spans.length > 0) {
-      // Hard cap (`spans.per_month` x `spans.hard_cap_factor`): no value, no query. Below the cap
+      // Hard cap (`spans.per_month` x `spans.hard_cap_factor` of the organization): no value, no query. Below the cap
       // nothing is dropped; at or over it the whole request is refused and the exporter retries.
-      const cap = hardCap();
+      const cap = await hardCap(key.tenantId);
       const now = new Date();
       if (cap !== null && (await monthSpans(key.tenantId, now)) >= cap) {
         setResponseHeader(

@@ -2,10 +2,11 @@ import type { H3Event } from "h3";
 import {
   grantedEntitlementsSchema,
   type EntitlementLicense,
+  type GrantedEntitlements,
 } from "#shared/entitlements";
 import type { LimitName } from "#shared/limits";
 import { log } from "../log";
-import { LIMIT_NAMES, configuredLimits } from "../limits/get-limit";
+import { LIMIT_NAMES, getLimit } from "../limits/get-limit";
 import { requireSession } from "../utils/require-session";
 import { requireTenant } from "../utils/require-permission";
 import { activeFeatures } from "./catalog";
@@ -27,7 +28,7 @@ function freePlan(): Entitlements {
   return {
     plan: "free",
     features: [],
-    limits: configuredLimits(),
+    limits: effectiveLimitsOf(null),
     license: null,
   };
 }
@@ -36,42 +37,92 @@ function freePlan(): Entitlements {
 let grantWarned = false;
 
 /**
+ * The valid grant of an organization (null: no license, or an invalid grant, which is the free
+ * plan). An invalid grant is logged once, with the paths of its issues and never their values.
+ */
+async function grantOf(
+  tenantId: string | null,
+): Promise<GrantedEntitlements | null> {
+  const raw = await grantedEntitlements(tenantId);
+  if (raw === null) return null;
+  const parsed = grantedEntitlementsSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  if (!grantWarned) {
+    grantWarned = true;
+    log.error("entitlements: invalid grant", {
+      issues: parsed.error.issues.length,
+      paths: parsed.error.issues.map((issue) => issue.path.join(".")).join(","),
+    });
+  }
+  return null;
+}
+
+/**
+ * Effective value of a limit: the grant's when its `limits` has the name (null: no limit, even if
+ * the configuration sets one), else the configured value. `onInvalid` is that of `getLimit`.
+ */
+function limitFrom(
+  grant: GrantedEntitlements | null,
+  name: LimitName,
+  options: { onInvalid?: "throw" | "unset" },
+): number | null {
+  if (grant !== null && Object.hasOwn(grant.limits, name)) {
+    return grant.limits[name] ?? null;
+  }
+  return getLimit(name, options);
+}
+
+/** The effective limits of a grant: every named limit that has a value (an invalid configured value reads as unset). */
+function effectiveLimitsOf(
+  grant: GrantedEntitlements | null,
+): Record<string, number> {
+  const limits: Record<string, number> = {};
+  for (const name of LIMIT_NAMES) {
+    const value = limitFrom(grant, name, { onInvalid: "unset" });
+    if (value !== null) limits[name] = value;
+  }
+  return limits;
+}
+
+/** What a grant gives: its plan, the features this build knows, the effective limits. */
+function entitlementsOf(grant: GrantedEntitlements | null): Entitlements {
+  if (grant === null) return freePlan();
+  const known = new Set(activeFeatures().map((feature) => feature.name));
+  return {
+    plan: grant.plan,
+    license: grant.license ?? null,
+    features: grant.features.filter((name) => known.has(name)),
+    limits: effectiveLimitsOf(grant),
+  };
+}
+
+/**
  * Entitlements of a request. The session is read first (401); a session with an active
  * organization is always membership-checked (`requireTenant`: 409 or 403), on every path, so a
  * removed member never gets the plan of the organization. Then the granting seam
- * (`grantedEntitlements`) decides; with no grant the plan is `free`.
+ * (`grantedEntitlements`) decides; with no grant the plan is `free`. Limits are the license's
+ * value for a name it sets, else the configured one.
  */
 export async function getEntitlements(event: H3Event): Promise<Entitlements> {
   const auth = await requireSession(event);
   const tenantId = auth.session.activeOrganizationId
     ? (await requireTenant(event, auth)).tenantId
     : null;
-  const raw = await grantedEntitlements(event, tenantId);
-  if (raw === null) return freePlan();
-  const parsed = grantedEntitlementsSchema.safeParse(raw);
-  if (!parsed.success) {
-    // Fail closed: an invalid grant gives the free plan.
-    if (!grantWarned) {
-      grantWarned = true;
-      log.error("entitlements: invalid grant", {
-        issues: parsed.error.issues.length,
-      });
-    }
-    return freePlan();
-  }
-  const granted = parsed.data;
-  const known = new Set(activeFeatures().map((feature) => feature.name));
-  const limitNames: readonly string[] = LIMIT_NAMES;
-  return {
-    plan: granted.plan,
-    license: granted.license ?? null,
-    features: granted.features.filter((name) => known.has(name)),
-    limits: Object.fromEntries(
-      Object.entries(granted.limits).filter(([name]) =>
-        limitNames.includes(name),
-      ),
-    ),
-  };
+  return entitlementsOf(await grantOf(tenantId));
+}
+
+/** Entitlements of an organization for trusted server code without a session (ingest); no membership check. */
+export async function orgEntitlements(orgId: string): Promise<Entitlements> {
+  return entitlementsOf(await grantOf(orgId));
+}
+
+/** Effective value of one limit of an organization, or null; trusted server code only (see `orgEntitlements`). */
+export async function getOrgLimit(
+  orgId: string,
+  name: LimitName,
+  options: { onInvalid?: "throw" | "unset" } = {},
+): Promise<number | null> {
+  return limitFrom(await grantOf(orgId), name, options);
 }
 
 /** True when the paid feature is on. */
@@ -84,11 +135,18 @@ function limitOf(ent: Entitlements, name: LimitName): number | null {
   return ent.limits[name] ?? null;
 }
 
+/** The 409 `limit_reached` refusal of a limit (the body `gateErrorSchema` describes). */
+function limitReached(name: LimitName, max: number): never {
+  throw createError({
+    statusCode: 409,
+    statusMessage: "Limit reached",
+    data: { code: "limit_reached", limit: name, max },
+  });
+}
+
 /**
- * Throws 409 `limit_reached` when one more would pass the limit; `current` is the count that exists
- * now. Meant for count limits (things the organization keeps). A limit below the current use only
- * stops new items. Refusals: a feature that is off is 403 `feature_not_licensed`
- * (`requireFeature`); a rate or volume limit (ingest, export) is 429 with `Retry-After`.
+ * 409 `limit_reached` when one more would pass a count limit; `current` is the count that exists.
+ * A limit below the current use only stops new items. Rate limits (ingest, export) are 429.
  */
 export function checkLimit(
   ent: Entitlements,
@@ -96,11 +154,15 @@ export function checkLimit(
   current: number,
 ): void {
   const max = limitOf(ent, name);
-  if (max !== null && current >= max) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: "Limit reached",
-      data: { code: "limit_reached", limit: name, max },
-    });
-  }
+  if (max !== null && current >= max) limitReached(name, max);
+}
+
+/** 409 `limit_reached` when `value` is above the limit (equal passes); `Infinity` is "no end". */
+export function checkCeiling(
+  ent: Entitlements,
+  name: LimitName,
+  value: number,
+): void {
+  const max = limitOf(ent, name);
+  if (max !== null && value > max) limitReached(name, max);
 }

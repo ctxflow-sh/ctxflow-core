@@ -1,12 +1,13 @@
 import { createProjectSchema, DEFAULT_ENVIRONMENTS } from "#shared/tenancy";
 import { slugify } from "#shared/slug";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { environment, organization, project } from "../../db/schema";
+import { checkLimit, getEntitlements } from "../../entitlements/resolve";
 
 const markerRow = z.object({ deleted: z.boolean() });
 
-/** Creates a project with the default environments in the active organization. */
+/** Creates a project with the default environments in the active organization; 409 `limit_reached` at `projects.max`. */
 export default defineEventHandler(async (event) => {
   const ctx = await requirePermission(event, {
     project: ["create"],
@@ -16,6 +17,7 @@ export default defineEventHandler(async (event) => {
   if (slug === "") {
     throw createError({ statusCode: 400, statusMessage: "Invalid name" });
   }
+  const entitlements = await getEntitlements(event);
   try {
     return await withTenant(ctx, async (tx) => {
       // Share-lock the organization row: deleting the organization takes it `FOR UPDATE` before it
@@ -34,6 +36,14 @@ export default defineEventHandler(async (event) => {
           statusMessage: "This organization was deleted",
         });
       }
+      // Existing projects stay when the limit is lowered; only a new one is refused.
+      const [existing] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(project)
+        .where(
+          and(eq(project.tenantId, ctx.tenantId), isNull(project.deletedAt)),
+        );
+      checkLimit(entitlements, "projects.max", existing?.count ?? 0);
       const [created] = await tx
         .insert(project)
         .values({ id: crypto.randomUUID(), tenantId: ctx.tenantId, name, slug })

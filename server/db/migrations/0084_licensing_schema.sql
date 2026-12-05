@@ -1,5 +1,5 @@
 -- License tables move to their own schema, `licensing`, and get a table for the cert of one
--- organization (Cloud). Product tables never join the license tables. The tables of 0073 and 0074 keep
+-- organization (Cloud). Product tables never join the license tables. The tables of 0082 and 0083 keep
 -- their data, grants and constraints (ALTER TABLE ... SET SCHEMA); the app role needs USAGE on the
 -- schema and, for the new table, the same DML grants the default privileges of 0002 give in `public`.
 CREATE SCHEMA "licensing";

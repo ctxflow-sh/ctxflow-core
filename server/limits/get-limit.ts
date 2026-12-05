@@ -23,6 +23,24 @@ const CONFIG: Record<
     min: 1,
     rule: "a positive integer",
   },
+  "members.max": {
+    env: "CTXFLOW_LIMITS_MEMBERS_MAX",
+    integer: true,
+    min: 1,
+    rule: "a positive integer",
+  },
+  "projects.max": {
+    env: "CTXFLOW_LIMITS_PROJECTS_MAX",
+    integer: true,
+    min: 1,
+    rule: "a positive integer",
+  },
+  "retention.max_days": {
+    env: "CTXFLOW_LIMITS_RETENTION_MAX_DAYS",
+    integer: true,
+    min: 1,
+    rule: "a positive integer",
+  },
 };
 
 /** The limit names, to validate them all. */
@@ -63,14 +81,4 @@ export function assertLimits(): void {
   if (errors.length > 0) {
     throw new Error(`Invalid limits configuration: ${errors.join("; ")}`);
   }
-}
-
-/** The configured limits: every named limit that has a value (an invalid value reads as no limit). */
-export function configuredLimits(): Record<string, number> {
-  const limits: Record<string, number> = {};
-  for (const name of LIMIT_NAMES) {
-    const value = getLimit(name, { onInvalid: "unset" });
-    if (value !== null) limits[name] = value;
-  }
-  return limits;
 }

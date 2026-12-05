@@ -19,6 +19,7 @@ import { logLine } from "../log";
 import { CLIENT_IP_HEADER } from "./client-ip";
 import { sendInvitation } from "./send-invitation";
 import { assertMemberChangeAllowed, MEMBER_ENDPOINTS } from "./member-guard";
+import { assertMemberRoom } from "./member-limit";
 import { sendMagicLink } from "./send-magic-link";
 import { sendDeleteAccount } from "./send-delete-account";
 import {
@@ -315,6 +316,23 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         requireEmailVerificationOnInvitation: true,
         organizationLimit: 10,
         organizationHooks: {
+          // `members.max`: an invitation holds a seat while pending; a member who joins by an
+          // invitation takes the seat it already holds, and a direct add takes a new one.
+          beforeCreateInvitation: async ({ invitation }) => {
+            await assertMemberRoom(db, invitation.organizationId, {
+              withPending: true,
+            });
+          },
+          beforeAcceptInvitation: async ({ invitation }) => {
+            await assertMemberRoom(db, invitation.organizationId, {
+              withPending: false,
+            });
+          },
+          beforeAddMember: async ({ member }) => {
+            await assertMemberRoom(db, member.organizationId, {
+              withPending: true,
+            });
+          },
           beforeCreateOrganization: ({ organization }) => {
             const name = checkOrganizationName(organization.name);
             return Promise.resolve(
