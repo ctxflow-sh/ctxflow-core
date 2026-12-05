@@ -1,7 +1,7 @@
 {
   "name": "ctxflow-core",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "scripts": {
     "dev": "nuxt dev",
@@ -15,7 +15,7 @@
     "typecheck": "nuxt typecheck && tsc -p tsconfig.scripts.json && tsc -p tsconfig.workers.json && tsc -p tsconfig.tests.json",
     "check": "pnpm lint && pnpm format:check && pnpm check:journal && pnpm typecheck",
     "check:journal": "node scripts/check-migration-journal.ts",
-    "semconv:sync": "node scripts/semconv-sync.ts && pnpm schemas:compile",
+    "semconv:sync": "sh -c 'node scripts/semconv-sync.ts \"$@\" && pnpm schemas:compile' semconv:sync",
     "schemas:compile": "node scripts/compile-validators.ts && pnpm proto:compile",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",

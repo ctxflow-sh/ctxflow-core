@@ -135,7 +135,7 @@ Limits to know in `cloudflare` mode:
 
    (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
 
-`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/health`. Downtime is the time of the core restart (seconds) plus any slow migration.
+`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
 
 ## Backups
 

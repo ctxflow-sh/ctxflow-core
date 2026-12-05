@@ -184,6 +184,8 @@ On Cloudflare Workers set the variables as `vars` (or secrets) of the Cloud depl
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Without both, the Google button is hidden. Redirect URI: `$BETTER_AUTH_URL/api/auth/callback/google`                                       |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Optional. Without both, the GitHub button is hidden. Authorization callback URL of the GitHub OAuth app: `$BETTER_AUTH_URL/api/auth/callback/github` |
 | `CTXFLOW_INGEST_STALE_HOURS`               | Optional. Hours without any ingested event after which `/api/health/ingest` answers 503; unset = check off (see Run in production)                   |
+| `NUXT_LEDGER_RETENTION_DAYS`               | Optional. Days of ledger retention that a new environment starts with (1 to 3650); unset = keep forever (see Evidence ledger)                        |
+| `NUXT_LIMITS_*`                            | Optional. Named runtime limits; unset = no limit (see Limits)                                                                                        |
 
 Mail: `sendMail` (`server/mail/index.ts`, nodemailer) sends magic links and invitations by SMTP (`CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM`). `CTXFLOW_MAIL_TRANSPORT=log` writes them to the server log instead (startup warning). `CTXFLOW_MAIL_TRANSPORT=cloudflare` sends through Cloudflare Email Service (the `send_email` binding `EMAIL`; Workers only; `CTXFLOW_MAIL_FROM` may be `Name <addr>`; the link is never logged). Production refuses to start with no transport; outside production the log is the default. A failed send is logged and the client gets a generic error. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
 
@@ -199,12 +201,12 @@ Organization (tenant) → project (isolation boundary) → environment (ADR-004)
 
 Roles are org-level and defined once in `shared/access.ts` (used by the server and the client):
 
-| Role     | Organization   | Members, invitations | Projects                     | Environments                 | API keys (T7)        |
-| -------- | -------------- | -------------------- | ---------------------------- | ---------------------------- | -------------------- |
-| `owner`  | update, delete | manage               | create, read, update, delete | create, read, update, delete | create, read, revoke |
-| `admin`  | update         | manage               | create, read, update, delete | create, read, update, delete | create, read, revoke |
-| `member` | -              | -                    | read                         | create, read                 | create, read, revoke |
-| `viewer` | -              | -                    | read                         | read                         | read                 |
+| Role     | Organization   | Members, invitations | Projects                                    | Environments                 | API keys (T7)        |
+| -------- | -------------- | -------------------- | ------------------------------------------- | ---------------------------- | -------------------- |
+| `owner`  | update, delete | manage               | create, read, update, delete, export, erase | create, read, update, delete | create, read, revoke |
+| `admin`  | update         | manage               | create, read, update, delete, export, erase | create, read, update, delete | create, read, revoke |
+| `member` | -              | -                    | read                                        | create, read                 | create, read, revoke |
+| `viewer` | -              | -                    | read                                        | read                         | read                 |
 
 Any signed-in user can create an organization (at most 10 each). Server routes call `requirePermission(event, { project: ["create"] })` (`server/utils/require-permission.ts`): 401 without session, 409 without active organization, 403 when the user is not a member of it (the active organization is then cleared, so the UI goes to onboarding) or the role lacks the permission. It returns `{ userId, tenantId, role }`: the tenant is the session's active organization, never a value from the client, and the role is read from the membership row of that same tenant, so switching the active organization concurrently cannot mix them. A new session starts in the user's oldest organization.
 
