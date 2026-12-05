@@ -3,7 +3,7 @@
  * End-user data of a project: search by `user.id`, see what exists per environment, erase it
  * behind `ConfirmDialog`. Presentational: the parent runs the search and the erase.
  */
-import { SearchIcon } from "@lucide/vue";
+import { Loader2Icon, SearchIcon } from "@lucide/vue";
 import { computed, ref } from "vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,8 @@ const props = defineProps<{
   result: { userId: string; rows: EndUserCounts[] } | null;
   searching?: boolean;
   erasing?: boolean;
+  /** A cancel of the pending erasure is running. */
+  cancelling?: boolean;
   canErase?: boolean;
   /** An erasure inside its grace period for the searched user; the counts are hidden by then. */
   pending?: PendingErasure | null;
@@ -110,9 +112,11 @@ const found = computed(() => totals.value.traces > 0);
           <Button
             size="sm"
             variant="outline"
+            :disabled="cancelling"
             data-testid="end-user-cancel-erase"
             @click="emit('cancel-erase', pending.userId)"
           >
+            <Loader2Icon v-if="cancelling" class="animate-spin" />
             Cancel erasure
           </Button>
         </div>

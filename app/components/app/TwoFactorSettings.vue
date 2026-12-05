@@ -56,18 +56,18 @@ const qrPath = computed(() => {
   return { size, d: cells.join("") };
 });
 const confirm = ref<"disable" | "regenerate" | null>(null);
-const confirmOpen = computed({
-  get: () => confirm.value !== null,
-  set: (v) => {
-    if (!v) confirm.value = null;
-  },
-});
+/** `confirm` is kept after close so the dialog text does not flicker during the close animation. */
+const confirmOpen = ref(false);
+function ask(kind: "disable" | "regenerate"): void {
+  confirm.value = kind;
+  confirmOpen.value = true;
+}
 function digits(v: string | number): void {
   code.value = String(v).replace(/\D/g, "").slice(0, 6);
 }
 function accept(): void {
   const action = confirm.value;
-  confirm.value = null;
+  confirmOpen.value = false;
   if (action === "disable") emit("disable");
   else if (action === "regenerate") emit("regenerate");
 }
@@ -119,6 +119,7 @@ function accept(): void {
             Scan this QR code with your authenticator app, or type the key.
           </p>
           <div class="flex flex-wrap items-center gap-4">
+            <!-- White background in both themes: scanners need the contrast. -->
             <div
               class="flex size-36 items-center justify-center rounded-md bg-white p-2"
               data-testid="two-factor-qr"
@@ -131,7 +132,7 @@ function accept(): void {
                 aria-label="QR code with the authenticator key"
                 shape-rendering="crispEdges"
               >
-                <path :d="qrPath.d" fill="#0b0d11" />
+                <path :d="qrPath.d" class="fill-brand-ink" />
               </svg>
             </div>
             <code
@@ -228,7 +229,7 @@ function accept(): void {
           variant="outline"
           :disabled="busy"
           data-testid="two-factor-regenerate"
-          @click="confirm = 'regenerate'"
+          @click="ask('regenerate')"
         >
           Regenerate backup codes
         </Button>
@@ -237,7 +238,7 @@ function accept(): void {
           class="border-destructive/40 text-destructive hover:text-destructive"
           :disabled="busy"
           data-testid="two-factor-disable"
-          @click="confirm = 'disable'"
+          @click="ask('disable')"
         >
           Disable
         </Button>
@@ -258,7 +259,7 @@ function accept(): void {
     >
       <p class="text-muted-foreground">
         <template v-if="confirm === 'disable'"
-          >Sign-in asks for your email link only. Your backup codes stop
+          >Sign-in no longer asks for a code. Your backup codes stop
           working.</template
         >
         <template v-else

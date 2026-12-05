@@ -37,7 +37,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { MemberRow } from "@/lib/account-data";
-import type { OrgRole } from "#shared/access";
+import { parseOrgRole, type OrgRole } from "#shared/access";
 
 const props = defineProps<{
   members: MemberRow[];
@@ -79,12 +79,16 @@ type Action =
   | { kind: "transfer"; member: MemberRow }
   | { kind: "leave"; member: MemberRow };
 const action = ref<Action | null>(null);
-const open = computed({
-  get: () => action.value !== null,
-  set: (v) => {
-    if (!v) action.value = null;
-  },
-});
+/** `action` is kept after close so the dialog text does not flicker during the close animation. */
+const open = ref(false);
+function ask(a: Action): void {
+  action.value = a;
+  open.value = true;
+}
+function onRole(m: MemberRow, v: unknown): void {
+  const role = typeof v === "string" ? parseOrgRole(v) : null;
+  if (role !== null) emit("change-role", m, role);
+}
 
 const TEXT = {
   remove: {
@@ -107,7 +111,7 @@ const TEXT = {
 function confirm(): void {
   const a = action.value;
   if (a === null) return;
-  action.value = null;
+  open.value = false;
   if (a.kind === "remove") emit("remove", a.member);
   else if (a.kind === "transfer") emit("transfer", a.member);
   else emit("leave");
@@ -164,7 +168,7 @@ function confirm(): void {
               v-if="canTouch(m)"
               :model-value="m.role"
               :disabled="isLastOwner(m) || busyId === m.id"
-              @update:model-value="(v) => emit('change-role', m, v as OrgRole)"
+              @update:model-value="(v) => onRole(m, v)"
             >
               <SelectTrigger
                 class="w-full"
@@ -199,7 +203,7 @@ function confirm(): void {
                 <DropdownMenuItem
                   v-if="isOwner && !isSelf(m) && m.role !== 'owner'"
                   :data-testid="`member-transfer-${m.email}`"
-                  @select="action = { kind: 'transfer', member: m }"
+                  @select="ask({ kind: 'transfer', member: m })"
                 >
                   <KeyRoundIcon />
                   Transfer ownership…
@@ -212,7 +216,7 @@ function confirm(): void {
                   variant="destructive"
                   :disabled="isLastOwner(m)"
                   :data-testid="`member-leave-${m.email}`"
-                  @select="action = { kind: 'leave', member: m }"
+                  @select="ask({ kind: 'leave', member: m })"
                 >
                   <LogOutIcon />
                   Leave organization…
@@ -222,7 +226,7 @@ function confirm(): void {
                   variant="destructive"
                   :disabled="isLastOwner(m)"
                   :data-testid="`member-remove-${m.email}`"
-                  @select="action = { kind: 'remove', member: m }"
+                  @select="ask({ kind: 'remove', member: m })"
                 >
                   <UserMinusIcon />
                   Remove from organization…

@@ -59,7 +59,7 @@ const quotaTick = computed(
         <div class="relative">
           <Progress
             :model-value="percent"
-            :aria-label="`${nf.format(usage.spans)} of ${nf.format(usage.quota)} spans this month`"
+            :aria-label="`${nf.format(usage.spans)} of ${nf.format(usage.hardCap)} spans (hard cap) this month`"
             :class="[
               'h-1.5',
               state === 'over-cap'

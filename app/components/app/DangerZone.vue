@@ -5,7 +5,7 @@
  * the parent sends the requests and sets `renaming` / `deleting`.
  */
 import { TriangleAlertIcon } from "@lucide/vue";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import ImpactSummary from "@/components/app/ImpactSummary.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -81,7 +81,10 @@ const renameDirty = computed(
   () => draft.value.trim() !== "" && draft.value.trim() !== props.name,
 );
 
-const confirmOpen = ref(false);
+/** The parent can close the dialog (`v-model:open`) once the delete succeeds. */
+const confirmOpen = defineModel<boolean>("open", { default: false });
+const titleId = useId();
+const renameId = useId();
 /** Members lose access only when an organization goes (also via a sole-member org of the account). */
 const shownImpact = computed<DeleteImpact>(() => {
   const { membersLosingAccess, ...rest } = props.impact;
@@ -99,7 +102,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
   <section
     class="flex flex-col gap-5"
     :data-testid="`danger-zone-${scope}`"
-    aria-labelledby="danger-zone-title"
+    :aria-labelledby="titleId"
   >
     <form
       v-if="renamable"
@@ -108,9 +111,9 @@ const blocked = computed(() => props.blockedBy.length > 0);
       @submit.prevent="renameDirty && emit('rename', draft.trim())"
     >
       <div class="flex flex-1 flex-col gap-1.75">
-        <Label :for="`rename-${scope}`">Name</Label>
+        <Label :for="renameId">Name</Label>
         <Input
-          :id="`rename-${scope}`"
+          :id="renameId"
           v-model="draft"
           :disabled="!canManage || renaming"
           :data-testid="`rename-input-${scope}`"
@@ -131,7 +134,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
       class="flex flex-col gap-4 rounded-xl border border-destructive/40 bg-card p-5"
     >
       <h2
-        id="danger-zone-title"
+        :id="titleId"
         class="flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-destructive uppercase"
       >
         <TriangleAlertIcon class="size-3.5" aria-hidden="true" />
