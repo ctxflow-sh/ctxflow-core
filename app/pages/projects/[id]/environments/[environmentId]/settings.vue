@@ -61,6 +61,7 @@ async function rename(name: string): Promise<void> {
 const { deleting, remove } = useConfirmedDelete({
   request: () => $fetch<DeleteResult>(base, { method: "DELETE" }),
   label: "Environment",
+  cancelHint: "from the project page",
   open: deleteOpen,
   then: async () => {
     await navigateTo(`/projects/${encodeURIComponent(env.projectId)}`);

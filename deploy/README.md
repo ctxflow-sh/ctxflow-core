@@ -137,6 +137,24 @@ Limits to know in `cloudflare` mode:
 
 `up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
 
+## Undo a deletion without the app
+
+The app restores a deleted environment, project or organization during the 7-day grace period (`POST .../restore`, see `README.md`, "Deletion"). If you cannot use the app, call the same database function with `psql` connected to the `ctxflow` database as the owner role (`ctxflow`; on Neon, `neondb_owner`) (the migration connection; use `-v ON_ERROR_STOP=1`). The owner may `SET ROLE ctxflow_purger`, which owns the function. Do not clear `deleted_at` by hand: the `UPDATE` matches no row.
+
+```sql
+begin;
+set local role ctxflow_purger;
+-- The tenant is the organization id. Use the same one in the call below.
+select set_config('app.tenant_id', '<organization id>', true);
+-- environment: select ctxflow_cancel_deletion('environment', '<organization id>', '<project id>', '<environment id>', null);
+-- project:     select ctxflow_cancel_deletion('project', '<organization id>', '<project id>', null, null);
+-- organization:
+select ctxflow_cancel_deletion('organization', '<organization id>', null, null, '<owner user id>');
+commit;
+```
+
+Use one of the three `select` lines. The function answers `restored`, `not_pending` (nothing is marked deleted there), `parent_deleted` (restore the project or organization first) or `purge_started` (the 7 days are over or the purge deleted rows already: it cannot be undone). It gives back only the API keys that the delete revoked, and writes a `cancelled` row to `purge_audit` (the last argument is the id of the user to record; for an organization it must be the id of an owner of it, otherwise the answer is `forbidden`). An organization restore does not bring back its cancelled invitations, and sessions stay on the organization they moved to: the owner picks it again in the selector.
+
 ## Backups
 
 The `backup` service (profile `backup`, on by default in `.env.example`) runs `pg_dump` once a day at `CTXFLOW_BACKUP_HOUR_UTC` and uploads it to `s3://<bucket>/<prefix>/ctxflow-<db>-<UTC timestamp>.dump[.age]`. A dump that does not read back (`pg_restore --list`) is not uploaded. Dumps older than `CTXFLOW_BACKUP_RETENTION_DAYS` (default 14) are deleted after each backup; the newest one is never deleted. Only the dumps of the configured database (`CTXFLOW_DB_NAME`) are listed, restored with `latest` or deleted by retention; another database under the same prefix is never touched. A failed upload, listing or deletion counts as a failed backup: the log says `ERROR`, the success ping is not sent, and it retries every hour (a retry after a failed cleanup uploads a new dump again). Set `CTXFLOW_BACKUP_PING_URL` to a dead-man's-switch monitor (it is called after each success) to learn when backups stop.

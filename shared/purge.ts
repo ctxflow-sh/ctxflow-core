@@ -43,6 +43,48 @@ export interface DeleteOrganizationResult extends DeleteResult {
   activeOrganizationId: string | null;
 }
 
+/** Body of `POST /api/organization/restore`: a deleted organization cannot be the active one. */
+export const restoreOrganizationBodySchema = z.object({
+  organizationId: z.string().min(1),
+});
+
+/** Response of the restore routes. */
+export interface RestoreResult {
+  restored: true;
+}
+
+/** What `ctxflow_cancel_deletion` answers: `restored`, or why nothing was restored. */
+export const restoreStatusSchema = z.enum([
+  "restored",
+  "forbidden",
+  "not_pending",
+  "parent_deleted",
+  "purge_started",
+]);
+export type RestoreStatus = z.infer<typeof restoreStatusSchema>;
+
+/** An environment or a project in its grace period: a restore brings it back until `purgeAfter`. */
+export const pendingDeletionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** ISO 8601 time of the delete. */
+  deletedAt: z.iso.datetime(),
+  /** ISO 8601 time at which `purge:sweep` may start. */
+  purgeAfter: z.iso.datetime(),
+});
+export type PendingDeletion = z.infer<typeof pendingDeletionSchema>;
+
+/** An organization in its grace period, as listed to its owners. */
+export const pendingOrganizationSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** ISO 8601 time of the delete. */
+  requestedAt: z.iso.datetime(),
+  /** ISO 8601 time at which `purge:sweep` may start. */
+  purgeAfter: z.iso.datetime(),
+});
+export type PendingOrganization = z.infer<typeof pendingOrganizationSchema>;
+
 /**
  * What a delete takes with it; the response of the `delete-impact` routes. Counts come from
  * the database. `spans` is approximate: it is the number of ledger events (spans plus their

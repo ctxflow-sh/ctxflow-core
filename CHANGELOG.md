@@ -17,6 +17,12 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   A delete hides the data and revokes the API keys at once, and purges the data after 7 days. The
   account delete answers 409 for the only owner of an organization with other members, and deletes
   the organizations the user is alone in.
+- **Cancel a deletion.** An owner or admin restores a deleted environment or project, and an owner a
+  deleted organization, during the 7 days: `POST .../restore` (project,
+  environment) and `POST /api/organization/restore`. Only the API keys that the delete revoked work
+  again. Each restore writes a `cancelled` row to the purge audit, and so does the cancel of an
+  end-user erasure. New list routes show what can be restored: `GET /api/organization/deleted`,
+  `GET /api/organization/deleted-projects` and `GET /api/projects/:projectId/deleted-environments`.
 - **Ledger retention per environment.** `PATCH .../environments/:environmentId/settings` sets the days
   the evidence ledger and what derives from it are kept (null keeps it forever; new environments
   start with `NUXT_LEDGER_RETENTION_DAYS`). A scheduled sweep deletes older rows and stores a floor

@@ -3,6 +3,7 @@
 import { toast } from "vue-sonner";
 import { z } from "zod";
 import DangerZone from "@/components/app/DangerZone.vue";
+import PendingDeletion from "@/components/app/PendingDeletion.vue";
 import ProjectExport from "@/components/app/ProjectExport.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { DeleteResult } from "#shared/purge";
+import type {
+  DeleteResult,
+  PendingDeletion as PendingItem,
+  RestoreResult,
+} from "#shared/purge";
 import type { Usage } from "#shared/limits";
 import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
@@ -57,7 +62,8 @@ if (error.value) {
   });
 }
 // The key the shell reads too: a new environment shows in the switcher at once.
-const { data: environments, refresh } = await useProjectEnvironments(id);
+const { data: environments, reload: reloadEnvironments } =
+  await useProjectEnvironments(id);
 useHead({ title: () => `${project.value?.name ?? "Project"} · ctxflow` });
 
 const name = ref("");
@@ -126,10 +132,29 @@ async function rename(newName: string): Promise<void> {
   }
 }
 
+/* Environments deleted in the last days: they stay listed until they are purged. */
+const { list: deletedEnvironments, refresh: refreshDeleted } =
+  usePendingDeletions(`/api/projects/${eid}/deleted-environments`, canManage);
+const { restoring, cancel } = useCancelDeletion({
+  noun: "environment",
+  who: "owners and admins",
+  refresh: () => Promise.all([reloadEnvironments(), refreshDeleted()]),
+  focusId: (id) => `env-live-${id}`,
+});
+function cancelDeletion(env: PendingItem): Promise<boolean> {
+  return cancel(env.id, () =>
+    $fetch<RestoreResult>(
+      `/api/projects/${eid}/environments/${encodeURIComponent(env.id)}/restore`,
+      { method: "POST" },
+    ),
+  );
+}
+
 const { deleting, remove } = useConfirmedDelete({
   request: () =>
     $fetch<DeleteResult>(`/api/projects/${eid}`, { method: "DELETE" }),
   label: "Project",
+  cancelHint: "from the Projects list",
   open: deleteOpen,
   then: async () => {
     await navigateTo("/projects");
@@ -168,7 +193,7 @@ async function create(): Promise<void> {
       body: { name: name.value },
     });
     name.value = "";
-    await refresh();
+    await reloadEnvironments();
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the environment."));
   } finally {
@@ -322,7 +347,10 @@ async function create(): Promise<void> {
         <TableBody>
           <TableRow
             v-for="env in environments"
+            :id="`env-live-${env.id}`"
             :key="env.id"
+            tabindex="-1"
+            class="outline-none focus-visible:bg-muted/50"
             :data-testid="`env-row-${env.slug}`"
           >
             <TableCell>{{ env.name }}</TableCell>
@@ -347,6 +375,29 @@ async function create(): Promise<void> {
             </TableCell>
             <TableCell class="text-right">
               <Badge variant="soft" class="font-mono">{{ env.slug }}</Badge>
+            </TableCell>
+          </TableRow>
+          <TableRow
+            v-for="env in deletedEnvironments"
+            :key="env.id"
+            class="text-muted-foreground"
+            :data-testid="`env-pending-${env.id}`"
+          >
+            <TableCell colspan="4">
+              <!-- Sticky and as wide as the screen: the button stays in reach where the table scrolls. -->
+              <div
+                class="sticky left-0 flex w-[min(100%,calc(100vw-4rem))] flex-wrap items-center justify-between gap-x-4 gap-y-2"
+              >
+                <span class="font-medium">{{ env.name }}</span>
+                <PendingDeletion
+                  :name="env.name"
+                  :purge-after="env.purgeAfter"
+                  :testid="`env-cancel-deletion-${env.id}`"
+                  :can-cancel="canManage"
+                  :busy="restoring.size > 0"
+                  @cancel="cancelDeletion(env)"
+                />
+              </div>
             </TableCell>
           </TableRow>
         </TableBody>
