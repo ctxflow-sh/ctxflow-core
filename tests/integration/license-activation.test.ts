@@ -13,7 +13,7 @@ import {
 import {
   GRACE_SECONDS,
   type LicenseStatus,
-  type LicenseStatusResponse,
+  type LicenseStatusAdmin,
 } from "../../shared/license";
 import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
 import {
@@ -43,7 +43,7 @@ async function startCore(
     CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
       { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
     ]),
-    NUXT_LICENSE_SERVER_URL: stub.baseUrl,
+    CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
     NUXT_LICENSE_CACHE_SECONDS: String(cacheSeconds),
     CTXFLOW_INSTANCE_ADMINS: adminEmail,
     ...env,
@@ -64,10 +64,10 @@ async function newLicense(over: Record<string, unknown> = {}): Promise<string> {
   return key;
 }
 
-async function status(core: RunningServer): Promise<LicenseStatusResponse> {
+async function status(core: RunningServer): Promise<LicenseStatusAdmin> {
   return (await (
     await getRaw(core, cookie, "/api/license")
-  ).json()) as LicenseStatusResponse;
+  ).json()) as LicenseStatusAdmin;
 }
 
 const post = (core: RunningServer, path: string, body: unknown = {}) =>
@@ -312,8 +312,19 @@ describe("license activation and renewal (V2)", () => {
     expect((await post(other, "/api/license/activate", { key })).status).toBe(
       403,
     );
-    expect((await status(other)).canManage).toBe(false);
-    expect((await status(other)).state).toBe("unlicensed");
+    // Not an admin: the reduced shape, without the instance id and the other admin fields.
+    const reduced = (await (
+      await getRaw(other, cookie, "/api/license")
+    ).json()) as Record<string, unknown>;
+    expect(reduced).toMatchObject({ canManage: false, state: "unlicensed" });
+    for (const field of [
+      "instanceId",
+      "clockSkewSeconds",
+      "keyFromEnv",
+      "lastRenewedAt",
+    ]) {
+      expect(reduced).not.toHaveProperty(field);
+    }
 
     // Unset (fail closed): nobody is an instance admin.
     const unset = await startCore({ CTXFLOW_INSTANCE_ADMINS: "" });

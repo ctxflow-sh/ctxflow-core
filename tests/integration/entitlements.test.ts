@@ -134,7 +134,7 @@ beforeAll(async () => {
   stub = await startLicenseStub();
   server = await startServer({
     NUXT_LICENSE_CACHE_SECONDS: "0",
-    NUXT_LICENSE_SERVER_URL: stub.baseUrl,
+    CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
     NUXT_ENTITLEMENTS_CACHE_SECONDS: "0",
     CTXFLOW_INSTANCE_ADMINS: INSTANCE_ADMIN_EMAIL,
     // The free plan takes its limits from here; the config never grants a feature.

@@ -19,6 +19,9 @@ const {
 } = useLicenseStatus();
 const { entitlements, refresh: refreshEntitlements } = useEntitlements();
 const canManage = useCanManageLicense();
+// Org action: the owner of the active organization (what `org-cert/refresh` checks), not an instance admin.
+const { can } = useOrgRole();
+const canRefreshOrg = computed(() => can({ organization: ["delete"] }));
 
 const featureLabels = computed(() =>
   Object.fromEntries(
@@ -101,7 +104,7 @@ const refreshOrg = () =>
       <Skeleton class="h-48 w-full" />
     </div>
     <LicensePanel
-      v-else-if="status && canManage"
+      v-else-if="status?.canManage"
       :status="status"
       :feature-labels="featureLabels"
       :busy="busy"
@@ -113,7 +116,7 @@ const refreshOrg = () =>
     <OrgPlanPanel
       v-if="entitlements"
       :entitlements="entitlements"
-      :can-refresh="canManage"
+      :can-refresh="canRefreshOrg"
       :busy="busy"
       :error="orgError"
       @refresh="refreshOrg"

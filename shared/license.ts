@@ -122,11 +122,29 @@ export const licenseStatusSchema = z.object({
 });
 export type LicenseStatus = z.infer<typeof licenseStatusSchema>;
 
-/** Body of `GET /api/license`: the status plus whether the caller is an instance admin (`CTXFLOW_INSTANCE_ADMINS`). */
-export const licenseStatusResponseSchema = licenseStatusSchema.extend({
-  canManage: z.boolean(),
+/** What every signed-in user sees: the status without the instance id, the clock skew value, the key source and the last renewal. */
+export const licenseStatusReducedSchema = licenseStatusSchema.omit({
+  instanceId: true,
+  clockSkewSeconds: true,
+  keyFromEnv: true,
+  lastRenewedAt: true,
 });
+export type LicenseStatusReduced = z.infer<typeof licenseStatusReducedSchema>;
+
+/**
+ * Body of `GET /api/license`: the full status for an instance admin (`canManage` true, see
+ * `CTXFLOW_INSTANCE_ADMINS`), the reduced one for everyone else.
+ */
+export const licenseStatusResponseSchema = z.discriminatedUnion("canManage", [
+  licenseStatusSchema.extend({ canManage: z.literal(true) }),
+  licenseStatusReducedSchema.extend({ canManage: z.literal(false) }),
+]);
 export type LicenseStatusResponse = z.infer<typeof licenseStatusResponseSchema>;
+/** The full shape, as an instance admin gets it. */
+export type LicenseStatusAdmin = Extract<
+  LicenseStatusResponse,
+  { canManage: true }
+>;
 
 /** Body of `POST /api/license/cert`: the cert as pasted (raw JSON text). */
 export const pasteCertBodySchema = z.object({

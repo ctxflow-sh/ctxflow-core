@@ -99,8 +99,6 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.
     databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",
-    // License server (NUXT_LICENSE_SERVER_URL). Changing it only changes who signs: the keyring decides trust.
-    licenseServerUrl: "https://license.ctxflow.sh",
     // Seconds a node keeps the license status in memory before it reads the database again.
     licenseCacheSeconds: 60,
     // Seconds a node keeps the Cloud plan of an organization (NUXT_ENTITLEMENTS_CACHE_SECONDS).

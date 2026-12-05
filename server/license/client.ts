@@ -55,9 +55,15 @@ export type ServerCall =
     }
   | { ok: false; reason: InstanceFailure };
 
+/** Base URL of the license server: `CTXFLOW_LICENSE_SERVER_URL`, read at run time (as on Workers), else the public one. */
+function licenseServerUrl(): string {
+  const url = process.env.CTXFLOW_LICENSE_SERVER_URL?.trim();
+  return (url || "https://license.ctxflow.sh").replace(/\/+$/, "");
+}
+
 /** POSTs `body` (already cut to the closed field list of the contract) to the license server. */
 async function post(path: string, body: unknown): Promise<ServerCall> {
-  const base = useRuntimeConfig().licenseServerUrl.replace(/\/+$/, "");
+  const base = licenseServerUrl();
   let res: Response;
   try {
     res = await fetch(`${base}${path}`, {
@@ -116,7 +122,7 @@ export async function requestOrgCert(
   instanceId: string,
   orgId: string,
 ): Promise<OrgCertCall> {
-  const base = useRuntimeConfig().licenseServerUrl.replace(/\/+$/, "");
+  const base = licenseServerUrl();
   const query = new URLSearchParams({ instance_id: instanceId, org_id: orgId });
   let res: Response;
   try {
