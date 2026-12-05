@@ -12,7 +12,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   deletes the organizations the user is alone in. New endpoints: `PATCH /api/projects/:id`,
   `DELETE /api/projects/:id`, `PATCH .../environments/:environmentId`, `DELETE /api/organization`,
   the `delete-impact` routes; Better Auth's organization delete is disabled and `delete-user` is on.
-  Migration `0077_org_deleted_marker`.
+  Migration `0078_org_deleted_marker`.
 
 - The record write line of a turn links to the record page (`records/detail?source=&id=`).
 - Every scrollbar of the web app has the same look, from the theme tokens: thin, transparent track,

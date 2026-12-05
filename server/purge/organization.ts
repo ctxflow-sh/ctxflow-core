@@ -12,12 +12,7 @@ import { markDeletedIn, notFoundError, type MarkedDeleted } from "./index";
 
 type Db = PostgresJsDatabase<typeof schema>;
 
-/**
- * Marks the organization deleted, cancels its pending invitations and moves every session
- * that had it active to the next live organization of its user. 404 when it is missing or already marked. Members keep their rows until the purge (an
- * operator can still undo it within the grace period) but lose access at once: every
- * organization-scoped read checks the marker.
- */
+/** `deleteOrganizationIn` in its own transaction, for callers outside a request. */
 export async function deleteOrganization(
   db: Db,
   organizationId: string,
@@ -28,7 +23,13 @@ export async function deleteOrganization(
   );
 }
 
-/** `deleteOrganization` inside the caller's transaction (it sets `app.tenant_id` itself). */
+/**
+ * Marks the organization deleted, cancels its pending invitations and moves every session that
+ * had it active to the next live organization of its user (or none). 404 when it is missing or
+ * already marked. Members keep their rows until the purge (an operator can still undo it within
+ * the grace period) but lose access at once: every organization-scoped read checks the marker.
+ * Sets `app.tenant_id` itself, in the caller's transaction.
+ */
 export async function deleteOrganizationIn(
   tx: TenantTx,
   organizationId: string,
