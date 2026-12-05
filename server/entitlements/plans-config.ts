@@ -36,7 +36,7 @@ function load(raw: string | undefined): Loaded {
  * The plans config of this process, parsed once per distinct value; null when it is not set. A value
  * that is set but invalid throws (logged once): on Node the core does not start
  * (`server/plugins/plans-config.ts`), on Workers every request fails with 500
- * (`server/middleware/license-env.ts`).
+ * (`server/middleware/license-env.ts`). In dev it is logged once and then treated as absent.
  */
 export function getPlansConfig(): PlansConfig | null {
   const raw = process.env.CTXFLOW_PLANS_CONFIG?.trim() || undefined;
@@ -46,6 +46,9 @@ export function getPlansConfig(): PlansConfig | null {
       log.error(cached.failure.message, {}, cached.failure.cause);
     }
   }
-  if ("failure" in cached) throw cached.failure;
+  if ("failure" in cached) {
+    if (import.meta.dev) return null;
+    throw cached.failure;
+  }
   return cached.config;
 }

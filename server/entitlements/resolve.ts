@@ -130,12 +130,13 @@ async function orgCertOf(
 
 /**
  * Entitlements of a request (its session's active organization) or of an organization id.
- * The session is read first (401), so an unauthenticated request causes no license read.
- * Precedence: a valid instance cert (`active` or `grace`) gives its features to every org; else a
- * valid org cert of this org; else the `free` plan. An org cert is read only after `requireTenant`
- * (401, 409 or 403 as `requirePermission`), so a removed member never sees the plan of the org. A
- * session without an active organization gets `free` (no org cert to look for). The instance cert
- * path does no entitlement read per call beyond the per-node caches.
+ * The session is read first (401), so an unauthenticated request causes no license read. A session
+ * with an active organization is always membership-checked (`requireTenant`: 401, 409 or 403 as
+ * `requirePermission`), on every path, so a removed member never gets the plan of the org, not even
+ * the instance features. Then: a valid instance cert (`active` or `grace`) gives its features to
+ * every org; else a valid org cert of this org; else the `free` plan. A session without an active
+ * organization gets the instance features or `free`. Beyond the session and the membership read, the
+ * instance cert path does no entitlement read per call (per-node caches).
  *
  * An organization id skips the session and the membership check: only trusted server code (tasks,
  * never a value from a request) may pass one.
@@ -145,14 +146,14 @@ export async function getEntitlements(
 ): Promise<Entitlements> {
   const event = typeof target === "object" && target !== null ? target : null;
   const auth = event === null ? undefined : await requireSession(event);
+  let orgId = typeof target === "string" ? target : null;
+  if (event !== null && auth?.session.activeOrganizationId) {
+    orgId = (await requireTenant(event, auth)).tenantId;
+  }
   const { status, payload, maxSeenNow } = await getLicenseCert();
   const now = nowSeconds();
   if (payload !== null && isLive(payload, now, maxSeenNow)) {
     return fromCert(payload);
-  }
-  let orgId = typeof target === "string" ? target : null;
-  if (event !== null && auth?.session.activeOrganizationId) {
-    orgId = (await requireTenant(event, auth)).tenantId;
   }
   if (orgId === null) return freePlan();
   const orgCert = await orgCertOf(orgId, status.instanceId);

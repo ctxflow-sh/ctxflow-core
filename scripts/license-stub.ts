@@ -137,6 +137,8 @@ interface OrgLicense {
   limits: Record<string, number>;
   /** Epoch seconds. */
   periodEnd: number;
+  /** Org id written into the cert when it is not the one asked for (tests a core that must refuse it). */
+  certOrgId?: string;
 }
 
 const orgLicenses = new Map<string, OrgLicense>();
@@ -149,7 +151,7 @@ function orgCertFor(orgId: string, license: OrgLicense): string {
     license_id: license.id,
     scope: "org",
     instance_id: license.instanceId,
-    org_id: orgId,
+    org_id: license.certOrgId ?? orgId,
     plan: license.plan,
     features: license.features,
     limits: license.limits,
@@ -297,6 +299,8 @@ const orgLicenseBody = z.object({
   limits: z.record(z.string(), z.number().int().nonnegative()).optional(),
   /** Epoch seconds: the end of the paid period, and so the `exp` of the cert. */
   period_end: z.number().int().positive().optional(),
+  /** The org the cert names, when it must differ from `org_id` (the one the core asks for). */
+  cert_org_id: z.string().min(1).optional(),
 });
 
 const controlServer = createServer((req, res) => {
@@ -332,6 +336,7 @@ const controlServer = createServer((req, res) => {
           features: input.features ?? [],
           limits: input.limits ?? {},
           periodEnd: input.period_end ?? serverNow() + 30 * DAY,
+          certOrgId: input.cert_org_id,
         });
         return reply(res, 200, {});
       }

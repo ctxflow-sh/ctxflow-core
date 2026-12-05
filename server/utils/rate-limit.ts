@@ -10,8 +10,10 @@ const MAX_KEYS = 10_000;
 const windows = new Map<string, Window>();
 
 /**
- * Simple fixed-window limit, in memory and per node: throws 429 once `key` was used more than `max`
- * times in `windowMs`. With several nodes the effective limit is `max` per node. Meant for cheap
+ * Simple fixed-window limit, in memory and per node (per isolate on Workers): throws 429 once `key`
+ * was used more than `max` times in `windowMs`. With several nodes the effective limit is `max` per
+ * node. Keyed by the client address: behind a proxy `CTXFLOW_TRUSTED_IP_HEADER` must be set,
+ * otherwise every client shares the address of the proxy and so one bucket. Meant for cheap
  * protection of an unauthenticated route, not for billing-grade accounting.
  */
 export function limitRate(key: string, max: number, windowMs: number): void {

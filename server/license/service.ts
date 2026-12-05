@@ -48,6 +48,12 @@ export interface LicenseSnapshot {
   license: LicenseRow | null;
 }
 
+/** The instance id, read without writing; null before the first start created the row. */
+export async function readInstanceId(db: Db): Promise<string | null> {
+  const [row] = await db.select({ id: instance.id }).from(instance);
+  return row?.id ?? null;
+}
+
 /** Reads (and touches) the instance row and the stored license. */
 export async function loadSnapshot(db: Db): Promise<LicenseSnapshot> {
   const row = await touchInstance(db, nowSeconds());

@@ -23,6 +23,7 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
+import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 
 // Name of the paid feature of the test build (server/ee/test-feature.ts).
@@ -48,6 +49,8 @@ const key = newKey();
 
 let admin: postgres.Sql;
 let server: RunningServer;
+let stub: LicenseStub;
+let orgB = "";
 let instanceId = "";
 let cookieA = "";
 let cookieB = "";
@@ -124,8 +127,10 @@ async function entitlements(cookie: string): Promise<EntitlementsResponse> {
 
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
+  stub = await startLicenseStub();
   server = await startServer({
     NUXT_LICENSE_CACHE_SECONDS: "0",
+    NUXT_LICENSE_SERVER_URL: stub.baseUrl,
     NUXT_ENTITLEMENTS_CACHE_SECONDS: "0",
     // The free plan takes its limits from here; the config never grants a feature.
     CTXFLOW_PLANS_CONFIG: JSON.stringify({
@@ -133,13 +138,16 @@ beforeAll(async () => {
     }),
     CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
       { alg: "Ed25519", kid: key.kid, publicKey: key.publicKey },
+      { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
     ]),
   });
   const tenantA = await seedTenant(admin, "ent-a");
   orgA = tenantA.tenantId;
   tenantAForSessions = tenantA;
   cookieA = await seedSession(admin, tenantA);
-  cookieB = await seedSession(admin, await seedTenant(admin, "ent-b"));
+  const tenantB = await seedTenant(admin, "ent-b");
+  orgB = tenantB.tenantId;
+  cookieB = await seedSession(admin, tenantB);
   instanceId = (
     (await (
       await getRaw(server, cookieA, "/api/license")
@@ -155,6 +163,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   server?.process.kill("SIGTERM");
+  stub?.process.kill("SIGTERM");
   await admin?.end();
 });
 
@@ -188,12 +197,20 @@ describe("entitlements over HTTP (V3)", () => {
     );
   });
 
-  it("cloud: an org cert pushed to the core gives that org the feature, and no other", async () => {
-    const res = await pushOrgCert(
-      orgCert(orgA, { limits: { max_members: 3 } }),
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ orgId: orgA });
+  it("cloud: the license server pushes an org cert, and only that org gets the feature", async () => {
+    await stub.control("/control/org-license", {
+      org_id: orgA,
+      instance_id: instanceId,
+      plan: "team",
+      features: [FEATURE],
+      limits: { max_members: 3 },
+    });
+    expect(
+      await stub.control("/control/push-org-cert", {
+        org_id: orgA,
+        core_url: server.baseUrl,
+      }),
+    ).toEqual({ status: 200 });
     expect((await paid(cookieA)).status).toBe(200);
     await expectNotLicensed(cookieB);
     expect(await entitlements(cookieA)).toEqual({
@@ -204,7 +221,52 @@ describe("entitlements over HTTP (V3)", () => {
     expect(await entitlements(cookieB)).toEqual(FREE);
   });
 
-  it("cloud: an org cert for another org or another instance is rejected", async () => {
+  it("cloud: the owner pulls the org cert, a member cannot, and a cert of another org is refused", async () => {
+    const refresh = (cookie: string) =>
+      sendJson(server, cookie, "POST", "/api/license/org-cert/refresh", {});
+    const memberOfA = await seedSession(
+      admin,
+      tenantAForSessions,
+      undefined,
+      "member",
+    );
+    await stub.control("/control/org-license", {
+      org_id: orgA,
+      instance_id: instanceId,
+      plan: "team",
+      features: [FEATURE],
+    });
+    expect((await refresh(memberOfA)).status).toBe(403);
+    await expectNotLicensed(cookieA);
+    const owner = await refresh(cookieA);
+    expect(owner.status).toBe(200);
+    expect(await owner.json()).toEqual({ orgId: orgA });
+    expect((await paid(cookieA)).status).toBe(200);
+    await expectNotLicensed(cookieB);
+
+    // The license server answers a request for org A with a cert that names org B.
+    await admin`delete from licensing.org_license`;
+    await stub.control("/control/org-license", {
+      org_id: orgA,
+      cert_org_id: orgB,
+      instance_id: instanceId,
+      plan: "team",
+      features: [FEATURE],
+    });
+    const mismatch = await refresh(cookieA);
+    expect(mismatch.status).toBe(400);
+    expect(
+      ((await mismatch.json()) as { data?: { reason?: string } }).data?.reason,
+    ).toBe("wrong_org");
+    const [{ n }] = await admin<
+      { n: number }[]
+    >`select count(*)::int as n from licensing.org_license`;
+    expect(n).toBe(0);
+    await expectNotLicensed(cookieA);
+    await expectNotLicensed(cookieB);
+  });
+
+  it("cloud: an org cert for an unknown org, another instance or the wrong scope is rejected", async () => {
     const reason = async (res: Response) =>
       ((await res.json()) as { data?: { reason?: string } }).data?.reason;
     const other = await pushOrgCert(orgCert("org-that-does-not-exist"));

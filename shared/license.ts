@@ -94,7 +94,7 @@ export type CertRejection = (typeof CERT_REJECTIONS)[number];
 
 /** State of the license (computed from `exp`, `sub_end` and the clock; never stored). */
 export const LICENSE_STATES = [
-  "community",
+  "unlicensed",
   "active",
   "grace",
   "expired",
@@ -184,7 +184,7 @@ export const LICENSE_CALL_FAILURES = [
   /** Nothing to renew: the instance has no renewal token. */
   "not_activated",
   /** 404: the license server has no license for this organization. */
-  "no_org_license",
+  "not_found",
 ] as const;
 export type LicenseCallFailure = (typeof LICENSE_CALL_FAILURES)[number];
 

@@ -6,11 +6,14 @@ export interface FeatureDef {
 
 /**
  * Paid features this version ships. A feature is added here by the change that delivers it, never
- * before. Names only: which plan has a feature comes from the cert or from the private plans config.
+ * before. Names only: which plan has a feature comes from the signed cert only; the plans config never grants a feature.
  */
 export const FEATURES: readonly FeatureDef[] = [];
 
-/** Names of the limits. Values come from the cert (self-hosted) or the plans config (Cloud); no key means no limit. */
+/**
+ * Names of the limits. Values come from the cert of the license (instance or org); the optional plans
+ * config sets them for the unlicensed `free` plan only. A name that has no value has no limit.
+ */
 export const LIMIT_NAMES = [
   "spans_per_month",
   "spans_hard_cap_factor",

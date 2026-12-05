@@ -158,7 +158,7 @@ describe("license activation and renewal (V2)", () => {
   it("(b) activates with a key and with an activation token to the same state", async () => {
     const key = await newLicense();
     const core = await startCore();
-    expect((await status(core)).state).toBe("community");
+    expect((await status(core)).state).toBe("unlicensed");
     expect((await post(core, "/api/license/activate", { key })).status).toBe(
       200,
     );
@@ -166,7 +166,7 @@ describe("license activation and renewal (V2)", () => {
 
     await admin`delete from licensing.instance_license`;
     await admin`delete from licensing.license_iat_seen`;
-    expect((await status(core)).state).toBe("community");
+    expect((await status(core)).state).toBe("unlicensed");
     const { activation_token } = z
       .object({ activation_token: z.string() })
       .parse(await stub.control("/control/activation-token", { key }));
@@ -308,7 +308,7 @@ describe("license activation and renewal (V2)", () => {
       409,
       "max_instances",
     );
-    expect((await status(core)).state).toBe("community");
+    expect((await status(core)).state).toBe("unlicensed");
 
     const key = await newLicense();
     expect((await post(core, "/api/license/activate", { key })).status).toBe(

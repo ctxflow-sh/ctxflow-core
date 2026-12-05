@@ -128,7 +128,7 @@ async function expectRejected(
   expect(res.status).toBe(code);
   const body = (await res.json()) as { data?: { reason?: string } };
   expect(body.data?.reason).toBe(reason);
-  expect((await status()).state).toBe("community");
+  expect((await status()).state).toBe("unlicensed");
 }
 
 /** Forgets the stored cert and the highest iat seen, so a test can start from a clean license. */
@@ -164,9 +164,9 @@ afterAll(async () => {
 });
 
 describe("license cert (V1)", () => {
-  it("starts as community with a stable instance id", async () => {
+  it("starts as unlicensed with a stable instance id", async () => {
     const first = await status();
-    expect(first.state).toBe("community");
+    expect(first.state).toBe("unlicensed");
     expect(first.instanceId).toMatch(/^inst_[0-9a-f]{32}$/);
     expect((await status()).instanceId).toBe(first.instanceId);
   });
