@@ -55,6 +55,12 @@ export const evidenceEvent = pgTable(
     payload: jsonb("payload").notNull(),
     hash: text("hash").notNull(),
     prevHash: text("prev_hash"),
+    /**
+     * Set when the row is a tombstone (end-user erasure, ADR-021): `payload` is replaced and
+     * `trace_id`, `span_id` and `event_time` are null; `hash`, `content_hash`, `seq` and
+     * `received_at` stay, so the chain still links. Only `ctxflow_erasure_step` writes it.
+     */
+    redactedAt: timestamp("redacted_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({

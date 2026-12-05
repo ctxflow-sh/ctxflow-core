@@ -8,9 +8,10 @@
  * per UTC day (see `knownContent`), so a prefix cut at a day boundary keeps every remaining span
  * next to its resource and scope.
  */
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  endUserTrace,
   evidenceChainFloor,
   evidenceChainHead,
   evidenceEvent,
@@ -79,6 +80,73 @@ function utcDayStart(at: Date): Date {
   return new Date(
     Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()),
   );
+}
+
+/**
+ * Payload of a tombstone (end-user erasure, ADR-021): what the database writes in place of the
+ * payload of a span row (`ctxflow_erasure_step`, migration 0079). Never a hash input again: the
+ * row is verified by its stored `hash`.
+ */
+export const TOMBSTONE_PAYLOAD = { redacted: true } as const;
+
+const spanAttributesSchema = z.object({
+  span: z.object({
+    attributes: z
+      .array(z.object({ key: z.string(), value: z.unknown() }))
+      .optional(),
+  }),
+});
+const stringValueSchema = z.object({ stringValue: z.string() });
+
+/** Attributes that name an end user (ADR-021): the lookup of `end_user_trace` is made from them. */
+const END_USER_KEYS: ReadonlySet<string> = new Set(["user.id", "enduser.id"]);
+/** Longest user id the lookup keeps (the erasure search takes ids up to the same size). */
+const MAX_END_USER_BYTES = 1024;
+
+/**
+ * Lookup rows of the spans of a batch: one per (user id, trace), with the first `seq` of the batch
+ * that names the user in the trace. Reads only the span attributes `user.id` and `enduser.id`
+ * (string values); an empty batch result costs nothing. `firstSeq` is the `seq` of `spans[0]`.
+ */
+function endUserRows(
+  ctx: LedgerContext,
+  spans: readonly PreparedEvent[],
+  firstSeq: number,
+): (typeof endUserTrace.$inferInsert)[] {
+  const rows = new Map<string, typeof endUserTrace.$inferInsert>();
+  spans.forEach((event, i) => {
+    // Cheap test on the canonical text first: most spans name no user.
+    if (
+      event.traceId === null ||
+      !(
+        event.canonical.includes('"user.id"') ||
+        event.canonical.includes('"enduser.id"')
+      )
+    ) {
+      return;
+    }
+    const parsed = spanAttributesSchema.safeParse(event.payload);
+    if (!parsed.success) return;
+    for (const attribute of parsed.data.span.attributes ?? []) {
+      if (!END_USER_KEYS.has(attribute.key)) continue;
+      const value = stringValueSchema.safeParse(attribute.value);
+      if (!value.success) continue;
+      const userRef = value.data.stringValue;
+      if (userRef === "" || Buffer.byteLength(userRef) > MAX_END_USER_BYTES) {
+        continue;
+      }
+      const key = `${userRef}\0${event.traceId}`;
+      if (!rows.has(key)) {
+        rows.set(key, {
+          ...ctx,
+          userRef,
+          traceId: event.traceId,
+          firstSeq: firstSeq + i,
+        });
+      }
+    }
+  });
+  return [...rows.values()];
 }
 
 /** Rows per read page of `verifyChain`. */
@@ -284,9 +352,18 @@ export function appendSpans(
       if (prepared.spans.length > 0) {
         await countSpans(tx, ctx, receivedAt, prepared.spans.length);
       }
+      // Spans are the last events of the batch, in batch order.
+      const first = seq - prepared.spans.length + 1;
+      // The trace lookup of the end users named in the spans (ADR-021), in the same transaction;
+      // a trigger adds the trace to a pending erasure of the user. Before the hooks, which read it.
+      const users = endUserRows(ctx, prepared.spans, first);
+      for (let i = 0; i < users.length; i += INSERT_BATCH) {
+        await tx
+          .insert(endUserTrace)
+          .values(users.slice(i, i + INSERT_BATCH))
+          .onConflictDoNothing();
+      }
       if (onAppend !== undefined) {
-        // Spans are the last events of the batch, in batch order.
-        const first = seq - prepared.spans.length + 1;
         await onAppend(
           tx,
           prepared.spans.map((_, i) => first + i),
@@ -335,6 +412,7 @@ export async function traceSpanTree(
         chainFilterEvent(ctx),
         eq(evidenceEvent.traceId, traceId),
         eq(evidenceEvent.kind, "span"),
+        isNull(evidenceEvent.redactedAt),
       ),
     )
     .orderBy(asc(evidenceEvent.seq))
@@ -362,6 +440,31 @@ interface VerifyState {
   lenientUntil: Date | null;
 }
 
+/**
+ * Checks a tombstone (end-user erasure): the payload is gone, so the row is not recomputed. Its
+ * stored `hash` stays in the chain because the next row's `prev_hash` must equal it (checked on
+ * that row).
+ */
+function verifyTombstone(
+  row: EvidenceRow,
+  state: VerifyState,
+): ChainVerification | null {
+  const stored = jsonValueSchema.safeParse(row.payload);
+  if (
+    row.kind !== "span" ||
+    !stored.success ||
+    canonicalJson(stored.data) !== canonicalJson(TOMBSTONE_PAYLOAD) ||
+    row.traceId !== null ||
+    row.spanId !== null ||
+    row.eventTime !== null
+  ) {
+    return { ok: false, seq: row.seq, reason: "malformed tombstone" };
+  }
+  state.prevHash = row.hash;
+  state.expectedSeq += 1;
+  return null;
+}
+
 /** Checks one row against `state`; returns the failure, or null and moves `state` past the row. */
 function verifyRow(
   ctx: LedgerContext,
@@ -380,6 +483,7 @@ function verifyRow(
   if (row.kind !== "span" && row.kind !== "resource" && row.kind !== "scope") {
     return bad("unknown kind");
   }
+  if (row.redactedAt !== null) return verifyTombstone(row, state);
   const payload = jsonValueSchema.safeParse(row.payload);
   if (!payload.success) return bad("payload is not JSON");
   const canonical = canonicalJson(payload.data);

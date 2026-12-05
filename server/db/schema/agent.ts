@@ -734,6 +734,13 @@ export const evidenceLink = pgTable(
       ],
     }),
     environmentFk("evidence_link_environment_fk", t),
+    // Serves the erasure of a trace set (by the `seq` of its spans); ADR-021.
+    index("evidence_link_seq_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.seq,
+    ),
   ],
 );
 

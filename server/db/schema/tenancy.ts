@@ -205,7 +205,7 @@ export const purgeAudit = pgTable(
     ),
     check(
       "purge_audit_scope_ck",
-      sql`${table.scope} in ('environment', 'project', 'organization')`,
+      sql`${table.scope} in ('environment', 'project', 'organization', 'end_user')`,
     ),
     index("purge_audit_tenant_idx").on(table.tenantId, table.requestedAt),
   ],

@@ -81,9 +81,13 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
     });
     const cookie = await seedSession(admin, tenant);
     const env = tenant.environmentId;
-    await admin`
-      update evidence_event set received_at = date_trunc('day', now()) - interval '10 days' + interval '12 hours'
-      where environment_id = ${env}`;
+    // The fixture rewrites ledger rows, which the append-only guard refuses: replica mode (superuser) skips it.
+    await admin.begin(async (tx) => {
+      await tx`set local session_replication_role = replica`;
+      await tx`
+        update evidence_event set received_at = date_trunc('day', now()) - interval '10 days' + interval '12 hours'
+        where environment_id = ${env}`;
+    });
     await admin`
       update span_text set received_at = date_trunc('day', now()) - interval '10 days' + interval '12 hours'
       where environment_id = ${env}`;

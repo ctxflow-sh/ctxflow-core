@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, lte, max } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, max } from "drizzle-orm";
 import {
   EXPORT_FORMAT_VERSION,
   csvRecord,
@@ -12,6 +12,8 @@ import {
   type ExportTextLine,
 } from "#shared/project-export";
 import {
+  endUserErasure,
+  endUserErasureTrace,
   environment,
   evidenceEvent,
   project,
@@ -19,6 +21,7 @@ import {
 } from "../../../db/schema";
 import { nextUtcDayStart, retryAfterSeconds } from "#shared/limits";
 import { consumeDaily } from "../../../limits";
+import { TOMBSTONE_PAYLOAD } from "../../../ledger";
 import { log } from "../../../log";
 import { holdUntilSettled } from "../../../utils/request-scope";
 
@@ -40,6 +43,44 @@ function page<T>(
 ): Promise<T> {
   return withTenant(ctx, fn, { projectId: ctx.projectId, snapshot: true });
 }
+
+/**
+ * The traces of a pending end-user erasure among `traceIds` (hidden, not yet erased), with the
+ * time of the request: the export must not show what the app hides.
+ */
+async function hiddenTraces(
+  ctx: Ctx,
+  environmentId: string,
+  traceIds: readonly string[],
+): Promise<Map<string, Date>> {
+  if (traceIds.length === 0) return new Map();
+  const rows = await page(ctx, (tx) =>
+    tx
+      .select({
+        traceId: endUserErasureTrace.traceId,
+        requestedAt: endUserErasure.requestedAt,
+      })
+      .from(endUserErasureTrace)
+      .innerJoin(
+        endUserErasure,
+        eq(endUserErasure.id, endUserErasureTrace.erasureId),
+      )
+      .where(
+        and(
+          eq(endUserErasureTrace.tenantId, ctx.tenantId),
+          eq(endUserErasureTrace.projectId, ctx.projectId),
+          eq(endUserErasureTrace.environmentId, environmentId),
+          inArray(endUserErasureTrace.traceId, [...traceIds]),
+        ),
+      ),
+  );
+  return new Map(rows.map((r) => [r.traceId, r.requestedAt]));
+}
+
+/** The ids of the traces of `rows`. */
+const tracesOf = (rows: readonly { traceId: string | null }[]): string[] => [
+  ...new Set(rows.flatMap((r) => (r.traceId === null ? [] : [r.traceId]))),
+];
 
 /** Pages of the ledger rows of one environment, by `seq`. */
 async function* eventPages(
@@ -68,20 +109,28 @@ async function* eventPages(
     const last = rows.at(-1);
     if (last === undefined) return;
     after = last.seq;
-    yield rows.map((r) => ({
-      type: "event",
-      environment_id: r.environmentId,
-      seq: r.seq,
-      kind: r.kind,
-      received_at: r.receivedAt.toISOString(),
-      event_time: r.eventTime?.toISOString() ?? null,
-      trace_id: r.traceId,
-      span_id: r.spanId,
-      payload: r.payload,
-      hash: r.hash,
-      prev_hash: r.prevHash,
-      content_hash: r.contentHash,
-    }));
+    const hidden = await hiddenTraces(ctx, environmentId, tracesOf(rows));
+    yield rows.map((r): ExportEventLine => {
+      // A tombstone, or a row of a pending erasure shown as one: never the payload or the ids.
+      const hiddenAt =
+        r.redactedAt ??
+        (r.traceId === null ? undefined : hidden.get(r.traceId));
+      return {
+        type: "event",
+        environment_id: r.environmentId,
+        seq: r.seq,
+        kind: r.kind,
+        received_at: r.receivedAt.toISOString(),
+        event_time: hiddenAt ? null : (r.eventTime?.toISOString() ?? null),
+        trace_id: hiddenAt ? null : r.traceId,
+        span_id: hiddenAt ? null : r.spanId,
+        payload: hiddenAt ? TOMBSTONE_PAYLOAD : r.payload,
+        hash: r.hash,
+        prev_hash: r.prevHash,
+        content_hash: r.contentHash,
+        redacted_at: hiddenAt?.toISOString() ?? null,
+      };
+    });
     if (rows.length < PAGE_SIZE) return;
   }
 }
@@ -113,21 +162,24 @@ async function* textPages(
     const last = rows.at(-1);
     if (last === undefined) return;
     after = last.id;
-    yield rows.map((r) => ({
-      type: "text",
-      environment_id: r.environmentId,
-      seq: r.seq,
-      trace_id: r.traceId,
-      span_id: r.spanId,
-      location: r.location,
-      position: r.position,
-      key: r.key,
-      value: r.value,
-      bytes: r.bytes,
-      truncated: r.truncated,
-      received_at: r.receivedAt.toISOString(),
-      expired_at: r.expiredAt?.toISOString() ?? null,
-    }));
+    const hidden = await hiddenTraces(ctx, environmentId, tracesOf(rows));
+    yield rows
+      .filter((r) => !hidden.has(r.traceId))
+      .map((r) => ({
+        type: "text",
+        environment_id: r.environmentId,
+        seq: r.seq,
+        trace_id: r.traceId,
+        span_id: r.spanId,
+        location: r.location,
+        position: r.position,
+        key: r.key,
+        value: r.value,
+        bytes: r.bytes,
+        truncated: r.truncated,
+        received_at: r.receivedAt.toISOString(),
+        expired_at: r.expiredAt?.toISOString() ?? null,
+      }));
     if (rows.length < PAGE_SIZE) return;
   }
 }

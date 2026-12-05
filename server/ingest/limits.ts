@@ -41,7 +41,16 @@ function isUnknownKey(key: string): boolean {
 }
 
 /**
- * Leaves out, before any other check, the unknown `ctxflow.*` keys, the `ctxflow_core.*` keys and the keys longer than
+ * Keys a resource never keeps (ADR-021): a resource is stored once and shared by many spans, so
+ * it cannot be erased for one user. `user.id` and `enduser.id` belong on the span.
+ */
+export const RESOURCE_IGNORED_KEYS: ReadonlySet<string> = new Set([
+  "user.id",
+  "enduser.id",
+]);
+
+/**
+ * Leaves out, before any other check, the keys of `dropKeys` (counted as `unknown_key`), the unknown `ctxflow.*` keys, the `ctxflow_core.*` keys and the keys longer than
  * {@link MAX_KEY_LENGTH}. What is left out here is never checked nor stored, so it cannot reject
  * the request or keep content. Every other attribute goes through the content check and the
  * semantic conventions, whatever its position.
@@ -49,9 +58,10 @@ function isUnknownKey(key: string): boolean {
 export function trimKeys(
   list: readonly KeyValue[],
   tally: IgnoredTally,
+  dropKeys: ReadonlySet<string> = new Set(),
 ): Trimmed {
   const kept = list.filter((attribute) => {
-    if (isUnknownKey(attribute.key)) {
+    if (dropKeys.has(attribute.key) || isUnknownKey(attribute.key)) {
       addIgnored(tally, "unknown_key", attribute.key);
       return false;
     }

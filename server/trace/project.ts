@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
+  endUserErasureTrace,
   evidenceEvent,
   spanProjection,
   spanProjectionCursor,
@@ -55,15 +56,48 @@ function duration(start: string, end: string): number | null {
     return null;
   return Number(delta) / 1e6;
 }
+/**
+ * The span events to project: tombstones (end-user erasure, ADR-021) have no payload, and the
+ * traces of a pending erasure stay hidden, so neither the append hook nor the backfill brings
+ * them back.
+ */
+async function projectable(
+  tx: TenantTx,
+  chain: LedgerContext,
+  events: Event[],
+): Promise<Event[]> {
+  const live = events.filter((e) => e.kind === "span" && e.redactedAt === null);
+  const traceIds = [
+    ...new Set(live.flatMap((e) => (e.traceId === null ? [] : [e.traceId]))),
+  ];
+  if (traceIds.length === 0) return live;
+  const erased = new Set(
+    (
+      await tx
+        .select({ traceId: endUserErasureTrace.traceId })
+        .from(endUserErasureTrace)
+        .where(
+          and(
+            eq(endUserErasureTrace.tenantId, chain.tenantId),
+            eq(endUserErasureTrace.projectId, chain.projectId),
+            eq(endUserErasureTrace.environmentId, chain.environmentId),
+            inArray(endUserErasureTrace.traceId, traceIds),
+          ),
+        )
+    ).map((r) => r.traceId),
+  );
+  return live.filter((e) => e.traceId === null || !erased.has(e.traceId));
+}
 /** Project safe span metadata, keeping the latest receipt for each span. */
 export async function projectEvents(
   tx: TenantTx,
   chain: LedgerContext,
   events: Event[],
 ) {
-  const spans = events
-    .filter((e) => e.kind === "span")
-    .map((e) => ({ event: e, payload: spanEventSchema.parse(e.payload) }));
+  const spans = (await projectable(tx, chain, events)).map((e) => ({
+    event: e,
+    payload: spanEventSchema.parse(e.payload),
+  }));
   if (!spans.length) return;
   const [rs, ss] = await Promise.all([
     latestStoredContent(

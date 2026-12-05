@@ -35,7 +35,7 @@ export function describeError(error: unknown): string {
 }
 
 /** Postgres or driver code of the innermost error (`23505`, `ECONNRESET`...), if it has one. */
-function innermostCode(error: unknown): string | undefined {
+export function innermostCode(error: unknown): string | undefined {
   let current: unknown = error;
   while (
     typeof current === "object" &&
