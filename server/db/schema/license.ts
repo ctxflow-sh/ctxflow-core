@@ -47,3 +47,12 @@ export const instanceLicense = pgTable(
   },
   (t) => [check("instance_license_singleton_ck", sql`${t.singleton}`)],
 );
+
+/**
+ * Highest `iat` ever accepted per license: an older cert of the same license is refused even after
+ * another license was stored in between.
+ */
+export const licenseIatSeen = pgTable("license_iat_seen", {
+  licenseId: text("license_id").primaryKey(),
+  maxIat: bigint("max_iat", { mode: "number" }).notNull(),
+});

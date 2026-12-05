@@ -1,18 +1,11 @@
-import { log } from "../log";
-import { installCert } from "../license/service";
+import { installEnvCert } from "../license/service";
+import { isWorkers } from "../utils/request-scope";
 
 /**
- * Installs the cert of `CTXFLOW_LICENSE_CERT` (raw JSON text) at startup. An invalid or older cert
- * is logged and ignored: the instance keeps what it had (or runs as community), it never fails to start.
+ * Installs `CTXFLOW_LICENSE_CERT` at startup on Node. On Workers a plugin runs in the global scope,
+ * where DB sockets and `crypto.randomUUID` are forbidden: there `server/middleware/license-env.ts`
+ * installs it on the first request.
  */
 export default defineNitroPlugin(async () => {
-  const raw = process.env.CTXFLOW_LICENSE_CERT;
-  if (raw === undefined || raw.trim() === "") return;
-  try {
-    const result = await runInScope(() => installCert(useDb(), raw.trim()));
-    if (!result.ok)
-      log.warn("license.env_cert_rejected", { reason: result.reason });
-  } catch (error) {
-    log.error("license.env_cert_failed", {}, error);
-  }
+  if (!isWorkers()) await installEnvCert();
 });

@@ -1,5 +1,5 @@
 {
-  "id": "62f13ae5-40c3-4310-a0c2-20ce780159a1",
+  "id": "804e3dad-ea92-410a-b7cf-30be522319df",
   "prevId": "a1f0efbe-0dcc-4f0e-a3af-965aac2ac845",
   "version": "7",
   "dialect": "postgresql",
@@ -7876,6 +7876,31 @@
           "value": "\"instance_license\".\"singleton\""
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.license_iat_seen": {
+      "name": "license_iat_seen",
+      "schema": "",
+      "columns": {
+        "license_id": {
+          "name": "license_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "max_iat": {
+          "name": "max_iat",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

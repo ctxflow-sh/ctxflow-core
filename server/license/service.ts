@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { CertRejection, LicenseStatus } from "#shared/license";
-import { instance, instanceLicense } from "../db/schema";
+import { log } from "../log";
+import { instance, instanceLicense, licenseIatSeen } from "../db/schema";
 import { activeKeyring } from "./keyring";
 import { licenseState } from "./state";
 import { verifyCert } from "./verify";
@@ -38,7 +39,9 @@ export async function readLicenseStatus(db: Db): Promise<LicenseStatus> {
   const { id, maxSeenNow } = await touchInstance(db, now);
   const [stored] = await db.select().from(instanceLicense);
   const verified = stored
-    ? await verifyCert(stored.certRaw, activeKeyring(), { instanceId: id })
+    ? await verifyCert(stored.certRaw, await activeKeyring(), {
+        instanceId: id,
+      })
     : null;
   const payload = verified?.ok ? verified.payload : null;
   const { state, subEndWarning } = licenseState(payload, now, maxSeenNow);
@@ -65,26 +68,64 @@ export type InstallResult =
  */
 export async function installCert(db: Db, raw: string): Promise<InstallResult> {
   const { id } = await touchInstance(db, nowSeconds());
-  const verified = await verifyCert(raw, activeKeyring(), { instanceId: id });
+  const verified = await verifyCert(raw, await activeKeyring(), {
+    instanceId: id,
+  });
   if (!verified.ok) return { ok: false, reason: verified.reason };
   const { license_id: licenseId, iat } = verified.payload;
-  // Atomic: the update applies only when the new cert is not older than the stored one.
-  const written = await db
-    .insert(instanceLicense)
-    .values({ certRaw: raw, licenseId, iat })
-    .onConflictDoUpdate({
-      target: instanceLicense.singleton,
-      set: {
-        certRaw: raw,
-        licenseId,
-        iat,
-        // A renewal token belongs to one license.
-        renewalToken: sql`case when ${instanceLicense.licenseId} = ${licenseId} then ${instanceLicense.renewalToken} else null end`,
-        updatedAt: sql`now()`,
-      },
-      setWhere: sql`${instanceLicense.licenseId} <> ${licenseId} or ${instanceLicense.iat} <= ${iat}`,
-    })
-    .returning({ licenseId: instanceLicense.licenseId });
-  if (written.length === 0) return { ok: false, reason: "older_cert" };
+  const written = await db.transaction(async (tx) => {
+    // The high-water `iat` of the license: older than it is refused, whatever was stored since.
+    const seen = await tx
+      .insert(licenseIatSeen)
+      .values({ licenseId, maxIat: iat })
+      .onConflictDoUpdate({
+        target: licenseIatSeen.licenseId,
+        set: { maxIat: iat },
+        setWhere: sql`${licenseIatSeen.maxIat} <= ${iat}`,
+      })
+      .returning({ licenseId: licenseIatSeen.licenseId });
+    if (seen.length === 0) return false;
+    await tx
+      .insert(instanceLicense)
+      .values({ certRaw: raw, licenseId, iat })
+      .onConflictDoUpdate({
+        target: instanceLicense.singleton,
+        set: {
+          certRaw: raw,
+          licenseId,
+          iat,
+          // A renewal token belongs to one license.
+          renewalToken: sql`case when ${instanceLicense.licenseId} = ${licenseId} then ${instanceLicense.renewalToken} else null end`,
+          updatedAt: sql`now()`,
+        },
+      });
+    return true;
+  });
+  if (!written) return { ok: false, reason: "older_cert" };
   return { ok: true, status: await readLicenseStatus(db) };
+}
+
+let envCert: Promise<void> | undefined;
+
+/**
+ * Installs the cert of `CTXFLOW_LICENSE_CERT` (raw JSON text), once per process or isolate. An invalid
+ * or older cert is logged and ignored: the instance keeps what it had, it never fails to start. On
+ * Workers it must run inside a request scope (a DB client), so it is called from a middleware.
+ */
+export function installEnvCert(): Promise<void> {
+  const raw = process.env.CTXFLOW_LICENSE_CERT?.trim();
+  if (raw === undefined || raw === "") return Promise.resolve();
+  envCert ??= (async () => {
+    try {
+      const result = await installCert(useDb(), raw);
+      if (!result.ok) {
+        log.warn("license.env_cert_rejected", { reason: result.reason });
+      }
+    } catch (error) {
+      // Try again on the next call (the database may not have been reachable).
+      envCert = undefined;
+      log.error("license.env_cert_failed", {}, error);
+    }
+  })();
+  return envCert;
 }

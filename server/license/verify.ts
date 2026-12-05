@@ -66,6 +66,15 @@ const VERIFIERS: Record<
   },
 };
 
+/** True for an object whose prototype is `Object.prototype` or null (what `JSON.parse` builds). */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 /** True when every value is a string, boolean, array, object or safe integer (no float, no null). */
 function hasAllowedValues(value: unknown): boolean {
   if (typeof value === "string" || typeof value === "boolean") return true;
@@ -116,9 +125,16 @@ export async function verifyCert(
   } catch {
     return reject("malformed");
   }
-  const envelope = certEnvelopeSchema.safeParse(json);
-  if (!envelope.success) return reject("malformed");
-  const { payload, signatures } = envelope.data;
+  // The payload is taken from the raw parse, never from a zod copy: the signed bytes must come
+  // from exactly what the signer canonicalized. Zod reads only the signatures.
+  if (!isPlainObject(json)) return reject("malformed");
+  const payload: unknown = json.payload;
+  if (!isPlainObject(payload)) return reject("malformed");
+  const parsedSignatures = certEnvelopeSchema.shape.signatures.safeParse(
+    json.signatures,
+  );
+  if (!parsedSignatures.success) return reject("malformed");
+  const signatures = parsedSignatures.data;
   if (signatures.length > MAX_CERT_SIGNATURES) {
     return reject("too_many_signatures");
   }

@@ -131,6 +131,12 @@ async function expectRejected(
   expect((await status()).state).toBe("community");
 }
 
+/** Forgets the stored cert and the highest iat seen, so a test can start from a clean license. */
+async function resetLicense(): Promise<void> {
+  await admin`delete from instance_license`;
+  await admin`delete from license_iat_seen`;
+}
+
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   server = await startServer({
@@ -147,7 +153,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await admin`delete from instance_license`;
+  await resetLicense();
   await admin`update instance set max_seen_now = 0`;
 });
 
@@ -282,14 +288,14 @@ describe("license cert (V1)", () => {
     });
 
     // grace: past exp, inside 14 days
-    await admin`delete from instance_license`;
+    await resetLicense();
     await postCert(
       makeCert(payload({ iat: now() - 10 * DAY, exp: now() - DAY })),
     );
     expect((await status()).state).toBe("grace");
 
     // expired: past exp + 14 days
-    await admin`delete from instance_license`;
+    await resetLicense();
     await postCert(
       makeCert(
         payload({ iat: now() - 40 * DAY, exp: now() - GRACE_SECONDS - DAY }),
@@ -298,7 +304,7 @@ describe("license cert (V1)", () => {
     expect((await status()).state).toBe("expired");
 
     // a clock moved back does not return active: the instance already saw a later time
-    await admin`delete from instance_license`;
+    await resetLicense();
     await postCert(makeCert(payload({ exp: now() + 3600 })));
     expect((await status()).state).toBe("active");
     await admin`update instance set max_seen_now = ${now() + 7200}`;
