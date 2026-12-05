@@ -8,12 +8,6 @@ const featureDefSchema = z.object({
 
 export type FeatureDef = z.infer<typeof featureDefSchema>;
 
-/**
- * Paid features this build ships. A feature is added here by the change that delivers it, never
- * before. Names only: the `free` plan never grants one.
- */
-export const FEATURES: readonly FeatureDef[] = [];
-
 /** Surfaces that are free in every plan and can never be gated. */
 const ALWAYS_FREE = [
   "ingest",
@@ -32,6 +26,29 @@ export type Gateable<N extends string> = N extends AlwaysFreeName ? never : N;
 export function isAlwaysFree(name: string): boolean {
   return (ALWAYS_FREE as readonly string[]).includes(name);
 }
+
+/**
+ * Checks a feature list: the type rejects an always-free literal name, and this throws at runtime
+ * for any other string that is always free.
+ */
+function defineFeatures<const T extends readonly FeatureDef[]>(
+  features: T & {
+    [K in keyof T]: { name: Gateable<T[K]["name"]>; label: string };
+  },
+): readonly FeatureDef[] {
+  for (const feature of features) {
+    if (isAlwaysFree(feature.name)) {
+      throw new Error(`"${feature.name}" is always free and cannot be gated`);
+    }
+  }
+  return features;
+}
+
+/**
+ * Paid features this build ships. A feature is added here by the change that delivers it, never
+ * before. Names only: the `free` plan never grants one.
+ */
+export const FEATURES = defineFeatures([]);
 
 /** Body of `GET /api/entitlements`. A limit that is absent has no limit. */
 export const entitlementsResponseSchema = z.object({

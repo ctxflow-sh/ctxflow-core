@@ -21,16 +21,15 @@
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
     "server/db/schema/*.ts": ["exports"],
-    "server/entitlements/resolve.ts": ["exports"],
-    "shared/entitlements.ts": ["exports", "types"]
+    "server/utils/require-feature.ts": ["exports"],
+    "app/components/app/FeatureGate.vue": ["files"],
+    "app/composables/useEntitlements.ts": ["files"],
+    "shared/entitlements.ts": ["exports"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",
     "server/db/migrations/**",
-    "app/components/ui/**",
-    "app/components/app/FeatureGate.vue",
-    "app/composables/useEntitlements.ts",
-    "server/utils/require-feature.ts"
+    "app/components/ui/**"
   ]
 }

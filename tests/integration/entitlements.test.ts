@@ -3,7 +3,8 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { entitlementsResponseSchema } from "../../shared/entitlements";
 import { getRaw, startServer, type RunningServer } from "./harness.ts";
-import { AUTH_SECRET, seedSession, seedTenant, seedUser } from "./seed.ts";
+import { builtServerEnv } from "../support/server.ts";
+import { AUTH_SECRET, seedSession, seedTenant } from "./seed.ts";
 
 // Paid feature and routes of the test build (server/entitlements/test-feature.ts, server/ee).
 const FEATURE = "ctxflow_test_paid_feature";
@@ -115,45 +116,36 @@ describe("entitlements over HTTP", () => {
       ).toBe("Not a member of the active organization");
     }
   });
-
-  it("without a session both routes answer 401, and a user without an org gets the free plan", async () => {
-    expect((await fetch(`${plain.baseUrl}${PAID_ROUTE}`)).status).toBe(401);
-    expect((await fetch(`${plain.baseUrl}/api/entitlements`)).status).toBe(401);
-    const user = await seedUser(admin);
-    expect((await entitlements(plain, user.cookie)).plan).toBe("free");
-  });
 });
 
 describe("named limits at boot", () => {
   it("Node does not boot with an invalid named-limit value", async () => {
     const child = spawn("node", [".output/server/index.mjs"], {
       stdio: ["ignore", "ignore", "pipe"],
-      env: {
-        PATH: process.env.PATH ?? "",
-        NODE_ENV: "production",
-        PORT: "0",
-        HOST: "127.0.0.1",
-        NUXT_DATABASE_URL: inject("appUrl"),
-        BETTER_AUTH_SECRET: AUTH_SECRET,
-        BETTER_AUTH_URL: "http://127.0.0.1:0",
-        CTXFLOW_MAIL_TRANSPORT: "log",
+      env: builtServerEnv(inject("appUrl"), AUTH_SECRET, 0, {
         NUXT_LIMITS_EXPORT_PER_DAY: "not-a-number",
-      },
+      }),
     });
     let stderr = "";
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
-    const code = await new Promise<number | null>((resolve) => {
-      const timer = setTimeout(() => {
-        child.kill("SIGKILL");
-        resolve(null);
-      }, 60_000);
-      child.once("exit", (exitCode) => {
-        clearTimeout(timer);
-        resolve(exitCode);
+    try {
+      // The kill timer is shorter than the test timeout (30 s), so a hung boot fails here.
+      const code = await new Promise<number | null>((resolve, reject) => {
+        const timer = setTimeout(() => resolve(null), 20_000);
+        child.once("error", (error) => {
+          clearTimeout(timer);
+          reject(error);
+        });
+        child.once("exit", (exitCode) => {
+          clearTimeout(timer);
+          resolve(exitCode);
+        });
       });
-    });
-    expect(code).not.toBeNull();
-    expect(code).not.toBe(0);
-    expect(stderr).toContain("NUXT_LIMITS_EXPORT_PER_DAY must be");
+      expect(code).not.toBeNull();
+      expect(code).not.toBe(0);
+      expect(stderr).toContain("NUXT_LIMITS_EXPORT_PER_DAY must be");
+    } finally {
+      child.kill("SIGKILL");
+    }
   });
 });

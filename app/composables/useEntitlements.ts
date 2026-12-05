@@ -7,9 +7,13 @@ import type { EntitlementsResponse } from "#shared/entitlements";
  */
 export function useEntitlements() {
   const fetcher = useRequestFetch();
+  const session = useSession();
+  const orgId = computed(() => session.value?.session.activeOrganizationId);
+  // The key holds the active organization, so switching it never shows the data of the old one.
   const { data, refresh } = useAsyncData<EntitlementsResponse>(
-    "entitlements",
+    () => `entitlements:${orgId.value ?? "none"}`,
     () => fetcher<EntitlementsResponse>("/api/entitlements"),
+    { watch: [orgId] },
   );
 
   function hasFeature(name: string): boolean {
