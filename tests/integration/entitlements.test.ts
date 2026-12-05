@@ -23,7 +23,7 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import { seedSession, seedTenant } from "./seed.ts";
+import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 
 // Name of the paid feature of the test build (server/ee/test-feature.ts).
 const FEATURE = "ctxflow_test_paid_feature";
@@ -52,13 +52,14 @@ let instanceId = "";
 let cookieA = "";
 let cookieB = "";
 let orgA = "";
+let tenantAForSessions: Tenant;
 
 /** A signed cert as raw JSON text. */
 function makeCert(over: Record<string, unknown>): string {
   const payload = {
     v: 1,
     license_id: "lic_ent",
-    mode: "self_hosted",
+    scope: "instance",
     instance_id: instanceId,
     plan: "team",
     features: [FEATURE],
@@ -85,6 +86,19 @@ async function pasteCert(cert: string): Promise<void> {
   });
   expect(res.status).toBe(200);
 }
+
+/** The license server's push of an org cert: no session, no origin; the signature is the credential. */
+async function pushOrgCert(cert: string): Promise<Response> {
+  return fetch(`${server.baseUrl}/api/license/org-cert`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cert }),
+  });
+}
+
+/** An org cert for `org` (this instance unless `over` says otherwise). */
+const orgCert = (org: string, over: Record<string, unknown> = {}): string =>
+  makeCert({ scope: "org", org_id: org, ...over });
 
 async function paid(cookie: string): Promise<Response> {
   return getRaw(server, cookie, ROUTE);
@@ -113,11 +127,9 @@ beforeAll(async () => {
   server = await startServer({
     NUXT_LICENSE_CACHE_SECONDS: "0",
     NUXT_ENTITLEMENTS_CACHE_SECONDS: "0",
-    // Cloud mode by configuration alone must give nothing: only a cloud cert does.
-    CTXFLOW_MODE: "cloud",
+    // The free plan takes its limits from here; the config never grants a feature.
     CTXFLOW_PLANS_CONFIG: JSON.stringify({
-      free: { features: [], limits: { max_projects: 1 } },
-      prices: {},
+      free: { limits: { max_projects: 1 } },
     }),
     CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
       { alg: "Ed25519", kid: key.kid, publicKey: key.publicKey },
@@ -125,6 +137,7 @@ beforeAll(async () => {
   });
   const tenantA = await seedTenant(admin, "ent-a");
   orgA = tenantA.tenantId;
+  tenantAForSessions = tenantA;
   cookieA = await seedSession(admin, tenantA);
   cookieB = await seedSession(admin, await seedTenant(admin, "ent-b"));
   instanceId = (
@@ -135,9 +148,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await admin`delete from instance_license`;
-  await admin`delete from license_iat_seen`;
-  await admin`delete from org_subscription`;
+  await admin`delete from licensing.instance_license`;
+  await admin`delete from licensing.license_iat_seen`;
+  await admin`delete from licensing.org_license`;
 });
 
 afterAll(async () => {
@@ -145,33 +158,27 @@ afterAll(async () => {
   await admin?.end();
 });
 
+const FREE: EntitlementsResponse = {
+  plan: "free",
+  features: [],
+  limits: { max_projects: 1 },
+};
+const PAID_FEATURES = [{ name: FEATURE, label: "Test paid feature" }];
+
 describe("entitlements over HTTP (V3)", () => {
-  it("self-hosted: 403 in community, 200 with a Team cert that has the feature", async () => {
+  it("self-hosted: 403 without a cert, 200 with an instance cert, for every org", async () => {
     await expectNotLicensed(cookieA);
-    expect(await entitlements(cookieA)).toEqual({
-      mode: "self_hosted",
-      plan: "community",
-      features: [],
-      limits: {},
-    });
+    expect(await entitlements(cookieA)).toEqual(FREE);
     await pasteCert(makeCert({ limits: { max_members: 5, unknown_limit: 9 } }));
     const res = await paid(cookieA);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
-    // The same cert gives the whole instance the feature, in any org.
     expect((await paid(cookieB)).status).toBe(200);
     expect(await entitlements(cookieA)).toEqual({
-      mode: "self_hosted",
       plan: "team",
-      features: [{ name: FEATURE, label: "Test paid feature" }],
+      features: PAID_FEATURES,
       limits: { max_members: 5 },
     });
-  });
-
-  it("self-hosted: a cert without the feature, or with an unknown one, gives nothing", async () => {
-    await pasteCert(makeCert({ features: ["not_in_the_catalog"] }));
-    await expectNotLicensed(cookieA);
-    expect((await entitlements(cookieA)).features).toEqual([]);
   });
 
   it("requires a session", async () => {
@@ -181,53 +188,52 @@ describe("entitlements over HTTP (V3)", () => {
     );
   });
 
-  it("cloud: org_subscription counts only with a cloud cert, per org", async () => {
-    await admin`insert into org_subscription (tenant_id, plan, features, limits)
-      values (${orgA}, 'team', ${admin.json([FEATURE])}, ${admin.json({ max_members: 3 })})`;
-    // CTXFLOW_MODE=cloud and the row, but no cert: Community.
-    await expectNotLicensed(cookieA);
-    // A self-hosted cert in a cloud-configured deployment is self-hosted: the row is ignored.
-    await pasteCert(makeCert({ features: [] }));
-    await expectNotLicensed(cookieA);
-    expect((await entitlements(cookieA)).mode).toBe("self_hosted");
-
-    await admin`delete from instance_license`;
-    await admin`delete from license_iat_seen`;
-    await pasteCert(makeCert({ mode: "cloud", features: [] }));
+  it("cloud: an org cert pushed to the core gives that org the feature, and no other", async () => {
+    const res = await pushOrgCert(
+      orgCert(orgA, { limits: { max_members: 3 } }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ orgId: orgA });
     expect((await paid(cookieA)).status).toBe(200);
     await expectNotLicensed(cookieB);
     expect(await entitlements(cookieA)).toEqual({
-      mode: "cloud",
       plan: "team",
-      features: [{ name: FEATURE, label: "Test paid feature" }],
+      features: PAID_FEATURES,
       limits: { max_members: 3 },
     });
-    // No row: the Free plan of the plans config.
-    expect(await entitlements(cookieB)).toEqual({
-      mode: "cloud",
-      plan: "free",
-      features: [],
-      limits: { max_projects: 1 },
-    });
+    expect(await entitlements(cookieB)).toEqual(FREE);
+  });
+
+  it("cloud: an org cert for another org or another instance is rejected", async () => {
+    const reason = async (res: Response) =>
+      ((await res.json()) as { data?: { reason?: string } }).data?.reason;
+    const other = await pushOrgCert(orgCert("org-that-does-not-exist"));
+    expect(other.status).toBe(400);
+    expect(await reason(other)).toBe("unknown_org");
+    const foreign = await pushOrgCert(
+      orgCert(orgA, { instance_id: "inst_someone_else" }),
+    );
+    expect(foreign.status).toBe(400);
+    expect(await reason(foreign)).toBe("wrong_instance");
+    // An instance cert is not an org cert.
+    const wrongScope = await pushOrgCert(makeCert({}));
+    expect(wrongScope.status).toBe(400);
+    expect(await reason(wrongScope)).toBe("wrong_scope");
+    await expectNotLicensed(cookieA);
+    const [{ n }] = await admin<
+      { n: number }[]
+    >`select count(*)::int as n from licensing.org_license`;
+    expect(n).toBe(0);
   });
 
   it("cloud: a removed member gets the requirePermission error, not the org plan", async () => {
-    const tenant = {
-      tenantId: orgA,
-      projectId: "",
-      environmentId: "",
-      keyId: "",
-      secret: "",
-    };
     // One session per route: the first refusal clears the active org of its session.
     const [onEntitlements, onRoute, stillMember] = [
-      await seedSession(admin, tenant, undefined, "member"),
-      await seedSession(admin, tenant, undefined, "member"),
-      await seedSession(admin, tenant, undefined, "member"),
+      await seedSession(admin, tenantAForSessions, undefined, "member"),
+      await seedSession(admin, tenantAForSessions, undefined, "member"),
+      await seedSession(admin, tenantAForSessions, undefined, "member"),
     ];
-    await admin`insert into org_subscription (tenant_id, plan, features, limits)
-      values (${orgA}, 'team', ${admin.json([FEATURE])}, ${admin.json({})})`;
-    await pasteCert(makeCert({ mode: "cloud", features: [] }));
+    expect((await pushOrgCert(orgCert(orgA))).status).toBe(200);
     expect((await paid(stillMember)).status).toBe(200);
     await admin`delete from member where organization_id = ${orgA} and role = 'member'`;
     for (const [cookie, path] of [
@@ -240,19 +246,5 @@ describe("entitlements over HTTP (V3)", () => {
         ((await res.json()) as { statusMessage?: string }).statusMessage,
       ).toBe("Not a member of the active organization");
     }
-  });
-
-  it("cloud: an expired cloud cert gives back Community", async () => {
-    await admin`insert into org_subscription (tenant_id, plan, features, limits)
-      values (${orgA}, 'team', ${admin.json([FEATURE])}, ${admin.json({})})`;
-    await pasteCert(
-      makeCert({
-        mode: "cloud",
-        iat: now() - 40 * DAY,
-        exp: now() - 20 * DAY,
-        sub_end: now() + 300 * DAY,
-      }),
-    );
-    await expectNotLicensed(cookieA);
   });
 });

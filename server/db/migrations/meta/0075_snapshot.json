@@ -1,5 +1,5 @@
 {
-  "id": "63bef091-362c-454d-92f6-23ce292d85b5",
+  "id": "83e2c990-ec25-4997-aac2-00c8e736df06",
   "prevId": "b55aaf47-f802-4b26-9f8d-db57ec0c0e35",
   "version": "7",
   "dialect": "postgresql",
@@ -7765,9 +7765,9 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.instance": {
+    "licensing.instance": {
       "name": "instance",
-      "schema": "",
+      "schema": "licensing",
       "columns": {
         "singleton": {
           "name": "singleton",
@@ -7829,14 +7829,14 @@
       "checkConstraints": {
         "instance_singleton_ck": {
           "name": "instance_singleton_ck",
-          "value": "\"instance\".\"singleton\""
+          "value": "\"licensing\".\"instance\".\"singleton\""
         }
       },
       "isRLSEnabled": false
     },
-    "public.instance_license": {
+    "licensing.instance_license": {
       "name": "instance_license",
-      "schema": "",
+      "schema": "licensing",
       "columns": {
         "singleton": {
           "name": "singleton",
@@ -7891,14 +7891,14 @@
       "checkConstraints": {
         "instance_license_singleton_ck": {
           "name": "instance_license_singleton_ck",
-          "value": "\"instance_license\".\"singleton\""
+          "value": "\"licensing\".\"instance_license\".\"singleton\""
         }
       },
       "isRLSEnabled": false
     },
-    "public.license_iat_seen": {
+    "licensing.license_iat_seen": {
       "name": "license_iat_seen",
-      "schema": "",
+      "schema": "licensing",
       "columns": {
         "license_id": {
           "name": "license_id",
@@ -7921,41 +7921,33 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.org_subscription": {
-      "name": "org_subscription",
-      "schema": "",
+    "licensing.org_license": {
+      "name": "org_license",
+      "schema": "licensing",
       "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
+        "org_id": {
+          "name": "org_id",
           "type": "text",
           "primaryKey": true,
           "notNull": true
         },
-        "plan": {
-          "name": "plan",
+        "cert_raw": {
+          "name": "cert_raw",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "features": {
-          "name": "features",
-          "type": "jsonb",
+        "license_id": {
+          "name": "license_id",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
+          "notNull": true
         },
-        "limits": {
-          "name": "limits",
-          "type": "jsonb",
+        "iat": {
+          "name": "iat",
+          "type": "bigint",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "period_end": {
-          "name": "period_end",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "updated_at": {
           "name": "updated_at",
@@ -7967,12 +7959,12 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "org_subscription_tenant_id_organization_id_fk": {
-          "name": "org_subscription_tenant_id_organization_id_fk",
-          "tableFrom": "org_subscription",
+        "org_license_org_id_organization_id_fk": {
+          "name": "org_license_org_id_organization_id_fk",
+          "tableFrom": "org_license",
           "tableTo": "organization",
           "columnsFrom": [
-            "tenant_id"
+            "org_id"
           ],
           "columnsTo": [
             "id"
@@ -7984,12 +7976,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "org_subscription_shape_ck": {
-          "name": "org_subscription_shape_ck",
-          "value": "jsonb_typeof(\"org_subscription\".\"features\") = 'array' and jsonb_typeof(\"org_subscription\".\"limits\") = 'object'"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },
@@ -8032,7 +8019,9 @@
       ]
     }
   },
-  "schemas": {},
+  "schemas": {
+    "licensing": "licensing"
+  },
   "sequences": {},
   "roles": {},
   "policies": {},

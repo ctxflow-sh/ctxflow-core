@@ -37,7 +37,10 @@ async function payloadOf(
   const result =
     raw === null
       ? null
-      : await verifyCert(raw, await activeKeyring(), { instanceId });
+      : await verifyCert(raw, await activeKeyring(), {
+          instanceId,
+          scope: "instance",
+        });
   const payload = result?.ok ? result.payload : null;
   verified = { raw, instanceId, payload };
   return payload;
@@ -53,6 +56,8 @@ async function payloadOf(
 export async function getLicenseCert(): Promise<{
   status: LicenseStatus;
   payload: CertPayload | null;
+  /** Highest clock reading this instance saw (epoch seconds): the state of an org cert uses it too. */
+  maxSeenNow: number;
 }> {
   const ttlMs = useRuntimeConfig().licenseCacheSeconds * 1000;
   if (cached === undefined || Date.now() - cached.at >= ttlMs) {
@@ -62,6 +67,7 @@ export async function getLicenseCert(): Promise<{
   return {
     status: statusOf(cached.snapshot, cached.payload, nowSeconds()),
     payload: cached.payload,
+    maxSeenNow: cached.snapshot.instance.maxSeenNow,
   };
 }
 

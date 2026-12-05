@@ -1,19 +1,20 @@
 import { eq } from "drizzle-orm";
 import type { H3Event } from "h3";
-import { z } from "zod";
 import { LIMIT_NAMES } from "#shared/entitlements";
-import type { LicenseMode } from "#shared/license";
-import { orgSubscription } from "../db/schema";
+import type { CertPayload } from "#shared/license";
+import { orgLicense } from "../db/schema";
 import { getLicenseCert } from "../license/cache";
-import { log } from "../log";
+import { activeKeyring } from "../license/keyring";
+import { nowSeconds } from "../license/service";
+import { licenseState } from "../license/state";
+import { verifyCert } from "../license/verify";
 import { requireTenant } from "../utils/require-permission";
 import { withTenant } from "../utils/tenant";
 import { activeFeatures } from "./catalog";
 import { getPlansConfig } from "./plans-config";
 
-/** What an organization (or the whole instance, self-hosted) may use. */
+/** What an organization may use. */
 export interface Entitlements {
-  mode: LicenseMode;
   plan: string;
   /** Names of the paid features that are on; only names this build knows. */
   features: readonly string[];
@@ -21,15 +22,7 @@ export interface Entitlements {
   limits: Readonly<Record<string, number>>;
 }
 
-/** No cert, or one that is expired: no paid features, no limits. */
-const COMMUNITY: Entitlements = {
-  mode: "self_hosted",
-  plan: "community",
-  features: [],
-  limits: {},
-};
-
-/** Keeps the feature names this build knows; names from a newer cert or config are ignored. */
+/** Keeps the feature names this build knows; names from a newer cert are ignored. */
 function knownFeatures(names: readonly string[]): string[] {
   const known = new Set(activeFeatures().map((feature) => feature.name));
   return names.filter((name) => known.has(name));
@@ -43,83 +36,106 @@ function knownLimits(limits: Readonly<Record<string, number>>) {
   );
 }
 
-/** The Free plan of Cloud, from the private plans config. */
+/**
+ * The unlicensed plan, in both modes: no paid features, and the limits of `CTXFLOW_PLANS_CONFIG`
+ * when it is set (none otherwise). The config never grants a feature.
+ */
 function freePlan(): Entitlements {
-  const { free } = getPlansConfig();
   return {
-    mode: "cloud",
     plan: "free",
-    features: knownFeatures(free.features),
-    limits: knownLimits(free.limits),
+    features: [],
+    limits: knownLimits(getPlansConfig()?.free.limits ?? {}),
   };
 }
 
-const snapshotSchema = z.object({
-  plan: z.string().min(1),
-  features: z.array(z.string()),
-  limits: z.record(z.string(), z.number().int().nonnegative()),
-});
+/** What a verified cert gives. */
+function fromCert(payload: CertPayload): Entitlements {
+  return {
+    plan: payload.plan,
+    features: knownFeatures(payload.features),
+    limits: knownLimits(payload.limits),
+  };
+}
 
-interface CachedOrg {
+/** True while a cert still gives its features: `active`, or `grace` after `exp`. */
+function isLive(
+  payload: CertPayload,
+  now: number,
+  maxSeenNow: number,
+): boolean {
+  const { state } = licenseState(payload, now, maxSeenNow);
+  return state === "active" || state === "grace";
+}
+
+interface OrgCertEntry {
   at: number;
-  entitlements: Entitlements;
+  /** Cert text as stored; the signature is verified again only when it changes. */
+  raw: string | null;
+  instanceId: string;
+  payload: CertPayload | null;
 }
 
 /** Most orgs a node keeps: past it the oldest entries are evicted. */
 const MAX_CACHED_ORGS = 5000;
-const byOrg = new Map<string, CachedOrg>();
+const certByOrg = new Map<string, OrgCertEntry>();
 
-/** Reads the resolved snapshot of an org; no row (or an unreadable one) is Free. */
-async function readOrgPlan(orgId: string): Promise<Entitlements> {
-  const [row] = await withTenant({ tenantId: orgId }, (tx) =>
-    tx
-      .select()
-      .from(orgSubscription)
-      .where(eq(orgSubscription.tenantId, orgId)),
-  );
-  if (!row) return freePlan();
-  const parsed = snapshotSchema.safeParse(row);
-  if (!parsed.success) {
-    log.error("org_subscription row is unreadable: the org runs as Free", {
-      orgId,
-    });
-    return freePlan();
-  }
-  return {
-    mode: "cloud",
-    plan: parsed.data.plan,
-    features: knownFeatures(parsed.data.features),
-    limits: knownLimits(parsed.data.limits),
-  };
+/** Forgets the cached cert of an org on this node (after a local write). */
+export function dropOrgCertCache(orgId: string): void {
+  certByOrg.delete(orgId);
 }
 
-/** The Cloud entitlements of an org, kept per node for `entitlementsCacheSeconds`. */
-async function cloudEntitlements(orgId: string | null): Promise<Entitlements> {
-  // Throws (500) when the plans config is missing or invalid: Cloud never serves a made-up Free.
-  getPlansConfig();
-  if (orgId === null) return freePlan();
+/** The verified org cert of an org (null for none), read from the database at most every `entitlementsCacheSeconds`. */
+async function orgCertOf(
+  orgId: string,
+  instanceId: string,
+): Promise<CertPayload | null> {
   const ttlMs = useRuntimeConfig().entitlementsCacheSeconds * 1000;
-  const hit = byOrg.get(orgId);
-  if (hit !== undefined && Date.now() - hit.at < ttlMs) return hit.entitlements;
-  const entitlements = await readOrgPlan(orgId);
-  byOrg.delete(orgId);
-  // Oldest first (Map insertion order): make room for this entry.
-  for (const oldest of byOrg.keys()) {
-    if (byOrg.size < MAX_CACHED_ORGS) break;
-    byOrg.delete(oldest);
+  const hit = certByOrg.get(orgId);
+  if (
+    hit !== undefined &&
+    hit.instanceId === instanceId &&
+    Date.now() - hit.at < ttlMs
+  ) {
+    return hit.payload;
   }
-  byOrg.set(orgId, { at: Date.now(), entitlements });
-  return entitlements;
+  const [row] = await withTenant({ tenantId: orgId }, (tx) =>
+    tx
+      .select({ certRaw: orgLicense.certRaw })
+      .from(orgLicense)
+      .where(eq(orgLicense.orgId, orgId)),
+  );
+  const raw = row?.certRaw ?? null;
+  let payload: CertPayload | null;
+  if (hit !== undefined && hit.raw === raw && hit.instanceId === instanceId) {
+    payload = hit.payload;
+  } else if (raw === null) {
+    payload = null;
+  } else {
+    const verified = await verifyCert(raw, await activeKeyring(), {
+      instanceId,
+      scope: "org",
+      orgId,
+    });
+    payload = verified.ok ? verified.payload : null;
+  }
+  certByOrg.delete(orgId);
+  // Oldest first (Map insertion order): make room for this entry.
+  for (const oldest of certByOrg.keys()) {
+    if (certByOrg.size < MAX_CACHED_ORGS) break;
+    certByOrg.delete(oldest);
+  }
+  certByOrg.set(orgId, { at: Date.now(), raw, instanceId, payload });
+  return payload;
 }
 
 /**
  * Entitlements of a request (its session's active organization) or of an organization id.
- * The session is read first (401), so an unauthenticated request causes no license read. The mode
- * comes from the verified cert, never from configuration: self-hosted gives the cert's features and
- * limits to the whole instance (only while `active` or `grace`); `org_subscription` counts only
- * under a current cloud cert, and then the org is the one the caller is a member of (`requireTenant`:
- * 401, 409 or 403 as `requirePermission`). Anything else is Community. Self-hosted does no
- * entitlement read per call beyond the per-node caches.
+ * The session is read first (401), so an unauthenticated request causes no license read.
+ * Precedence: a valid instance cert (`active` or `grace`) gives its features to every org; else a
+ * valid org cert of this org; else the `free` plan. An org cert is read only after `requireTenant`
+ * (401, 409 or 403 as `requirePermission`), so a removed member never sees the plan of the org. A
+ * session without an active organization gets `free` (no org cert to look for). The instance cert
+ * path does no entitlement read per call beyond the per-node caches.
  *
  * An organization id skips the session and the membership check: only trusted server code (tasks,
  * never a value from a request) may pass one.
@@ -129,23 +145,20 @@ export async function getEntitlements(
 ): Promise<Entitlements> {
   const event = typeof target === "object" && target !== null ? target : null;
   const auth = event === null ? undefined : await requireSession(event);
-  const { status, payload } = await getLicenseCert();
-  const live = status.state === "active" || status.state === "grace";
-  if (!live || payload === null) return COMMUNITY;
-  if (payload.mode === "cloud") {
-    // Cloud: the org comes from a membership check, never from the session alone.
-    let orgId = typeof target === "string" ? target : null;
-    if (event !== null && auth !== undefined) {
-      orgId = (await requireTenant(event, auth)).tenantId;
-    }
-    return cloudEntitlements(orgId);
+  const { status, payload, maxSeenNow } = await getLicenseCert();
+  const now = nowSeconds();
+  if (payload !== null && isLive(payload, now, maxSeenNow)) {
+    return fromCert(payload);
   }
-  return {
-    mode: "self_hosted",
-    plan: payload.plan,
-    features: knownFeatures(payload.features),
-    limits: knownLimits(payload.limits),
-  };
+  let orgId = typeof target === "string" ? target : null;
+  if (event !== null && auth?.session.activeOrganizationId) {
+    orgId = (await requireTenant(event, auth)).tenantId;
+  }
+  if (orgId === null) return freePlan();
+  const orgCert = await orgCertOf(orgId, status.instanceId);
+  return orgCert !== null && isLive(orgCert, now, maxSeenNow)
+    ? fromCert(orgCert)
+    : freePlan();
 }
 
 /** True when the paid feature is on. */

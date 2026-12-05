@@ -103,9 +103,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await admin`delete from instance_license`;
-  await admin`delete from license_iat_seen`;
-  await admin`update instance set max_seen_now = 0, lock_until = null, lock_owner = null,
+  await admin`delete from licensing.instance_license`;
+  await admin`delete from licensing.license_iat_seen`;
+  await admin`update licensing.instance set max_seen_now = 0, lock_until = null, lock_owner = null,
     last_attempt_at = null, clock_skew_seconds = null`;
   await stub.control("/control/clear-requests");
   await stub.control("/control/clock", { offset_seconds: 0 });
@@ -134,7 +134,8 @@ const now = (): number => Math.floor(Date.now() / 1000);
 const DAY = 86_400;
 
 /** Makes the core believe the clock reached `t` (the `max_seen_now` mechanism of the state). */
-const clockAt = (t: number) => admin`update instance set max_seen_now = ${t}`;
+const clockAt = (t: number) =>
+  admin`update licensing.instance set max_seen_now = ${t}`;
 
 describe("license activation and renewal (V2)", () => {
   it("(a) activates from CTXFLOW_LICENSE_KEY at startup", async () => {
@@ -163,8 +164,8 @@ describe("license activation and renewal (V2)", () => {
     );
     const fromKey = await status(core);
 
-    await admin`delete from instance_license`;
-    await admin`delete from license_iat_seen`;
+    await admin`delete from licensing.instance_license`;
+    await admin`delete from licensing.license_iat_seen`;
     expect((await status(core)).state).toBe("community");
     const { activation_token } = z
       .object({ activation_token: z.string() })
@@ -180,7 +181,6 @@ describe("license activation and renewal (V2)", () => {
       instanceId: s.instanceId,
       plan: s.plan,
       features: s.features,
-      mode: s.mode,
     });
     expect(same(fromToken)).toEqual(same(fromKey));
     const calls = await callsTo("/v1/activate");
@@ -259,7 +259,8 @@ describe("license activation and renewal (V2)", () => {
     const expired = await status(core);
     expect(expired.state).toBe("expired");
     // The failed renewals never deleted the cert.
-    const [row] = await admin`select count(*)::int as n from instance_license`;
+    const [row] =
+      await admin`select count(*)::int as n from licensing.instance_license`;
     expect(row?.n).toBe(1);
     expect(expired.plan).toBe("plan_a");
   });
@@ -342,7 +343,8 @@ describe("license activation and renewal (V2)", () => {
       waitStatus(b, (s) => s.state === "active"),
     ]);
     expect(sa.instanceId).toBe(sb.instanceId);
-    const [instances] = await admin`select count(*)::int as n from instance`;
+    const [instances] =
+      await admin`select count(*)::int as n from licensing.instance`;
     expect(instances?.n).toBe(1);
     const activations = await callsTo("/v1/activate");
     expect(activations).toHaveLength(1);
@@ -364,7 +366,7 @@ describe("license activation and renewal (V2)", () => {
 
     // A renewal falls due: the cron of both nodes runs, one renews.
     expect(await callsTo("/v1/renew")).toHaveLength(1);
-    await admin`update instance_license set last_renewed_at = now() - interval '8 days'`;
+    await admin`update licensing.instance_license set last_renewed_at = now() - interval '8 days'`;
     const deadline = Date.now() + 100_000;
     for (;;) {
       if ((await callsTo("/v1/renew")).length > 1) break;

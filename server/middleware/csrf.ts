@@ -12,6 +12,9 @@ export default defineEventHandler((event) => {
     return;
   }
   if (SAFE_METHODS.has(event.method)) return;
+  // The license server pushes org certs here, with no browser and no cookie: the signature of the
+  // cert is the authentication (see `server/api/license/org-cert/index.post.ts`).
+  if (pathname === "/api/license/org-cert") return;
 
   const appOrigin = origin(process.env.BETTER_AUTH_URL) ?? requestOrigin;
   const sender =

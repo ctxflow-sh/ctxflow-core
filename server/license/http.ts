@@ -10,6 +10,7 @@ const STATUS_BY_FAILURE: Record<LicenseCallFailure, number> = {
   busy: 409,
   lease_lost: 409,
   not_activated: 409,
+  no_org_license: 404,
 };
 
 /** The HTTP error of a failed activation or renewal: a stable `data.reason` and a status the UI can switch on. */

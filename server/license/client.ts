@@ -2,6 +2,7 @@ import {
   CLOCK_SKEW_WARNING_SECONDS,
   activateRequestSchema,
   licenseGrantSchema,
+  orgCertBodySchema,
   renewRequestSchema,
   type ActivateRequest,
   type LicenseCallFailure,
@@ -17,6 +18,25 @@ import { log } from "../log";
  */
 const TIMEOUT_MS = 15_000;
 
+/** Why a call to the license server failed, from its HTTP status; null for a success status. */
+function failureOf(status: number): ServerFailure | null {
+  if (status === 401) return "invalid_credential";
+  if (status === 404) return "no_org_license";
+  if (status === 409) return "max_instances";
+  if (status === 410) return "license_cancelled";
+  return status >= 200 && status < 300 ? null : "unreachable";
+}
+
+type ServerFailure = Extract<
+  LicenseCallFailure,
+  | "invalid_credential"
+  | "no_org_license"
+  | "max_instances"
+  | "license_cancelled"
+  | "unreachable"
+  | "bad_grant"
+>;
+
 export type ServerCall =
   | {
       ok: true;
@@ -24,17 +44,7 @@ export type ServerCall =
       /** `server_time` minus the local clock, in seconds; null when the server did not send it. */
       skewSeconds: number | null;
     }
-  | {
-      ok: false;
-      reason: Extract<
-        LicenseCallFailure,
-        | "invalid_credential"
-        | "max_instances"
-        | "license_cancelled"
-        | "unreachable"
-        | "bad_grant"
-      >;
-    };
+  | { ok: false; reason: ServerFailure };
 
 /** POSTs `body` (already cut to the closed field list of the contract) to the license server. */
 async function post(path: string, body: unknown): Promise<ServerCall> {
@@ -52,12 +62,12 @@ async function post(path: string, body: unknown): Promise<ServerCall> {
     log.error("license.server_unreachable", { path }, error);
     return { ok: false, reason: "unreachable" };
   }
-  if (res.status === 401) return { ok: false, reason: "invalid_credential" };
-  if (res.status === 409) return { ok: false, reason: "max_instances" };
-  if (res.status === 410) return { ok: false, reason: "license_cancelled" };
-  if (!res.ok) {
-    log.warn("license.server_error", { path, status: res.status });
-    return { ok: false, reason: "unreachable" };
+  const failure = failureOf(res.status);
+  if (failure !== null) {
+    if (failure === "unreachable") {
+      log.warn("license.server_error", { path, status: res.status });
+    }
+    return { ok: false, reason: failure };
   }
   const parsed = licenseGrantSchema.safeParse(
     await res.json().catch(() => null),
@@ -87,4 +97,34 @@ export function requestActivate(request: ActivateRequest): Promise<ServerCall> {
 /** `POST {base}/v1/renew`: the renewal token for a fresh cert and the next token. */
 export function requestRenew(request: RenewRequest): Promise<ServerCall> {
   return post("/v1/renew", renewRequestSchema.parse(request));
+}
+
+export type OrgCertCall =
+  { ok: true; cert: string } | { ok: false; reason: ServerFailure };
+
+/** `GET {base}/v1/org-cert`: the current cert of one organization of this instance (raw JSON text). */
+export async function requestOrgCert(
+  instanceId: string,
+  orgId: string,
+): Promise<OrgCertCall> {
+  const base = useRuntimeConfig().licenseServerUrl.replace(/\/+$/, "");
+  const query = new URLSearchParams({ instance_id: instanceId, org_id: orgId });
+  let res: Response;
+  try {
+    res = await fetch(`${base}/v1/org-cert?${query}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: "error",
+    });
+  } catch (error) {
+    log.error("license.server_unreachable", { path: "/v1/org-cert" }, error);
+    return { ok: false, reason: "unreachable" };
+  }
+  const failure = failureOf(res.status);
+  if (failure !== null) return { ok: false, reason: failure };
+  const parsed = orgCertBodySchema.safeParse(
+    await res.json().catch(() => null),
+  );
+  return parsed.success
+    ? { ok: true, cert: parsed.data.cert }
+    : { ok: false, reason: "bad_grant" };
 }

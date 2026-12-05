@@ -98,7 +98,7 @@ function payload(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     v: 1,
     license_id: "lic_test",
-    mode: "self_hosted",
+    scope: "instance",
     instance_id: instanceId,
     plan: "team",
     features: ["feature_a"],
@@ -133,8 +133,8 @@ async function expectRejected(
 
 /** Forgets the stored cert and the highest iat seen, so a test can start from a clean license. */
 async function resetLicense(): Promise<void> {
-  await admin`delete from instance_license`;
-  await admin`delete from license_iat_seen`;
+  await admin`delete from licensing.instance_license`;
+  await admin`delete from licensing.license_iat_seen`;
 }
 
 beforeAll(async () => {
@@ -155,7 +155,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await resetLicense();
-  await admin`update instance set max_seen_now = 0`;
+  await admin`update licensing.instance set max_seen_now = 0`;
 });
 
 afterAll(async () => {
@@ -179,7 +179,6 @@ describe("license cert (V1)", () => {
       state: "active",
       plan: "team",
       features: ["feature_a"],
-      mode: "self_hosted",
       subEndWarning: false,
     });
   });
@@ -308,7 +307,7 @@ describe("license cert (V1)", () => {
     await resetLicense();
     await postCert(makeCert(payload({ exp: now() + 3600 })));
     expect((await status()).state).toBe("active");
-    await admin`update instance set max_seen_now = ${now() + 7200}`;
+    await admin`update licensing.instance set max_seen_now = ${now() + 7200}`;
     expect((await status()).state).toBe("grace");
   });
 

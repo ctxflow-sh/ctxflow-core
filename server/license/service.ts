@@ -63,7 +63,7 @@ export async function verifiedPayload(
   const verified = await verifyCert(
     snapshot.license.certRaw,
     await activeKeyring(),
-    { instanceId: snapshot.instance.id },
+    { instanceId: snapshot.instance.id, scope: "instance" },
   );
   return verified.ok ? verified.payload : null;
 }
@@ -83,7 +83,6 @@ export function statusOf(
   return {
     state,
     instanceId: snapshot.instance.id,
-    mode: payload?.mode ?? null,
     plan: payload?.plan ?? null,
     features: payload?.features ?? [],
     exp: payload?.exp ?? null,
@@ -149,6 +148,7 @@ export async function installCert(
   const { id } = await touchInstance(db, nowSeconds());
   const verified = await verifyCert(raw, await activeKeyring(), {
     instanceId: id,
+    scope: "instance",
   });
   if (!verified.ok) return { ok: false, reason: verified.reason };
   const { license_id: licenseId, iat } = verified.payload;

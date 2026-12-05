@@ -4,19 +4,24 @@ import {
   boolean,
   check,
   integer,
-  jsonb,
-  pgTable,
+  pgSchema,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { organization } from "./auth";
 
 /**
+ * The license tables live in their own Postgres schema. Product tables never join them: the license
+ * state is read through `server/license` and `server/entitlements` only.
+ */
+export const licensing = pgSchema("licensing");
+
+/**
  * The deployment itself, one row per database (not per process): every replica reads the same
  * `id`. Not a tenant table, so it has no RLS. `singleton` makes a second row impossible, which
  * is what lets `insert ... on conflict do nothing` create the id exactly once.
  */
-export const instance = pgTable(
+export const instance = licensing.table(
   "instance",
   {
     singleton: boolean("singleton").primaryKey().default(true),
@@ -39,7 +44,7 @@ export const instance = pgTable(
 );
 
 /** The cert of the instance, as received (raw JSON text), and the renewal token that goes with it. */
-export const instanceLicense = pgTable(
+export const instanceLicense = licensing.table(
   "instance_license",
   {
     singleton: boolean("singleton").primaryKey().default(true),
@@ -61,34 +66,24 @@ export const instanceLicense = pgTable(
  * Highest `iat` ever accepted per license: an older cert of the same license is refused even after
  * another license was stored in between.
  */
-export const licenseIatSeen = pgTable("license_iat_seen", {
+export const licenseIatSeen = licensing.table("license_iat_seen", {
   licenseId: text("license_id").primaryKey(),
   maxIat: bigint("max_iat", { mode: "number" }).notNull(),
 });
 
 /**
- * Cloud only: the resolved plan of an organization (plan, features, limits, period end). Written by
- * an internal script or the billing webhook, read by the resolver only when the instance holds a
- * valid cloud cert. Tenant table: RLS on `tenant_id` (see the migration).
+ * The cert of one organization (Cloud), as pushed by the license server. Tenant table: RLS on
+ * `org_id` (see the migration), read and written through `withTenant`.
  */
-export const orgSubscription = pgTable(
-  "org_subscription",
-  {
-    tenantId: text("tenant_id")
-      .primaryKey()
-      .references(() => organization.id, { onDelete: "cascade" }),
-    plan: text("plan").notNull(),
-    features: jsonb("features").notNull().default([]),
-    limits: jsonb("limits").notNull().default({}),
-    periodEnd: timestamp("period_end", { withTimezone: true }),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (t) => [
-    check(
-      "org_subscription_shape_ck",
-      sql`jsonb_typeof(${t.features}) = 'array' and jsonb_typeof(${t.limits}) = 'object'`,
-    ),
-  ],
-);
+export const orgLicense = licensing.table("org_license", {
+  orgId: text("org_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  certRaw: text("cert_raw").notNull(),
+  licenseId: text("license_id").notNull(),
+  /** `iat` of the stored cert (epoch seconds). */
+  iat: bigint("iat", { mode: "number" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

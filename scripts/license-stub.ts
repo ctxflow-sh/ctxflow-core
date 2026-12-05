@@ -1,6 +1,7 @@
 // Stub of the license server, for development and tests. Never part of the image.
 // A real HTTP server (node:http) with `POST /v1/activate` and `POST /v1/renew` as in shared/license.ts,
 // signing with an Ed25519 key that is passed in (`--private-key <base64url PKCS#8 DER>`) or made at start.
+// `GET /v1/org-cert` gives the cert of an organization license, and `/control/push-org-cert` pushes it to a core.
 // A second server (the control port) stays up when the license endpoints are stopped.
 // Usage: node scripts/license-stub.ts [--port 0] [--control-port 0] [--private-key <key>]
 // First stdout line (JSON): { port, controlPort, kid, publicKey }.
@@ -98,7 +99,7 @@ function certFor(license: License, instanceId: string): string {
   const payload = {
     v: 1,
     license_id: license.id,
-    mode: "self_hosted",
+    scope: "instance",
     instance_id: instanceId,
     plan: license.plan,
     features: license.features,
@@ -107,6 +108,11 @@ function certFor(license: License, instanceId: string): string {
     exp,
     sub_end: license.subEnd,
   };
+  return signed(payload);
+}
+
+/** Signs a payload as the cert envelope (raw JSON text). */
+function signed(payload: Record<string, unknown>): string {
   const message = Buffer.from(
     CERT_SIGNING_PREFIX + (canonicalize(payload) ?? ""),
   );
@@ -119,6 +125,37 @@ function certFor(license: License, instanceId: string): string {
         sig: sign(null, message, privateKey).toString("base64url"),
       },
     ],
+  });
+}
+
+/** The license of one organization (Cloud): its cert is signed on each request, `exp` is the end of the paid period. */
+interface OrgLicense {
+  id: string;
+  instanceId: string;
+  plan: string;
+  features: string[];
+  limits: Record<string, number>;
+  /** Epoch seconds. */
+  periodEnd: number;
+}
+
+const orgLicenses = new Map<string, OrgLicense>();
+
+/** Signs the current cert of an org license (`iat` is now, so a later one is newer). */
+function orgCertFor(orgId: string, license: OrgLicense): string {
+  const now = serverNow();
+  return signed({
+    v: 1,
+    license_id: license.id,
+    scope: "org",
+    instance_id: license.instanceId,
+    org_id: orgId,
+    plan: license.plan,
+    features: license.features,
+    limits: license.limits,
+    iat: Math.min(now, license.periodEnd),
+    exp: license.periodEnd,
+    sub_end: license.periodEnd,
   });
 }
 
@@ -205,6 +242,19 @@ function renew(res: ServerResponse, body: unknown): void {
 const licenseServer = createServer((req, res) => {
   void (async () => {
     try {
+      if (req.method === "GET" && (req.url ?? "").startsWith("/v1/org-cert?")) {
+        const query = new URL(req.url ?? "", "http://stub").searchParams;
+        const orgId = query.get("org_id") ?? "";
+        const license = orgLicenses.get(orgId);
+        requests.push({ path: "/v1/org-cert", fields: [...query.keys()] });
+        if (
+          license === undefined ||
+          license.instanceId !== query.get("instance_id")
+        ) {
+          return reply(res, 404, { error: "not_found" });
+        }
+        return reply(res, 200, { cert: orgCertFor(orgId, license) });
+      }
       if (req.method !== "POST") return reply(res, 405, {});
       const body = await readJson(req);
       const path = req.url ?? "";
@@ -239,6 +289,16 @@ const licenseBody = z.object({
   sub_end: z.number().int().positive().optional(),
 });
 
+const orgLicenseBody = z.object({
+  org_id: z.string().min(1),
+  instance_id: z.string().min(1),
+  plan: z.string().min(1).optional(),
+  features: z.array(z.string()).optional(),
+  limits: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  /** Epoch seconds: the end of the paid period, and so the `exp` of the cert. */
+  period_end: z.number().int().positive().optional(),
+});
+
 const controlServer = createServer((req, res) => {
   void (async () => {
     try {
@@ -260,6 +320,33 @@ const controlServer = createServer((req, res) => {
           instances: known?.instances ?? new Map(),
         });
         return reply(res, 200, {});
+      }
+      if (path === "/control/org-license") {
+        const input = orgLicenseBody.parse(body);
+        orgLicenses.set(input.org_id, {
+          id:
+            orgLicenses.get(input.org_id)?.id ??
+            `lic_${randomBytes(6).toString("hex")}`,
+          instanceId: input.instance_id,
+          plan: input.plan ?? "plan_a",
+          features: input.features ?? [],
+          limits: input.limits ?? {},
+          periodEnd: input.period_end ?? serverNow() + 30 * DAY,
+        });
+        return reply(res, 200, {});
+      }
+      if (path === "/control/push-org-cert") {
+        const input = z
+          .object({ org_id: z.string(), core_url: z.string() })
+          .parse(body);
+        const license = orgLicenses.get(input.org_id);
+        if (license === undefined) return reply(res, 404, {});
+        const pushed = await fetch(`${input.core_url}/api/license/org-cert`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cert: orgCertFor(input.org_id, license) }),
+        });
+        return reply(res, 200, { status: pushed.status });
       }
       if (path === "/control/cancel") {
         const { key } = z.object({ key: z.string() }).parse(body);

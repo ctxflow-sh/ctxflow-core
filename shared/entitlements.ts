@@ -1,5 +1,3 @@
-import type { LicenseMode } from "./license.ts";
-
 /** A paid feature: a stable name and the label the UI shows. */
 export interface FeatureDef {
   name: string;
@@ -42,7 +40,6 @@ export function isAlwaysFree(name: string): boolean {
 
 /** Body of `GET /api/entitlements`. A limit that is absent has no limit. */
 export interface EntitlementsResponse {
-  mode: LicenseMode;
   /** Name of the plan (a label, never a price). */
   plan: string;
   features: FeatureDef[];

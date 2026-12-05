@@ -3,7 +3,7 @@ import type { EntitlementsResponse } from "#shared/entitlements";
 /**
  * What the active organization may use, from `GET /api/entitlements`. It only hides what the server
  * would refuse anyway: the server enforces every paid feature. A limit that is absent has no limit.
- * In Cloud with no active organization the API answers 409, and `entitlements` stays empty.
+ * Without an active organization the plan is `free`; a user who is no longer a member of it gets 403.
  */
 export function useEntitlements() {
   const fetcher = useRequestFetch();

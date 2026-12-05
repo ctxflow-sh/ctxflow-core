@@ -7,6 +7,7 @@ import {
   certPayloadSchema,
   type CertPayload,
   type CertRejection,
+  type LicenseScope,
 } from "#shared/license";
 
 /** A trusted public key: `publicKey` is the raw key, base64url. */
@@ -26,6 +27,10 @@ export interface Keyring {
 export interface VerifyContext {
   /** The `instance_id` of this instance: a cert bound to another one is invalid. */
   instanceId: string;
+  /** The scope the cert must have: an instance cert and an org cert are never interchangeable. */
+  scope: LicenseScope;
+  /** For an org cert: the org it must be bound to. Without it any org passes (the caller reads `org_id`). */
+  orgId?: string;
 }
 
 export type VerifyResult =
@@ -167,6 +172,14 @@ export async function verifyCert(
   if (parsed.data.iat > parsed.data.exp) return reject("iat_after_exp");
   if (parsed.data.instance_id !== ctx.instanceId) {
     return reject("wrong_instance");
+  }
+  if (parsed.data.scope !== ctx.scope) return reject("wrong_scope");
+  if (
+    parsed.data.scope === "org" &&
+    ctx.orgId !== undefined &&
+    parsed.data.org_id !== ctx.orgId
+  ) {
+    return reject("wrong_org");
   }
   return { ok: true, payload: parsed.data };
 }
