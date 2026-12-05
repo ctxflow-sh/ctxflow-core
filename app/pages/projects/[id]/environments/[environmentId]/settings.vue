@@ -2,8 +2,8 @@
 /** Settings of an environment: rename and delete (owner and admin). */
 import { toast } from "vue-sonner";
 import DangerZone from "@/components/app/DangerZone.vue";
-import { errorMessage } from "@/lib/errors";
 import type { DeleteResult } from "#shared/purge";
+import { errorMessage } from "@/lib/errors";
 
 const env = await useEnvironmentView();
 useHead({ title: () => `Settings · ${env.environmentName} · ctxflow` });
@@ -17,7 +17,6 @@ const { impact, open: deleteOpen } = useDeleteImpact(
   canManage,
 );
 const renaming = ref(false);
-const deleting = ref(false);
 
 async function rename(name: string): Promise<void> {
   renaming.value = true;
@@ -32,23 +31,15 @@ async function rename(name: string): Promise<void> {
   }
 }
 
-async function remove(): Promise<void> {
-  deleting.value = true;
-  try {
-    const result = await $fetch<DeleteResult>(base, { method: "DELETE" });
-    deleteOpen.value = false;
-    useActiveEnvironment().clear();
-    toast.success(
-      `Environment deleted. Its data is erased for good in ${result.graceDays} days.`,
-    );
+const { deleting, remove } = useConfirmedDelete({
+  request: () => $fetch<DeleteResult>(base, { method: "DELETE" }),
+  label: "Environment",
+  open: deleteOpen,
+  then: async () => {
     await navigateTo(`/projects/${encodeURIComponent(env.projectId)}`);
     await refreshNuxtData();
-  } catch (e) {
-    toast.error(errorMessage(e, "Could not delete the environment."));
-  } finally {
-    deleting.value = false;
-  }
-}
+  },
+});
 </script>
 
 <template>

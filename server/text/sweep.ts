@@ -16,7 +16,7 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { organization, project, spanText } from "../db/schema";
 import { log } from "../log";
 import { deadlineReached } from "../utils/request-scope";
-import { rotated } from "../utils/rotated";
+import { rotatedNow } from "../utils/rotated";
 import { useDb } from "../utils/db";
 import { withTenant, type TenantTx } from "../utils/tenant";
 
@@ -120,10 +120,7 @@ export async function rotatedTenantIds(): Promise<string[]> {
     .select({ id: organization.id })
     .from(organization)
     .orderBy(organization.id);
-  return rotated(
-    tenants.map((t) => t.id),
-    Math.floor(Date.now() / 60_000),
-  );
+  return rotatedNow(tenants.map((t) => t.id));
 }
 
 /** Expires the text past its retention, in every project of every organization. */

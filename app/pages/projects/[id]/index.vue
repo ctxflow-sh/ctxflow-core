@@ -21,8 +21,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { errorMessage } from "@/lib/errors";
 import type { DeleteResult } from "#shared/purge";
+import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
 import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
 
@@ -107,7 +107,6 @@ const { impact, open: deleteOpen } = useDeleteImpact(
   canManage,
 );
 const renaming = ref(false);
-const deleting = ref(false);
 
 async function rename(newName: string): Promise<void> {
   renaming.value = true;
@@ -125,25 +124,16 @@ async function rename(newName: string): Promise<void> {
   }
 }
 
-async function remove(): Promise<void> {
-  deleting.value = true;
-  try {
-    const result = await $fetch<DeleteResult>(`/api/projects/${eid}`, {
-      method: "DELETE",
-    });
-    deleteOpen.value = false;
-    useActiveEnvironment().clear();
-    toast.success(
-      `Project deleted. Its data is erased for good in ${result.graceDays} days.`,
-    );
+const { deleting, remove } = useConfirmedDelete({
+  request: () =>
+    $fetch<DeleteResult>(`/api/projects/${eid}`, { method: "DELETE" }),
+  label: "Project",
+  open: deleteOpen,
+  then: async () => {
     await navigateTo("/projects");
     await refreshNuxtData();
-  } catch (e) {
-    toast.error(errorMessage(e, "Could not delete the project."));
-  } finally {
-    deleting.value = false;
-  }
-}
+  },
+});
 
 async function create(): Promise<void> {
   if (name.value.trim() === "" || pending.value) return;

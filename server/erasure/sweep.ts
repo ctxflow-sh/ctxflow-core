@@ -11,10 +11,11 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { log } from "../log";
+import type { PurgeSweepResult } from "../purge/sweep";
 import { resetNormalization } from "../normalize/reset";
 import { useDb } from "../utils/db";
 import { deadlineReached } from "../utils/request-scope";
-import { rotated } from "../utils/rotated";
+import { rotatedNow } from "../utils/rotated";
 
 /** Rows one step touches at most. */
 const ERASURE_BATCH = 1000;
@@ -23,14 +24,8 @@ const MAX_STEPS_PER_RUN = 200;
 /** Requests listed per run. */
 const DUE_LIMIT = 50;
 
-/** What one run did. */
-export interface ErasureSweepResult {
-  due: number;
-  steps: number;
-  rows: number;
-  finished: number;
-  failed: number;
-}
+/** What one run did (the same counters as the purge sweep). */
+export type ErasureSweepResult = PurgeSweepResult;
 
 const dueRow = z.object({
   id: z.string(),
@@ -97,7 +92,7 @@ export async function sweepErasures(): Promise<ErasureSweepResult> {
     )
   ).map((r) => dueRow.parse(r));
   result.due = due.length;
-  for (const d of rotated(due, Math.floor(Date.now() / 60_000))) {
+  for (const d of rotatedNow(due)) {
     try {
       if (await eraseOne(d, result)) result.finished += 1;
     } catch (error) {

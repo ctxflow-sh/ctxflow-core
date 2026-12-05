@@ -3,10 +3,10 @@
 import { plural } from "@/lib/format";
 import type { OrgRole } from "#shared/access";
 
+import type { EndUserSearchResult } from "#shared/end-user-erasure";
 import type { DeleteImpact } from "#shared/purge";
 
-/** Days a deleted project, environment or organization is hidden before it is purged (ADR-021). */
-export const PURGE_GRACE_DAYS = 7;
+export { PURGE_GRACE_DAYS } from "#shared/purge";
 
 /** Which thing a danger zone deletes. */
 export type DeleteScope =
@@ -57,17 +57,7 @@ export interface MemberRow {
 }
 
 /** Result counts of an end-user search in one environment. */
-export interface EndUserCounts {
-  environment: string;
-  traces: number;
-  spans: number;
-  conversations: number;
-  turns: number;
-}
+export type EndUserCounts = EndUserSearchResult["rows"][number];
 
 /** An end-user erasure inside its grace period (hidden now, erased for good at `eraseAt`). */
-export interface PendingErasure {
-  userId: string;
-  /** ISO time of the physical erase. */
-  eraseAt: string;
-}
+export type PendingErasure = NonNullable<EndUserSearchResult["pending"]>;

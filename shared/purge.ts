@@ -8,6 +8,13 @@ import { ORG_ROLES } from "./access";
  */
 export const PURGE_GRACE_DAYS = 7;
 
+const DAY_MS = 86_400_000;
+
+/** When the grace period of something deleted or requested at `at` ends. */
+export function graceEnd(at: Date): Date {
+  return new Date(at.getTime() + PURGE_GRACE_DAYS * DAY_MS);
+}
+
 /** What can be deleted. */
 export const PURGE_SCOPES = ["environment", "project", "organization"] as const;
 export type PurgeScope = (typeof PURGE_SCOPES)[number];
@@ -24,6 +31,11 @@ export interface DeleteResult {
   /** ISO 8601 time at which `purge:sweep` may start. */
   purgeAfter: string;
   graceDays: number;
+}
+
+/** The response of a delete route for a target marked deleted with `purgeAfter` as its purge time. */
+export function toDeleteResult(purgeAfter: Date): DeleteResult {
+  return { purgeAfter: purgeAfter.toISOString(), graceDays: PURGE_GRACE_DAYS };
 }
 
 /** Response of `DELETE /api/organization`: also the organization the session moved to (null: none left). */

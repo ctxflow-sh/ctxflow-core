@@ -17,7 +17,7 @@
  * the text delete and `done` come after the grace period (`sweep.ts`).
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { PURGE_GRACE_DAYS } from "#shared/purge";
+import { graceEnd } from "#shared/purge";
 import type {
   EndUserErasureResult,
   EndUserSearchResult,
@@ -38,16 +38,11 @@ import {
   type TenantTx,
 } from "../utils/tenant";
 
-const DAY_MS = 86_400_000;
-
 /** Who asks, for what: the tenant is the caller's, never the client's. */
 interface Scope {
   tenantId: string;
   projectId: string;
 }
-
-const eraseAtOf = (requestedAt: Date): Date =>
-  new Date(requestedAt.getTime() + PURGE_GRACE_DAYS * DAY_MS);
 
 /** The pending erasure of the user, if any. */
 async function pendingOf(tx: TenantTx, scope: Scope, userId: string) {
@@ -124,7 +119,7 @@ export function searchEndUser(
         pending: pending
           ? {
               userId,
-              eraseAt: eraseAtOf(pending.requestedAt).toISOString(),
+              eraseAt: graceEnd(pending.requestedAt).toISOString(),
             }
           : null,
       };
@@ -197,7 +192,7 @@ export async function requestErasure(
     userId,
     status: "pending",
     environments: environments.length,
-    eraseAt: eraseAtOf(requestedAt).toISOString(),
+    eraseAt: graceEnd(requestedAt).toISOString(),
   };
 }
 
