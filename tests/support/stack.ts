@@ -73,7 +73,12 @@ export function setupStack(kind: "IT" | "E2E"): Stack {
     });
     execFileSync("pnpm", ["build"], {
       stdio: "inherit",
-      env: { ...process.env, NODE_ENV: "production" },
+      // The test-only paid feature and routes are compiled in for test builds only.
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        CTXFLOW_TEST_BUILD: "1",
+      },
     });
     return { adminUrl, appUrl, down };
   } catch (error) {

@@ -1,0 +1,68 @@
+import { z } from "zod";
+
+/** A paid feature: a stable name and the label the UI shows. */
+const featureDefSchema = z.object({
+  name: z.string(),
+  label: z.string(),
+});
+
+export type FeatureDef = z.infer<typeof featureDefSchema>;
+
+/**
+ * Paid features this build ships. A feature is added here by the change that delivers it, never
+ * before. Names only: the `free` plan never grants one.
+ */
+export const FEATURES: readonly FeatureDef[] = [];
+
+/** Surfaces that are free in every plan and can never be gated. */
+const ALWAYS_FREE = [
+  "ingest",
+  "data_storage",
+  "gdpr_deletion",
+  "gdpr_export",
+  "two_factor",
+  "email_alerts",
+] as const;
+type AlwaysFreeName = (typeof ALWAYS_FREE)[number];
+
+/** A feature name that may be gated: the type rejects an always-free literal at compile time. */
+export type Gateable<N extends string> = N extends AlwaysFreeName ? never : N;
+
+/** True for a surface that must never be gated. */
+export function isAlwaysFree(name: string): boolean {
+  return (ALWAYS_FREE as readonly string[]).includes(name);
+}
+
+/** Body of `GET /api/entitlements`. A limit that is absent has no limit. */
+export const entitlementsResponseSchema = z.object({
+  /** Name of the plan. */
+  plan: z.string(),
+  /** The paid features that are on, with their labels. */
+  features: z.array(featureDefSchema),
+  /** Named limits (`LimitName` of `shared/limits.ts`) that have a value; one that is absent has no limit. */
+  limits: z.record(z.string(), z.number()),
+});
+
+export type EntitlementsResponse = z.infer<typeof entitlementsResponseSchema>;
+
+/** `data` of a refused request: 403 `feature_not_licensed` or 409 `limit_reached`. */
+const gateErrorSchema = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("feature_not_licensed"), feature: z.string() }),
+  z.object({
+    code: z.literal("limit_reached"),
+    limit: z.string(),
+    max: z.number(),
+  }),
+]);
+
+type GateError = z.infer<typeof gateErrorSchema>;
+
+const fetchErrorSchema = z.object({
+  data: z.object({ data: gateErrorSchema }),
+});
+
+/** The refusal behind a failed `$fetch` (its error), or null when the error is any other. */
+export function gateReason(error: unknown): GateError | null {
+  const parsed = fetchErrorSchema.safeParse(error);
+  return parsed.success ? parsed.data.data.data : null;
+}

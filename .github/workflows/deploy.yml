@@ -57,6 +57,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Build before the migration: the new schema and the old Worker coexist only for the seconds between the two steps.
       - run: pnpm build:workers
+      - run: pnpm check:bundle
       # A stale CI completion, a re-run or a queued older run must not deploy over a newer main.
       - name: Check this commit is still main
         id: fresh

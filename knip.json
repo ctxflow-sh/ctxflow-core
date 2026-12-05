@@ -20,12 +20,17 @@
   "ignoreDependencies": ["esbuild", "wrangler", "jscpd", "vue-tsc"],
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
-    "server/db/schema/*.ts": ["exports"]
+    "server/db/schema/*.ts": ["exports"],
+    "server/entitlements/resolve.ts": ["exports"],
+    "shared/entitlements.ts": ["exports", "types"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",
     "server/db/migrations/**",
-    "app/components/ui/**"
+    "app/components/ui/**",
+    "app/components/app/FeatureGate.vue",
+    "app/composables/useEntitlements.ts",
+    "server/utils/require-feature.ts"
   ]
 }
