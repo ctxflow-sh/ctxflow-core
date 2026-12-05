@@ -1,5 +1,4 @@
 <script setup lang="ts">
-// SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 /** Screen of the email link `/license/activate#token=…`. It reads the token and activates. */
 import { CircleAlert, CircleCheck, Loader } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { ActivationState } from "../license-view";
+import type { ActivationState } from "@/lib/license-view";
 
 defineProps<{ state: ActivationState; plan?: string }>();
 

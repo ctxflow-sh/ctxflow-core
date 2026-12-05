@@ -1,5 +1,4 @@
 <script setup lang="ts">
-// SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 /** App-wide notice about the license. Shown to instance admins only; the parent decides who. */
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";

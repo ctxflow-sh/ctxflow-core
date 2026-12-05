@@ -1,5 +1,4 @@
 <script setup lang="ts">
-// SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 /** License page of a self-hosted instance: state, cert details, activation and renewal. */
 import { KeyRound, RefreshCw } from "@lucide/vue";
 import CopyId from "@/components/app/CopyId.vue";
@@ -17,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import type { LicenseState, LicenseView } from "../license-view";
+import type { LicenseState, LicenseView } from "@/lib/license-view";
 
 defineProps<{ license: LicenseView; instanceId: string }>();
 
@@ -26,6 +25,13 @@ const STATE_LABEL: Record<LicenseState, string> = {
   active: "Active",
   grace: "Grace period",
   expired: "Expired",
+};
+/** Label of the `exp` date, by state. Only shown with a cert. */
+const EXP_LABEL: Record<LicenseState, string> = {
+  community: "",
+  active: "Renews by",
+  grace: "Paid features stop",
+  expired: "Paid features stopped",
 };
 const STATE_DOT: Record<LicenseState, string> = {
   community: "bg-muted-foreground",
@@ -118,7 +124,7 @@ const STATE_DOT: Record<LicenseState, string> = {
         <dl class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
           <div>
             <dt class="text-muted-foreground">
-              {{ license.state === "expired" ? "Expired" : "Renews by" }}
+              {{ EXP_LABEL[license.state] }}
             </dt>
             <dd class="font-mono" data-testid="license-exp">
               {{ license.exp }}
@@ -147,11 +153,17 @@ const STATE_DOT: Record<LicenseState, string> = {
             }}
           </p>
           <ul class="flex flex-wrap gap-1.5" data-testid="license-features">
-            <li v-for="f in license.features" :key="f">
+            <li v-for="f in license.features" :key="f.name">
               <Badge
                 :variant="license.state === 'expired' ? 'outline' : 'soft'"
-                :class="license.state === 'expired' && 'opacity-50'"
-                >{{ f }}</Badge
+                :class="
+                  license.state === 'expired' ? 'gap-2 opacity-50' : 'gap-2'
+                "
+                :title="f.name"
+                >{{ f.label
+                }}<span class="font-mono text-[10px] opacity-60">{{
+                  f.name
+                }}</span></Badge
               >
             </li>
           </ul>

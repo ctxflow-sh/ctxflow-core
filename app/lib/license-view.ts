@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 /** View model of the license screen. The server resolves the state; the UI only shows it. */
+
+/** A catalog feature: internal name plus its display label. */
+export interface LicenseFeature {
+  name: string;
+  label: string;
+}
 
 export type LicenseState = "community" | "active" | "grace" | "expired";
 
@@ -7,8 +12,8 @@ export interface LicenseView {
   state: LicenseState;
   /** Plan name from the cert. */
   plan?: string;
-  /** Names of the active features. */
-  features: string[];
+  /** Active features. */
+  features: LicenseFeature[];
   /** Display strings, already formatted by the server. */
   exp?: string;
   subEnd?: string;

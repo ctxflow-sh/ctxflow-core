@@ -1,5 +1,4 @@
 <script setup lang="ts">
-// SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 /** License page in Cloud: the org plan and its limits instead of an instance certificate. */
 import { Badge } from "@/components/ui/badge";
 import {
@@ -10,7 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import type { LimitUsage } from "../license-view";
+import type { LimitUsage } from "@/lib/license-view";
 
 defineProps<{ plan: string; periodEnd: string; limits: LimitUsage[] }>();
 

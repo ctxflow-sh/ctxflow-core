@@ -1,19 +1,28 @@
 <script setup lang="ts">
-// SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 /** Static design of the 0.6.0 license screens for the UI kit, with fake data. */
-import CloudPlanPanel from "./CloudPlanPanel.ee.vue";
-import FeatureGate from "./FeatureGate.ee.vue";
-import LicenseActivate from "./LicenseActivate.ee.vue";
-import LicenseBanner from "./LicenseBanner.ee.vue";
-import LicensePanel from "./LicensePanel.ee.vue";
-import type { ActivationState, LicenseView, LimitUsage } from "../license-view";
+import CloudPlanPanel from "@/components/app/CloudPlanPanel.vue";
+import FeatureGate from "@/components/app/FeatureGate.vue";
+import LicenseActivate from "@/components/app/LicenseActivate.vue";
+import LicenseBanner from "@/components/app/LicenseBanner.vue";
+import LicensePanel from "@/components/app/LicensePanel.vue";
+import type {
+  ActivationState,
+  LicenseFeature,
+  LicenseView,
+  LimitUsage,
+} from "@/lib/license-view";
 
 const INSTANCE_ID = "inst_7f3a9c21e0b4";
-const FEATURES = [
-  "example_feature_a",
-  "example_feature_b",
-  "example_feature_c",
+const FEATURES: LicenseFeature[] = [
+  { name: "example_feature_a", label: "Example feature A" },
+  { name: "example_feature_b", label: "Example feature B" },
+  { name: "example_feature_c", label: "Example feature C" },
 ];
+
+const GATE_FEATURE: LicenseFeature = {
+  name: "example_feature_a",
+  label: "Example feature A",
+};
 
 const panels: { label: string; license: LicenseView }[] = [
   { label: "Community", license: { state: "community", features: [] } },
@@ -139,8 +148,8 @@ const cloudLimits: LimitUsage[] = [
         Generic: takes the feature name. The button shows to admins only.
       </p>
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <FeatureGate feature="Example feature" can-manage />
-        <FeatureGate feature="Example feature" />
+        <FeatureGate :feature="GATE_FEATURE" can-manage />
+        <FeatureGate :feature="GATE_FEATURE" />
       </div>
     </div>
 
