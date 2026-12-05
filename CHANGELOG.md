@@ -19,7 +19,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   the organizations the user is alone in.
 - **Ledger retention per environment.** `PATCH .../environments/:environmentId/settings` sets the days
   the evidence ledger and what derives from it are kept (null keeps it forever; new environments
-  start with `NUXT_LEDGER_RETENTION_DAYS`). A scheduled sweep deletes older rows and stores a floor
+  start with `CTXFLOW_LEDGER_RETENTION_DAYS`). A scheduled sweep deletes older rows and stores a floor
   so the hash chain still verifies; `GET /api/environments/:environmentId/chain/verify` runs the check.
 - **Project export.** `GET /api/projects/:projectId/export` streams the ledger rows and span text of
   a project as NDJSON, or as CSV with `?format=csv&type=events|text`. Owner and admin only.
@@ -29,7 +29,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   can be cancelled inside the 7 days. Ingest no longer stores `user.id` or `enduser.id` from
   resource attributes.
 - **Runtime limits.** Named limits `spans.per_month`, `spans.hard_cap_factor` and `export.per_day`
-  (`NUXT_LIMITS_SPANS_PER_MONTH`, `NUXT_LIMITS_SPANS_HARD_CAP_FACTOR`, `NUXT_LIMITS_EXPORT_PER_DAY`).
+  (`CTXFLOW_LIMITS_SPANS_PER_MONTH`, `CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR`, `CTXFLOW_LIMITS_EXPORT_PER_DAY`).
   No value means no limit. Over the quota the app shows a banner; at the hard cap `POST /v1/traces`
   answers 429 with `Retry-After`; over the daily export limit the export answers 429. Invalid values
   stop the boot on Node. `GET /api/usage` returns the month usage.
@@ -45,6 +45,15 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Upgrade notes
 
+- `NUXT_DATABASE_URL` is now `CTXFLOW_DATABASE_URL`; rename it in your environment before you upgrade.
+  The server on Node refuses to start without it. On Workers the connection still comes from the
+  Hyperdrive binding.
+- `DATABASE_MIGRATION_URL` is now `CTXFLOW_DATABASE_MIGRATION_URL` (the `migrate` command, `pnpm db:migrate`
+  and the deploy workflow secret). `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` and
+  `GITHUB_CLIENT_SECRET` are now `CTXFLOW_GOOGLE_CLIENT_ID`, `CTXFLOW_GOOGLE_CLIENT_SECRET`,
+  `CTXFLOW_GITHUB_CLIENT_ID` and `CTXFLOW_GITHUB_CLIENT_SECRET`; rename them in your environment
+  (`deploy/.env` in the deployment kit) and, on Workers, with `wrangler secret put`. Without the
+  renamed OAuth variables the sign-in buttons are hidden without an error.
 - Run the role bootstrap before the migrations: `bootstrap-roles` (or `sh docker/initdb/01-roles.sh`)
   creates `ctxflow_purger`; migration `0075` fails with a clear message when it is missing. The
   deployment kit does this on every `up`.
@@ -53,7 +62,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   `evidence_event`, which blocks ingest of the busiest chains while it builds; `0079` backfills the
   end-user lookup from the whole ledger and creates an index without `CONCURRENTLY`, holding locks
   for the length of the scan.
-- New optional variables: `NUXT_LEDGER_RETENTION_DAYS` and `NUXT_LIMITS_*` (see the README). Unset
+- New optional variables: `CTXFLOW_LEDGER_RETENTION_DAYS` and `CTXFLOW_LIMITS_*` (see the README). Unset
   means keep forever and no limit; a set invalid value stops the boot on Node.
 
 ## [0.3.1] - 2026-12-05

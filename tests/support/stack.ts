@@ -69,7 +69,7 @@ export function setupStack(kind: "IT" | "E2E"): Stack {
     }
     execFileSync("pnpm", ["db:migrate"], {
       stdio: "inherit",
-      env: { ...process.env, DATABASE_MIGRATION_URL: ownerUrl },
+      env: { ...process.env, CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl },
     });
     execFileSync("pnpm", ["build"], {
       stdio: "inherit",
