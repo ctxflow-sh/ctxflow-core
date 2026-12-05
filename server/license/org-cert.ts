@@ -11,7 +11,10 @@ type Db = ReturnType<typeof useDb>;
 
 export type OrgInstallResult =
   | { ok: true; orgId: string }
-  | { ok: false; reason: CertRejection | "older_cert" | "unknown_org" };
+  | {
+      ok: false;
+      reason: CertRejection | "older_cert" | "unknown_org" | "not_initialized";
+    };
 
 /** Thrown inside the write transaction to roll it back when the cert is older than what is stored. */
 class OlderCert extends Error {}
@@ -31,7 +34,7 @@ export async function installOrgCert(
   expectOrgId?: string,
 ): Promise<OrgInstallResult> {
   const instanceId = await readInstanceId(db);
-  if (instanceId === null) return { ok: false, reason: "wrong_instance" };
+  if (instanceId === null) return { ok: false, reason: "not_initialized" };
   const verified = await verifyCert(raw, await activeKeyring(), {
     instanceId,
     scope: "org",

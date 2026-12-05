@@ -100,7 +100,7 @@ function payload(over: Record<string, unknown> = {}): Record<string, unknown> {
     license_id: "lic_test",
     scope: "instance",
     instance_id: instanceId,
-    plan: "team",
+    plan: "paid",
     features: ["feature_a"],
     limits: {},
     iat: now() - 100,
@@ -177,7 +177,7 @@ describe("license cert (V1)", () => {
     const got = await status();
     expect(got).toMatchObject({
       state: "active",
-      plan: "team",
+      plan: "paid",
       features: ["feature_a"],
       subEndWarning: false,
     });
@@ -186,7 +186,7 @@ describe("license cert (V1)", () => {
   it("rejects a payload with one byte changed", async () => {
     const cert = makeCert(payload());
     await expectRejected(
-      cert.replace('"team"', '"tean"'),
+      cert.replace('"paid"', '"paie"'),
       400,
       "bad_signature",
     );
@@ -257,7 +257,7 @@ describe("license cert (V1)", () => {
   });
 
   it("rejects a cert older than the stored one of the same license", async () => {
-    const newer = makeCert(payload({ iat: now() - 10, plan: "team" }));
+    const newer = makeCert(payload({ iat: now() - 10, plan: "paid" }));
     const older = makeCert(payload({ iat: now() - 500, plan: "other" }));
     expect((await postCert(newer)).status).toBe(200);
     const res = await postCert(older);
@@ -265,7 +265,7 @@ describe("license cert (V1)", () => {
     expect(
       ((await res.json()) as { data?: { reason?: string } }).data?.reason,
     ).toBe("older_cert");
-    expect((await status()).plan).toBe("team");
+    expect((await status()).plan).toBe("paid");
     // The same cert again, and another license with an older iat, are fine.
     expect((await postCert(newer)).status).toBe(200);
     expect(

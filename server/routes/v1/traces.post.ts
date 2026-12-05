@@ -20,7 +20,7 @@ import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
 import { projectStoresText, textHook } from "../../text/store";
 import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
-import { background, isWorkers } from "../../utils/request-scope";
+import { background } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
 
@@ -203,7 +203,7 @@ async function readBody(
   event: H3Event,
   gzipped: boolean,
 ): Promise<Uint8Array | null> {
-  const wire = await readLimited(event);
+  const wire = await readLimitedBody(event, MAX_BODY_BYTES);
   if (wire === null || !gzipped) return wire;
   try {
     return await gunzipAsync(wire, { maxOutputLength: MAX_BODY_BYTES });
@@ -211,26 +211,4 @@ async function readBody(
     if (error instanceof RangeError) return null;
     throw new Rejection("malformed gzip body");
   }
-}
-
-/** Reads the request body, or null when it exceeds {@link MAX_BODY_BYTES} (also when chunked). */
-async function readLimited(event: H3Event): Promise<Buffer | null> {
-  const declared = Number(getRequestHeader(event, "content-length") ?? 0);
-  if (declared > MAX_BODY_BYTES) return null;
-  if (isWorkers()) {
-    // Nitro has already buffered the body there and its mock request is not async-iterable.
-    const body = await readRawBody(event, false);
-    if (body === undefined) return Buffer.alloc(0);
-    return body.length > MAX_BODY_BYTES ? null : body;
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of event.node.req) {
-    const part: Uint8Array =
-      typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-    size += part.length;
-    if (size > MAX_BODY_BYTES) return null;
-    chunks.push(part);
-  }
-  return Buffer.concat(chunks);
 }

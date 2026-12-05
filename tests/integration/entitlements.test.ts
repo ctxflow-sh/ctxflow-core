@@ -5,6 +5,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 import canonicalize from "canonicalize";
+import { request } from "node:http";
 import postgres from "postgres";
 import {
   afterAll,
@@ -64,7 +65,7 @@ function makeCert(over: Record<string, unknown>): string {
     license_id: "lic_ent",
     scope: "instance",
     instance_id: instanceId,
-    plan: "team",
+    plan: "paid",
     features: [FEATURE],
     limits: {},
     iat: now() - 100,
@@ -184,7 +185,7 @@ describe("entitlements over HTTP (V3)", () => {
     expect(await res.json()).toEqual({ ok: true });
     expect((await paid(cookieB)).status).toBe(200);
     expect(await entitlements(cookieA)).toEqual({
-      plan: "team",
+      plan: "paid",
       features: PAID_FEATURES,
       limits: { max_members: 5 },
     });
@@ -201,7 +202,7 @@ describe("entitlements over HTTP (V3)", () => {
     await stub.control("/control/org-license", {
       org_id: orgA,
       instance_id: instanceId,
-      plan: "team",
+      plan: "paid",
       features: [FEATURE],
       limits: { max_members: 3 },
     });
@@ -214,7 +215,7 @@ describe("entitlements over HTTP (V3)", () => {
     expect((await paid(cookieA)).status).toBe(200);
     await expectNotLicensed(cookieB);
     expect(await entitlements(cookieA)).toEqual({
-      plan: "team",
+      plan: "paid",
       features: PAID_FEATURES,
       limits: { max_members: 3 },
     });
@@ -233,7 +234,7 @@ describe("entitlements over HTTP (V3)", () => {
     await stub.control("/control/org-license", {
       org_id: orgA,
       instance_id: instanceId,
-      plan: "team",
+      plan: "paid",
       features: [FEATURE],
     });
     expect((await refresh(memberOfA)).status).toBe(403);
@@ -250,7 +251,7 @@ describe("entitlements over HTTP (V3)", () => {
       org_id: orgA,
       cert_org_id: orgB,
       instance_id: instanceId,
-      plan: "team",
+      plan: "paid",
       features: [FEATURE],
     });
     const mismatch = await refresh(cookieA);
@@ -286,6 +287,54 @@ describe("entitlements over HTTP (V3)", () => {
       { n: number }[]
     >`select count(*)::int as n from licensing.org_license`;
     expect(n).toBe(0);
+  });
+
+  it("cloud: a chunked push over 64 KiB gets 413 and the server stays up", async () => {
+    const url = new URL(server.baseUrl);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(
+        {
+          host: url.hostname,
+          port: url.port,
+          method: "POST",
+          path: "/api/license/org-cert",
+          headers: {
+            "content-type": "application/json",
+            "transfer-encoding": "chunked",
+          },
+        },
+        (res) => resolve(res.statusCode ?? 0),
+      );
+      req.on("error", reject);
+      req.write(`{"cert":"${"x".repeat(40_000)}`);
+      req.write("y".repeat(40_000));
+      req.end('"}');
+    });
+    expect(status).toBe(413);
+    expect((await fetch(`${server.baseUrl}/api/health`)).status).toBe(200);
+  });
+
+  it("cloud: an org cert older than the stored one is refused, for the same license and for another", async () => {
+    const newer = orgCert(orgA, { license_id: "lic_one", iat: now() - 10 });
+    expect((await pushOrgCert(newer)).status).toBe(200);
+    const stored = async () =>
+      admin<
+        { license_id: string; cert_raw: string }[]
+      >`select license_id, cert_raw from licensing.org_license where org_id = ${orgA}`;
+    for (const license_id of ["lic_one", "lic_two"]) {
+      const res = await pushOrgCert(
+        orgCert(orgA, { license_id, iat: now() - 500 }),
+      );
+      expect(res.status).toBe(409);
+      expect(
+        ((await res.json()) as { data?: { reason?: string } }).data?.reason,
+      ).toBe("older_cert");
+    }
+    const rows = await stored();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.license_id).toBe("lic_one");
+    expect(rows[0]?.cert_raw).toBe(newer);
+    expect((await paid(cookieA)).status).toBe(200);
   });
 
   it("cloud: a removed member gets the requirePermission error, not the org plan", async () => {

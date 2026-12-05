@@ -4,9 +4,9 @@ import { installOrgCert } from "../../../license/org-cert";
 import { nowSeconds, touchInstance } from "../../../license/service";
 
 /**
- * The owner of the active organization asks the license server for the current cert of the org, for
- * after a checkout return (the server also pushes it, but this does not wait for the push). The
- * cert is verified and stored as for a push, and must name this org.
+ * The owner of the active organization asks the license server for the current cert of the org,
+ * without waiting for the license server to push it. The cert is verified and stored as for a push,
+ * and must name this org.
  */
 export default defineEventHandler(async (event) => {
   const { tenantId } = await requirePermission(event, {

@@ -1,5 +1,5 @@
 import { FEATURES, type FeatureDef } from "#shared/entitlements";
-import { TEST_FEATURE } from "../ee/test-feature";
+import { TEST_FEATURE } from "./test-feature";
 
 /**
  * Build-time switch (see `nitro.replace` in `nuxt.config.ts`): `true` only in the test build. In any

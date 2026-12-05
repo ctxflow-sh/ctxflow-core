@@ -2,8 +2,8 @@ import { z } from "zod";
 import { log } from "../log";
 
 /**
- * Optional private config (`CTXFLOW_PLANS_CONFIG`, JSON) with the limits of the unlicensed `free`
- * plan. It only restricts: it never grants a feature. Without it `free` has no limits.
+ * Optional private config (`CTXFLOW_PLANS_CONFIG`, JSON) with the limits of the unlicensed
+ * `free` plan. It only restricts: it never grants a feature. Without it `free` has no limits.
  */
 const plansConfigSchema = z.object({
   free: z.object({
