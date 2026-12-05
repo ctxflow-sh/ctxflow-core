@@ -4,7 +4,7 @@ import { defaultStatements } from "better-auth/plugins/organization/access";
 /** Resources and actions of the organization-level access model (ADR-004). */
 export const statement = {
   ...defaultStatements,
-  project: ["create", "read", "update", "delete"],
+  project: ["create", "read", "update", "delete", "export"],
   environment: ["create", "read", "update", "delete"],
   apiKey: ["create", "read", "revoke"],
 } as const;
@@ -29,7 +29,7 @@ const adminStatements = {
   organization: ["update"],
   member: ["create", "update", "delete"],
   invitation: ["create", "cancel"],
-  project: ["create", "read", "update", "delete"],
+  project: ["create", "read", "update", "delete", "export"],
   environment: ["create", "read", "update", "delete"],
   apiKey: ["create", "read", "revoke"],
 } as const;
