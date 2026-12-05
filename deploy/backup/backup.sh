@@ -172,9 +172,9 @@ restore() {
   # Also sets TEMPORARY on the database back to revoked (a dump holds no database privileges).
   PGDATABASE="$target" CTXFLOW_DB="$target" sh /opt/01-roles.sh || die "bootstrap-roles failed"
   # ALTER FUNCTION ... OWNER TO needs CREATE on the schema for the new owner (a superuser skips the check).
-  psql -d "$target" -v ON_ERROR_STOP=1 -qc "GRANT CREATE ON SCHEMA public TO ctxflow_key_resolver, ctxflow_chain_scanner" || die "cannot prepare the schema"
+  psql -d "$target" -v ON_ERROR_STOP=1 -qc "GRANT CREATE ON SCHEMA public TO ctxflow_key_resolver, ctxflow_chain_scanner, ctxflow_purger" || die "cannot prepare the schema"
   pg_restore --single-transaction --exit-on-error --no-password --dbname "$target" "$file" || die "pg_restore failed"
-  psql -d "$target" -v ON_ERROR_STOP=1 -qc "REVOKE CREATE ON SCHEMA public FROM ctxflow_key_resolver, ctxflow_chain_scanner" || die "cannot clean up the schema"
+  psql -d "$target" -v ON_ERROR_STOP=1 -qc "REVOKE CREATE ON SCHEMA public FROM ctxflow_key_resolver, ctxflow_chain_scanner, ctxflow_purger" || die "cannot clean up the schema"
   log "restored into $target"
 }
 

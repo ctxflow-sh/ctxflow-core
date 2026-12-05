@@ -1,0 +1,179 @@
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import {
+  getRaw,
+  ingestFixture,
+  ingestFixtureInto,
+  postTraces,
+  sendJson,
+  startServer,
+  type RunningServer,
+} from "./harness.ts";
+import { seedEnvironment, seedSession } from "./seed.ts";
+
+let admin: postgres.Sql;
+let server: RunningServer;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+beforeAll(async () => {
+  admin = postgres(inject("adminUrl"));
+  server = await startServer();
+});
+
+afterAll(async () => {
+  server?.process.kill("SIGTERM");
+  await admin.end();
+});
+
+/**
+ * Row count of every table that has an `environment_id` column, for one environment. The audit is
+ * left out: it outlives what it describes (checked apart).
+ */
+async function rowsOf(environmentId: string): Promise<Record<string, number>> {
+  const tables = await admin<{ table_name: string }[]>`
+    select c.table_name from information_schema.columns c
+    join information_schema.tables t
+      on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
+    where c.table_schema = 'public' and c.column_name = 'environment_id'
+      and c.table_name <> 'purge_audit'
+    order by c.table_name`;
+  const counts: Record<string, number> = {};
+  for (const { table_name } of tables) {
+    const [row] = await admin<{ n: number }[]>`
+      select count(*)::int as n from ${admin(table_name)} where environment_id = ${environmentId}`;
+    counts[table_name] = row?.n ?? 0;
+  }
+  // The environment itself has no `environment_id`: its own row counts as one.
+  const [env] = await admin<{ n: number }[]>`
+    select count(*)::int as n from environment where id = ${environmentId}`;
+  counts.environment = env?.n ?? 0;
+  return counts;
+}
+
+describe("purge (ADR-021, D2): delete an environment with data", () => {
+  it("hides it at once, purges it after the grace period and leaves the others alone", async () => {
+    // E1 and E2 of one project, both with data.
+    const e1 = await ingestFixture(admin, server, "ctxobs", { observe: true });
+    const e2 = await seedEnvironment(admin, e1, "e2");
+    await ingestFixtureInto(admin, server, e2, "ctxobs", { observe: true });
+    const cookie = await seedSession(admin, e1);
+
+    const e1Before = await rowsOf(e1.environmentId);
+    const e2Before = await rowsOf(e2.environmentId);
+    for (const table of [
+      "evidence_event",
+      "evidence_chain_head",
+      "api_key",
+      "turn",
+      "span_projection",
+    ]) {
+      expect(e1Before[table], table).toBeGreaterThan(0);
+    }
+    expect(e1Before.span_text).toBeGreaterThanOrEqual(0);
+
+    // Delete E1.
+    const base = `/api/projects/${e1.projectId}/environments`;
+    const deleted = await sendJson(
+      server,
+      cookie,
+      "DELETE",
+      `${base}/${e1.environmentId}`,
+      undefined,
+    );
+    expect(deleted.status, await deleted.clone().text()).toBe(200);
+
+    // At once: its key stops (401), it is a 404, it is not in the list; E2 is untouched.
+    const body = { resourceSpans: [] };
+    expect((await postTraces(server, e1.secret, body)).status).toBe(401);
+    expect((await postTraces(server, e2.secret, body)).status).toBe(200);
+    expect(
+      (
+        await getRaw(
+          server,
+          cookie,
+          `/api/environments/${e1.environmentId}/status`,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await getRaw(
+          server,
+          cookie,
+          `/api/environments/${e2.environmentId}/status`,
+        )
+      ).status,
+    ).toBe(200);
+    const listed = (await (await getRaw(server, cookie, base)).json()) as {
+      id: string;
+    }[];
+    expect(listed.map((e) => e.id)).toEqual([e2.environmentId]);
+    expect(
+      (
+        await sendJson(
+          server,
+          cookie,
+          "DELETE",
+          `${base}/${e1.environmentId}`,
+          undefined,
+        )
+      ).status,
+    ).toBe(404);
+    // Nothing is deleted yet.
+    expect(await rowsOf(e1.environmentId)).toEqual(e1Before);
+
+    // Past the grace period (the test sets the time; the 7 days are in the database).
+    await admin`update environment set deleted_at = now() - interval '8 days' where id = ${e1.environmentId}`;
+    // The sweep runs every minute.
+    const deadline = Date.now() + 150_000;
+    for (;;) {
+      const [row] = await admin<{ n: number }[]>`
+        select count(*)::int as n from environment where id = ${e1.environmentId}`;
+      if (row?.n === 0) break;
+      if (Date.now() > deadline) throw new Error("the purge sweep did not run");
+      await sleep(1000);
+    }
+
+    // Every table is empty for E1, E2 is as it was, and the audit says what happened.
+    const e1After = await rowsOf(e1.environmentId);
+    expect(Object.values(e1After).every((n) => n === 0)).toBe(true);
+    expect(await rowsOf(e2.environmentId)).toEqual(e2Before);
+    const audit = await admin<
+      {
+        event: string;
+        scope: string;
+        requested_by: string | null;
+        complete: boolean;
+        row_counts: Record<string, number>;
+      }[]
+    >`
+      select event, scope, requested_by, complete, row_counts from purge_audit
+      where tenant_id = ${e1.tenantId} and environment_id = ${e1.environmentId}
+      order by event desc, purged_at`;
+    expect(audit.map((a) => a.event)).toContain("requested");
+    const purged = audit.filter((a) => a.event === "purged");
+    expect(purged.length).toBeGreaterThan(0);
+    expect(purged.at(-1)?.complete).toBe(true);
+    expect(purged.every((a) => a.requested_by !== null)).toBe(true);
+    const ledgerRows = purged.reduce(
+      (sum, a) => sum + (a.row_counts.evidence_event ?? 0),
+      0,
+    );
+    expect(ledgerRows).toBe(e1Before.evidence_event);
+
+    // The app role still cannot delete from the ledger.
+    const app = postgres(inject("appUrl"));
+    try {
+      await expect(
+        app.begin(async (tx) => {
+          await tx`select set_config('app.tenant_id', ${e2.tenantId}, true), set_config('app.project_id', ${e2.projectId}, true)`;
+          await tx`delete from evidence_event where environment_id = ${e2.environmentId}`;
+        }),
+      ).rejects.toThrow(/permission denied/);
+    } finally {
+      await app.end();
+    }
+    expect(await rowsOf(e2.environmentId)).toEqual(e2Before);
+  }, 300_000);
+});

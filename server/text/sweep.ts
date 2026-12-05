@@ -16,6 +16,7 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { organization, project, spanText } from "../db/schema";
 import { log } from "../log";
 import { deadlineReached } from "../utils/request-scope";
+import { rotated } from "../utils/rotated";
 import { useDb } from "../utils/db";
 import { withTenant, type TenantTx } from "../utils/tenant";
 
@@ -111,13 +112,6 @@ async function expireBatch(tenantId: string, p: Retention): Promise<number> {
     { projectId: p.id },
   );
   return rows.length;
-}
-
-/** The list rotated to start at `minute mod length`, so each element leads a run in turn. */
-function rotated<T>(list: readonly T[], minute: number): T[] {
-  if (list.length === 0) return [];
-  const start = minute % list.length;
-  return [...list.slice(start), ...list.slice(0, start)];
 }
 
 /** Expires the text past its retention, in every project of every organization. */
