@@ -4,7 +4,12 @@ import {
   spanProjection,
   spanProjectionCursor,
 } from "../db/schema";
-import type { AppendHook, AppendInfo, LedgerContext } from "../ledger";
+import {
+  latestStoredContent,
+  type AppendHook,
+  type AppendInfo,
+  type LedgerContext,
+} from "../ledger";
 import {
   Attributes,
   resourcePayloadSchema,
@@ -60,30 +65,25 @@ export async function projectEvents(
     .filter((e) => e.kind === "span")
     .map((e) => ({ event: e, payload: spanEventSchema.parse(e.payload) }));
   if (!spans.length) return;
-  const hashes = [
-    ...new Set(
-      spans.flatMap((s) => [s.payload.resource_hash, s.payload.scope_hash]),
+  const [rs, ss] = await Promise.all([
+    latestStoredContent(
+      tx,
+      chain,
+      "resource",
+      spans.map((s) => s.payload.resource_hash),
     ),
-  ];
-  const related = await tx
-    .select()
-    .from(evidenceEvent)
-    .where(
-      and(
-        chainEvents(chain),
-        inArray(evidenceEvent.kind, ["resource", "scope"]),
-        inArray(evidenceEvent.contentHash, hashes),
-      ),
-    );
+    latestStoredContent(
+      tx,
+      chain,
+      "scope",
+      spans.map((s) => s.payload.scope_hash),
+    ),
+  ]);
   const resources = new Map(
-    related
-      .filter((r) => r.kind === "resource")
-      .map((r) => [r.contentHash, resourcePayloadSchema.parse(r.payload)]),
+    rs.map((r) => [r.hash, resourcePayloadSchema.parse(r.payload)]),
   );
   const scopes = new Map(
-    related
-      .filter((r) => r.kind === "scope")
-      .map((r) => [r.contentHash, scopePayloadSchema.parse(r.payload)]),
+    ss.map((r) => [r.hash, scopePayloadSchema.parse(r.payload)]),
   );
   const latest = new Map<string, typeof spanProjection.$inferInsert>();
   for (const { event, payload } of spans) {

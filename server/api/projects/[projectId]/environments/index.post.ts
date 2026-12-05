@@ -31,6 +31,7 @@ export default defineEventHandler(async (event) => {
             projectId,
             name,
             slug,
+            ledgerRetentionDays: defaultLedgerRetentionDays(),
           })
           .returning();
         if (!created) throw new Error("environment insert returned no row");

@@ -13,7 +13,7 @@
 # ctxflow_app: used by the app; owns nothing; its grants come from the migrations.
 # ctxflow_key_resolver: NOLOGIN BYPASSRLS, owns the API key lookup function only.
 # ctxflow_chain_scanner: NOLOGIN BYPASSRLS, owns the pending-chains function of the normalizer only.
-# ctxflow_purger: NOLOGIN BYPASSRLS, owns the two functions that purge deleted environments, projects and organizations (ADR-021).
+# ctxflow_purger: NOLOGIN BYPASSRLS, owns the functions that delete evidence: the purge of deleted environments, projects and organizations and the ledger retention trim (ADR-021).
 # Connection: the libpq environment (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE; preferred,
 # nothing in argv), or CTXFLOW_ADMIN_URL (a postgres:// URL, passwords %-encoded; visible in argv), or
 # POSTGRES_USER and POSTGRES_DB plus the libpq variables (compose initdb). The database must exist and be the one the connection points at.

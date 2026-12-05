@@ -61,9 +61,15 @@ export default defineNuxtConfig({
   nitro: {
     experimental: { tasks: true },
     // Sweep for chains the post-append hook missed (restart, failure), the text retention sweep
-    // (ADR-014) and the purge of deleted environments, projects and organizations (ADR-021).
+    // (ADR-014), the purge of deleted environments, projects and organizations and the ledger
+    // retention sweep (ADR-021).
     scheduledTasks: {
-      "* * * * *": ["normalize:sweep", "text:sweep", "purge:sweep"],
+      "* * * * *": [
+        "normalize:sweep",
+        "text:sweep",
+        "purge:sweep",
+        "ledger:sweep",
+      ],
     },
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
@@ -76,5 +82,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.
     databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",
+    // Ledger retention in days of a new environment (NUXT_LEDGER_RETENTION_DAYS); empty keeps forever.
+    ledgerRetentionDays: "",
   },
 });
