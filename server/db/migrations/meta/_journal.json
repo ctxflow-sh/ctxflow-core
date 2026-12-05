@@ -561,6 +561,20 @@
       "when": 1798901100000,
       "tag": "0079_end_user_erasure",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798901200000,
+      "tag": "0080_cancel_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1798901300000,
+      "tag": "0081_purge_step_lock",
+      "breakpoints": true
     }
   ]
 }

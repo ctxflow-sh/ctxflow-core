@@ -1,14 +1,26 @@
 /**
- * Delete of a whole organization (ADR-021): the soft delete, the cancel of its pending
+ * Delete of a whole organization: the soft delete, the cancel of its pending
  * invitations and the end of every session that had it active, in one transaction. Takes the
  * database client instead of using the request's, because Better Auth hooks (`beforeDelete` of a
  * user) call it too.
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
 import type { TenantTx } from "../utils/tenant";
-import { markDeletedIn, notFoundError, type MarkedDeleted } from "./index";
+import {
+  graceEnd,
+  type PendingOrganization,
+  type RestoreStatus,
+} from "#shared/purge";
+import {
+  assertRestored,
+  markDeletedIn,
+  notFoundError,
+  restoreDeletedIn,
+  type MarkedDeleted,
+} from "./index";
 
 type Db = PostgresJsDatabase<typeof schema>;
 
@@ -26,8 +38,8 @@ export async function deleteOrganization(
 /**
  * Marks the organization deleted, cancels its pending invitations and moves every session that
  * had it active to the next live organization of its user (or none). 404 when it is missing or
- * already marked. Members keep their rows until the purge (an operator can still undo it within
- * the grace period) but lose access at once: every organization-scoped read checks the marker.
+ * already marked. Members keep their rows until the purge (`restoreOrganization` can still undo it
+ * within the grace period) but lose access at once: every organization-scoped read checks the marker.
  * Sets `app.tenant_id` itself, in the caller's transaction.
  */
 export async function deleteOrganizationIn(
@@ -87,4 +99,60 @@ export async function deleteOrganizationIn(
       .where(eq(schema.session.id, s.id));
   }
   return marked;
+}
+
+/**
+ * Undoes the delete of an organization inside its grace period (`restoreDeleted` for an
+ * organization the session may not have active, since a deleted one never is). Removes the
+ * marker and gives back the projects, environments and API keys that the delete took. What it
+ * did besides is not undone: the cancelled invitations stay cancelled and the sessions stay on
+ * the organization they moved to (a member switches back with `set-active`). Sets
+ * `app.tenant_id` itself. 404 when the organization is not marked deleted; 409 once its purge
+ * has started. 403 unless `cancelledBy` is an owner (checked in the database, in the same transaction).
+ */
+export async function restoreOrganization(
+  db: Db,
+  organizationId: string,
+  cancelledBy: string,
+): Promise<void> {
+  const status: RestoreStatus = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
+    );
+    return restoreDeletedIn(
+      tx,
+      "organization",
+      { tenantId: organizationId },
+      cancelledBy,
+    );
+  });
+  assertRestored("organization", status);
+}
+
+const pendingRow = z.object({
+  id: z.string(),
+  name: z.string(),
+  requested_at: z.coerce.date(),
+});
+
+/**
+ * The organizations of a user, as owner, that are in their grace period with the purge not
+ * started: what `restoreOrganization` can bring back.
+ */
+export async function listPendingOrganizations(
+  db: Db,
+  userId: string,
+): Promise<PendingOrganization[]> {
+  const rows = await db.execute(
+    sql`select id, name, requested_at from ctxflow_pending_organizations(${userId})`,
+  );
+  return rows.map((raw) => {
+    const row = pendingRow.parse(raw);
+    return {
+      id: row.id,
+      name: row.name,
+      requestedAt: row.requested_at.toISOString(),
+      purgeAfter: graceEnd(row.requested_at).toISOString(),
+    };
+  });
 }

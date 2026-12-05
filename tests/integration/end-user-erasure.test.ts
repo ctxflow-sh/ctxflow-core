@@ -366,6 +366,26 @@ describe("end-user erasure by user.id (ADR-021)", () => {
     expect(
       (await post<unknown>(cookie, t, "erase/cancel", USER_A)).status,
     ).toBe(404);
+    // The cancel is audited, with no user data (as the request is).
+    const cancelRows = await admin<
+      {
+        scope: string;
+        project_id: string | null;
+        environment_id: string | null;
+        requested_by: string | null;
+        row_counts: Record<string, number>;
+      }[]
+    >`select scope, project_id, environment_id, requested_by, row_counts from purge_audit
+      where tenant_id = ${t.tenantId} and event = 'cancelled'`;
+    expect(cancelRows).toHaveLength(1);
+    expect(cancelRows[0]).toMatchObject({
+      scope: "end_user",
+      project_id: t.projectId,
+      environment_id: null,
+      row_counts: {},
+    });
+    expect(cancelRows[0]?.requested_by).toMatch(/^usr-/);
+    expect(JSON.stringify(cancelRows[0])).not.toContain(USER_A);
 
     // Erase again and let the grace period pass (the test moves the clock; the 7 days are in the database).
     expect((await post<unknown>(cookie, t, "erase", USER_A)).status).toBe(200);

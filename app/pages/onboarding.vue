@@ -35,6 +35,9 @@ useHead({
   title: wantsNew ? "Create organization · ctxflow" : "Set up · ctxflow",
 });
 
+/** Organizations the user deleted in the last days and can still bring back. */
+const { pending: pendingOrganizations } = usePendingOrganizations();
+
 const STEPS = ["Name", "Key", "First trace"] as const;
 const activeEnvironment = useActiveEnvironment();
 const authClient = useAuthClient();
@@ -207,6 +210,24 @@ async function submitSetUp(): Promise<void> {
           <span class="sr-only sm:not-sr-only">{{ label }}</span>
         </li>
       </ol>
+    </div>
+
+    <div
+      v-if="created === null && pendingOrganizations.length"
+      class="flex flex-col gap-2 rounded-lg border border-border px-4 py-3 text-sm"
+      data-testid="onboarding-pending"
+    >
+      <h2 class="font-medium">Pending deletion</h2>
+      <ul class="flex flex-col gap-1">
+        <li v-for="o in pendingOrganizations" :key="o.id">
+          <NuxtLink
+            :to="`/pending-organization/${encodeURIComponent(o.id)}`"
+            class="text-primary underline-offset-4 hover:underline"
+            :data-testid="`onboarding-pending-${o.id}`"
+            >{{ o.name }}: cancel its deletion</NuxtLink
+          >
+        </li>
+      </ul>
     </div>
 
     <form

@@ -25,7 +25,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
     return navigateTo({ path: "/login", query: { next: to.fullPath } });
   }
   const hasOrg = session.session.activeOrganizationId != null;
-  const orgOptional = NO_ORG_PATHS.some((p) => to.path.startsWith(p));
+  // A deleted organization can be restored before the user has any active one.
+  const orgOptional =
+    NO_ORG_PATHS.some((p) => to.path.startsWith(p)) ||
+    to.path.startsWith("/pending-organization/");
   if (!hasOrg && !orgOptional) return navigateTo("/onboarding");
   return undefined;
 });
