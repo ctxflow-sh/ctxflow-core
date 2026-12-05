@@ -35,6 +35,11 @@ const ERRORS: Record<
     body: "This license was cancelled and cannot be activated.",
     action: "Open license page",
   },
+  forbidden: {
+    title: "Not allowed",
+    body: "Only an instance administrator can activate a license. Sign in with an administrator account, then open the link again.",
+    action: "Open license page",
+  },
   network: {
     title: "Cannot reach the license server",
     body: "Check the connection of this instance. For air-gapped setups, paste a certificate instead.",

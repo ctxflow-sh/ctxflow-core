@@ -1,5 +1,6 @@
 /** View helpers of the license screens. The server resolves the state; the UI only shows it. */
 import { z } from "zod";
+import { errorStatus } from "@/lib/errors";
 import type { LicenseState } from "#shared/license";
 
 /** A paid feature: internal name plus its display label. */
@@ -13,7 +14,13 @@ export type LicenseBannerKind = "sub_end" | "grace" | "expired";
 
 /** Outcome of the email-link activation page. */
 export type ActivationState =
-  "loading" | "success" | "invalid" | "full" | "cancelled" | "network";
+  | "loading"
+  | "success"
+  | "invalid"
+  | "full"
+  | "cancelled"
+  | "network"
+  | "forbidden";
 
 export const STATE_LABEL: Record<LicenseState, string> = {
   unlicensed: "Not licensed",
@@ -94,6 +101,8 @@ export function licenseErrorMessage(error: unknown): string {
 export function activationFailure(
   error: unknown,
 ): Exclude<ActivationState, "loading" | "success"> {
+  const status = errorStatus(error);
+  if (status === 401 || status === 403) return "forbidden";
   switch (failureReason(error)) {
     case "invalid_credential":
       return "invalid";
@@ -135,4 +144,36 @@ export function gateReason(error: unknown): GateReason | null {
   return body.code === "feature_not_licensed"
     ? { kind: "feature", feature: body.feature }
     : { kind: "limit", limit: body.limit, max: body.max };
+}
+
+/** Where the activation token waits while the user signs in (this browser only, never sent to the server). */
+const ACTIVATION_TOKEN_KEY = "ctxflow:license-activation-token";
+
+/** Minutes the waiting token stays valid in the browser. */
+const ACTIVATION_TOKEN_TTL_MS = 30 * 60 * 1000;
+
+const storedToken = z.object({ token: z.string(), at: z.number() });
+
+/** Keeps the token for the page that activates (the sign-in may finish in another tab). */
+export function stashActivationToken(token: string): void {
+  localStorage.setItem(
+    ACTIVATION_TOKEN_KEY,
+    JSON.stringify({ token, at: Date.now() }),
+  );
+}
+
+/** Takes the waiting token, once: it is removed whether or not it is still fresh. */
+export function takeActivationToken(): string | null {
+  const raw = localStorage.getItem(ACTIVATION_TOKEN_KEY);
+  localStorage.removeItem(ACTIVATION_TOKEN_KEY);
+  if (raw === null) return null;
+  try {
+    const parsed = storedToken.safeParse(JSON.parse(raw));
+    return parsed.success &&
+      Date.now() - parsed.data.at < ACTIVATION_TOKEN_TTL_MS
+      ? parsed.data.token
+      : null;
+  } catch {
+    return null;
+  }
 }

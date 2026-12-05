@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Static design of the 0.6.0 license screens for the UI kit, with fake data. */
+/** Static design of the license screens for the UI kit, with fake data. */
 import FeatureGate from "@/components/app/FeatureGate.vue";
 import LicenseActivate from "@/components/app/LicenseActivate.vue";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
@@ -40,33 +40,24 @@ const licensed: LicenseStatus = {
   lastRenewedAt: T0 - 2 * DAY,
 };
 
-const panels: { label: string; status: LicenseStatus; canManage: boolean }[] = [
-  { label: "Not licensed", status: base, canManage: true },
-  { label: "Active", status: licensed, canManage: true },
+const panels: { label: string; status: LicenseStatus }[] = [
+  { label: "Not licensed", status: base },
+  { label: "Active", status: licensed },
   {
     label: "Active · subscription ends in under 30 days",
     status: { ...licensed, subEnd: T0 + 25 * DAY, subEndWarning: true },
-    canManage: true,
   },
   {
     label: "Grace",
     status: { ...licensed, state: "grace", exp: T0 - 3 * DAY },
-    canManage: true,
   },
   {
     label: "Expired",
     status: { ...licensed, state: "expired", exp: T0 - 30 * DAY },
-    canManage: true,
   },
   {
     label: "Key set by the environment",
     status: { ...base, keyFromEnv: true },
-    canManage: true,
-  },
-  {
-    label: "Active · read-only (not an admin)",
-    status: licensed,
-    canManage: false,
   },
 ];
 
@@ -77,6 +68,7 @@ const activations: ActivationState[] = [
   "full",
   "cancelled",
   "network",
+  "forbidden",
 ];
 
 /** The error a failed `$fetch` gives for a refusal with this `data`. */
@@ -217,11 +209,7 @@ const orgPlans: {
             {{ p.label }}
           </p>
           <div class="rounded-xl border border-dashed border-border p-6">
-            <LicensePanel
-              :status="p.status"
-              :feature-labels="LABELS"
-              :can-manage="p.canManage"
-            />
+            <LicensePanel :status="p.status" :feature-labels="LABELS" />
           </div>
         </div>
       </div>

@@ -2,13 +2,21 @@
 /** License page: the instance license (admins) and the plan of the active organization. */
 import { toast } from "vue-sonner";
 import LicensePanel from "@/components/app/LicensePanel.vue";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
 import { licenseErrorMessage } from "@/lib/license-view";
 import type { LicenseStatus } from "#shared/license";
 
 useHead({ title: "License · ctxflow" });
 
-const { status, refresh: refreshStatus } = useLicenseStatus();
+const {
+  status,
+  error: statusError,
+  loading,
+  refresh: refreshStatus,
+} = useLicenseStatus();
 const { entitlements, refresh: refreshEntitlements } = useEntitlements();
 const canManage = useCanManageLicense();
 
@@ -64,11 +72,38 @@ const refreshOrg = () =>
 
 <template>
   <div class="flex flex-col gap-12" data-testid="license-page">
+    <div
+      v-if="canManage && statusError && !status"
+      class="mx-auto flex w-full max-w-3xl flex-col items-start gap-3"
+    >
+      <Alert status="destructive" data-testid="license-load-error">
+        <AlertTitle>Could not load the license</AlertTitle>
+        <AlertDescription
+          >The license status is not available.</AlertDescription
+        >
+      </Alert>
+      <Button
+        variant="outline"
+        data-testid="license-load-retry"
+        @click="refreshStatus()"
+        >Try again</Button
+      >
+    </div>
+    <div
+      v-else-if="canManage && loading && !status"
+      class="mx-auto flex w-full max-w-3xl flex-col gap-4"
+      data-testid="license-loading"
+      role="status"
+      aria-label="Loading the license"
+    >
+      <Skeleton class="h-10 w-64" />
+      <Skeleton class="h-32 w-full" />
+      <Skeleton class="h-48 w-full" />
+    </div>
     <LicensePanel
-      v-if="status && canManage"
+      v-else-if="status && canManage"
       :status="status"
       :feature-labels="featureLabels"
-      :can-manage="canManage"
       :busy="busy"
       :error="instanceError"
       @activate="activate"

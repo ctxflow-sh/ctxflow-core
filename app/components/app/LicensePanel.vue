@@ -28,8 +28,6 @@ const props = defineProps<{
   status: LicenseStatus;
   /** Display labels of features by name; a name without a label is shown as is. */
   featureLabels: Readonly<Record<string, string>>;
-  /** Instance admin: sees the actions. Others see the state only. */
-  canManage: boolean;
   /** A request is running. */
   busy?: boolean;
   /** Message of the last failed action. */
@@ -54,9 +52,7 @@ const key = ref("");
 const cert = ref("");
 const hasCert = computed(() => props.status.state !== "unlicensed");
 const showActivation = computed(
-  () =>
-    props.canManage &&
-    (props.status.state === "unlicensed" || props.status.state === "expired"),
+  () => props.status.state === "unlicensed" || props.status.state === "expired",
 );
 const features = computed(() =>
   props.status.features.map((n) => featureOf(n, props.featureLabels)),
@@ -230,7 +226,7 @@ const expired = computed(() => props.status.state === "expired");
           </ul>
         </div>
       </CardContent>
-      <CardFooter v-if="canManage" class="gap-3">
+      <CardFooter class="gap-3">
         <Button
           :disabled="busy"
           data-testid="license-renew"
@@ -254,7 +250,7 @@ const expired = computed(() => props.status.state === "expired");
       <AlertDescription>{{ error }}</AlertDescription>
     </Alert>
 
-    <Card v-if="canManage && status.keyFromEnv" data-testid="license-env">
+    <Card v-if="status.keyFromEnv" data-testid="license-env">
       <CardHeader>
         <CardTitle>License key</CardTitle>
         <CardDescription
@@ -267,8 +263,8 @@ const expired = computed(() => props.status.state === "expired");
           >CTXFLOW_LICENSE_KEY</span
         >
         <div
-          id="license-key-env"
           role="textbox"
+          aria-labelledby="license-key-env-label"
           aria-readonly="true"
           aria-disabled="true"
           class="flex h-9 items-center gap-2 rounded-md border border-input bg-muted/30 px-3 font-mono text-sm text-muted-foreground"

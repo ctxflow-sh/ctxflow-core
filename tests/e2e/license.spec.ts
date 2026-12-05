@@ -60,18 +60,25 @@ test("an instance admin activates the license with a key in the form", async ({
   );
 });
 
-test("the activation link activates the instance and clears the token from the address", async ({
+test("the activation link, opened signed out, activates the instance after sign-in and keeps the token out of the address", async ({
   page,
   context,
   seed,
 }) => {
-  await seed.signIn(context, await seed.emptyTenant("e2e-license-link"));
+  const tenant = await seed.emptyTenant("e2e-license-link");
   const key = await newLicense();
   const { activation_token: token } = z
     .object({ activation_token: z.string() })
     .parse(await control("/control/activation-token", { key }));
 
+  // Signed out: the guard sends the visitor to the login page.
   await page.goto(`/license/activate#token=${token}`);
+  // The page moves the token out of the address once it has loaded.
+  await expect(page).toHaveURL(/\/login\?next=[^#]*$/);
+
+  // Sign in (a session cookie, no mailbox) and go where `next` points.
+  await seed.signIn(context, tenant);
+  await page.goto("/license/activate");
 
   await expect(page.getByTestId("activate-success")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");

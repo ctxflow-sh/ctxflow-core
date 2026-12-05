@@ -1,7 +1,14 @@
 <script setup lang="ts">
-/** Target of the email link `/license/activate#token=…`: reads the token, activates, clears the hash. */
+/**
+ * Target of the email link `/license/activate#token=…`. The plugin `license-token.client` has moved
+ * the token out of the address into browser storage; this page takes it once and activates.
+ */
 import LicenseActivate from "@/components/app/LicenseActivate.vue";
-import { activationFailure, type ActivationState } from "@/lib/license-view";
+import {
+  activationFailure,
+  takeActivationToken,
+  type ActivationState,
+} from "@/lib/license-view";
 import type { LicenseStatus } from "#shared/license";
 
 useHead({ title: "Activate license · ctxflow" });
@@ -9,12 +16,21 @@ useHead({ title: "Activate license · ctxflow" });
 const state = ref<ActivationState>("loading");
 const plan = ref<string | null>(null);
 
-onMounted(async () => {
-  const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
-  // The token never stays in the address bar or the history.
-  history.replaceState(history.state, "", window.location.pathname);
-  if (token === null || token.trim() === "") {
+/** A reload after success has no token: the page shows success when the instance is active. */
+async function showCurrentStatus(): Promise<void> {
+  try {
+    const current = await $fetch<LicenseStatus>("/api/license");
+    plan.value = current.plan;
+    state.value = current.state === "active" ? "success" : "invalid";
+  } catch {
     state.value = "invalid";
+  }
+}
+
+onMounted(async () => {
+  const token = takeActivationToken();
+  if (token === null || token.trim() === "") {
+    await showCurrentStatus();
     return;
   }
   try {

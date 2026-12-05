@@ -434,7 +434,7 @@ const progress = ref(64);
       </div>
     </KitSection>
 
-    <KitSection title="Licencia (0.6.0)">
+    <KitSection title="License">
       <KitLicense />
     </KitSection>
 

@@ -185,10 +185,17 @@ describe("entitlements over HTTP (V3)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect((await paid(cookieB)).status).toBe(200);
-    expect(await entitlements(cookieA)).toMatchObject({
+    expect(await entitlements(cookieA)).toEqual({
       plan: "paid",
       features: PAID_FEATURES,
       limits: { max_members: 5 },
+      license: {
+        scope: "instance",
+        plan: "paid",
+        state: "active",
+        exp: expect.any(Number),
+        subEnd: expect.any(Number),
+      },
     });
   });
 
@@ -215,10 +222,17 @@ describe("entitlements over HTTP (V3)", () => {
     ).toEqual({ status: 200 });
     expect((await paid(cookieA)).status).toBe(200);
     await expectNotLicensed(cookieB);
-    expect(await entitlements(cookieA)).toMatchObject({
+    expect(await entitlements(cookieA)).toEqual({
       plan: "paid",
       features: PAID_FEATURES,
       limits: { max_members: 3 },
+      license: {
+        scope: "org",
+        plan: "paid",
+        state: "active",
+        exp: expect.any(Number),
+        subEnd: expect.any(Number),
+      },
     });
     expect(await entitlements(cookieB)).toEqual(FREE);
   });
