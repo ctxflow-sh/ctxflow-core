@@ -66,6 +66,14 @@ export default defineNuxtConfig({
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
     cloudflare: { deployConfig: true, nodeCompat: true },
+    // Build-time switch for the test keyring (server/license/keyring.ts). Only the test builds
+    // (tests/support/stack.ts) set it; in any other build the constant is `false`, the branch that
+    // reads test keys is dropped, and `pnpm check:bundle` fails if its names are still in the output.
+    replace: {
+      __CTXFLOW_TEST_KEYRING__: JSON.stringify(
+        process.env.CTXFLOW_BUILD_TEST_KEYRING === "1",
+      ),
+    },
     // Worker entry with a request body cap (see workers/entry.ts); Workers build only.
     ...(process.env.NITRO_PRESET === "cloudflare_module"
       ? { entry: fileURLToPath(new URL("./workers/entry.ts", import.meta.url)) }

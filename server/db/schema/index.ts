@@ -9,3 +9,4 @@ export * from "./control";
 export * from "./text";
 
 export * from "./trace";
+export * from "./license";

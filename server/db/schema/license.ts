@@ -1,0 +1,49 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+/**
+ * The deployment itself, one row per database (not per process): every replica reads the same
+ * `id`. Not a tenant table, so it has no RLS. `singleton` makes a second row impossible, which
+ * is what lets `insert ... on conflict do nothing` create the id exactly once.
+ */
+export const instance = pgTable(
+  "instance",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    /** `inst_...`, generated at the first start. */
+    id: text("id").notNull(),
+    /** Highest clock reading seen (epoch seconds): the license state never goes back in time. */
+    maxSeenNow: bigint("max_seen_now", { mode: "number" }).notNull().default(0),
+    /** Lease on the license server calls (a row with a deadline, not an advisory lock). */
+    lockUntil: timestamp("lock_until", { withTimezone: true }),
+    lockOwner: text("lock_owner"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [check("instance_singleton_ck", sql`${t.singleton}`)],
+);
+
+/** The cert of the instance, as received (raw JSON text), and the renewal token that goes with it. */
+export const instanceLicense = pgTable(
+  "instance_license",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    certRaw: text("cert_raw").notNull(),
+    licenseId: text("license_id").notNull(),
+    /** `iat` of the stored cert (epoch seconds): an older cert of the same license is refused. */
+    iat: bigint("iat", { mode: "number" }).notNull(),
+    renewalToken: text("renewal_token"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [check("instance_license_singleton_ck", sql`${t.singleton}`)],
+);

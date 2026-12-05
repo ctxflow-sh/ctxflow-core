@@ -73,7 +73,12 @@ export function setupStack(kind: "IT" | "E2E"): Stack {
     });
     execFileSync("pnpm", ["build"], {
       stdio: "inherit",
-      env: { ...process.env, NODE_ENV: "production" },
+      // The test keyring is compiled in for test builds only (see `server/license/keyring.ts`).
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        CTXFLOW_BUILD_TEST_KEYRING: "1",
+      },
     });
     return { adminUrl, appUrl, down };
   } catch (error) {
