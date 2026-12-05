@@ -401,14 +401,14 @@ export const callOperation = pgTable(
     stepSpanRef: text("step_span_ref"),
     turnId: bigint("turn_id", { mode: "number" }),
     toolCallId: bigint("tool_call_id", { mode: "number" }),
-    /** Span id of the call this operation is the transport of: the model call (R2) or the MCP call (`mcp_transport`). */
+    /** Span id of the call this operation is the transport of: the model call or the MCP call (`mcp_transport`). */
     llmCallRef: text("llm_call_ref"),
     serviceName: text("service_name"),
     /** `http`, `db` or `mcp`. */
     protocol: text("protocol", { enum: ["http", "db", "mcp"] }).notNull(),
     /** `client` or `server`. */
     side: text("side", { enum: ["client", "server"] }).notNull(),
-    /** Pairing of the client and server side of the same MCP call (R3). */
+    /** Pairing of the client and server side of the same MCP call. */
     pairId: text("pair_id"),
     /**
      * HTTP method, database operation or MCP method (`method` is taken by the derivation
@@ -440,7 +440,7 @@ export const callOperation = pgTable(
       .default("none"),
     /** MCP protocol method, grouped in the UI (D12). */
     protocolCall: boolean("protocol_call").notNull().default(false),
-    /** HTTP transport of a model call (R2): folded under it, not counted as a tool write. */
+    /** HTTP transport of a model call: folded under it, not counted as a tool write. */
     modelTransport: boolean("model_transport").notNull().default(false),
     /** JSON-RPC transport of an MCP call (an HTTP CLIENT call under the client side of one): folded under it, not counted. */
     mcpTransport: boolean("mcp_transport").notNull().default(false),
@@ -487,7 +487,7 @@ export const callOperation = pgTable(
     ),
     index("call_operation_turn_idx").on(t.turnId),
     index("call_operation_tool_call_idx").on(t.toolCallId),
-    // Serves the App calls aggregation (R4).
+    // Serves the App calls aggregation.
     index("call_operation_agg_idx").on(
       t.tenantId,
       t.projectId,

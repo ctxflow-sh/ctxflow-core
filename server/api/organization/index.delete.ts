@@ -5,7 +5,7 @@ import { deleteOrganization } from "../../purge/organization";
 
 /**
  * Deletes the active organization (owner only): it disappears at once for every member, its API
- * keys stop working (401), its pending invitations are cancelled (R5) and its data is purged after
+ * keys stop working (401), its pending invitations are cancelled and its data is purged after
  * the grace period (ADR-021). Every member's session moves to their next organization, if any.
  * Better Auth's own organization delete is disabled so this is the only path.
  */

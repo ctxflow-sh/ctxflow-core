@@ -40,7 +40,7 @@ export function accessLossLabel(
   return `${list} ${total === 1 ? "loses" : "lose"} access`;
 }
 
-/** An organization that blocks the account delete: the user is its only owner (R3). */
+/** An organization that blocks the account delete: the user is its only owner. */
 export interface BlockedOrganization {
   organization: string;
   members: number;

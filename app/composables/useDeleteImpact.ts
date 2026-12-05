@@ -1,7 +1,7 @@
 import { deleteImpactSchema, type DeleteImpact } from "#shared/purge";
 
 /**
- * Impact of a delete (R4) for a `DangerZone`: loaded once the user may delete and again each time
+ * Impact of a delete for a `DangerZone`: loaded once the user may delete and again each time
  * the confirmation opens, so the counts are the ones of that moment. `impact` stays null until the
  * first answer (the zone is not shown before, so it never flashes zeros).
  */

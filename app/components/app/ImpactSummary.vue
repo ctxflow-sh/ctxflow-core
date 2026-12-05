@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * What a delete takes with it (R4): who loses access, what is deleted, active keys, the last
+ * What a delete takes with it: who loses access, what is deleted, active keys, the last
  * ingest and the grace notice. Shown inside `ConfirmDialog`, so counts are the server's real ones.
  */
 import { computed } from "vue";

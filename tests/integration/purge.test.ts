@@ -124,7 +124,7 @@ async function rowsOf(environmentId: string): Promise<Record<string, number>> {
   return counts;
 }
 
-describe("purge (ADR-021, D2): delete an environment with data", () => {
+describe("purge (ADR-021): delete an environment with data", () => {
   it("hides it at once, purges it after the grace period and leaves the others alone", async () => {
     // E1 and E2 of one project, both with data.
     const e1 = await ingestFixture(admin, server, "ctxobs", { observe: true });

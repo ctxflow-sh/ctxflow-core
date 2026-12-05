@@ -1,5 +1,5 @@
 /**
- * Delete of a whole organization (R5, ADR-021): the soft delete, the cancel of its pending
+ * Delete of a whole organization (ADR-021): the soft delete, the cancel of its pending
  * invitations and the end of every session that had it active, in one transaction. Takes the
  * database client instead of using the request's, because Better Auth hooks (`beforeDelete` of a
  * user) call it too.

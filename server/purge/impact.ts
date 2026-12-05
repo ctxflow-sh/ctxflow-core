@@ -1,5 +1,5 @@
 /**
- * What a delete takes with it (R4): the counts behind the confirmation dialog. Cheap by design:
+ * What a delete takes with it: the counts behind the confirmation dialog. Cheap by design:
  * environments, projects and keys are counted from their own tables, and the spans come from the
  * chain heads (`seq` is the number of ledger events), not from counting ledger rows, so the figure
  * is approximate (it also counts the deduplicated resource and scope events).

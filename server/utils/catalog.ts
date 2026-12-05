@@ -140,7 +140,7 @@ function catalogWhere(
     sql`tenant_id = ${ctx.tenantId}`,
     sql`project_id = ${projectId}`,
     sql`kind = 'chunk'`,
-    // Project-wide reads see live environments only: a deleted one is hidden (CA2).
+    // Project-wide reads see live environments only: a deleted one is hidden.
     sql`environment_id in ${liveEnvironmentIds(ctx.tenantId, projectId)}`,
   ];
   if (query.environment !== undefined) {

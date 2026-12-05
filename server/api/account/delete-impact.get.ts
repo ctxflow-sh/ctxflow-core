@@ -3,7 +3,7 @@ import { accountOrganizations } from "../../purge/account";
 import { deleteImpact } from "../../purge/impact";
 
 /**
- * What deleting the signed-in account removes (R4) and what blocks it (R3): the organizations the
+ * What deleting the signed-in account removes and what blocks it: the organizations the
  * user is the only member of go with it (their counts are summed), and one where they are the only
  * owner of other members blocks it.
  */

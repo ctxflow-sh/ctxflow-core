@@ -200,21 +200,21 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       ...(google === null ? {} : { google }),
       ...(github === null ? {} : { github }),
     },
-    // Deleting the account asks for a confirmation by email (CA3).
+    // Deleting the account asks for a confirmation by email.
     user: {
       deleteUser: {
         enabled: true,
         // The link goes by email: magic-link users have no password to confirm with.
         sendDeleteAccountVerification: ({ user, url }) =>
           sendDeleteAccount({ email: user.email, url }),
-        // R3: 409 when the user is the only owner of an organization with other members; the
+        // 409 when the user is the only owner of an organization with other members; the
         // organizations they are alone in are deleted first (purge, grace period).
         beforeDelete: (user) => prepareAccountDelete(db, user.id),
       },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        // R3 at the request, so the user learns it before an email is sent.
+        // the sole-owner rule at the request, so the user learns it before an email is sent.
         if (ctx.path === "/delete-user") {
           const current = await getSessionFromCtx(ctx);
           if (current) {
@@ -229,7 +229,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         if (ctx.path.startsWith("/organization/")) {
           await assertOrganizationLive(db, ctx);
         }
-        // R1 and R1b run before Better Auth's own checks, which answer 400 or 401 instead.
+        // the last-owner and admin-owner rules run before Better Auth's own checks, which answer 400 or 401 instead.
         if (!MEMBER_ENDPOINTS.some((p) => p === ctx.path)) return;
         const current = await getSessionFromCtx(ctx);
         const body = memberChangeBodySchema.safeParse(ctx.body);

@@ -1,5 +1,5 @@
 /**
- * What deleting a user account means for their organizations (R3): an organization where they are
+ * What deleting a user account means for their organizations: an organization where they are
  * the only owner and others are members blocks it (409); one where they are the only member goes
  * with it; any other keeps living. Used by the account delete hooks and the impact route.
  */
@@ -84,7 +84,7 @@ async function otherMembersByRole(
   return countByRole(rows.map((r) => r.role));
 }
 
-/** Throws the R3 409 when the account is the only owner of an organization that has other members. */
+/** Throws the sole-owner 409 when the account is the only owner of an organization that has other members. */
 export function assertAccountDeletable(found: AccountOrganizations): void {
   if (found.blocking.length === 0) return;
   const list = found.blocking
@@ -96,11 +96,11 @@ export function assertAccountDeletable(found: AccountOrganizations): void {
 }
 
 /**
- * The check of R3 and the delete of the organizations the user is alone in (before the user row
+ * The sole-owner check and the delete of the organizations the user is alone in (before the user row
  * goes). One transaction: the user's organizations are locked (the order `member_keep_owner` also
- * uses, by id), R3 is checked again under the lock, and either every sole-member organization is
+ * uses, by id), the sole-owner rule is checked again under the lock, and either every sole-member organization is
  * marked or none. Better Auth deletes the user row afterwards in its own transaction, so a failure
- * there leaves those organizations marked (see README, R3).
+ * there leaves those organizations marked (see README, Members).
  */
 export async function prepareAccountDelete(
   db: Db,

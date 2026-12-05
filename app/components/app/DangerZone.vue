@@ -33,7 +33,7 @@ const props = withDefaults(
     canDelete?: boolean;
     renaming?: boolean;
     deleting?: boolean;
-    /** R3: the account cannot be deleted until the user hands over or deletes these organizations. */
+    /** The account cannot be deleted until the user hands over or deletes these organizations. */
     blockedBy?: BlockedOrganization[];
   }>(),
   {

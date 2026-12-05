@@ -245,7 +245,7 @@ describe("L4 roles and the last owner", () => {
   });
 });
 
-describe("D4 members part: member and viewer", () => {
+describe("members part: member and viewer", () => {
   it.each(["member", "viewer"] as const)(
     "%s gets 403 on role change and removal",
     async (role) => {

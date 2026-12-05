@@ -276,7 +276,7 @@ describe("L5 delete the organization", () => {
     expect((await postTraces(server, b.secret, OTLP)).status).toBe(200);
     const bBefore = await stableRows(b.tenantId);
 
-    // A pending invitation (R5).
+    // A pending invitation.
     const invited = await sendJson(
       server,
       ownerA.cookie,
@@ -287,7 +287,7 @@ describe("L5 delete the organization", () => {
     expect(invited.status).toBe(200);
     const { id: invitationId } = (await invited.json()) as { id: string };
 
-    // R4: the impact shows real counts.
+    // The impact shows real counts.
     const impactRes = await getRaw(
       server,
       ownerA.cookie,
@@ -314,7 +314,7 @@ describe("L5 delete the organization", () => {
     expect(impact.activeApiKeys).toBe(1);
     expect(impact.lastIngestAt).not.toBeNull();
 
-    // An admin cannot delete the organization (D4); nothing changes.
+    // An admin cannot delete the organization; nothing changes.
     expect(
       (
         await sendJson(
@@ -450,7 +450,7 @@ describe("L5 delete the organization", () => {
   }, 360_000);
 });
 
-describe("D4 delete and rename permissions", () => {
+describe("delete and rename permissions", () => {
   it.each(["member", "viewer"] as const)(
     "%s gets 403 on rename, delete and the impact of a project and an environment",
     async (role) => {
