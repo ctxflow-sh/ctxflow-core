@@ -17,35 +17,45 @@ const plansConfigSchema = z.object({
 });
 export type PlansConfig = z.infer<typeof plansConfigSchema>;
 
-/**
- * What a missing or invalid config gives: Free with no paid features. Limits cannot be invented, so
- * they are absent (no limit): the safe side is that no paid feature opens, not that Free users are blocked.
- */
-const CLOSED: PlansConfig = { free: { features: [], limits: {} }, prices: {} };
+type Loaded = { raw: string | undefined } & (
+  { config: PlansConfig } | { failure: Error }
+);
+let cached: Loaded | undefined;
 
-let cached: { raw: string | undefined; config: PlansConfig } | undefined;
+/** Parses the env value; throws a clear error when it is absent or invalid. */
+function load(raw: string | undefined): Loaded {
+  if (raw === undefined) {
+    return {
+      raw,
+      failure: new Error(
+        "CTXFLOW_PLANS_CONFIG is not set, and this deployment holds a cloud license",
+      ),
+    };
+  }
+  try {
+    return { raw, config: plansConfigSchema.parse(JSON.parse(raw)) };
+  } catch (error) {
+    const failure = new Error(
+      "CTXFLOW_PLANS_CONFIG is invalid, and this deployment holds a cloud license",
+      { cause: error },
+    );
+    return { raw, failure };
+  }
+}
 
 /**
- * The plans config of this process, parsed once per distinct value. An invalid value is logged as an
- * error (once) and fails closed to `CLOSED`.
+ * The plans config of this process, parsed once per distinct value. Only a cloud deployment calls
+ * it. A missing or invalid value throws (logged once): Cloud must never serve Free with no limits,
+ * so the request fails with 500 and, on Node, the core does not start (`server/plugins/plans-config.ts`).
  */
 export function getPlansConfig(): PlansConfig {
   const raw = process.env.CTXFLOW_PLANS_CONFIG?.trim() || undefined;
-  if (cached !== undefined && cached.raw === raw) return cached.config;
-  let config = CLOSED;
-  if (raw !== undefined) {
-    try {
-      config = plansConfigSchema.parse(JSON.parse(raw));
-    } catch (error) {
-      log.error(
-        "CTXFLOW_PLANS_CONFIG is invalid: Cloud runs as Free",
-        {},
-        error,
-      );
+  if (cached === undefined || cached.raw !== raw) {
+    cached = load(raw);
+    if ("failure" in cached) {
+      log.error(cached.failure.message, {}, cached.failure.cause);
     }
-  } else {
-    log.warn("CTXFLOW_PLANS_CONFIG is not set: Cloud runs as Free");
   }
-  cached = { raw, config };
-  return config;
+  if ("failure" in cached) throw cached.failure;
+  return cached.config;
 }

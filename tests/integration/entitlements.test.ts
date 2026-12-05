@@ -211,6 +211,37 @@ describe("entitlements over HTTP (V3)", () => {
     });
   });
 
+  it("cloud: a removed member gets the requirePermission error, not the org plan", async () => {
+    const tenant = {
+      tenantId: orgA,
+      projectId: "",
+      environmentId: "",
+      keyId: "",
+      secret: "",
+    };
+    // One session per route: the first refusal clears the active org of its session.
+    const [onEntitlements, onRoute, stillMember] = [
+      await seedSession(admin, tenant, undefined, "member"),
+      await seedSession(admin, tenant, undefined, "member"),
+      await seedSession(admin, tenant, undefined, "member"),
+    ];
+    await admin`insert into org_subscription (tenant_id, plan, features, limits)
+      values (${orgA}, 'team', ${admin.json([FEATURE])}, ${admin.json({})})`;
+    await pasteCert(makeCert({ mode: "cloud", features: [] }));
+    expect((await paid(stillMember)).status).toBe(200);
+    await admin`delete from member where organization_id = ${orgA} and role = 'member'`;
+    for (const [cookie, path] of [
+      [onEntitlements, "/api/entitlements"],
+      [onRoute, ROUTE],
+    ] as const) {
+      const res = await getRaw(server, cookie, path);
+      expect(res.status).toBe(403);
+      expect(
+        ((await res.json()) as { statusMessage?: string }).statusMessage,
+      ).toBe("Not a member of the active organization");
+    }
+  });
+
   it("cloud: an expired cloud cert gives back Community", async () => {
     await admin`insert into org_subscription (tenant_id, plan, features, limits)
       values (${orgA}, 'team', ${admin.json([FEATURE])}, ${admin.json({})})`;

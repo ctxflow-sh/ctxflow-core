@@ -6,6 +6,7 @@ import type { LicenseMode } from "#shared/license";
 import { orgSubscription } from "../db/schema";
 import { getLicenseCert } from "../license/cache";
 import { log } from "../log";
+import { requireTenant } from "../utils/require-permission";
 import { withTenant } from "../utils/tenant";
 import { activeFeatures } from "./catalog";
 import { getPlansConfig } from "./plans-config";
@@ -64,7 +65,7 @@ interface CachedOrg {
   entitlements: Entitlements;
 }
 
-/** Most orgs a node keeps: past it the map is cleared, so it cannot grow without bound. */
+/** Most orgs a node keeps: past it the oldest entries are evicted. */
 const MAX_CACHED_ORGS = 5000;
 const byOrg = new Map<string, CachedOrg>();
 
@@ -94,12 +95,19 @@ async function readOrgPlan(orgId: string): Promise<Entitlements> {
 
 /** The Cloud entitlements of an org, kept per node for `entitlementsCacheSeconds`. */
 async function cloudEntitlements(orgId: string | null): Promise<Entitlements> {
+  // Throws (500) when the plans config is missing or invalid: Cloud never serves a made-up Free.
+  getPlansConfig();
   if (orgId === null) return freePlan();
   const ttlMs = useRuntimeConfig().entitlementsCacheSeconds * 1000;
   const hit = byOrg.get(orgId);
   if (hit !== undefined && Date.now() - hit.at < ttlMs) return hit.entitlements;
   const entitlements = await readOrgPlan(orgId);
-  if (byOrg.size >= MAX_CACHED_ORGS) byOrg.clear();
+  byOrg.delete(orgId);
+  // Oldest first (Map insertion order): make room for this entry.
+  for (const oldest of byOrg.keys()) {
+    if (byOrg.size < MAX_CACHED_ORGS) break;
+    byOrg.delete(oldest);
+  }
   byOrg.set(orgId, { at: Date.now(), entitlements });
   return entitlements;
 }
@@ -108,21 +116,29 @@ async function cloudEntitlements(orgId: string | null): Promise<Entitlements> {
  * Entitlements of a request (its session's active organization) or of an organization id.
  * The mode comes from the verified cert, never from configuration: self-hosted gives the cert's
  * features and limits to the whole instance (only while `active` or `grace`); `org_subscription`
- * counts only under a current cloud cert. Anything else is Community. No database or network read
- * happens per call beyond the per-node caches.
+ * counts only under a current cloud cert, and then the org is the one the caller is a member of
+ * (`requireTenant`: 401, 409 or 403 as `requirePermission`). Anything else is Community. Self-hosted
+ * does no entitlement read per call beyond the per-node caches.
  */
 export async function getEntitlements(
   target: H3Event | string | null,
 ): Promise<Entitlements> {
-  // The session is checked first, so a request without one is a 401 whatever the mode.
-  const orgId =
-    target === null || typeof target === "string"
-      ? target
-      : ((await requireSession(target)).session.activeOrganizationId ?? null);
   const { status, payload } = await getLicenseCert();
   const live = status.state === "active" || status.state === "grace";
+  const cloud = live && payload?.mode === "cloud";
+  // Self-hosted needs no organization, but a request still needs a session (401).
+  if (!cloud && typeof target === "object" && target !== null) {
+    await requireSession(target);
+  }
   if (!live || payload === null) return COMMUNITY;
-  if (payload.mode === "cloud") return cloudEntitlements(orgId);
+  if (cloud) {
+    // Cloud: the org comes from a membership check, never from the session alone.
+    const orgId =
+      target === null || typeof target === "string"
+        ? target
+        : (await requireTenant(target)).tenantId;
+    return cloudEntitlements(orgId);
+  }
   return {
     mode: "self_hosted",
     plan: payload.plan,

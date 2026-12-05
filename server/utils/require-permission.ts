@@ -24,16 +24,12 @@ export interface TenantContext {
 
 /**
  * Returns the caller's user, tenant and role, or throws 401 (no session),
- * 409 (no active organization) or 403 (not a member of the active organization,
- * or the role lacks the permissions). The tenant is read once from the session
- * and the role comes from the membership row of that very tenant, so a
- * concurrent switch of the active organization cannot mix them.
+ * 409 (no active organization) or 403 (not a member of the active organization).
+ * The tenant is read once from the session and the role comes from the membership row of that
+ * very tenant, so a concurrent switch of the active organization cannot mix them.
  * A user who is no longer a member gets the active organization cleared.
  */
-export async function requirePermission(
-  event: H3Event,
-  permissions: Permissions,
-): Promise<TenantContext> {
+export async function requireTenant(event: H3Event): Promise<TenantContext> {
   const { session, user } = await requireSession(event);
   const tenantId = session.activeOrganizationId;
   if (!tenantId) {
@@ -66,8 +62,20 @@ export async function requirePermission(
     });
   }
   const role = parseOrgRole(row.role);
-  if (role === null || !roles[role].authorize(permissions).success) {
+  if (role === null) {
     throw createError({ statusCode: 403, statusMessage: "Forbidden" });
   }
   return { userId: user.id, tenantId, role };
+}
+
+/** `requireTenant` plus the permissions check: 403 when the role lacks them. */
+export async function requirePermission(
+  event: H3Event,
+  permissions: Permissions,
+): Promise<TenantContext> {
+  const ctx = await requireTenant(event);
+  if (!roles[ctx.role].authorize(permissions).success) {
+    throw createError({ statusCode: 403, statusMessage: "Forbidden" });
+  }
+  return ctx;
 }
