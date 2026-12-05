@@ -1309,6 +1309,7 @@ async function writeSteps(
   const prov = replaceProv(step);
   const columns = {
     name: step.name,
+    kind: step.kind,
     status: step.status,
     attempt: step.attempt,
     startedAt: step.startedAt,
@@ -1327,6 +1328,7 @@ async function writeSteps(
           traceRef: d.traceId,
           spanRef: d.spanId,
           name: d.name,
+          kind: d.kind,
           status: d.status,
           attempt: d.attempt ?? null,
           startedAt: d.startedAt,

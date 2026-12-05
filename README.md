@@ -553,6 +553,14 @@ Suppressions: a finding that is legitimate on one line can be silenced with `// 
 
 Rule for agents (boy scout): never raise a number. Fix the findings in the files you touch, and lower the baseline in the same PR. When a metric reaches its goal, the goal becomes a hard failure.
 
+### Branches and releases
+
+- `main` is production. A push to `main` runs CI, and when CI succeeds `deploy.yml` migrates and deploys. A `vX.Y.Z` tag on `main` runs `release.yml` and pushes the image to GHCR.
+- `staging` is the integration branch. Nothing deploys from it (there is no staging environment yet); CI runs on every push to it.
+- Work happens in `fix/*` and `feature/*` branches cut from `staging`. Open the pull request against `staging`.
+- A release is a pull request `staging` -> `main`. After it merges, tag `main`, then merge `main` back into `staging` so the release commit and any hotfix are in both.
+- A hotfix may target `main` directly; merge `main` back into `staging` right after.
+
 ### Gates
 
 ```sh
@@ -560,6 +568,6 @@ pnpm check   # eslint (0 warnings) + prettier --check + migration journal order 
 pnpm format  # fix formatting
 ```
 
-CI runs the same gates on every push to `main` and on every pull request.
+CI runs the same gates on every push to `main` or `staging` and on every pull request to either.
 
 TypeScript is pinned to 6.x (`pnpm-workspace.yaml` override) because typescript-eslint does not support TypeScript 7 yet.

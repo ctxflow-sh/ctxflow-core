@@ -48,6 +48,10 @@
   --input: #dadcd5;
   --ring: #0e97ae;
 
+  /* scrollbar thumb = muted-foreground #566069 at 35% / 60% (hover); track is transparent */
+  --scrollbar-thumb: rgba(86, 96, 105, 0.35);
+  --scrollbar-thumb-hover: rgba(86, 96, 105, 0.6);
+
   --chart-1: #0e97ae;
   --chart-2: #13b6ce;
   --chart-3: #0a7387;
@@ -111,6 +115,10 @@
   --border: #262c36;
   --input: #222833;
   --ring: #27d3e0;
+
+  /* scrollbar thumb = muted-foreground #9aa1ab at 35% / 60% (hover) */
+  --scrollbar-thumb: rgba(154, 161, 171, 0.35);
+  --scrollbar-thumb-hover: rgba(154, 161, 171, 0.6);
 
   --chart-1: #27d3e0;
   --chart-2: #62e9f2;
@@ -222,6 +230,40 @@
   pre,
   kbd {
     font-family: var(--font-mono);
+  }
+
+  /* Scrollbars: one look on every scrolling element (page, tables, panels, menus, code).
+     Native controls follow the theme. Chromium and Safari draw the ::-webkit-scrollbar pill;
+     Firefox, which has no such selector, reads scrollbar-width and scrollbar-color. The standard
+     properties stay out of Chromium because they override the pill and bring back the arrows. */
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
   }
 }
 

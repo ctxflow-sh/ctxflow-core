@@ -22,10 +22,12 @@ import {
 
 const props = defineProps<{
   environmentId: string;
-  turnRef: string;
-  /** `span_ref` of the tool call that delivered the item and its rank in it. */
-  call: string;
-  rank: number;
+  /** The item a turn received: its turn, the `span_ref` of the tool call that delivered it and its rank in it. */
+  turnRef?: string;
+  call?: string;
+  rank?: number;
+  /** Start of the walk when it is not an item of a turn (a record or an artifact version a step or a record page names). Wins over the item. */
+  start?: ProvenanceStart;
   /** Visible name of the item. */
   name: string;
   turnTo: (turnRef: string) => string;
@@ -33,11 +35,14 @@ const props = defineProps<{
 }>();
 const open = defineModel<boolean>("open", { required: true });
 
-const base = computed<ProvenanceStart | null>(() =>
-  open.value
-    ? { start: "item", turn: props.turnRef, call: props.call, rank: props.rank }
-    : null,
-);
+const base = computed<ProvenanceStart | null>(() => {
+  if (!open.value) return null;
+  if (props.start !== undefined) return props.start;
+  const { turnRef, call, rank } = props;
+  return turnRef === undefined || call === undefined || rank === undefined
+    ? null
+    : { start: "item", turn: turnRef, call, rank };
+});
 const chain = useProvenanceGraph(props.environmentId, base, "backward");
 /** The item as the graph names it (the same name its start node shows); the turn's name until the graph arrives. */
 const title = computed(() => {

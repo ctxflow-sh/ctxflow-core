@@ -54,10 +54,14 @@ defineEmits<{ newer: []; older: [] }>();
           :data-record="r.sourceId"
         >
           <TableCell :class="CARD_CELL" class="max-md:col-span-2">
-            <span
-              class="font-mono text-[13px] break-all"
+            <NuxtLink
+              :to="{
+                path: pathOf('records/detail'),
+                query: { source: r.source, id: r.id },
+              }"
+              class="font-mono text-[13px] break-all underline-offset-2 hover:underline"
               data-testid="record-version-id"
-              >{{ r.source }} · {{ r.id }}</span
+              >{{ r.source }} · {{ r.id }}</NuxtLink
             >
             <NuxtLink
               :to="{

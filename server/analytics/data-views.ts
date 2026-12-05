@@ -58,7 +58,7 @@ const DEFAULT_SERIES_DAYS = 30;
 const MAX_SERIES_DAYS = 366;
 
 /** The chain key of an observer table or view, as a filter on `alias`. */
-function chainFilter(alias: string, chain: LedgerContext): SQL {
+export function chainFilter(alias: string, chain: LedgerContext): SQL {
   const a = sql.raw(alias);
   return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
 }
@@ -814,7 +814,7 @@ export async function sourceFreshness(
 }
 
 /** Where an offset-paged read starts: the offset and instant of its cursor, else 0 and now. */
-function offsetPosition(cursor: string | undefined): {
+export function offsetPosition(cursor: string | undefined): {
   offset: number;
   asOf: Date;
 } {
@@ -823,7 +823,7 @@ function offsetPosition(cursor: string | undefined): {
 }
 
 /** Cursor of the next offset page when the query fetched more than `limit` rows; else null. */
-function nextOffsetCursor(
+export function nextOffsetCursor(
   fetched: number,
   limit: number,
   offset: number,

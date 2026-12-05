@@ -35,8 +35,11 @@ import { MODEL_TRANSPORT_OPERATIONS, pairId } from "./otel-genai";
  * | Span                                                    | Operation                  |
  * | ------------------------------------------------------- | -------------------------- |
  * | `mcp.method.name` other than `tools/call`               | `mcp`                      |
- * | HTTP client keys, kind CLIENT, INTERNAL or UNSPECIFIED   | `http`                     |
+ * | HTTP request keys, kind CLIENT, INTERNAL or UNSPECIFIED  | `http`                     |
  * | DB client keys, kind CLIENT, INTERNAL or UNSPECIFIED     | `db`                       |
+ *
+ * Not calls: an HTTP span with only a response status code (the ASGI `http send` spans) and a
+ * `connect` database span with no operation or table (a connection open).
  *
  * New key first, old key as fallback (`http.request.method`, `http.method`...). The HTTP and DB
  * target is `url.template` (else `url.path`) and `db.collection.name` (else `db.query.summary`).
@@ -49,7 +52,8 @@ const ADAPTER = "otel-client";
 // 4: the stored operation keeps what decided its access (`access_basis`).
 // 5: an HTTP call under the client side of an MCP call is its transport (`mcp_transport`); nested twins fold only with the same target.
 // 6: a lowercase slug with separators is not an id in the derived template.
-const VERSION = "6";
+// 7: an HTTP span with only a response status code (ASGI `http send`) and a database `connect` span are not calls.
+const VERSION = "7";
 
 /** OTLP `SpanKind` values: UNSPECIFIED, INTERNAL, SERVER, CLIENT. */
 const KIND_UNSPECIFIED = 0;
@@ -65,11 +69,13 @@ export const SERVER_TO_CLIENT_METHODS: ReadonlySet<string> = new Set([
   "roots/list",
   "elicitation/create",
 ]);
+/**
+ * The keys that say a span is an HTTP request made. The response status code is not one: the ASGI
+ * instrumentation puts it on its INTERNAL `http send` spans, which are not calls.
+ */
 const HTTP_KEYS = [
   "http.request.method",
   "http.method",
-  "http.response.status_code",
-  "http.status_code",
   "url.template",
   "url.path",
   "url.scheme",
@@ -306,6 +312,24 @@ function isClientLike(kind: number): boolean {
   );
 }
 
+/**
+ * A database connection open (SQLAlchemy's `connect` span): the span is named `connect` and says no
+ * operation, table or summary. It asks the database nothing, so it is no data call.
+ */
+function isConnectionOpen(input: AdapterInput): boolean {
+  return (
+    input.span.name.toLowerCase() === "connect" &&
+    str(
+      input,
+      "db.operation.name",
+      "db.operation",
+      "db.collection.name",
+      "db.sql.table",
+      "db.query.summary",
+    ) === undefined
+  );
+}
+
 /** A GenAI inference or embeddings span, or an OpenInference LLM span: the model call, not a call it makes. */
 function isModelCall(input: AdapterInput): boolean {
   if (MODEL_TRANSPORT_OPERATIONS.has(str(input, "gen_ai.operation.name") ?? ""))
@@ -341,9 +365,10 @@ export const otelClientAdapter: Adapter = {
     }
     if (!isClientLike(input.span.kind) || isModelCall(input)) return out;
     // A database span may carry HTTP keys too (a REST database): it is a database call.
-    if (hasAny(input, DB_SYSTEM_KEYS))
-      out.operations.push(dbOperation(input, prov));
-    else if (hasAny(input, HTTP_KEYS))
+    if (hasAny(input, DB_SYSTEM_KEYS)) {
+      if (!isConnectionOpen(input))
+        out.operations.push(dbOperation(input, prov));
+    } else if (hasAny(input, HTTP_KEYS))
       out.operations.push(httpOperation(input, prov));
     else if (hasAny(input, DB_KEYS))
       out.operations.push(dbOperation(input, prov));

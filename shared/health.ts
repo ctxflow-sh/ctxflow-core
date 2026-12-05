@@ -73,6 +73,10 @@ export interface PipelineLastRun {
   /** Pipeline name; null for a run with none. */
   name: string | null;
   runRef: string;
+  /** Distinct step names of the run by first start (at most `RUN_STEP_NAMES_SHOWN`); what names a run with no `name`. */
+  stepNames: string[];
+  /** How many distinct step names the run has, also the ones `stepNames` leaves out. */
+  stepNameCount: number;
   /** ISO 8601. */
   startedAt: string;
   /** `failed` before `open` before `ok`, as the run page shows it. */

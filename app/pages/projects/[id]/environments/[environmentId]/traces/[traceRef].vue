@@ -80,7 +80,7 @@ const runs = computed(() => {
 });
 useHead({
   title: () =>
-    `${data.value?.summary.spanNames[0] ?? "Trace"} · Traces · ${view.environment.name} · ctxflow`,
+    `${data.value?.summary.name ?? "Trace"} · Traces · ${view.environment.name} · ctxflow`,
 });
 const selected = computed(() => {
   const spans = data.value?.spans ?? [];
@@ -110,7 +110,7 @@ function select(ref: string) {
       >
         <Badge variant="soft">Observed trace</Badge>
         <h1 class="mt-3 break-all text-2xl font-semibold">
-          {{ data.summary.spanNames[0] ?? "Trace" }}
+          {{ data.summary.name }}
         </h1>
         <p class="mt-1 text-sm text-muted-foreground">
           This view shows received spans; it does not infer completeness.

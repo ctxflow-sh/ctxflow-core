@@ -4,6 +4,58 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+- The record write line of a turn links to the record page (`records/detail?source=&id=`).
+- Every scrollbar of the web app has the same look, from the theme tokens: thin, transparent track,
+  rounded thumb. The browser's native controls (scrollbars, date and select inputs) follow the light
+  or dark theme.
+- Fixed: with the MCP streamable HTTP transport, the session requests that carry no MCP call (the
+  `initialized` notification `POST`, the event stream `GET`, the closing `DELETE`) were counted as
+  reads and writes of the tool they ran in, so a read-only tool showed as a write. An HTTP call to
+  an endpoint (host, port and route) that carries MCP calls in the same trace is now MCP transport:
+  it is folded under its tool call and never sets the access of the tool. Normalizer step
+  `ctxflow-core-operations@3`: the chains are replayed once after the deploy.
+- Fixed noise in the turn detail: the internal ASGI `http send` spans (only a response status code, no
+  request) and the SQLAlchemy `connect` span (a connection open, no operation or table) are no longer
+  shown as HTTP or Database calls. `otel-client` is version 7, so chains replay once after the deploy.
+- Fixed the trace title: the trace list and the trace page name a trace by its root span (the one with
+  no parent, the earliest if there are several), else by its earliest span when the root has not
+  arrived, instead of the first span name in alphabetical order. **API change (additive):**
+  `TraceSummary.name`; sorting by name sorts by it. `spanNames` is unchanged.
+- A trace is a pipeline run only when it declares a pipeline or has ingestion steps (`ingest.parse`,
+  `chunk`, `embed`, `upsert`, `delete`, `run`, `document`). Traces of record writes (`data.write`) or
+  loose `step()` steps only, also inside an agent turn, leave Pipelines and the pipeline figures of
+  Health, and their steps no longer link to a run page. Health names a run with no pipeline name by
+  its step names, as Pipelines does. **API change (additive):** `PipelineLastRun.stepNames` and
+  `stepNameCount`. **Upgrade note:** migration `0071_pipelines_runs_rule` adds `step.kind`
+  (backfilled from the span name; a step renamed with `ctxflow.step.name` stays `generic` until its
+  trace is normalized again) and redefines the view `pipeline_run_list`.
+- Each record write in the turn detail opens to its write: the status, duration and writer of the
+  `data.write` span, the records that span wrote, the steps around it (from the tool call) and
+  under it with their status and duration, a link to the span, and a Lineage action that opens the
+  chain of the written record version. Additive API change: `RecordWriteView` in
+  `GET /api/environments/:environmentId/turns/:turnRef` gains `span`, `write` and `steps`; the
+  steps of the trace are read in one query. The provenance sheet can start from an artifact.
+- Added the record detail page, opened from a row of Records (`.../records/detail?source=&id=`): the
+  latest version, last written and last read, the version history (every write newest first, with
+  version, time, writer, outcome, the turn and tool, the steps around the write, the call above it
+  and links to its span and to the lineage of that version) and the latest reads. **API change:**
+  new `GET /api/environments/:environmentId/data/record` (contract in `shared/record-detail.ts`; the
+  writes are paged with `cursor` and `limit`; 404 when nothing wrote or read the record). The
+  provenance sheet also opens from an artifact version, not only from an item of a turn.
+  "Called from" also shows the request the write served, the nearest SERVER span above it: an HTTP
+  request (`Request POST /api/notes · 201 · notes-api`: method, route template or path without
+  query, status code, service) or the server span of an MCP `tools/call`
+  (`MCP tools/call save_note`), with the client call when both exist, outermost first. **API
+  change (additive):** `RecordWrite.origin` (`RecordWriteOrigin`). **Upgrade note:** migration
+  `0072_span_projection_request` adds five nullable columns to `span_projection` (`http_method`,
+  `http_target`, `http_status_code`, `mcp_method`, `mcp_tool`, filled for SERVER spans only; never
+  the query, a full URL or a header) and fills them in the same migration for the existing rows
+  from the span the ledger stored, with the same rules as the projection (one `UPDATE` over the
+  SERVER rows, so older writes show their request right after deploy; no cursor reset, a row not
+  indexed yet gets its facts when it is projected). No adapter version changes, no normalizer replay.
+
 ## [0.3.0] - 2026-12-04
 
 - Added the Traces view for each environment: browse traces or spans with received-time, service,

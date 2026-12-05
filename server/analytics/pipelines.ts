@@ -122,7 +122,7 @@ function runsWithNotThrough(
 }
 
 /** Distinct step names of each run by first start, at most `RUN_STEP_NAMES_SHOWN`, and how many there are. */
-async function stepNamesOf(
+export async function stepNamesOf(
   tx: TenantTx,
   chain: LedgerContext,
   refs: readonly string[],
@@ -844,12 +844,16 @@ export async function readRun(
 
 /**
  * SQL of the run ref of a step `s` joined to its pipeline `p` (left join): the pipeline ref, else
- * the raw trace id when the trace declares no pipeline, else null (the step has no run page).
+ * the raw trace id when the trace declares no pipeline and has an ingestion step (a run of a trace,
+ * as `pipeline_run_list` says), else null (the step has no run page).
  */
 export function stepRunRefSql(chain: LedgerContext): SQL {
   return sql`case when p.id is not null then p.ref
                     when not exists (select 1 from step x where ${chainSql("x", chain)}
                                        and x.trace_ref = s.trace_ref and x.pipeline_id is not null)
+                     and exists (select 1 from step i where ${chainSql("i", chain)}
+                                   and i.trace_ref = s.trace_ref
+                                   and i.kind not in ('data-write', 'generic'))
                       then s.trace_ref end`;
 }
 
