@@ -1,13 +1,15 @@
 // Applies the drizzle migrations as the owner role. Same effect as `pnpm db:migrate` (drizzle-kit), without a checkout:
 // the production image bundles this file with drizzle-orm and runs it as `migrate`.
-// Usage: DATABASE_MIGRATION_URL=postgres://ctxflow:...@host/ctxflow node scripts/db-migrate.ts [migrations-dir]
+// Usage: CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:...@host/ctxflow node scripts/db-migrate.ts [migrations-dir]
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 
-const url = process.env.DATABASE_MIGRATION_URL;
+const url = process.env.CTXFLOW_DATABASE_MIGRATION_URL;
 if (!url) {
-  console.error("migrate: DATABASE_MIGRATION_URL is not set (owner role URL).");
+  console.error(
+    "migrate: CTXFLOW_DATABASE_MIGRATION_URL is not set (owner role URL).",
+  );
   process.exit(1);
 }
 const folder = process.argv[2] ?? "server/db/migrations";

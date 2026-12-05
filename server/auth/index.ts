@@ -29,8 +29,14 @@ import {
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
 const SOCIAL_PROVIDERS = {
-  google: { id: "GOOGLE_CLIENT_ID", secret: "GOOGLE_CLIENT_SECRET" },
-  github: { id: "GITHUB_CLIENT_ID", secret: "GITHUB_CLIENT_SECRET" },
+  google: {
+    id: "CTXFLOW_GOOGLE_CLIENT_ID",
+    secret: "CTXFLOW_GOOGLE_CLIENT_SECRET",
+  },
+  github: {
+    id: "CTXFLOW_GITHUB_CLIENT_ID",
+    secret: "CTXFLOW_GITHUB_CLIENT_SECRET",
+  },
 } as const;
 type SocialProvider = keyof typeof SOCIAL_PROVIDERS;
 
