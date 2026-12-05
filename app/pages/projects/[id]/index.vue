@@ -2,6 +2,7 @@
 /** One project and its environments. */
 import { toast } from "vue-sonner";
 import { z } from "zod";
+import DangerZone from "@/components/app/DangerZone.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
+import type { DeleteResult } from "#shared/purge";
 import { otlpEndpoint } from "@/lib/otlp";
 import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
 
@@ -40,7 +42,11 @@ const eid = encodeURIComponent(id);
 const endpoint = otlpEndpoint(useRequestURL().origin);
 const { can } = useOrgRole();
 
-const { data: project, error } = await useFetch(`/api/projects/${eid}`);
+const {
+  data: project,
+  error,
+  refresh: refreshProject,
+} = await useFetch(`/api/projects/${eid}`);
 if (error.value) {
   throw createError({
     statusCode: error.value.statusCode,
@@ -90,6 +96,52 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
     toast.error(errorMessage(e, "Could not save the settings."));
   } finally {
     saving.value = false;
+  }
+}
+
+/* Rename and delete (R4: the confirmation shows what goes). */
+const canManage = computed(() => can({ project: ["delete"] }));
+const now = useClientNow();
+const { impact, open: deleteOpen } = useDeleteImpact(
+  `/api/projects/${eid}/delete-impact`,
+  canManage,
+);
+const renaming = ref(false);
+const deleting = ref(false);
+
+async function rename(newName: string): Promise<void> {
+  renaming.value = true;
+  try {
+    await $fetch(`/api/projects/${eid}`, {
+      method: "PATCH",
+      body: { name: newName },
+    });
+    toast.success("Project renamed.");
+    await Promise.all([refreshProject(), refreshNuxtData()]);
+  } catch (e) {
+    toast.error(errorMessage(e, "Could not rename the project."));
+  } finally {
+    renaming.value = false;
+  }
+}
+
+async function remove(): Promise<void> {
+  deleting.value = true;
+  try {
+    const result = await $fetch<DeleteResult>(`/api/projects/${eid}`, {
+      method: "DELETE",
+    });
+    deleteOpen.value = false;
+    useActiveEnvironment().clear();
+    toast.success(
+      `Project deleted. Its data is erased for good in ${result.graceDays} days.`,
+    );
+    await navigateTo("/projects");
+    await refreshNuxtData();
+  } catch (e) {
+    toast.error(errorMessage(e, "Could not delete the project."));
+  } finally {
+    deleting.value = false;
   }
 }
 
@@ -301,5 +353,18 @@ async function create(): Promise<void> {
         />
       </div>
     </template>
+
+    <DangerZone
+      v-if="canManage && now !== null"
+      v-model:open="deleteOpen"
+      scope="project"
+      :name="project?.name ?? ''"
+      :impact="impact ?? null"
+      :now="now"
+      :renaming="renaming"
+      :deleting="deleting"
+      @rename="rename"
+      @delete="remove"
+    />
   </section>
 </template>

@@ -4,6 +4,16 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+- Rename and delete: projects and environments can be renamed (name only) and deleted, the
+  organization can be deleted by an owner, and a user can delete their account after confirming by
+  email. A confirmation shows what goes (members by role for an organization, environments, spans,
+  active keys, last ingest). Deletes hide the data at once and purge it after 7 days (ADR-021).
+  The account delete answers 409 for the only owner of an organization with other members, and
+  deletes the organizations the user is alone in. New endpoints: `PATCH /api/projects/:id`,
+  `DELETE /api/projects/:id`, `PATCH .../environments/:environmentId`, `DELETE /api/organization`,
+  the `delete-impact` routes; Better Auth's organization delete is disabled and `delete-user` is on.
+  Migration `0077_org_deleted_marker`.
+
 - The record write line of a turn links to the record page (`records/detail?source=&id=`).
 - Every scrollbar of the web app has the same look, from the theme tokens: thin, transparent track,
   rounded thumb. The browser's native controls (scrollbars, date and select inputs) follow the light

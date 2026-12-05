@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { H3Event } from "h3";
 import {
   parseOrgRole,
@@ -44,13 +44,17 @@ export async function requirePermission(
   }
   const db = useDb();
   const [row] = await db
-    .select({ role: member.role })
+    .select({
+      role: member.role,
+      deleted: sql<boolean>`ctxflow_organization_deleted(${member.organizationId})`,
+    })
     .from(member)
     .where(
       and(eq(member.userId, user.id), eq(member.organizationId, tenantId)),
     );
-  if (!row) {
-    // Removed from the organization: drop it from the session so the UI re-onboards.
+  if (!row || row.deleted) {
+    // Removed from the organization, or the organization was deleted (purged after the grace
+    // period): drop it from the session so the UI re-onboards.
     await db
       .update(sessionTable)
       .set({ activeOrganizationId: null })
@@ -62,7 +66,9 @@ export async function requirePermission(
       );
     throw createError({
       statusCode: 403,
-      statusMessage: "Not a member of the active organization",
+      statusMessage: row
+        ? "This organization was deleted"
+        : "Not a member of the active organization",
     });
   }
   const role = parseOrgRole(row.role);

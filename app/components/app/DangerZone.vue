@@ -12,14 +12,20 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { DeleteImpact, DeleteScope } from "@/lib/account-data";
+import {
+  rolesLabel,
+  type BlockedOrganization,
+  type DeleteImpact,
+  type DeleteScope,
+} from "@/lib/account-data";
 
 const props = withDefaults(
   defineProps<{
     scope: DeleteScope;
     /** Current name; for an account, the email. This is what the user types to confirm. */
     name: string;
-    impact: DeleteImpact;
+    /** Null until the impact has loaded: the dialog shows a loading state, never zero counts. */
+    impact: DeleteImpact | null;
     now: number;
     /** Owner or admin may rename and delete; others see the section read-only. */
     canManage?: boolean;
@@ -28,7 +34,7 @@ const props = withDefaults(
     renaming?: boolean;
     deleting?: boolean;
     /** R3: the account cannot be deleted until the user hands over or deletes these organizations. */
-    blockedBy?: { organization: string; members: number }[];
+    blockedBy?: BlockedOrganization[];
   }>(),
   {
     canManage: true,
@@ -86,7 +92,8 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
 const titleId = useId();
 const renameId = useId();
 /** Members lose access only when an organization goes (also via a sole-member org of the account). */
-const shownImpact = computed<DeleteImpact>(() => {
+const shownImpact = computed<DeleteImpact | null>(() => {
+  if (!props.impact) return null;
   const { membersLosingAccess, ...rest } = props.impact;
   const losesAccess =
     props.scope === "organization" ||
@@ -147,11 +154,16 @@ const blocked = computed(() => props.blockedBy.length > 0);
         >
         <AlertDescription>
           <ul class="mt-1 flex flex-col gap-1">
-            <li v-for="b in blockedBy" :key="b.organization">
+            <li
+              v-for="b in blockedBy"
+              :key="b.organization"
+              data-testid="danger-blocked-org"
+            >
               You are the only owner of
               <strong>{{ b.organization }}</strong> with
-              {{ b.members }} members: transfer the owner role or delete the
-              organization.
+              <span data-testid="danger-blocked-roles">{{
+                (b.others && rolesLabel(b.others)) || `${b.members} members`
+              }}</span>: transfer the owner role or delete the organization.
             </li>
           </ul>
         </AlertDescription>
@@ -193,10 +205,18 @@ const blocked = computed(() => props.blockedBy.length > 0);
       :expected="name"
       :confirm-label="copy.button"
       :loading="deleting"
+      :confirm-disabled="!shownImpact"
       :testid="`delete-${scope}`"
       @confirm="emit('delete')"
     >
-      <ImpactSummary :impact="shownImpact" :now="now" />
+      <p
+        v-if="!shownImpact"
+        class="text-muted-foreground"
+        :data-testid="`delete-${scope}-impact-loading`"
+      >
+        Loading what this removes…
+      </p>
+      <ImpactSummary v-else :impact="shownImpact" :now="now" />
       <p v-if="scope === 'account'" class="text-muted-foreground">
         We send a confirmation link to your email before the account is deleted.
       </p>

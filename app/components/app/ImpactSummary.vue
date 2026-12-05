@@ -30,7 +30,8 @@ const deletes = computed(() => {
   return [
     ...(projects === null ? [] : [plural(projects, "project")]),
     ...(environments === null ? [] : [plural(environments, "environment")]),
-    `${NUMBER.format(spans)} ${spans === 1 ? "span" : "spans"}`,
+    // The server reads the spans from the chain heads, so the figure is approximate.
+    `about ${NUMBER.format(spans)} ${spans === 1 ? "span" : "spans"}`,
   ];
 });
 </script>

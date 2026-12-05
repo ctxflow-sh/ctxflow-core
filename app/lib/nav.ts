@@ -20,6 +20,8 @@ import {
   Radio,
   RefreshCw,
   Settings,
+  SlidersHorizontal,
+  UserRound,
   Users,
   Workflow,
   Wrench,
@@ -94,6 +96,12 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         icon: Radio,
       },
       { id: "keys", segment: "keys", label: "Keys", icon: KeyRound },
+      {
+        id: "settings",
+        segment: "settings",
+        label: "Settings",
+        icon: SlidersHorizontal,
+      },
     ],
   },
 ];
@@ -119,6 +127,7 @@ export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
     icon: Settings,
   },
   { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
+  { id: "account", href: "/account", label: "Account", icon: UserRound },
   { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
 
@@ -150,6 +159,7 @@ export function activeNavId(
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
   if (path === "/organization") return "organization";
+  if (path === "/account") return "account";
   if (path === "/members" || path.startsWith("/members/")) return "members";
   if (path === "/" || path === "/projects" || path.startsWith("/projects/"))
     return "projects";

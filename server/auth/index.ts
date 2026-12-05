@@ -6,8 +6,9 @@ import {
   getSessionFromCtx,
 } from "better-auth/api";
 import { magicLink, organization } from "better-auth/plugins";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { z } from "zod";
 import * as schema from "../db/schema";
 import { ac, roles } from "#shared/access";
 import {
@@ -19,6 +20,12 @@ import { CLIENT_IP_HEADER } from "./client-ip";
 import { sendInvitation } from "./send-invitation";
 import { assertMemberChangeAllowed, MEMBER_ENDPOINTS } from "./member-guard";
 import { sendMagicLink } from "./send-magic-link";
+import { sendDeleteAccount } from "./send-delete-account";
+import {
+  accountOrganizations,
+  assertAccountDeletable,
+  prepareAccountDelete,
+} from "../purge/account";
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
 const SOCIAL_PROVIDERS = {
@@ -95,6 +102,65 @@ function checkOrganizationName(name: string | undefined): string | undefined {
   return parsed.data;
 }
 
+const organizationListSchema = z.array(z.looseObject({ id: z.string() }));
+
+/** Ids of `ids` that are marked deleted. */
+async function deletedOrganizationIds(
+  db: PostgresJsDatabase<typeof schema>,
+  ids: string[],
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: schema.organization.id })
+    .from(schema.organization)
+    .where(
+      and(
+        inArray(schema.organization.id, ids),
+        sql`ctxflow_organization_deleted(${schema.organization.id})`,
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
+const orgRefSchema = z.object({
+  organizationId: z.string().optional(),
+  organizationSlug: z.string().optional(),
+});
+
+/**
+ * 403 when an organization endpoint points at an organization marked deleted: by id or slug (body
+ * or query; Better Auth resolves either) or, with neither, the session's active one. A request
+ * that names both is refused if either points at a marked organization.
+ */
+async function assertOrganizationLive(
+  db: PostgresJsDatabase<typeof schema>,
+  ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0],
+): Promise<void> {
+  const body = orgRefSchema.safeParse(ctx.body);
+  const query = orgRefSchema.safeParse(ctx.query);
+  const refs = [body, query].flatMap((r) => (r.success ? [r.data] : []));
+  const ids = refs.flatMap((r) => (r.organizationId ? [r.organizationId] : []));
+  const slugs = refs.flatMap((r) =>
+    r.organizationSlug ? [r.organizationSlug] : [],
+  );
+  if (slugs.length > 0) {
+    const rows = await db
+      .select({ id: schema.organization.id })
+      .from(schema.organization)
+      .where(inArray(schema.organization.slug, slugs));
+    ids.push(...rows.map((r) => r.id));
+  }
+  if (ids.length === 0) {
+    const active = (await getSessionFromCtx(ctx))?.session.activeOrganizationId;
+    if (active) ids.push(active);
+  }
+  if (ids.length === 0) return;
+  if ((await deletedOrganizationIds(db, ids)).size > 0) {
+    throw new APIError("FORBIDDEN", {
+      message: "This organization was deleted.",
+    });
+  }
+}
+
 /**
  * Builds the Better Auth instance on top of a Drizzle client.
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
@@ -134,9 +200,36 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       ...(google === null ? {} : { google }),
       ...(github === null ? {} : { github }),
     },
+    // Deleting the account asks for a confirmation by email (CA3).
+    user: {
+      deleteUser: {
+        enabled: true,
+        // The link goes by email: magic-link users have no password to confirm with.
+        sendDeleteAccountVerification: ({ user, url }) =>
+          sendDeleteAccount({ email: user.email, url }),
+        // R3: 409 when the user is the only owner of an organization with other members; the
+        // organizations they are alone in are deleted first (purge, grace period).
+        beforeDelete: (user) => prepareAccountDelete(db, user.id),
+      },
+    },
     hooks: {
-      // R1 and R1b run before Better Auth's own checks, which answer 400 or 401 instead.
       before: createAuthMiddleware(async (ctx) => {
+        // R3 at the request, so the user learns it before an email is sent.
+        if (ctx.path === "/delete-user") {
+          const current = await getSessionFromCtx(ctx);
+          if (current) {
+            assertAccountDeletable(
+              await accountOrganizations(db, current.user.id),
+            );
+          }
+          return;
+        }
+        // An organization marked deleted answers no organization endpoint (its members lose
+        // access at once).
+        if (ctx.path.startsWith("/organization/")) {
+          await assertOrganizationLive(db, ctx);
+        }
+        // R1 and R1b run before Better Auth's own checks, which answer 400 or 401 instead.
         if (!MEMBER_ENDPOINTS.some((p) => p === ctx.path)) return;
         const current = await getSessionFromCtx(ctx);
         const body = memberChangeBodySchema.safeParse(ctx.body);
@@ -152,6 +245,18 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
           actorUserId: current.user.id,
           organizationId,
         });
+      }),
+      // A deleted organization stays out of the user's list until the purge removes its rows.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/organization/list") return;
+        const returned = organizationListSchema.safeParse(ctx.context.returned);
+        if (!returned.success || returned.data.length === 0) return;
+        const deleted = await deletedOrganizationIds(
+          db,
+          returned.data.map((o) => o.id),
+        );
+        if (deleted.size === 0) return;
+        return ctx.json(returned.data.filter((o) => !deleted.has(o.id)));
       }),
     },
     databaseHooks: {
@@ -173,7 +278,12 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
             const [first] = await db
               .select({ organizationId: schema.member.organizationId })
               .from(schema.member)
-              .where(eq(schema.member.userId, session.userId))
+              .where(
+                and(
+                  eq(schema.member.userId, session.userId),
+                  sql`not ctxflow_organization_deleted(${schema.member.organizationId})`,
+                ),
+              )
               .orderBy(asc(schema.member.createdAt))
               .limit(1);
             return {
@@ -192,6 +302,9 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         ac,
         roles,
         allowUserToCreateOrganization: true,
+        // The only delete is `DELETE /api/organization`: it marks the organization (grace period,
+        // purge) and cancels its invitations, which the plugin's endpoint would skip.
+        disableOrganizationDeletion: true,
         // Only a verified email accepts an invitation sent to it.
         requireEmailVerificationOnInvitation: true,
         organizationLimit: 10,
