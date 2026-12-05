@@ -12,6 +12,8 @@ export function useConfirmedDelete<R extends DeleteResult>(options: {
   request: () => Promise<R>;
   /** Capitalized singular noun: `Project`. */
   label: string;
+  /** Where the delete can be cancelled from, after "cancel": `from the Projects list`. */
+  cancelHint: string;
   open: Ref<boolean>;
   then: (result: R) => Promise<void>;
 }) {
@@ -24,7 +26,7 @@ export function useConfirmedDelete<R extends DeleteResult>(options: {
       options.open.value = false;
       useActiveEnvironment().clear();
       toast.success(
-        `${options.label} deleted. Its data is erased for good in ${result.graceDays} days.`,
+        `${options.label} deleted. Its data is erased for good in ${result.graceDays} days; you can cancel the deletion until then ${options.cancelHint}.`,
       );
       await options.then(result);
     } catch (e) {

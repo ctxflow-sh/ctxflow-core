@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Projects of the active organization, with create for roles that may. */
 import { toast } from "vue-sonner";
+import PendingDeletion from "@/components/app/PendingDeletion.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,11 +14,41 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
+import type {
+  PendingDeletion as PendingItem,
+  RestoreResult,
+} from "#shared/purge";
 
 useHead({ title: "Projects · ctxflow" });
 
 const { can } = useOrgRole();
 const { data: projects, refresh } = await useFetch("/api/projects");
+
+/* Projects deleted in the last days: they stay listed until they are purged. */
+const canRestore = computed(() => can({ project: ["delete"] }));
+const { list: deletedProjects, refresh: refreshDeleted } = usePendingDeletions(
+  "/api/organization/deleted-projects",
+  canRestore,
+);
+const { restoring, cancel } = useCancelDeletion({
+  noun: "project",
+  who: "owners and admins",
+  focusId: (id) => `project-live-${id}`,
+  refresh: () =>
+    Promise.all([
+      refresh(),
+      refreshDeleted(),
+      refreshNuxtData(SHELL_PROJECTS_KEY),
+    ]),
+});
+function cancelDeletion(project: PendingItem): Promise<boolean> {
+  return cancel(project.id, () =>
+    $fetch<RestoreResult>(
+      `/api/projects/${encodeURIComponent(project.id)}/restore`,
+      { method: "POST" },
+    ),
+  );
+}
 
 const name = ref("");
 const pending = ref(false);
@@ -86,15 +117,20 @@ async function create(): Promise<void> {
           </TableRow>
         </TableHeader>
         <TableBody>
-          <TableRow v-if="!projects?.length" data-testid="project-empty">
+          <TableRow
+            v-if="!projects?.length && !deletedProjects.length"
+            data-testid="project-empty"
+          >
             <TableCell colspan="3" class="text-center text-muted-foreground">
               No projects yet.
             </TableCell>
           </TableRow>
           <TableRow
             v-for="p in projects"
+            :id="`project-live-${p.id}`"
             :key="p.id"
-            class="relative"
+            tabindex="-1"
+            class="relative outline-none"
             :data-testid="`project-row-${p.slug}`"
           >
             <TableCell>
@@ -108,6 +144,24 @@ async function create(): Promise<void> {
             <TableCell class="text-right text-muted-foreground">{{
               new Date(p.createdAt).toLocaleDateString()
             }}</TableCell>
+          </TableRow>
+          <TableRow
+            v-for="p in deletedProjects"
+            :key="p.id"
+            class="text-muted-foreground"
+            :data-testid="`project-pending-${p.id}`"
+          >
+            <TableCell>{{ p.name }}</TableCell>
+            <TableCell colspan="2">
+              <PendingDeletion
+                :name="p.name"
+                :purge-after="p.purgeAfter"
+                :testid="`project-cancel-deletion-${p.id}`"
+                :can-cancel="canRestore"
+                :busy="restoring.size > 0"
+                @cancel="cancelDeletion(p)"
+              />
+            </TableCell>
           </TableRow>
         </TableBody>
       </Table>

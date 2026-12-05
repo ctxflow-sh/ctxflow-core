@@ -104,13 +104,4 @@ export default defineNuxtConfig({
       ? { entry: fileURLToPath(new URL("./workers/entry.ts", import.meta.url)) }
       : {}),
   },
-  runtimeConfig: {
-    // Overridden at runtime by NUXT_DATABASE_URL.
-    databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",
-    // Ledger retention in days of a new environment (NUXT_LEDGER_RETENTION_DAYS); empty keeps forever.
-    ledgerRetentionDays: "",
-    // Named limits (shared/limits.ts). The code holds no figures: empty = no limit. Set at runtime by
-    // NUXT_LIMITS_SPANS_PER_MONTH, NUXT_LIMITS_SPANS_HARD_CAP_FACTOR and NUXT_LIMITS_EXPORT_PER_DAY.
-    limits: { spansPerMonth: "", spansHardCapFactor: "", exportPerDay: "" },
-  },
 });

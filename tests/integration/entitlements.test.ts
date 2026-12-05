@@ -31,9 +31,9 @@ beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   plain = await startServer();
   limited = await startServer({
-    NUXT_LIMITS_SPANS_PER_MONTH: "1000",
-    NUXT_LIMITS_SPANS_HARD_CAP_FACTOR: "1.5",
-    NUXT_LIMITS_EXPORT_PER_DAY: "3",
+    CTXFLOW_LIMITS_SPANS_PER_MONTH: "1000",
+    CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR: "1.5",
+    CTXFLOW_LIMITS_EXPORT_PER_DAY: "3",
   });
   const tenant = await seedTenant(admin, "ent");
   cookie = await seedSession(admin, tenant);
@@ -130,7 +130,7 @@ describe("named limits at boot", () => {
     const child = spawn("node", [".output/server/index.mjs"], {
       stdio: ["ignore", "ignore", "pipe"],
       env: builtServerEnv(inject("appUrl"), AUTH_SECRET, 0, {
-        NUXT_LIMITS_EXPORT_PER_DAY: "not-a-number",
+        CTXFLOW_LIMITS_EXPORT_PER_DAY: "not-a-number",
       }),
     });
     let stderr = "";
@@ -150,7 +150,7 @@ describe("named limits at boot", () => {
       });
       expect(code).not.toBeNull();
       expect(code).not.toBe(0);
-      expect(stderr).toContain("NUXT_LIMITS_EXPORT_PER_DAY must be");
+      expect(stderr).toContain("CTXFLOW_LIMITS_EXPORT_PER_DAY must be");
     } finally {
       child.kill("SIGKILL");
     }

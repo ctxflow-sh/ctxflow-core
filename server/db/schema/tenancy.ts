@@ -180,7 +180,8 @@ export const organizationDeletion = pgTable("organization_deletion", {
 /**
  * Audit of deletions (ADR-021), insert only: the app role has no UPDATE and no DELETE. A
  * `requested` row is written by `markDeleted`; a `purged` row by each batch of the purge function
- * (`complete` on the last one). No foreign keys: the rows outlive what they describe.
+ * (`complete` on the last one); a `cancelled` row by a restore or by the cancel of an end-user
+ * erasure. No foreign keys: the rows outlive what they describe.
  */
 export const purgeAudit = pgTable(
   "purge_audit",
@@ -201,7 +202,7 @@ export const purgeAudit = pgTable(
   (table) => [
     check(
       "purge_audit_event_ck",
-      sql`${table.event} in ('requested', 'purged')`,
+      sql`${table.event} in ('requested', 'purged', 'cancelled')`,
     ),
     check(
       "purge_audit_scope_ck",

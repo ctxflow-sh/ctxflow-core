@@ -45,7 +45,7 @@ export function builtServerEnv(
     NODE_ENV: "production",
     PORT: String(port),
     HOST: "127.0.0.1",
-    NUXT_DATABASE_URL: appUrl,
+    CTXFLOW_DATABASE_URL: appUrl,
     BETTER_AUTH_SECRET: authSecret,
     BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
     CTXFLOW_MAIL_TRANSPORT: "log",

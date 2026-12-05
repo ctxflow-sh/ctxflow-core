@@ -1,3 +1,4 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
@@ -15,7 +16,13 @@ import type {
   DocumentsPage,
   CatalogPage,
 } from "../../shared/catalog";
-import { seedEnvironment, seedSession, type Tenant } from "./seed.ts";
+import {
+  seedEnvironment,
+  seedSession,
+  seedTenant,
+  seedUser,
+  type Tenant,
+} from "./seed.ts";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -313,5 +320,383 @@ describe("purge (ADR-021): delete an environment with data", () => {
         union all
         select 1 from project where tenant_id = ${t.tenantId} and deleted_at is not null) x`;
     expect(row?.n).toBe(0);
+  }, 60_000);
+});
+
+const AUTH = "/api/auth";
+const EMPTY_TRACES = { resourceSpans: [] };
+
+/** Adds an API key to the environment of `t`; `revokedBy` is 'hand' for a key revoked 3 days ago. */
+async function addKey(
+  t: Tenant,
+  environmentId: string,
+  revokedByHand: boolean,
+): Promise<string> {
+  const prefix = `ctx_${randomBytes(4).toString("hex")}`;
+  const secret = `${prefix}_${randomBytes(32).toString("base64url")}`;
+  const hash = createHash("sha256").update(secret).digest("hex");
+  await admin`insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash, revoked_at)
+    values (${`key-${randomUUID()}`}, ${t.tenantId}, ${t.projectId}, ${environmentId}, 'it', ${prefix}, ${hash},
+      ${revokedByHand ? admin`now() - interval '3 days'` : null})`;
+  return secret;
+}
+
+const ingestStatus = async (secret: string): Promise<number> =>
+  (await postTraces(server, secret, EMPTY_TRACES)).status;
+
+/** The `cancelled` rows of the audit of a tenant. */
+const cancelledRows = (tenantId: string) =>
+  admin<
+    {
+      scope: string;
+      project_id: string | null;
+      environment_id: string | null;
+      requested_by: string | null;
+      requested_at: Date | null;
+    }[]
+  >`select scope, project_id, environment_id, requested_by, requested_at from purge_audit
+    where tenant_id = ${tenantId} and event = 'cancelled' order by requested_at`;
+
+/** What `purge_step` leaves when it has deleted something: a `purged` row of the scope. */
+async function markPurgeStarted(
+  scope: "environment" | "project" | "organization",
+  t: Tenant,
+  environmentId: string | null,
+): Promise<void> {
+  await admin`insert into purge_audit (id, event, scope, tenant_id, project_id, environment_id, purged_at, row_counts)
+    values (${`pa-${randomUUID()}`}, 'purged', ${scope}, ${t.tenantId},
+      ${scope === "organization" ? null : t.projectId}, ${environmentId}, now(), '{"evidence_event": 1}'::jsonb)`;
+}
+
+describe("cancel a deletion: restore", () => {
+  it("restores an environment with the keys its delete revoked, and nothing else", async () => {
+    const t = await seedTenant(admin, "restore-env");
+    const owner = await seedSession(admin, t);
+    const member = await seedSession(admin, t, undefined, "member");
+    const handKey = await addKey(t, t.environmentId, true);
+    const base = `/api/projects/${t.projectId}/environments`;
+    const envPath = `${base}/${t.environmentId}`;
+
+    // Not pending: 404.
+    expect(
+      (await sendJson(server, owner, "POST", `${envPath}/restore`, {})).status,
+    ).toBe(404);
+
+    expect(
+      (await sendJson(server, owner, "DELETE", envPath, undefined)).status,
+    ).toBe(200);
+    expect(await ingestStatus(t.secret)).toBe(401);
+    expect(
+      (
+        await getRaw(
+          server,
+          owner,
+          `/api/environments/${t.environmentId}/status`,
+        )
+      ).status,
+    ).toBe(404);
+
+    // The owner lists it with its purge time; a member cannot list or restore.
+    const pending = (await (
+      await getRaw(
+        server,
+        owner,
+        `/api/projects/${t.projectId}/deleted-environments`,
+      )
+    ).json()) as { id: string; deletedAt: string; purgeAfter: string }[];
+    expect(pending.map((e) => e.id)).toEqual([t.environmentId]);
+    expect(
+      Date.parse(pending[0]?.purgeAfter ?? "") -
+        Date.parse(pending[0]?.deletedAt ?? ""),
+    ).toBe(7 * 86_400_000);
+    expect(
+      (
+        await getRaw(
+          server,
+          member,
+          `/api/projects/${t.projectId}/deleted-environments`,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await sendJson(server, member, "POST", `${envPath}/restore`, {})).status,
+    ).toBe(403);
+
+    const restored = await sendJson(
+      server,
+      owner,
+      "POST",
+      `${envPath}/restore`,
+      {},
+    );
+    expect(restored.status, await restored.clone().text()).toBe(200);
+    expect(await ingestStatus(t.secret)).toBe(200);
+    expect(await ingestStatus(handKey)).toBe(401);
+    expect(
+      (
+        await getRaw(
+          server,
+          owner,
+          `/api/environments/${t.environmentId}/status`,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await (
+        await getRaw(
+          server,
+          owner,
+          `/api/projects/${t.projectId}/deleted-environments`,
+        )
+      ).json()) as unknown[],
+    ).toEqual([]);
+    const audit = await cancelledRows(t.tenantId);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      scope: "environment",
+      project_id: t.projectId,
+      environment_id: t.environmentId,
+    });
+    expect(audit[0]?.requested_by).toMatch(/^usr-/);
+    expect(audit[0]?.requested_at).not.toBeNull();
+    // Restoring twice: it is no longer pending.
+    expect(
+      (await sendJson(server, owner, "POST", `${envPath}/restore`, {})).status,
+    ).toBe(404);
+
+    // Once the purge has started (a `purged` row), 409 and the environment stays deleted.
+    await sendJson(server, owner, "DELETE", envPath, undefined);
+    await markPurgeStarted("environment", t, t.environmentId);
+    expect(
+      (await sendJson(server, owner, "POST", `${envPath}/restore`, {})).status,
+    ).toBe(409);
+    const [row] = await admin<{ deleted_at: Date | null }[]>`
+      select deleted_at from environment where id = ${t.environmentId}`;
+    expect(row?.deleted_at).not.toBeNull();
+    expect(await cancelledRows(t.tenantId)).toHaveLength(1);
+  }, 60_000);
+
+  it("does not restore an environment whose project is deleted (409)", async () => {
+    const t = await seedTenant(admin, "restore-env-parent");
+    const owner = await seedSession(admin, t);
+    const envPath = `/api/projects/${t.projectId}/environments/${t.environmentId}`;
+    await sendJson(server, owner, "DELETE", envPath, undefined);
+    await admin`update project set deleted_at = now() where id = ${t.projectId}`;
+    expect(
+      (await sendJson(server, owner, "POST", `${envPath}/restore`, {})).status,
+    ).toBe(409);
+  }, 60_000);
+
+  it("restores a project with the environments deleted with it, not the one deleted before", async () => {
+    const t = await seedTenant(admin, "restore-prj");
+    const early = await seedEnvironment(admin, t, "early");
+    const owner = await seedSession(admin, t);
+    const adminCookie = await seedSession(admin, t, undefined, "admin");
+    const viewer = await seedSession(admin, t, undefined, "viewer");
+    const handKey = await addKey(t, t.environmentId, true);
+    const base = `/api/projects/${t.projectId}`;
+
+    expect(
+      (await sendJson(server, owner, "POST", `${base}/restore`, {})).status,
+    ).toBe(404);
+    // `early` is deleted on its own first, then the project.
+    expect(
+      (
+        await sendJson(
+          server,
+          owner,
+          "DELETE",
+          `${base}/environments/${early.environmentId}`,
+          undefined,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await sendJson(server, owner, "DELETE", base, undefined)).status,
+    ).toBe(200);
+    expect(await ingestStatus(t.secret)).toBe(401);
+    expect((await getRaw(server, owner, base)).status).toBe(404);
+
+    const pending = (await (
+      await getRaw(server, adminCookie, "/api/organization/deleted-projects")
+    ).json()) as { id: string }[];
+    expect(pending.map((p) => p.id)).toEqual([t.projectId]);
+    expect(
+      (await getRaw(server, viewer, "/api/organization/deleted-projects"))
+        .status,
+    ).toBe(403);
+    expect(
+      (await sendJson(server, viewer, "POST", `${base}/restore`, {})).status,
+    ).toBe(403);
+
+    // Purge started on the environment deleted with the project: 409.
+    await markPurgeStarted("environment", t, t.environmentId);
+    expect(
+      (await sendJson(server, adminCookie, "POST", `${base}/restore`, {}))
+        .status,
+    ).toBe(409);
+    await admin`delete from purge_audit where tenant_id = ${t.tenantId} and event = 'purged'`;
+
+    const restored = await sendJson(
+      server,
+      adminCookie,
+      "POST",
+      `${base}/restore`,
+      {},
+    );
+    expect(restored.status, await restored.clone().text()).toBe(200);
+    expect((await getRaw(server, owner, base)).status).toBe(200);
+    expect(await ingestStatus(t.secret)).toBe(200);
+    expect(await ingestStatus(handKey)).toBe(401);
+    // The environment deleted earlier stays deleted, with its key revoked.
+    expect(await ingestStatus(early.secret)).toBe(401);
+    const listed = (await (
+      await getRaw(server, owner, `${base}/environments`)
+    ).json()) as { id: string }[];
+    expect(listed.map((e) => e.id)).toEqual([t.environmentId]);
+    const pendingEnvs = (await (
+      await getRaw(server, owner, `${base}/deleted-environments`)
+    ).json()) as { id: string }[];
+    expect(pendingEnvs.map((e) => e.id)).toEqual([early.environmentId]);
+    const audit = await cancelledRows(t.tenantId);
+    expect(audit.map((a) => a.scope)).toEqual(["project"]);
+    expect(audit[0]?.project_id).toBe(t.projectId);
+    expect(
+      (await sendJson(server, owner, "POST", `${base}/restore`, {})).status,
+    ).toBe(404);
+  }, 60_000);
+
+  it("restores an organization for its owner only, and the owner can switch back to it", async () => {
+    const t = await seedTenant(admin, "restore-org");
+    const owner = await seedSession(admin, t);
+    const adminCookie = await seedSession(admin, t, undefined, "admin");
+    const outsider = await seedUser(admin);
+    const handKey = await addKey(t, t.environmentId, true);
+    const restore = (cookie: string, organizationId: string) =>
+      sendJson(server, cookie, "POST", "/api/organization/restore", {
+        organizationId,
+      });
+
+    // Not deleted: 404 for the owner.
+    expect((await restore(owner, t.tenantId)).status).toBe(404);
+    expect(
+      (await sendJson(server, owner, "DELETE", "/api/organization", undefined))
+        .status,
+    ).toBe(200);
+    expect(await ingestStatus(t.secret)).toBe(401);
+
+    // Only the owner lists and restores it: an admin and a user outside get 403.
+    const listed = (await (
+      await getRaw(server, owner, "/api/organization/deleted")
+    ).json()) as { id: string; requestedAt: string; purgeAfter: string }[];
+    expect(listed.map((o) => o.id)).toEqual([t.tenantId]);
+    expect(
+      (await (
+        await getRaw(server, adminCookie, "/api/organization/deleted")
+      ).json()) as unknown[],
+    ).toEqual([]);
+    expect((await restore(adminCookie, t.tenantId)).status).toBe(403);
+    expect((await restore(outsider.cookie, t.tenantId)).status).toBe(403);
+
+    await markPurgeStarted("project", t, null);
+    expect((await restore(owner, t.tenantId)).status).toBe(409);
+    await admin`delete from purge_audit where tenant_id = ${t.tenantId} and event = 'purged'`;
+
+    const restored = await restore(owner, t.tenantId);
+    expect(restored.status, await restored.clone().text()).toBe(200);
+    const [marker] = await admin<{ n: number }[]>`
+      select count(*)::int as n from organization_deletion where tenant_id = ${t.tenantId}`;
+    expect(marker?.n).toBe(0);
+    expect(await ingestStatus(t.secret)).toBe(200);
+    expect(await ingestStatus(handKey)).toBe(401);
+    // The organization answers again: the owner switches back to it and reads its project.
+    const active = await sendJson(
+      server,
+      owner,
+      "POST",
+      `${AUTH}/organization/set-active`,
+      { organizationId: t.tenantId },
+    );
+    expect(active.status, await active.clone().text()).toBe(200);
+    expect(
+      (await getRaw(server, owner, `/api/projects/${t.projectId}`)).status,
+    ).toBe(200);
+    expect(
+      (await (
+        await getRaw(server, owner, "/api/organization/deleted")
+      ).json()) as unknown[],
+    ).toEqual([]);
+    const audit = await cancelledRows(t.tenantId);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ scope: "organization", project_id: null });
+    expect((await restore(owner, t.tenantId)).status).toBe(404);
+  }, 60_000);
+
+  it("is not blocked by an older, unrelated purge, and refuses past the grace period", async () => {
+    const t = await seedTenant(admin, "restore-old-purge");
+    const old = await seedEnvironment(admin, t, "old");
+    const owner = await seedSession(admin, t);
+    // A co-owner whose role is stored comma-separated.
+    const co = await seedSession(admin, t, undefined, "viewer");
+    await admin`update member set role = 'admin,owner' where organization_id = ${t.tenantId} and role = 'viewer'`;
+    const base = `/api/projects/${t.projectId}`;
+    // `old` was deleted on its own and its purge ran a day ago (a `purged` row before this delete).
+    await sendJson(
+      server,
+      owner,
+      "DELETE",
+      `${base}/environments/${old.environmentId}`,
+      undefined,
+    );
+    await admin`insert into purge_audit (id, event, scope, tenant_id, project_id, environment_id, purged_at, row_counts)
+      values (${`pa-${randomUUID()}`}, 'purged', 'environment', ${t.tenantId}, ${t.projectId}, ${old.environmentId},
+        now(), '{"evidence_event": 1}'::jsonb)`;
+    await admin`update purge_audit set requested_at = now() - interval '2 days'
+      where tenant_id = ${t.tenantId} and event = 'requested' and environment_id = ${old.environmentId}`;
+
+    expect(
+      (await sendJson(server, owner, "DELETE", base, undefined)).status,
+    ).toBe(200);
+    const pending = (await (
+      await getRaw(server, owner, "/api/organization/deleted-projects")
+    ).json()) as { id: string }[];
+    expect(pending.map((p) => p.id)).toEqual([t.projectId]);
+    const restored = await sendJson(
+      server,
+      owner,
+      "POST",
+      `${base}/restore`,
+      {},
+    );
+    expect(restored.status, await restored.clone().text()).toBe(200);
+
+    // The same for the organization, restored by the co-owner (role "admin,owner").
+    expect(
+      (await sendJson(server, owner, "DELETE", "/api/organization", undefined))
+        .status,
+    ).toBe(200);
+    const listed = (await (
+      await getRaw(server, co, "/api/organization/deleted")
+    ).json()) as { id: string }[];
+    expect(listed.map((o) => o.id)).toEqual([t.tenantId]);
+    const orgRestored = await sendJson(
+      server,
+      co,
+      "POST",
+      "/api/organization/restore",
+      { organizationId: t.tenantId },
+    );
+    expect(orgRestored.status, await orgRestored.clone().text()).toBe(200);
+
+    // Past the grace period nothing is restored, even before the sweep has purged it.
+    const late = await seedTenant(admin, "restore-late");
+    const lateOwner = await seedSession(admin, late);
+    const lateEnv = `/api/projects/${late.projectId}/environments/${late.environmentId}`;
+    await sendJson(server, lateOwner, "DELETE", lateEnv, undefined);
+    await admin`update environment set deleted_at = now() - interval '8 days' where id = ${late.environmentId}`;
+    expect(
+      (await sendJson(server, lateOwner, "POST", `${lateEnv}/restore`, {}))
+        .status,
+    ).toBe(409);
   }, 60_000);
 });

@@ -46,6 +46,7 @@ const { deleting, remove } = useConfirmedDelete<DeleteOrganizationResult>({
   request: () =>
     $fetch<DeleteOrganizationResult>("/api/organization", { method: "DELETE" }),
   label: "Organization",
+  cancelHint: "from the organization menu or the setup page",
   open: confirmOpen,
   then: async (result) => {
     await loadSession();
