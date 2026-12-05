@@ -24,6 +24,8 @@ const props = defineProps<{
   filename: string;
   /** Owner or admin only. */
   canExport?: boolean;
+  /** The organization used up its daily exports: both downloads are disabled. */
+  exhausted?: boolean;
 }>();
 
 type CsvDataset = "events" | "text";
@@ -52,6 +54,14 @@ const help = computed(
       >
         Only an owner or an admin can export.
       </p>
+      <p
+        v-else-if="exhausted"
+        class="text-sm text-warning"
+        data-testid="export-exhausted"
+      >
+        Daily export limit reached for this organization. Try again after 00:00
+        UTC.
+      </p>
     </div>
 
     <div
@@ -69,7 +79,7 @@ const help = computed(
           >
         </div>
         <Button
-          v-if="canExport"
+          v-if="canExport && !exhausted"
           as-child
           variant="outline"
           class="shrink-0"
@@ -103,7 +113,7 @@ const help = computed(
         <div class="flex items-end gap-3">
           <div class="flex flex-col gap-1.75">
             <Label for="export-csv-dataset" class="text-xs">Dataset</Label>
-            <Select v-model="dataset" :disabled="!canExport">
+            <Select v-model="dataset" :disabled="!canExport || exhausted">
               <SelectTrigger
                 id="export-csv-dataset"
                 class="w-32"
@@ -122,7 +132,7 @@ const help = computed(
             </Select>
           </div>
           <Button
-            v-if="canExport"
+            v-if="canExport && !exhausted"
             as-child
             variant="outline"
             class="shrink-0"

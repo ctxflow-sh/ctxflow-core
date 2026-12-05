@@ -23,6 +23,13 @@ export const usageSchema = z.object({
   hardCap: z.number().int().positive().nullable(),
   /** Start of the next UTC month: when the counter resets. */
   resetsAt: z.iso.datetime(),
+  /** Exports of today (UTC) against `export.per_day`; `limit` is null when unset. */
+  exports: z.object({
+    used: z.number().int().nonnegative(),
+    limit: z.number().int().positive().nullable(),
+    /** Start of the next UTC day: when the count resets. */
+    resetsAt: z.iso.datetime(),
+  }),
 });
 
 export type Usage = z.infer<typeof usageSchema>;

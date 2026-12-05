@@ -3,6 +3,7 @@
 import { toast } from "vue-sonner";
 import { z } from "zod";
 import DangerZone from "@/components/app/DangerZone.vue";
+import ProjectExport from "@/components/app/ProjectExport.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { DeleteResult } from "#shared/purge";
+import type { Usage } from "#shared/limits";
 import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
 import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
@@ -134,6 +136,28 @@ const { deleting, remove } = useConfirmedDelete({
     await refreshNuxtData();
   },
 });
+
+/* Export: plain downloads, streamed by the server. */
+const canExport = computed(() => can({ project: ["export"] }));
+const exportBase = `/api/projects/${eid}/export`;
+// Same key as the app layout: one request serves both.
+const { data: usage, refresh: refreshUsage } = useFetch<Usage>("/api/usage", {
+  key: "org-usage",
+  server: false,
+  lazy: true,
+});
+const exhausted = computed(() => {
+  const e = usage.value?.exports;
+  return e !== undefined && e.limit !== null && e.used >= e.limit;
+});
+/** The server counts the export when it starts: look again shortly after the click. */
+function onExportClick(): void {
+  setTimeout(() => void refreshUsage(), 1500);
+}
+const csvHref = {
+  events: `${exportBase}?format=csv&type=events`,
+  text: `${exportBase}?format=csv&type=text`,
+};
 
 async function create(): Promise<void> {
   if (name.value.trim() === "" || pending.value) return;
@@ -343,6 +367,21 @@ async function create(): Promise<void> {
         />
       </div>
     </template>
+
+    <section
+      v-if="canExport"
+      class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+      data-testid="project-export-section"
+      @click="onExportClick"
+    >
+      <ProjectExport
+        :ndjson-href="`${exportBase}?format=ndjson`"
+        :csv-href="csvHref"
+        :filename="project?.slug ?? 'project'"
+        can-export
+        :exhausted="exhausted"
+      />
+    </section>
 
     <DangerZone
       v-if="canManage && now !== null"

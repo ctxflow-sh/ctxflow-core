@@ -1,8 +1,10 @@
 <script setup lang="ts">
-/** Settings of an environment: rename and delete (owner and admin). */
+/** Settings of an environment: ledger retention, rename and delete (owner and admin). */
 import { toast } from "vue-sonner";
 import DangerZone from "@/components/app/DangerZone.vue";
+import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import type { DeleteResult } from "#shared/purge";
+import type { EnvironmentSettings } from "#shared/tenancy";
 import { errorMessage } from "@/lib/errors";
 
 const env = await useEnvironmentView();
@@ -17,6 +19,31 @@ const { impact, open: deleteOpen } = useDeleteImpact(
   canManage,
 );
 const renaming = ref(false);
+
+/* Ledger retention: days, or null to keep the evidence forever. */
+const canEditRetention = computed(() => can({ environment: ["update"] }));
+const {
+  data: settings,
+  error: settingsError,
+  refresh: refreshSettings,
+} = await useFetch<EnvironmentSettings>(`${base}/settings`);
+const savingRetention = ref(false);
+
+async function saveRetention(days: number | null): Promise<void> {
+  savingRetention.value = true;
+  try {
+    await $fetch(`${base}/settings`, {
+      method: "PATCH",
+      body: { ledgerRetentionDays: days },
+    });
+    toast.success("Ledger retention saved.");
+    await refreshSettings();
+  } catch (e) {
+    toast.error(errorMessage(e, "Could not save the ledger retention."));
+  } finally {
+    savingRetention.value = false;
+  }
+}
 
 async function rename(name: string): Promise<void> {
   renaming.value = true;
@@ -50,6 +77,31 @@ const { deleting, remove } = useConfirmedDelete({
     >
       Settings
     </h1>
+    <p
+      v-if="settingsError"
+      class="rounded-xl border border-destructive/40 bg-card p-4 text-sm text-destructive"
+      data-testid="ledger-settings-error"
+      role="alert"
+    >
+      {{ errorMessage(settingsError, "Could not load the ledger retention.") }}
+    </p>
+    <section
+      v-else-if="settings"
+      class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+      aria-labelledby="ledger-settings"
+      data-testid="ledger-settings"
+    >
+      <h2 id="ledger-settings" class="text-lg font-semibold tracking-[-0.01em]">
+        Ledger
+      </h2>
+      <LedgerRetention
+        :slug="env.environment.slug"
+        :days="settings.ledgerRetentionDays"
+        :can-edit="canEditRetention"
+        :saving="savingRetention"
+        @save="saveRetention"
+      />
+    </section>
     <DangerZone
       v-if="now !== null"
       v-model:open="deleteOpen"
