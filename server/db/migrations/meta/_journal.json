@@ -512,6 +512,13 @@
       "when": 1798900400000,
       "tag": "0072_span_projection_request",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798900500000,
+      "tag": "0073_span_text_export_idx",
+      "breakpoints": true
     }
   ]
 }
