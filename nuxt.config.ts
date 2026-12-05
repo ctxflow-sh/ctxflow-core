@@ -74,5 +74,10 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.
     databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",
+    public: {
+      // Sign-in terms. Empty `termsUrl` (self-hosted, local dev) hides the checkbox on /login.
+      // Env: NUXT_PUBLIC_LEGAL_TERMS_URL, NUXT_PUBLIC_LEGAL_PRIVACY_URL, NUXT_PUBLIC_LEGAL_TERMS_VERSION.
+      legal: { termsUrl: "", privacyUrl: "", termsVersion: "" },
+    },
   },
 });

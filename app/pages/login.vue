@@ -9,6 +9,32 @@ useHead({ title: "Sign in · ctxflow" });
 const route = useRoute();
 const { data: providers } = await useFetch("/api/auth-providers");
 
+const { termsUrl, privacyUrl, termsVersion } = useRuntimeConfig().public.legal;
+
+/** localStorage key holding the terms version the user accepted in this browser. */
+const TERMS_KEY = "ctxflow-terms-accepted";
+const accepted = ref(false);
+
+// Client only: ticked iff the stored version is the configured one.
+onMounted(() => {
+  try {
+    accepted.value =
+      termsUrl !== "" && localStorage.getItem(TERMS_KEY) === termsVersion;
+  } catch {
+    // Storage unavailable (privacy mode): the box starts unticked.
+  }
+});
+
+/** Remembers the accepted version; a storage failure never blocks sign-in. */
+function rememberTerms(): void {
+  if (termsUrl === "" || !accepted.value) return;
+  try {
+    localStorage.setItem(TERMS_KEY, termsVersion);
+  } catch {
+    // Ignore: the box is just unticked on the next visit.
+  }
+}
+
 const next = computed(() => safeNext(route.query.next));
 
 const pending = ref(false);
@@ -54,6 +80,7 @@ async function run(
 }
 
 async function onMagicLink(email: string): Promise<void> {
+  rememberTerms();
   const authClient = useAuthClient();
   sent.value = await run(
     () =>
@@ -68,6 +95,7 @@ async function onMagicLink(email: string): Promise<void> {
 
 /** Starts the OAuth flow of a configured social provider. */
 async function onSocial(provider: "google" | "github"): Promise<void> {
+  rememberTerms();
   const authClient = useAuthClient();
   await run(
     () =>
@@ -83,9 +111,12 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
 
 <template>
   <LoginForm
+    v-model:accepted="accepted"
     :error="error"
     :sent="sent"
     :pending="pending"
+    :terms-url="termsUrl"
+    :privacy-url="privacyUrl"
     :google-enabled="providers?.google ?? false"
     :github-enabled="providers?.github ?? false"
     @magic-link="onMagicLink"
