@@ -4,6 +4,8 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
 - The record write line of a turn links to the record page (`records/detail?source=&id=`).
 - Every scrollbar of the web app has the same look, from the theme tokens: thin, transparent track,
   rounded thumb. The browser's native controls (scrollbars, date and select inputs) follow the light
