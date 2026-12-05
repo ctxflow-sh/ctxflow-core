@@ -22,6 +22,38 @@ export interface RunningServer {
 }
 
 /**
+ * Environment of the built server as the app role (`appUrl`) on `port`, signing sessions with
+ * `authSecret`. Allowlisted: a test runner may set `TEST`, which Nitro reads as "test mode" and so
+ * never starts its scheduled tasks (the normalize sweep); the server under test must run as in
+ * production.
+ */
+export function builtServerEnv(
+  appUrl: string,
+  authSecret: string,
+  port: number,
+  extraEnv: Readonly<Record<string, string>> = {},
+): Record<string, string> {
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined &&
+        /^(PATH|HOME|LANG|TZ|NODE_.*)$/.test(entry[0]),
+    ),
+  );
+  return {
+    ...inherited,
+    NODE_ENV: "production",
+    PORT: String(port),
+    HOST: "127.0.0.1",
+    CTXFLOW_DATABASE_URL: appUrl,
+    BETTER_AUTH_SECRET: authSecret,
+    BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
+    CTXFLOW_MAIL_TRANSPORT: "log",
+    ...extraEnv,
+  };
+}
+
+/**
  * Starts the built server (`.output`) as the app role (`appUrl`), signing sessions with
  * `authSecret`, and waits until `/api/health` is ok. `extraEnv` adds variables to the child.
  */
@@ -32,26 +64,9 @@ export async function startBuiltServer(
 ): Promise<RunningServer> {
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  // Allowlisted env: a test runner may set `TEST`, which Nitro reads as "test mode" and so never
-  // starts its scheduled tasks (the normalize sweep); the server under test must run as in production.
-  const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) =>
-      /^(PATH|HOME|LANG|TZ|NODE_.*)$/.test(name),
-    ),
-  );
   const child = spawn("node", [".output/server/index.mjs"], {
     stdio: ["ignore", "ignore", "inherit"],
-    env: {
-      ...inherited,
-      NODE_ENV: "production",
-      PORT: String(port),
-      HOST: "127.0.0.1",
-      CTXFLOW_DATABASE_URL: appUrl,
-      BETTER_AUTH_SECRET: authSecret,
-      BETTER_AUTH_URL: baseUrl,
-      CTXFLOW_MAIL_TRANSPORT: "log",
-      ...extraEnv,
-    },
+    env: builtServerEnv(appUrl, authSecret, port, extraEnv),
   });
   for (let i = 0; i < 240; i++) {
     const ok = await fetch(`${baseUrl}/api/health`)

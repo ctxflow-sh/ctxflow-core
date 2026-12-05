@@ -26,7 +26,7 @@ const CONFIG: Record<
 };
 
 /** The limit names, to validate them all. */
-const LIMIT_NAMES = Object.keys(CONFIG) as LimitName[];
+export const LIMIT_NAMES = Object.keys(CONFIG) as LimitName[];
 
 /**
  * Value of a named limit from the process environment (read at request time, so it also works on

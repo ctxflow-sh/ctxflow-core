@@ -23,6 +23,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm build
+      # A production build must not hold code that exists only in the test build.
+      - run: pnpm check:bundle
       # The committed Ajv validators must match their schemas.
       - run: pnpm schemas:compile && git diff --exit-code server/semconv server/ingest
 
