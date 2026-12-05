@@ -1,4 +1,4 @@
-// Fails when a production build still holds the test keyring of the license verifier.
+// Fails when a production build still holds the test keyring of the license verifier, or the test-only paid feature and route.
 // Why: test public keys are read only behind the build-time constant `__CTXFLOW_TEST_KEYRING__`
 // (server/license/keyring.ts); a build without it must have dropped both that name and the env var
 // it guards. Run it on the output of a normal `pnpm build` (not on the test build of tests/support/stack.ts).
@@ -7,7 +7,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const FORBIDDEN = ["__CTXFLOW_TEST_KEYRING__", "CTXFLOW_TEST_PUBLIC_KEYS"];
+const FORBIDDEN = [
+  "__CTXFLOW_TEST_KEYRING__",
+  "CTXFLOW_TEST_PUBLIC_KEYS",
+  // The paid feature and the paid route that exist only in the test build.
+  "__CTXFLOW_TEST_FEATURES__",
+  "ctxflow_test_paid_feature",
+  "/api/_test/paid-feature",
+];
 
 /** Every file under `dir`, recursively. */
 function files(dir: string): string[] {

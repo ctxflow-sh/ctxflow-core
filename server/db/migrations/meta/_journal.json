@@ -526,6 +526,13 @@
       "when": 1798900600000,
       "tag": "0074_license_activation",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798900700000,
+      "tag": "0075_org_subscription",
+      "breakpoints": true
     }
   ]
 }

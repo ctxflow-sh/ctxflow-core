@@ -21,12 +21,15 @@
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
     "server/db/schema/*.ts": ["exports"],
-    "shared/license.ts": ["exports", "types"]
+    "shared/license.ts": ["exports", "types"],
+    "server/entitlements/resolve.ts": ["exports"],
+    "server/utils/require-feature.ts": ["exports"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",
     "server/db/migrations/**",
-    "app/components/ui/**"
+    "app/components/ui/**",
+    "app/composables/useEntitlements.ts"
   ]
 }

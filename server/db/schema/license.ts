@@ -4,10 +4,12 @@ import {
   boolean,
   check,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { organization } from "./auth";
 
 /**
  * The deployment itself, one row per database (not per process): every replica reads the same
@@ -63,3 +65,30 @@ export const licenseIatSeen = pgTable("license_iat_seen", {
   licenseId: text("license_id").primaryKey(),
   maxIat: bigint("max_iat", { mode: "number" }).notNull(),
 });
+
+/**
+ * Cloud only: the resolved plan of an organization (plan, features, limits, period end). Written by
+ * an internal script or the billing webhook, read by the resolver only when the instance holds a
+ * valid cloud cert. Tenant table: RLS on `tenant_id` (see the migration).
+ */
+export const orgSubscription = pgTable(
+  "org_subscription",
+  {
+    tenantId: text("tenant_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    plan: text("plan").notNull(),
+    features: jsonb("features").notNull().default([]),
+    limits: jsonb("limits").notNull().default({}),
+    periodEnd: timestamp("period_end", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    check(
+      "org_subscription_shape_ck",
+      sql`jsonb_typeof(${t.features}) = 'array' and jsonb_typeof(${t.limits}) = 'object'`,
+    ),
+  ],
+);

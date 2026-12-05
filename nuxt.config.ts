@@ -2,6 +2,9 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import pkg from "./package.json" with { type: "json" };
 
+/** True only in the build the integration and e2e tests run against (tests/support/stack.ts). */
+const testBuild = process.env.CTXFLOW_BUILD_TEST_KEYRING === "1";
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: "2026-11-21",
@@ -73,10 +76,21 @@ export default defineNuxtConfig({
     // (tests/support/stack.ts) set it; in any other build the constant is `false`, the branch that
     // reads test keys is dropped, and `pnpm check:bundle` fails if its names are still in the output.
     replace: {
-      __CTXFLOW_TEST_KEYRING__: JSON.stringify(
-        process.env.CTXFLOW_BUILD_TEST_KEYRING === "1",
-      ),
+      __CTXFLOW_TEST_KEYRING__: JSON.stringify(testBuild),
+      // Same switch for the paid feature and the paid route that exist only in the test build.
+      __CTXFLOW_TEST_FEATURES__: JSON.stringify(testBuild),
     },
+    handlers: testBuild
+      ? [
+          {
+            route: "/api/_test/paid-feature",
+            method: "get",
+            handler: fileURLToPath(
+              new URL("./server/ee/test-route.ts", import.meta.url),
+            ),
+          },
+        ]
+      : [],
     // Worker entry with a request body cap (see workers/entry.ts); Workers build only.
     ...(process.env.NITRO_PRESET === "cloudflare_module"
       ? { entry: fileURLToPath(new URL("./workers/entry.ts", import.meta.url)) }
@@ -89,6 +103,8 @@ export default defineNuxtConfig({
     licenseServerUrl: "https://license.ctxflow.sh",
     // Seconds a node keeps the license status in memory before it reads the database again.
     licenseCacheSeconds: 60,
+    // Seconds a node keeps the Cloud plan of an organization (NUXT_ENTITLEMENTS_CACHE_SECONDS).
+    entitlementsCacheSeconds: 60,
     // Sent to the license server with each call.
     appVersion: pkg.version,
   },
