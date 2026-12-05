@@ -87,3 +87,24 @@ export async function seedEnvironment(
   await admin`insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash) values (${env.keyId}, ${tenant.tenantId}, ${tenant.projectId}, ${env.environmentId}, 'it', ${key.prefix}, ${key.hash})`;
   return env;
 }
+
+/** A signed-in user who belongs to no organization yet (an invitee), with their session cookie. */
+export async function seedUser(
+  admin: postgres.Sql,
+  authSecret: string = AUTH_SECRET,
+): Promise<{ cookie: string; userId: string; email: string }> {
+  const id = randomUUID();
+  const token = randomBytes(24).toString("base64url");
+  const userId = `usr-${id}`;
+  const email = `it-${id}@example.test`;
+  await admin`insert into "user" (id, name, email, email_verified) values (${userId}, 'it', ${email}, true)`;
+  await admin`insert into session (id, expires_at, token, updated_at, user_id) values (${`ses-${id}`}, now() + interval '1 day', ${token}, now(), ${userId})`;
+  const signature = createHmac("sha256", authSecret)
+    .update(token)
+    .digest("base64");
+  return {
+    cookie: `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`,
+    userId,
+    email,
+  };
+}

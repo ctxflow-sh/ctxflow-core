@@ -519,6 +519,13 @@
       "when": 1798900500000,
       "tag": "0073_span_text_export_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798900600000,
+      "tag": "0074_member_last_owner",
+      "breakpoints": true
     }
   ]
 }

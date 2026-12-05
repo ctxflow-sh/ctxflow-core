@@ -1,15 +1,23 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { magicLink, organization } from "better-auth/plugins";
 import { asc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
 import { ac, roles } from "#shared/access";
-import { organizationNameSchema } from "#shared/tenancy";
+import {
+  memberChangeBodySchema,
+  organizationNameSchema,
+} from "#shared/tenancy";
 import { logLine } from "../log";
 import { CLIENT_IP_HEADER } from "./client-ip";
 import { sendInvitation } from "./send-invitation";
+import { assertMemberChangeAllowed, MEMBER_ENDPOINTS } from "./member-guard";
 import { sendMagicLink } from "./send-magic-link";
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
@@ -119,10 +127,32 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         "/organization/invite-member": { window: 60, max: 10 },
       },
     },
+    // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
+    onAPIError: { throw: true },
     database: drizzleAdapter(db, { provider: "pg", schema }),
     socialProviders: {
       ...(google === null ? {} : { google }),
       ...(github === null ? {} : { github }),
+    },
+    hooks: {
+      // R1 and R1b run before Better Auth's own checks, which answer 400 or 401 instead.
+      before: createAuthMiddleware(async (ctx) => {
+        if (!MEMBER_ENDPOINTS.some((p) => p === ctx.path)) return;
+        const current = await getSessionFromCtx(ctx);
+        const body = memberChangeBodySchema.safeParse(ctx.body);
+        // Without a session or a valid body Better Auth answers 401 / 400 itself.
+        if (!current || !body.success) return;
+        // Better Auth treats an empty id as missing and falls back to the active organization.
+        const organizationId =
+          body.data.organizationId || current.session.activeOrganizationId;
+        if (!organizationId) return;
+        await assertMemberChangeAllowed(db, {
+          ...body.data,
+          path: ctx.path,
+          actorUserId: current.user.id,
+          organizationId,
+        });
+      }),
     },
     databaseHooks: {
       user: {
