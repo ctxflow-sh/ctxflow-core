@@ -34,6 +34,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ctxflow_purger' AND rolbypassrls AND NOT rolcanlogin) THEN
     RAISE EXCEPTION 'role ctxflow_purger (NOLOGIN BYPASSRLS) is missing: create it as a superuser and GRANT it to the owner, see README "Database roles"';
   END IF;
+  IF NOT pg_has_role(current_user, 'ctxflow_purger', 'SET') THEN
+    RAISE EXCEPTION 'role % cannot SET ROLE ctxflow_purger: GRANT ctxflow_purger TO % WITH SET TRUE (needed to own the purge functions), see README "Database roles"', current_user, current_user;
+  END IF;
 END
 $$;
 --> statement-breakpoint
@@ -42,9 +45,11 @@ CREATE INDEX "project_deleted_idx" ON "project" ("deleted_at") WHERE "deleted_at
 CREATE INDEX "environment_deleted_idx" ON "environment" ("deleted_at") WHERE "deleted_at" IS NOT NULL;
 --> statement-breakpoint
 -- A deleted project or environment is invisible to the app role: the policy gets `deleted_at IS NULL`.
--- Every read path (lists, gets, withEnvironment, project-wide reads) follows without a filter of its
--- own. The app role cannot set deleted_at itself (an UPDATE must leave the new row visible):
--- ctxflow_mark_deleted below does it.
+-- This covers the `project` and `environment` tables only (lists, gets, withEnvironment). The tables
+-- under them (ledger, derived rows, consulted_item) have tenant and project policies and do not
+-- follow: a read that spans a whole project must restrict `environment_id` to live environments
+-- (server/utils/live-environment.ts). The app role cannot set deleted_at itself (an UPDATE must
+-- leave the new row visible): ctxflow_mark_deleted below does it.
 ALTER POLICY "tenant_isolation" ON "project"
   USING (
     tenant_id = nullif(current_setting('app.tenant_id', true), '')
@@ -61,8 +66,9 @@ ALTER POLICY "tenant_isolation" ON "environment"
     AND deleted_at IS NULL
   );
 --> statement-breakpoint
--- organization_deletion: the app role inserts and reads its own tenant's marker; an operator
--- undoes a deletion (as the owner) within the grace period.
+-- organization_deletion: the app role only reads its own tenant's marker. The marker is written by
+-- ctxflow_mark_deleted alone (an app-written `requested_at` would be a way to shorten the grace
+-- period); an operator undoes a deletion (as the owner) within the grace period.
 ALTER TABLE "organization_deletion" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE "organization_deletion" FORCE ROW LEVEL SECURITY;
@@ -70,12 +76,9 @@ ALTER TABLE "organization_deletion" FORCE ROW LEVEL SECURITY;
 CREATE POLICY "org_deletion_select" ON "organization_deletion" FOR SELECT
   USING (tenant_id = nullif(current_setting('app.tenant_id', true), ''));
 --> statement-breakpoint
-CREATE POLICY "org_deletion_insert" ON "organization_deletion" FOR INSERT
-  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), ''));
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON "organization_deletion" FROM ctxflow_app;
 --> statement-breakpoint
-REVOKE UPDATE, DELETE, TRUNCATE ON "organization_deletion" FROM ctxflow_app;
---> statement-breakpoint
--- purge_audit: insert only for the app role (SELECT and INSERT), like the ledger.
+-- purge_audit: the app role only reads its own tenant's rows; the SECURITY DEFINER functions write.
 ALTER TABLE "purge_audit" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE "purge_audit" FORCE ROW LEVEL SECURITY;
@@ -83,10 +86,7 @@ ALTER TABLE "purge_audit" FORCE ROW LEVEL SECURITY;
 CREATE POLICY "purge_audit_select" ON "purge_audit" FOR SELECT
   USING (tenant_id = nullif(current_setting('app.tenant_id', true), ''));
 --> statement-breakpoint
-CREATE POLICY "purge_audit_insert" ON "purge_audit" FOR INSERT
-  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), ''));
---> statement-breakpoint
-REVOKE UPDATE, DELETE, TRUNCATE ON "purge_audit" FROM ctxflow_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON "purge_audit" FROM ctxflow_app;
 --> statement-breakpoint
 -- What the purge role may touch: read and delete the rows of an environment's chain, and the
 -- containers (environment, project, organization). The three UPDATE column grants exist only so
@@ -137,8 +137,9 @@ SET search_path = ''
 AS $$ SELECT interval '7 days' $$;
 --> statement-breakpoint
 -- What is due: environments, then projects without environments, then organizations without
--- projects, whose deletion (the earliest of its own and its organization's) is older than the
--- grace period. Keys only, never content.
+-- projects, whose deletion is older than the grace period. The time is `deleted_at` (also set on
+-- the projects and environments of a deleted organization by ctxflow_mark_deleted); a row without
+-- `deleted_at` is live and never due. Keys only, never content.
 CREATE FUNCTION ctxflow_purge_due(p_limit integer)
 RETURNS TABLE (scope text, tenant_id text, project_id text, environment_id text)
 LANGUAGE sql
@@ -149,15 +150,13 @@ AS $$
   SELECT d.scope, d.tenant_id, d.project_id, d.environment_id
   FROM (
     SELECT 1 AS ord, 'environment'::text AS scope, e.tenant_id, e.project_id::text AS project_id,
-           e.id::text AS environment_id, least(e.deleted_at, o.requested_at) AS since
+           e.id::text AS environment_id, e.deleted_at AS since
     FROM public.environment e
-    LEFT JOIN public.organization_deletion o ON o.tenant_id = e.tenant_id
-    WHERE e.deleted_at IS NOT NULL OR o.tenant_id IS NOT NULL
+    WHERE e.deleted_at IS NOT NULL
     UNION ALL
-    SELECT 2, 'project'::text, p.tenant_id, p.id, NULL::text, least(p.deleted_at, o.requested_at)
+    SELECT 2, 'project'::text, p.tenant_id, p.id, NULL::text, p.deleted_at
     FROM public.project p
-    LEFT JOIN public.organization_deletion o ON o.tenant_id = p.tenant_id
-    WHERE (p.deleted_at IS NOT NULL OR o.tenant_id IS NOT NULL)
+    WHERE p.deleted_at IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM public.environment e WHERE e.tenant_id = p.tenant_id AND e.project_id = p.id)
     UNION ALL
     SELECT 3, 'organization'::text, o.tenant_id, NULL::text, NULL::text, o.requested_at
@@ -202,9 +201,8 @@ DECLARE
   v_at timestamptz;
 BEGIN
   IF p_scope = 'environment' THEN
-    SELECT least(e.deleted_at, o.requested_at) INTO v_since
+    SELECT e.deleted_at INTO v_since
     FROM public.environment e
-    LEFT JOIN public.organization_deletion o ON o.tenant_id = e.tenant_id
     WHERE e.tenant_id = p_tenant AND e.project_id = p_project AND e.id = p_environment;
     IF NOT FOUND THEN
       RETURN QUERY SELECT 0::bigint, true;
@@ -241,9 +239,8 @@ BEGIN
       v_done := true;
     END IF;
   ELSIF p_scope = 'project' THEN
-    SELECT least(p.deleted_at, o.requested_at) INTO v_since
+    SELECT p.deleted_at INTO v_since
     FROM public.project p
-    LEFT JOIN public.organization_deletion o ON o.tenant_id = p.tenant_id
     WHERE p.tenant_id = p_tenant AND p.id = p_project;
     IF NOT FOUND THEN
       RETURN QUERY SELECT 0::bigint, true;
@@ -386,7 +383,7 @@ ALTER FUNCTION ctxflow_purge_step(text, text, text, text, integer) OWNER TO ctxf
 REVOKE CREATE ON SCHEMA public FROM ctxflow_purger;
 --> statement-breakpoint
 -- The API key lookup rejects the keys of a deleted environment even if one was left unrevoked,
--- and the normalizer sweep skips the chains of a deleted environment. Both functions belong to
+-- and the normalizer sweeps (pending, stale, blocked) skip the chains of a deleted environment. Both functions belong to
 -- other roles: switch to the owner (SET TRUE membership, like 0011) to redefine them.
 GRANT SELECT ("id", "tenant_id", "project_id", "deleted_at") ON "environment" TO ctxflow_key_resolver, ctxflow_chain_scanner;
 --> statement-breakpoint
@@ -432,6 +429,56 @@ AS $$
   LIMIT p_limit
 $$;
 --> statement-breakpoint
+CREATE OR REPLACE FUNCTION ctxflow_stale_chains(p_tag text, p_limit integer)
+RETURNS TABLE (tenant_id text, project_id text, environment_id text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT c.tenant_id, c.project_id, c.environment_id
+  FROM public.normalize_cursor c
+  JOIN public.environment e
+    ON e.tenant_id = c.tenant_id AND e.project_id = c.project_id AND e.id = c.environment_id
+  WHERE c.last_seq > 0
+    AND c.adapter_tag IS DISTINCT FROM p_tag
+    AND (c.retry_at IS NULL OR c.retry_at <= now())
+    AND e.deleted_at IS NULL
+  ORDER BY c.updated_at ASC, c.tenant_id, c.project_id, c.environment_id
+  LIMIT p_limit
+$$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION ctxflow_blocked_chains(p_limit integer)
+RETURNS TABLE (
+  tenant_id text, project_id text, environment_id text,
+  attempts integer, last_error text, failed_at timestamptz, retry_at timestamptz,
+  lag bigint, skipped bigint
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT c.tenant_id, c.project_id, c.environment_id,
+         c.attempts, c.last_error, c.failed_at, c.retry_at,
+         coalesce(h.seq, 0) - c.last_seq AS lag,
+         coalesce(s.n, 0) AS skipped
+  FROM public.normalize_cursor c
+  JOIN public.environment e
+    ON e.tenant_id = c.tenant_id AND e.project_id = c.project_id AND e.id = c.environment_id
+  LEFT JOIN public.evidence_chain_head h
+    ON h.tenant_id = c.tenant_id AND h.project_id = c.project_id AND h.environment_id = c.environment_id
+  LEFT JOIN (
+    SELECT k.tenant_id, k.project_id, k.environment_id, count(*) AS n
+    FROM public.normalize_skipped k
+    GROUP BY k.tenant_id, k.project_id, k.environment_id
+  ) s
+    ON s.tenant_id = c.tenant_id AND s.project_id = c.project_id AND s.environment_id = c.environment_id
+  WHERE (c.attempts > 0 OR s.n > 0) AND e.deleted_at IS NULL
+  ORDER BY c.attempts DESC, c.failed_at DESC NULLS LAST, c.tenant_id, c.project_id, c.environment_id
+  LIMIT p_limit
+$$;
+--> statement-breakpoint
 RESET ROLE;
 --> statement-breakpoint
 REVOKE CREATE ON SCHEMA public FROM ctxflow_key_resolver, ctxflow_chain_scanner;
@@ -448,10 +495,27 @@ BEGIN
      OR has_table_privilege('ctxflow_app', 'public.evidence_event', 'TRUNCATE') THEN
     RAISE EXCEPTION 'ctxflow_app must not have UPDATE, DELETE or TRUNCATE on evidence_event';
   END IF;
-  IF has_table_privilege('ctxflow_app', 'public.purge_audit', 'UPDATE')
+  -- Both tables are written by the purge functions alone: an app-written row could shorten the grace
+  -- period or forge the audit.
+  IF has_table_privilege('ctxflow_app', 'public.purge_audit', 'INSERT')
+     OR has_table_privilege('ctxflow_app', 'public.purge_audit', 'UPDATE')
      OR has_table_privilege('ctxflow_app', 'public.purge_audit', 'DELETE')
      OR has_table_privilege('ctxflow_app', 'public.purge_audit', 'TRUNCATE') THEN
-    RAISE EXCEPTION 'ctxflow_app must not have UPDATE, DELETE or TRUNCATE on purge_audit';
+    RAISE EXCEPTION 'ctxflow_app must not have INSERT, UPDATE, DELETE or TRUNCATE on purge_audit';
+  END IF;
+  IF has_table_privilege('ctxflow_app', 'public.organization_deletion', 'INSERT')
+     OR has_table_privilege('ctxflow_app', 'public.organization_deletion', 'UPDATE')
+     OR has_table_privilege('ctxflow_app', 'public.organization_deletion', 'DELETE')
+     OR has_table_privilege('ctxflow_app', 'public.organization_deletion', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'ctxflow_app must not have INSERT, UPDATE, DELETE or TRUNCATE on organization_deletion';
+  END IF;
+  -- The organization step of the purge deletes the row and relies on every foreign key to it
+  -- cascading (Better Auth member and invitation, project, environment, api_key, the marker).
+  SELECT string_agg(c.conrelid::regclass::text || '.' || c.conname, ', ') INTO bad
+  FROM pg_constraint c
+  WHERE c.contype = 'f' AND c.confrelid = 'public.organization'::regclass AND c.confdeltype <> 'c';
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'foreign keys to organization that do not cascade (the organization purge would stall): %', bad;
   END IF;
   SELECT string_agg(c.relname, ', ') INTO bad
   FROM pg_class c

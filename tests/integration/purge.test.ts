@@ -7,9 +7,15 @@ import {
   postTraces,
   sendJson,
   startServer,
+  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
-import { seedEnvironment, seedSession } from "./seed.ts";
+import type {
+  CatalogChunk,
+  DocumentsPage,
+  CatalogPage,
+} from "../../shared/catalog";
+import { seedEnvironment, seedSession, type Tenant } from "./seed.ts";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -25,6 +31,73 @@ afterAll(async () => {
   server?.process.kill("SIGTERM");
   await admin.end();
 });
+
+/** Posts one span with an input text, so the environment has `span_text` rows, and waits for the normalizer. */
+async function ingestText(t: Tenant, spanId: string): Promise<void> {
+  const res = await postTraces(server, t.secret, {
+    resourceSpans: [
+      {
+        resource: { attributes: [] },
+        scopeSpans: [
+          {
+            scope: { name: "it" },
+            spans: [
+              {
+                traceId: "0af7651916cd43dd8448eb211c80319c",
+                spanId,
+                name: "purge-it",
+                kind: 1,
+                startTimeUnixNano: "1700000000000000000",
+                endTimeUnixNano: "1700000001000000000",
+                attributes: [
+                  {
+                    key: "input.value",
+                    value: { stringValue: `text of ${spanId}` },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(res.status).toBe(200);
+  await waitNormalized(admin, t);
+}
+
+/**
+ * What the project-wide catalog (no `?environment=`) counts: the retrievals of its documents and
+ * of the chunks of the most retrieved source. A deleted environment must not add to either.
+ */
+async function catalogTotals(
+  cookie: string,
+  projectId: string,
+  environment?: string,
+): Promise<{ documents: number; chunks: number }> {
+  const base = `/api/projects/${projectId}/catalog`;
+  const filter = environment === undefined ? "" : `environment=${environment}`;
+  const docs = (await (
+    await getRaw(server, cookie, `${base}/documents?${filter}`)
+  ).json()) as DocumentsPage;
+  const top = docs.items.find((d) => d.sourceId !== null);
+  const chunks =
+    top?.sourceId == null
+      ? 0
+      : (
+          (await (
+            await getRaw(
+              server,
+              cookie,
+              `${base}/chunks?source=${encodeURIComponent(top.sourceId)}&${filter}`,
+            )
+          ).json()) as CatalogPage<CatalogChunk>
+        ).items.reduce((sum, c) => sum + c.retrieved, 0);
+  return {
+    documents: docs.items.reduce((sum, d) => sum + d.retrieved, 0),
+    chunks,
+  };
+}
 
 /**
  * Row count of every table that has an `environment_id` column, for one environment. The audit is
@@ -57,6 +130,8 @@ describe("purge (ADR-021, D2): delete an environment with data", () => {
     const e1 = await ingestFixture(admin, server, "ctxobs", { observe: true });
     const e2 = await seedEnvironment(admin, e1, "e2");
     await ingestFixtureInto(admin, server, e2, "ctxobs", { observe: true });
+    await ingestText(e1, "00f067aa0ba902b7");
+    await ingestText(e2, "00f067aa0ba902b8");
     const cookie = await seedSession(admin, e1);
 
     const e1Before = await rowsOf(e1.environmentId);
@@ -67,10 +142,21 @@ describe("purge (ADR-021, D2): delete an environment with data", () => {
       "api_key",
       "turn",
       "span_projection",
+      "span_text",
     ]) {
       expect(e1Before[table], table).toBeGreaterThan(0);
     }
-    expect(e1Before.span_text).toBeGreaterThanOrEqual(0);
+
+    // Both environments retrieved the same fixture: the project-wide catalog counts both.
+    const catalogBoth = await catalogTotals(cookie, e1.projectId);
+    const catalogE2 = await catalogTotals(
+      cookie,
+      e1.projectId,
+      e2.environmentId,
+    );
+    expect(catalogE2.documents).toBeGreaterThan(0);
+    expect(catalogE2.chunks).toBeGreaterThan(0);
+    expect(catalogBoth.documents).toBeGreaterThan(catalogE2.documents);
 
     // Delete E1.
     const base = `/api/projects/${e1.projectId}/environments`;
@@ -120,6 +206,8 @@ describe("purge (ADR-021, D2): delete an environment with data", () => {
         )
       ).status,
     ).toBe(404);
+    // Project-wide reads (no `?environment=`) no longer count E1 although its rows still exist.
+    expect(await catalogTotals(cookie, e1.projectId)).toEqual(catalogE2);
     // Nothing is deleted yet.
     expect(await rowsOf(e1.environmentId)).toEqual(e1Before);
 
