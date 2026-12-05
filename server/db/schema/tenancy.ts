@@ -156,7 +156,7 @@ export const apiKey = pgTable(
 /**
  * Marker of an organization being deleted (ADR-021). Better Auth owns `organization`, so the
  * marker has its own table. Deleting the organization also marks its projects and environments.
- * RLS and grants (the app role may insert and read, not change) live in migration 0074.
+ * RLS and grants (the app role only reads; `ctxflow_mark_deleted` writes) live in migration 0075.
  */
 export const organizationDeletion = pgTable("organization_deletion", {
   tenantId: text("tenant_id")

@@ -526,6 +526,13 @@
       "when": 1798900600000,
       "tag": "0074_member_last_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798900700000,
+      "tag": "0075_purge",
+      "breakpoints": true
     }
   ]
 }

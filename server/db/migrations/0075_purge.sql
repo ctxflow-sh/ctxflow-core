@@ -109,6 +109,10 @@ GRANT SELECT, INSERT ON "organization_deletion", "purge_audit" TO ctxflow_purger
 -- (an UPDATE must leave the new row visible), so ctxflow_mark_deleted does it.
 GRANT UPDATE ("deleted_at") ON "project", "environment" TO ctxflow_purger;
 --> statement-breakpoint
+-- The member_keep_owner trigger (0074) runs as the caller when the organization delete cascades to
+-- `member`: its `SELECT ... FOR UPDATE` on the organization row needs UPDATE on at least one column.
+GRANT UPDATE ("id") ON "organization" TO ctxflow_purger;
+--> statement-breakpoint
 GRANT UPDATE ("revoked_at") ON "api_key" TO ctxflow_purger;
 --> statement-breakpoint
 -- A published adapter version is frozen (0029) for every role; the purge may delete it.
