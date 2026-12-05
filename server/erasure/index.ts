@@ -1,0 +1,309 @@
+/**
+ * Erasure of an end user's data by `user.id` (ADR-021). The user is matched by TRACE:
+ * every trace where any span carries the id (`user.id` or `enduser.id`, on any span of the trace)
+ * is erased whole, so the spans of third parties inside it go too.
+ *
+ * Finding the traces: one indexed lookup, `end_user_trace`, which `appendSpans` writes in the
+ * append transaction for every span that names a user (`ctxflow_end_user_traces`, migration 0079).
+ * Search, request and sweep all use it. A span of the user appended while the request is pending
+ * adds its trace to the request's list in the same transaction (a trigger), so it is hidden at once.
+ *
+ * Request: one transaction records the request, lists the traces, deletes their `span_projection`
+ * rows and the derived rows of those traces only (`derived.ts`), and settles the aggregates they
+ * touched. The data of other users is never touched: it stays visible with no rebuild. The
+ * normalizer and the projection skip a pending erasure's traces. `span_text` and the ledger payloads
+ * stay, so a cancel brings everything back: the derived data of the environment is rebuilt from the
+ * ledger (the same reset the sweep uses) and the projection re-projects the traces. The tombstone,
+ * the text delete and `done` come after the grace period (`sweep.ts`).
+ */
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { graceEnd } from "#shared/purge";
+import type {
+  EndUserErasureResult,
+  EndUserSearchResult,
+} from "#shared/end-user-erasure";
+import {
+  endUserErasure,
+  endUserErasureTrace,
+  evidenceEvent,
+} from "../db/schema";
+import { requestNormalize } from "../normalize";
+import { lockChainCursor, resetChainIn } from "../normalize/reset";
+import { projectEvents } from "../trace/project";
+import { deleteDerivedOfTraces } from "./derived";
+import { innermostCode } from "../utils/db-errors";
+import {
+  assertProjectInTenant,
+  withTenant,
+  type TenantTx,
+} from "../utils/tenant";
+
+/** Who asks, for what: the tenant is the caller's, never the client's. */
+interface Scope {
+  tenantId: string;
+  projectId: string;
+}
+
+/** The pending erasure of the user, if any. */
+async function pendingOf(tx: TenantTx, scope: Scope, userId: string) {
+  const [row] = await tx
+    .select({
+      id: endUserErasure.id,
+      requestedAt: endUserErasure.requestedAt,
+    })
+    .from(endUserErasure)
+    .where(
+      and(
+        eq(endUserErasure.tenantId, scope.tenantId),
+        eq(endUserErasure.projectId, scope.projectId),
+        eq(endUserErasure.userRef, userId),
+        eq(endUserErasure.status, "pending"),
+      ),
+    );
+  return row;
+}
+
+interface CountRow extends Record<string, unknown> {
+  environment: string;
+  traces: number;
+  spans: number;
+  conversations: number;
+  turns: number;
+}
+
+/**
+ * What exists for the user per environment: the traces found (or, while an erasure is pending,
+ * the traces it hides), their spans in the ledger, and the turns and conversations derived from
+ * them. A pending erasure has no turns and conversations left to count.
+ */
+export function searchEndUser(
+  scope: Scope,
+  userId: string,
+): Promise<EndUserSearchResult> {
+  return withTenant(
+    scope,
+    async (tx) => {
+      await assertProjectInTenant(tx, scope.tenantId, scope.projectId);
+      const pending = await pendingOf(tx, scope, userId);
+      const { tenantId: t, projectId: p } = scope;
+      const found = pending
+        ? sql`select e.id as env_id, e.name as env_name, x.trace_id
+              from end_user_erasure_trace x
+              join end_user_erasure r on r.id = x.erasure_id
+              join environment e on e.tenant_id = x.tenant_id and e.project_id = x.project_id and e.id = x.environment_id and e.deleted_at is null
+              where r.tenant_id = ${t} and r.project_id = ${p} and r.status = 'pending' and r.user_ref = ${userId}`
+        : sql`select e.id as env_id, e.name as env_name, m.trace_id
+              from environment e
+              cross join lateral ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, ${userId}) as m(trace_id)
+              where e.tenant_id = ${t} and e.project_id = ${p} and e.deleted_at is null`;
+      const rows = await tx.execute<CountRow>(sql`
+        with m as (${found}),
+        tr as (select env_id, env_name, count(*) as n from m group by env_id, env_name),
+        sp as (
+          select m.env_id, count(*) as n from m
+          join evidence_event v on v.tenant_id = ${t} and v.project_id = ${p}
+            and v.environment_id = m.env_id and v.trace_id = m.trace_id and v.kind = 'span'
+          group by m.env_id),
+        tu as (
+          select m.env_id, count(*) as turns, count(distinct u.conversation_id) as conversations from m
+          join turn u on u.tenant_id = ${t} and u.project_id = ${p}
+            and u.environment_id = m.env_id and u.trace_id = m.trace_id
+          group by m.env_id)
+        select tr.env_name as environment, tr.n::int as traces, coalesce(sp.n, 0)::int as spans,
+               coalesce(tu.conversations, 0)::int as conversations, coalesce(tu.turns, 0)::int as turns
+        from tr left join sp using (env_id) left join tu using (env_id)
+        order by tr.env_name`);
+      return {
+        userId,
+        rows: [...rows],
+        pending: pending
+          ? {
+              userId,
+              eraseAt: graceEnd(pending.requestedAt).toISOString(),
+            }
+          : null,
+      };
+    },
+    { projectId: scope.projectId, snapshot: true },
+  );
+}
+
+interface RequestRow extends Record<string, unknown> {
+  erasure_id: string;
+  environment_id: string;
+}
+
+/**
+ * Requests the erasure: hides the data of the user at once (see the module comment). 404 when
+ * nothing was found, 409 when a request for the user is already pending. Returns the time of the
+ * physical erase.
+ */
+export async function requestErasure(
+  scope: Scope,
+  userId: string,
+  requestedBy: string,
+): Promise<EndUserErasureResult> {
+  let environments: string[];
+  let requestedAt: Date;
+  try {
+    ({ environments, requestedAt } = await withTenant(
+      scope,
+      async (tx) => {
+        await assertProjectInTenant(tx, scope.tenantId, scope.projectId);
+        const rows = await tx.execute<RequestRow>(
+          sql`select erasure_id, environment_id
+              from ctxflow_erasure_request(${scope.tenantId}, ${scope.projectId}, ${userId}, ${requestedBy})`,
+        );
+        const [row] = await tx
+          .select({ requestedAt: endUserErasure.requestedAt })
+          .from(endUserErasure)
+          .where(eq(endUserErasure.id, rows[0]?.erasure_id ?? ""));
+        // The derived rows of the affected traces (not of the environment) go in the same
+        // transaction, under the lock of the normalizer cursor.
+        for (const r of rows) {
+          const chain = { ...scope, environmentId: r.environment_id };
+          await lockChainCursor(tx, chain);
+          const traces = await tx
+            .select({ traceId: endUserErasureTrace.traceId })
+            .from(endUserErasureTrace)
+            .where(
+              and(
+                eq(endUserErasureTrace.erasureId, r.erasure_id),
+                eq(endUserErasureTrace.environmentId, r.environment_id),
+              ),
+            );
+          await deleteDerivedOfTraces(
+            tx,
+            chain,
+            traces.map((x) => x.traceId),
+          );
+        }
+        return {
+          environments: rows.map((r) => r.environment_id),
+          requestedAt: row?.requestedAt ?? new Date(),
+        };
+      },
+      { projectId: scope.projectId },
+    ));
+  } catch (error) {
+    throw mapDbError(error, "Nothing found for this user.id");
+  }
+  return {
+    userId,
+    status: "pending",
+    environments: environments.length,
+    eraseAt: graceEnd(requestedAt).toISOString(),
+  };
+}
+
+/** Traces re-projected per read of their events. */
+const REPROJECT_CHUNK = 100;
+
+/**
+ * Cancels the pending erasure inside its grace period and before the sweep started: the data
+ * comes back. The derived data of the affected environments is rebuilt from the ledger (which was
+ * never touched), and only the affected traces are projected again (the projection cursor stays).
+ * 404 without a pending request, 409 once the grace period is over or the erase started.
+ */
+export async function cancelErasure(
+  scope: Scope,
+  userId: string,
+  cancelledBy: string,
+): Promise<EndUserErasureResult> {
+  let environments: string[];
+  try {
+    environments = await withTenant(
+      scope,
+      async (tx) => {
+        await assertProjectInTenant(tx, scope.tenantId, scope.projectId);
+        // Read before the cancel forgets them.
+        const pending = await pendingOf(tx, scope, userId);
+        const traces =
+          pending === undefined
+            ? []
+            : await tx
+                .select({
+                  environmentId: endUserErasureTrace.environmentId,
+                  traceId: endUserErasureTrace.traceId,
+                })
+                .from(endUserErasureTrace)
+                .where(eq(endUserErasureTrace.erasureId, pending.id));
+        const rows = await tx.execute<{ environment_id: string }>(
+          sql`select environment_id
+              from ctxflow_erasure_cancel(${scope.tenantId}, ${scope.projectId}, ${userId}, ${cancelledBy})`,
+        );
+        for (const r of rows) {
+          const chain = { ...scope, environmentId: r.environment_id };
+          await resetChainIn(tx, chain);
+          await reproject(
+            tx,
+            chain,
+            traces
+              .filter((x) => x.environmentId === r.environment_id)
+              .map((x) => x.traceId),
+          );
+        }
+        return rows.map((r) => r.environment_id);
+      },
+      { projectId: scope.projectId },
+    );
+  } catch (error) {
+    throw mapDbError(error, "No pending erasure for this user.id");
+  }
+  for (const environmentId of environments) {
+    requestNormalize({ ...scope, environmentId });
+  }
+  return {
+    userId,
+    status: "cancelled",
+    environments: environments.length,
+    eraseAt: null,
+  };
+}
+
+/** Projects the span events of `traceIds` again (the request deleted their `span_projection` rows). */
+async function reproject(
+  tx: TenantTx,
+  chain: Scope & { environmentId: string },
+  traceIds: readonly string[],
+): Promise<void> {
+  for (let i = 0; i < traceIds.length; i += REPROJECT_CHUNK) {
+    const events = await tx
+      .select()
+      .from(evidenceEvent)
+      .where(
+        and(
+          eq(evidenceEvent.tenantId, chain.tenantId),
+          eq(evidenceEvent.projectId, chain.projectId),
+          eq(evidenceEvent.environmentId, chain.environmentId),
+          eq(evidenceEvent.kind, "span"),
+          inArray(
+            evidenceEvent.traceId,
+            traceIds.slice(i, i + REPROJECT_CHUNK),
+          ),
+        ),
+      );
+    await projectEvents(tx, chain, events);
+  }
+}
+
+/** Maps the SQLSTATE the erasure functions raise to an HTTP error; anything else is rethrown. */
+function mapDbError(error: unknown, notFound: string): unknown {
+  switch (innermostCode(error)) {
+    case "P0002":
+      return createError({ statusCode: 404, statusMessage: notFound });
+    case "23505":
+      return createError({
+        statusCode: 409,
+        statusMessage: "An erasure for this user.id is already pending",
+      });
+    case "55000":
+      return createError({
+        statusCode: 409,
+        statusMessage:
+          "The grace period is over or the erase started: the erasure cannot be cancelled",
+      });
+    default:
+      return error;
+  }
+}

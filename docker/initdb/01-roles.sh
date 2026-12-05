@@ -1,5 +1,5 @@
 #!/bin/sh
-# Creates the four roles and the owner of the database. Idempotent: roles that exist are kept, then their
+# Creates the five roles (the owner of the database among them). Idempotent: roles that exist are kept, then their
 # attributes, passwords and grants are set again to the exact values below.
 # Used by the compose initdb (first start of an empty volume, as the compose superuser) and by the
 # image command `bootstrap-roles` (with CTXFLOW_ADMIN_URL).
@@ -8,11 +8,12 @@
 # has CREATEDB and REPLICATION when one has REPLICATION (a non-superuser may only change attributes it has itself).
 # CREATEDB is also needed to hand the database over to ctxflow (ALTER DATABASE OWNER), unless ctxflow owns it already.
 # Final state, checked at the end: no ctxflow role is SUPERUSER, CREATEDB, CREATEROLE or REPLICATION; the memberships
-# ctxflow -> ctxflow_key_resolver / ctxflow_chain_scanner are INHERIT false, SET true, ADMIN false.
+# ctxflow -> ctxflow_key_resolver / ctxflow_chain_scanner / ctxflow_purger are INHERIT false, SET true, ADMIN false.
 # ctxflow: owner of the database and its tables, runs migrations; NOSUPERUSER NOBYPASSRLS.
 # ctxflow_app: used by the app; owns nothing; its grants come from the migrations.
 # ctxflow_key_resolver: NOLOGIN BYPASSRLS, owns the API key lookup function only.
 # ctxflow_chain_scanner: NOLOGIN BYPASSRLS, owns the pending-chains function of the normalizer only.
+# ctxflow_purger: NOLOGIN BYPASSRLS, owns the functions that delete evidence: the purge of deleted environments, projects and organizations and the ledger retention trim (ADR-021).
 # Connection: the libpq environment (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE; preferred,
 # nothing in argv), or CTXFLOW_ADMIN_URL (a postgres:// URL, passwords %-encoded; visible in argv), or
 # POSTGRES_USER and POSTGRES_DB plus the libpq variables (compose initdb). The database must exist and be the one the connection points at.
@@ -54,7 +55,7 @@ db="${who% *}"
 admin="${who#* }"
 [ "$db" = "$CTXFLOW_DB" ] || fail "the admin connection points at database '$db', not '$CTXFLOW_DB'. Create '$CTXFLOW_DB' first and put it in CTXFLOW_ADMIN_URL (or set CTXFLOW_DB)."
 case "$admin" in
-  ctxflow | ctxflow_app | ctxflow_key_resolver | ctxflow_chain_scanner)
+  ctxflow | ctxflow_app | ctxflow_key_resolver | ctxflow_chain_scanner | ctxflow_purger)
     fail "the admin user must not be '$admin': use a different role (a superuser, or CREATEROLE + BYPASSRLS)." ;;
 esac
 
@@ -62,8 +63,8 @@ if ! out=$(run_psql -v ON_ERROR_STOP=1 --single-transaction 2>&1 <<'SQL'
 \getenv owner_password CTXFLOW_OWNER_PASSWORD
 \getenv app_password CTXFLOW_APP_PASSWORD
 \getenv target_db CTXFLOW_DB
-\set roles '{ctxflow,ctxflow_app,ctxflow_key_resolver,ctxflow_chain_scanner}'
-\set fn_owners '{ctxflow_key_resolver,ctxflow_chain_scanner}'
+\set roles '{ctxflow,ctxflow_app,ctxflow_key_resolver,ctxflow_chain_scanner,ctxflow_purger}'
+\set fn_owners '{ctxflow_key_resolver,ctxflow_chain_scanner,ctxflow_purger}'
 -- The lists reach the DO blocks as transaction-local settings.
 SELECT set_config('ctxflow.roles', :'roles', true) AS _roles, set_config('ctxflow.fn_owners', :'fn_owners', true) AS _fn_owners \gset
 -- 1. Preflight: stop before any change when the admin cannot bring a role to the wanted attributes.
@@ -128,8 +129,8 @@ END $$;
 SELECT format('CREATE ROLE %I', n) FROM unnest(:'roles'::text[]) AS n
   WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = n) \gexec
 -- 3. Attributes. Only what differs is altered (PG16+: even a no-op change of CREATEDB, REPLICATION or BYPASSRLS needs the
--- attribute on the admin). ctxflow and ctxflow_app: LOGIN NOBYPASSRLS; the two function owners: NOLOGIN BYPASSRLS.
--- All four: NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION.
+-- attribute on the admin). ctxflow and ctxflow_app: LOGIN NOBYPASSRLS; the three function owners: NOLOGIN BYPASSRLS.
+-- All five: NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION.
 DO $$
 DECLARE
   r pg_roles%ROWTYPE;
@@ -155,8 +156,8 @@ END $$;
 ALTER ROLE ctxflow PASSWORD :'owner_password';
 ALTER ROLE ctxflow_app PASSWORD :'app_password';
 -- A non-superuser admin (managed Postgres: CREATEROLE + BYPASSRLS) needs SET on the role to hand the database over,
--- and to inherit it to read the tables for pg_dump (BYPASSRLS skips policies, not table privileges), and SET on the two
--- function owners to restore a dump (ALTER FUNCTION ... OWNER TO). A repeated GRANT keeps the options of an existing
+-- and to inherit it to read the tables for pg_dump (BYPASSRLS skips policies, not table privileges), and SET on the function
+-- owners to restore a dump (ALTER FUNCTION ... OWNER TO). A repeated GRANT keeps the options of an existing
 -- grant, so its own grant is replaced (revoked only when it exists: no warning on a fresh start).
 DO $$
 DECLARE
@@ -182,7 +183,7 @@ SELECT format('ALTER DATABASE %I OWNER TO ctxflow', :'target_db')
   WHERE (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'target_db') <> 'ctxflow' \gexec
 -- PUBLIC has TEMPORARY on every database (migration 0002 revokes it; a restored database needs it again). After the hand-over: a non-superuser admin revokes as a member of the owner (INHERIT, granted above).
 SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', :'target_db') \gexec
--- 4. Memberships of the owner in the two function owners (migrations 0004 and 0010 hand the functions over): INHERIT false,
+-- 4. Memberships of the owner in the three function owners (migrations 0004, 0010 and 0074 hand the functions over): INHERIT false,
 -- SET true, ADMIN false. Every existing grant is replaced; a superuser revokes grants of any grantor (GRANTED BY names it),
 -- a non-superuser only its own (the preflight refused the others when they carry ADMIN or INHERIT).
 DO $$
@@ -249,9 +250,9 @@ SQL
   # Our own messages (prefix "bootstrap-roles:") already say what is wrong; add the general rule for anything else.
   if ! echo "$out" | grep -q 'bootstrap-roles:' && echo "$out" | grep -qi 'bypassrls\|permission denied\|must be superuser\|must have'; then
     echo "bootstrap-roles: the admin user cannot create or alter the roles." >&2
-    echo "  The admin must be a superuser, or (PostgreSQL 16+) have CREATEROLE and BYPASSRLS (the roles ctxflow_key_resolver and ctxflow_chain_scanner are BYPASSRLS) and the ADMIN OPTION on the existing ctxflow roles (the creator has it), plus CREATEDB to hand the database over, and CREATEDB or REPLICATION when an existing ctxflow role has that attribute and it has to be removed. Neon's neondb_owner has CREATEROLE, CREATEDB and BYPASSRLS. Otherwise create the roles by hand (see the README, Database roles)." >&2
+    echo "  The admin must be a superuser, or (PostgreSQL 16+) have CREATEROLE and BYPASSRLS (the roles ctxflow_key_resolver, ctxflow_chain_scanner and ctxflow_purger are BYPASSRLS) and the ADMIN OPTION on the existing ctxflow roles (the creator has it), plus CREATEDB to hand the database over, and CREATEDB or REPLICATION when an existing ctxflow role has that attribute and it has to be removed. Neon's neondb_owner has CREATEROLE, CREATEDB and BYPASSRLS. Otherwise create the roles by hand (see the README, Database roles)." >&2
   fi
   exit 1
 fi
 echo "$out"
-echo "bootstrap-roles: roles ready (ctxflow, ctxflow_app, ctxflow_key_resolver, ctxflow_chain_scanner), database '$CTXFLOW_DB' owned by ctxflow."
+echo "bootstrap-roles: roles ready (ctxflow, ctxflow_app, ctxflow_key_resolver, ctxflow_chain_scanner, ctxflow_purger), database '$CTXFLOW_DB' owned by ctxflow."

@@ -16,6 +16,7 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { organization, project, spanText } from "../db/schema";
 import { log } from "../log";
 import { deadlineReached } from "../utils/request-scope";
+import { rotatedNow } from "../utils/rotated";
 import { useDb } from "../utils/db";
 import { withTenant, type TenantTx } from "../utils/tenant";
 
@@ -52,7 +53,7 @@ function due(tenantId: string, p: Retention) {
 }
 
 /** Sets `app.project_id` for the RLS of `span_text` (transaction-local). */
-function inProject(tx: TenantTx, projectId: string) {
+export function inProject(tx: TenantTx, projectId: string) {
   return tx.execute(
     sql`select set_config('app.project_id', ${projectId}, true)`,
   );
@@ -113,27 +114,24 @@ async function expireBatch(tenantId: string, p: Retention): Promise<number> {
   return rows.length;
 }
 
-/** The list rotated to start at `minute mod length`, so each element leads a run in turn. */
-function rotated<T>(list: readonly T[], minute: number): T[] {
-  if (list.length === 0) return [];
-  const start = minute % list.length;
-  return [...list.slice(start), ...list.slice(0, start)];
-}
-
-/** Expires the text past its retention, in every project of every organization. */
-export async function sweepExpiredText(): Promise<TextSweepResult> {
+/** Ids of every organization (not under RLS), rotated to start at one that changes every minute. */
+export async function rotatedTenantIds(): Promise<string[]> {
   const tenants = await useDb()
     .select({ id: organization.id })
     .from(organization)
     .orderBy(organization.id);
+  return rotatedNow(tenants.map((t) => t.id));
+}
+
+/** Expires the text past its retention, in every project of every organization. */
+export async function sweepExpiredText(): Promise<TextSweepResult> {
   const result: TextSweepResult = {
     tenants: 0,
     projects: 0,
     expired: 0,
     failed: 0,
   };
-  const minute = Math.floor(Date.now() / 60_000);
-  for (const { id: tenantId } of rotated(tenants, minute)) {
+  for (const tenantId of await rotatedTenantIds()) {
     if (deadlineReached()) break;
     try {
       const projects = await dueProjects(tenantId);

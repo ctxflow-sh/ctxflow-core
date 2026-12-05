@@ -85,30 +85,41 @@ export async function clearDerived(
     .where(at(normalizeCursor, chain));
 }
 
+/** Locks the cursor, clears the derived rows and zeroes the cursor, in the open transaction. */
+export async function resetChainIn(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<void> {
+  await lockChainCursor(tx, chain);
+  await clearDerived(tx, chain);
+}
+
 /**
- * One transaction. It starts by locking the cursor row (blocking, creating it if missing), the
- * same lock the runner holds for a whole batch: a reset waits for the batch in flight and a
- * runner never sees half-deleted rows.
+ * Locks the cursor row of the chain (blocking, creating it if missing): the lock the runner holds
+ * for a whole batch. Whoever edits the derived rows of a chain by hand takes it first.
  */
+export async function lockChainCursor(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<void> {
+  await tx
+    .insert(normalizeCursor)
+    .values({
+      tenantId: chain.tenantId,
+      projectId: chain.projectId,
+      environmentId: chain.environmentId,
+    })
+    .onConflictDoNothing();
+  await tx
+    .select({ lastSeq: normalizeCursor.lastSeq })
+    .from(normalizeCursor)
+    .where(at(normalizeCursor, chain))
+    .for("update");
+}
+
+/** One transaction scoped to the project: {@link resetChainIn}. */
 export function resetNormalization(chain: LedgerContext): Promise<void> {
-  return withTenant(
-    chain,
-    async (tx) => {
-      await tx
-        .insert(normalizeCursor)
-        .values({
-          tenantId: chain.tenantId,
-          projectId: chain.projectId,
-          environmentId: chain.environmentId,
-        })
-        .onConflictDoNothing();
-      await tx
-        .select({ lastSeq: normalizeCursor.lastSeq })
-        .from(normalizeCursor)
-        .where(at(normalizeCursor, chain))
-        .for("update");
-      await clearDerived(tx, chain);
-    },
-    { projectId: chain.projectId },
-  );
+  return withTenant(chain, (tx) => resetChainIn(tx, chain), {
+    projectId: chain.projectId,
+  });
 }

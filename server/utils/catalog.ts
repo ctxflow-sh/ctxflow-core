@@ -3,6 +3,7 @@ import { z } from "zod";
 import { projectParamsSchema, type catalogQuerySchema } from "#shared/catalog";
 import { decodeCountCursor, encodeCountCursor } from "./page";
 import type { TenantContext } from "./require-permission";
+import { liveEnvironmentIds } from "./live-environment";
 import { requirePermission } from "./require-permission";
 import { withTenant } from "./tenant";
 
@@ -139,6 +140,8 @@ function catalogWhere(
     sql`tenant_id = ${ctx.tenantId}`,
     sql`project_id = ${projectId}`,
     sql`kind = 'chunk'`,
+    // Project-wide reads see live environments only: a deleted one is hidden.
+    sql`environment_id in ${liveEnvironmentIds(ctx.tenantId, projectId)}`,
   ];
   if (query.environment !== undefined) {
     parts.push(sql`environment_id = ${query.environment}`);

@@ -23,7 +23,13 @@ import {
 import { derivedHashes } from "./text-hash";
 import { derivedUrlParts } from "./url-parts";
 import { emptyTally, type IgnoredTally } from "./ignored";
-import { capCount, trimKeys, trimValues, type Trimmed } from "./limits";
+import {
+  RESOURCE_IGNORED_KEYS,
+  capCount,
+  trimKeys,
+  trimValues,
+  type Trimmed,
+} from "./limits";
 import {
   MAX_TEXT_ROWS_PER_REQUEST,
   STATUS_MESSAGE_KEY,
@@ -93,8 +99,9 @@ function trimmed(
   list: readonly KeyValue[],
   tally: IgnoredTally,
   check: (list: KeyValue[]) => KeyValue[],
+  dropKeys?: ReadonlySet<string>,
 ): Trimmed {
-  const keys = trimKeys(list, tally);
+  const keys = trimKeys(list, tally, dropKeys);
   attributesToPayload(keys.kept);
   validateList(where, keys.kept);
   const checked = check(keys.kept);
@@ -112,11 +119,18 @@ function checkAttributes(
   list: readonly KeyValue[],
   counter: AttributeCounter,
   tally: IgnoredTally,
+  dropKeys?: ReadonlySet<string>,
 ): Trimmed {
-  return trimmed(where, list, tally, (kept) => {
-    assertNoContent(kept, counter);
-    return kept;
-  });
+  return trimmed(
+    where,
+    list,
+    tally,
+    (kept) => {
+      assertNoContent(kept, counter);
+      return kept;
+    },
+    dropKeys,
+  );
 }
 
 /**
@@ -369,6 +383,7 @@ export function toLedgerBatch(
       resource.resource.attributes,
       counter,
       ignored,
+      RESOURCE_IGNORED_KEYS,
     );
     const resourcePayload: JsonValue = {
       attributes: attributesToPayload(keptOf(attributes, options.storeText)),
