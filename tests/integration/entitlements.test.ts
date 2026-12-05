@@ -136,7 +136,7 @@ describe("named limits at boot", () => {
           clearTimeout(timer);
           reject(error);
         });
-        child.once("exit", (exitCode) => {
+        child.once("close", (exitCode) => {
           clearTimeout(timer);
           resolve(exitCode);
         });

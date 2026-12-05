@@ -78,7 +78,11 @@ const fetchErrorSchema = z.object({
   data: z.object({ data: gateErrorSchema }),
 });
 
-/** The refusal behind a failed `$fetch` (its error), or null when the error is any other. */
+/**
+ * The refusal behind a failed `$fetch` (its error), or null when the error is any other.
+ *
+ * @public
+ */
 export function gateReason(error: unknown): GateError | null {
   const parsed = fetchErrorSchema.safeParse(error);
   return parsed.success ? parsed.data.data.data : null;

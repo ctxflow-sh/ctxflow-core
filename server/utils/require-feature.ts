@@ -25,6 +25,8 @@ async function check(event: H3Event, name: string): Promise<void> {
  * Which refusal to use: a feature that is off answers 403 `feature_not_licensed` (this function).
  * A count limit that is full answers 409 `limit_reached` (`checkLimit`). A rate or volume limit
  * (ingest, export) answers 429 with `Retry-After`.
+ *
+ * @public
  */
 export function requireFeature<N extends string>(
   event: H3Event,
