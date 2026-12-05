@@ -79,7 +79,7 @@ export async function getJson<T>(
 export function sendJson(
   server: Pick<RunningServer, "baseUrl">,
   cookie: string,
-  method: "POST" | "PUT" | "PATCH",
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body: unknown,
 ): Promise<Response> {
@@ -142,14 +142,29 @@ export async function ingestFixture(
   admin: postgres.Sql,
   server: Pick<RunningServer, "baseUrl">,
   name: string,
-  options: {
-    observe?: boolean;
-    pipeline?: boolean;
-    /** Changes each request body in place before it is posted. */
-    transform?: (body: unknown) => void;
-  } = {},
+  options: IngestOptions = {},
 ): Promise<Tenant> {
   const tenant = await seedTenant(admin, name.replace("_", "-"));
+  await ingestFixtureInto(admin, server, tenant, name, options);
+  return tenant;
+}
+
+/** Options of {@link ingestFixture}. */
+export interface IngestOptions {
+  observe?: boolean;
+  pipeline?: boolean;
+  /** Changes each request body in place before it is posted. */
+  transform?: (body: unknown) => void;
+}
+
+/** Posts the fixture `name` with the key of an existing tenant (or environment) and waits for the normalizer. */
+export async function ingestFixtureInto(
+  admin: postgres.Sql,
+  server: Pick<RunningServer, "baseUrl">,
+  tenant: Tenant,
+  name: string,
+  options: IngestOptions = {},
+): Promise<void> {
   const files = [`${name}.otlp.json.gz`];
   const observe = `${name}.observe.otlp.json.gz`;
   // A database without observer events (the SQL-API spike has none) has no such file.
@@ -171,7 +186,6 @@ export async function ingestFixture(
     }
   }
   await waitNormalized(admin, tenant);
-  return tenant;
 }
 
 /**

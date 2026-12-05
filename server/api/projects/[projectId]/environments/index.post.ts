@@ -20,7 +20,9 @@ export default defineEventHandler(async (event) => {
     return await withTenant(
       ctx,
       async (tx) => {
-        await assertProjectInTenant(tx, ctx.tenantId, projectId);
+        await assertProjectInTenant(tx, ctx.tenantId, projectId, {
+          lock: true,
+        });
         const [created] = await tx
           .insert(environment)
           .values({

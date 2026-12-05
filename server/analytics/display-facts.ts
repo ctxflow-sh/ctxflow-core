@@ -15,6 +15,7 @@ import { NO_VERSION } from "#shared/version-key";
 import { contextItem, sourceEvent, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { boundKey } from "../normalize/keys";
+import { liveEnvironmentIds } from "../utils/live-environment";
 import type { TenantTx } from "../utils/tenant";
 import { logicalCallKey } from "./slice";
 
@@ -206,7 +207,7 @@ const titleRow = z.object({ source_key: z.string(), title: z.string() });
 /**
  * The declared title of each source of `sourceIds` (C1 `source_id`s), by source id: the last
  * `ctxflow.source_title` a retrieval declared for it (event time, then item ref), in one
- * environment or, with no environment, in the whole project. A source that never declared one has
+ * environment or, with no environment, in the live environments of the project. A source that never declared one has
  * no entry. One statement scoped to those sources; never a computed name.
  */
 export async function sourceTitles(
@@ -220,7 +221,7 @@ export async function sourceTitles(
   const byKey = new Map(ids.map((id) => [boundKey(id), id]));
   const environment =
     scope.environmentId === null
-      ? sql`true`
+      ? sql`${contextItem.environmentId} in ${liveEnvironmentIds(scope.tenantId, scope.projectId)}`
       : sql`${contextItem.environmentId} = ${scope.environmentId}`;
   const rows = await tx.execute(sql`
     select distinct on (${contextItem.sourceKey}) ${contextItem.sourceKey} as source_key,
