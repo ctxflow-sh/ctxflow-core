@@ -1,0 +1,219 @@
+import { eq, sql } from "drizzle-orm";
+import {
+  RENEW_INTERVAL_SECONDS,
+  RENEW_RETRY_SECONDS,
+  type LicenseCallFailure,
+  type LicenseStatus,
+} from "#shared/license";
+import { instance } from "../db/schema";
+import { log } from "../log";
+import { dropLicenseCache } from "./cache";
+import { requestActivate, requestRenew, type ServerCall } from "./client";
+import { withLease } from "./lease";
+import {
+  installCert,
+  loadSnapshot,
+  nowSeconds,
+  readLicenseStatus,
+  statusOf,
+  touchInstance,
+  verifiedPayload,
+  type LicenseSnapshot,
+} from "./service";
+
+type Db = ReturnType<typeof useDb>;
+
+/** `ran` is false when nothing needed doing (the cert is fresh, or another node already did it). */
+export type LifecycleResult =
+  | { ok: true; status: LicenseStatus; ran: boolean }
+  | { ok: false; reason: LicenseCallFailure };
+
+/** What the license server needs to know about this deployment, besides the credential. */
+function callFields(instanceId: string): {
+  instance_id: string;
+  domain: string;
+  version: string;
+} {
+  let domain = "localhost";
+  try {
+    domain = new URL(process.env.BETTER_AUTH_URL ?? "").host;
+  } catch {
+    // No public URL configured: the placeholder stays.
+  }
+  return {
+    instance_id: instanceId,
+    domain,
+    version: useRuntimeConfig().appVersion,
+  };
+}
+
+/** Records a failed call: the cron waits an hour from now before it tries again. */
+async function markAttempt(db: Db): Promise<void> {
+  await db
+    .update(instance)
+    .set({ lastAttemptAt: sql`now()` })
+    .where(eq(instance.singleton, true));
+}
+
+/** Verifies and stores what the license server sent, under the lease. */
+async function store(
+  db: Db,
+  call: ServerCall,
+  owner: string,
+): Promise<LifecycleResult> {
+  if (!call.ok) {
+    await markAttempt(db);
+    return call;
+  }
+  const result = await installCert(db, call.grant.cert, {
+    renewalToken: call.grant.renewal_token,
+    leaseOwner: owner,
+    skewSeconds: call.skewSeconds,
+  });
+  dropLicenseCache();
+  if (result.ok) return { ok: true, status: result.status, ran: true };
+  if (result.reason === "older_cert" || result.reason === "lease_lost") {
+    return { ok: false, reason: result.reason };
+  }
+  log.warn("license.grant_rejected", { reason: result.reason });
+  await markAttempt(db);
+  return { ok: false, reason: "bad_grant" };
+}
+
+/** True while the cron should leave the license server alone after a failed call. */
+function retryGateClosed(snapshot: LicenseSnapshot): boolean {
+  const last = snapshot.instance.lastAttemptAt;
+  return (
+    last !== null && Date.now() < last.getTime() + RENEW_RETRY_SECONDS * 1000
+  );
+}
+
+export interface ActivateOptions {
+  /**
+   * Activate only when the instance has no valid cert with a renewal token (the env key at start and
+   * in the cron), and not while the retry gate is closed. Without it the call is an explicit request.
+   */
+  onlyIfNeeded?: boolean;
+}
+
+/**
+ * Activates this instance with a key or an activation token. Idempotent per (key, instance_id) at the
+ * license server. One node at a time (the lease): the others get `busy`. The need is checked again
+ * under the lease, so replicas that start together make one call.
+ */
+export async function activateLicense(
+  db: Db,
+  credential: { key: string } | { activation_token: string },
+  options: ActivateOptions = {},
+): Promise<LifecycleResult> {
+  const { id } = await touchInstance(db, nowSeconds());
+  const run = await withLease(db, async (owner): Promise<LifecycleResult> => {
+    if (options.onlyIfNeeded === true) {
+      const snapshot = await loadSnapshot(db);
+      const payload = await verifiedPayload(snapshot);
+      const status = statusOf(snapshot, payload, nowSeconds());
+      const covered =
+        (status.state === "active" || status.state === "grace") &&
+        snapshot.license?.renewalToken != null;
+      if (covered || retryGateClosed(snapshot)) {
+        return { ok: true, status, ran: false };
+      }
+    }
+    return store(
+      db,
+      await requestActivate({ ...credential, ...callFields(id) }),
+      owner,
+    );
+  });
+  return run.held ? run.value : { ok: false, reason: "busy" };
+}
+
+/** True when `last_renewed_at + 7 days <= now` (local clock) and the retry gate is open. */
+function renewalDue(snapshot: LicenseSnapshot): boolean {
+  const last = snapshot.license?.lastRenewedAt;
+  if (last === null || last === undefined) return false;
+  return (
+    Date.now() >= last.getTime() + RENEW_INTERVAL_SECONDS * 1000 &&
+    !retryGateClosed(snapshot)
+  );
+}
+
+/**
+ * Renews the cert with the stored renewal token. `force` is "Renew now"; without it (the cron) it renews
+ * only when due. A failure keeps the cert and the token, and the cron tries again after an hour. A 410
+ * (cancelled) keeps the cert too: the state moves to grace and expired by time. Single-flight (lease).
+ */
+export async function renewLicense(
+  db: Db,
+  options: { force: boolean },
+): Promise<LifecycleResult> {
+  const { id } = await touchInstance(db, nowSeconds());
+  const run = await withLease(db, async (owner): Promise<LifecycleResult> => {
+    const snapshot = await loadSnapshot(db);
+    const token = snapshot.license?.renewalToken;
+    if (token == null) return { ok: false, reason: "not_activated" };
+    if (!options.force && !renewalDue(snapshot)) {
+      const status = statusOf(
+        snapshot,
+        await verifiedPayload(snapshot),
+        nowSeconds(),
+      );
+      return { ok: true, status, ran: false };
+    }
+    return store(
+      db,
+      await requestRenew({ renewal_token: token, ...callFields(id) }),
+      owner,
+    );
+  });
+  return run.held ? run.value : { ok: false, reason: "busy" };
+}
+
+/**
+ * One cycle of the cron: activate from `CTXFLOW_LICENSE_KEY` when the instance has no valid cert with a
+ * renewal token, otherwise renew when due.
+ */
+export async function syncLicense(db: Db): Promise<LifecycleResult> {
+  const key = process.env.CTXFLOW_LICENSE_KEY?.trim();
+  if (key !== undefined && key !== "") {
+    const activated = await activateLicense(
+      db,
+      { key },
+      { onlyIfNeeded: true },
+    );
+    if (!activated.ok || activated.ran) return activated;
+  }
+  const renewed = await renewLicense(db, { force: false });
+  if (!renewed.ok && renewed.reason === "not_activated") {
+    return { ok: true, status: await readLicenseStatus(db), ran: false };
+  }
+  return renewed;
+}
+
+let envActivation: Promise<void> | undefined;
+
+/**
+ * Starts the activation from `CTXFLOW_LICENSE_KEY` once per process or isolate and returns it (undefined
+ * when there is no key or it already started). It never throws and never blocks startup: if the license
+ * server is down the cron tries again an hour later. On Workers it must run inside a request scope.
+ */
+export function startEnvActivation(): Promise<void> | undefined {
+  const key = process.env.CTXFLOW_LICENSE_KEY?.trim();
+  if (key === undefined || key === "" || envActivation !== undefined) {
+    return undefined;
+  }
+  envActivation = (async () => {
+    try {
+      const result = await activateLicense(
+        useDb(),
+        { key },
+        { onlyIfNeeded: true },
+      );
+      if (!result.ok)
+        log.warn("license.env_activation_failed", { reason: result.reason });
+    } catch (error) {
+      log.error("license.env_activation_failed", {}, error);
+    }
+  })();
+  return envActivation;
+}

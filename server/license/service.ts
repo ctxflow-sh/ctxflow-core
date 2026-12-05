@@ -1,5 +1,10 @@
-import { eq, sql } from "drizzle-orm";
-import type { CertRejection, LicenseStatus } from "#shared/license";
+import { and, eq, gt, sql } from "drizzle-orm";
+import {
+  CLOCK_SKEW_WARNING_SECONDS,
+  type CertPayload,
+  type CertRejection,
+  type LicenseStatus,
+} from "#shared/license";
 import { log } from "../log";
 import { instance, instanceLicense, licenseIatSeen } from "../db/schema";
 import { activeKeyring } from "./keyring";
@@ -9,17 +14,20 @@ import { verifyCert } from "./verify";
 type Db = ReturnType<typeof useDb>;
 
 /** Seconds since the epoch, from the clock of this node. */
-const nowSeconds = (): number => Math.floor(Date.now() / 1000);
+export const nowSeconds = (): number => Math.floor(Date.now() / 1000);
+
+/** Epoch seconds of a database timestamp. */
+const toSeconds = (at: Date | null): number | null =>
+  at === null ? null : Math.floor(at.getTime() / 1000);
+
+type InstanceRow = typeof instance.$inferSelect;
+type LicenseRow = typeof instanceLicense.$inferSelect;
 
 /**
- * The id and the highest clock reading of this instance. The row is created by the first caller
- * (`on conflict do nothing`), so every replica reads the same id; the reading is raised to `now`
- * in the same statement, never lowered.
+ * The instance row, created by the first caller (`on conflict do nothing`) so every replica reads
+ * the same id. The clock reading is raised to `now` in the same statement, never lowered.
  */
-async function touchInstance(
-  db: Db,
-  now: number,
-): Promise<{ id: string; maxSeenNow: number }> {
+export async function touchInstance(db: Db, now: number): Promise<InstanceRow> {
   await db
     .insert(instance)
     .values({ id: `inst_${crypto.randomUUID().replaceAll("-", "")}` })
@@ -28,45 +36,95 @@ async function touchInstance(
     .update(instance)
     .set({ maxSeenNow: sql`greatest(${instance.maxSeenNow}, ${now})` })
     .where(eq(instance.singleton, true))
-    .returning({ id: instance.id, maxSeenNow: instance.maxSeenNow });
+    .returning();
   if (!row) throw new Error("instance row missing after insert");
   return row;
 }
 
-/** License status of this instance: the stored cert is verified on every read. */
-export async function readLicenseStatus(db: Db): Promise<LicenseStatus> {
-  const now = nowSeconds();
-  const { id, maxSeenNow } = await touchInstance(db, now);
-  const [stored] = await db.select().from(instanceLicense);
-  const verified = stored
-    ? await verifyCert(stored.certRaw, await activeKeyring(), {
-        instanceId: id,
-      })
-    : null;
-  const payload = verified?.ok ? verified.payload : null;
-  const { state, subEndWarning } = licenseState(payload, now, maxSeenNow);
+/** What the database holds about the license: the instance row and the stored cert, if any. */
+export interface LicenseSnapshot {
+  instance: InstanceRow;
+  license: LicenseRow | null;
+}
+
+/** Reads (and touches) the instance row and the stored license. */
+export async function loadSnapshot(db: Db): Promise<LicenseSnapshot> {
+  const row = await touchInstance(db, nowSeconds());
+  const [license] = await db.select().from(instanceLicense);
+  return { instance: row, license: license ?? null };
+}
+
+/** Verifies the stored cert of a snapshot; null when there is none or it does not verify. */
+export async function verifiedPayload(
+  snapshot: LicenseSnapshot,
+): Promise<CertPayload | null> {
+  if (snapshot.license === null) return null;
+  const verified = await verifyCert(
+    snapshot.license.certRaw,
+    await activeKeyring(),
+    { instanceId: snapshot.instance.id },
+  );
+  return verified.ok ? verified.payload : null;
+}
+
+/** The status of a snapshot whose cert was already verified (`payload`, or null for none). */
+export function statusOf(
+  snapshot: LicenseSnapshot,
+  payload: CertPayload | null,
+  now: number,
+): LicenseStatus {
+  const { state, subEndWarning } = licenseState(
+    payload,
+    now,
+    snapshot.instance.maxSeenNow,
+  );
+  const skew = snapshot.instance.clockSkewSeconds;
   return {
     state,
-    instanceId: id,
+    instanceId: snapshot.instance.id,
     mode: payload?.mode ?? null,
     plan: payload?.plan ?? null,
     features: payload?.features ?? [],
     exp: payload?.exp ?? null,
     subEnd: payload?.sub_end ?? null,
     subEndWarning,
+    lastRenewedAt: toSeconds(snapshot.license?.lastRenewedAt ?? null),
+    clockSkewSeconds: skew,
+    clockSkewWarning:
+      skew !== null && Math.abs(skew) > CLOCK_SKEW_WARNING_SECONDS,
   };
+}
+
+/** License status of this instance: the stored cert is verified on every read (see `cache.ts` for the hot path). */
+export async function readLicenseStatus(db: Db): Promise<LicenseStatus> {
+  const snapshot = await loadSnapshot(db);
+  return statusOf(snapshot, await verifiedPayload(snapshot), nowSeconds());
 }
 
 export type InstallResult =
   | { ok: true; status: LicenseStatus }
-  | { ok: false; reason: CertRejection | "older_cert" };
+  | { ok: false; reason: CertRejection | "older_cert" | "lease_lost" };
+
+/** A cert received from the license server, stored together with its renewal token. */
+export interface Grant {
+  renewalToken: string;
+  /** Owner of the lease the write is guarded by: the cert is stored only while it still holds it. */
+  leaseOwner: string;
+  skewSeconds: number | null;
+}
 
 /**
  * Verifies a cert and stores it as the license of the instance. A cert with an `iat` older than the
  * stored one of the same license is refused (`older_cert`), so a cert from before a plan downgrade
- * cannot be pasted back. An invalid cert changes nothing.
+ * cannot be pasted back. An invalid cert changes nothing. With a `grant` (a cert from the license
+ * server) the renewal token is stored too, the renewal clock restarts, and the write happens in
+ * one transaction guarded by `lock_owner` (`lease_lost` when another node took the lease).
  */
-export async function installCert(db: Db, raw: string): Promise<InstallResult> {
+export async function installCert(
+  db: Db,
+  raw: string,
+  grant?: Grant,
+): Promise<InstallResult> {
   const { id } = await touchInstance(db, nowSeconds());
   const verified = await verifyCert(raw, await activeKeyring(), {
     instanceId: id,
@@ -74,6 +132,23 @@ export async function installCert(db: Db, raw: string): Promise<InstallResult> {
   if (!verified.ok) return { ok: false, reason: verified.reason };
   const { license_id: licenseId, iat } = verified.payload;
   const written = await db.transaction(async (tx) => {
+    if (grant !== undefined) {
+      const held = await tx
+        .update(instance)
+        .set({
+          lastAttemptAt: null,
+          clockSkewSeconds: grant.skewSeconds ?? instance.clockSkewSeconds,
+        })
+        .where(
+          and(
+            eq(instance.singleton, true),
+            eq(instance.lockOwner, grant.leaseOwner),
+            gt(instance.lockUntil, sql`now()`),
+          ),
+        )
+        .returning({ id: instance.id });
+      if (held.length === 0) return "lease_lost" as const;
+    }
     // The high-water `iat` of the license: older than it is refused, whatever was stored since.
     const seen = await tx
       .insert(licenseIatSeen)
@@ -84,24 +159,37 @@ export async function installCert(db: Db, raw: string): Promise<InstallResult> {
         setWhere: sql`${licenseIatSeen.maxIat} <= ${iat}`,
       })
       .returning({ licenseId: licenseIatSeen.licenseId });
-    if (seen.length === 0) return false;
+    if (seen.length === 0) return "older_cert" as const;
+    const renewal =
+      grant === undefined
+        ? {
+            // A renewal token belongs to one license.
+            renewalToken: sql`case when ${instanceLicense.licenseId} = ${licenseId} then ${instanceLicense.renewalToken} else null end`,
+            lastRenewedAt: sql`case when ${instanceLicense.licenseId} = ${licenseId} then ${instanceLicense.lastRenewedAt} else null end`,
+          }
+        : { renewalToken: grant.renewalToken, lastRenewedAt: sql`now()` };
     await tx
       .insert(instanceLicense)
-      .values({ certRaw: raw, licenseId, iat })
+      .values({
+        certRaw: raw,
+        licenseId,
+        iat,
+        renewalToken: grant?.renewalToken ?? null,
+        lastRenewedAt: grant === undefined ? null : sql`now()`,
+      })
       .onConflictDoUpdate({
         target: instanceLicense.singleton,
         set: {
           certRaw: raw,
           licenseId,
           iat,
-          // A renewal token belongs to one license.
-          renewalToken: sql`case when ${instanceLicense.licenseId} = ${licenseId} then ${instanceLicense.renewalToken} else null end`,
+          ...renewal,
           updatedAt: sql`now()`,
         },
       });
-    return true;
+    return "ok" as const;
   });
-  if (!written) return { ok: false, reason: "older_cert" };
+  if (written !== "ok") return { ok: false, reason: written };
   return { ok: true, status: await readLicenseStatus(db) };
 }
 

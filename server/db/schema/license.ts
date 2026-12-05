@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -24,6 +25,10 @@ export const instance = pgTable(
     /** Lease on the license server calls (a row with a deadline, not an advisory lock). */
     lockUntil: timestamp("lock_until", { withTimezone: true }),
     lockOwner: text("lock_owner"),
+    /** Last failed call to the license server: the next retry waits an hour from it. */
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    /** `server_time` minus the local clock at the last grant (seconds); positive when the core is behind. */
+    clockSkewSeconds: integer("clock_skew_seconds"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -41,6 +46,8 @@ export const instanceLicense = pgTable(
     /** `iat` of the stored cert (epoch seconds): an older cert of the same license is refused. */
     iat: bigint("iat", { mode: "number" }).notNull(),
     renewalToken: text("renewal_token"),
+    /** Local time of the last activation or renewal; the next renewal is due 7 days after it. */
+    lastRenewedAt: timestamp("last_renewed_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

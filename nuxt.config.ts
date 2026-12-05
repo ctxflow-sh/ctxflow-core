@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
+import pkg from "./package.json" with { type: "json" };
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -60,9 +61,11 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
-    // Sweep for chains the post-append hook missed (restart, failure), and the text retention
-    // sweep (ADR-014).
-    scheduledTasks: { "* * * * *": ["normalize:sweep", "text:sweep"] },
+    // Sweep for chains the post-append hook missed (restart, failure), the text retention
+    // sweep (ADR-014), and the license renewal.
+    scheduledTasks: {
+      "* * * * *": ["normalize:sweep", "text:sweep", "license:renew"],
+    },
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
     cloudflare: { deployConfig: true, nodeCompat: true },
@@ -82,5 +85,11 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // Overridden at runtime by NUXT_DATABASE_URL.
     databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",
+    // License server (NUXT_LICENSE_SERVER_URL). Changing it only changes who signs: the keyring decides trust.
+    licenseServerUrl: "https://license.ctxflow.sh",
+    // Seconds a node keeps the license status in memory before it reads the database again.
+    licenseCacheSeconds: 60,
+    // Sent to the license server with each call.
+    appVersion: pkg.version,
   },
 });

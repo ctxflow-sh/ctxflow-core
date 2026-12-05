@@ -15,6 +15,15 @@ export const GRACE_SECONDS = 14 * 24 * 60 * 60;
 /** Seconds before `sub_end` at which the subscription-end warning shows: 30 days. */
 export const SUB_END_WARNING_SECONDS = 30 * 24 * 60 * 60;
 
+/** Seconds between renewals of the cert (the lease lasts 30 days): 7 days. */
+export const RENEW_INTERVAL_SECONDS = 7 * 24 * 60 * 60;
+
+/** Seconds to wait after a failed call to the license server before the cron tries again: 1 hour. */
+export const RENEW_RETRY_SECONDS = 60 * 60;
+
+/** Clock skew (seconds) against the license server above which the instance warns: 5 minutes. */
+export const CLOCK_SKEW_WARNING_SECONDS = 5 * 60;
+
 /** Where the cert applies: the whole self-hosted instance, or our own Cloud deployment. */
 export const LICENSE_MODES = ["self_hosted", "cloud"] as const;
 export type LicenseMode = (typeof LICENSE_MODES)[number];
@@ -96,6 +105,12 @@ export const licenseStatusSchema = z.object({
   subEnd: epochSeconds.nullable(),
   /** True when the license is `active` and `sub_end` is less than 30 days away. */
   subEndWarning: z.boolean(),
+  /** Epoch seconds of the last activation or renewal; null for a pasted cert. */
+  lastRenewedAt: epochSeconds.nullable(),
+  /** License server time minus the local clock at the last grant, in seconds; null before any grant. */
+  clockSkewSeconds: z.number().int().nullable(),
+  /** True when the skew is above 5 minutes. */
+  clockSkewWarning: z.boolean(),
 });
 export type LicenseStatus = z.infer<typeof licenseStatusSchema>;
 
@@ -134,3 +149,33 @@ export const licenseGrantSchema = z.object({
   server_time: epochSeconds.optional(),
 });
 export type LicenseGrant = z.infer<typeof licenseGrantSchema>;
+
+/** Body of `POST /api/license/activate`: the key typed in the form, or the token of the email link. */
+export const activateBodySchema = z.union([
+  z.object({ key: z.string().trim().min(1).max(512) }),
+  z.object({ activation_token: z.string().trim().min(1).max(2048) }),
+]);
+export type ActivateBody = z.infer<typeof activateBodySchema>;
+
+/** Why a call to the license server (or the attempt to make it) did not give a license. Stable codes. */
+export const LICENSE_CALL_FAILURES = [
+  /** 401: key, activation token or renewal token not valid. */
+  "invalid_credential",
+  /** 409: every instance of the license is taken. */
+  "max_instances",
+  /** 410: the license was cancelled; the stored cert is kept. */
+  "license_cancelled",
+  /** No answer, a timeout or a server error. */
+  "unreachable",
+  /** The answer did not match the contract, or its cert did not verify. */
+  "bad_grant",
+  /** The grant is older than the stored cert of the license. */
+  "older_cert",
+  /** Another node holds the lease on the license server calls. */
+  "busy",
+  /** The lease expired before the cert was written. */
+  "lease_lost",
+  /** Nothing to renew: the instance has no renewal token. */
+  "not_activated",
+] as const;
+export type LicenseCallFailure = (typeof LICENSE_CALL_FAILURES)[number];

@@ -140,6 +140,7 @@ async function resetLicense(): Promise<void> {
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   server = await startServer({
+    NUXT_LICENSE_CACHE_SECONDS: "0",
     CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify(
       [active, standby].map((k) => ({
         alg: "Ed25519",
