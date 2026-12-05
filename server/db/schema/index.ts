@@ -7,5 +7,6 @@ export * from "./artifact";
 export * from "./observe";
 export * from "./control";
 export * from "./text";
+export * from "./erasure";
 
 export * from "./trace";

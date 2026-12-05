@@ -104,9 +104,11 @@ const found = computed(() => totals.value.traces > 0);
         <span class="font-mono">{{ pending.userId }}</span></AlertTitle
       >
       <AlertDescription class="gap-3">
-        <p>
-          The data is hidden now and erased for good on
-          {{ formatDay(pending.eraseAt) }}.
+        <p data-testid="end-user-pending-text">
+          The traces, turns and conversations of this user are hidden from every
+          view now. The stored spans and their text are erased for good on
+          {{ formatDay(pending.eraseAt) }}; until then you can cancel and they
+          come back. Other users are not affected.
         </p>
         <div v-if="canErase">
           <Button
@@ -219,13 +221,17 @@ const found = computed(() => totals.value.traces > 0);
             The evidence ledger keeps a tombstone per row, so the chain still
             verifies.
           </li>
-          <li>Conversations and turns are rebuilt without them.</li>
+          <li>
+            Their traces, turns and conversations disappear from every view at
+            once; other users stay as they are.
+          </li>
           <li>An audit record of this erasure is kept.</li>
         </ul>
         <p class="text-muted-foreground" data-testid="end-user-erase-grace">
-          The data is hidden at once and erased for good after
-          {{ PURGE_GRACE_DAYS }} days. An owner or an admin can cancel the
-          erasure until then.
+          Grace period: the data is hidden at once and erased for good after
+          {{ PURGE_GRACE_DAYS }} days. Until then the stored spans and text
+          stay, and an owner or an admin can cancel the erasure to bring
+          everything back.
         </p>
       </ConfirmDialog>
     </template>

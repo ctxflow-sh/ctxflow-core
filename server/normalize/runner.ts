@@ -22,8 +22,13 @@
 import type { z } from "zod";
 import { buildArtifactGraph } from "./artifacts";
 import { pipelineIndexEvents } from "./pipeline";
-import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
-import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
+import { and, asc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import {
+  endUserErasureTrace,
+  evidenceEvent,
+  normalizeCursor,
+  normalizeSkipped,
+} from "../db/schema";
 import { latestStoredContent, type LedgerContext } from "../ledger";
 import { describeError, isDataError } from "../utils/db-errors";
 import { count, logEvent } from "./metrics";
@@ -179,6 +184,14 @@ async function loadSpans(
         eq(evidenceEvent.kind, "span"),
         inArray(evidenceEvent.traceId, [...traceIds]),
         lte(evidenceEvent.seq, maxSeq),
+        // Tombstones (end-user erasure, ADR-021) have no payload to read.
+        isNull(evidenceEvent.redactedAt),
+        // Traces of a pending end-user erasure stay hidden: nothing of them is derived.
+        sql`not exists (select 1 from ${endUserErasureTrace}
+          where ${endUserErasureTrace.tenantId} = ${evidenceEvent.tenantId}
+            and ${endUserErasureTrace.projectId} = ${evidenceEvent.projectId}
+            and ${endUserErasureTrace.environmentId} = ${evidenceEvent.environmentId}
+            and ${endUserErasureTrace.traceId} = ${evidenceEvent.traceId})`,
         // Dead-lettered spans stay out of every rebuild.
         sql`not exists (select 1 from ${normalizeSkipped}
           where ${normalizeSkipped.tenantId} = ${evidenceEvent.tenantId}

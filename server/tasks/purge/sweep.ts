@@ -1,24 +1,38 @@
+import { sweepErasures } from "../../erasure/sweep";
 import { log } from "../../log";
 import { purgeDeleted } from "../../purge/sweep";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
-/** Scheduled sweep (see `nitro.scheduledTasks`): purges what was deleted more than 7 days ago (ADR-021). */
+/** Scheduled sweep (see `nitro.scheduledTasks`): purges what was deleted, and erases the end-user data requested, more than 7 days ago (ADR-021). */
 export default defineTask({
   meta: {
     description:
-      "Purge deleted environments, projects and organizations after the grace period",
+      "Purge deleted environments, projects and organizations, and erase end-user data, after the grace period",
   },
   async run() {
     try {
       // Own DB client on Workers (a cron invocation has no request scope).
-      return { result: await runInScope(purgeDeleted) };
+      return {
+        result: await runInScope(async () => ({
+          // The erasures first: they are short and the purge may use up the budget.
+          erasures: await sweepErasures(),
+          ...(await purgeDeleted()),
+        })),
+      };
     } catch (error) {
       log.error("purge.sweep_run_failed", {}, error);
       // On Workers a rethrow reaches `waitUntil`, where the runtime prints the full database
       // message as an uncaught error; the JSON line above is the record.
       if (isWorkers()) {
         return {
-          result: { due: 0, steps: 0, rows: 0, finished: 0, failed: 1 },
+          result: {
+            erasures: { due: 0, steps: 0, rows: 0, finished: 0, failed: 1 },
+            due: 0,
+            steps: 0,
+            rows: 0,
+            finished: 0,
+            failed: 1,
+          },
         };
       }
       throw error;

@@ -17,6 +17,8 @@
  * 4. The ledger rows, through `ctxflow_ledger_trim` (migration 0076): `SECURITY DEFINER`, owned by
  *    `ctxflow_purger`, stores the floor `(seq, hash)` of the last deleted event in the same call
  *    that deletes, and refuses anything newer than the cut. The app role has no DELETE on the ledger.
+ *    In the same transaction `ctxflow_end_user_trace_trim` (migration 0079) deletes the end-user
+ *    lookup rows whose trace has no event left above the floor.
  *
  * Rule for the aggregates (agent, principal, conversation, environment_signal, artifact,
  * artifact_version, pipeline): an aggregate is an entity, not an event, so it is not deleted just
@@ -104,7 +106,7 @@ interface Cut {
 }
 
 /** Raw SQL filter of one chain, for statements written by hand. */
-function chainSql(alias: string, chain: LedgerContext): SQL {
+export function chainSql(alias: string, chain: LedgerContext): SQL {
   const a = sql.raw(alias);
   return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
 }
@@ -271,7 +273,7 @@ async function deleteDerivedBatch(
 }
 
 /** SQL: some remaining row references aggregate `a` of `kind` (so it cannot be deleted). */
-function referencedBy(kind: AggregateKind, chain: LedgerContext): SQL {
+export function referencedBy(kind: AggregateKind, chain: LedgerContext): SQL {
   if (kind === "environment_signal") return sql`false`;
   const column = sql.raw(`${kind}_id`);
   const turns = sql`exists (select 1 from turn r where ${chainSql("r", chain)}
@@ -308,10 +310,10 @@ const AGGREGATES = [
   "agent",
   "environment_signal",
 ] as const;
-type AggregateKind = (typeof AGGREGATES)[number];
+export type AggregateKind = (typeof AGGREGATES)[number];
 
 /** S1-S6 have no links (they follow their per-trace contributions); the others do. */
-const LINKLESS_SIGNALS = sql.join(
+export const LINKLESS_SIGNALS = sql.join(
   DERIVED_SIGNALS.map((signal) => sql`${signal}`),
   sql`, `,
 );
@@ -477,6 +479,10 @@ async function trimLedgerBatch({ chain, upTo }: Cut): Promise<number> {
     async (tx) => {
       const [row] = await tx.execute<{ n: number }>(
         sql`select ctxflow_ledger_trim(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}, ${upTo}::bigint, ${LEDGER_BATCH}::integer) as n`,
+      );
+      // The end-user lookup rows of the traces the cut removed (ADR-021), in the same transaction.
+      await tx.execute(
+        sql`select ctxflow_end_user_trace_trim(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})`,
       );
       return row?.n ?? 0;
     },

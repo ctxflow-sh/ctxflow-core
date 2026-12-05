@@ -22,6 +22,7 @@ import {
   Settings,
   SlidersHorizontal,
   UserRound,
+  UserX,
   Users,
   Workflow,
   Wrench,
@@ -110,6 +111,29 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
 export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
   ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items);
 
+export interface ProjectNavItem {
+  id: string;
+  /** Last path segment of the page: `/projects/:projectId/<segment>`. */
+  segment: string;
+  label: string;
+  icon: Component;
+}
+
+/** Pages of a project that are not an environment view (owner and admin only). */
+export const PROJECT_NAV: readonly ProjectNavItem[] = [
+  {
+    id: "end-users",
+    segment: "end-users",
+    label: "End-user data",
+    icon: UserX,
+  },
+];
+
+/** Path of a project page. */
+export function projectPath(projectId: string, segment: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/${segment}`;
+}
+
 export interface OrganizationNavItem {
   id: string;
   href: string;
@@ -158,6 +182,9 @@ export function activeNavId(
     if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
+  const projectPage = /^\/projects\/[^/]+\/([^/]+)/.exec(path);
+  const projectItem = PROJECT_NAV.find((i) => i.segment === projectPage?.[1]);
+  if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";
   if (path === "/members" || path.startsWith("/members/")) return "members";
