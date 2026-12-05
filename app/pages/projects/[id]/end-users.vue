@@ -37,21 +37,16 @@ async function attempt<T>(
   }
 }
 
-const post = (path: string, userId: string) => ({
+/** The options of a POST of the user id to one end-user route. */
+const post = (userId: string) => ({
   method: "POST" as const,
   body: { userId },
-  path: `${base}/${path}`,
 });
 
 async function search(userId: string): Promise<void> {
   searching.value = true;
-  const request = post("search", userId);
   const found = await attempt(
-    () =>
-      $fetch<EndUserSearchResult>(request.path, {
-        method: request.method,
-        body: request.body,
-      }),
+    () => $fetch<EndUserSearchResult>(`${base}/search`, post(userId)),
     "Could not search for this user.",
   );
   if (found !== null) result.value = found;
@@ -60,13 +55,8 @@ async function search(userId: string): Promise<void> {
 
 async function erase(userId: string): Promise<void> {
   erasing.value = true;
-  const request = post("erase", userId);
   const done = await attempt(
-    () =>
-      $fetch<EndUserErasureResult>(request.path, {
-        method: request.method,
-        body: request.body,
-      }),
+    () => $fetch<EndUserErasureResult>(`${base}/erase`, post(userId)),
     "Could not erase the data of this user.",
   );
   erasing.value = false;
@@ -77,13 +67,8 @@ async function erase(userId: string): Promise<void> {
 
 async function cancelErase(userId: string): Promise<void> {
   cancelling.value = true;
-  const request = post("erase/cancel", userId);
   const done = await attempt(
-    () =>
-      $fetch<EndUserErasureResult>(request.path, {
-        method: request.method,
-        body: request.body,
-      }),
+    () => $fetch<EndUserErasureResult>(`${base}/erase/cancel`, post(userId)),
     "Could not cancel the erasure.",
   );
   cancelling.value = false;

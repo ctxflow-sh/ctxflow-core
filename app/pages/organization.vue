@@ -42,29 +42,19 @@ async function rename(name: string): Promise<void> {
   await Promise.all([refresh(), refreshOrganizations()]);
 }
 
-const deleting = ref(false);
-async function remove(): Promise<void> {
-  deleting.value = true;
-  try {
-    const result = await $fetch<DeleteOrganizationResult>("/api/organization", {
-      method: "DELETE",
-    });
-    confirmOpen.value = false;
-    useActiveEnvironment().clear();
-    toast.success(
-      `Organization deleted. Its data is erased for good in ${result.graceDays} days.`,
-    );
+const { deleting, remove } = useConfirmedDelete<DeleteOrganizationResult>({
+  request: () =>
+    $fetch<DeleteOrganizationResult>("/api/organization", { method: "DELETE" }),
+  label: "Organization",
+  open: confirmOpen,
+  then: async (result) => {
     await loadSession();
     await navigateTo(
       result.activeOrganizationId === null ? "/onboarding" : "/projects",
     );
     await refreshNuxtData();
-  } catch (e) {
-    toast.error(errorMessage(e, "Could not delete the organization."));
-  } finally {
-    deleting.value = false;
-  }
-}
+  },
+});
 </script>
 
 <template>
