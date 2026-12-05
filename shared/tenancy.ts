@@ -56,6 +56,24 @@ export const projectSettingsPatchSchema = z
     "Nothing to change",
   );
 
+/** Bounds of `ledgerRetentionDays` (ADR-021). */
+export const MAX_LEDGER_RETENTION_DAYS = 3650;
+
+/** Settings of an environment: how many days its evidence is kept (null = forever; ADR-021). */
+export interface EnvironmentSettings {
+  ledgerRetentionDays: number | null;
+}
+
+/** Body of `PATCH /api/projects/:id/environments/:environmentId/settings`. */
+export const environmentSettingsPatchSchema = z.object({
+  ledgerRetentionDays: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_LEDGER_RETENTION_DAYS)
+    .nullable(),
+});
+
 /** Body of `POST /api/projects/:id/environments`. */
 export const createEnvironmentSchema = z.object({
   name: z.string().trim().min(1).max(40),

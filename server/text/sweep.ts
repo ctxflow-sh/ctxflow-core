@@ -53,7 +53,7 @@ function due(tenantId: string, p: Retention) {
 }
 
 /** Sets `app.project_id` for the RLS of `span_text` (transaction-local). */
-function inProject(tx: TenantTx, projectId: string) {
+export function inProject(tx: TenantTx, projectId: string) {
   return tx.execute(
     sql`select set_config('app.project_id', ${projectId}, true)`,
   );
@@ -114,20 +114,27 @@ async function expireBatch(tenantId: string, p: Retention): Promise<number> {
   return rows.length;
 }
 
-/** Expires the text past its retention, in every project of every organization. */
-export async function sweepExpiredText(): Promise<TextSweepResult> {
+/** Ids of every organization (not under RLS), rotated to start at one that changes every minute. */
+export async function rotatedTenantIds(): Promise<string[]> {
   const tenants = await useDb()
     .select({ id: organization.id })
     .from(organization)
     .orderBy(organization.id);
+  return rotated(
+    tenants.map((t) => t.id),
+    Math.floor(Date.now() / 60_000),
+  );
+}
+
+/** Expires the text past its retention, in every project of every organization. */
+export async function sweepExpiredText(): Promise<TextSweepResult> {
   const result: TextSweepResult = {
     tenants: 0,
     projects: 0,
     expired: 0,
     failed: 0,
   };
-  const minute = Math.floor(Date.now() / 60_000);
-  for (const { id: tenantId } of rotated(tenants, minute)) {
+  for (const tenantId of await rotatedTenantIds()) {
     if (deadlineReached()) break;
     try {
       const projects = await dueProjects(tenantId);

@@ -81,8 +81,17 @@ export const environment = pgTable(
     ignoredAttributes: jsonb("ignored_attributes").default({}).notNull(),
     /** Soft delete (ADR-021), as `project.deleted_at`; a deleted environment accepts no key and no read. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /**
+     * Days the evidence ledger and what derives from it are kept (ADR-021); null keeps it forever.
+     * The scheduled task `ledger:sweep` deletes the older days.
+     */
+    ledgerRetentionDays: integer("ledger_retention_days"),
   },
   (table) => [
+    check(
+      "environment_ledger_retention_ck",
+      sql`${table.ledgerRetentionDays} is null or ${table.ledgerRetentionDays} between 1 and 3650`,
+    ),
     check(
       "environment_ignored_attributes_ck",
       sql`jsonb_typeof(${table.ignoredAttributes}) = 'object'`,

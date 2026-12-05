@@ -14,7 +14,7 @@
   // Run the Worker next to the database (Neon, AWS eu-central-1), not next to the user: a request makes
   // many sequential database round trips and one user round trip. See README "Run on Cloudflare Workers".
   "placement": { "region": "aws:eu-central-1" },
-  // The sweeps (`nitro.scheduledTasks` in nuxt.config.ts: normalize, text retention and purge). Keep both in sync.
+  // The sweeps (`nitro.scheduledTasks` in nuxt.config.ts: normalize, text retention, purge and ledger retention). Keep both in sync.
   "triggers": { "crons": ["* * * * *"] },
   "hyperdrive": [
     {
