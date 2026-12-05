@@ -1,0 +1,259 @@
+<script setup lang="ts">
+/**
+ * Members with row actions: change role, remove, transfer ownership, leave. R1 is explained in
+ * the row: the last owner cannot be removed, demoted or leave. Presentational: events out, the
+ * parent sends the requests and sets `busyId` while one is running.
+ */
+import {
+  LogOutIcon,
+  MoreHorizontalIcon,
+  UserMinusIcon,
+  KeyRoundIcon,
+} from "@lucide/vue";
+import { computed, ref } from "vue";
+import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type { MemberRow } from "@/lib/account-data";
+import { parseOrgRole, type OrgRole } from "#shared/access";
+
+const props = defineProps<{
+  members: MemberRow[];
+  currentUserId: string;
+  /** Owner or admin: may change roles and remove others. */
+  canManage: boolean;
+  /** Only an owner may transfer the owner role. */
+  isOwner: boolean;
+  /** Id of the member whose request is running. */
+  busyId?: string | null;
+}>();
+const emit = defineEmits<{
+  "change-role": [member: MemberRow, role: OrgRole];
+  remove: [member: MemberRow];
+  transfer: [member: MemberRow];
+  leave: [];
+}>();
+
+const ASSIGNABLE: OrgRole[] = ["admin", "member", "viewer"];
+const OWNER_ONLY_HINT = "Only an owner can change or remove another owner.";
+const LAST_OWNER_HINT =
+  "Last owner: transfer ownership to another member before changing this role, removing it or leaving.";
+
+const ownerCount = computed(
+  () => props.members.filter((m) => m.role === "owner").length,
+);
+const isLastOwner = (m: MemberRow): boolean =>
+  m.role === "owner" && ownerCount.value === 1;
+const isSelf = (m: MemberRow): boolean => m.userId === props.currentUserId;
+/** The role select lists the roles to pick, plus the current one so the value always shows. */
+const roleOptions = (m: MemberRow): OrgRole[] =>
+  props.isOwner || m.role === "owner" ? ["owner", ...ASSIGNABLE] : ASSIGNABLE;
+/** An admin cannot touch an owner: no role select, no remove. */
+const canTouch = (m: MemberRow): boolean =>
+  props.canManage && (props.isOwner || m.role !== "owner");
+
+type Action =
+  | { kind: "remove"; member: MemberRow }
+  | { kind: "transfer"; member: MemberRow }
+  | { kind: "leave"; member: MemberRow };
+const action = ref<Action | null>(null);
+/** `action` is kept after close so the dialog text does not flicker during the close animation. */
+const open = ref(false);
+function ask(a: Action): void {
+  action.value = a;
+  open.value = true;
+}
+function onRole(m: MemberRow, v: unknown): void {
+  const role = typeof v === "string" ? parseOrgRole(v) : null;
+  if (role !== null) emit("change-role", m, role);
+}
+
+const TEXT = {
+  remove: {
+    title: (m: MemberRow) => `Remove ${m.email}?`,
+    body: "They lose access to the organization and its projects now. API keys they created keep working.",
+    label: "Remove member",
+  },
+  transfer: {
+    title: (m: MemberRow) => `Make ${m.email} the owner?`,
+    body: "They become the owner and you become an admin. Only the new owner can undo this.",
+    label: "Transfer ownership",
+  },
+  leave: {
+    title: () => "Leave this organization?",
+    body: "You lose access to the organization and its projects. An owner has to invite you again to come back.",
+    label: "Leave organization",
+  },
+} as const;
+
+function confirm(): void {
+  const a = action.value;
+  if (a === null) return;
+  open.value = false;
+  if (a.kind === "remove") emit("remove", a.member);
+  else if (a.kind === "transfer") emit("transfer", a.member);
+  else emit("leave");
+}
+</script>
+
+<template>
+  <div class="rounded-xl border border-border bg-card">
+    <Table data-testid="member-table">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Member</TableHead>
+          <TableHead class="w-40">Role</TableHead>
+          <TableHead class="w-12"
+            ><span class="sr-only">Actions</span></TableHead
+          >
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow
+          v-for="m in members"
+          :key="m.id"
+          :data-testid="`member-row-${m.email}`"
+        >
+          <TableCell class="whitespace-normal">
+            <div class="flex flex-wrap items-center gap-2">
+              <span>{{ m.email }}</span>
+              <Badge v-if="isSelf(m)" variant="outline">You</Badge>
+              <Badge
+                v-if="isLastOwner(m)"
+                variant="soft"
+                :data-testid="`last-owner-${m.email}`"
+                >Last owner</Badge
+              >
+            </div>
+            <p
+              v-if="m.role === 'owner' && !canTouch(m) && canManage"
+              class="mt-1 max-w-md text-xs text-muted-foreground"
+              :data-testid="`owner-only-hint-${m.email}`"
+            >
+              {{ OWNER_ONLY_HINT }}
+            </p>
+            <p
+              v-else-if="isLastOwner(m) && (canManage || isSelf(m))"
+              class="mt-1 max-w-md text-xs text-muted-foreground"
+              :data-testid="`last-owner-hint-${m.email}`"
+            >
+              {{ LAST_OWNER_HINT }}
+            </p>
+          </TableCell>
+
+          <TableCell>
+            <Select
+              v-if="canTouch(m)"
+              :model-value="m.role"
+              :disabled="isLastOwner(m) || busyId === m.id"
+              @update:model-value="(v) => onRole(m, v)"
+            >
+              <SelectTrigger
+                class="w-full"
+                :aria-label="`Role of ${m.email}`"
+                :data-testid="`role-select-${m.email}`"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="r in roleOptions(m)" :key="r" :value="r">{{
+                  r
+                }}</SelectItem>
+              </SelectContent>
+            </Select>
+            <Badge v-else variant="soft">{{ m.role }}</Badge>
+          </TableCell>
+
+          <TableCell class="text-right">
+            <DropdownMenu v-if="canTouch(m) || isSelf(m)">
+              <DropdownMenuTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  :aria-label="`Actions for ${m.email}`"
+                  :disabled="busyId === m.id"
+                  :data-testid="`member-actions-${m.email}`"
+                >
+                  <MoreHorizontalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" class="w-64">
+                <DropdownMenuItem
+                  v-if="isOwner && !isSelf(m) && m.role !== 'owner'"
+                  :data-testid="`member-transfer-${m.email}`"
+                  @select="ask({ kind: 'transfer', member: m })"
+                >
+                  <KeyRoundIcon />
+                  Transfer ownership…
+                </DropdownMenuItem>
+                <DropdownMenuSeparator
+                  v-if="isOwner && !isSelf(m) && m.role !== 'owner'"
+                />
+                <DropdownMenuItem
+                  v-if="isSelf(m)"
+                  variant="destructive"
+                  :disabled="isLastOwner(m)"
+                  :data-testid="`member-leave-${m.email}`"
+                  @select="ask({ kind: 'leave', member: m })"
+                >
+                  <LogOutIcon />
+                  Leave organization…
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  v-else
+                  variant="destructive"
+                  :disabled="isLastOwner(m)"
+                  :data-testid="`member-remove-${m.email}`"
+                  @select="ask({ kind: 'remove', member: m })"
+                >
+                  <UserMinusIcon />
+                  Remove from organization…
+                </DropdownMenuItem>
+                <p
+                  v-if="isLastOwner(m)"
+                  class="px-2 pt-1 pb-1.5 text-xs text-muted-foreground"
+                >
+                  Disabled: this is the last owner.
+                </p>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+
+    <ConfirmDialog
+      v-model:open="open"
+      :title="action ? TEXT[action.kind].title(action.member) : ''"
+      :confirm-label="action ? TEXT[action.kind].label : 'Confirm'"
+      testid="member-confirm"
+      @confirm="confirm"
+    >
+      <p v-if="action" class="text-muted-foreground">
+        {{ TEXT[action.kind].body }}
+      </p>
+    </ConfirmDialog>
+  </div>
+</template>
