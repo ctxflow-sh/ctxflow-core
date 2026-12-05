@@ -57,6 +57,7 @@ const emit = defineEmits<{
 }>();
 
 const ASSIGNABLE: OrgRole[] = ["admin", "member", "viewer"];
+const OWNER_ONLY_HINT = "Only an owner can change or remove another owner.";
 const LAST_OWNER_HINT =
   "Last owner: transfer ownership to another member before changing this role, removing it or leaving.";
 
@@ -68,7 +69,10 @@ const isLastOwner = (m: MemberRow): boolean =>
 const isSelf = (m: MemberRow): boolean => m.userId === props.currentUserId;
 /** The role select lists the roles to pick, plus the current one so the value always shows. */
 const roleOptions = (m: MemberRow): OrgRole[] =>
-  m.role === "owner" ? ["owner", ...ASSIGNABLE] : ASSIGNABLE;
+  props.isOwner || m.role === "owner" ? ["owner", ...ASSIGNABLE] : ASSIGNABLE;
+/** An admin cannot touch an owner: no role select, no remove. */
+const canTouch = (m: MemberRow): boolean =>
+  props.canManage && (props.isOwner || m.role !== "owner");
 
 type Action =
   | { kind: "remove"; member: MemberRow }
@@ -140,7 +144,14 @@ function confirm(): void {
               >
             </div>
             <p
-              v-if="isLastOwner(m) && (canManage || isSelf(m))"
+              v-if="m.role === 'owner' && !canTouch(m) && canManage"
+              class="mt-1 max-w-md text-xs text-muted-foreground"
+              :data-testid="`owner-only-hint-${m.email}`"
+            >
+              {{ OWNER_ONLY_HINT }}
+            </p>
+            <p
+              v-else-if="isLastOwner(m) && (canManage || isSelf(m))"
               class="mt-1 max-w-md text-xs text-muted-foreground"
               :data-testid="`last-owner-hint-${m.email}`"
             >
@@ -150,7 +161,7 @@ function confirm(): void {
 
           <TableCell>
             <Select
-              v-if="canManage"
+              v-if="canTouch(m)"
               :model-value="m.role"
               :disabled="isLastOwner(m) || busyId === m.id"
               @update:model-value="(v) => emit('change-role', m, v as OrgRole)"
@@ -163,20 +174,16 @@ function confirm(): void {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem
-                  v-for="r in roleOptions(m)"
-                  :key="r"
-                  :value="r"
-                  :disabled="r === 'owner'"
-                  >{{ r }}</SelectItem
-                >
+                <SelectItem v-for="r in roleOptions(m)" :key="r" :value="r">{{
+                  r
+                }}</SelectItem>
               </SelectContent>
             </Select>
             <Badge v-else variant="soft">{{ m.role }}</Badge>
           </TableCell>
 
           <TableCell class="text-right">
-            <DropdownMenu v-if="canManage || isSelf(m)">
+            <DropdownMenu v-if="canTouch(m) || isSelf(m)">
               <DropdownMenuTrigger as-child>
                 <Button
                   variant="ghost"

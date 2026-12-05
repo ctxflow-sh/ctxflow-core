@@ -82,6 +82,15 @@ const renameDirty = computed(
 );
 
 const confirmOpen = ref(false);
+/** Members lose access only when an organization goes (also via a sole-member org of the account). */
+const shownImpact = computed<DeleteImpact>(() => {
+  const { membersLosingAccess, ...rest } = props.impact;
+  const losesAccess =
+    props.scope === "organization" ||
+    (props.scope === "account" &&
+      props.impact.alsoDeletesOrganizations?.length);
+  return losesAccess ? { ...rest, membersLosingAccess } : rest;
+});
 const mayDelete = computed(() => props.canDelete ?? props.canManage);
 const blocked = computed(() => props.blockedBy.length > 0);
 </script>
@@ -184,7 +193,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
       :testid="`delete-${scope}`"
       @confirm="emit('delete')"
     >
-      <ImpactSummary :impact="impact" :now="now" />
+      <ImpactSummary :impact="shownImpact" :now="now" />
       <p v-if="scope === 'account'" class="text-muted-foreground">
         We send a confirmation link to your email before the account is deleted.
       </p>

@@ -12,8 +12,11 @@ export type DeleteScope =
 
 /** What a delete takes with it; every count is real data the server counted (R4). */
 export interface DeleteImpact {
-  /** Members that lose access, by role. Empty when nobody does. */
-  membersLosingAccess: Partial<Record<OrgRole, number>>;
+  /**
+   * Members that lose access, by role. Only an organization delete has it: members belong to the
+   * organization, not to a project or an environment. Omit it for the other scopes.
+   */
+  membersLosingAccess?: Partial<Record<OrgRole, number>>;
   /** Contained counts; `null` when the scope cannot hold that kind (an environment has no projects). */
   projects: number | null;
   environments: number | null;
@@ -69,4 +72,11 @@ export interface VolumeUsage {
   hardCap: number;
   /** ISO time when the counter resets (start of next month). */
   resetsAt: string;
+}
+
+/** An end-user erasure inside its grace period (hidden now, erased for good at `eraseAt`). */
+export interface PendingErasure {
+  userId: string;
+  /** ISO time of the physical erase. */
+  eraseAt: string;
 }

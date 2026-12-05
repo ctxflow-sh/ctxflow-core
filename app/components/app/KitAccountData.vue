@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Showcase of the "Cuenta y datos (0.4.0)" components with mock data, for `/ui-kit`. */
-import { computed, defineComponent, h, ref } from "vue";
+import { computed, ref } from "vue";
 import AccountSettings from "@/components/app/AccountSettings.vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import DangerZone from "@/components/app/DangerZone.vue";
@@ -24,7 +24,8 @@ import type {
 /** Fixed clock so "2 min ago" is the same on every render. */
 const NOW = Date.parse("2026-12-05T12:00:00Z");
 
-const impact: DeleteImpact = {
+/** Organization delete: the only scope where members lose access. */
+const orgImpact: DeleteImpact = {
   membersLosingAccess: { viewer: 3, admin: 1 },
   projects: 2,
   environments: 5,
@@ -32,8 +33,15 @@ const impact: DeleteImpact = {
   activeApiKeys: 4,
   lastIngestAt: "2026-12-05T11:58:00Z",
 };
+/** Project delete: its own environments, spans and keys; no access loss. */
+const impact: DeleteImpact = {
+  projects: 1,
+  environments: 3,
+  spans: 912_040,
+  activeApiKeys: 3,
+  lastIngestAt: "2026-12-05T11:58:00Z",
+};
 const envImpact: DeleteImpact = {
-  membersLosingAccess: {},
   projects: null,
   environments: null,
   spans: 48_200,
@@ -41,13 +49,13 @@ const envImpact: DeleteImpact = {
   lastIngestAt: "2026-12-05T11:58:00Z",
 };
 const accountImpact: DeleteImpact = {
-  membersLosingAccess: {},
   projects: 1,
   environments: 2,
   spans: 9_120,
   activeApiKeys: 2,
   lastIngestAt: null,
   alsoDeletesOrganizations: ["Personal"],
+  membersLosingAccess: {},
 };
 
 const members: MemberRow[] = [
@@ -91,24 +99,8 @@ const overQuota: VolumeUsage = {
 const overCap: VolumeUsage = { ...overQuota, spans: 5_000_312 };
 const underQuota: VolumeUsage = { ...overQuota, spans: 310_000 };
 
-/** Placeholder QR: a fixed pseudo-random 21x21 grid. The real one comes from a QR library (see report). */
-const QR_CELLS = Array.from({ length: 21 * 21 }, (_, i) => {
-  const x = i % 21;
-  const y = Math.floor(i / 21);
-  const finder = (x < 7 || x > 13) && (y < 7 || y > 13) && !(x > 13 && y > 13);
-  if (finder) {
-    const fx = x > 13 ? x - 14 : x;
-    const fy = y > 13 ? y - 14 : y;
-    return (
-      fx === 0 ||
-      fx === 6 ||
-      fy === 0 ||
-      fy === 6 ||
-      (fx > 1 && fx < 5 && fy > 1 && fy < 5)
-    );
-  }
-  return (x * 7 + y * 13 + x * y) % 3 === 0;
-});
+const OTPAUTH =
+  "otpauth://totp/ctxflow:ana%40acme.io?secret=JBSWY3DPEHPK3PXP&issuer=ctxflow";
 const BACKUP_CODES = [
   "k3f9a-02xqz",
   "p81dm-7vnc4",
@@ -130,30 +122,6 @@ const confirmOpen = computed({
   set: (v) => {
     if (!v) confirmCase.value = null;
   },
-});
-const QrPlaceholder = defineComponent({
-  render: () =>
-    h(
-      "svg",
-      {
-        viewBox: "0 0 21 21",
-        class: "size-full",
-        "aria-label": "QR code placeholder",
-      },
-      QR_CELLS.flatMap((on, i) =>
-        on
-          ? [
-              h("rect", {
-                x: i % 21,
-                y: Math.floor(i / 21),
-                width: 1,
-                height: 1,
-                fill: "#0b0d11",
-              }),
-            ]
-          : [],
-      ),
-    ),
 });
 const noop = (): void => {};
 </script>
@@ -281,6 +249,16 @@ const noop = (): void => {};
         is-owner
       />
       <h3 class="mt-3 text-sm font-medium">
+        Admin view: owner rows have no role select and no remove
+      </h3>
+      <MembersTable
+        :members="members"
+        current-user-id="u2"
+        can-manage
+        :is-owner="false"
+        data-testid="kit-members-admin"
+      />
+      <h3 class="mt-3 text-sm font-medium">
         Two owners (can leave) · member view (read-only)
       </h3>
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -305,7 +283,7 @@ const noop = (): void => {};
         <OrgSettings
           name="Acme"
           :member-count="5"
-          :impact="impact"
+          :impact="orgImpact"
           :now="NOW"
           can-manage
           can-delete
@@ -350,17 +328,13 @@ const noop = (): void => {};
         <TwoFactorSettings :enabled="false" />
         <TwoFactorSettings
           :enabled="false"
-          :setup="{ secret: 'JBSW Y3DP EHPK 3PXP' }"
-        >
-          <template #qr><QrPlaceholder /></template>
-        </TwoFactorSettings>
+          :setup="{ secret: 'JBSW Y3DP EHPK 3PXP', otpauthUri: OTPAUTH }"
+        />
         <TwoFactorSettings
           :enabled="false"
-          :setup="{ secret: 'JBSW Y3DP EHPK 3PXP' }"
+          :setup="{ secret: 'JBSW Y3DP EHPK 3PXP', otpauthUri: OTPAUTH }"
           code-error
-        >
-          <template #qr><QrPlaceholder /></template>
-        </TwoFactorSettings>
+        />
         <TwoFactorSettings :enabled="true" :backup-codes="BACKUP_CODES" />
         <TwoFactorSettings :enabled="true" :backup-remaining="8" />
       </div>
@@ -388,6 +362,11 @@ const noop = (): void => {};
         <EndUserData :result="found" can-erase />
         <EndUserData :result="{ userId: 'user_000', rows: [] }" can-erase />
         <EndUserData :result="found" :can-erase="false" />
+        <EndUserData
+          :result="found"
+          :pending="{ userId: 'user_8f3a21', eraseAt: '2026-12-12T12:00:00Z' }"
+          can-erase
+        />
       </div>
     </div>
 

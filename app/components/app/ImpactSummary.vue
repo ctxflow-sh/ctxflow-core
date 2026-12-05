@@ -21,7 +21,9 @@ const props = defineProps<{
 
 const NUMBER = new Intl.NumberFormat("en-US");
 const accessLoss = computed(() =>
-  accessLossLabel(props.impact.membersLosingAccess),
+  props.impact.membersLosingAccess === undefined
+    ? null
+    : accessLossLabel(props.impact.membersLosingAccess),
 );
 const deletes = computed(() => {
   const { projects, environments, spans } = props.impact;

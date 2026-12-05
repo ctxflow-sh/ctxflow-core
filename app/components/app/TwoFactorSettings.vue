@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
  * Two-factor authentication (TOTP + backup codes) section of the account page. The parent drives
- * the state: `enabled`, `setup` (QR and secret while enrolling), `backupCodes` (shown once).
- * The QR image comes through the `qr` slot. Presentational: events out, no requests here.
+ * the state: `enabled`, `setup` (otpauth URI and secret while enrolling), `backupCodes` (shown once).
+ * The QR code is drawn from the otpauth URI. Presentational: events out, no requests here.
  */
 import { ShieldCheckIcon } from "@lucide/vue";
+import { encode } from "uqr";
 import { computed, ref } from "vue";
 import BackupCodes from "@/components/app/BackupCodes.vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
@@ -13,11 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     enabled: boolean;
     /** Present while the user enrols: the manual secret to show next to the QR code. */
-    setup?: { secret: string } | null;
+    setup?: { secret: string; otpauthUri: string } | null;
     /** Present once, right after enrolling or regenerating. */
     backupCodes?: string[] | null;
     /** Backup codes left, shown in the on state. */
@@ -45,6 +46,15 @@ const emit = defineEmits<{
 }>();
 
 const code = ref("");
+/** The otpauth URI as one SVG path: a unit square per dark module. */
+const qrPath = computed(() => {
+  if (props.setup === null) return null;
+  const { data, size } = encode(props.setup.otpauthUri, { border: 1 });
+  const cells = data.flatMap((row, y) =>
+    row.flatMap((dark, x) => (dark ? [`M${x} ${y}h1v1h-1z`] : [])),
+  );
+  return { size, d: cells.join("") };
+});
 const confirm = ref<"disable" | "regenerate" | null>(null);
 const confirmOpen = computed({
   get: () => confirm.value !== null,
@@ -113,7 +123,16 @@ function accept(): void {
               class="flex size-36 items-center justify-center rounded-md bg-white p-2"
               data-testid="two-factor-qr"
             >
-              <slot name="qr" />
+              <svg
+                v-if="qrPath"
+                :viewBox="`0 0 ${qrPath.size} ${qrPath.size}`"
+                class="size-full"
+                role="img"
+                aria-label="QR code with the authenticator key"
+                shape-rendering="crispEdges"
+              >
+                <path :d="qrPath.d" fill="#0b0d11" />
+              </svg>
             </div>
             <code
               class="rounded-md border border-border bg-muted/40 px-3 py-1.5 font-mono text-[13px] tracking-wider break-all"

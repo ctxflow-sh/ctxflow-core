@@ -18,8 +18,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { EndUserCounts } from "@/lib/account-data";
-import { plural } from "@/lib/format";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  PURGE_GRACE_DAYS,
+  type EndUserCounts,
+  type PendingErasure,
+} from "@/lib/account-data";
+import { formatDay, plural } from "@/lib/format";
 
 const props = defineProps<{
   /** Result of the last search; `null` before any search. */
@@ -27,10 +32,13 @@ const props = defineProps<{
   searching?: boolean;
   erasing?: boolean;
   canErase?: boolean;
+  /** An erasure inside its grace period for the searched user; the counts are hidden by then. */
+  pending?: PendingErasure | null;
 }>();
 const emit = defineEmits<{
   search: [userId: string];
   erase: [userId: string];
+  "cancel-erase": [userId: string];
 }>();
 
 const query = ref("");
@@ -88,8 +96,31 @@ const found = computed(() => totals.value.traces > 0);
       </Button>
     </form>
 
+    <Alert v-if="pending" status="warning" data-testid="end-user-pending">
+      <AlertTitle class="font-medium"
+        >Erasure pending for
+        <span class="font-mono">{{ pending.userId }}</span></AlertTitle
+      >
+      <AlertDescription class="gap-3">
+        <p>
+          The data is hidden now and erased for good on
+          {{ formatDay(pending.eraseAt) }}.
+        </p>
+        <div v-if="canErase">
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="end-user-cancel-erase"
+            @click="emit('cancel-erase', pending.userId)"
+          >
+            Cancel erasure
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+
     <div
-      v-if="result && !found"
+      v-else-if="result && !found"
       class="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground"
       data-testid="end-user-empty"
     >
@@ -185,10 +216,12 @@ const found = computed(() => totals.value.traces > 0);
             verifies.
           </li>
           <li>Conversations and turns are rebuilt without them.</li>
-          <li>An audit record of this erase is kept.</li>
+          <li>An audit record of this erasure is kept.</li>
         </ul>
-        <p class="text-muted-foreground">
-          This is immediate and cannot be undone.
+        <p class="text-muted-foreground" data-testid="end-user-erase-grace">
+          The data is hidden at once and erased for good after
+          {{ PURGE_GRACE_DAYS }} days. An owner or an admin can cancel the
+          erasure until then.
         </p>
       </ConfirmDialog>
     </template>
