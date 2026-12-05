@@ -22,8 +22,11 @@ const renaming = ref(false);
 
 /* Ledger retention: days, or null to keep the evidence forever. */
 const canEditRetention = computed(() => can({ environment: ["update"] }));
-const { data: settings, refresh: refreshSettings } =
-  await useFetch<EnvironmentSettings>(`${base}/settings`);
+const {
+  data: settings,
+  error: settingsError,
+  refresh: refreshSettings,
+} = await useFetch<EnvironmentSettings>(`${base}/settings`);
 const savingRetention = ref(false);
 
 async function saveRetention(days: number | null): Promise<void> {
@@ -74,8 +77,16 @@ const { deleting, remove } = useConfirmedDelete({
     >
       Settings
     </h1>
+    <p
+      v-if="settingsError"
+      class="rounded-xl border border-destructive/40 bg-card p-4 text-sm text-destructive"
+      data-testid="ledger-settings-error"
+      role="alert"
+    >
+      {{ errorMessage(settingsError, "Could not load the ledger retention.") }}
+    </p>
     <section
-      v-if="settings"
+      v-else-if="settings"
       class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
       aria-labelledby="ledger-settings"
       data-testid="ledger-settings"

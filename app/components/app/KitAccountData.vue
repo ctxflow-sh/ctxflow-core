@@ -96,6 +96,7 @@ const overQuota: QuotaUsage = {
   quota: 1_000_000,
   hardCap: 5_000_000,
   resetsAt: "2027-01-01T00:00:00Z",
+  exports: { used: 0, limit: null, resetsAt: "2026-12-06T00:00:00Z" },
 };
 const overCap: QuotaUsage = { ...overQuota, spans: 5_000_312 };
 const underQuota: QuotaUsage = { ...overQuota, spans: 310_000 };
@@ -406,6 +407,13 @@ const noop = (): void => {};
           :ndjson-href="'#'"
           :csv-href="{ events: '#', text: '#' }"
           filename="checkout-agent"
+        />
+        <ProjectExport
+          :ndjson-href="'#'"
+          :csv-href="{ events: '#', text: '#' }"
+          filename="checkout-agent"
+          can-export
+          exhausted
         />
       </div>
     </div>

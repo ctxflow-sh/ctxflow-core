@@ -1,5 +1,10 @@
-import { nextUtcMonthStart, utcMonthStart, usageSchema } from "#shared/limits";
-import { getLimit, hardCap, monthSpans } from "../limits";
+import {
+  nextUtcDayStart,
+  nextUtcMonthStart,
+  utcMonthStart,
+  usageSchema,
+} from "#shared/limits";
+import { dailyUsed, getLimit, hardCap, monthSpans } from "../limits";
 
 /** Span usage of the active organization this UTC month against its named limits (any member: `project:read` is held by every role). */
 export default defineEventHandler(async (event) => {
@@ -12,5 +17,10 @@ export default defineEventHandler(async (event) => {
     quota,
     hardCap: hardCap(),
     resetsAt: nextUtcMonthStart(now).toISOString(),
+    exports: {
+      used: await dailyUsed(ctx.tenantId, "export.per_day", now),
+      limit: getLimit("export.per_day", { onInvalid: "unset" }),
+      resetsAt: nextUtcDayStart(now).toISOString(),
+    },
   });
 });

@@ -64,6 +64,27 @@ export function hardCap(): number | null {
   return quota === null || factor === null ? null : Math.ceil(quota * factor);
 }
 
+/** Units of the named per-day limit already used by an organization on the UTC day of `at`. Reads only. */
+export async function dailyUsed(
+  tenantId: string,
+  name: LimitName,
+  at: Date,
+): Promise<number> {
+  const [row] = await withTenant({ tenantId }, (tx) =>
+    tx
+      .select({ used: limitCounter.used })
+      .from(limitCounter)
+      .where(
+        and(
+          eq(limitCounter.tenantId, tenantId),
+          eq(limitCounter.name, name),
+          eq(limitCounter.period, dateOf(at)),
+        ),
+      ),
+  );
+  return row?.used ?? 0;
+}
+
 /**
  * Takes one unit of the named per-day limit of an organization, atomically (one conditional
  * upsert: concurrent callers cannot pass the limit together). Returns false, and takes nothing,
