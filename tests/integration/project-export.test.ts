@@ -35,6 +35,8 @@ afterAll(async () => {
 
 /** Text with a comma, quotes and a newline: must survive the CSV round trip. */
 const AWKWARD = 'a,b "quoted"\nsecond line';
+/** Starts like a spreadsheet formula: CSV prefixes it with `'`, NDJSON keeps it. */
+const FORMULA = '=HYPERLINK("http://x")';
 
 /** OTLP/JSON request with `count` spans; each has an input text, so `span_text` gets rows. */
 function otlp(prefix: string, count: number, text?: string) {
@@ -182,6 +184,7 @@ describe("project export (NDJSON)", () => {
     const a2 = await seedEnvironment(admin, a1, "staging");
     await ingest(a1, "ca", 5);
     await ingest(a2, "cb", 2, AWKWARD);
+    await ingest(a1, "cc", 1, FORMULA);
     const cookie = await seedSession(admin, a1);
     const base = `/api/projects/${a1.projectId}/export`;
 
@@ -209,9 +212,12 @@ describe("project export (NDJSON)", () => {
     expect(text.headers.get("content-disposition")).toContain("-text-");
     const [textHeader, ...textRows] = parseCsv(await text.text());
     expect(textHeader).toEqual([...EXPORT_TEXT_COLUMNS]);
-    expect(textRows.length).toBe(7);
+    expect(textRows.length).toBe(8);
     const valueCol = EXPORT_TEXT_COLUMNS.indexOf("value");
     expect(textRows.filter((r) => r[valueCol] === AWKWARD).length).toBe(2);
+    expect(textRows.filter((r) => r[valueCol] === `'${FORMULA}`).length).toBe(
+      1,
+    );
 
     for (const q of ["?format=csv", "?format=xml", "?format=csv&type=nope"]) {
       const bad = await getRaw(server, cookie, `${base}${q}`);

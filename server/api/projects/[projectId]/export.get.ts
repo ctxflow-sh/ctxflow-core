@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, lte, max } from "drizzle-orm";
 import {
   EXPORT_FORMAT_VERSION,
   csvRecord,
@@ -17,7 +17,8 @@ import {
   project,
   spanText,
 } from "../../../db/schema";
-import { background } from "../../../utils/request-scope";
+import { log } from "../../../log";
+import { holdUntilSettled } from "../../../utils/request-scope";
 
 /** Rows per page: one short read-only transaction each. */
 const PAGE_SIZE = 1000;
@@ -26,6 +27,9 @@ interface Ctx {
   tenantId: string;
   projectId: string;
 }
+
+/** Highest ledger `seq` per environment when the export started: rows after it are not exported. */
+type Cut = ReadonlyMap<string, number>;
 
 /** Reads one page inside its own snapshot transaction (RLS on: tenant and project set). */
 function page<T>(
@@ -39,6 +43,7 @@ function page<T>(
 async function* eventPages(
   ctx: Ctx,
   environmentId: string,
+  cut: Cut,
 ): AsyncGenerator<ExportEventLine[]> {
   let after = 0;
   for (;;) {
@@ -52,6 +57,7 @@ async function* eventPages(
             eq(evidenceEvent.projectId, ctx.projectId),
             eq(evidenceEvent.environmentId, environmentId),
             gt(evidenceEvent.seq, after),
+            lte(evidenceEvent.seq, cut.get(environmentId) ?? 0),
           ),
         )
         .orderBy(asc(evidenceEvent.seq))
@@ -82,6 +88,7 @@ async function* eventPages(
 async function* textPages(
   ctx: Ctx,
   environmentId: string,
+  cut: Cut,
 ): AsyncGenerator<ExportTextLine[]> {
   let after = 0;
   for (;;) {
@@ -95,6 +102,7 @@ async function* textPages(
             eq(spanText.projectId, ctx.projectId),
             eq(spanText.environmentId, environmentId),
             gt(spanText.id, after),
+            lte(spanText.seq, cut.get(environmentId) ?? 0),
           ),
         )
         .orderBy(asc(spanText.id))
@@ -132,16 +140,17 @@ type WriteText = (text: string) => Promise<void>;
 async function writeNdjson(
   scope: Ctx,
   manifest: ExportManifestLine,
+  cut: Cut,
   write: WriteText,
 ): Promise<void> {
   const counts = { event: 0, text: 0 };
   await write(ndjson([manifest]));
   for (const env of manifest.environments) {
-    for await (const lines of eventPages(scope, env.id)) {
+    for await (const lines of eventPages(scope, env.id, cut)) {
       counts.event += lines.length;
       await write(ndjson(lines));
     }
-    for await (const lines of textPages(scope, env.id)) {
+    for await (const lines of textPages(scope, env.id, cut)) {
       counts.text += lines.length;
       await write(ndjson(lines));
     }
@@ -154,6 +163,7 @@ async function writeCsv(
   type: "events" | "text" | undefined,
   scope: Ctx,
   environments: ExportManifestLine["environments"],
+  cut: Cut,
   write: WriteText,
 ): Promise<void> {
   const header = (columns: readonly string[]) =>
@@ -161,7 +171,7 @@ async function writeCsv(
   if (type === "events") {
     await header(EXPORT_EVENT_COLUMNS);
     for (const env of environments) {
-      for await (const rows of eventPages(scope, env.id)) {
+      for await (const rows of eventPages(scope, env.id, cut)) {
         await write(
           rows
             .map((r) =>
@@ -178,7 +188,7 @@ async function writeCsv(
   }
   await header(EXPORT_TEXT_COLUMNS);
   for (const env of environments) {
-    for await (const rows of textPages(scope, env.id)) {
+    for await (const rows of textPages(scope, env.id, cut)) {
       await write(rows.map((r) => csvRecord(r, EXPORT_TEXT_COLUMNS)).join(""));
     }
   }
@@ -200,7 +210,7 @@ export default defineEventHandler(async (event) => {
   const query = await getValidatedQuery(event, exportQuerySchema.parse);
   const scope: Ctx = { tenantId: ctx.tenantId, projectId };
   const exportedAt = new Date();
-  const manifest = await page(scope, async (tx) => {
+  const { manifest, cut } = await page(scope, async (tx) => {
     const [found] = await tx
       .select({ id: project.id, name: project.name, slug: project.slug })
       .from(project)
@@ -223,6 +233,20 @@ export default defineEventHandler(async (event) => {
         ),
       )
       .orderBy(asc(environment.createdAt), asc(environment.id));
+    const maxima = await tx
+      .select({
+        environmentId: evidenceEvent.environmentId,
+        seq: max(evidenceEvent.seq),
+      })
+      .from(evidenceEvent)
+      .where(
+        and(
+          eq(evidenceEvent.tenantId, ctx.tenantId),
+          eq(evidenceEvent.projectId, projectId),
+        ),
+      )
+      .groupBy(evidenceEvent.environmentId);
+    const cut: Cut = new Map(maxima.map((m) => [m.environmentId, m.seq ?? 0]));
     const line: ExportManifestLine = {
       type: "manifest",
       format_version: EXPORT_FORMAT_VERSION,
@@ -230,7 +254,7 @@ export default defineEventHandler(async (event) => {
       environments,
       exported_at: exportedAt.toISOString(),
     };
-    return line;
+    return { manifest: line, cut };
   });
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -241,22 +265,33 @@ export default defineEventHandler(async (event) => {
     await writer.write(encoder.encode(text));
   };
 
-  // Started here, so it keeps the request scope (the per-request DB client on Workers); `background`
-  // holds that scope open until the stream ends.
+  // Started here, so it keeps the request scope (the per-request DB client on Workers); `holdUntilSettled`
+  // holds that scope open until the stream ends, without the wall-time limit of background work.
   const produce = (async () => {
     try {
       if (query.format === "csv") {
-        await writeCsv(query.type, scope, manifest.environments, writeText);
+        await writeCsv(
+          query.type,
+          scope,
+          manifest.environments,
+          cut,
+          writeText,
+        );
       } else {
-        await writeNdjson(scope, manifest, writeText);
+        await writeNdjson(scope, manifest, cut, writeText);
       }
       await writer.close();
     } catch (error) {
+      log.error(
+        "export: stream failed",
+        { tenantId: scope.tenantId, projectId: scope.projectId },
+        error,
+      );
       // No `end` line: the client sees a broken download, never a file that looks complete.
       await writer.abort(error).catch(() => {});
     }
   })();
-  background(produce);
+  holdUntilSettled(produce);
 
   const day = exportedAt.toISOString().slice(0, 10);
   const { slug } = manifest.project;
