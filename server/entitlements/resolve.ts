@@ -114,29 +114,30 @@ async function cloudEntitlements(orgId: string | null): Promise<Entitlements> {
 
 /**
  * Entitlements of a request (its session's active organization) or of an organization id.
- * The mode comes from the verified cert, never from configuration: self-hosted gives the cert's
- * features and limits to the whole instance (only while `active` or `grace`); `org_subscription`
- * counts only under a current cloud cert, and then the org is the one the caller is a member of
- * (`requireTenant`: 401, 409 or 403 as `requirePermission`). Anything else is Community. Self-hosted
- * does no entitlement read per call beyond the per-node caches.
+ * The session is read first (401), so an unauthenticated request causes no license read. The mode
+ * comes from the verified cert, never from configuration: self-hosted gives the cert's features and
+ * limits to the whole instance (only while `active` or `grace`); `org_subscription` counts only
+ * under a current cloud cert, and then the org is the one the caller is a member of (`requireTenant`:
+ * 401, 409 or 403 as `requirePermission`). Anything else is Community. Self-hosted does no
+ * entitlement read per call beyond the per-node caches.
+ *
+ * An organization id skips the session and the membership check: only trusted server code (tasks,
+ * never a value from a request) may pass one.
  */
 export async function getEntitlements(
   target: H3Event | string | null,
 ): Promise<Entitlements> {
+  const event = typeof target === "object" && target !== null ? target : null;
+  const auth = event === null ? undefined : await requireSession(event);
   const { status, payload } = await getLicenseCert();
   const live = status.state === "active" || status.state === "grace";
-  const cloud = live && payload?.mode === "cloud";
-  // Self-hosted needs no organization, but a request still needs a session (401).
-  if (!cloud && typeof target === "object" && target !== null) {
-    await requireSession(target);
-  }
   if (!live || payload === null) return COMMUNITY;
-  if (cloud) {
+  if (payload.mode === "cloud") {
     // Cloud: the org comes from a membership check, never from the session alone.
-    const orgId =
-      target === null || typeof target === "string"
-        ? target
-        : (await requireTenant(target)).tenantId;
+    let orgId = typeof target === "string" ? target : null;
+    if (event !== null && auth !== undefined) {
+      orgId = (await requireTenant(event, auth)).tenantId;
+    }
     return cloudEntitlements(orgId);
   }
   return {

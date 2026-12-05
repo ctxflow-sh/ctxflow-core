@@ -7,7 +7,7 @@ import {
   type statement,
 } from "#shared/access";
 import { member, session as sessionTable } from "../db/schema";
-import { requireSession } from "./require-session";
+import { requireSession, type AuthSession } from "./require-session";
 
 type Statement = typeof statement;
 export type Permissions = {
@@ -27,10 +27,14 @@ export interface TenantContext {
  * 409 (no active organization) or 403 (not a member of the active organization).
  * The tenant is read once from the session and the role comes from the membership row of that
  * very tenant, so a concurrent switch of the active organization cannot mix them.
- * A user who is no longer a member gets the active organization cleared.
+ * A user who is no longer a member gets the active organization cleared. `loaded` is the session
+ * the caller already read, to avoid reading it twice.
  */
-export async function requireTenant(event: H3Event): Promise<TenantContext> {
-  const { session, user } = await requireSession(event);
+export async function requireTenant(
+  event: H3Event,
+  loaded?: AuthSession,
+): Promise<TenantContext> {
+  const { session, user } = loaded ?? (await requireSession(event));
   const tenantId = session.activeOrganizationId;
   if (!tenantId) {
     throw createError({
