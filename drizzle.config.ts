@@ -15,5 +15,10 @@ export default defineConfig({
   dialect: "postgresql",
   schema: "./server/db/schema",
   out: "./server/db/migrations",
-  dbCredentials: { url: migrationUrl() },
+  // A getter: tools that only load this file (knip) do not need the variable.
+  dbCredentials: {
+    get url() {
+      return migrationUrl();
+    },
+  },
 });
