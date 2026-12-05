@@ -5,8 +5,8 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 ## [Unreleased]
 
 - Added: `/login` shows a mandatory "I agree to the Terms of Service and the Privacy Policy" checkbox when
-  `NUXT_PUBLIC_LEGAL_TERMS_URL` is set; the sign-in buttons stay disabled until it is ticked. The browser
-  remembers the accepted `NUXT_PUBLIC_LEGAL_TERMS_VERSION`. With no terms URL there is no checkbox.
+  `CTXFLOW_LEGAL_TERMS_URL` is set; the sign-in buttons stay disabled until it is ticked. The browser
+  remembers the accepted `CTXFLOW_LEGAL_TERMS_VERSION`. With no terms URL there is no checkbox.
 
 ## [0.3.1] - 2026-12-05
 

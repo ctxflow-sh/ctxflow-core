@@ -9,7 +9,10 @@ useHead({ title: "Sign in · ctxflow" });
 const route = useRoute();
 const { data: providers } = await useFetch("/api/auth-providers");
 
-const { termsUrl, privacyUrl, termsVersion } = useRuntimeConfig().public.legal;
+const { data: legal } = await useFetch("/api/legal");
+const termsUrl = legal.value?.termsUrl ?? "";
+const privacyUrl = legal.value?.privacyUrl ?? "";
+const termsVersion = legal.value?.termsVersion ?? "";
 
 /** localStorage key holding the terms version the user accepted in this browser. */
 const TERMS_KEY = "ctxflow-terms-accepted";

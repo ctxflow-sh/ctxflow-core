@@ -32,8 +32,8 @@
     "CTXFLOW_MAIL_FROM": "ctxflow <no-reply@ctxflow.sh>",
     "CTXFLOW_INGEST_STALE_HOURS": "24",
     // Sign-in terms shown on /login (public runtime config). Bump the version with each new terms text.
-    "NUXT_PUBLIC_LEGAL_TERMS_URL": "https://ctxflow.sh/terms",
-    "NUXT_PUBLIC_LEGAL_PRIVACY_URL": "https://ctxflow.sh/privacy",
-    "NUXT_PUBLIC_LEGAL_TERMS_VERSION": "2026-12-05",
+    "CTXFLOW_LEGAL_TERMS_URL": "https://ctxflow.sh/terms",
+    "CTXFLOW_LEGAL_PRIVACY_URL": "https://ctxflow.sh/privacy",
+    "CTXFLOW_LEGAL_TERMS_VERSION": "2026-12-05",
   },
 }

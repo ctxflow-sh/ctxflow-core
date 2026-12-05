@@ -23,9 +23,9 @@ export default async function globalSetup(
     const authSecret = randomBytes(32).toString("hex");
     const server = await startBuiltServer(stack.appUrl, authSecret, {
       CTXFLOW_TRUSTED_IP_HEADER: "x-ctxflow-e2e-client-ip",
-      NUXT_PUBLIC_LEGAL_TERMS_URL: "https://ctxflow.sh/terms",
-      NUXT_PUBLIC_LEGAL_PRIVACY_URL: "https://ctxflow.sh/privacy",
-      NUXT_PUBLIC_LEGAL_TERMS_VERSION: "2026-12-05",
+      CTXFLOW_LEGAL_TERMS_URL: "https://ctxflow.sh/terms",
+      CTXFLOW_LEGAL_PRIVACY_URL: "https://ctxflow.sh/privacy",
+      CTXFLOW_LEGAL_TERMS_VERSION: "2026-12-05",
     });
     process.env[E2E_ENV.adminUrl] = stack.adminUrl;
     process.env[E2E_ENV.baseUrl] = server.baseUrl;
