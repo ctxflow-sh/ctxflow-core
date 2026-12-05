@@ -1,4 +1,4 @@
-import { PURGE_GRACE_DAYS, type DeleteOrganizationResult } from "#shared/purge";
+import { toDeleteResult, type DeleteOrganizationResult } from "#shared/purge";
 import { eq } from "drizzle-orm";
 import { session } from "../../db/schema";
 import { deleteOrganization } from "../../purge/organization";
@@ -26,8 +26,7 @@ export default defineEventHandler(
       .where(eq(session.id, current.id));
     const activeOrganizationId = moved?.activeOrganizationId ?? null;
     return {
-      purgeAfter: purgeAfter.toISOString(),
-      graceDays: PURGE_GRACE_DAYS,
+      ...toDeleteResult(purgeAfter),
       activeOrganizationId,
     };
   },

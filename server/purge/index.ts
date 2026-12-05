@@ -7,14 +7,8 @@
  */
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import {
-  PURGE_GRACE_DAYS,
-  type PurgeIds,
-  type PurgeScope,
-} from "#shared/purge";
+import { graceEnd, type PurgeIds, type PurgeScope } from "#shared/purge";
 import { withTenant, type TenantTx } from "../utils/tenant";
-
-const DAY_MS = 86_400_000;
 
 /** When the physical purge may start for something deleted now. */
 export interface MarkedDeleted {
@@ -61,7 +55,7 @@ export async function markDeletedIn<S extends PurgeScope>(
   if (at === null) return null;
   return {
     deletedAt: at,
-    purgeAfter: new Date(at.getTime() + PURGE_GRACE_DAYS * DAY_MS),
+    purgeAfter: graceEnd(at),
   };
 }
 

@@ -78,7 +78,7 @@ import { log } from "../log";
 import { inChain } from "../normalize/store";
 import { deriveSignals } from "../normalize/signals";
 import { inProject, rotatedTenantIds } from "../text/sweep";
-import { rotated } from "../utils/rotated";
+import { rotatedNow } from "../utils/rotated";
 import { deadlineReached } from "../utils/request-scope";
 import { withTenant, type TenantTx } from "../utils/tenant";
 
@@ -566,7 +566,7 @@ export async function sweepLedgerRetention(): Promise<LedgerSweepResult> {
       const cuts = await dueCuts(tenantId);
       result.tenants += 1;
       const budget = new Budget();
-      for (const cut of rotated(cuts, Math.floor(Date.now() / 60_000))) {
+      for (const cut of rotatedNow(cuts)) {
         result.environments += 1;
         const trimmed = await trimEnvironment(cut, budget);
         result.trimmed += trimmed;

@@ -1,4 +1,4 @@
-import { PURGE_GRACE_DAYS, type DeleteResult } from "#shared/purge";
+import { toDeleteResult, type DeleteResult } from "#shared/purge";
 import { markDeleted } from "../../../purge";
 
 /**
@@ -13,5 +13,5 @@ export default defineEventHandler(async (event): Promise<DeleteResult> => {
     { tenantId: ctx.tenantId, projectId },
     ctx.userId,
   );
-  return { purgeAfter: purgeAfter.toISOString(), graceDays: PURGE_GRACE_DAYS };
+  return toDeleteResult(purgeAfter);
 });

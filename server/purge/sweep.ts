@@ -13,7 +13,7 @@ import { sql } from "drizzle-orm";
 import { log } from "../log";
 import { useDb } from "../utils/db";
 import { deadlineReached } from "../utils/request-scope";
-import { rotated } from "../utils/rotated";
+import { rotatedNow } from "../utils/rotated";
 
 /** Rows one step deletes at most. */
 const PURGE_BATCH = 1000;
@@ -87,7 +87,7 @@ export async function purgeDeleted(): Promise<PurgeSweepResult> {
   };
   const due = await listDue();
   result.due = due.length;
-  for (const d of rotated(due, Math.floor(Date.now() / 60_000))) {
+  for (const d of rotatedNow(due)) {
     try {
       let done = false;
       while (!done && !deadlineReached() && result.steps < MAX_STEPS_PER_RUN) {
