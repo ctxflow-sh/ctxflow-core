@@ -7,10 +7,10 @@
 import { computed } from "vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Progress } from "@/components/ui/progress";
-import type { VolumeUsage } from "@/lib/account-data";
 import { formatDay } from "@/lib/format";
+import type { QuotaUsage } from "#shared/limits";
 
-const props = defineProps<{ usage: VolumeUsage }>();
+const props = defineProps<{ usage: QuotaUsage }>();
 
 const state = computed<"ok" | "over-quota" | "over-cap">(() => {
   const { hardCap } = props.usage;

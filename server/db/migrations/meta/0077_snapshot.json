@@ -6397,7 +6397,22 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "limit_counter_tenant_id_organization_id_fk": {
+          "name": "limit_counter_tenant_id_organization_id_fk",
+          "tableFrom": "limit_counter",
+          "tableTo": "organization",
+          "schemaTo": "public",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {
         "limit_counter_tenant_id_name_period_pk": {
           "name": "limit_counter_tenant_id_name_period_pk",

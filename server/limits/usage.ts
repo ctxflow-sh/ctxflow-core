@@ -54,10 +54,13 @@ export function monthSpans(tenantId: string, at: Date): Promise<number> {
   });
 }
 
-/** Spans at which ingest stops (`spans.per_month` x `spans.hard_cap_factor`), or null (no cap). */
+/**
+ * Spans at which ingest stops (`spans.per_month` x `spans.hard_cap_factor`), or null (no cap). An
+ * invalid configured value counts as unset: ingest must not drop data on a configuration error.
+ */
 export function hardCap(): number | null {
-  const quota = getLimit("spans.per_month");
-  const factor = getLimit("spans.hard_cap_factor");
+  const quota = getLimit("spans.per_month", { onInvalid: "unset" });
+  const factor = getLimit("spans.hard_cap_factor", { onInvalid: "unset" });
   return quota === null || factor === null ? null : Math.ceil(quota * factor);
 }
 

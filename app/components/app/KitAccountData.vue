@@ -18,8 +18,8 @@ import type {
   DeleteImpact,
   EndUserCounts,
   MemberRow,
-  VolumeUsage,
 } from "@/lib/account-data";
+import type { QuotaUsage } from "#shared/limits";
 
 /** Fixed clock so "2 min ago" is the same on every render. */
 const NOW = Date.parse("2026-12-05T12:00:00Z");
@@ -90,14 +90,15 @@ const found: { userId: string; rows: EndUserCounts[] } = {
   ],
 };
 
-const overQuota: VolumeUsage = {
+const overQuota: QuotaUsage = {
+  month: "2026-12",
   spans: 1_240_000,
   quota: 1_000_000,
   hardCap: 5_000_000,
   resetsAt: "2027-01-01T00:00:00Z",
 };
-const overCap: VolumeUsage = { ...overQuota, spans: 5_000_312 };
-const underQuota: VolumeUsage = { ...overQuota, spans: 310_000 };
+const overCap: QuotaUsage = { ...overQuota, spans: 5_000_312 };
+const underQuota: QuotaUsage = { ...overQuota, spans: 310_000 };
 
 const OTPAUTH =
   "otpauth://totp/ctxflow:ana%40acme.io?secret=JBSWY3DPEHPK3PXP&issuer=ctxflow";

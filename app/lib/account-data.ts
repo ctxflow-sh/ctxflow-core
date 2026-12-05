@@ -64,16 +64,6 @@ export interface EndUserCounts {
   turns: number;
 }
 
-/** Usage of the current month against the configured quota (see the 0.4.0 volume rules). */
-export interface VolumeUsage {
-  spans: number;
-  quota: number;
-  /** Spans at which `/v1/traces` answers 429; null when the limit has no hard cap. */
-  hardCap: number | null;
-  /** ISO time when the counter resets (start of next month). */
-  resetsAt: string;
-}
-
 /** An end-user erasure inside its grace period (hidden now, erased for good at `eraseAt`). */
 export interface PendingErasure {
   userId: string;

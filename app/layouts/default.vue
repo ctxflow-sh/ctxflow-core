@@ -3,9 +3,9 @@ import AppSidebar from "@/components/app/AppSidebar.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
 import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import type { VolumeUsage } from "@/lib/account-data";
 import { environmentPath } from "@/lib/nav";
-import type { Usage } from "#shared/limits";
+import { useEventListener } from "@vueuse/core";
+import type { QuotaUsage, Usage } from "#shared/limits";
 
 const session = useSession();
 const { load: loadRole } = useOrgRole();
@@ -16,19 +16,26 @@ watch(() => session.value?.session.activeOrganizationId, loadRole);
 const shell = useShell();
 
 // Month usage for the volume banner: read on the client (it needs the active organization), again
-// when the organization or the page changes. Failing to read it just hides the banner.
+// when the organization changes, when the window regains focus and every few minutes. It is not
+// read on every route change. Failing to read it just hides the banner.
+const USAGE_REFRESH_MS = 5 * 60_000;
 const { data: usage, refresh: refreshUsage } = useFetch<Usage>("/api/usage", {
   key: "org-usage",
   server: false,
   lazy: true,
 });
-const route = useRoute();
 watch(
-  () => [session.value?.session.activeOrganizationId, route.path],
+  () => session.value?.session.activeOrganizationId,
   () => void refreshUsage(),
 );
+useEventListener("focus", () => void refreshUsage());
+let usageTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+  usageTimer = setInterval(() => void refreshUsage(), USAGE_REFRESH_MS);
+});
+onBeforeUnmount(() => clearInterval(usageTimer));
 /** The usage the banner shows: only when a quota is set (the banner hides itself below it). */
-const volume = computed<VolumeUsage | null>(() => {
+const volume = computed<QuotaUsage | null>(() => {
   const u = usage.value;
   return u?.quota == null ? null : { ...u, quota: u.quota };
 });

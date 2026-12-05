@@ -12,6 +12,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { chainKey, environmentFk } from "./agent";
+import { organization } from "./auth";
 import { environment } from "./tenancy";
 
 /**
@@ -185,12 +186,14 @@ export const usageCounter = pgTable(
 
 /**
  * Uses of a named limit per organization and UTC period (e.g. `export.per_day` by day). Generic:
- * a new rate limit adds a name, not a table. RLS by tenant; migration 0077.
+ * a new rate limit adds a name, not a table. RLS by tenant, deleted with the organization (cascade); migration 0077.
  */
 export const limitCounter = pgTable(
   "limit_counter",
   {
-    tenantId: text("tenant_id").notNull(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     period: date("period", { mode: "string" }).notNull(),
     used: bigint("used", { mode: "number" }).notNull().default(0),

@@ -5,7 +5,7 @@ import { getLimit, hardCap, monthSpans } from "../limits";
 export default defineEventHandler(async (event) => {
   const ctx = await requirePermission(event, { project: ["read"] });
   const now = new Date();
-  const quota = getLimit("spans.per_month");
+  const quota = getLimit("spans.per_month", { onInvalid: "unset" });
   return usageSchema.parse({
     month: utcMonthStart(now).toISOString().slice(0, 7),
     spans: await monthSpans(ctx.tenantId, now),

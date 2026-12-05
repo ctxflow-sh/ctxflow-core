@@ -28,6 +28,9 @@ export const usageSchema = z.object({
 
 export type Usage = z.infer<typeof usageSchema>;
 
+/** A usage with a quota set: the volume banner has nothing to show without one. */
+export type QuotaUsage = Usage & { quota: number };
+
 /** Start of the UTC month of `at`. */
 export function utcMonthStart(at: Date): Date {
   return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1));
