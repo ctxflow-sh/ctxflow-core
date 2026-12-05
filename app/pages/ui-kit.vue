@@ -56,6 +56,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import KitLicense from "@/ee/components/KitLicense.ee.vue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -431,6 +432,10 @@ const progress = ref(64);
           <span class="font-mono text-[10px] text-muted-foreground">Mono</span>
         </div>
       </div>
+    </KitSection>
+
+    <KitSection title="Licencia (0.6.0)">
+      <KitLicense />
     </KitSection>
 
     <KitSection title="Sign in · states">
