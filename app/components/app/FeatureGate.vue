@@ -6,7 +6,7 @@
  */
 import { Gauge, Lock } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
-import { featureOf, gateReason } from "@/lib/license-view";
+import { gateReason } from "#shared/entitlements";
 
 const props = defineProps<{
   /** The error of a failed `$fetch`. */
@@ -20,39 +20,35 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [] }>();
 
 const reason = computed(() => gateReason(props.error));
-const feature = computed(() =>
-  reason.value?.kind === "feature"
-    ? featureOf(reason.value.feature, props.featureLabels ?? {})
-    : null,
-);
 </script>
 
 <template>
   <div
     v-if="reason"
     class="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-12 text-center"
-    :data-testid="`feature-gate-${reason.kind}`"
+    :data-testid="`feature-gate-${reason.code}`"
     role="status"
   >
     <span
       class="flex size-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground"
     >
-      <Lock v-if="reason.kind === 'feature'" class="size-5" />
+      <Lock v-if="reason.code === 'feature_not_licensed'" class="size-5" />
       <Gauge v-else class="size-5" />
     </span>
-    <template v-if="reason.kind === 'feature' && feature">
+    <template v-if="reason.code === 'feature_not_licensed'">
       <h2 class="text-lg font-semibold tracking-[-0.01em]">
-        {{ feature.label }} is not in your plan
+        {{ featureLabels?.[reason.feature] ?? reason.feature }} is not in your
+        plan
       </h2>
       <p class="text-sm text-muted-foreground">
-        This area needs a license that includes it. Your data and ingest keep
+        This area is not available in your plan. Your data and ingest keep
         working.
       </p>
       <code class="font-mono text-[11px] text-muted-foreground">{{
-        feature.name
+        reason.feature
       }}</code>
     </template>
-    <template v-else-if="reason.kind === 'limit'">
+    <template v-else>
       <h2 class="text-lg font-semibold tracking-[-0.01em]">Limit reached</h2>
       <p class="text-sm text-muted-foreground">
         Your plan allows

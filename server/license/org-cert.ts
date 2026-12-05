@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { CertRejection } from "#shared/license";
-import { dropOrgCertCache } from "../entitlements/resolve";
+import { dropOrgCertCache } from "../entitlements/source";
 import { licenseIatSeen, orgLicense, organization } from "../db/schema";
 import { withTenant } from "../utils/tenant";
 import { activeKeyring } from "./keyring";

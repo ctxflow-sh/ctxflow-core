@@ -6,7 +6,7 @@ import type { Keyring, KeyringEntry } from "./verify";
  * integration and e2e tests run against; in a production build it is `false` and the branch that
  * reads test keys is removed from the bundle (`pnpm check:bundle` fails the build if it is not).
  */
-declare const __CTXFLOW_TEST_KEYRING__: boolean;
+declare const __CTXFLOW_TEST_BUILD__: boolean;
 
 /**
  * Production keys: the active one and an offline standby. Removing a key needs a new image.
@@ -67,7 +67,7 @@ let cached: Promise<Keyring> | undefined;
 /** The keyring the running build trusts (built and checked once per process or isolate). */
 export function activeKeyring(): Promise<Keyring> {
   cached ??= (() => {
-    if (__CTXFLOW_TEST_KEYRING__) {
+    if (__CTXFLOW_TEST_BUILD__) {
       const test = testKeyring();
       if (test !== null) return test;
     }

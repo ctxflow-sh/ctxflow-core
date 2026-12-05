@@ -143,7 +143,7 @@ const INSTANCE_ADMIN_EMAIL = "license-instance-admin@example.test";
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   server = await startServer({
-    NUXT_LICENSE_CACHE_SECONDS: "0",
+    CTXFLOW_LICENSE_CACHE_SECONDS: "0",
     CTXFLOW_INSTANCE_ADMINS: INSTANCE_ADMIN_EMAIL,
     CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify(
       [active, standby].map((k) => ({

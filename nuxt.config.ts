@@ -1,9 +1,8 @@
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import pkg from "./package.json" with { type: "json" };
 
 /** True only in the build the integration and e2e tests run against (tests/support/stack.ts). */
-const testBuild = process.env.CTXFLOW_BUILD_TEST_KEYRING === "1";
+const testBuild = process.env.CTXFLOW_TEST_BUILD === "1";
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -64,22 +63,25 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
-    // Sweep for chains the post-append hook missed (restart, failure), the text retention
-    // sweep (ADR-014), and the license renewal.
+    // Sweep for chains the post-append hook missed (restart, failure), the text retention sweep
+    // (ADR-014), the purge of deleted environments, projects and organizations and the ledger
+    // retention sweep (ADR-021), and the license renewal.
     scheduledTasks: {
-      "* * * * *": ["normalize:sweep", "text:sweep", "license:renew"],
+      "* * * * *": [
+        "normalize:sweep",
+        "text:sweep",
+        "purge:sweep",
+        "ledger:sweep",
+        "license:renew",
+      ],
     },
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
     cloudflare: { deployConfig: true, nodeCompat: true },
-    // Build-time switch for the test keyring (server/license/keyring.ts). Only the test builds
-    // (tests/support/stack.ts) set it; in any other build the constant is `false`, the branch that
-    // reads test keys is dropped, and `pnpm check:bundle` fails if its names are still in the output.
-    replace: {
-      __CTXFLOW_TEST_KEYRING__: JSON.stringify(testBuild),
-      // Same switch for the paid feature and the paid route that exist only in the test build.
-      __CTXFLOW_TEST_FEATURES__: JSON.stringify(testBuild),
-    },
+    // Build-time switch for what exists only in the test build: a paid feature and two routes
+    // (server/entitlements/test-feature.ts, server/ee). In any other build the constant is `false`,
+    // that code is dropped, and `pnpm check:bundle` fails if its names are still in the output.
+    replace: { __CTXFLOW_TEST_BUILD__: JSON.stringify(testBuild) },
     handlers: testBuild
       ? [
           {
@@ -89,21 +91,18 @@ export default defineNuxtConfig({
               new URL("./server/ee/test-route.ts", import.meta.url),
             ),
           },
+          {
+            route: "/api/_test/limit",
+            method: "get",
+            handler: fileURLToPath(
+              new URL("./server/ee/test-limit-route.ts", import.meta.url),
+            ),
+          },
         ]
       : [],
     // Worker entry with a request body cap (see workers/entry.ts); Workers build only.
     ...(process.env.NITRO_PRESET === "cloudflare_module"
       ? { entry: fileURLToPath(new URL("./workers/entry.ts", import.meta.url)) }
       : {}),
-  },
-  runtimeConfig: {
-    // Overridden at runtime by NUXT_DATABASE_URL.
-    databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",
-    // Seconds a node keeps the license status in memory before it reads the database again.
-    licenseCacheSeconds: 60,
-    // Seconds a node keeps the Cloud plan of an organization (NUXT_ENTITLEMENTS_CACHE_SECONDS).
-    entitlementsCacheSeconds: 60,
-    // Sent to the license server with each call.
-    appVersion: pkg.version,
   },
 });

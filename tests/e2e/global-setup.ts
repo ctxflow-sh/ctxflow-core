@@ -36,7 +36,7 @@ export default async function globalSetup(
         { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
       ]),
       CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
-      NUXT_LICENSE_CACHE_SECONDS: "0",
+      CTXFLOW_LICENSE_CACHE_SECONDS: "0",
     });
     process.env[E2E_ENV.adminUrl] = stack.adminUrl;
     process.env[E2E_ENV.baseUrl] = server.baseUrl;

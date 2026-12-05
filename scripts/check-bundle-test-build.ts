@@ -1,19 +1,20 @@
-// Fails when a production build still holds the test keyring of the license verifier, or the test-only paid feature and route.
-// Why: test public keys are read only behind the build-time constant `__CTXFLOW_TEST_KEYRING__`
-// (server/license/keyring.ts); a build without it must have dropped both that name and the env var
-// it guards. Run it on the output of a normal `pnpm build` (not on the test build of tests/support/stack.ts).
+// Fails when a production build still holds code that exists only in the test build: the build
+// switch, the test keyring of the license verifier, the test-only paid feature and the test-only routes.
+// Why: that code is compiled in behind the build-time constant `__CTXFLOW_TEST_BUILD__`
+// (server/entitlements/catalog.ts); a build without it must have dropped the constant and
+// everything it guards. Run it on the output of a normal `pnpm build` (not on the test build of
+// tests/support/stack.ts).
 // Usage: pnpm check:bundle [path/to/.output]
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const FORBIDDEN = [
-  "__CTXFLOW_TEST_KEYRING__",
+  "__CTXFLOW_TEST_BUILD__",
+  // The test public keys of the license verifier (server/license/keyring.ts).
   "CTXFLOW_TEST_PUBLIC_KEYS",
-  // The paid feature and the paid route that exist only in the test build.
-  "__CTXFLOW_TEST_FEATURES__",
   "ctxflow_test_paid_feature",
-  "/api/_test/paid-feature",
+  "/api/_test/",
 ];
 
 /** Every file under `dir`, recursively. */
@@ -45,8 +46,8 @@ if (scanned === 0) {
 }
 if (hits.length > 0) {
   console.error(
-    `check:bundle: the test keyring is in the build:\n  ${hits.join("\n  ")}`,
+    `check:bundle: test-build-only code is in the build:\n  ${hits.join("\n  ")}`,
   );
   process.exit(1);
 }
-console.log(`check:bundle: ${scanned} files, no test keyring.`);
+console.log(`check:bundle: ${scanned} files, no test-build-only code.`);

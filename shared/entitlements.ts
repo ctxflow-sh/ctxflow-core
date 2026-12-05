@@ -1,33 +1,19 @@
+import { z } from "zod";
+
 /** A paid feature: a stable name and the label the UI shows. */
-export interface FeatureDef {
-  name: string;
-  label: string;
-}
+const featureDefSchema = z.object({
+  name: z.string(),
+  label: z.string(),
+});
 
-/**
- * Paid features this version ships. A feature is added here by the change that delivers it, never
- * before. Names only: which plan has a feature comes from the signed cert only; the plans config never grants a feature.
- */
-export const FEATURES: readonly FeatureDef[] = [];
-
-/**
- * Names of the limits. Values come from the cert of the license (instance or org); the optional plans
- * config sets them for the unlicensed `free` plan only. A name that has no value has no limit.
- */
-export const LIMIT_NAMES = [
-  "spans_per_month",
-  "spans_hard_cap_factor",
-  "retention_days",
-  "max_members",
-  "max_projects",
-  "api_rate_limit",
-] as const;
+export type FeatureDef = z.infer<typeof featureDefSchema>;
 
 /** Surfaces that are free in every plan and can never be gated. */
 const ALWAYS_FREE = [
   "ingest",
   "data_storage",
   "gdpr_deletion",
+  "gdpr_export",
   "two_factor",
   "email_alerts",
 ] as const;
@@ -41,26 +27,88 @@ export function isAlwaysFree(name: string): boolean {
   return (ALWAYS_FREE as readonly string[]).includes(name);
 }
 
-/** The cert behind the entitlements of an organization: whose it is, its plan and its dates. */
-export interface EntitlementLicense {
-  /** `instance` when the instance cert covers every org, `org` for the cert of this org. */
-  scope: "instance" | "org";
-  /** Plan name as written in the cert. */
-  plan: string;
-  /** `active`, `grace` or `expired` (an expired cert gives no features: the plan above is `free`). */
-  state: "active" | "grace" | "expired";
-  /** Epoch seconds: end of the lease (instance cert) or of the paid period (org cert). */
-  exp: number;
-  /** Epoch seconds: end of the subscription. */
-  subEnd: number;
+/**
+ * Checks a feature list: the type rejects an always-free literal name, and this throws at runtime
+ * for any other string that is always free.
+ */
+function defineFeatures<const T extends readonly FeatureDef[]>(
+  features: T & {
+    [K in keyof T]: { name: Gateable<T[K]["name"]>; label: string };
+  },
+): readonly FeatureDef[] {
+  for (const feature of features) {
+    if (isAlwaysFree(feature.name)) {
+      throw new Error(`"${feature.name}" is always free and cannot be gated`);
+    }
+  }
+  return features;
 }
 
+/**
+ * Paid features this build ships. A feature is added here by the change that delivers it, never
+ * before. Names only: the `free` plan never grants one.
+ */
+export const FEATURES = defineFeatures([]);
+
+/** The cert behind the entitlements of an organization: whose it is, its plan and its dates. */
+const entitlementLicenseSchema = z.object({
+  /** `instance` when the instance cert covers every org, `org` for the cert of this org. */
+  scope: z.enum(["instance", "org"]),
+  /** Plan name as written in the cert. */
+  plan: z.string(),
+  /** `active`, `grace` or `expired` (an expired cert gives no features: the plan is `free`). */
+  state: z.enum(["active", "grace", "expired"]),
+  /** Epoch seconds: end of the lease (instance cert) or of the paid period (org cert). */
+  exp: z.number(),
+  /** Epoch seconds: end of the subscription. */
+  subEnd: z.number(),
+});
+
+export type EntitlementLicense = z.infer<typeof entitlementLicenseSchema>;
+
+/** What the grant seam returns; limits with a name that is not a `LimitName` are dropped later. */
+export const grantedEntitlementsSchema = z.object({
+  plan: z.string().min(1),
+  features: z.array(z.string()),
+  limits: z.record(z.string(), z.number().positive().finite()),
+  /** The cert the grant comes from (or the expired org cert behind a `free` grant); absent for none. */
+  license: entitlementLicenseSchema.nullish(),
+});
+
+export type GrantedEntitlements = z.infer<typeof grantedEntitlementsSchema>;
+
 /** Body of `GET /api/entitlements`. A limit that is absent has no limit. */
-export interface EntitlementsResponse {
-  /** Name of the plan (a label, never a price). */
-  plan: string;
-  features: FeatureDef[];
-  limits: Record<string, number>;
+export const entitlementsResponseSchema = z.object({
+  /** Name of the plan. */
+  plan: z.string(),
+  /** The paid features that are on, with their labels. */
+  features: z.array(featureDefSchema),
+  /** Named limits (`LimitName` of `shared/limits.ts`) that have a value; one that is absent has no limit. */
+  limits: z.record(z.string(), z.number()),
   /** The cert the plan comes from (or the last org cert, when it expired); null when there is none. */
-  license: EntitlementLicense | null;
+  license: entitlementLicenseSchema.nullable(),
+});
+
+export type EntitlementsResponse = z.infer<typeof entitlementsResponseSchema>;
+
+/** `data` of a refused request: 403 `feature_not_licensed` or 409 `limit_reached`. */
+export const gateErrorSchema = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("feature_not_licensed"), feature: z.string() }),
+  z.object({
+    code: z.literal("limit_reached"),
+    limit: z.string(),
+    max: z.number(),
+  }),
+]);
+
+type GateError = z.infer<typeof gateErrorSchema>;
+
+const fetchErrorSchema = z.object({
+  data: z.object({ data: gateErrorSchema }),
+});
+
+/** The refusal behind a failed `$fetch`, or null. @public */
+export function gateReason(error: unknown): GateError | null {
+  const parsed = fetchErrorSchema.safeParse(error);
+  return parsed.success ? parsed.data.data.data : null;
 }

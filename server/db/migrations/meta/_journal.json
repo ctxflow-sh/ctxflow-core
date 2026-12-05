@@ -517,21 +517,84 @@
       "idx": 73,
       "version": "7",
       "when": 1798900500000,
-      "tag": "0073_license_cert",
+      "tag": "0073_span_text_export_idx",
       "breakpoints": true
     },
     {
       "idx": 74,
       "version": "7",
       "when": 1798900600000,
-      "tag": "0074_license_activation",
+      "tag": "0074_member_last_owner",
       "breakpoints": true
     },
     {
       "idx": 75,
       "version": "7",
       "when": 1798900700000,
-      "tag": "0075_licensing_schema",
+      "tag": "0075_purge",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798900800000,
+      "tag": "0076_ledger_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798900900000,
+      "tag": "0077_usage_counters",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798901000000,
+      "tag": "0078_org_deleted_marker",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798901100000,
+      "tag": "0079_end_user_erasure",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798901200000,
+      "tag": "0080_cancel_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1798901300000,
+      "tag": "0081_purge_step_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798901400000,
+      "tag": "0082_license_cert",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798901500000,
+      "tag": "0083_license_activation",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1798901600000,
+      "tag": "0084_licensing_schema",
       "breakpoints": true
     }
   ]

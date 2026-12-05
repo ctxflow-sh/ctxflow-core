@@ -5,6 +5,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 import canonicalize from "canonicalize";
+import { spawn } from "node:child_process";
 import { request } from "node:http";
 import postgres from "postgres";
 import {
@@ -16,7 +17,12 @@ import {
   inject,
   it,
 } from "vitest";
-import type { EntitlementsResponse } from "../../shared/entitlements";
+import { z } from "zod";
+import {
+  entitlementsResponseSchema,
+  gateErrorSchema,
+  type EntitlementsResponse,
+} from "../../shared/entitlements";
 import { CERT_SIGNING_PREFIX, type LicenseStatus } from "../../shared/license";
 import {
   getRaw,
@@ -24,12 +30,14 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
+import { builtServerEnv } from "../support/server.ts";
 import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
-import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import { AUTH_SECRET, seedSession, seedTenant, type Tenant } from "./seed.ts";
 
-// Name of the paid feature of the test build (server/ee/test-feature.ts).
+// Paid feature and routes of the test build (server/entitlements/test-feature.ts, server/ee).
 const FEATURE = "ctxflow_test_paid_feature";
-const ROUTE = "/api/_test/paid-feature";
+const PAID_ROUTE = "/api/_test/paid-feature";
+const LIMIT_ROUTE = "/api/_test/limit";
 const DAY = 86_400;
 const now = (): number => Math.floor(Date.now() / 1000);
 
@@ -48,7 +56,21 @@ function newKey(): { kid: string; privateKey: KeyObject; publicKey: string } {
 }
 const key = newKey();
 
+/** Verified email of the user of tenant A, listed as the instance admin of the server. */
+const INSTANCE_ADMIN_EMAIL = "ent-instance-admin@example.test";
+
+/** Error body of a refused request, as `createError` sends it. */
+const errorSchema = z.object({ statusMessage: z.string() });
+const refusalSchema = z.object({ data: gateErrorSchema });
+
 let admin: postgres.Sql;
+/** Server with the named limits unset and no cert. */
+let plain: RunningServer;
+/** Server with the named limits set. */
+let limited: RunningServer;
+let cookie = "";
+let limitedCookie = "";
+/** Server with a license server stub and the test keyring (the license describe below). */
 let server: RunningServer;
 let stub: LicenseStub;
 let orgB = "";
@@ -57,6 +79,140 @@ let cookieA = "";
 let cookieB = "";
 let orgA = "";
 let tenantAForSessions: Tenant;
+
+beforeAll(async () => {
+  admin = postgres(inject("adminUrl"));
+  plain = await startServer();
+  limited = await startServer({
+    CTXFLOW_LIMITS_SPANS_PER_MONTH: "1000",
+    CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR: "1.5",
+    CTXFLOW_LIMITS_EXPORT_PER_DAY: "3",
+  });
+  const tenant = await seedTenant(admin, "ent");
+  cookie = await seedSession(admin, tenant);
+  limitedCookie = await seedSession(admin, tenant);
+
+  stub = await startLicenseStub();
+  server = await startServer({
+    CTXFLOW_LICENSE_CACHE_SECONDS: "0",
+    CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
+    CTXFLOW_ENTITLEMENTS_CACHE_SECONDS: "0",
+    CTXFLOW_INSTANCE_ADMINS: INSTANCE_ADMIN_EMAIL,
+    // The free plan takes its limits from the named-limit env vars; the cert replaces them.
+    CTXFLOW_LIMITS_EXPORT_PER_DAY: "7",
+    CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
+      { alg: "Ed25519", kid: key.kid, publicKey: key.publicKey },
+      { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
+    ]),
+  });
+  const tenantA = await seedTenant(admin, "ent-a");
+  orgA = tenantA.tenantId;
+  tenantAForSessions = tenantA;
+  cookieA = await seedSession(
+    admin,
+    tenantA,
+    undefined,
+    "owner",
+    INSTANCE_ADMIN_EMAIL,
+  );
+  const tenantB = await seedTenant(admin, "ent-b");
+  orgB = tenantB.tenantId;
+  cookieB = await seedSession(admin, tenantB);
+  instanceId = (
+    (await (
+      await getRaw(server, cookieA, "/api/license")
+    ).json()) as LicenseStatus
+  ).instanceId;
+});
+
+afterAll(async () => {
+  plain?.process.kill("SIGTERM");
+  limited?.process.kill("SIGTERM");
+  server?.process.kill("SIGTERM");
+  stub?.process.kill("SIGTERM");
+  await admin?.end();
+});
+
+async function entitlements(server: RunningServer, session: string) {
+  const res = await getRaw(server, session, "/api/entitlements");
+  expect(res.status).toBe(200);
+  return entitlementsResponseSchema.parse(await res.json());
+}
+
+describe("entitlements over HTTP", () => {
+  it("free plan: limits come from the named-limit env vars, none when unset", async () => {
+    expect(await entitlements(plain, cookie)).toEqual({
+      plan: "free",
+      features: [],
+      limits: {},
+      license: null,
+    });
+    expect(await entitlements(limited, limitedCookie)).toEqual({
+      plan: "free",
+      features: [],
+      limits: {
+        "spans.per_month": 1000,
+        "spans.hard_cap_factor": 1.5,
+        "export.per_day": 3,
+      },
+      license: null,
+    });
+  });
+
+  it("requireFeature fails closed: 403 feature_not_licensed on the free plan", async () => {
+    const res = await getRaw(plain, cookie, PAID_ROUTE);
+    expect(res.status).toBe(403);
+    expect(refusalSchema.parse(await res.json()).data).toEqual({
+      code: "feature_not_licensed",
+      feature: FEATURE,
+    });
+  });
+
+  it("checkLimit: 409 limit_reached from the limit on, through the test-build route", async () => {
+    const at = (current: number) =>
+      getRaw(
+        limited,
+        limitedCookie,
+        `${LIMIT_ROUTE}?limit=export.per_day&current=${current}`,
+      );
+    expect((await at(2)).status).toBe(200);
+    const res = await at(3);
+    expect(res.status).toBe(409);
+    expect(refusalSchema.parse(await res.json()).data).toEqual({
+      code: "limit_reached",
+      limit: "export.per_day",
+      max: 3,
+    });
+    // An unset limit never refuses.
+    const unset = await getRaw(
+      plain,
+      cookie,
+      `${LIMIT_ROUTE}?limit=export.per_day&current=99`,
+    );
+    expect(unset.status).toBe(200);
+  });
+
+  it("a user who is not a member of the active org gets 403 on /api/entitlements and on a gated route", async () => {
+    const tenant = await seedTenant(admin, "ent-removed");
+    await seedSession(admin, tenant); // the owner the organization must keep
+    // One session per route: the first refusal clears the active org of its session.
+    const sessions = [
+      await seedSession(admin, tenant, AUTH_SECRET, "member"),
+      await seedSession(admin, tenant, AUTH_SECRET, "member"),
+    ];
+    await admin`delete from member where organization_id = ${tenant.tenantId} and role = 'member'`;
+    for (const [session, path] of [
+      [sessions[0] ?? "", "/api/entitlements"],
+      [sessions[1] ?? "", PAID_ROUTE],
+    ] as const) {
+      const res = await getRaw(plain, session, path);
+      expect(res.status).toBe(403);
+      expect(errorSchema.parse(await res.json()).statusMessage).toBe(
+        "Not a member of the active organization",
+      );
+    }
+  });
+});
 
 /** A signed cert as raw JSON text. */
 function makeCert(over: Record<string, unknown>): string {
@@ -105,7 +261,7 @@ const orgCert = (org: string, over: Record<string, unknown> = {}): string =>
   makeCert({ scope: "org", org_id: org, ...over });
 
 async function paid(cookie: string): Promise<Response> {
-  return getRaw(server, cookie, ROUTE);
+  return getRaw(server, cookie, PAID_ROUTE);
 }
 
 async function expectNotLicensed(cookie: string): Promise<void> {
@@ -120,85 +276,41 @@ async function expectNotLicensed(cookie: string): Promise<void> {
   });
 }
 
-async function entitlements(cookie: string): Promise<EntitlementsResponse> {
+async function licensed(cookie: string): Promise<EntitlementsResponse> {
   return (await (
     await getRaw(server, cookie, "/api/entitlements")
   ).json()) as EntitlementsResponse;
 }
 
-/** Verified email of the user of tenant A, listed as the instance admin of the server. */
-const INSTANCE_ADMIN_EMAIL = "ent-instance-admin@example.test";
-
-beforeAll(async () => {
-  admin = postgres(inject("adminUrl"));
-  stub = await startLicenseStub();
-  server = await startServer({
-    NUXT_LICENSE_CACHE_SECONDS: "0",
-    CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
-    NUXT_ENTITLEMENTS_CACHE_SECONDS: "0",
-    CTXFLOW_INSTANCE_ADMINS: INSTANCE_ADMIN_EMAIL,
-    // The free plan takes its limits from here; the config never grants a feature.
-    CTXFLOW_PLANS_CONFIG: JSON.stringify({
-      free: { limits: { max_projects: 1 } },
-    }),
-    CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
-      { alg: "Ed25519", kid: key.kid, publicKey: key.publicKey },
-      { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
-    ]),
-  });
-  const tenantA = await seedTenant(admin, "ent-a");
-  orgA = tenantA.tenantId;
-  tenantAForSessions = tenantA;
-  cookieA = await seedSession(
-    admin,
-    tenantA,
-    undefined,
-    "owner",
-    INSTANCE_ADMIN_EMAIL,
-  );
-  const tenantB = await seedTenant(admin, "ent-b");
-  orgB = tenantB.tenantId;
-  cookieB = await seedSession(admin, tenantB);
-  instanceId = (
-    (await (
-      await getRaw(server, cookieA, "/api/license")
-    ).json()) as LicenseStatus
-  ).instanceId;
-});
-
-beforeEach(async () => {
-  await admin`delete from licensing.instance_license`;
-  await admin`delete from licensing.license_iat_seen`;
-  await admin`delete from licensing.org_license`;
-});
-
-afterAll(async () => {
-  server?.process.kill("SIGTERM");
-  stub?.process.kill("SIGTERM");
-  await admin?.end();
-});
-
 const FREE: EntitlementsResponse = {
   plan: "free",
   features: [],
-  limits: { max_projects: 1 },
+  limits: { "export.per_day": 7 },
   license: null,
 };
 const PAID_FEATURES = [{ name: FEATURE, label: "Test paid feature" }];
 
-describe("entitlements over HTTP (V3)", () => {
+describe("entitlements with a license cert over HTTP", () => {
+  beforeEach(async () => {
+    await admin`delete from licensing.instance_license`;
+    await admin`delete from licensing.license_iat_seen`;
+    await admin`delete from licensing.org_license`;
+  });
+
   it("self-hosted: 403 without a cert, 200 with an instance cert, for every org", async () => {
     await expectNotLicensed(cookieA);
-    expect(await entitlements(cookieA)).toEqual(FREE);
-    await pasteCert(makeCert({ limits: { max_members: 5, unknown_limit: 9 } }));
+    expect(await licensed(cookieA)).toEqual(FREE);
+    await pasteCert(
+      makeCert({ limits: { "spans.per_month": 5000, unknown_limit: 9 } }),
+    );
     const res = await paid(cookieA);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect((await paid(cookieB)).status).toBe(200);
-    expect(await entitlements(cookieA)).toEqual({
+    expect(await licensed(cookieA)).toEqual({
       plan: "paid",
       features: PAID_FEATURES,
-      limits: { max_members: 5 },
+      limits: { "spans.per_month": 5000 },
       license: {
         scope: "instance",
         plan: "paid",
@@ -210,7 +322,7 @@ describe("entitlements over HTTP (V3)", () => {
   });
 
   it("requires a session", async () => {
-    expect((await fetch(`${server.baseUrl}${ROUTE}`)).status).toBe(401);
+    expect((await fetch(`${server.baseUrl}${PAID_ROUTE}`)).status).toBe(401);
     expect((await fetch(`${server.baseUrl}/api/entitlements`)).status).toBe(
       401,
     );
@@ -222,7 +334,7 @@ describe("entitlements over HTTP (V3)", () => {
       instance_id: instanceId,
       plan: "paid",
       features: [FEATURE],
-      limits: { max_members: 3 },
+      limits: { "export.per_day": 3 },
     });
     expect(
       await stub.control("/control/push-org-cert", {
@@ -232,10 +344,10 @@ describe("entitlements over HTTP (V3)", () => {
     ).toEqual({ status: 200 });
     expect((await paid(cookieA)).status).toBe(200);
     await expectNotLicensed(cookieB);
-    expect(await entitlements(cookieA)).toEqual({
+    expect(await licensed(cookieA)).toEqual({
       plan: "paid",
       features: PAID_FEATURES,
-      limits: { max_members: 3 },
+      limits: { "export.per_day": 3 },
       license: {
         scope: "org",
         plan: "paid",
@@ -244,7 +356,7 @@ describe("entitlements over HTTP (V3)", () => {
         subEnd: expect.any(Number),
       },
     });
-    expect(await entitlements(cookieB)).toEqual(FREE);
+    expect(await licensed(cookieB)).toEqual(FREE);
   });
 
   it("cloud: the owner pulls the org cert, a member cannot, and a cert of another org is refused", async () => {
@@ -374,13 +486,45 @@ describe("entitlements over HTTP (V3)", () => {
     await admin`delete from member where organization_id = ${orgA} and role = 'member'`;
     for (const [cookie, path] of [
       [onEntitlements, "/api/entitlements"],
-      [onRoute, ROUTE],
+      [onRoute, PAID_ROUTE],
     ] as const) {
       const res = await getRaw(server, cookie, path);
       expect(res.status).toBe(403);
       expect(
         ((await res.json()) as { statusMessage?: string }).statusMessage,
       ).toBe("Not a member of the active organization");
+    }
+  });
+});
+
+describe("named limits at boot", () => {
+  it("Node does not boot with an invalid named-limit value", async () => {
+    const child = spawn("node", [".output/server/index.mjs"], {
+      stdio: ["ignore", "ignore", "pipe"],
+      env: builtServerEnv(inject("appUrl"), AUTH_SECRET, 0, {
+        CTXFLOW_LIMITS_EXPORT_PER_DAY: "not-a-number",
+      }),
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    try {
+      // The kill timer is shorter than the test timeout (30 s), so a hung boot fails here.
+      const code = await new Promise<number | null>((resolve, reject) => {
+        const timer = setTimeout(() => resolve(null), 20_000);
+        child.once("error", (error) => {
+          clearTimeout(timer);
+          reject(error);
+        });
+        child.once("close", (exitCode) => {
+          clearTimeout(timer);
+          resolve(exitCode);
+        });
+      });
+      expect(code).not.toBeNull();
+      expect(code).not.toBe(0);
+      expect(stderr).toContain("CTXFLOW_LIMITS_EXPORT_PER_DAY must be");
+    } finally {
+      child.kill("SIGKILL");
     }
   });
 });

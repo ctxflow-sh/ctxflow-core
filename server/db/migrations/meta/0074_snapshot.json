@@ -1,6 +1,6 @@
 {
-  "id": "b55aaf47-f802-4b26-9f8d-db57ec0c0e35",
-  "prevId": "804e3dad-ea92-410a-b7cf-30be522319df",
+  "id": "7aa62e42-503c-4a88-a91c-9f24e5e002f0",
+  "prevId": "159b8cf9-de97-4956-9ef5-7d0b0e223b25",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7238,6 +7238,39 @@
           "method": "btree",
           "with": {}
         },
+        "span_text_export_idx": {
+          "name": "span_text_export_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "span_text_live_idx": {
           "name": "span_text_live_idx",
           "columns": [
@@ -7760,162 +7793,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.instance": {
-      "name": "instance",
-      "schema": "",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "max_seen_now": {
-          "name": "max_seen_now",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lock_until": {
-          "name": "lock_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_owner": {
-          "name": "lock_owner",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_attempt_at": {
-          "name": "last_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clock_skew_seconds": {
-          "name": "clock_skew_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "instance_singleton_ck": {
-          "name": "instance_singleton_ck",
-          "value": "\"instance\".\"singleton\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.instance_license": {
-      "name": "instance_license",
-      "schema": "",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "cert_raw": {
-          "name": "cert_raw",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "license_id": {
-          "name": "license_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iat": {
-          "name": "iat",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "renewal_token": {
-          "name": "renewal_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_renewed_at": {
-          "name": "last_renewed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "instance_license_singleton_ck": {
-          "name": "instance_license_singleton_ck",
-          "value": "\"instance_license\".\"singleton\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.license_iat_seen": {
-      "name": "license_iat_seen",
-      "schema": "",
-      "columns": {
-        "license_id": {
-          "name": "license_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "max_iat": {
-          "name": "max_iat",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

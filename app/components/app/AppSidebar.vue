@@ -10,7 +10,9 @@ import { LogOut } from "@lucide/vue";
 import {
   ENVIRONMENT_NAV_GROUPS,
   ORGANIZATION_NAV,
+  PROJECT_NAV,
   environmentPath,
+  projectPath,
 } from "@/lib/nav";
 import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
 import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
@@ -47,6 +49,7 @@ watch(
   },
 );
 
+const { can } = useOrgRole();
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
 /** Link of an environment view; null while no environment is known. */
@@ -146,6 +149,37 @@ async function signOut(): Promise<void> {
           </SidebarGroupContent>
         </SidebarGroup>
       </template>
+      <SidebarGroup
+        v-if="projectId !== null && can({ project: ['erase'] })"
+        class="py-1"
+      >
+        <SidebarGroupLabel
+          class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
+          >Project</SidebarGroupLabel
+        >
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarMenuItem v-for="item in PROJECT_NAV" :key="item.id">
+              <SidebarMenuButton
+                as-child
+                :is-active="item.id === shell.activeId.value"
+                :tooltip="item.label"
+              >
+                <NuxtLink
+                  :to="projectPath(projectId, item.segment)"
+                  :aria-current="
+                    item.id === shell.activeId.value ? 'page' : undefined
+                  "
+                  :data-testid="`nav-${item.id}`"
+                >
+                  <component :is="item.icon" />
+                  <span>{{ item.label }}</span>
+                </NuxtLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
     </SidebarContent>
     <SidebarFooter class="border-t border-sidebar-border">
       <SidebarMenu>

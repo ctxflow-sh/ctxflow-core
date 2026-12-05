@@ -16,14 +16,7 @@ async function check(event: H3Event, name: string): Promise<void> {
   }
 }
 
-/**
- * Throws 403 `{ code: "feature_not_licensed", feature }` unless the paid feature is on for the
- * request. Always checked on the server. It reads the session and, when the session has an active
- * organization, checks membership (auth I/O, one read). Without an instance cert it also reads the
- * org cert of the org (per-node cache, at most every `entitlementsCacheSeconds`); with one it reads
- * nothing else. An always-free name is a programming error: the type rejects a literal and this
- * throws for any other string. Never call it on `/v1/traces`.
- */
+/** Throws 403 `feature_not_licensed` unless the paid feature is on. @public */
 export function requireFeature<N extends string>(
   event: H3Event,
   name: N & Gateable<N>,

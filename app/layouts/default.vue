@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import AppSidebar from "@/components/app/AppSidebar.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
+import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentPath } from "@/lib/nav";
 import { GRACE_SECONDS } from "#shared/license";
+import { useEventListener } from "@vueuse/core";
+import type { QuotaUsage, Usage } from "#shared/limits";
 
 const session = useSession();
 const { load: loadRole } = useOrgRole();
@@ -37,6 +40,31 @@ const licenseNotice = computed<{
     };
   }
   return null;
+});
+
+// Month usage for the volume banner: read on the client (it needs the active organization), again
+// when the organization changes, when the window regains focus and every few minutes. It is not
+// read on every route change. Failing to read it just hides the banner.
+const USAGE_REFRESH_MS = 5 * 60_000;
+const { data: usage, refresh: refreshUsage } = useFetch<Usage>("/api/usage", {
+  key: "org-usage",
+  server: false,
+  lazy: true,
+});
+watch(
+  () => session.value?.session.activeOrganizationId,
+  () => void refreshUsage(),
+);
+useEventListener("focus", () => void refreshUsage());
+let usageTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+  usageTimer = setInterval(() => void refreshUsage(), USAGE_REFRESH_MS);
+});
+onBeforeUnmount(() => clearInterval(usageTimer));
+/** The usage the banner shows: only when a quota is set (the banner hides itself below it). */
+const volume = computed<QuotaUsage | null>(() => {
+  const u = usage.value;
+  return u?.quota == null ? null : { ...u, quota: u.quota };
 });
 /** The Keys view of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
@@ -72,6 +100,7 @@ const barEnvironmentId = computed(() =>
         @action="navigateTo('/license')"
       />
       <div data-testid="app-shell" class="min-w-0 flex-1 p-4 sm:p-8">
+        <VolumeBanner v-if="volume !== null" :usage="volume" class="mb-6" />
         <slot />
       </div>
     </SidebarInset>

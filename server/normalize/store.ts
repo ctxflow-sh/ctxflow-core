@@ -183,7 +183,7 @@ function anyChange(...columns: PgColumn[]): SQL {
 }
 
 /** Filter of one chain (tenant, project, environment) on a table with the chain key columns. */
-function inChain(
+export function inChain(
   t: { tenantId: PgColumn; projectId: PgColumn; environmentId: PgColumn },
   chain: LedgerContext,
 ): SQL | undefined {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Members and pending invitations of the active organization. */
 import { toast } from "vue-sonner";
+import MembersTable from "@/components/app/MembersTable.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { errorMessage } from "@/lib/errors";
+import type { MemberRow } from "@/lib/account-data";
 import {
   Table,
   TableBody,
@@ -20,12 +23,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { errorMessage } from "@/lib/errors";
-import type { OrgRole } from "#shared/access";
+import { parseOrgRole, type OrgRole } from "#shared/access";
 
 useHead({ title: "Members · ctxflow" });
 
-const { can } = useOrgRole();
+const { can, role: myRole, load: loadRole } = useOrgRole();
+const session = useSession();
 const INVITE_ROLES: OrgRole[] = ["admin", "member", "viewer"];
 
 // Better Auth client calls are browser-only, so this loads after hydration.
@@ -41,6 +44,89 @@ const { data: organization, refresh } = useAsyncData(
 const email = ref("");
 const role = ref<OrgRole>("viewer");
 const pending = ref(false);
+
+const members = computed<MemberRow[]>(() =>
+  (organization.value?.members ?? []).flatMap((m) => {
+    const role = parseOrgRole(m.role);
+    return role === null
+      ? []
+      : [{ id: m.id, userId: m.userId, email: m.user.email, role }];
+  }),
+);
+const currentUserId = computed(() => session.value?.user.id ?? "");
+const busyId = ref<string | null>(null);
+
+/** Runs one member request: sets `busyId`, shows the error or `done`, and reloads the list. */
+async function run(
+  member: MemberRow | null,
+  request: () => Promise<{ error: unknown }>,
+  failure: string,
+  done: string,
+): Promise<boolean> {
+  busyId.value = member?.id ?? null;
+  const { error } = await request();
+  busyId.value = null;
+  if (error) {
+    toast.error(errorMessage(error, failure));
+    await refresh();
+    return false;
+  }
+  toast.success(done);
+  await Promise.all([refresh(), loadRole()]);
+  return true;
+}
+
+const changeRole = (member: MemberRow, role: OrgRole) =>
+  run(
+    member,
+    () =>
+      useAuthClient().organization.updateMemberRole({
+        memberId: member.id,
+        role,
+      }),
+    "Could not change the role.",
+    "Role updated.",
+  );
+
+const removeMember = (member: MemberRow) =>
+  run(
+    member,
+    () =>
+      useAuthClient().organization.removeMember({ memberIdOrEmail: member.id }),
+    "Could not remove the member.",
+    "Member removed.",
+  );
+
+const transferOwnership = (member: MemberRow) =>
+  run(
+    member,
+    async () => {
+      try {
+        await $fetch("/api/organization/transfer-ownership", {
+          method: "POST",
+          body: { memberId: member.id },
+        });
+        return { error: null };
+      } catch (error) {
+        return { error };
+      }
+    },
+    "Could not transfer ownership.",
+    "Ownership transferred.",
+  );
+
+async function leave(): Promise<void> {
+  const organizationId = organization.value?.id;
+  if (organizationId === undefined) return;
+  const left = await run(
+    null,
+    () => useAuthClient().organization.leave({ organizationId }),
+    "Could not leave the organization.",
+    "You left the organization.",
+  );
+  // The session no longer has an active organization: reload so the guard re-onboards.
+  if (left) await reloadNuxtApp({ path: "/", force: true });
+}
 
 const pendingInvitations = computed(
   () =>
@@ -127,30 +213,17 @@ async function cancel(invitationId: string): Promise<void> {
       </Button>
     </form>
 
-    <div class="rounded-xl border border-border bg-card">
-      <Table data-testid="member-list">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Member</TableHead>
-            <TableHead class="text-right">Role</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <TableRow
-            v-for="m in organization?.members"
-            :key="m.id"
-            :data-testid="`member-row-${m.user.email}`"
-          >
-            <TableCell>
-              {{ m.user.email }}
-            </TableCell>
-            <TableCell class="text-right">
-              <Badge variant="soft">{{ m.role }}</Badge>
-            </TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-    </div>
+    <MembersTable
+      :members="members"
+      :current-user-id="currentUserId"
+      :can-manage="can({ member: ['update'] })"
+      :is-owner="myRole === 'owner'"
+      :busy-id="busyId"
+      @change-role="changeRole"
+      @remove="removeMember"
+      @transfer="transferOwnership"
+      @leave="leave"
+    />
 
     <div
       v-if="pendingInvitations.length"

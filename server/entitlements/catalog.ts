@@ -6,9 +6,9 @@ import { TEST_FEATURE } from "./test-feature";
  * other build the branch below is removed with the test feature, and `pnpm check:bundle` fails if
  * its names are still in the output.
  */
-declare const __CTXFLOW_TEST_FEATURES__: boolean;
+declare const __CTXFLOW_TEST_BUILD__: boolean;
 
-const active: readonly FeatureDef[] = __CTXFLOW_TEST_FEATURES__
+const active: readonly FeatureDef[] = __CTXFLOW_TEST_BUILD__
   ? [...FEATURES, TEST_FEATURE]
   : FEATURES;
 

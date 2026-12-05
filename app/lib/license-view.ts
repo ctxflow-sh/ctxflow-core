@@ -115,37 +115,6 @@ export function activationFailure(
   }
 }
 
-/** Why a request was refused for the plan: a feature that is off, or a limit that is reached. */
-export type GateReason =
-  | { kind: "feature"; feature: string }
-  | { kind: "limit"; limit: string; max: number };
-
-const gateBody = z.object({
-  data: z.object({
-    data: z.discriminatedUnion("code", [
-      z.object({
-        code: z.literal("feature_not_licensed"),
-        feature: z.string(),
-      }),
-      z.object({
-        code: z.literal("limit_reached"),
-        limit: z.string(),
-        max: z.number(),
-      }),
-    ]),
-  }),
-});
-
-/** Reads a 403 `feature_not_licensed` or a 409 `limit_reached` from a failed request; null for any other error. */
-export function gateReason(error: unknown): GateReason | null {
-  const parsed = gateBody.safeParse(error);
-  if (!parsed.success) return null;
-  const body = parsed.data.data.data;
-  return body.code === "feature_not_licensed"
-    ? { kind: "feature", feature: body.feature }
-    : { kind: "limit", limit: body.limit, max: body.max };
-}
-
 /** Where the activation token waits while the user signs in (this browser only, never sent to the server). */
 const ACTIVATION_TOKEN_KEY = "ctxflow:license-activation-token";
 

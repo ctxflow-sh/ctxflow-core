@@ -1,6 +1,6 @@
 {
-  "id": "83e2c990-ec25-4997-aac2-00c8e736df06",
-  "prevId": "b55aaf47-f802-4b26-9f8d-db57ec0c0e35",
+  "id": "0081e9c8-11b5-4880-b41d-00ec8432204a",
+  "prevId": "7aa62e42-503c-4a88-a91c-9f24e5e002f0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5537,6 +5537,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -5613,6 +5619,52 @@
       },
       "isRLSEnabled": false
     },
+    "public.organization_deletion": {
+      "name": "organization_deletion",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "organization_deletion_tenant_id_organization_id_fk": {
+          "name": "organization_deletion_tenant_id_organization_id_fk",
+          "tableFrom": "organization_deletion",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.project": {
       "name": "project",
       "schema": "",
@@ -5661,6 +5713,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 30
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -5717,6 +5775,118 @@
         "project_text_retention_ck": {
           "name": "project_text_retention_ck",
           "value": "\"project\".\"text_retention_days\" between 1 and 3650"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.purge_audit": {
+      "name": "purge_audit",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "environment_id": {
+          "name": "environment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purged_at": {
+          "name": "purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "row_counts": {
+          "name": "row_counts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "complete": {
+          "name": "complete",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "purge_audit_tenant_idx": {
+          "name": "purge_audit_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "requested_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "purge_audit_event_ck": {
+          "name": "purge_audit_event_ck",
+          "value": "\"purge_audit\".\"event\" in ('requested', 'purged')"
+        },
+        "purge_audit_scope_ck": {
+          "name": "purge_audit_scope_ck",
+          "value": "\"purge_audit\".\"scope\" in ('environment', 'project', 'organization')"
         }
       },
       "isRLSEnabled": false
@@ -7238,6 +7408,39 @@
           "method": "btree",
           "with": {}
         },
+        "span_text_export_idx": {
+          "name": "span_text_export_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "span_text_live_idx": {
           "name": "span_text_live_idx",
           "columns": [
@@ -7764,220 +7967,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "licensing.instance": {
-      "name": "instance",
-      "schema": "licensing",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "max_seen_now": {
-          "name": "max_seen_now",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lock_until": {
-          "name": "lock_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_owner": {
-          "name": "lock_owner",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_attempt_at": {
-          "name": "last_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clock_skew_seconds": {
-          "name": "clock_skew_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "instance_singleton_ck": {
-          "name": "instance_singleton_ck",
-          "value": "\"licensing\".\"instance\".\"singleton\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "licensing.instance_license": {
-      "name": "instance_license",
-      "schema": "licensing",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "cert_raw": {
-          "name": "cert_raw",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "license_id": {
-          "name": "license_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iat": {
-          "name": "iat",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "renewal_token": {
-          "name": "renewal_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_renewed_at": {
-          "name": "last_renewed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "instance_license_singleton_ck": {
-          "name": "instance_license_singleton_ck",
-          "value": "\"licensing\".\"instance_license\".\"singleton\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "licensing.license_iat_seen": {
-      "name": "license_iat_seen",
-      "schema": "licensing",
-      "columns": {
-        "license_id": {
-          "name": "license_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "max_iat": {
-          "name": "max_iat",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "licensing.org_license": {
-      "name": "org_license",
-      "schema": "licensing",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "cert_raw": {
-          "name": "cert_raw",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "license_id": {
-          "name": "license_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iat": {
-          "name": "iat",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "org_license_org_id_organization_id_fk": {
-          "name": "org_license_org_id_organization_id_fk",
-          "tableFrom": "org_license",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -8019,9 +8008,7 @@
       ]
     }
   },
-  "schemas": {
-    "licensing": "licensing"
-  },
+  "schemas": {},
   "sequences": {},
   "roles": {},
   "policies": {},

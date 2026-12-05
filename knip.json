@@ -22,14 +22,12 @@
     "workers/entry.ts": ["unlisted"],
     "server/db/schema/*.ts": ["exports"],
     "shared/license.ts": ["exports", "types"],
-    "server/entitlements/resolve.ts": ["exports"],
-    "server/utils/require-feature.ts": ["exports"]
+    "app/components/app/FeatureGate.vue": ["files"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",
     "server/db/migrations/**",
-    "app/components/ui/**",
-    "app/composables/useEntitlements.ts"
+    "app/components/ui/**"
   ]
 }

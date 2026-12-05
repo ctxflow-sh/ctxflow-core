@@ -1,3 +1,4 @@
+import { envSeconds } from "../utils/env";
 import type { CertPayload, LicenseStatus } from "#shared/license";
 import { activeKeyring } from "./keyring";
 import { loadSnapshot, nowSeconds, statusOf } from "./service";
@@ -48,7 +49,7 @@ async function payloadOf(
 
 /**
  * License status and verified cert payload for the hot path (`requireFeature`): kept in memory per
- * node and re-read from the database at most every `licenseCacheSeconds` (60). The signature is
+ * node and re-read from the database at most every `CTXFLOW_LICENSE_CACHE_SECONDS` (60). The signature is
  * verified again only when the stored cert changes; the state is recomputed from `exp` and the
  * clock on every call, so it moves to `grace` and `expired` without a read. The payload is null
  * without a valid cert.
@@ -59,7 +60,7 @@ export async function getLicenseCert(): Promise<{
   /** Highest clock reading this instance saw (epoch seconds): the state of an org cert uses it too. */
   maxSeenNow: number;
 }> {
-  const ttlMs = useRuntimeConfig().licenseCacheSeconds * 1000;
+  const ttlMs = envSeconds("CTXFLOW_LICENSE_CACHE_SECONDS", 60) * 1000;
   if (cached === undefined || Date.now() - cached.at >= ttlMs) {
     const snapshot = await loadSnapshot(useDb());
     cached = { at: Date.now(), snapshot, payload: await payloadOf(snapshot) };

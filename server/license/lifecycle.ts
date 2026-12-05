@@ -1,3 +1,4 @@
+import pkg from "../../package.json" with { type: "json" };
 import { eq, sql } from "drizzle-orm";
 import {
   RENEW_INTERVAL_SECONDS,
@@ -44,7 +45,7 @@ function callFields(instanceId: string): {
   return {
     instance_id: instanceId,
     domain,
-    version: useRuntimeConfig().appVersion,
+    version: pkg.version,
   };
 }
 

@@ -93,7 +93,7 @@ const gates: { label: string; error: unknown; canManage: boolean }[] = [
   },
   {
     label: "limit_reached · admin",
-    error: refused({ code: "limit_reached", limit: "max_projects", max: 3 }),
+    error: refused({ code: "limit_reached", limit: "export.per_day", max: 3 }),
     canManage: true,
   },
 ];
@@ -117,7 +117,7 @@ const orgPlans: {
     entitlements: {
       plan: "plan_a",
       features: orgFeatures,
-      limits: { max_members: 10, max_projects: 3 },
+      limits: { "spans.per_month": 10000, "export.per_day": 3 },
       license: {
         scope: "org",
         plan: "plan_a",
@@ -133,7 +133,7 @@ const orgPlans: {
     entitlements: {
       plan: "plan_a",
       features: orgFeatures,
-      limits: { max_members: 10 },
+      limits: { "spans.per_month": 10000 },
       license: {
         scope: "org",
         plan: "plan_a",

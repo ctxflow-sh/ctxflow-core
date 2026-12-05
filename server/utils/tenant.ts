@@ -124,13 +124,20 @@ export function withEnvironment<T>(
   });
 }
 
-/** 404 unless `projectId` is a project of the caller's tenant, checked on `tx`. */
+/**
+ * 404 unless `projectId` is a live project of the caller's tenant, checked on `tx`. With
+ * `lock: true` the row is also locked `FOR SHARE` until the end of the transaction: a concurrent
+ * soft delete of the project (`ctxflow_mark_deleted`) then waits for it, or, when it came first,
+ * the row is re-checked after the wait, found hidden and the call is a 404. Use it before
+ * inserting a child that the delete would otherwise miss (the foreign key check skips RLS).
+ */
 export async function assertProjectInTenant(
   tx: TenantTx,
   tenantId: string,
   projectId: string,
+  options: { lock?: boolean } = {},
 ): Promise<void> {
-  const [parent] = await tx
+  const query = tx
     .select({ id: schema.project.id })
     .from(schema.project)
     .where(
@@ -139,6 +146,7 @@ export async function assertProjectInTenant(
         eq(schema.project.id, projectId),
       ),
     );
+  const [parent] = options.lock ? await query.for("share") : await query;
   if (!parent) {
     throw createError({ statusCode: 404, statusMessage: "Project not found" });
   }

@@ -44,7 +44,7 @@ async function startCore(
       { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },
     ]),
     CTXFLOW_LICENSE_SERVER_URL: stub.baseUrl,
-    NUXT_LICENSE_CACHE_SECONDS: String(cacheSeconds),
+    CTXFLOW_LICENSE_CACHE_SECONDS: String(cacheSeconds),
     CTXFLOW_INSTANCE_ADMINS: adminEmail,
     ...env,
   });
