@@ -139,7 +139,7 @@ export const evidenceChainHead = pgTable(
  * Floor of a chain after a retention cut (ADR-021): the `seq` and `hash` of the last deleted
  * event, so the first remaining row (`prev_hash` = floor `hash`) still links to it, and the
  * `received_at` of that event. One row per chain, written only by `ctxflow_ledger_trim` (migration
- * 0075); the app role can only read it. Absent for a chain that never had a cut.
+ * 0076); the app role can only read it. Absent for a chain that never had a cut.
  */
 export const evidenceChainFloor = pgTable(
   "evidence_chain_floor",

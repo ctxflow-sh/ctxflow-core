@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   getRaw,
   ingestFixture,
+  ingestFixtureInto,
   sendJson,
   startServer,
   type RunningServer,
@@ -106,9 +107,8 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
 
     // Batch 2 arrives today with the same content (the same resources and scopes) under new ids,
     // except the spans of the crossing trace, which keep their ids.
-    await ingestFixture(admin, server, "ctxobs", {
+    await ingestFixtureInto(admin, server, tenant, "ctxobs", {
       observe: true,
-      into: tenant,
       transform: (body) => {
         const fresh = (id: string | undefined) =>
           id === undefined || id === "" ? id : `dead${id.slice(4)}`;
@@ -266,8 +266,7 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
     await expectChainVerifies(cookie, tenant, oldSeq, headSeq);
 
     // The chain still takes appends after a cut (the head guard), and verifies again.
-    await ingestFixture(admin, server, "ctxobs", {
-      into: tenant,
+    await ingestFixtureInto(admin, server, tenant, "ctxobs", {
       transform: renewIds("beef"),
     });
     const [headLater] = await admin<{ seq: string }[]>`

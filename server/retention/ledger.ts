@@ -14,7 +14,7 @@
  *    lost their turn (`deriveSignals`: exact, incremental).
  * 2. `evidence_link` rows with `seq <= S` and the aggregates they justified.
  * 3. `span_text`, `span_projection` and `normalize_skipped` rows with `seq <= S`.
- * 4. The ledger rows, through `ctxflow_ledger_trim` (migration 0075): `SECURITY DEFINER`, owned by
+ * 4. The ledger rows, through `ctxflow_ledger_trim` (migration 0076): `SECURITY DEFINER`, owned by
  *    `ctxflow_purger`, stores the floor `(seq, hash)` of the last deleted event in the same call
  *    that deletes, and refuses anything newer than the cut. The app role has no DELETE on the ledger.
  *
@@ -50,7 +50,7 @@
  * way (one backlog does not starve the others of its batch budget), and stops at the deadline of
  * the run (Workers).
  */
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import {
   artifact,
@@ -75,7 +75,8 @@ import type { LedgerContext } from "../ledger";
 import { log } from "../log";
 import { inChain } from "../normalize/store";
 import { deriveSignals } from "../normalize/signals";
-import { inProject, rotated, rotatedTenantIds } from "../text/sweep";
+import { inProject, rotatedTenantIds } from "../text/sweep";
+import { rotated } from "../utils/rotated";
 import { deadlineReached } from "../utils/request-scope";
 import { withTenant, type TenantTx } from "../utils/tenant";
 
@@ -123,7 +124,13 @@ function dueCuts(tenantId: string): Promise<Cut[]> {
           days: environment.ledgerRetentionDays,
         })
         .from(environment)
-        .where(eq(environment.tenantId, tenantId));
+        .where(
+          and(
+            eq(environment.tenantId, tenantId),
+            // A deleted environment belongs to the purge (ADR-021).
+            isNull(environment.deletedAt),
+          ),
+        );
       const withRetention = envs.flatMap((e) =>
         e.days === null ? [] : [{ ...e, days: e.days }],
       );

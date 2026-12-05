@@ -114,13 +114,6 @@ async function expireBatch(tenantId: string, p: Retention): Promise<number> {
   return rows.length;
 }
 
-/** The list rotated to start at `minute mod length`, so each element leads a run in turn. */
-export function rotated<T>(list: readonly T[], minute: number): T[] {
-  if (list.length === 0) return [];
-  const start = minute % list.length;
-  return [...list.slice(start), ...list.slice(0, start)];
-}
-
 /** Ids of every organization (not under RLS), rotated to start at one that changes every minute. */
 export async function rotatedTenantIds(): Promise<string[]> {
   const tenants = await useDb()
