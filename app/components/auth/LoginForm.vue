@@ -18,7 +18,8 @@ type LoginErrorCode =
   | "email_failed"
   | "rate_limited"
   | "expired"
-  | "unverified_email";
+  | "unverified_email"
+  | "load_failed";
 
 const props = withDefaults(
   defineProps<{
@@ -56,6 +57,7 @@ const emit = defineEmits<{
 }>();
 
 const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
+  load_failed: "Could not load the sign-in page. Please reload.",
   cancelled: "Sign-in was cancelled. Please try again.",
   failed: "Sign-in failed. Please try again.",
   email_failed:

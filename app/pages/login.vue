@@ -9,7 +9,9 @@ useHead({ title: "Sign in · ctxflow" });
 const route = useRoute();
 const { data: providers } = await useFetch("/api/auth-providers");
 
-const { data: legal } = await useFetch("/api/legal");
+const { data: legal, error: legalError } = await useFetch("/api/legal");
+// Fail closed: without the terms settings the page cannot tell whether acceptance is required.
+const legalFailed = computed(() => legalError.value != null);
 const termsUrl = legal.value?.termsUrl ?? "";
 const privacyUrl = legal.value?.privacyUrl ?? "";
 const termsVersion = legal.value?.termsVersion ?? "";
@@ -54,6 +56,7 @@ const OAUTH_UNVERIFIED = new Set([
   "account_not_linked",
 ]);
 const error = computed(() => {
+  if (legalFailed.value) return "load_failed";
   if (failure.value !== undefined) return failure.value;
   const code = route.query.error;
   if (typeof code !== "string") return undefined;
@@ -117,7 +120,7 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
     v-model:accepted="accepted"
     :error="error"
     :sent="sent"
-    :pending="pending"
+    :pending="pending || legalFailed"
     :terms-url="termsUrl"
     :privacy-url="privacyUrl"
     :google-enabled="providers?.google ?? false"
