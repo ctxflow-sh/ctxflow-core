@@ -8,7 +8,8 @@ import { plural } from "@/lib/format";
 defineProps<{
   name: string;
   memberCount: number;
-  impact: DeleteImpact;
+  /** Null until the impact has loaded. */
+  impact: DeleteImpact | null;
   now: number;
   /** Owner or admin: may rename. */
   canManage: boolean;
@@ -18,6 +19,8 @@ defineProps<{
   deleting?: boolean;
 }>();
 defineEmits<{ rename: [name: string]; delete: [] }>();
+/** Open state of the delete confirmation, so the page can load the impact when it opens. */
+const confirmOpen = defineModel<boolean>("open", { default: false });
 </script>
 
 <template>
@@ -51,6 +54,7 @@ defineEmits<{ rename: [name: string]; delete: [] }>();
     </NuxtLink>
 
     <DangerZone
+      v-model:open="confirmOpen"
       scope="organization"
       :name="name"
       :impact="impact"

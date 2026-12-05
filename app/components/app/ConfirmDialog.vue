@@ -25,6 +25,8 @@ const props = withDefaults(
     expected?: string;
     confirmLabel?: string;
     loading?: boolean;
+    /** Blocks the confirm button without a spinner (something it depends on has not loaded). */
+    confirmDisabled?: boolean;
     /** Prefix of the test ids. */
     testid?: string;
   }>(),
@@ -33,6 +35,7 @@ const props = withDefaults(
     expected: undefined,
     confirmLabel: "Delete",
     loading: false,
+    confirmDisabled: false,
     testid: "confirm",
   },
 );
@@ -48,7 +51,8 @@ const matches = computed(
 );
 
 function submit(): void {
-  if (matches.value && !props.loading) emit("confirm");
+  if (matches.value && !props.loading && !props.confirmDisabled)
+    emit("confirm");
 }
 </script>
 
@@ -101,7 +105,7 @@ function submit(): void {
           <Button
             type="submit"
             variant="destructive"
-            :disabled="!matches || loading"
+            :disabled="!matches || loading || confirmDisabled"
             :data-testid="`${testid}-submit`"
           >
             <Loader2Icon v-if="loading" class="animate-spin" />

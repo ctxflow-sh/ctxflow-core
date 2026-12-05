@@ -12,7 +12,7 @@ import {
   type PurgeIds,
   type PurgeScope,
 } from "#shared/purge";
-import { withTenant } from "../utils/tenant";
+import { withTenant, type TenantTx } from "../utils/tenant";
 
 const DAY_MS = 86_400_000;
 
@@ -43,6 +43,34 @@ function argsOf(scope: PurgeScope, ids: PurgeIds[PurgeScope]) {
 }
 
 /**
+ * `markDeleted` on a transaction where `app.tenant_id` is already set (`withTenant`, or
+ * `organization.ts` for callers outside a request). Returns null when the live target does not
+ * exist. Use it to put more writes in the same transaction as the mark.
+ */
+export async function markDeletedIn<S extends PurgeScope>(
+  tx: TenantTx,
+  scope: S,
+  ids: PurgeIds[S],
+  requestedBy: string,
+): Promise<MarkedDeleted | null> {
+  const { projectId, environmentId } = argsOf(scope, ids);
+  const [row] = await tx.execute(
+    sql`select ctxflow_mark_deleted(${scope}, ${ids.tenantId}, ${projectId}, ${environmentId}, ${requestedBy}) as at`,
+  );
+  const { at } = markedRow.parse(row);
+  if (at === null) return null;
+  return {
+    deletedAt: at,
+    purgeAfter: new Date(at.getTime() + PURGE_GRACE_DAYS * DAY_MS),
+  };
+}
+
+/** The 404 of a target that is missing or already deleted. */
+export function notFoundError(scope: PurgeScope) {
+  return createError({ statusCode: 404, statusMessage: NOT_FOUND[scope] });
+}
+
+/**
  * Marks the target deleted and returns when it becomes purgeable. `ids.tenantId` is the caller's
  * tenant (the function refuses any other). A target that is missing or already deleted is a 404.
  * Deleting a project or an organization marks every environment under it, so each one is purged
@@ -53,18 +81,9 @@ export function markDeleted<S extends PurgeScope>(
   ids: PurgeIds[S],
   requestedBy: string,
 ): Promise<MarkedDeleted> {
-  const { projectId, environmentId } = argsOf(scope, ids);
   return withTenant({ tenantId: ids.tenantId }, async (tx) => {
-    const [row] = await tx.execute(
-      sql`select ctxflow_mark_deleted(${scope}, ${ids.tenantId}, ${projectId}, ${environmentId}, ${requestedBy}) as at`,
-    );
-    const { at } = markedRow.parse(row);
-    if (at === null) {
-      throw createError({ statusCode: 404, statusMessage: NOT_FOUND[scope] });
-    }
-    return {
-      deletedAt: at,
-      purgeAfter: new Date(at.getTime() + PURGE_GRACE_DAYS * DAY_MS),
-    };
+    const marked = await markDeletedIn(tx, scope, ids, requestedBy);
+    if (marked === null) throw notFoundError(scope);
+    return marked;
   });
 }

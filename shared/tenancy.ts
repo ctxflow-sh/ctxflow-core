@@ -25,7 +25,7 @@ export const transferOwnershipSchema = z.object({
   memberId: z.string().min(1),
 });
 
-/** Body of `POST /api/projects`. */
+/** Body of `POST /api/projects` and of `PATCH /api/projects/:id` (rename: the slug is the stable identifier and stays). */
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
@@ -74,7 +74,7 @@ export const environmentSettingsPatchSchema = z.object({
     .nullable(),
 });
 
-/** Body of `POST /api/projects/:id/environments`. */
+/** Body of `POST /api/projects/:id/environments` and of `PATCH .../environments/:environmentId` (rename: the slug stays). */
 export const createEnvironmentSchema = z.object({
   name: z.string().trim().min(1).max(40),
 });

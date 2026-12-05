@@ -12,7 +12,7 @@ export const statement = {
 export const ac = createAccessControl(statement);
 
 /** Roles in descending privilege order. */
-const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
+export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
 export type OrgRole = (typeof ORG_ROLES)[number];
 
 const viewerStatements = {
@@ -58,4 +58,16 @@ export const roles = { owner, admin, member, viewer };
 /** Narrows a stored role string to a known role, or null. */
 export function parseOrgRole(value: string | null | undefined): OrgRole | null {
   return ORG_ROLES.find((r) => r === value) ?? null;
+}
+
+/** Counts role values (a stored role may be comma-separated: its first role counts) by role. */
+export function countByRole(
+  values: readonly string[],
+): Partial<Record<OrgRole, number>> {
+  const counts: Partial<Record<OrgRole, number>> = {};
+  for (const value of values) {
+    const role = parseOrgRole(value.split(",")[0]);
+    if (role !== null) counts[role] = (counts[role] ?? 0) + 1;
+  }
+  return counts;
 }
