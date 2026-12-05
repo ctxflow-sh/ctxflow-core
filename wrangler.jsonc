@@ -24,6 +24,8 @@
     },
   ],
   "send_email": [{ "name": "EMAIL" }],
+  // The named limits (README "Limits": NUXT_LIMITS_SPANS_PER_MONTH, NUXT_LIMITS_SPANS_HARD_CAP_FACTOR,
+  // NUXT_LIMITS_EXPORT_PER_DAY) are set by the Cloud deployment as vars or secrets. No figures in the repo.
   "vars": {
     "NODE_ENV": "production",
     "BETTER_AUTH_URL": "https://app.ctxflow.sh",

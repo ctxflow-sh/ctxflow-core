@@ -17,6 +17,8 @@ import {
   project,
   spanText,
 } from "../../../db/schema";
+import { nextUtcDayStart, retryAfterSeconds } from "#shared/limits";
+import { consumeDaily } from "../../../limits";
 import { log } from "../../../log";
 import { holdUntilSettled } from "../../../utils/request-scope";
 
@@ -256,6 +258,22 @@ export default defineEventHandler(async (event) => {
     };
     return { manifest: line, cut };
   });
+
+  // `export.per_day`: counted once the project is known and the stream is about to start. A stream
+  // that fails afterwards still counts (it read the data; retries must not bypass the limit).
+  if (!(await consumeDaily(ctx.tenantId, "export.per_day", exportedAt))) {
+    setResponseHeader(
+      event,
+      "retry-after",
+      retryAfterSeconds(exportedAt, nextUtcDayStart(exportedAt)),
+    );
+    throw createError({
+      statusCode: 429,
+      statusMessage: "Too Many Requests",
+      message:
+        "Daily export limit reached for this organization. Try again after 00:00 UTC.",
+    });
+  }
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const writer = writable.getWriter();

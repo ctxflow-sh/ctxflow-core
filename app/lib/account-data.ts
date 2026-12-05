@@ -68,8 +68,8 @@ export interface EndUserCounts {
 export interface VolumeUsage {
   spans: number;
   quota: number;
-  /** Spans at which `/v1/traces` answers 429. */
-  hardCap: number;
+  /** Spans at which `/v1/traces` answers 429; null when the limit has no hard cap. */
+  hardCap: number | null;
   /** ISO time when the counter resets (start of next month). */
   resetsAt: string;
 }

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  date,
   foreignKey,
   index,
   jsonb,
@@ -159,4 +160,40 @@ export const evidenceChainFloor = pgTable(
       t,
     ).onDelete("cascade"),
   ],
+);
+
+/**
+ * Spans ingested per chain and UTC month (0.4.0 volume). Upserted in the transaction of
+ * `appendSpans`; the organization's month total is the sum over its rows. RLS by tenant only
+ * (the total spans projects); migration 0077.
+ */
+export const usageCounter = pgTable(
+  "usage_counter",
+  {
+    ...chainKey,
+    /** First day of the UTC month. */
+    month: date("month", { mode: "string" }).notNull(),
+    spans: bigint("spans", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.tenantId, t.projectId, t.environmentId, t.month],
+    }),
+    environmentFk("usage_counter_environment_fk", t).onDelete("cascade"),
+  ],
+);
+
+/**
+ * Uses of a named limit per organization and UTC period (e.g. `export.per_day` by day). Generic:
+ * a new rate limit adds a name, not a table. RLS by tenant; migration 0077.
+ */
+export const limitCounter = pgTable(
+  "limit_counter",
+  {
+    tenantId: text("tenant_id").notNull(),
+    name: text("name").notNull(),
+    period: date("period", { mode: "string" }).notNull(),
+    used: bigint("used", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.name, t.period] })],
 );

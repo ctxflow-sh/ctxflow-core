@@ -15,6 +15,7 @@ import {
   evidenceChainHead,
   evidenceEvent,
 } from "../db/schema";
+import { countSpans } from "../limits/usage";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import {
   canonicalJson,
@@ -278,6 +279,10 @@ export function appendSpans(
           .update(evidenceChainHead)
           .set({ seq, hash: prevHash })
           .where(chainFilter(ctx));
+      }
+      // Same transaction and under the head lock, so the month counter never drifts from the chain.
+      if (prepared.spans.length > 0) {
+        await countSpans(tx, ctx, receivedAt, prepared.spans.length);
       }
       if (onAppend !== undefined) {
         // Spans are the last events of the batch, in batch order.

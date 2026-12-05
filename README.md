@@ -157,6 +157,20 @@ CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://ctxflow_app:
 
 `--host` keeps the request `Host`/`Origin` as `localhost:8787` (by default `wrangler dev` rewrites it to the route's domain, and Better Auth rejects the origin). Local Hyperdrive is a plain TCP proxy: it does not reproduce transaction pooling. The `send_email` binding runs in a simulator that writes the message to `.wrangler/tmp/email/`.
 
+### Limits
+
+The code carries no figures, only stable limit names (`shared/limits.ts`, ADR-022 point 10). The value of each comes from runtime configuration, read by `getLimit(name)` (`server/limits/`); **no value means no limit** (the self-hosted default). A value that is set and is not a positive number stops the request. From 0.6.0 the plan or the licence certificate will fill the same names; the code that enforces them does not change.
+
+| Limit                   | Environment variable                | Effect                                                                                                                                                                                                                                                            |
+| ----------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `spans.per_month`       | `NUXT_LIMITS_SPANS_PER_MONTH`       | Spans an organization may ingest per UTC month (the quota). Over it, every page of the app shows a banner that cannot be closed; data is still stored.                                                                                                            |
+| `spans.hard_cap_factor` | `NUXT_LIMITS_SPANS_HARD_CAP_FACTOR` | Hard cap = `spans.per_month` x factor (may be a decimal). At or over it, `POST /v1/traces` answers 429 (OTLP status body, code 8, in the request's format) with `Retry-After` until the first day of next month (UTC). No factor, or no quota, means no hard cap. |
+| `export.per_day`        | `NUXT_LIMITS_EXPORT_PER_DAY`        | Manual project exports an organization may start per UTC day. Over it, `GET /api/projects/:projectId/export` answers 429 with `Retry-After` until the next UTC midnight. An export counts when its stream starts; a stream that then fails still counts.          |
+
+Counting. `usage_counter (tenant_id, project_id, environment_id, month, spans)` (migration `0077`) is upserted in the transaction of `appendSpans`, under the lock of the chain head, so it never drifts from the ledger and adds no contention (one row per environment). The organization's month total is the sum of its rows (`GET /api/usage`, any member: `{ month, spans, quota, hardCap, resetsAt }`, contract in `shared/limits.ts`). The hard cap is checked before the append, with one query, only when both `spans.per_month` and `spans.hard_cap_factor` are set; the request that crosses the cap is stored whole, the next ones are refused, so nothing below the cap is lost. Rate limits use the generic `limit_counter (tenant_id, name, period, used)`: a new per-period limit adds a name, not a table.
+
+On Cloudflare Workers set the variables as `vars` (or secrets) of the Cloud deployment; `wrangler.jsonc` holds no figures.
+
 ### Auth
 
 [Better Auth](https://better-auth.com) with the Drizzle adapter (ADR-004): email magic link, Google and GitHub OAuth (an OAuth sign-up needs an email the provider verified: otherwise no user is created and the login page says so; an invitation is accepted only by a verified email, `requireEmailVerificationOnInvitation`) and the organization plugin (see Tenancy). Handler at `/api/auth/*`; the session lives in an HttpOnly cookie. A global route middleware sends signed-out users to `/login` and signed-in users away from it.
