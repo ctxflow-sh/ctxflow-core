@@ -8,6 +8,22 @@ export const organizationNameSchema = z
   .max(80)
   .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u, "Invalid characters in the name");
 
+/**
+ * Fields of the Better Auth member endpoints (`update-member-role`, `remove-member`, `leave`)
+ * that the server checks for R1 and R1b before the endpoint runs.
+ */
+export const memberChangeBodySchema = z.object({
+  organizationId: z.string().min(1).optional(),
+  memberId: z.string().min(1).optional(),
+  memberIdOrEmail: z.string().min(1).optional(),
+  role: z.union([z.string(), z.array(z.string())]).optional(),
+});
+
+/** Body of `POST /api/organization/transfer-ownership`. */
+export const transferOwnershipSchema = z.object({
+  memberId: z.string().min(1),
+});
+
 /** Body of `POST /api/projects`. */
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),

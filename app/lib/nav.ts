@@ -19,6 +19,7 @@ import {
   MessagesSquare,
   Radio,
   RefreshCw,
+  Settings,
   Users,
   Workflow,
   Wrench,
@@ -111,6 +112,12 @@ export interface OrganizationNavItem {
 /** Organization links of the sidebar footer. */
 export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
   { id: "members", href: "/members", label: "Members", icon: Users },
+  {
+    id: "organization",
+    href: "/organization",
+    label: "Organization",
+    icon: Settings,
+  },
   { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
   { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
@@ -142,6 +149,7 @@ export function activeNavId(
     if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
+  if (path === "/organization") return "organization";
   if (path === "/members" || path.startsWith("/members/")) return "members";
   if (path === "/" || path === "/projects" || path.startsWith("/projects/"))
     return "projects";
