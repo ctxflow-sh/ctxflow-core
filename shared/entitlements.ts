@@ -50,6 +50,15 @@ function defineFeatures<const T extends readonly FeatureDef[]>(
  */
 export const FEATURES = defineFeatures([]);
 
+/** What the grant seam returns; limits with a name that is not a `LimitName` are dropped later. */
+export const grantedEntitlementsSchema = z.object({
+  plan: z.string().min(1),
+  features: z.array(z.string()),
+  limits: z.record(z.string(), z.number().positive().finite()),
+});
+
+export type GrantedEntitlements = z.infer<typeof grantedEntitlementsSchema>;
+
 /** Body of `GET /api/entitlements`. A limit that is absent has no limit. */
 export const entitlementsResponseSchema = z.object({
   /** Name of the plan. */
@@ -63,7 +72,7 @@ export const entitlementsResponseSchema = z.object({
 export type EntitlementsResponse = z.infer<typeof entitlementsResponseSchema>;
 
 /** `data` of a refused request: 403 `feature_not_licensed` or 409 `limit_reached`. */
-const gateErrorSchema = z.discriminatedUnion("code", [
+export const gateErrorSchema = z.discriminatedUnion("code", [
   z.object({ code: z.literal("feature_not_licensed"), feature: z.string() }),
   z.object({
     code: z.literal("limit_reached"),
@@ -78,11 +87,7 @@ const fetchErrorSchema = z.object({
   data: z.object({ data: gateErrorSchema }),
 });
 
-/**
- * The refusal behind a failed `$fetch` (its error), or null when the error is any other.
- *
- * @public
- */
+/** The refusal behind a failed `$fetch`, or null. @public */
 export function gateReason(error: unknown): GateError | null {
   const parsed = fetchErrorSchema.safeParse(error);
   return parsed.success ? parsed.data.data.data : null;

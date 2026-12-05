@@ -1,7 +1,11 @@
 import { spawn } from "node:child_process";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { entitlementsResponseSchema } from "../../shared/entitlements";
+import { z } from "zod";
+import {
+  entitlementsResponseSchema,
+  gateErrorSchema,
+} from "../../shared/entitlements";
 import { getRaw, startServer, type RunningServer } from "./harness.ts";
 import { builtServerEnv } from "../support/server.ts";
 import { AUTH_SECRET, seedSession, seedTenant } from "./seed.ts";
@@ -10,6 +14,10 @@ import { AUTH_SECRET, seedSession, seedTenant } from "./seed.ts";
 const FEATURE = "ctxflow_test_paid_feature";
 const PAID_ROUTE = "/api/_test/paid-feature";
 const LIMIT_ROUTE = "/api/_test/limit";
+
+/** Error body of a refused request, as `createError` sends it. */
+const errorSchema = z.object({ statusMessage: z.string() });
+const refusalSchema = z.object({ data: gateErrorSchema });
 
 let admin: postgres.Sql;
 /** Server with the named limits unset. */
@@ -65,8 +73,7 @@ describe("entitlements over HTTP", () => {
   it("requireFeature fails closed: 403 feature_not_licensed on the free plan", async () => {
     const res = await getRaw(plain, cookie, PAID_ROUTE);
     expect(res.status).toBe(403);
-    const body = (await res.json()) as { data?: unknown };
-    expect(body.data).toEqual({
+    expect(refusalSchema.parse(await res.json()).data).toEqual({
       code: "feature_not_licensed",
       feature: FEATURE,
     });
@@ -82,7 +89,7 @@ describe("entitlements over HTTP", () => {
     expect((await at(2)).status).toBe(200);
     const res = await at(3);
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { data?: unknown }).data).toEqual({
+    expect(refusalSchema.parse(await res.json()).data).toEqual({
       code: "limit_reached",
       limit: "export.per_day",
       max: 3,
@@ -111,9 +118,9 @@ describe("entitlements over HTTP", () => {
     ] as const) {
       const res = await getRaw(plain, session, path);
       expect(res.status).toBe(403);
-      expect(
-        ((await res.json()) as { statusMessage?: string }).statusMessage,
-      ).toBe("Not a member of the active organization");
+      expect(errorSchema.parse(await res.json()).statusMessage).toBe(
+        "Not a member of the active organization",
+      );
     }
   });
 });

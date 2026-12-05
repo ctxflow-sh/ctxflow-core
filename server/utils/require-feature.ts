@@ -16,18 +16,7 @@ async function check(event: H3Event, name: string): Promise<void> {
   }
 }
 
-/**
- * Throws 403 `{ code: "feature_not_licensed", feature }` unless the paid feature is on for the
- * request: it fails closed. It reads the session and, when the session has an active organization,
- * checks membership. An always-free name is a programming error: the type rejects a literal and
- * this throws for any other string. Never call it on `/v1/traces`.
- *
- * Which refusal to use: a feature that is off answers 403 `feature_not_licensed` (this function).
- * A count limit that is full answers 409 `limit_reached` (`checkLimit`). A rate or volume limit
- * (ingest, export) answers 429 with `Retry-After`.
- *
- * @public
- */
+/** Throws 403 `feature_not_licensed` unless the paid feature is on. @public */
 export function requireFeature<N extends string>(
   event: H3Event,
   name: N & Gateable<N>,

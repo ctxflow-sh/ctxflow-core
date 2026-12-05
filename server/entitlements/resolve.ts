@@ -1,4 +1,7 @@
 import type { H3Event } from "h3";
+import { grantedEntitlementsSchema } from "#shared/entitlements";
+import type { LimitName } from "#shared/limits";
+import { log } from "../log";
 import { LIMIT_NAMES, getLimit as namedLimit } from "../limits/get-limit";
 import { requireSession } from "../utils/require-session";
 import { requireTenant } from "../utils/require-permission";
@@ -29,6 +32,9 @@ function freePlan(): Entitlements {
   return { plan: "free", features: [], limits: configuredLimits() };
 }
 
+/** Set after the first invalid grant, so it is logged once. */
+let grantWarned = false;
+
 /**
  * Entitlements of a request. The session is read first (401); a session with an active
  * organization is always membership-checked (`requireTenant`: 409 or 403), on every path, so a
@@ -40,8 +46,20 @@ export async function getEntitlements(event: H3Event): Promise<Entitlements> {
   const tenantId = auth.session.activeOrganizationId
     ? (await requireTenant(event, auth)).tenantId
     : null;
-  const granted = await grantedEntitlements(event, tenantId);
-  if (granted === null) return freePlan();
+  const raw = await grantedEntitlements(event, tenantId);
+  if (raw === null) return freePlan();
+  const parsed = grantedEntitlementsSchema.safeParse(raw);
+  if (!parsed.success) {
+    // Fail closed: an invalid grant gives the free plan.
+    if (!grantWarned) {
+      grantWarned = true;
+      log.error("entitlements: invalid grant", {
+        issues: parsed.error.issues.length,
+      });
+    }
+    return freePlan();
+  }
+  const granted = parsed.data;
   const known = new Set(activeFeatures().map((feature) => feature.name));
   const limitNames: readonly string[] = LIMIT_NAMES;
   return {
@@ -61,19 +79,19 @@ export function hasFeature(ent: Entitlements, name: string): boolean {
 }
 
 /** The value of a limit, or null when it has no limit. */
-function limitOf(ent: Entitlements, name: string): number | null {
+function limitOf(ent: Entitlements, name: LimitName): number | null {
   return ent.limits[name] ?? null;
 }
 
 /**
- * Throws 409 `limit_reached` when one more would pass the limit: `current` is the count that exists
- * now. A limit below the current use only stops new items; nothing existing is touched. Use it for
- * limits on a count of things the organization keeps (members, projects). A rate or volume limit
- * (ingest, export) keeps its own answer, 429 with `Retry-After`: it clears with time, a count does not.
+ * Throws 409 `limit_reached` when one more would pass the limit; `current` is the count that exists
+ * now. Meant for count limits (things the organization keeps). A limit below the current use only
+ * stops new items. Refusals: a feature that is off is 403 `feature_not_licensed`
+ * (`requireFeature`); a rate or volume limit (ingest, export) is 429 with `Retry-After`.
  */
 export function checkLimit(
   ent: Entitlements,
-  name: string,
+  name: LimitName,
   current: number,
 ): void {
   const max = limitOf(ent, name);

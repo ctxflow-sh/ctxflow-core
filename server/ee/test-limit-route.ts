@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 import { checkLimit, getEntitlements } from "../entitlements/resolve";
+import { LIMIT_NAMES } from "../limits/get-limit";
 
 /**
  * Count-limit route of the test build, mounted by `nuxt.config.ts` only when `CTXFLOW_TEST_BUILD=1`.
@@ -8,9 +9,10 @@ import { checkLimit, getEntitlements } from "../entitlements/resolve";
 export default defineEventHandler(async (event) => {
   const query = getQuery(event);
   const current = Number(query.current);
-  if (typeof query.limit !== "string" || !Number.isInteger(current)) {
+  const name = LIMIT_NAMES.find((candidate) => candidate === query.limit);
+  if (name === undefined || !Number.isInteger(current)) {
     throw createError({ statusCode: 400, statusMessage: "Bad query" });
   }
-  checkLimit(await getEntitlements(event), query.limit, current);
+  checkLimit(await getEntitlements(event), name, current);
   return { ok: true };
 });
