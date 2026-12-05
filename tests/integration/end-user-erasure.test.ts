@@ -222,7 +222,7 @@ async function signalsOf(t: Tenant): Promise<object[]> {
 const count = async (query: Promise<{ n: number }[]>): Promise<number> =>
   (await query)[0]?.n ?? -1;
 
-describe("end-user erasure by user.id (ADR-021, D1)", () => {
+describe("end-user erasure by user.id (ADR-021)", () => {
   it("hides at once, cancels, then erases after the grace period and keeps the chain verifiable", async () => {
     const t = await seedTenant(admin, "erase");
     const cookie = await seedSession(admin, t);
@@ -480,7 +480,7 @@ describe("end-user erasure by user.id (ADR-021, D1)", () => {
   }, 400_000);
 });
 
-describe("end-user erasure finds a user wherever the span names it (D1)", () => {
+describe("end-user erasure finds a user wherever the span names it", () => {
   it("erases a user named only by enduser.id and one named only on a child span", async () => {
     const t = await seedTenant(admin, "erase-keys");
     const cookie = await seedSession(admin, t);
@@ -566,7 +566,7 @@ describe("end-user erasure finds a user wherever the span names it (D1)", () => 
   }, 400_000);
 });
 
-describe("end-user erasure permissions and privileges (D4)", () => {
+describe("end-user erasure permissions and privileges", () => {
   it("answers 403 to member and viewer on search, erase and cancel", async () => {
     const t = await seedTenant(admin, "erase-roles");
     for (const role of ["member", "viewer"] as const) {

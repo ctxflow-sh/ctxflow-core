@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Members with row actions: change role, remove, transfer ownership, leave. R1 is explained in
+ * Members with row actions: change role, remove, transfer ownership, leave. The last-owner rule is explained in
  * the row: the last owner cannot be removed, demoted or leave. Presentational: events out, the
  * parent sends the requests and sets `busyId` while one is running.
  */

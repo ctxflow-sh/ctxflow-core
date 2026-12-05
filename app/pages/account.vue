@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** The signed-in account: delete it (R3, CA3), confirmed by a link sent to the user's email. */
+/** The signed-in account: delete it (confirmed by email), confirmed by a link sent to the user's email. */
 import { toast } from "vue-sonner";
 import AccountSettings from "@/components/app/AccountSettings.vue";
 import { errorMessage } from "@/lib/errors";

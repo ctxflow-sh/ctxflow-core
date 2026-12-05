@@ -108,7 +108,7 @@ function parseCsv(input: string): string[][] {
 }
 
 describe("project export (NDJSON)", () => {
-  it("D5: counts match what was ingested and nothing of another project appears", async () => {
+  it("counts match what was ingested and nothing of another project appears", async () => {
     const a1 = await seedTenant(admin, "export-a");
     const a2 = await seedEnvironment(admin, a1, "staging");
     const b = await seedTenant(admin, "export-b");
@@ -226,7 +226,7 @@ describe("project export (NDJSON)", () => {
     }
   });
 
-  it("D4 (export): owner and admin get 200, member and viewer 403", async () => {
+  it("export: owner and admin get 200, member and viewer 403", async () => {
     const t = await seedTenant(admin, "export-roles");
     const status = async (role: OrgRole) => {
       const cookie = await seedSession(admin, t, undefined, role);

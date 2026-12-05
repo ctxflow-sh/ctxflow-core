@@ -36,7 +36,7 @@ interface Row {
 const isOwner = (row: Row): boolean => row.role.split(",").includes("owner");
 
 /**
- * Enforces R1 and R1b before Better Auth runs its own checks (which answer 400 or 401, not the
+ * Enforces the last-owner and admin-owner rules before Better Auth runs its own checks (which answer 400 or 401, not the
  * 403 and 409 of the spec). Throws 403 when an admin touches an owner or grants `owner`, and 409
  * when the change would leave the organization without an owner. Anything it does not recognise
  * (unknown member, no membership) is left to Better Auth.

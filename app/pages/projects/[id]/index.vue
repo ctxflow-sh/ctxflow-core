@@ -99,7 +99,7 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
   }
 }
 
-/* Rename and delete (R4: the confirmation shows what goes). */
+/* Rename and delete (the confirmation shows what goes). */
 const canManage = computed(() => can({ project: ["delete"] }));
 const now = useClientNow();
 const { impact, open: deleteOpen } = useDeleteImpact(

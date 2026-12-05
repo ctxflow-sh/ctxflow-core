@@ -2,8 +2,7 @@ import { z } from "zod";
 
 /**
  * Stable names of the limits (ADR-022 point 10). The code carries names, never figures: the value
- * of each comes from runtime configuration (the plan or the licence certificate from 0.6.0) and no
- * value means no limit.
+ * of each comes from runtime configuration and no value means no limit.
  */
 export type LimitName =
   /** Spans an organization may ingest per UTC month before the quota warning. */

@@ -14,7 +14,7 @@ import { environmentFk } from "./agent";
 import { project } from "./tenancy";
 
 /**
- * Erasure of an end user's data by `user.id` (ADR-021, M25 T6). One row per request. Written ONLY
+ * Erasure of an end user's data by `user.id` (ADR-021). One row per request. Written ONLY
  * by the SECURITY DEFINER functions of migration 0079 (`ctxflow_erasure_request`, `_cancel`,
  * `_step`, `_finish`); the app role can only read it, and `requested_at` is the server clock, so
  * the 7-day grace cannot be shortened from the app. `user_ref` is kept only while the request is pending: cancelling or finishing it clears it.

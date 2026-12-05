@@ -294,7 +294,7 @@ const noop = (): void => {};
 
     <div class="flex flex-col gap-3" data-testid="kit-account-settings">
       <h3 class="text-sm font-medium">
-        Account settings · allowed, and blocked by R3
+        Account settings · allowed, and blocked by the sole-owner rule
       </h3>
       <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <div

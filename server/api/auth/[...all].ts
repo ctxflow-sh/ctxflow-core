@@ -3,7 +3,7 @@ import { isLastOwnerViolation } from "../../utils/db-errors";
 
 /**
  * Better Auth handler: every /api/auth/* request. Better Auth rethrows what is not its own API
- * error (`onAPIError.throw`), so the database's last-owner rule (R1, a concurrent change the
+ * error (`onAPIError.throw`), so the database's last-owner rule (the last-owner rule, a concurrent change the
  * guard could not see) answers 409 here instead of 500.
  */
 export default defineEventHandler(async (event) => {

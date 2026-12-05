@@ -10,7 +10,7 @@ export const organizationNameSchema = z
 
 /**
  * Fields of the Better Auth member endpoints (`update-member-role`, `remove-member`, `leave`)
- * that the server checks for R1 and R1b before the endpoint runs.
+ * that the server checks for the last-owner and admin-owner rules before the endpoint runs.
  */
 export const memberChangeBodySchema = z.object({
   // Empty strings are accepted: Better Auth reads them as missing, and the guard must too.

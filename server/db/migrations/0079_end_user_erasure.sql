@@ -46,7 +46,7 @@ CREATE INDEX "end_user_trace_first_seq_idx" ON "end_user_trace" USING btree ("te
 CREATE INDEX "evidence_link_seq_idx" ON "evidence_link" USING btree ("tenant_id","project_id","environment_id","seq");--> statement-breakpoint
 ALTER TABLE "purge_audit" ADD CONSTRAINT "purge_audit_scope_ck" CHECK ("purge_audit"."scope" in ('environment', 'project', 'organization', 'end_user'));
 CREATE INDEX "end_user_trace_trace_idx" ON "end_user_trace" USING btree ("tenant_id","project_id","environment_id","trace_id");--> statement-breakpoint
--- End-user erasure by user.id (ADR-021, M25 T6). Runs as the owner role (DATABASE_MIGRATION_URL).
+-- End-user erasure by user.id (ADR-021). Runs as the owner role (DATABASE_MIGRATION_URL).
 -- `end_user_erasure` and `end_user_erasure_trace` are written ONLY by the SECURITY DEFINER
 -- functions below (owner ctxflow_purger): the app role reads them and nothing else, so it can
 -- neither shorten the grace period (`requested_at` is the server clock) nor name traces to erase.

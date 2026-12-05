@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Account settings: who is signed in and "delete my account". With R3 blocked the button is off
+ * Account settings: who is signed in and "delete my account". With the account delete blocked the button is off
  * and the zone says which organization to hand over or delete. Presentational.
  */
 import DangerZone from "@/components/app/DangerZone.vue";
@@ -10,7 +10,7 @@ defineProps<{
   email: string;
   impact: DeleteImpact;
   now: number;
-  /** Organizations where the user is the only owner and others are members (R3). */
+  /** Organizations where the user is the only owner and others are members. */
   blockedBy?: BlockedOrganization[];
   deleting?: boolean;
 }>();

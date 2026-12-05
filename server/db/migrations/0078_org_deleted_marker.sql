@@ -1,4 +1,4 @@
--- Deleting an organization or an account (M25 T4). Runs as the owner role; the purge role must exist
+-- Deleting an organization or an account. Runs as the owner role; the purge role must exist
 -- (0075).
 -- 1. ctxflow_organization_deleted(tenant): is the organization marked deleted? The marker table has
 --    row-level security by `app.tenant_id`, which a request that is not inside `withTenant` (the auth

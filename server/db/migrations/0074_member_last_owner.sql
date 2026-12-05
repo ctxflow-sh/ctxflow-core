@@ -1,4 +1,4 @@
--- R1: an organization always keeps at least one owner. The application checks it first (clear
+-- Last owner: an organization always keeps at least one owner. The application checks it first (clear
 -- 409), but two co-owners demoting or removing each other at the same time both see "another
 -- owner exists". This trigger enforces it in the database: it locks the organization row, so
 -- concurrent changes of one organization run one after the other, then counts the owners.

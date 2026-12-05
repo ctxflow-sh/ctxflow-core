@@ -44,7 +44,7 @@ export interface DeleteOrganizationResult extends DeleteResult {
 }
 
 /**
- * What a delete takes with it (R4); the response of the `delete-impact` routes. Counts come from
+ * What a delete takes with it; the response of the `delete-impact` routes. Counts come from
  * the database. `spans` is approximate: it is the number of ledger events (spans plus their
  * deduplicated resources and scopes), read from the chain heads instead of counting rows.
  */
@@ -60,12 +60,12 @@ export const deleteImpactSchema = z.object({
   activeApiKeys: z.number().int(),
   /** ISO 8601 time of the last accepted event; null when nothing was ever ingested. */
   lastIngestAt: z.string().nullable(),
-  /** Organizations that go with the account because the user is their only member (R3). */
+  /** Organizations that go with the account because the user is their only member. */
   alsoDeletesOrganizations: z.array(z.string()).optional(),
 });
 export type DeleteImpact = z.infer<typeof deleteImpactSchema>;
 
-/** Response of `GET /api/account/delete-impact`: the impact and what blocks the delete (R3). */
+/** Response of `GET /api/account/delete-impact`: the impact and what blocks the delete. */
 export const accountDeleteImpactSchema = z.object({
   impact: deleteImpactSchema,
   /** Organizations where the user is the only owner and others are members. */
