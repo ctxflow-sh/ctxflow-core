@@ -218,6 +218,19 @@ async function resolveAnchor(
   return { value, ref };
 }
 
+/** Title of a trace over its spans (an aggregate): see `aggregate`. The sort and the cursor use it. */
+const traceTitle = sql`(array_agg(name order by (parent_span_id is not null), started_at nulls last, name collate "C"))[1]`;
+/** The text sort value of one span or one trace, the same as `spanValue` and `traceValue`. */
+function anchorValue(type: "span" | "trace", byName: boolean): SQL {
+  if (type === "span")
+    return byName
+      ? sql`lower(name) collate "C"`
+      : sql`lower(service_name) collate "C"`;
+  // A trace sorts by its title, or by its first service name.
+  return byName
+    ? sql`lower(${traceTitle}) collate "C"`
+    : sql`lower(min(service_name collate "C")) collate "C"`;
+}
 async function resolveTextAnchor(
   tx: TenantTx,
   chain: LedgerContext,
@@ -226,13 +239,7 @@ async function resolveTextAnchor(
   window: TraceWindow,
   parsed: z.infer<typeof v2Schema> & { key: Extract<Key, { kind: "text" }> },
 ) {
-  const expression = query.sort.startsWith("name_")
-    ? sql`name`
-    : sql`service_name`;
-  const normalized =
-    type === "span"
-      ? sql`lower(${expression}) collate "C"`
-      : sql`lower(min(${expression} collate "C")) collate "C"`;
+  const normalized = anchorValue(type, query.sort.startsWith("name_"));
   const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${parsed.traceRef} and received_at >= ${window.from}::timestamptz and received_at < ${window.to}::timestamptz`;
   const result = await tx.execute(
     type === "span"
@@ -332,7 +339,7 @@ const spanColumns = sql`trace_ref as "traceRef", span_ref as "spanRef", trace_id
  * `name` of a trace is the name of its root span (no parent), the earliest when there are several;
  * a trace whose root has not arrived (partial) takes its earliest span instead.
  */
-const aggregate = sql`trace_ref as "traceRef", min(trace_id) as "traceId", min(started_at) as "firstStartedAt", max(ended_at) as "lastEndedAt", max(received_at) as "lastReceivedAt", case when max(ended_at)>=min(started_at) then (extract(epoch from (max(ended_at)-min(started_at)))*1000)::float8 end as "durationMs", count(*)::int as "spanCount", count(*) filter (where status='error')::int as "errorCount", count(*) filter (where parent_span_id is null)::int as "rootCount", coalesce((array_agg(distinct service_name collate "C" order by service_name collate "C") filter (where service_name is not null))[1:20], array[]::text[]) as "serviceNames", (array_agg(distinct name collate "C" order by name collate "C"))[1:20] as "spanNames", (array_agg(name order by (parent_span_id is not null), started_at nulls last, name collate "C"))[1] as "name"`;
+const aggregate = sql`trace_ref as "traceRef", min(trace_id) as "traceId", min(started_at) as "firstStartedAt", max(ended_at) as "lastEndedAt", max(received_at) as "lastReceivedAt", case when max(ended_at)>=min(started_at) then (extract(epoch from (max(ended_at)-min(started_at)))*1000)::float8 end as "durationMs", count(*)::int as "spanCount", count(*) filter (where status='error')::int as "errorCount", count(*) filter (where parent_span_id is null)::int as "rootCount", coalesce((array_agg(distinct service_name collate "C" order by service_name collate "C") filter (where service_name is not null))[1:20], array[]::text[]) as "serviceNames", (array_agg(distinct name collate "C" order by name collate "C"))[1:20] as "spanNames", ${traceTitle} as "name"`;
 function encode(
   chain: LedgerContext,
   type: "span" | "trace",

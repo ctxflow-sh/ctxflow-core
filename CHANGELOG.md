@@ -4,6 +4,10 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+- Fixed: in Traces sorted by name, the next page answered `400 Invalid trace query`. The cursor checked
+  the lowest span name of the trace, the sort uses its title (root span name); both use the title now.
 - The record write line of a turn links to the record page (`records/detail?source=&id=`).
 - Every scrollbar of the web app has the same look, from the theme tokens: thin, transparent track,
   rounded thumb. The browser's native controls (scrollbars, date and select inputs) follow the light
