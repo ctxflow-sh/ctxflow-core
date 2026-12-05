@@ -1,6 +1,8 @@
 import { pasteCertBodySchema } from "#shared/license";
 import { dropLicenseCache } from "../../license/cache";
-import { installCert } from "../../license/service";
+import { licenseCallError } from "../../license/http";
+import { withLease } from "../../license/lease";
+import { installCert, nowSeconds, touchInstance } from "../../license/service";
 
 /**
  * Stores a pasted cert (air-gap, or the cert of our own deployment) after verifying it. 400 with the
@@ -9,7 +11,12 @@ import { installCert } from "../../license/service";
 export default defineEventHandler(async (event) => {
   await requireInstanceAdmin(event);
   const { cert } = await readValidatedBody(event, pasteCertBodySchema.parse);
-  const result = await installCert(useDb(), cert);
+  const db = useDb();
+  await touchInstance(db, nowSeconds());
+  // Under the lease, so a cert cannot land between a renewal's call and its write.
+  const run = await withLease(db, () => installCert(db, cert));
+  if (!run.held) throw licenseCallError("busy");
+  const result = run.value;
   dropLicenseCache();
   if (!result.ok) {
     throw createError({

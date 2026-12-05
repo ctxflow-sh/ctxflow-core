@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { z } from "zod";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -111,8 +112,19 @@ beforeEach(async () => {
   await stub.control("/control/start").catch(() => undefined);
 });
 
+/** Stops every core a test started, so a leftover cron or env key cannot touch the next test. */
+afterEach(async () => {
+  const stopped = servers.splice(0).map(
+    (core) =>
+      new Promise<void>((resolve) => {
+        core.process.once("exit", () => resolve());
+        core.process.kill("SIGTERM");
+      }),
+  );
+  await Promise.all(stopped);
+});
+
 afterAll(async () => {
-  for (const core of servers) core.process.kill("SIGTERM");
   stub?.process.kill("SIGTERM");
   await admin.end();
 });
@@ -230,6 +242,17 @@ describe("license activation and renewal (V2)", () => {
 
     await clockAt(exp + 1);
     expect((await status(core)).state).toBe("grace");
+    // In grace, "Renew now" with the stub down fails and keeps the plan and features.
+    await expectFailure(
+      await post(core, "/api/license/renew"),
+      502,
+      "unreachable",
+    );
+    expect(await status(core)).toMatchObject({
+      state: "grace",
+      plan: "plan_a",
+      features: ["feature_a"],
+    });
     await clockAt(exp + GRACE_SECONDS - 1);
     expect((await status(core)).state).toBe("grace");
     await clockAt(exp + GRACE_SECONDS);
@@ -321,7 +344,9 @@ describe("license activation and renewal (V2)", () => {
     expect(sa.instanceId).toBe(sb.instanceId);
     const [instances] = await admin`select count(*)::int as n from instance`;
     expect(instances?.n).toBe(1);
-    expect(await callsTo("/v1/activate")).toHaveLength(1);
+    const activations = await callsTo("/v1/activate");
+    expect(activations).toHaveLength(1);
+    expect(activations[0]?.key).toBe(key);
 
     // A plan change renewed through one node reaches the other inside the cache window.
     await stub.control("/control/license", {

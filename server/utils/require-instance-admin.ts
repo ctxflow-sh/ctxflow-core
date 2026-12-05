@@ -5,7 +5,7 @@ import { member } from "../db/schema";
 /**
  * Throws 401 without a session and 403 unless the user manages the license of the instance. Today that
  * is the owner of any org.
- * TODO(T5): replace with the instance-admin rule (CTXFLOW_INSTANCE_ADMINS; without it, the owner of the first org).
+ * TODO: replace with the instance-admin rule.
  */
 export async function requireInstanceAdmin(event: H3Event): Promise<void> {
   const { user } = await requireSession(event);

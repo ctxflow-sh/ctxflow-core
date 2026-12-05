@@ -10,8 +10,12 @@ import {
 } from "#shared/license";
 import { log } from "../log";
 
-/** Longest a call to the license server may take; far below the lease on those calls (2 minutes). */
-const TIMEOUT_MS = 30_000;
+/**
+ * Longest a call to the license server may take. Below the request-scope budget of Workers (about 26 s
+ * with its grace) so a slow server ends as `unreachable` instead of being cut off, and far below the
+ * lease on those calls (2 minutes).
+ */
+const TIMEOUT_MS = 15_000;
 
 export type ServerCall =
   | {

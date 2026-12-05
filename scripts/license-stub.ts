@@ -69,7 +69,12 @@ interface License {
 
 const licenses = new Map<string, License>();
 const activationTokens = new Map<string, string>();
-const requests: { path: string; fields: string[]; token?: string }[] = [];
+const requests: {
+  path: string;
+  fields: string[];
+  token?: string;
+  key?: string;
+}[] = [];
 let clockOffset = 0;
 let dropNext = false;
 
@@ -210,6 +215,10 @@ const licenseServer = createServer((req, res) => {
         token:
           typeof body === "object" && body !== null && "renewal_token" in body
             ? String(body.renewal_token)
+            : undefined,
+        key:
+          typeof body === "object" && body !== null && "key" in body
+            ? String(body.key)
             : undefined,
       });
       if (path === "/v1/activate") return activate(res, body);

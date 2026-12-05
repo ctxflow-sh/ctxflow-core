@@ -6,6 +6,7 @@ import {
   type LicenseStatus,
 } from "#shared/license";
 import { log } from "../log";
+import { decrypt, encrypt } from "../utils/secret-box";
 import { instance, instanceLicense, licenseIatSeen } from "../db/schema";
 import { activeKeyring } from "./keyring";
 import { licenseState } from "./state";
@@ -101,6 +102,26 @@ export async function readLicenseStatus(db: Db): Promise<LicenseStatus> {
   return statusOf(snapshot, await verifiedPayload(snapshot), nowSeconds());
 }
 
+/** Encrypts a renewal token with the app secret (`BETTER_AUTH_SECRET`); stored as is when there is none. */
+async function sealToken(token: string): Promise<string> {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  return secret === undefined || secret === "" ? token : encrypt(token, secret);
+}
+
+/**
+ * The renewal token of a stored license, decrypted. Null when there is none or it cannot be decrypted
+ * (the app secret changed): the instance then activates again with its key, or falls through grace by time.
+ */
+export async function renewalTokenOf(
+  snapshot: LicenseSnapshot,
+): Promise<string | null> {
+  const stored = snapshot.license?.renewalToken;
+  if (stored === null || stored === undefined) return null;
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (secret === undefined || secret === "") return stored;
+  return decrypt(stored, secret);
+}
+
 export type InstallResult =
   | { ok: true; status: LicenseStatus }
   | { ok: false; reason: CertRejection | "older_cert" | "lease_lost" };
@@ -131,6 +152,8 @@ export async function installCert(
   });
   if (!verified.ok) return { ok: false, reason: verified.reason };
   const { license_id: licenseId, iat } = verified.payload;
+  const storedToken =
+    grant === undefined ? null : await sealToken(grant.renewalToken);
   const written = await db.transaction(async (tx) => {
     if (grant !== undefined) {
       const held = await tx
@@ -167,14 +190,14 @@ export async function installCert(
             renewalToken: sql`case when ${instanceLicense.licenseId} = ${licenseId} then ${instanceLicense.renewalToken} else null end`,
             lastRenewedAt: sql`case when ${instanceLicense.licenseId} = ${licenseId} then ${instanceLicense.lastRenewedAt} else null end`,
           }
-        : { renewalToken: grant.renewalToken, lastRenewedAt: sql`now()` };
+        : { renewalToken: storedToken, lastRenewedAt: sql`now()` };
     await tx
       .insert(instanceLicense)
       .values({
         certRaw: raw,
         licenseId,
         iat,
-        renewalToken: grant?.renewalToken ?? null,
+        renewalToken: storedToken,
         lastRenewedAt: grant === undefined ? null : sql`now()`,
       })
       .onConflictDoUpdate({

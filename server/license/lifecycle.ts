@@ -13,6 +13,7 @@ import { withLease } from "./lease";
 import {
   installCert,
   loadSnapshot,
+  renewalTokenOf,
   nowSeconds,
   readLicenseStatus,
   statusOf,
@@ -61,10 +62,7 @@ async function store(
   call: ServerCall,
   owner: string,
 ): Promise<LifecycleResult> {
-  if (!call.ok) {
-    await markAttempt(db);
-    return call;
-  }
+  if (!call.ok) return call;
   const result = await installCert(db, call.grant.cert, {
     renewalToken: call.grant.renewal_token,
     leaseOwner: owner,
@@ -76,7 +74,6 @@ async function store(
     return { ok: false, reason: result.reason };
   }
   log.warn("license.grant_rejected", { reason: result.reason });
-  await markAttempt(db);
   return { ok: false, reason: "bad_grant" };
 }
 
@@ -91,7 +88,7 @@ function retryGateClosed(snapshot: LicenseSnapshot): boolean {
 export interface ActivateOptions {
   /**
    * Activate only when the instance has no valid cert with a renewal token (the env key at start and
-   * in the cron), and not while the retry gate is closed. Without it the call is an explicit request.
+   * in the cron). Without it the call is an explicit request.
    */
   onlyIfNeeded?: boolean;
 }
@@ -114,8 +111,8 @@ export async function activateLicense(
       const status = statusOf(snapshot, payload, nowSeconds());
       const covered =
         (status.state === "active" || status.state === "grace") &&
-        snapshot.license?.renewalToken != null;
-      if (covered || retryGateClosed(snapshot)) {
+        (await renewalTokenOf(snapshot)) !== null;
+      if (covered) {
         return { ok: true, status, ran: false };
       }
     }
@@ -128,14 +125,11 @@ export async function activateLicense(
   return run.held ? run.value : { ok: false, reason: "busy" };
 }
 
-/** True when `last_renewed_at + 7 days <= now` (local clock) and the retry gate is open. */
+/** True when `last_renewed_at + 7 days <= now` (local clock). */
 function renewalDue(snapshot: LicenseSnapshot): boolean {
   const last = snapshot.license?.lastRenewedAt;
   if (last === null || last === undefined) return false;
-  return (
-    Date.now() >= last.getTime() + RENEW_INTERVAL_SECONDS * 1000 &&
-    !retryGateClosed(snapshot)
-  );
+  return Date.now() >= last.getTime() + RENEW_INTERVAL_SECONDS * 1000;
 }
 
 /**
@@ -147,11 +141,29 @@ export async function renewLicense(
   db: Db,
   options: { force: boolean },
 ): Promise<LifecycleResult> {
+  const renewed = await renewOnce(db, options);
+  const key = process.env.CTXFLOW_LICENSE_KEY?.trim();
+  // The server no longer knows the token: the key gets a new pair (activation is idempotent).
+  if (
+    !renewed.ok &&
+    renewed.reason === "invalid_credential" &&
+    key !== undefined &&
+    key !== ""
+  ) {
+    return activateLicense(db, { key });
+  }
+  return renewed;
+}
+
+async function renewOnce(
+  db: Db,
+  options: { force: boolean },
+): Promise<LifecycleResult> {
   const { id } = await touchInstance(db, nowSeconds());
   const run = await withLease(db, async (owner): Promise<LifecycleResult> => {
     const snapshot = await loadSnapshot(db);
-    const token = snapshot.license?.renewalToken;
-    if (token == null) return { ok: false, reason: "not_activated" };
+    const token = await renewalTokenOf(snapshot);
+    if (token === null) return { ok: false, reason: "not_activated" };
     if (!options.force && !renewalDue(snapshot)) {
       const status = statusOf(
         snapshot,
@@ -171,9 +183,31 @@ export async function renewLicense(
 
 /**
  * One cycle of the cron: activate from `CTXFLOW_LICENSE_KEY` when the instance has no valid cert with a
- * renewal token, otherwise renew when due.
+ * renewal token, otherwise renew when due. A failed call closes the retry gate for an hour.
  */
 export async function syncLicense(db: Db): Promise<LifecycleResult> {
+  const snapshot = await loadSnapshot(db);
+  if (retryGateClosed(snapshot)) {
+    const status = statusOf(
+      snapshot,
+      await verifiedPayload(snapshot),
+      nowSeconds(),
+    );
+    return { ok: true, status, ran: false };
+  }
+  const result = await syncOnce(db);
+  // The retry gate is only for the cron: a failed call waits an hour, explicit requests never do.
+  if (
+    !result.ok &&
+    result.reason !== "busy" &&
+    result.reason !== "not_activated"
+  ) {
+    await markAttempt(db);
+  }
+  return result;
+}
+
+async function syncOnce(db: Db): Promise<LifecycleResult> {
   const key = process.env.CTXFLOW_LICENSE_KEY?.trim();
   if (key !== undefined && key !== "") {
     const activated = await activateLicense(
