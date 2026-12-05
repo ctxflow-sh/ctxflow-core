@@ -136,10 +136,9 @@ export function assertRestored(scope: PurgeScope, status: RestoreStatus) {
 }
 
 /**
- * Undoes a delete inside its grace period: clears the mark, gives back the API keys that the
- * delete revoked and writes the `cancelled` audit row. Same ids as `markDeleted`. 404 when the
- * target is not marked deleted; 409 when the purge has started or the project (or organization)
- * above it is deleted too. Who may restore is the caller's check (the roles that may delete).
+ * Undoes a delete in its grace period (mark, revoked keys, `cancelled` audit row); same ids as
+ * `markDeleted`. 404 when not pending, 409 when the purge started or the parent is deleted. The
+ * caller checks the role (the roles that may delete).
  */
 export function restoreDeleted<S extends PurgeScope>(
   scope: S,
