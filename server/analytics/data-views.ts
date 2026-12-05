@@ -1,5 +1,5 @@
 /**
- * Data views of an environment (M13 T2): index health and source freshness, computed at read time
+ * Data views of an environment: index health and source freshness, computed at read time
  * from the observer events (`index_event`, `source_event`, signals S9 and S10) with the views of
  * migrations 0030 (`chunk_interval`) and 0034 (`source_change_lag`). A figure whose signal is
  * missing is `unavailable` with the signal that unlocks it, never 0. Pure functions of the
@@ -63,7 +63,7 @@ export function chainFilter(alias: string, chain: LedgerContext): SQL {
   return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
 }
 
-/** The chain key of an event table or view; the pipeline's events win over the observer's (ADR-013). */
+/** The chain key of an event table or view; the pipeline's events win over the observer's. */
 function eventFilter(alias: string, chain: LedgerContext): SQL {
   const a = sql.raw(alias);
   return sql`${chainFilter(alias, chain)} and (${a}.origin = 'pipeline' or not (select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})))`;
@@ -145,7 +145,7 @@ const coverageRow = z.object({
   covered: count,
 });
 
-/** C1 coverage of the chunks live at `at`, per index and in total (M1). */
+/** C1 coverage of the chunks live at `at`, per index and in total. */
 async function readCoverage(
   tx: TenantTx,
   chain: LedgerContext,
@@ -403,7 +403,7 @@ const lagRow = z.object({
 const PIPELINE_LAG =
   "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated.";
 
-/** True when the environment has pipeline events: they win over the observer's (ADR-013). */
+/** True when the environment has pipeline events: they win over the observer's. */
 async function pipelineWins(
   tx: TenantTx,
   chain: LedgerContext,

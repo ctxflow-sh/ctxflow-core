@@ -1,5 +1,5 @@
 /**
- * What a generic step span (`ctxflow.step.name`, ADR-019, 7-2a wire) takes and gives. Pure: the
+ * What a generic step span (`ctxflow.step.name`) takes and gives. Pure: the
  * parallel `ctxflow.step.*` lists in, the artifacts and their derivation out, so the adapter and
  * the tests read the wire in one place.
  *

@@ -57,7 +57,7 @@ function duration(start: string, end: string): number | null {
   return Number(delta) / 1e6;
 }
 /**
- * The span events to project: tombstones (end-user erasure, ADR-021) have no payload, and the
+ * The span events to project: tombstones (end-user erasure) have no payload, and the
  * traces of a pending erasure stay hidden, so neither the append hook nor the backfill brings
  * them back.
  */

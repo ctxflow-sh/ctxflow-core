@@ -34,7 +34,7 @@ import { environment } from "./tenancy";
  *
  * `evidence_ids` holds `evidence_event.seq` values of the row's chain, not the identity `id`:
  * `seq` is unique and stable inside the chain (the tenant/project/environment of the row), and
- * stays valid if the ledger moves to another store (ADR-007). Natural unique keys make every
+ * stays valid if the ledger moves to another store. Natural unique keys make every
  * write an idempotent upsert. RLS (tenant AND project, FORCE, read/write for the app role) lives
  * in migration 0008_agent_rls.sql, NOT here. Derived rows may be updated and deleted.
  */
@@ -182,7 +182,7 @@ export const agent = pgTable(
   ],
 );
 
-/** A user as received (`user.id`); pseudonymization is decided in ADR-010 (M18). */
+/** A user as received (`user.id`); pseudonymization is not decided yet. */
 export const principal = pgTable(
   "principal",
   {
@@ -299,7 +299,7 @@ export const turn = pgTable(
     status: text("status"),
     /** Watermark: no more spans of the trace are expected. */
     closed: boolean("closed").notNull().default(false),
-    /** Span of the step this turn runs in (7-2b), null outside any step. Joins `step (trace_ref, span_ref)`; no FK. */
+    /** Span of the step this turn runs in, null outside any step. Joins `step (trace_ref, span_ref)`; no FK. */
     stepSpanRef: text("step_span_ref"),
     ...derived,
     ...perTraceEvidence,
@@ -386,7 +386,7 @@ export const toolCall = pgTable(
 );
 
 /**
- * An HTTP, database or MCP call (6-2). In a turn when `turn_id` is set (under its tool when
+ * An HTTP, database or MCP call. In a turn when `turn_id` is set (under its tool when
  * `tool_call_id` is set), otherwise it is app traffic ("App calls"). Per-trace row: rebuilt by
  * `trace_ref`. Holds no content (no query text, no URL query, no arguments).
  */
@@ -397,7 +397,7 @@ export const callOperation = pgTable(
     ...chainKey,
     traceRef: text("trace_ref").notNull(),
     spanRef: text("span_ref").notNull(),
-    /** Span of the step the call ran in (7-2b), null outside any step. Joins `step (trace_ref, span_ref)`; no FK. */
+    /** Span of the step the call ran in, null outside any step. Joins `step (trace_ref, span_ref)`; no FK. */
     stepSpanRef: text("step_span_ref"),
     turnId: bigint("turn_id", { mode: "number" }),
     toolCallId: bigint("tool_call_id", { mode: "number" }),
@@ -524,7 +524,7 @@ export const contextItem = pgTable(
     contentHash: text("content_hash"),
     /**
      * Plain sha256 text hash of the item as the vector store returned it (`ctxflow.retrieval.item_hashes`,
-     * ADR-013): the backup join to a written chunk (`index_event.text_hash`) when the id does not match.
+     * the backup join to a written chunk (`index_event.text_hash`) when the id does not match.
      */
     textHash: text("text_hash"),
     /**
@@ -562,7 +562,7 @@ export const contextItem = pgTable(
       t.projectId,
       t.sourceMd5,
     ),
-    // Serve the consumers of an artifact (7-3): the items that name it by id, and the ones that carry its text hash.
+    // Serve the consumers of an artifact: the items that name it by id, and the ones that carry its text hash.
     index("context_item_item_ref_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.itemRef)
       .where(sql`${t.identified}`),
@@ -617,7 +617,7 @@ export const environmentSignal = pgTable(
 );
 
 /**
- * What one trace adds to the S1-S6 signals of its environment (M06 T7): one row per (signal,
+ * What one trace adds to the S1-S6 signals of its environment: one row per (signal,
  * trace), computed from the canonical rows of the trace and replaced whenever the trace is
  * rebuilt. `environment_signal` is the sum of its contributions (counts add up, times and seqs
  * are min and max found by the indexes below), so a batch costs O(touched traces), not O(the
@@ -734,7 +734,7 @@ export const evidenceLink = pgTable(
       ],
     }),
     environmentFk("evidence_link_environment_fk", t),
-    // Serves the erasure of a trace set (by the `seq` of its spans); ADR-021.
+    // Serves the erasure of a trace set (by the `seq` of its spans).
     index("evidence_link_seq_idx").on(
       t.tenantId,
       t.projectId,

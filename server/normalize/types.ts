@@ -1,5 +1,5 @@
 /**
- * Types of the normalizer (M06 T2): the ledger payloads an adapter reads, the entity drafts it
+ * Types of the normalizer: the ledger payloads an adapter reads, the entity drafts it
  * returns and the adapter contract. Adapters are pure: same input, same output, no I/O.
  */
 import { z } from "zod";
@@ -224,7 +224,7 @@ export interface TurnDraft {
   conversationKey?: string;
   /** The user the trace names (`user.id`); set by `dedup` from the principal drafts of the trace. */
   userRef?: string;
-  /** Span of the step the turn runs in (7-2b); set by `dedup`, absent outside any step. */
+  /** Span of the step the turn runs in; set by `dedup`, absent outside any step. */
   stepSpanRef?: string;
   serviceName?: string;
   startedAt?: Date;
@@ -308,7 +308,7 @@ export class MalformedObserverSpan extends Error {
   }
 }
 
-/** Fields every observer event has (M11): what changed, when it was seen and how to dedupe it. */
+/** Fields every observer event has: what changed, when it was seen and how to dedupe it. */
 export interface ObservedEventDraft {
   /** `ctxflow.observe.event_id`: the idempotency key of the event. */
   eventId: string;
@@ -323,7 +323,7 @@ export interface ObservedEventDraft {
   configVersion?: string;
   /** The event belongs to a baseline (the observer had no usable state). */
   resync: boolean;
-  /** Who saw the change: the edge `observer`, or the `pipeline` that writes and reads (ADR-013). */
+  /** Who saw the change: the edge `observer`, or the `pipeline` that writes and reads. */
   origin: "observer" | "pipeline";
   prov: Provenance;
 }
@@ -353,7 +353,7 @@ export interface SourceEventDraft extends ObservedEventDraft {
   etag?: string;
   lastModified?: string;
   size?: number;
-  /** Trace and span of the `data.write` that reported a record event (6-2); absent for the other events. */
+  /** Trace and span of the `data.write` that reported a record event; absent for the other events. */
   traceRef?: string;
   spanRef?: string;
   /** The declared data source and the record id of a `record` event, apart: `sourceId` is `<source>/<id>` and cannot be split back. */
@@ -361,7 +361,7 @@ export interface SourceEventDraft extends ObservedEventDraft {
   recordId?: string;
 }
 /**
- * What an `ingest.chunk`, `ingest.upsert` or `ingest.delete` span says about chunks (ADR-013): the
+ * What an `ingest.chunk`, `ingest.upsert` or `ingest.delete` span says about chunks: the
  * ids (and the text hash of each, same order, `""` where absent) and the C1 and C2 keys the
  * span declares. One span is not enough to derive an index event: the C1 of a written chunk is on
  * the `ingest.chunk` span of its document, the write is the `ingest.upsert` span. `pipeline.ts`
@@ -390,7 +390,7 @@ export interface PipelineSpanDraft {
 /**
  * An artifact version a step names: its identity `(kind, ref)` and what tells its version (label,
  * else hash). `kind` is `document`, `chunk`, `record`, a kind a client declared, or `''` for a plain
- * value (7-2b), which `artifact_plain_match` matches at read time.
+ * value, which `artifact_plain_match` matches at read time.
  */
 export interface ArtifactRefDraft {
   kind: string;
@@ -409,7 +409,7 @@ interface StepPipelineDraft {
   parentRef?: string;
 }
 /**
- * One span that is a step of the provenance graph (7-1, 7-2b), also when it failed: an `ingest.*` or
+ * One span that is a step of the provenance graph, also when it failed: an `ingest.*` or
  * `data.write` span, or any span with `ctxflow.step.name`. The adapter lists what the span names;
  * `artifacts.ts` turns it into versions and edges. `derivation`: `all` is one input to every output
  * (a split), `pairs` is `output_i <- input_i` (an upsert or an embedding), `explicit` is `pairs`
@@ -448,12 +448,12 @@ export interface StepDraft {
   derivation: "all" | "pairs" | "explicit";
   /** `explicit`: the pairs of the span, only those whose two ends are named. */
   pairs?: { input: ArtifactRefDraft; output: ArtifactRefDraft }[];
-  /** The document the C1 keys of an `ingest.upsert` name (the unobserved link, ADR-019 rule 5). */
+  /** The document the C1 keys of an `ingest.upsert` name (the unobserved link). */
   document?: ArtifactRefDraft;
   prov: Provenance;
 }
 /**
- * An HTTP, database or MCP call read from one span (6-2). Holds no content: no query text, no URL
+ * An HTTP, database or MCP call read from one span. Holds no content: no query text, no URL
  * query or fragment, no arguments. `dedup` (T6) decides turn, tool and model transport; the store (T7)
  * writes `call_operation`. `operation` is the HTTP method, database verb or MCP method.
  */
@@ -502,7 +502,7 @@ export interface ResolvedOperation extends OperationDraft {
   toolSpanRef?: string;
   /** Root span of the turn the operation belongs to (its tool call's turn, else the turn above it); absent: no turn. */
   turnSpanRef?: string;
-  /** Span of the step the operation ran in (7-2b); absent outside any step. */
+  /** Span of the step the operation ran in; absent outside any step. */
   stepSpanRef?: string;
   /** The call this operation is the transport of: the model call (R2), or the MCP call (its tool call span for a `tools/call`). */
   llmCallRef?: string;

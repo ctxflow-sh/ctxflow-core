@@ -1,5 +1,5 @@
 /**
- * Provenance graph of the data side (ADR-019, 7-1, 7-2b): from the steps of the touched traces, the
+ * Provenance graph of the data side: from the steps of the touched traces, the
  * artifacts, their versions, the pipeline runs and the edges between versions. Pure, one place for the identity of
  * a version (`versionKeyOf`) and for the edges of a step, so the store and later specs share them.
  *
@@ -89,7 +89,7 @@ function versionOf(r: ArtifactRefDraft): VersionRef {
   return { kind: r.kind, ref: r.ref, versionKey: versionKeyOf(r) };
 }
 
-/** `ingest.*` and `data.write` steps: they declare what they wrote, so a failed one gives no outputs (7-1). */
+/** `ingest.*` and `data.write` steps: they declare what they wrote, so a failed one gives no outputs. */
 const WRITER_STEP_KINDS: ReadonlySet<StepDraft["kind"]> = new Set([
   "parse",
   "chunk",

@@ -1,5 +1,5 @@
 /**
- * The text of a turn (ADR-014): which stored text is the prompt, the answer, the input, result
+ * The text of a turn: which stored text is the prompt, the answer, the input, result
  * and error of each tool call and the text of each retrieved item, each with a state.
  *
  * Only the rows a turn shows are read, by span and key, never a slice of the whole trace: the

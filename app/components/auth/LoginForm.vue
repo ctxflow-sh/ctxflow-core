@@ -2,7 +2,7 @@
 /**
  * Login screen (presentational). Social providers + magic link, with the
  * in-flight, error and "link sent" states. The parent wires the events to the
- * auth backend (ADR-004, decided in M05).
+ * auth backend.
  */
 import { computed, ref } from "vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";

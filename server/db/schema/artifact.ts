@@ -24,7 +24,7 @@ const id = () =>
   bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity();
 
 /**
- * Provenance graph of the data side (ADR-019, phase 7): `artifact` (a document, chunk or record by
+ * Provenance graph of the data side: `artifact` (a document, chunk or record by
  * identity), `artifact_version` (its versions), `step` (one ingestion span) and `artifact_edge`
  * (input version -> step -> output version). Derived like the rest of `agent.ts` (P6): the
  * normalizer fills it from the `ingest.*` and `data.write` spans, a re-normalization rebuilds it.
@@ -42,7 +42,7 @@ export const artifact = pgTable(
   {
     id: id(),
     ...chainKey,
-    /** `document`, `chunk`, `record`, a kind a client declared, or `''` for a plain value (7-2b); no CHECK so later specs add kinds without a migration. */
+    /** `document`, `chunk`, `record`, a kind a client declared, or `''` for a plain value; no CHECK so later specs add kinds without a migration. */
     kind: text("kind").notNull(),
     /** Bounded id (`boundKey`): `chunk_id`, `source_id` or `<data_source>/<record_id>`. */
     artifactRef: text("artifact_ref").notNull(),
@@ -74,7 +74,7 @@ export const artifact = pgTable(
 );
 
 /**
- * A run of a pipeline (7-2b), by the id the application gave it. Aggregate like `conversation`: the
+ * A run of a pipeline, by the id the application gave it. Aggregate like `conversation`: the
  * name is the smallest one any step declared, the parent the smallest other id (`parent_ref` is
  * text, no FK: a child can arrive before its parent, in another process). Commutative, so an
  * incremental run and a rebuild give the same row; the run's times and status are the view
@@ -224,7 +224,7 @@ export const step = pgTable(
 /**
  * An edge between versions. With a step: `input -> step` (output null), `step -> output` (input
  * null) or an explicit pair `input -> output` through the step. Without a step: the `unobserved`
- * link of the C1 keys of a write span (ADR-019 rule 5). Per-trace row.
+ * link of the C1 keys of a write span. Per-trace row.
  */
 export const artifactEdge = pgTable(
   "artifact_edge",
@@ -237,7 +237,7 @@ export const artifactEdge = pgTable(
     stepId: bigint("step_id", { mode: "number" }),
     inputVersionId: bigint("input_version_id", { mode: "number" }),
     outputVersionId: bigint("output_version_id", { mode: "number" }),
-    /** `matched`: a side is a plain value (7-2b); `confidence` of `derived` is the provenance of the row. */
+    /** `matched`: a side is a plain value; `confidence` of `derived` is the provenance of the row. */
     linkConfidence: text("link_confidence", {
       enum: ["declared", "matched", "unobserved"],
     }).notNull(),

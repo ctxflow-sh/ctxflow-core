@@ -96,7 +96,7 @@ import {
 } from "../values";
 
 /**
- * `ctxflow.*` adapter (M06 T3): what `ctxflow-otel` emits and the spike's spans (prefix
+ * `ctxflow.*` adapter: what `ctxflow-otel` emits and the spike's spans (prefix
  * translated to `ctxflow.`). Names and keys come from the edge semconv registry (`spans.yaml`,
  * `c1`-`c5`). Everything it reads is declared by the emitter, so its
  * confidence is `declared` (§4.3); signals are `observed` (we saw the span).
@@ -105,23 +105,23 @@ import {
  * `tool.{name}` tool calls; a span with `retrieval.documents.{i}.*` that is not a tool call is a
  * `retrieval` tool call (`dedup` joins it to the tool call that encloses it); those keys give
  * the context items of the span's own tool call; `index.change` and
- * `source.version` (M11 T4) the observer events (S9, S10), see `addObserverEvent`.
+ * `source.version` the observer events (S9, S10), see `addObserverEvent`.
  * Pure: one span in, drafts out. Empty strings count as absent for every key.
  */
 const NAME = "ctxflow";
-// 12: context items carry `source_key` (M12); 13: `ingest.*` spans (pipeline events) and the read-side
-// item identity of ADR-013 (item ids, hashes, verifiable); the new version replays the ledger.
+// 12: context items carry `source_key`; 13: `ingest.*` spans (pipeline events) and the read-side
+// item identity (item ids, hashes, verifiable); the new version replays the ledger.
 // 14: S6 `content_hash` is the plain item hash (`item_hashes`, else the one the ingest derived from the text).
-// 15: C7 `ctxflow.data.*` give `record` items (6-1) and the tool call of a record read is a retrieval.
+// 15: C7 `ctxflow.data.*` give `record` items and the tool call of a record read is a retrieval.
 // 17: an `mcp.tool` span names its server (6-2, D19).
 // 18: a tool span with no name is the tool call "unknown"; a tool span carries `ctxflow.data.operation` (6-2, R5, D13).
 // 19: a `data.write` record event carries its trace and span (6-2 T10).
 // 20: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
 // 21: `dedup` counts a sub-tool in its parent's access and never folds two unnamed tools together (6-2 review).
 // 22: a `record` event carries its data source and record id apart (6-2 review).
-// 23: `ingest.*` and `data.write` spans give a step of the provenance graph, also when they failed (7-1).
+// 23: `ingest.*` and `data.write` spans give a step of the provenance graph, also when they failed.
 // 24: a step gives the edges input -> step, step -> output and the pair, an artifact declares its namespaces only from the writer, a resent span is one step (7-1 review).
-// 25: any span with `ctxflow.step.name` is a step with its pipeline, attempt and artifacts, `ingest.run` and `ingest.document` are steps (7-2b).
+// 25: any span with `ctxflow.step.name` is a step with its pipeline, attempt and artifacts, `ingest.run` and `ingest.document` are steps.
 const VERSION = "25";
 
 /** OTLP status code ERROR. */
@@ -390,7 +390,7 @@ function addTool(ctx: Ctx, tool: string): void {
 }
 
 /**
- * Read-side item identity of ADR-013: `ctxflow.retrieval.item_ids`, `item_hashes` and
+ * Read-side item identity: `ctxflow.retrieval.item_ids`, `item_hashes` and
  * `item_verifiable`, one member per item the vector store returned (same order, `""` where the
  * item had none). Undefined when the span does not carry the id list.
  */
@@ -626,7 +626,7 @@ function sourceEventOf(ctx: Ctx): SourceEventDraft {
 }
 
 /**
- * Observer event (M11 T4) of an `index.change` or `source.version` span: one draft, plus S9 or
+ * Observer event of an `index.change` or `source.version` span: one draft, plus S9 or
  * S10. The span is the evidence: the signal is read from it, like S7. The fields the core cannot
  * do without (name, key, `op`, `level`, `observed_at`, `event_id`) must be there and valid: a
  * span that misses one throws, the runner logs it with its `seq` and counts it
@@ -676,7 +676,7 @@ function writerName(ctx: Ctx): string {
 }
 
 /**
- * Pipeline events of ADR-013 from an `ingest.*` span, instead of an observer polling the
+ * Pipeline events from an `ingest.*` span, instead of an observer polling the
  * customer's systems. `ingest.parse` is the read of the original: the version in force now, with
  * C1, on every run (changed or not): a source event, plus S10. `ingest.upsert` and
  * `ingest.delete` write and delete chunks by id, plus S9; `ingest.chunk` only says which C1 and
@@ -751,7 +751,7 @@ function attemptOf(a: AdapterInput["spanAttributes"]): {
 }
 
 /**
- * Adds the step of the provenance graph the span is (7-1, 7-2b), also when it failed. The name is
+ * Adds the step of the provenance graph the span is, also when it failed. The name is
  * `ctxflow.step.name`, else the span name; the pipeline and the attempt come from the span's own keys.
  */
 function addStep(
@@ -816,7 +816,7 @@ function addOtherStep(ctx: Ctx): void {
 
 /**
  * A span with `ctxflow.step.name` that is not an `ingest.*` or `data.write` span: a generic step
- * (7-2a). The inputs, outputs and derivation come from its parallel lists (`step-span.ts`);
+ *. The inputs, outputs and derivation come from its parallel lists (`step-span.ts`);
  * `truncated` and the lists left out are kept in `declared`.
  */
 function addGenericStep(ctx: Ctx): void {
@@ -872,7 +872,7 @@ function chunkRefsOf(a: AdapterInput["spanAttributes"]): ArtifactRefDraft[] {
   return refs;
 }
 
-/** What each `ingest.*` span takes and gives (ADR-019, 7-1 "Qué step da cada span"). */
+/** What each `ingest.*` span takes and gives (7-1 "Qué step da cada span"). */
 function ingestStep(ctx: Ctx, keys: ReturnType<typeof ingestKeys>): StepShape {
   const document = documentRefOf(keys);
   const chunks = chunkRefsOf(ctx.input.spanAttributes);

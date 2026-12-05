@@ -1,5 +1,5 @@
 /**
- * Step scopes of a trace (ADR-019 rule 14, 7-2b): a span belongs to the scope of the nearest step
+ * Step scopes of a trace: a span belongs to the scope of the nearest step
  * span above it (itself included), or to the outer scope when no step encloses it. Pure, on the span
  * tree. `dedup` cuts each step's subtree as a scope and decides the turns inside it; whatever is
  * outside any step goes through the code of a trace without steps.

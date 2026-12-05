@@ -47,7 +47,7 @@ watch(
   },
   { immediate: true },
 );
-/** The texts of the turn (ADR-014), loaded after the page: they never delay the turn. */
+/** The texts of the turn, loaded after the page: they never delay the turn. */
 const { data: textData, error: textError } = useLazyFetch<TurnText>(
   `/api/environments/${eid}/turns/${turnRef}/text`,
   { server: false },

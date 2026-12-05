@@ -10,6 +10,9 @@ type Db = PostgresJsDatabase<typeof schema>;
  * Members who already exist stay when the limit is lowered; only a new one is refused. An invitation
  * holds a seat while it is pending (and not expired), so `withPending` counts it: set it when an
  * invitation is created, and leave it off when one is accepted (that seat is already held).
+ * Known overshoot: Better Auth runs this hook outside the transaction of the insert, so concurrent
+ * invitations can pass it together; the excess is at most the concurrency of invitations (the
+ * invite endpoint is rate limited per client).
  */
 export async function assertMemberRoom(
   db: Db,

@@ -1,5 +1,5 @@
 /**
- * Contract of the provenance graph (7-3, ADR-019): the chain of an item, an artifact or a pipeline run,
+ * Contract of the provenance graph: the chain of an item, an artifact or a pipeline run,
  * walked backward (where it came from) or forward (what came of it). One definition for the server and
  * the web: the response is a `ProvenanceGraph` and the query is `provenanceQuerySchema`. Nothing here
  * carries content: only ids, versions, declared names, counts and states.
@@ -73,7 +73,7 @@ export type ProvenanceQuery = z.infer<typeof provenanceQuerySchema>;
  */
 export type VersionState = "current" | "replaced" | "deleted" | "unknown";
 
-/** Freshness of a link or of a whole chain at the time the item was read (7-4); never `current` from `unknown`. */
+/** Freshness of a link or of a whole chain at the time the item was read; never `current` from `unknown`. */
 export const CHAIN_STATES = ["current", "stale", "unknown"] as const;
 type ChainState = (typeof CHAIN_STATES)[number];
 
@@ -170,7 +170,7 @@ export interface ArtifactNode {
   ambiguous: { candidates: number } | null;
   facts: ArtifactFacts;
   /**
-   * The state of this version when the item was read (7-4); null for any start but an item, and for a
+   * The state of this version when the item was read; null for any start but an item, and for a
    * node the verdict left out (it judges 200 nodes at most). The box shows the state NOW (`versionState`).
    */
   atRead: AtRead | null;
@@ -196,7 +196,7 @@ export interface ChainGap {
   notThrough: number;
 }
 
-/** Freshness of the chain of an item at the time it was read; only with `start=item` (7-4). */
+/** Freshness of the chain of an item at the time it was read; only with `start=item`. */
 export interface ChainFreshness {
   state: ChainState;
   reason: ChainReason;
@@ -303,6 +303,6 @@ export interface ProvenanceGraph {
   };
   /** The environment has at least one step: false says the pipelines are not instrumented (P8). */
   instrumented: boolean;
-  /** Freshness of the chain at the read; null for any start but an item, and for an item in no graph (7-4). */
+  /** Freshness of the chain at the read; null for any start but an item, and for an item in no graph. */
   chain: ChainFreshness | null;
 }

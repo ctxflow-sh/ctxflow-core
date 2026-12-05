@@ -31,11 +31,11 @@ const authorColumns = () => ({
 });
 
 /**
- * Control plane: observer adapters per environment (M11 T5). RLS (`tenant_project_isolation`),
+ * Control plane: observer adapters per environment. RLS (`tenant_project_isolation`),
  * the immutability trigger of published versions and the guards live in migration
  * 0029_adapters.sql, NOT in this schema.
  *
- * Unused since the worker was retired (ADR-013, M13 T11): no code reads or writes these tables.
+ * Unused since the worker was retired: no code reads or writes these tables.
  * They stay declared here so `drizzle-kit generate` does not drop them before the migration that
  * removes them on purpose (knip ignores the unused exports of this file until then).
  */

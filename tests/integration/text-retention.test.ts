@@ -69,7 +69,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-describe("text retention (ADR-014): the scheduled text:sweep", () => {
+describe("text retention: the scheduled text:sweep", () => {
   it("deletes expired text and leaves metrics and lineage intact", async () => {
     const tenant = await ingestFixture(admin, server, "ctxobs", {
       observe: true,

@@ -3,7 +3,7 @@ import type { TurnText } from "#shared/turn-text";
 import { turnText } from "../../../../../text/read";
 import { withTurnId } from "../../../../../analytics/refs";
 
-/** The text of one turn (ADR-014): prompt, answer, tool calls and retrieved items, with states. */
+/** The text of one turn: prompt, answer, tool calls and retrieved items, with states. */
 export default defineEventHandler(async (event): Promise<TurnText> => {
   const ctx = await requirePermission(event, { environment: ["read"] });
   const { environmentId, turnRef } = await getValidatedRouterParams(

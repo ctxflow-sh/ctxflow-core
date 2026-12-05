@@ -1,5 +1,5 @@
 /**
- * Plain content hash of a retrieved document text (ADR-016): the same normalization and sha256 as
+ * Plain content hash of a retrieved document text: the same normalization and sha256 as
  * `normalize_text` and `plain_text_hash` of the ctxflow SDK (`text-hash.json` vectors). The ingest
  * takes the text off the span, so the hash is made here, before, and kept as a derived attribute.
  */

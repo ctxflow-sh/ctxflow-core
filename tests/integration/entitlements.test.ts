@@ -634,7 +634,7 @@ describe("license limits replace the configured ones, name by name", () => {
     expect(projects.map((p) => p.id)).toEqual([tenant.projectId]);
   });
 
-  it("retention.max_days: 409 limit_reached above the limit, saved at the limit", async () => {
+  it("retention.max_days: 409 limit_reached above the limit (ledger and text), saved at the limit", async () => {
     const { tenant, cookie } = await licensedTenant("lim-retention", {
       "retention.max_days": 30,
     });
@@ -653,6 +653,22 @@ describe("license limits replace the configured ones, name by name", () => {
     });
     expect(equal.status).toBe(200);
     expect(await equal.json()).toEqual({ ledgerRetentionDays: 30 });
+    // The text retention of the project has the same ceiling.
+    const textPath = `/api/projects/${tenant.projectId}/settings`;
+    const textAbove = await sendJson(limited, cookie, "PATCH", textPath, {
+      textRetentionDays: 31,
+    });
+    expect(textAbove.status).toBe(409);
+    expect(refusalSchema.parse(await textAbove.json()).data).toEqual({
+      code: "limit_reached",
+      limit: "retention.max_days",
+      max: 30,
+    });
+    const textEqual = await sendJson(limited, cookie, "PATCH", textPath, {
+      textRetentionDays: 30,
+    });
+    expect(textEqual.status).toBe(200);
+    expect(await textEqual.json()).toMatchObject({ textRetentionDays: 30 });
   });
 });
 

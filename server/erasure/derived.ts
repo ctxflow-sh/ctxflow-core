@@ -1,5 +1,5 @@
 /**
- * Deletes the derived rows of a set of traces (end-user erasure request, ADR-021): the rows the
+ * Deletes the derived rows of a set of traces (end-user erasure request): the rows the
  * normalizer built from those traces, and nothing else. Other traces of the environment keep their
  * rows, so the data of other users stays visible with no rebuild. Runs in the caller's transaction,
  * which holds the lock of the normalizer cursor of the chain (`lockChainCursor`).

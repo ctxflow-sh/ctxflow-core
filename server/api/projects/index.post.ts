@@ -1,9 +1,18 @@
-import { createProjectSchema, DEFAULT_ENVIRONMENTS } from "#shared/tenancy";
+import {
+  createProjectSchema,
+  DEFAULT_ENVIRONMENTS,
+  DEFAULT_TEXT_RETENTION_DAYS,
+} from "#shared/tenancy";
 import { slugify } from "#shared/slug";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { environment, organization, project } from "../../db/schema";
-import { checkLimit, getEntitlements } from "../../entitlements/resolve";
+import {
+  capToLimit,
+  checkLimit,
+  getEntitlements,
+} from "../../entitlements/resolve";
+import { serializeByLimit } from "../../limits/serialize";
 
 const markerRow = z.object({ deleted: z.boolean() });
 
@@ -36,7 +45,9 @@ export default defineEventHandler(async (event) => {
           statusMessage: "This organization was deleted",
         });
       }
-      // Existing projects stay when the limit is lowered; only a new one is refused.
+      // Existing projects stay when the limit is lowered; only a new one is refused. Concurrent
+      // creations are serialized so that they cannot all read the same count.
+      await serializeByLimit(tx, entitlements, "projects.max", ctx.tenantId);
       const [existing] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(project)
@@ -46,13 +57,27 @@ export default defineEventHandler(async (event) => {
       checkLimit(entitlements, "projects.max", existing?.count ?? 0);
       const [created] = await tx
         .insert(project)
-        .values({ id: crypto.randomUUID(), tenantId: ctx.tenantId, name, slug })
+        .values({
+          id: crypto.randomUUID(),
+          tenantId: ctx.tenantId,
+          name,
+          slug,
+          textRetentionDays: capToLimit(
+            entitlements,
+            "retention.max_days",
+            DEFAULT_TEXT_RETENTION_DAYS,
+          ),
+        })
         .returning();
       if (!created) throw new Error("project insert returned no row");
       // One statement gives every row the same `now()`: a distinct creation time per environment
       // keeps the listing (ordered by creation) in the order of `DEFAULT_ENVIRONMENTS`.
       const base = Date.now();
-      const ledgerRetentionDays = defaultLedgerRetentionDays();
+      const ledgerRetentionDays = capToLimit(
+        entitlements,
+        "retention.max_days",
+        defaultLedgerRetentionDays(),
+      );
       await tx.insert(environment).values(
         DEFAULT_ENVIRONMENTS.map((env, index) => ({
           id: crypto.randomUUID(),

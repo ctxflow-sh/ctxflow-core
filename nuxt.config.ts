@@ -64,8 +64,8 @@ export default defineNuxtConfig({
   nitro: {
     experimental: { tasks: true },
     // Sweep for chains the post-append hook missed (restart, failure), the text retention sweep
-    // (ADR-014), the purge of deleted environments, projects and organizations and the ledger
-    // retention sweep (ADR-021), and the license renewal.
+    //, the purge of deleted environments, projects and organizations and the ledger
+    // retention sweep, and the license renewal.
     scheduledTasks: {
       "* * * * *": [
         "normalize:sweep",

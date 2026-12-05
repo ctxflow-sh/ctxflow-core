@@ -1,7 +1,7 @@
 import { MAX_LEDGER_RETENTION_DAYS } from "#shared/tenancy";
 
 /**
- * Ledger retention of a new environment, in days (ADR-021): `CTXFLOW_LEDGER_RETENTION_DAYS`
+ * Ledger retention of a new environment, in days: `CTXFLOW_LEDGER_RETENTION_DAYS`
  * (read from the process environment at request time), null (keep forever) when unset or empty. A
  * value that is not an integer from 1 to 3650 stops the request instead of silently keeping the
  * data forever.

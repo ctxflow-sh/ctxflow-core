@@ -6,7 +6,7 @@ import {
 import { verifyChain } from "../../../../ledger";
 
 /**
- * Verifies the evidence chain of an environment from its retention floor (ADR-021) to the head,
+ * Verifies the evidence chain of an environment from its retention floor to the head,
  * in one snapshot: gapless `seq`, `prev_hash` links, hashes, derived columns, resources and
  * scopes, head. Read-only; reads the whole remaining chain, so owners and admins only
  * (`environment:update`).

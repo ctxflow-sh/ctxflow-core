@@ -1,8 +1,8 @@
 /**
- * Normalizer (M06 T2): turns the evidence ledger into canonical entities. Runs after every
+ * Normalizer: turns the evidence ledger into canonical entities. Runs after every
  * append (`requestNormalize`, not awaited by the OTLP response) and from a periodic sweep
  * (`server/tasks/normalize/sweep.ts`) that picks up whatever is pending. No bus: Postgres only
- * (ADR-007); the cursor row per chain is the queue.
+ *; the cursor row per chain is the queue.
  */
 import { sql } from "drizzle-orm";
 import type { LedgerContext } from "../ledger";

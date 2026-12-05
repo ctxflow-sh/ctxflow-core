@@ -176,7 +176,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Live versions of an artifact (ADR-019 rule 11), from the STATE the pipeline wrote: one row per
+-- Live versions of an artifact, from the STATE the pipeline wrote: one row per
 -- write of a chunk (`index_event`) or of a document or record (`source_event`), joined to its
 -- artifact and version by the full chain key. `valid_to` is the next event of the same artifact in
 -- the same namespace, a delete included (null: still live). Two live rows of one artifact in two

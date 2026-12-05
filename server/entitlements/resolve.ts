@@ -157,6 +157,30 @@ export function checkLimit(
   if (max !== null && current >= max) limitReached(name, max);
 }
 
+/**
+ * A default for a setting with a ceiling: `value` capped at the limit, and the limit itself when
+ * `value` is null ("no end"). Without a limit, `value` as it is.
+ */
+export function capToLimit(
+  ent: Entitlements,
+  name: LimitName,
+  value: number,
+): number;
+export function capToLimit(
+  ent: Entitlements,
+  name: LimitName,
+  value: number | null,
+): number | null;
+export function capToLimit(
+  ent: Entitlements,
+  name: LimitName,
+  value: number | null,
+): number | null {
+  const max = limitOf(ent, name);
+  if (max === null) return value;
+  return value === null ? max : Math.min(value, max);
+}
+
 /** 409 `limit_reached` when `value` is above the limit (equal passes); `Infinity` is "no end". */
 export function checkCeiling(
   ent: Entitlements,

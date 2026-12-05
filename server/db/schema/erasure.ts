@@ -14,7 +14,7 @@ import { environmentFk } from "./agent";
 import { project } from "./tenancy";
 
 /**
- * Erasure of an end user's data by `user.id` (ADR-021). One row per request. Written ONLY
+ * Erasure of an end user's data by `user.id`. One row per request. Written ONLY
  * by the SECURITY DEFINER functions of migration 0079 (`ctxflow_erasure_request`, `_cancel`,
  * `_step`, `_finish`); the app role can only read it, and `requested_at` is the server clock, so
  * the 7-day grace cannot be shortened from the app. `user_ref` is kept only while the request is pending: cancelling or finishing it clears it.
@@ -90,7 +90,7 @@ export const endUserErasureTrace = pgTable(
 );
 
 /**
- * Lookup of the traces where a span names an end user (ADR-021): one row per (`user.id` or
+ * Lookup of the traces where a span names an end user: one row per (`user.id` or
  * `enduser.id` value, trace, environment), written by `appendSpans` in the append transaction for
  * every span that carries the attribute. Search, erase request and sweep find the traces of a user
  * here, whatever the attribute's position in the trace and whatever the normalizer derived.

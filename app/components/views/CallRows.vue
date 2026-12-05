@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Tool calls of a turn in the chunk-row language (M2): `name · duration`, a failed call
+ * Tool calls of a turn in the chunk-row language: `name · duration`, a failed call
  * marked `Failed` in red; a call that went well carries no mark. Where it ran, the error message and the span ids live in the expandable detail.
  */
 import { ChevronRight, Wrench } from "@lucide/vue";
@@ -22,7 +22,7 @@ import {
 const props = defineProps<{
   rows: CallRow[];
   defaultOpen?: number | null;
-  /** Input, result and error text of each call by row id (ADR-014); absent where text is not shown. */
+  /** Input, result and error text of each call by row id; absent where text is not shown. */
   texts?: TextsOf<Map<number, CallTexts>>;
 }>();
 

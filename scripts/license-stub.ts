@@ -28,6 +28,7 @@ import {
   CERT_SIGNING_PREFIX,
   activateRequestSchema,
   renewRequestSchema,
+  limitValueSchema,
 } from "../shared/license.ts";
 
 const DAY = 86_400;
@@ -134,7 +135,7 @@ interface OrgLicense {
   instanceId: string;
   plan: string;
   features: string[];
-  limits: Record<string, number>;
+  limits: Record<string, number | null>;
   /** Epoch seconds. */
   periodEnd: number;
   /** Org id written into the cert when it is not the one asked for (tests a core that must refuse it). */
@@ -296,7 +297,7 @@ const orgLicenseBody = z.object({
   instance_id: z.string().min(1),
   plan: z.string().min(1).optional(),
   features: z.array(z.string()).optional(),
-  limits: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  limits: z.record(z.string(), limitValueSchema).optional(),
   /** Epoch seconds: the end of the paid period, and so the `exp` of the cert. */
   period_end: z.number().int().positive().optional(),
   /** The org the cert names, when it must differ from `org_id` (the one the core asks for). */

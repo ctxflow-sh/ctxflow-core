@@ -69,7 +69,7 @@ useHead({ title: () => `${project.value?.name ?? "Project"} · ctxflow` });
 const name = ref("");
 const pending = ref(false);
 
-/** Text settings (ADR-014): «Store text» and how many days the text is kept. */
+/** Text settings: «Store text» and how many days the text is kept. */
 const settings = ref<ProjectSettings | null>(
   project.value
     ? {

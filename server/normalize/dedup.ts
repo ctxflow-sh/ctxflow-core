@@ -1,5 +1,5 @@
 /**
- * Stage `dedup` (M06 T6): unites the drafts that describe the same thing across the spans of ONE
+ * Stage `dedup`: unites the drafts that describe the same thing across the spans of ONE
  * trace, and decides the turn of the trace. It is a pure function of the drafts and the span
  * tree, so rebuilding a trace from all its spans always gives the same rows (P6). Aggregate
  * entities (agent, principal, conversation, signal) are not part of this stage: see `aggregate.ts`.
@@ -44,7 +44,7 @@
  *    The turn also takes the user the trace names (`user.id`, smallest `userRef`), for S2.
  * 7. Operations (HTTP, database and MCP calls) are united and tied to their tool call, turn or
  *    nothing by `operations.ts`; they never create a turn.
- * 8. Steps (ADR-019 rule 14, 7-2b). Every step (`ctxflow.step.name`, `ingest.*`, `data.write`...)
+ * 8. Steps. Every step (`ctxflow.step.name`, `ingest.*`, `data.write`...)
  *    creates a scope and a span or operation takes the nearest step as `step_span_ref`. A scope with
  *    no agent of its own is transparent: its LLM calls, tool calls, items and operations belong to the
  *    scope around it, and with no turn around it the trace goes through rules 1-7 as without steps
@@ -935,7 +935,7 @@ interface ScopeEntities extends TurnEntities {
 }
 
 /**
- * Turns, tool calls and items inside one step (ADR-019 rule 14, 7-2b): each agent that has no agent
+ * Turns, tool calls and items inside one step: each agent that has no agent
  * above it in the scope is the root of a turn (`chooseTurn` per root: the same agent seen by another
  * dialect is the same turn, one below it a sub-agent). A `CHAIN` makes no turn here and nothing is
  * synthesized: activity outside an agent has no turn and its tool calls and items are not stored.

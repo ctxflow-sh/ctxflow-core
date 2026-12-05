@@ -1,5 +1,5 @@
 /**
- * Erasure of an end user's data by `user.id` (ADR-021). The user is matched by TRACE:
+ * Erasure of an end user's data by `user.id`. The user is matched by TRACE:
  * every trace where any span carries the id (`user.id` or `enduser.id`, on any span of the trace)
  * is erased whole, so the spans of third parties inside it go too.
  *

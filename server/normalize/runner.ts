@@ -74,7 +74,7 @@ export const defaultRegistry = new AdapterRegistry(
   // S4 (retrieval with ids) counts a `record` item like a scored item. `ctxflow-core-operations@3` (@2: review fixes of the nested twins and the unpaired MCP calls; @3: the HTTP session traffic of an MCP endpoint is transport):
   // `call_operation` rows (6-2 T6, T7). `ctxflow-core-tool-access@1`: `tool_call.access` from the
   // child calls (6-2 T9). `ctxflow-core-step-turns@1`: a turn per agent inside each step, with its
-  // step, and `step`, `pipeline` and `artifact_edge` rows of generic steps (7-2b).
+  // step, and `step`, `pipeline` and `artifact_edge` rows of generic steps.
   [
     "ctxflow-core-tool-calls@1",
     "ctxflow-core-signals-s4@1",
@@ -184,7 +184,7 @@ async function loadSpans(
         eq(evidenceEvent.kind, "span"),
         inArray(evidenceEvent.traceId, [...traceIds]),
         lte(evidenceEvent.seq, maxSeq),
-        // Tombstones (end-user erasure, ADR-021) have no payload to read.
+        // Tombstones (end-user erasure) have no payload to read.
         isNull(evidenceEvent.redactedAt),
         // Traces of a pending end-user erasure stay hidden: nothing of them is derived.
         sql`not exists (select 1 from ${endUserErasureTrace}

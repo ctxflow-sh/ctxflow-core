@@ -37,14 +37,14 @@ export const project = pgTable(
       .defaultNow()
       .notNull(),
     /**
-     * «Store text» (ADR-014): content attributes are accepted and kept in `span_text`. When off,
+     * «Store text»: content attributes are accepted and kept in `span_text`. When off,
      * the content is dropped and the span is accepted.
      */
     storeText: boolean("store_text").notNull().default(true),
     /** Days the text is kept, from its arrival; the sweep deletes it after. */
     textRetentionDays: integer("text_retention_days").notNull().default(30),
     /**
-     * Soft delete (ADR-021): set by `markDeleted`. The row policy hides a deleted project, so it is
+     * Soft delete: set by `markDeleted`. The row policy hides a deleted project, so it is
      * gone for the app at once; `purge:sweep` deletes it for good after the grace period.
      */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -74,15 +74,15 @@ export const environment = pgTable(
       .defaultNow()
       .notNull(),
     /**
-     * Attributes the ingest left out (ADR-015: unknown `ctxflow.*` keys, over a limit), one bucket
+     * Attributes the ingest left out (unknown `ctxflow.*` keys, over a limit), one bucket
      * per UTC day of the last 7 with the count and the most frequent keys per reason, and
      * `writtenAt`. Written at most once a minute (`server/utils/ignored-attributes.ts`).
      */
     ignoredAttributes: jsonb("ignored_attributes").default({}).notNull(),
-    /** Soft delete (ADR-021), as `project.deleted_at`; a deleted environment accepts no key and no read. */
+    /** Soft delete, as `project.deleted_at`; a deleted environment accepts no key and no read. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     /**
-     * Days the evidence ledger and what derives from it are kept (ADR-021); null keeps it forever.
+     * Days the evidence ledger and what derives from it are kept; null keeps it forever.
      * The scheduled task `ledger:sweep` deletes the older days.
      */
     ledgerRetentionDays: integer("ledger_retention_days"),
@@ -113,7 +113,7 @@ export const environment = pgTable(
 );
 
 /**
- * Project API keys (ADR-004): several active keys per environment. Only the SHA-256 hex of
+ * Project API keys: several active keys per environment. Only the SHA-256 hex of
  * the full secret is stored (`hash`); `prefix` is the visible part shown in lists. RLS and the
  * `ctxflow_resolve_api_key` lookup live in migration 0004_api_key_rls.sql.
  */
@@ -163,7 +163,7 @@ export const apiKey = pgTable(
 );
 
 /**
- * Marker of an organization being deleted (ADR-021). Better Auth owns `organization`, so the
+ * Marker of an organization being deleted. Better Auth owns `organization`, so the
  * marker has its own table. Deleting the organization also marks its projects and environments.
  * RLS and grants (the app role only reads; `ctxflow_mark_deleted` writes) live in migration 0075.
  */
@@ -178,7 +178,7 @@ export const organizationDeletion = pgTable("organization_deletion", {
 });
 
 /**
- * Audit of deletions (ADR-021), insert only: the app role has no UPDATE and no DELETE. A
+ * Audit of deletions, insert only: the app role has no UPDATE and no DELETE. A
  * `requested` row is written by `markDeleted`; a `purged` row by each batch of the purge function
  * (`complete` on the last one); a `cancelled` row by a restore or by the cancel of an end-user
  * erasure. No foreign keys: the rows outlive what they describe.

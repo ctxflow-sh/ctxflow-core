@@ -46,7 +46,7 @@ const props = defineProps<{
   openChunk?: string | null;
   /** Id of a call open on load (deep link). */
   openCall?: number | null;
-  /** The texts of the turn (ADR-014): undefined while loading, null when they failed; absent: not shown. */
+  /** The texts of the turn: undefined while loading, null when they failed; absent: not shown. */
   text?: { value: TurnText | null | undefined };
 }>();
 
@@ -105,7 +105,7 @@ async function pickChunk(ref: string): Promise<void> {
 }
 
 /**
- * The chain of an item (7-3): `?chain=<spanRef>:<rank>` names the tool call and the rank of the
+ * The chain of an item: `?chain=<spanRef>:<rank>` names the tool call and the rank of the
  * item, so the link opens the same sheet after a reload or a replay.
  */
 const route = useRoute();

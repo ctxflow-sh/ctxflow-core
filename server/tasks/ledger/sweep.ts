@@ -2,7 +2,7 @@ import { log } from "../../log";
 import { sweepLedgerRetention } from "../../retention/ledger";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
-/** Scheduled sweep (see `nitro.scheduledTasks`): applies the ledger retention of each environment (ADR-021). */
+/** Scheduled sweep (see `nitro.scheduledTasks`): applies the ledger retention of each environment. */
 export default defineTask({
   meta: {
     description:

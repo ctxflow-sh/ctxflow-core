@@ -222,7 +222,7 @@ async function signalsOf(t: Tenant): Promise<object[]> {
 const count = async (query: Promise<{ n: number }[]>): Promise<number> =>
   (await query)[0]?.n ?? -1;
 
-describe("end-user erasure by user.id (ADR-021)", () => {
+describe("end-user erasure by user.id", () => {
   it("hides at once, cancels, then erases after the grace period and keeps the chain verifiable", async () => {
     const t = await seedTenant(admin, "erase");
     const cookie = await seedSession(admin, t);

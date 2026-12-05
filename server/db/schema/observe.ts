@@ -13,7 +13,7 @@ import {
 import { chainKey, derived, environmentFk, perTraceEvidence } from "./agent";
 
 /**
- * Observer events (M11 T4): one row per `index.change` (C4) or `source.version` (C6) span the
+ * Observer events: one row per `index.change` (C4) or `source.version` (C6) span the
  * edge worker emitted. Derived from the evidence ledger like the canonical agent tables
  * (provenance columns, `evidence_ids` = the `evidence_event.seq` of the span), RLS in migration
  * 0028. `event_id` is the observer's idempotency key (`ctxflow.observe.event_id`): the edge
@@ -42,7 +42,7 @@ const observed = {
   resync: boolean("resync").notNull().default(false),
   eventId: text("event_id").notNull(),
   /**
-   * Who saw the change (ADR-013): the `observer` (edge worker polling the customer's system) or
+   * Who saw the change: the `observer` (edge worker polling the customer's system) or
    * the `pipeline` (the ingestion that writes the chunks and reads the sources, spans `ingest.*`).
    * A pipeline event is exact: no `since`, no poll interval, never a `resync` baseline.
    */
@@ -114,11 +114,11 @@ export const indexEvent = pgTable(
       t.observedAt,
       t.id,
     ),
-    /** Does the environment have pipeline events (they win over the observer's, ADR-013). */
+    /** Does the environment have pipeline events (they win over the observer's). */
     index("index_event_pipeline_idx")
       .on(t.tenantId, t.projectId, t.environmentId)
       .where(sql`${t.origin} = 'pipeline'`),
-    /** By the text hash (join of a read item that carries no id, ADR-013). */
+    /** By the text hash (join of a read item that carries no id). */
     index("index_event_text_hash_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.textHash, t.observedAt)
       .where(sql`${t.textHash} is not null`),
@@ -163,7 +163,7 @@ export const sourceEvent = pgTable(
       .notNull()
       .default("document"),
     /**
-     * Trace and span of the `data.write` that reported the event (6-2). Null for observer events and
+     * Trace and span of the `data.write` that reported the event. Null for observer events and
      * always null in the chain key: the key does not carry the trace.
      */
     traceRef: text("trace_ref"),

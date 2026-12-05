@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Sign-in route: magic link, Google and GitHub through Better Auth (ADR-004). */
+/** Sign-in route: magic link, Google and GitHub through Better Auth. */
 import LoginForm from "@/components/auth/LoginForm.vue";
 import { safeNext } from "@/lib/safe-next";
 
