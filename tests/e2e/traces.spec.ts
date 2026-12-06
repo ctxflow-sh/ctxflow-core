@@ -505,6 +505,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await expect(page.getByTestId("pagination-newer")).toBeEnabled();
   await page.getByTestId("pagination-newer").click();
   await expect(page).not.toHaveURL(/[?&]cursor=/);
+  // The URL changes before the first page arrives. "Older" is enabled only once that page is
+  // ready: wait for it, or the rows measured below are replaced (detached) while they are measured.
+  await expect(page.getByTestId("pagination-older")).toBeEnabled();
   for (const tab of ["trace", "span"] as const) {
     if (tab === "span") {
       await page.getByTestId("trace-tab-spans").click();
