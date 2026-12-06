@@ -5,7 +5,7 @@
  * the parent sends the requests and sets `renaming` / `deleting`.
  */
 import { TriangleAlertIcon } from "@lucide/vue";
-import { computed, ref, useId, watch } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import ImpactSummary from "@/components/app/ImpactSummary.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -83,6 +83,22 @@ watch(
   () => props.name,
   (name) => (draft.value = name),
 );
+const renameInput = ref<InstanceType<typeof Input> | null>(null);
+// The input is disabled while saving, which drops focus to <body>: give it back when the save ends.
+watch(
+  () => props.renaming,
+  async (now, before) => {
+    if (!before || now) return;
+    await nextTick();
+    const el = renameInput.value?.$el;
+    if (
+      el instanceof HTMLElement &&
+      (document.activeElement === null ||
+        document.activeElement === document.body)
+    )
+      el.focus();
+  },
+);
 const renameDirty = computed(
   () => draft.value.trim() !== "" && draft.value.trim() !== props.name,
 );
@@ -121,6 +137,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
         <Label :for="renameId">Name</Label>
         <Input
           :id="renameId"
+          ref="renameInput"
           v-model="draft"
           :disabled="!canManage || renaming"
           :data-testid="`rename-input-${scope}`"

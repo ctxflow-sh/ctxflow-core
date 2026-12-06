@@ -30,16 +30,19 @@ const { impact, open: confirmOpen } = useDeleteImpact(
 const renaming = ref(false);
 async function rename(name: string): Promise<void> {
   renaming.value = true;
-  const { error } = await useAuthClient().organization.update({
-    data: { name },
-  });
-  renaming.value = false;
-  if (error) {
-    toast.error(errorMessage(error, "Could not rename the organization."));
-    return;
+  try {
+    const { error } = await useAuthClient().organization.update({
+      data: { name },
+    });
+    if (error) {
+      toast.error(errorMessage(error, "Could not rename the organization."));
+      return;
+    }
+    toast.success("Organization renamed.");
+    await Promise.all([refresh(), refreshOrganizations()]);
+  } finally {
+    renaming.value = false;
   }
-  toast.success("Organization renamed.");
-  await Promise.all([refresh(), refreshOrganizations()]);
 }
 
 const { deleting, remove } = useConfirmedDelete<DeleteOrganizationResult>({
