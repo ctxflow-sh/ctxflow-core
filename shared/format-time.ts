@@ -24,3 +24,15 @@ const DAY = new Intl.DateTimeFormat("en-GB", {
 export function formatDay(iso: string): string {
   return DAY.format(new Date(iso));
 }
+
+const DATE = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** `15 Nov 2026` (UTC) from an ISO 8601 string. */
+export function formatDate(iso: string): string {
+  return DATE.format(new Date(iso));
+}

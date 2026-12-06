@@ -2,6 +2,7 @@
 /** Settings of the active organization: rename (owner and admin) and delete (owner). */
 import { toast } from "vue-sonner";
 import OrgSettings from "@/components/app/OrgSettings.vue";
+import SettingsSkeleton from "@/components/app/SettingsSkeleton.vue";
 import { errorMessage } from "@/lib/errors";
 import type { DeleteOrganizationResult } from "#shared/purge";
 
@@ -24,7 +25,6 @@ const { data: organization, refresh } = useAsyncData(
 const canDelete = computed(() => can({ organization: ["delete"] }));
 const { impact, open: confirmOpen } = useDeleteImpact(
   "/api/organization/delete-impact",
-  canDelete,
 );
 
 const renaming = ref(false);
@@ -76,4 +76,5 @@ const { deleting, remove } = useConfirmedDelete<DeleteOrganizationResult>({
     @rename="rename"
     @delete="remove"
   />
+  <SettingsSkeleton v-else />
 </template>

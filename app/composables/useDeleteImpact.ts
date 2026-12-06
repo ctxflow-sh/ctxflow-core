@@ -1,14 +1,11 @@
 import { deleteImpactSchema, type DeleteImpact } from "#shared/purge";
 
 /**
- * Impact of a delete for a `DangerZone`: loaded once the user may delete and again each time
- * the confirmation opens, so the counts are the ones of that moment. `impact` stays null until the
- * first answer (the zone is not shown before, so it never flashes zeros).
+ * Impact of a delete for a `DangerZone`, read only when the confirmation opens (and again each
+ * time it opens), so the counts are the ones of that moment and nothing is requested before. `impact`
+ * stays null until the first answer: the dialog shows its loading state, never zeros.
  */
-export function useDeleteImpact(
-  url: string,
-  enabled: MaybeRefOrGetter<boolean>,
-) {
+export function useDeleteImpact(url: string) {
   const open = ref(false);
   const { data: impact, refresh } = useFetch<DeleteImpact>(url, {
     key: `delete-impact:${url}`,
@@ -16,13 +13,6 @@ export function useDeleteImpact(
     server: false,
     transform: (raw) => deleteImpactSchema.parse(raw),
   });
-  watch(
-    () => toValue(enabled),
-    (on) => {
-      if (on && impact.value === undefined) void refresh();
-    },
-    { immediate: true },
-  );
   watch(open, (isOpen) => {
     if (isOpen) void refresh();
   });

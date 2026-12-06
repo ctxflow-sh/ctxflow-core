@@ -3,7 +3,7 @@
 import { displayName, type DisplayName } from "#shared/display-name";
 import type { VersionFacts } from "#shared/lineage";
 
-export { formatDateTime, formatDay } from "#shared/format-time";
+export { formatDate, formatDateTime, formatDay } from "#shared/format-time";
 
 /**
  * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
