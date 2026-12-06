@@ -10,6 +10,7 @@ import { errorMessage } from "@/lib/errors";
 import type {
   EndUserErasureResult,
   EndUserSearchResult,
+  PendingErasureList,
 } from "#shared/end-user-erasure";
 
 const id = String(useRoute().params.id);
@@ -23,6 +24,28 @@ const result = ref<EndUserSearchResult | null>(null);
 const searching = ref(false);
 const erasing = ref(false);
 const cancelling = ref(false);
+const cancellingId = ref<string | null>(null);
+
+// Only owners and admins may list them (the route needs the erase permission).
+const {
+  data: pendingList,
+  error: pendingError,
+  refresh: refreshPending,
+} = useFetch<PendingErasureList>(`${base}/erasures`, {
+  key: `end-user-erasures-${id}`,
+  server: false,
+  immediate: false,
+});
+watch(
+  canErase,
+  (allowed) => {
+    if (allowed) void refreshPending();
+  },
+  { immediate: true },
+);
+watch(pendingError, (e) => {
+  if (e) toast.error(errorMessage(e, "Could not load the pending erasures."));
+});
 
 /** Runs one request; a failure shows its message and gives null. */
 async function attempt<T>(
@@ -62,19 +85,25 @@ async function erase(userId: string): Promise<void> {
   erasing.value = false;
   if (done === null) return;
   toast.success("The data is hidden and will be erased for good in 7 days.");
-  await search(userId);
+  await Promise.all([search(userId), refreshPending()]);
 }
 
 async function cancelErase(userId: string): Promise<void> {
   cancelling.value = true;
+  cancellingId.value = userId;
   const done = await attempt(
     () => $fetch<EndUserErasureResult>(`${base}/erase/cancel`, post(userId)),
     "Could not cancel the erasure.",
   );
   cancelling.value = false;
+  cancellingId.value = null;
   if (done === null) return;
   toast.success("The erasure was cancelled. The data is being rebuilt.");
-  await search(userId);
+  // Keep the search view consistent only when it shows the user that was cancelled.
+  await Promise.all([
+    result.value?.userId === userId ? search(userId) : Promise.resolve(),
+    refreshPending(),
+  ]);
 }
 </script>
 
@@ -96,10 +125,14 @@ async function cancelErase(userId: string): Promise<void> {
     <EndUserData
       :result="result"
       :pending="result?.pending ?? null"
+      :erasures="canErase ? (pendingList?.erasures ?? null) : null"
+      :erasures-failed="pendingError !== undefined && pendingError !== null"
+      :cancelling-id="cancellingId"
       :searching="searching"
       :erasing="erasing"
       :cancelling="cancelling"
       :can-erase="canErase"
+      @retry-erasures="refreshPending"
       @search="search"
       @erase="erase"
       @cancel-erase="cancelErase"

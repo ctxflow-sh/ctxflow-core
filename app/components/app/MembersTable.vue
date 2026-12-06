@@ -37,7 +37,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { MemberRow } from "@/lib/account-data";
-import { parseOrgRole, type OrgRole } from "#shared/access";
+import { parseOrgRole, ROLE_DESCRIPTIONS, type OrgRole } from "#shared/access";
 
 const props = defineProps<{
   members: MemberRow[];
@@ -77,6 +77,7 @@ const canTouch = (m: MemberRow): boolean =>
 type Action =
   | { kind: "remove"; member: MemberRow }
   | { kind: "transfer"; member: MemberRow }
+  | { kind: "promote"; member: MemberRow }
   | { kind: "leave"; member: MemberRow };
 const action = ref<Action | null>(null);
 /** `action` is kept after close so the dialog text does not flicker during the close animation. */
@@ -87,7 +88,10 @@ function ask(a: Action): void {
 }
 function onRole(m: MemberRow, v: unknown): void {
   const role = typeof v === "string" ? parseOrgRole(v) : null;
-  if (role !== null) emit("change-role", m, role);
+  if (role === null || role === m.role) return;
+  // Owners can delete the organization: ask before granting it.
+  if (role === "owner") ask({ kind: "promote", member: m });
+  else emit("change-role", m, role);
 }
 
 const TEXT = {
@@ -100,6 +104,11 @@ const TEXT = {
     title: (m: MemberRow) => `Make ${m.email} the owner?`,
     body: "They become the owner and you become an admin. Only the new owner can undo this.",
     label: "Transfer ownership",
+  },
+  promote: {
+    title: (m: MemberRow) => `Make ${m.email} an owner?`,
+    body: `${ROLE_DESCRIPTIONS.owner} They get the same powers as you, including changing or removing other owners, you included.`,
+    label: "Make owner",
   },
   leave: {
     title: () => "Leave this organization?",
@@ -114,6 +123,7 @@ function confirm(): void {
   open.value = false;
   if (a.kind === "remove") emit("remove", a.member);
   else if (a.kind === "transfer") emit("transfer", a.member);
+  else if (a.kind === "promote") emit("change-role", a.member, "owner");
   else emit("leave");
 }
 </script>
@@ -177,10 +187,15 @@ function confirm(): void {
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="r in roleOptions(m)" :key="r" :value="r">{{
-                  r
-                }}</SelectItem>
+              <SelectContent class="max-w-72">
+                <SelectItem
+                  v-for="r in roleOptions(m)"
+                  :key="r"
+                  :value="r"
+                  :description="ROLE_DESCRIPTIONS[r]"
+                  :data-testid="`role-option-${m.email}-${r}`"
+                  >{{ r }}</SelectItem
+                >
               </SelectContent>
             </Select>
             <Badge v-else variant="soft">{{ m.role }}</Badge>

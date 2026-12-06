@@ -41,6 +41,8 @@ interface EnvironmentNavItem {
 export interface EnvironmentNavGroup {
   /** Null for the first group, which has no heading. */
   label: string | null;
+  /** Shown as a disclosure: closed unless its active view is inside (or the user opens it). */
+  collapsible?: boolean;
   items: readonly EnvironmentNavItem[];
 }
 
@@ -74,6 +76,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
   },
   {
     label: "Knowledge",
+    collapsible: true,
     items: [
       {
         id: "documents",
@@ -134,23 +137,32 @@ export function projectPath(projectId: string, segment: string): string {
   return `/projects/${encodeURIComponent(projectId)}/${segment}`;
 }
 
-export interface OrganizationNavItem {
+export interface LinkNavItem {
   id: string;
   href: string;
   label: string;
   icon: Component;
 }
 
-/** Organization links of the sidebar footer. */
-export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
-  { id: "members", href: "/members", label: "Members", icon: Users },
+/** Organization pages, in the menu of the organization switcher. */
+export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
   {
     id: "organization",
     href: "/organization",
-    label: "Organization",
+    label: "Organization settings",
     icon: Settings,
   },
-  { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
+  { id: "members", href: "/members", label: "Members", icon: Users },
+  {
+    id: "projects",
+    href: "/projects",
+    label: "All projects",
+    icon: FolderKanban,
+  },
+];
+
+/** Account links, in the user menu of the sidebar footer. */
+export const ACCOUNT_NAV: readonly LinkNavItem[] = [
   { id: "account", href: "/account", label: "Account", icon: UserRound },
   { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
@@ -167,7 +179,8 @@ export function environmentPath(
 
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the organization page, else null. Turns belong to Conversations, unless the page says
+ * else the project page (End-user data), else the organization or account page, else "projects"
+ * (the list and the project pages), else null. Turns belong to Conversations, unless the page says
  * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */
 export function activeNavId(

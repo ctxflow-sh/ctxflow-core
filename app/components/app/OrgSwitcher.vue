@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /** Active organization and switcher, at the top of the sidebar. */
 import { toast } from "vue-sonner";
-import { Building2, ChevronsUpDown, Plus } from "lucide-vue-next";
+import { Building2, Check, ChevronsUpDown, Plus } from "lucide-vue-next";
+import { ORGANIZATION_NAV } from "@/lib/nav";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +14,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { errorMessage } from "@/lib/errors";
+
+const props = defineProps<{
+  /** Id of the active sidebar item: an organization page marks this switcher active. */
+  activeItemId: string | null;
+}>();
+const pageActive = computed(() =>
+  ORGANIZATION_NAV.some((i) => i.id === props.activeItemId),
+);
 
 const { activeId, organizations, active, refresh } = useOrganizations();
 const { pending: pendingOrganizations } = usePendingOrganizations();
@@ -37,7 +46,11 @@ async function select(organizationId: string): Promise<void> {
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <SidebarMenuButton tooltip="Organization" data-testid="org-switcher">
+      <SidebarMenuButton
+        tooltip="Organization"
+        :is-active="pageActive"
+        data-testid="org-switcher"
+      >
         <Building2 />
         <span class="flex-1 truncate" data-testid="org-active">{{
           active?.name ?? "Organization"
@@ -46,6 +59,20 @@ async function select(organizationId: string): Promise<void> {
       </SidebarMenuButton>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" class="w-56">
+      <DropdownMenuItem
+        v-for="item in ORGANIZATION_NAV"
+        :key="item.id"
+        as-child
+        :data-testid="`nav-${item.id}`"
+      >
+        <NuxtLink
+          :to="item.href"
+          :aria-current="item.id === props.activeItemId ? 'page' : undefined"
+          ><component :is="item.icon" />{{ item.label
+          }}<Check v-if="item.id === props.activeItemId" class="ml-auto"
+        /></NuxtLink>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
       <DropdownMenuLabel>Organizations</DropdownMenuLabel>
       <DropdownMenuItem
         v-for="o in organizations"

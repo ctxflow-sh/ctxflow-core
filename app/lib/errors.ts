@@ -1,6 +1,102 @@
-/** Human-readable message of a failed request (Nitro `statusMessage`, Better Auth `message`). */
+import { z } from "zod";
+
+/** One zod issue as it travels in a 400 response (h3 `Validation Error`), only the parts that are read. */
+const issueSchema = z.object({
+  code: z.string(),
+  path: z.array(z.union([z.string(), z.number()])),
+  message: z.string(),
+  origin: z.string().optional(),
+  minimum: z.union([z.number(), z.string()]).optional(),
+  maximum: z.union([z.number(), z.string()]).optional(),
+});
+type Issue = z.infer<typeof issueSchema>;
+const issuesSchema = z.array(issueSchema);
+
+/** The issues of a validation error: a JSON string (h3 sends `ZodError.message`) or an array. */
+function parseIssues(value: unknown): Issue[] {
+  let raw = value;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  const parsed = issuesSchema.safeParse(raw);
+  return parsed.success ? parsed.data : [];
+}
+
+/** Capitalizes the first letter. */
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** `ledgerRetentionDays` -> `Ledger retention days`; `["tags", 0, "k"]` -> `Tags item 1 k`. */
+function fieldLabel(path: Issue["path"]): string {
+  const words = path.map((segment) =>
+    typeof segment === "number"
+      ? `item ${segment + 1}`
+      : segment.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase(),
+  );
+  return capitalize(words.join(" "));
+}
+
+/** `3 characters`, `1 item`: the unit of a size bound, empty for a number. */
+function sizeUnit(issue: Issue, n: number | string): string {
+  const plural = Number(n) === 1 ? "" : "s";
+  if (issue.origin === "string") return ` character${plural}`;
+  if (issue.origin === "array") return ` item${plural}`;
+  return "";
+}
+
+/** Plain-English rule of an issue (`must be at most 3650`); zod's own message when the code is not mapped. */
+function issueRule(issue: Issue): string {
+  if (issue.code === "too_big" && issue.maximum !== undefined) {
+    return `must be at most ${issue.maximum}${sizeUnit(issue, issue.maximum)}`;
+  }
+  if (issue.code === "too_small" && issue.minimum !== undefined) {
+    return `must be at least ${issue.minimum}${sizeUnit(issue, issue.minimum)}`;
+  }
+  if (issue.code === "invalid_type") {
+    return /received undefined/.test(issue.message)
+      ? "is required"
+      : "has the wrong type";
+  }
+  return issue.message.charAt(0).toLowerCase() + issue.message.slice(1);
+}
+
+/** Narrows `value` to an object, so a key can be read from it. */
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null
+    ? Object.fromEntries(Object.entries(value))
+    : {};
+}
+
+/** `<field>: <rule>` of one issue. */
+function issueText(issue: Issue): string {
+  const field = fieldLabel(issue.path);
+  return field === ""
+    ? capitalize(issueRule(issue))
+    : `${field}: ${issueRule(issue)}`;
+}
+
+/** `<field>: <rule>` for each zod issue found in a failed request (up to 3), or null when it carries none. */
+function validationMessage(error: unknown): string | null {
+  const body = asRecord(asRecord(error).data);
+  const inner = asRecord(body.data);
+  const sources = [inner.issues, inner.message, body.message];
+  for (const source of sources) {
+    const issues = parseIssues(source);
+    if (issues.length > 0) return issues.slice(0, 3).map(issueText).join("; ");
+  }
+  return null;
+}
+
+/** Human-readable message of a failed request (zod validation issues, Nitro `statusMessage`, Better Auth `message`). */
 export function errorMessage(error: unknown, fallback: string): string {
   if (typeof error === "object" && error !== null) {
+    const validation = validationMessage(error);
+    if (validation !== null) return validation;
     if (
       "statusMessage" in error &&
       typeof error.statusMessage === "string" &&

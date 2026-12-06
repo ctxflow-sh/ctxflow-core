@@ -23,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { parseOrgRole, type OrgRole } from "#shared/access";
+import { parseOrgRole, ROLE_DESCRIPTIONS, type OrgRole } from "#shared/access";
 
 useHead({ title: "Members · ctxflow" });
 
@@ -197,10 +197,15 @@ async function cancel(invitationId: string): Promise<void> {
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="r in INVITE_ROLES" :key="r" :value="r">{{
-              r
-            }}</SelectItem>
+          <SelectContent class="max-w-72">
+            <SelectItem
+              v-for="r in INVITE_ROLES"
+              :key="r"
+              :value="r"
+              :description="ROLE_DESCRIPTIONS[r]"
+              :data-testid="`invite-role-option-${r}`"
+              >{{ r }}</SelectItem
+            >
           </SelectContent>
         </Select>
       </div>

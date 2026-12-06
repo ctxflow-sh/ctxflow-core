@@ -3,11 +3,7 @@
 import { Moon, Sun } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 
-const colorMode = useColorMode();
-
-function toggle(): void {
-  colorMode.preference = colorMode.value === "dark" ? "light" : "dark";
-}
+const { isDark, toggle } = useThemeToggle();
 </script>
 
 <template>
@@ -15,14 +11,10 @@ function toggle(): void {
     variant="ghost"
     size="icon-sm"
     data-testid="theme-toggle"
-    :aria-label="
-      colorMode.value === 'dark'
-        ? 'Switch to light theme'
-        : 'Switch to dark theme'
-    "
+    :aria-label="isDark ? 'Switch to light theme' : 'Switch to dark theme'"
     @click="toggle"
   >
-    <Sun v-if="colorMode.value === 'dark'" />
+    <Sun v-if="isDark" />
     <Moon v-else />
   </Button>
 </template>
