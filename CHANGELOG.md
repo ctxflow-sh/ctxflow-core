@@ -45,6 +45,12 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Changed
 
+- **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
+  Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
+  Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an
+  environment selector (tabs, or a select on narrow screens and past four environments; `?env=<slug>`)
+  instead of one key card per environment at the bottom of the page. A project with no data yet shows
+  three getting-started steps. The create key dialog names its environment.
 - The resource and scope rows of the ledger are stored once per UTC day instead of once per chain,
   so a retention cut never removes what a later span references. The content index of
   `evidence_event` is no longer unique.
