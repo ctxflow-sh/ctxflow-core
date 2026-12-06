@@ -48,6 +48,10 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - **Rename.** After renaming an environment, project or organization, Save turns off, the tab title
   and the delete confirmation use the new name, renaming back to the old name saves, and focus
   stays on the name field.
+- **Readable validation errors.** A form the server rejects shows the field and the rule (for
+  example "Ledger retention days: must be at most 3650") instead of "Validation Error". The
+  ledger and text retention fields check their range as you type, say it next to the field, and
+  treat an empty field as invalid.
 - **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
   Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
   Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an

@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { integerRangeError, parseNumberInput } from "@/lib/validation";
+import { MAX_LEDGER_RETENTION_DAYS } from "#shared/tenancy";
 
 const props = withDefaults(
   defineProps<{
@@ -24,18 +26,28 @@ const emit = defineEmits<{ save: [days: number | null] }>();
 
 const DEFAULT_DAYS = 90;
 const forever = ref(props.days === null);
-const draft = ref<number>(props.days ?? DEFAULT_DAYS);
+const draft = ref<number | null>(props.days ?? DEFAULT_DAYS);
+/** Last valid value, shown in the live description while the field is invalid. */
+const lastValid = ref<number>(props.days ?? DEFAULT_DAYS);
 watch(
   () => props.days,
   (d) => {
     forever.value = d === null;
     draft.value = d ?? DEFAULT_DAYS;
+    lastValid.value = d ?? DEFAULT_DAYS;
   },
 );
 
-const valid = computed(
-  () => forever.value || (Number.isInteger(draft.value) && draft.value >= 1),
+const rangeError = computed(() =>
+  forever.value
+    ? null
+    : integerRangeError(draft.value, 1, MAX_LEDGER_RETENTION_DAYS),
 );
+const valid = computed(() => rangeError.value === null);
+watch(draft, (d) => {
+  if (d !== null && integerRangeError(d, 1, MAX_LEDGER_RETENTION_DAYS) === null)
+    lastValid.value = d;
+});
 const next = computed(() => (forever.value ? null : draft.value));
 const dirty = computed(() => next.value !== props.days);
 const shortens = computed(
@@ -60,8 +72,8 @@ const shortens = computed(
             >Evidence of this environment is never deleted by age.</template
           >
           <template v-else
-            >Evidence older than {{ draft }} days is deleted. The chain still
-            verifies from the oldest row kept.</template
+            >Evidence older than {{ lastValid }} days is deleted. The chain
+            still verifies from the oldest row kept.</template
           >
         </p>
       </div>
@@ -78,13 +90,20 @@ const shortens = computed(
         <Label :for="`ledger-days-${slug}`">Keep evidence (days)</Label>
         <Input
           :id="`ledger-days-${slug}`"
-          :model-value="draft"
+          :model-value="draft ?? ''"
           type="number"
           min="1"
+          :max="MAX_LEDGER_RETENTION_DAYS"
           class="w-28 tabular-nums"
+          :aria-invalid="rangeError !== null"
+          :aria-describedby="
+            rangeError !== null ? `ledger-days-error-${slug}` : undefined
+          "
           :disabled="!canEdit || saving || forever"
           :data-testid="`ledger-days-${slug}`"
-          @update:model-value="(v: string | number) => (draft = Number(v))"
+          @update:model-value="
+            (v: string | number) => (draft = parseNumberInput(v))
+          "
         />
       </div>
       <Button
@@ -98,7 +117,15 @@ const shortens = computed(
       </Button>
     </div>
     <p
-      v-if="shortens && dirty"
+      v-if="rangeError !== null"
+      :id="`ledger-days-error-${slug}`"
+      class="text-sm text-destructive"
+      :data-testid="`ledger-days-error-${slug}`"
+    >
+      {{ rangeError }}
+    </p>
+    <p
+      v-if="valid && shortens && dirty"
       class="text-sm text-warning"
       :data-testid="`ledger-warning-${slug}`"
     >

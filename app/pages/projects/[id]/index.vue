@@ -23,6 +23,7 @@ import type {
   RestoreResult,
 } from "#shared/purge";
 import type { Usage } from "#shared/limits";
+import { integerRangeError, parseNumberInput } from "@/lib/validation";
 import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
 
@@ -67,17 +68,15 @@ const settings = ref<ProjectSettings | null>(
       }
     : null,
 );
-const days = ref<number>(
+const days = ref<number | null>(
   settings.value?.textRetentionDays ?? DEFAULT_TEXT_RETENTION_DAYS,
 );
 const saving = ref(false);
 const canEditSettings = computed(() => can({ project: ["update"] }));
-const daysValid = computed(
-  () =>
-    Number.isInteger(days.value) &&
-    days.value >= 1 &&
-    days.value <= MAX_TEXT_RETENTION_DAYS,
+const daysError = computed(() =>
+  integerRangeError(days.value, 1, MAX_TEXT_RETENTION_DAYS),
 );
+const daysValid = computed(() => daysError.value === null);
 
 async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
   if (saving.value) return;
@@ -396,20 +395,30 @@ async function create(envName: string): Promise<void> {
           </div>
           <form
             class="flex items-end gap-3"
-            @submit.prevent="saveSettings({ textRetentionDays: days })"
+            @submit.prevent="
+              daysValid &&
+              days !== null &&
+              saveSettings({ textRetentionDays: days })
+            "
           >
             <div class="flex flex-col gap-1.75">
               <Label for="text-retention">Keep text (days)</Label>
               <Input
                 id="text-retention"
-                :model-value="days"
+                :model-value="days ?? ''"
                 type="number"
                 min="1"
+                :aria-invalid="!daysValid"
+                :aria-describedby="
+                  daysValid ? undefined : 'text-retention-error'
+                "
                 :max="MAX_TEXT_RETENTION_DAYS"
                 class="w-28 tabular-nums"
                 data-testid="text-retention"
                 :disabled="!canEditSettings || saving"
-                @update:model-value="(v: string | number) => (days = Number(v))"
+                @update:model-value="
+                  (v: string | number) => (days = parseNumberInput(v))
+                "
               />
             </div>
             <Button
@@ -424,6 +433,14 @@ async function create(envName: string): Promise<void> {
               Save
             </Button>
           </form>
+          <p
+            v-if="daysError !== null"
+            id="text-retention-error"
+            class="text-sm text-destructive"
+            data-testid="text-retention-error"
+          >
+            {{ daysError }}
+          </p>
         </section>
         <DangerZone
           v-if="canManage && now !== null"
