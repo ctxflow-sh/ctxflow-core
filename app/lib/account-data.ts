@@ -14,6 +14,9 @@ export type DeleteScope =
 
 export type { DeleteImpact };
 
+/** Read-only line of a settings section for a role that may not edit it. */
+export const OWNER_OR_ADMIN_ONLY = "Only an owner or an admin can change this.";
+
 const ROLE_ORDER: OrgRole[] = ["owner", "admin", "member", "viewer"];
 
 /** `3 viewers and 1 admin`; null when the counts are all zero. `adjective` goes before each role (`2 other owners`). */
@@ -59,9 +62,9 @@ export function accessLossLabel(
 
 /** Who can cancel a delete, for each scope: the organization is an owner-only action. */
 const RESTORED_BY: Record<DeleteScope, string | null> = {
-  environment: "an owner or admin",
-  project: "an owner or admin",
-  organization: "an owner",
+  environment: "An owner or admin",
+  project: "An owner or admin",
+  organization: "An owner",
   account: null,
 };
 
@@ -71,9 +74,7 @@ const RESTORED_BY: Record<DeleteScope, string | null> = {
  */
 export function restoreNotice(scope: DeleteScope): string | null {
   const who = RESTORED_BY[scope];
-  return who === null
-    ? null
-    : `${who[0]?.toUpperCase()}${who.slice(1)} can cancel the deletion until then.`;
+  return who === null ? null : `${who} can cancel the deletion until then.`;
 }
 
 /** An organization that blocks the account delete: the user is its only owner. */

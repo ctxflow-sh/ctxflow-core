@@ -71,16 +71,16 @@ export async function useEnvironmentView(
       default: () => [],
     }),
   ]);
+  const notFound = () =>
+    createError({
+      statusCode: 404,
+      statusMessage: "Environment not found",
+      fatal: true,
+    });
   // A missing project or environment is a 404; any other failure is an error the user can retry.
   for (const failure of [environmentsError.value, capsError.value]) {
     if (failure === undefined || failure === null) continue;
-    if (isNotFound(failure)) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: "Environment not found",
-        fatal: true,
-      });
-    }
+    if (isNotFound(failure)) throw notFound();
     throw createError({
       statusCode: errorStatus(failure) ?? 502,
       statusMessage: "Could not load the environment",
@@ -88,13 +88,7 @@ export async function useEnvironmentView(
     });
   }
   const first = environments.value?.find((e) => e.id === environmentId);
-  if (first === undefined) {
-    throw createError({
-      statusCode: 404,
-      statusMessage: "Environment not found",
-      fatal: true,
-    });
-  }
+  if (first === undefined) throw notFound();
   if (caps.value === null || caps.value === undefined) {
     throw createError({
       statusCode: 502,

@@ -25,6 +25,7 @@ import type {
   RestoreResult,
 } from "#shared/purge";
 import type { Usage } from "#shared/limits";
+import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { integerRangeError, parseNumberInput } from "@/lib/validation";
 import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
@@ -179,6 +180,7 @@ type PageTab = (typeof PAGE_TABS)[number];
 /** Underline style of the page tab triggers. */
 const TAB_CLASS =
   "flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-0.5 pb-2.5 text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent";
+const canExport = computed(() => can({ project: ["export"] }));
 const pageTab = computed<PageTab>({
   get: () => {
     const q = route.query.tab;
@@ -229,7 +231,6 @@ async function showKeys(slug?: string): Promise<void> {
 }
 
 /* Export: plain downloads, streamed by the server. */
-const canExport = computed(() => can({ project: ["export"] }));
 const exportBase = `/api/projects/${eid}/export`;
 // Same key as the app layout: one request serves both.
 const { data: usage, refresh: refreshUsage } = useFetch<Usage>("/api/usage", {
@@ -473,7 +474,7 @@ async function create(envName: string): Promise<void> {
             class="text-sm text-muted-foreground"
             data-testid="text-settings-readonly"
           >
-            Only an owner or an admin can change this.
+            {{ OWNER_OR_ADMIN_ONLY }}
           </p>
           <p
             v-if="daysError !== null"

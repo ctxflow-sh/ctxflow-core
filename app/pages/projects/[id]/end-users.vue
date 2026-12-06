@@ -7,6 +7,7 @@
 import { Lock } from "@lucide/vue";
 import { toast } from "vue-sonner";
 import EndUserData from "@/components/app/EndUserData.vue";
+import { PURGE_GRACE_DAYS } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
 import type {
   EndUserErasureResult,
@@ -87,7 +88,9 @@ async function erase(userId: string): Promise<void> {
   );
   erasing.value = false;
   if (done === null) return;
-  toast.success("The data is hidden and will be erased for good in 7 days.");
+  toast.success(
+    `The data is hidden and will be erased for good in ${PURGE_GRACE_DAYS} days.`,
+  );
   await Promise.all([search(userId), refreshPending()]);
 }
 

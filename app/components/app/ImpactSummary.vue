@@ -47,7 +47,6 @@ const deletes = computed(() => {
   return [
     ...(projects === null ? [] : [plural(projects, "project")]),
     ...(environments === null ? [] : [plural(environments, "environment")]),
-    // The server reads the spans from the chain heads, so the figure is approximate.
     spansLabel(spans),
   ];
 });
