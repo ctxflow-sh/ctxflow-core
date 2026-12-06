@@ -14,6 +14,7 @@ test("a deleted project can be purged at once with Delete now", async ({
 
   // 1. Request the deletion through the UI.
   await page.goto(`/projects/${tenant.projectId}`);
+  await page.getByTestId("project-tab-settings").click();
   await page.getByTestId("delete-open-project").click();
   await page.getByTestId("delete-project-input").fill(name);
   await page.getByTestId("delete-project-submit").click();
