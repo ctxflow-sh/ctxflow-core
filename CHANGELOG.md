@@ -63,6 +63,8 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   asked, when it is erased for good) with Cancel, so an erasure can be cancelled without searching
   for its id again. New read route `GET /api/projects/:projectId/end-users/erasures`, for the same
   roles that can erase.
+- **Roles.** Each role in the member and invite selectors has a one-line description of what it
+  allows, and making someone an owner asks for confirmation first.
 - **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
   Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
   Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an
