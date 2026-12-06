@@ -29,8 +29,9 @@ export function useConfirmedDelete<R extends DeleteResult>(options: {
       options.open.value = false;
       useActiveEnvironment().clear();
       const cancel = cancelNotice(options.scope, options.cancelHint);
+      const ending = cancel === null ? "." : "; " + cancel + ".";
       toast.success(
-        `${options.label} deleted. Its data is erased for good in ${result.graceDays} days${cancel === null ? "." : `; ${cancel}.`}`,
+        `${options.label} deleted. Its data is erased for good in ${result.graceDays} days${ending}`,
       );
       await options.then(result);
     } catch (e) {
