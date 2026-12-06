@@ -92,11 +92,27 @@ function validationMessage(error: unknown): string | null {
   return null;
 }
 
+/** Shown for any 403: the server's own text is a bare "Forbidden". */
+const FORBIDDEN_MESSAGE = "You don't have permission to do this.";
+
+/** True for a 403 whose text is the bare default ("Forbidden") or empty: no reason worth showing. */
+function isBareForbidden(error: object): boolean {
+  if (errorStatus(error) !== 403) return false;
+  const { statusMessage, message } = asRecord(error);
+  const text = statusMessage || message;
+  return (
+    typeof text !== "string" ||
+    text.trim() === "" ||
+    /(^|\s)forbidden$/i.test(text.trim())
+  );
+}
+
 /** Human-readable message of a failed request (zod validation issues, Nitro `statusMessage`, Better Auth `message`). */
 export function errorMessage(error: unknown, fallback: string): string {
   if (typeof error === "object" && error !== null) {
     const validation = validationMessage(error);
     if (validation !== null) return validation;
+    if (isBareForbidden(error)) return FORBIDDEN_MESSAGE;
     if (
       "statusMessage" in error &&
       typeof error.statusMessage === "string" &&
