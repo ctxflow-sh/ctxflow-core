@@ -1,8 +1,13 @@
 import { log } from "../log";
 import { background } from "../utils/request-scope";
 
-/** The kick that is running, if any: a second kick joins it instead of starting another. */
-let running: Promise<void> | undefined;
+/**
+ * Workers cuts `waitUntil` work about 30 s after the response and drops its continuations, so a
+ * `running` that old never settles: a new kick may start a sweep.
+ */
+const STALE_AFTER_MS = 30_000;
+/** `Date.now()` when the kick that is running started, if any: a second kick does not start another. */
+let runningSince: number | undefined;
 /** A kick arrived while one was running: one more sweep follows it (never more than one queued). */
 let again = false;
 
@@ -36,12 +41,20 @@ async function run(): Promise<void> {
  * to be purged is due, so the next cron run picks it up anyway.
  */
 export function kickPurgeSweep(): void {
-  if (running !== undefined) {
+  if (
+    runningSince !== undefined &&
+    Date.now() - runningSince < STALE_AFTER_MS
+  ) {
     again = true;
     return;
   }
-  running = run().finally(() => {
-    running = undefined;
-  });
-  background(running);
+  const startedAt = Date.now();
+  runningSince = startedAt;
+  again = false;
+  background(
+    run().finally(() => {
+      // A stale run that ends late must not clear the mark of the run that replaced it.
+      if (runningSince === startedAt) runningSince = undefined;
+    }),
+  );
 }

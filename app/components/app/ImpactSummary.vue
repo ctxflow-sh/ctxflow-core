@@ -47,7 +47,7 @@ const deletes = computed(() => {
       data-testid="impact-access"
     >
       <AlertTitle class="font-medium">{{ accessLoss }}</AlertTitle>
-      <AlertDescription>
+      <AlertDescription v-if="!immediate">
         Their sessions in this organization end now.
       </AlertDescription>
     </Alert>
@@ -76,7 +76,9 @@ const deletes = computed(() => {
         <span class="tabular-nums" data-testid="impact-keys">{{
           impact.activeApiKeys === 0
             ? "none"
-            : `${impact.activeApiKeys} stop working at once`
+            : immediate
+              ? `${impact.activeApiKeys} revoked by the delete, erased for good`
+              : `${impact.activeApiKeys} stop working at once`
         }}</span>
       </li>
       <li class="flex items-baseline justify-between gap-4 px-3.5 py-2.5">
