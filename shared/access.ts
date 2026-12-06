@@ -55,6 +55,21 @@ const viewer = ac.newRole({ ...viewerStatements });
 
 export const roles = { owner, admin, member, viewer };
 
+/**
+ * One-line summary of what each role allows, for role selectors. Keep in step with the statements above:
+ * owner = admin + `organization:delete`; admin = member/invitation/project/environment/apiKey management;
+ * member = project read, environment create/read, apiKey create/read/revoke; viewer = read only.
+ */
+export const ROLE_DESCRIPTIONS: Record<OrgRole, string> = {
+  owner:
+    "Everything an admin can do, plus deleting or restoring the organization, transferring ownership and managing other owners.",
+  admin:
+    "Manages members (except owners), invitations, projects, environments and API keys. Cannot delete the organization.",
+  member:
+    "Reads projects, creates environments and manages API keys. Cannot manage members.",
+  viewer: "Read-only access to projects, environments and API keys.",
+};
+
 /** Narrows a stored role string to a known role, or null. */
 export function parseOrgRole(value: string | null | undefined): OrgRole | null {
   return ORG_ROLES.find((r) => r === value) ?? null;
