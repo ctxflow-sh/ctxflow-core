@@ -65,6 +65,9 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   roles that can erase.
 - **Roles.** Each role in the member and invite selectors has a one-line description of what it
   allows, and making someone an owner asks for confirmation first.
+- **Sign-in terms.** The terms checkbox sits right above the sign-in button with a larger target.
+  Signing in without it says so next to the box instead of doing nothing. The "check your inbox"
+  message replaces the form in place, with a way back to use a different email.
 - **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
   Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
   Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an
