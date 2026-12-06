@@ -17,6 +17,13 @@
  * they are deleted (the user's principal and conversations); with no link that something still
  * references they stay. S1-S6 are re-derived by `deriveSignals`, which removes the contributions of the traces and subtracts their deltas (the contribution rows must still exist when it runs).
  * The other counters of a kept aggregate are not recomputed, as in the retention.
+ *
+ * A conversation has one `principal_id` (the user of the last trace the normalizer saw in it), so a
+ * conversation shared with another user can still point at the erased user's principal. Before the
+ * settle, each touched conversation whose principal has no turn left in it takes the principal of
+ * the remaining turn with a user whose evidence is newest in the ledger, or null when none is left (`repointConversations`). This
+ * also lets the erased principal be deleted. A cancel rebuilds the derived data from the ledger,
+ * which brings the original label back.
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { LedgerContext } from "../ledger";
@@ -149,6 +156,28 @@ async function settleAggregates(
       and not (${referencedBy(kind, chain)})`);
 }
 
+/**
+ * Moves the `principal_id` of the touched conversations off a user that has no turn left in them:
+ * to the principal of the remaining turn that names a user and has the highest evidence `seq`,
+ * else to null. The normalizer processes traces in ledger order and keeps the user of the last one
+ * (`coalesce` in `upsertConversations`), so this is the label a rebuild of the rest would give.
+ * `turn.evidence_ids` is sorted, so its last element is the newest `seq` of the turn.
+ */
+async function repointConversations(
+  tx: TenantTx,
+  chain: LedgerContext,
+  ids: readonly string[],
+): Promise<void> {
+  await tx.execute(sql`update conversation c
+    set principal_id = (
+      select t.principal_id from turn t
+      where ${chainSql("t", chain)} and t.conversation_id = c.id and t.principal_id is not null
+      order by t.evidence_ids[cardinality(t.evidence_ids)] desc nulls last, t.id desc limit 1)
+    where ${chainSql("c", chain)} and c.id = any(${bigints(ids)}) and c.principal_id is not null
+      and not exists (select 1 from turn u
+        where ${chainSql("u", chain)} and u.conversation_id = c.id and u.principal_id = c.principal_id)`);
+}
+
 /** Deletes the rows nothing uses any more among the candidates the deleted rows pointed at. */
 async function deleteOrphans(
   tx: TenantTx,
@@ -195,6 +224,10 @@ export async function deleteDerivedOfTraces(
     await deleteChunk(tx, chain, traceIds.slice(i, i + TRACE_CHUNK), touched);
   }
   await deriveSignals(tx, chain, traceIds);
+  const conversations = touched.aggregates.get("conversation");
+  if (conversations !== undefined && conversations.size > 0) {
+    await repointConversations(tx, chain, [...conversations]);
+  }
   // A conversation references its agent and principal: conversation first.
   for (const kind of [
     "conversation",
