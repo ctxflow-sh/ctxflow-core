@@ -242,45 +242,53 @@ function renew(res: ServerResponse, body: unknown): void {
   reply(res, 401, { error: "invalid" });
 }
 
+/** GET /v1/org-cert: the cert of an org, when the asking instance is the one it was set up for. */
+function orgCert(req: IncomingMessage, res: ServerResponse): void {
+  const query = new URL(req.url ?? "", "https://stub").searchParams;
+  const orgId = query.get("org_id") ?? "";
+  const license = orgLicenses.get(orgId);
+  requests.push({ path: "/v1/org-cert", fields: [...query.keys()] });
+  if (
+    license === undefined ||
+    license.instanceId !== query.get("instance_id")
+  ) {
+    return reply(res, 404, { error: "not_found" });
+  }
+  reply(res, 200, { cert: orgCertFor(orgId, license) });
+}
+
+/** String value of `field` in `body`, when `body` is an object that has it. */
+function fieldOf(body: unknown, field: string): string | undefined {
+  return typeof body === "object" && body !== null && field in body
+    ? String(Reflect.get(body, field))
+    : undefined;
+}
+
+async function handleLicenseRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method === "GET" && (req.url ?? "").startsWith("/v1/org-cert?")) {
+    return orgCert(req, res);
+  }
+  if (req.method !== "POST") return reply(res, 405, {});
+  const body = await readJson(req);
+  const path = req.url ?? "";
+  requests.push({
+    path,
+    fields: typeof body === "object" && body !== null ? Object.keys(body) : [],
+    token: fieldOf(body, "renewal_token"),
+    key: fieldOf(body, "key"),
+  });
+  if (path === "/v1/activate") return activate(res, body);
+  if (path === "/v1/renew") return renew(res, body);
+  reply(res, 404, {});
+}
+
 const licenseServer = createServer((req, res) => {
-  void (async () => {
-    try {
-      if (req.method === "GET" && (req.url ?? "").startsWith("/v1/org-cert?")) {
-        const query = new URL(req.url ?? "", "http://stub").searchParams;
-        const orgId = query.get("org_id") ?? "";
-        const license = orgLicenses.get(orgId);
-        requests.push({ path: "/v1/org-cert", fields: [...query.keys()] });
-        if (
-          license === undefined ||
-          license.instanceId !== query.get("instance_id")
-        ) {
-          return reply(res, 404, { error: "not_found" });
-        }
-        return reply(res, 200, { cert: orgCertFor(orgId, license) });
-      }
-      if (req.method !== "POST") return reply(res, 405, {});
-      const body = await readJson(req);
-      const path = req.url ?? "";
-      requests.push({
-        path,
-        fields:
-          typeof body === "object" && body !== null ? Object.keys(body) : [],
-        token:
-          typeof body === "object" && body !== null && "renewal_token" in body
-            ? String(body.renewal_token)
-            : undefined,
-        key:
-          typeof body === "object" && body !== null && "key" in body
-            ? String(body.key)
-            : undefined,
-      });
-      if (path === "/v1/activate") return activate(res, body);
-      if (path === "/v1/renew") return renew(res, body);
-      reply(res, 404, {});
-    } catch {
-      reply(res, 400, { error: "bad_request" });
-    }
-  })();
+  handleLicenseRequest(req, res).catch(() => {
+    reply(res, 400, { error: "bad_request" });
+  });
 });
 
 const licenseBody = z.object({
@@ -304,105 +312,125 @@ const orgLicenseBody = z.object({
   cert_org_id: z.string().min(1).optional(),
 });
 
+/** One control endpoint: reads its parsed body, returns the status and the JSON body of the answer. */
+type ControlHandler = (
+  body: unknown,
+) =>
+  | { status: number; body: unknown }
+  | Promise<{ status: number; body: unknown }>;
+
+const ok = (body: unknown = {}): { status: number; body: unknown } => ({
+  status: 200,
+  body,
+});
+const notFound = { status: 404, body: {} };
+
+const controlRoutes: Record<string, ControlHandler> = {
+  "/control/license": (body) => {
+    const input = licenseBody.parse(body);
+    const known = licenses.get(input.key);
+    licenses.set(input.key, {
+      id: known?.id ?? `lic_${randomBytes(6).toString("hex")}`,
+      plan: input.plan ?? known?.plan ?? "plan_a",
+      features: input.features ?? known?.features ?? [],
+      maxInstances: input.max_instances ?? known?.maxInstances ?? 3,
+      subEnd: input.sub_end ?? known?.subEnd ?? serverNow() + 365 * DAY,
+      cancelled: known?.cancelled ?? false,
+      instances: known?.instances ?? new Map(),
+    });
+    return ok();
+  },
+  "/control/org-license": (body) => {
+    const input = orgLicenseBody.parse(body);
+    orgLicenses.set(input.org_id, {
+      id:
+        orgLicenses.get(input.org_id)?.id ??
+        `lic_${randomBytes(6).toString("hex")}`,
+      instanceId: input.instance_id,
+      plan: input.plan ?? "plan_a",
+      features: input.features ?? [],
+      limits: input.limits ?? {},
+      periodEnd: input.period_end ?? serverNow() + 30 * DAY,
+      certOrgId: input.cert_org_id,
+    });
+    return ok();
+  },
+  "/control/push-org-cert": async (body) => {
+    const input = z
+      .object({ org_id: z.string(), core_url: z.string() })
+      .parse(body);
+    const license = orgLicenses.get(input.org_id);
+    if (license === undefined) return notFound;
+    const pushed = await fetch(`${input.core_url}/api/license/org-cert`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cert: orgCertFor(input.org_id, license) }),
+    });
+    return ok({ status: pushed.status });
+  },
+  "/control/cancel": (body) => {
+    const { key } = z.object({ key: z.string() }).parse(body);
+    const license = licenses.get(key);
+    if (license === undefined) return notFound;
+    license.cancelled = true;
+    return ok();
+  },
+  "/control/bind": (body) => {
+    const input = z
+      .object({ key: z.string(), instance_id: z.string() })
+      .parse(body);
+    licenses.get(input.key)?.instances.set(input.instance_id, { counter: 0 });
+    return ok();
+  },
+  "/control/activation-token": (body) => {
+    const { key } = z.object({ key: z.string() }).parse(body);
+    const token = randomBytes(24).toString("base64url");
+    activationTokens.set(token, key);
+    return ok({ activation_token: token });
+  },
+  "/control/clock": (body) => {
+    clockOffset = z
+      .object({ offset_seconds: z.number().int() })
+      .parse(body).offset_seconds;
+    return ok();
+  },
+  "/control/clear-requests": () => {
+    requests.length = 0;
+    return ok();
+  },
+  "/control/drop-next": () => {
+    dropNext = true;
+    return ok();
+  },
+  "/control/stop": async () => {
+    await close(licenseServer);
+    return ok();
+  },
+  "/control/start": async () => {
+    await listen(licenseServer, port);
+    return ok();
+  },
+};
+
+async function handleControlRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const path = req.url ?? "";
+  if (req.method === "GET" && path === "/control/requests") {
+    return reply(res, 200, requests);
+  }
+  const body = await readJson(req);
+  const { status, body: answer } = Object.hasOwn(controlRoutes, path)
+    ? await controlRoutes[path](body)
+    : notFound;
+  reply(res, status, answer);
+}
+
 const controlServer = createServer((req, res) => {
-  void (async () => {
-    try {
-      const path = req.url ?? "";
-      if (req.method === "GET" && path === "/control/requests") {
-        return reply(res, 200, requests);
-      }
-      const body = await readJson(req);
-      if (path === "/control/license") {
-        const input = licenseBody.parse(body);
-        const known = licenses.get(input.key);
-        licenses.set(input.key, {
-          id: known?.id ?? `lic_${randomBytes(6).toString("hex")}`,
-          plan: input.plan ?? known?.plan ?? "plan_a",
-          features: input.features ?? known?.features ?? [],
-          maxInstances: input.max_instances ?? known?.maxInstances ?? 3,
-          subEnd: input.sub_end ?? known?.subEnd ?? serverNow() + 365 * DAY,
-          cancelled: known?.cancelled ?? false,
-          instances: known?.instances ?? new Map(),
-        });
-        return reply(res, 200, {});
-      }
-      if (path === "/control/org-license") {
-        const input = orgLicenseBody.parse(body);
-        orgLicenses.set(input.org_id, {
-          id:
-            orgLicenses.get(input.org_id)?.id ??
-            `lic_${randomBytes(6).toString("hex")}`,
-          instanceId: input.instance_id,
-          plan: input.plan ?? "plan_a",
-          features: input.features ?? [],
-          limits: input.limits ?? {},
-          periodEnd: input.period_end ?? serverNow() + 30 * DAY,
-          certOrgId: input.cert_org_id,
-        });
-        return reply(res, 200, {});
-      }
-      if (path === "/control/push-org-cert") {
-        const input = z
-          .object({ org_id: z.string(), core_url: z.string() })
-          .parse(body);
-        const license = orgLicenses.get(input.org_id);
-        if (license === undefined) return reply(res, 404, {});
-        const pushed = await fetch(`${input.core_url}/api/license/org-cert`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cert: orgCertFor(input.org_id, license) }),
-        });
-        return reply(res, 200, { status: pushed.status });
-      }
-      if (path === "/control/cancel") {
-        const { key } = z.object({ key: z.string() }).parse(body);
-        const license = licenses.get(key);
-        if (license === undefined) return reply(res, 404, {});
-        license.cancelled = true;
-        return reply(res, 200, {});
-      }
-      if (path === "/control/bind") {
-        const input = z
-          .object({ key: z.string(), instance_id: z.string() })
-          .parse(body);
-        licenses
-          .get(input.key)
-          ?.instances.set(input.instance_id, { counter: 0 });
-        return reply(res, 200, {});
-      }
-      if (path === "/control/activation-token") {
-        const { key } = z.object({ key: z.string() }).parse(body);
-        const token = randomBytes(24).toString("base64url");
-        activationTokens.set(token, key);
-        return reply(res, 200, { activation_token: token });
-      }
-      if (path === "/control/clock") {
-        clockOffset = z
-          .object({ offset_seconds: z.number().int() })
-          .parse(body).offset_seconds;
-        return reply(res, 200, {});
-      }
-      if (path === "/control/clear-requests") {
-        requests.length = 0;
-        return reply(res, 200, {});
-      }
-      if (path === "/control/drop-next") {
-        dropNext = true;
-        return reply(res, 200, {});
-      }
-      if (path === "/control/stop") {
-        await close(licenseServer);
-        return reply(res, 200, {});
-      }
-      if (path === "/control/start") {
-        await listen(licenseServer, port);
-        return reply(res, 200, {});
-      }
-      reply(res, 404, {});
-    } catch {
-      reply(res, 400, { error: "bad_request" });
-    }
-  })();
+  handleControlRequest(req, res).catch(() => {
+    reply(res, 400, { error: "bad_request" });
+  });
 });
 
 function listen(server: Server, at: number): Promise<void> {

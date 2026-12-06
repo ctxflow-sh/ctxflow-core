@@ -1,4 +1,5 @@
 import canonicalize from "canonicalize";
+import type { z } from "zod";
 import {
   CERT_SIGNING_PREFIX,
   CERT_VERSION,
@@ -36,7 +37,7 @@ export interface VerifyContext {
 export type VerifyResult =
   { ok: true; payload: CertPayload } | { ok: false; reason: CertRejection };
 
-const reject = (reason: CertRejection): VerifyResult => ({ ok: false, reason });
+const reject = (reason: CertRejection) => ({ ok: false as const, reason });
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
@@ -125,28 +126,20 @@ async function signatureHolds(
   }
 }
 
-/**
- * Verifies a cert (raw JSON text) against a keyring. Order: parse the raw JSON, canonicalize the RAW
- * payload (RFC 8785), verify `"ctxflow-license-v1\n" || JCS(payload)`, and only then validate the
- * payload with zod (zod strips unknown fields, so it must never feed the signed bytes).
- *
- * Policy: a signature whose `(alg, kid)` is in the keyring and fails invalidates the cert; a
- * signature that is not in the keyring is ignored; every required alg needs a valid signature; at
- * most 8 signatures, no repeated `(alg, kid)`. Never throws on bad input.
- */
-export async function verifyCert(
+type Rejected = ReturnType<typeof reject>;
+type Signatures = z.infer<typeof certEnvelopeSchema>["signatures"];
+
+/** Parses the raw text into the payload (from the raw parse, never from a zod copy) and the signatures. */
+function parseEnvelope(
   raw: string,
-  keyring: Keyring,
-  ctx: VerifyContext,
-): Promise<VerifyResult> {
+): Rejected | { payload: Record<string, unknown>; signatures: Signatures } {
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch {
     return reject("malformed");
   }
-  // The payload is taken from the raw parse, never from a zod copy: the signed bytes must come
-  // from exactly what the signer canonicalized. Zod reads only the signatures.
+  // The signed bytes must come from exactly what the signer canonicalized. Zod reads only the signatures.
   if (!isPlainObject(json)) return reject("malformed");
   const payload: unknown = json.payload;
   if (!isPlainObject(payload)) return reject("malformed");
@@ -154,15 +147,18 @@ export async function verifyCert(
     json.signatures,
   );
   if (!parsedSignatures.success) return reject("malformed");
-  const signatures = parsedSignatures.data;
-  if (signatures.length > MAX_CERT_SIGNATURES) {
+  if (parsedSignatures.data.length > MAX_CERT_SIGNATURES) {
     return reject("too_many_signatures");
   }
-  if (!hasAllowedPayloadValues(payload)) return reject("payload_values");
-  const canonical = canonicalize(payload);
-  if (canonical === undefined) return reject("malformed");
-  const message = new TextEncoder().encode(CERT_SIGNING_PREFIX + canonical);
+  return { payload, signatures: parsedSignatures.data };
+}
 
+/** Applies the signature policy to `signatures` over `message`; null when it holds. */
+async function checkSignatures(
+  signatures: Signatures,
+  keyring: Keyring,
+  message: Uint8Array<ArrayBuffer>,
+): Promise<Rejected | null> {
   const seen = new Set<string>();
   const verifiedAlgs = new Set<string>();
   for (const { alg, kid, sig } of signatures) {
@@ -180,21 +176,53 @@ export async function verifyCert(
   if (!keyring.requiredAlgs.every((alg) => verifiedAlgs.has(alg))) {
     return reject("missing_signature");
   }
+  return null;
+}
 
+/** Validates the signed payload and binds it to this instance, scope and org. */
+function checkPayload(
+  payload: Record<string, unknown>,
+  ctx: VerifyContext,
+): VerifyResult {
   if (payload.v !== CERT_VERSION) return reject("unknown_version");
   const parsed = certPayloadSchema.safeParse(payload);
   if (!parsed.success) return reject("invalid_payload");
-  if (parsed.data.iat > parsed.data.exp) return reject("iat_after_exp");
-  if (parsed.data.instance_id !== ctx.instanceId) {
-    return reject("wrong_instance");
-  }
-  if (parsed.data.scope !== ctx.scope) return reject("wrong_scope");
+  const data = parsed.data;
+  if (data.iat > data.exp) return reject("iat_after_exp");
+  if (data.instance_id !== ctx.instanceId) return reject("wrong_instance");
+  if (data.scope !== ctx.scope) return reject("wrong_scope");
   if (
-    parsed.data.scope === "org" &&
+    data.scope === "org" &&
     ctx.orgId !== undefined &&
-    parsed.data.org_id !== ctx.orgId
+    data.org_id !== ctx.orgId
   ) {
     return reject("wrong_org");
   }
-  return { ok: true, payload: parsed.data };
+  return { ok: true, payload: data };
+}
+
+/**
+ * Verifies a cert (raw JSON text) against a keyring. Order: parse the raw JSON, canonicalize the RAW
+ * payload (RFC 8785), verify `"ctxflow-license-v1\n" || JCS(payload)`, and only then validate the
+ * payload with zod (zod strips unknown fields, so it must never feed the signed bytes).
+ *
+ * Policy: a signature whose `(alg, kid)` is in the keyring and fails invalidates the cert; a
+ * signature that is not in the keyring is ignored; every required alg needs a valid signature; at
+ * most 8 signatures, no repeated `(alg, kid)`. Never throws on bad input.
+ */
+export async function verifyCert(
+  raw: string,
+  keyring: Keyring,
+  ctx: VerifyContext,
+): Promise<VerifyResult> {
+  const envelope = parseEnvelope(raw);
+  if ("ok" in envelope) return envelope;
+  const { payload, signatures } = envelope;
+  if (!hasAllowedPayloadValues(payload)) return reject("payload_values");
+  const canonical = canonicalize(payload);
+  if (canonical === undefined) return reject("malformed");
+  const message = new TextEncoder().encode(CERT_SIGNING_PREFIX + canonical);
+  const rejected = await checkSignatures(signatures, keyring, message);
+  if (rejected !== null) return rejected;
+  return checkPayload(payload, ctx);
 }

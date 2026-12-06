@@ -10,9 +10,9 @@ declare const __CTXFLOW_TEST_BUILD__: boolean;
 
 /**
  * Production keys: the active one and an offline standby. Removing a key needs a new image.
- * TODO: fill both slots with the public keys of the signing service key ceremony. A slot with a
- * `null` key is a placeholder: it is left out of the keyring, so until both are filled no cert
- * verifies (a made-up key could be a weak one, so no dummy key is used).
+ * Both slots ship without a public key. A slot with a `null` key is left out of the keyring, so
+ * no cert verifies against the production keyring until the slots hold the signing service's
+ * public keys (a made-up key could be a weak one, so no dummy key is used).
  */
 const PRODUCTION_SLOTS: readonly {
   alg: string;

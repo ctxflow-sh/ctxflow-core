@@ -1,4 +1,5 @@
 import { orgCertBodySchema } from "#shared/license";
+import { certRejectedError } from "../../../license/http";
 import { installOrgCert } from "../../../license/org-cert";
 
 /**
@@ -13,12 +14,6 @@ export default defineEventHandler(async (event) => {
   limitRate(`org-cert:${clientKey(event)}`, 30, 60_000);
   const { cert } = await readCappedJson(event, 64 * 1024, orgCertBodySchema);
   const result = await installOrgCert(useDb(), cert);
-  if (!result.ok) {
-    throw createError({
-      statusCode: result.reason === "older_cert" ? 409 : 400,
-      statusMessage: "Certificate rejected",
-      data: { reason: result.reason },
-    });
-  }
+  if (!result.ok) throw certRejectedError(result.reason);
   return { orgId: result.orgId };
 });

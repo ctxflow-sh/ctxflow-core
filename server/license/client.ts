@@ -58,7 +58,10 @@ export type ServerCall =
 /** Base URL of the license server: `CTXFLOW_LICENSE_SERVER_URL`, read at run time (as on Workers), else the public one. */
 function licenseServerUrl(): string {
   const url = process.env.CTXFLOW_LICENSE_SERVER_URL?.trim();
-  return (url || "https://license.ctxflow.sh").replace(/\/+$/, "");
+  const base = url || "https://license.ctxflow.sh";
+  let end = base.length;
+  while (end > 0 && base[end - 1] === "/") end--;
+  return base.slice(0, end);
 }
 
 /** POSTs `body` (already cut to the closed field list of the contract) to the license server. */

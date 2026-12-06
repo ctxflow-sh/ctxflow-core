@@ -1,10 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 import type { CertRejection } from "#shared/license";
 import { dropOrgCertCache } from "../entitlements/source";
-import { licenseIatSeen, orgLicense, organization } from "../db/schema";
+import { orgLicense, organization } from "../db/schema";
 import { withTenant } from "../utils/tenant";
 import { activeKeyring } from "./keyring";
-import { readInstanceId } from "./service";
+import { readInstanceId, recordIat } from "./service";
 import { verifyCert } from "./verify";
 
 type Db = ReturnType<typeof useDb>;
@@ -53,15 +53,7 @@ export async function installOrgCert(
   try {
     await withTenant({ tenantId: orgId }, async (tx) => {
       // Same high-water `iat` per license as the instance cert.
-      const seen = await tx
-        .insert(licenseIatSeen)
-        .values({ licenseId, maxIat: iat })
-        .onConflictDoUpdate({
-          target: licenseIatSeen.licenseId,
-          set: { maxIat: iat },
-          setWhere: sql`${licenseIatSeen.maxIat} <= ${iat}`,
-        })
-        .returning({ licenseId: licenseIatSeen.licenseId });
+      const seen = await recordIat(tx, licenseId, iat);
       // And never older than the cert this org holds, whatever license it came from.
       const written = await tx
         .insert(orgLicense)
@@ -72,7 +64,7 @@ export async function installOrgCert(
           setWhere: sql`${orgLicense.iat} <= ${iat}`,
         })
         .returning({ orgId: orgLicense.orgId });
-      if (seen.length === 0 || written.length === 0) throw new OlderCert();
+      if (!seen || written.length === 0) throw new OlderCert();
     });
   } catch (error) {
     if (error instanceof OlderCert) return { ok: false, reason: "older_cert" };

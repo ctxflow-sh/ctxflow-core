@@ -14,6 +14,24 @@ import { verifyCert } from "./verify";
 
 type Db = ReturnType<typeof useDb>;
 
+/** Raises the high-water `iat` of a license; false when `iat` is older than the one already seen. */
+export async function recordIat(
+  db: Pick<Db, "insert">,
+  licenseId: string,
+  iat: number,
+): Promise<boolean> {
+  const seen = await db
+    .insert(licenseIatSeen)
+    .values({ licenseId, maxIat: iat })
+    .onConflictDoUpdate({
+      target: licenseIatSeen.licenseId,
+      set: { maxIat: iat },
+      setWhere: sql`${licenseIatSeen.maxIat} <= ${iat}`,
+    })
+    .returning({ licenseId: licenseIatSeen.licenseId });
+  return seen.length > 0;
+}
+
 /** Seconds since the epoch, from the clock of this node. */
 export const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -180,16 +198,7 @@ export async function installCert(
       if (held.length === 0) return "lease_lost" as const;
     }
     // The high-water `iat` of the license: older than it is refused, whatever was stored since.
-    const seen = await tx
-      .insert(licenseIatSeen)
-      .values({ licenseId, maxIat: iat })
-      .onConflictDoUpdate({
-        target: licenseIatSeen.licenseId,
-        set: { maxIat: iat },
-        setWhere: sql`${licenseIatSeen.maxIat} <= ${iat}`,
-      })
-      .returning({ licenseId: licenseIatSeen.licenseId });
-    if (seen.length === 0) return "older_cert" as const;
+    if (!(await recordIat(tx, licenseId, iat))) return "older_cert" as const;
     const renewal =
       grant === undefined
         ? {

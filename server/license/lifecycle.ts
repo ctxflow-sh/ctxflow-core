@@ -1,4 +1,3 @@
-import pkg from "../../package.json" with { type: "json" };
 import { eq, sql } from "drizzle-orm";
 import {
   RENEW_INTERVAL_SECONDS,
@@ -23,6 +22,9 @@ import {
   type LicenseSnapshot,
 } from "./service";
 
+/** Build-time constant (see `nitro.replace` in `nuxt.config.ts`): the version of this build. */
+declare const __CTXFLOW_VERSION__: string;
+
 type Db = ReturnType<typeof useDb>;
 
 /** `ran` is false when nothing needed doing (the cert is fresh, or another node already did it). */
@@ -45,7 +47,7 @@ function callFields(instanceId: string): {
   return {
     instance_id: instanceId,
     domain,
-    version: pkg.version,
+    version: __CTXFLOW_VERSION__,
   };
 }
 

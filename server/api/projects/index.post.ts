@@ -54,7 +54,7 @@ export default defineEventHandler(async (event) => {
       // One statement, so the live and the pending counts read the same snapshot: a restore or a
       // delete that commits in between cannot be missed or counted twice.
       const [used] = await tx.execute(
-        sql`select (select count(*) from project where tenant_id = ${ctx.tenantId} and deleted_at is null)::int
+        sql`select (select count(*) from ${project} where tenant_id = ${ctx.tenantId} and deleted_at is null)::int
           + (select count(*) from ctxflow_pending_deletions('project', ${ctx.tenantId}, null))::int as count`,
       );
       checkLimit(entitlements, "projects.max", projectCount.parse(used).count);
