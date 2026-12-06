@@ -46,3 +46,21 @@ export const endUserErasureResultSchema = z.object({
   eraseAt: z.iso.datetime().nullable(),
 });
 export type EndUserErasureResult = z.infer<typeof endUserErasureResultSchema>;
+
+/** One pending erasure of the project's list. */
+const pendingErasureItemSchema = z.object({
+  userId: z.string(),
+  /** Name (or email, when the name is empty) of the member who requested it; null when that member no longer exists. */
+  requestedBy: z.string().nullable(),
+  /** ISO time of the request. */
+  requestedAt: z.iso.datetime(),
+  /** ISO time of the physical erase. */
+  eraseAt: z.iso.datetime(),
+});
+export type PendingErasureItem = z.infer<typeof pendingErasureItemSchema>;
+
+/** Response of `GET /api/projects/:projectId/end-users/erasures`: the pending erasures, oldest first. */
+export const pendingErasureListSchema = z.object({
+  erasures: z.array(pendingErasureItemSchema),
+});
+export type PendingErasureList = z.infer<typeof pendingErasureListSchema>;

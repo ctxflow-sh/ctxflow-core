@@ -16,16 +16,18 @@
  * ledger (the same reset the sweep uses) and the projection re-projects the traces. The tombstone,
  * the text delete and `done` come after the grace period (`sweep.ts`).
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { graceEnd } from "#shared/purge";
 import type {
   EndUserErasureResult,
   EndUserSearchResult,
+  PendingErasureList,
 } from "#shared/end-user-erasure";
 import {
   endUserErasure,
   endUserErasureTrace,
   evidenceEvent,
+  user,
 } from "../db/schema";
 import { requestNormalize } from "../normalize";
 import { lockChainCursor, resetChainIn } from "../normalize/reset";
@@ -61,6 +63,50 @@ async function pendingOf(tx: TenantTx, scope: Scope, userId: string) {
       ),
     );
   return row;
+}
+
+/** The pending erasures of the project, oldest first, with the name of who requested each. */
+export function listPendingErasures(scope: Scope): Promise<PendingErasureList> {
+  return withTenant(
+    scope,
+    async (tx) => {
+      await assertProjectInTenant(tx, scope.tenantId, scope.projectId);
+      const rows = await tx
+        .select({
+          userRef: endUserErasure.userRef,
+          requestedAt: endUserErasure.requestedAt,
+          // The name, or the email when the name is empty; null when the member no longer exists.
+          requestedBy: sql<
+            string | null
+          >`coalesce(nullif(btrim(${user.name}), ''), ${user.email})`,
+        })
+        .from(endUserErasure)
+        .leftJoin(user, eq(user.id, endUserErasure.requestedBy))
+        .where(
+          and(
+            eq(endUserErasure.tenantId, scope.tenantId),
+            eq(endUserErasure.projectId, scope.projectId),
+            eq(endUserErasure.status, "pending"),
+          ),
+        )
+        .orderBy(asc(endUserErasure.requestedAt), asc(endUserErasure.id));
+      return {
+        erasures: rows.flatMap((r) =>
+          r.userRef === null
+            ? []
+            : [
+                {
+                  userId: r.userRef,
+                  requestedBy: r.requestedBy,
+                  requestedAt: r.requestedAt.toISOString(),
+                  eraseAt: graceEnd(r.requestedAt).toISOString(),
+                },
+              ],
+        ),
+      };
+    },
+    { projectId: scope.projectId, snapshot: true },
+  );
 }
 
 interface CountRow extends Record<string, unknown> {
