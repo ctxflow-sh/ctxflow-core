@@ -43,7 +43,7 @@ export interface DeleteOrganizationResult extends DeleteResult {
   activeOrganizationId: string | null;
 }
 
-/** Body of `POST /api/organization/restore`: a deleted organization cannot be the active one. */
+/** Body of `POST /api/organization/restore` and `POST /api/organization/purge`: a deleted organization cannot be the active one. */
 export const restoreOrganizationBodySchema = z.object({
   organizationId: z.string().min(1),
 });
@@ -63,6 +63,20 @@ export const restoreStatusSchema = z.enum([
 ]);
 export type RestoreStatus = z.infer<typeof restoreStatusSchema>;
 
+/** What `ctxflow_expedite_deletion` answers: `expedited`, or why nothing was marked. */
+export const purgeNowStatusSchema = z.enum([
+  "expedited",
+  "forbidden",
+  "not_pending",
+  "parent_deleted",
+]);
+export type PurgeNowStatus = z.infer<typeof purgeNowStatusSchema>;
+
+/** Response of the purge-now routes: the purge is marked and has been started; it finishes in the background. */
+export interface PurgeNowResult {
+  purging: true;
+}
+
 /** An environment or a project in its grace period: a restore brings it back until `purgeAfter`. */
 export const pendingDeletionSchema = z.object({
   id: z.string(),
@@ -71,6 +85,8 @@ export const pendingDeletionSchema = z.object({
   deletedAt: z.iso.datetime(),
   /** ISO 8601 time at which `purge:sweep` may start. */
   purgeAfter: z.iso.datetime(),
+  /** "Delete now" was confirmed: it can no longer be restored and is being purged. */
+  purging: z.boolean(),
 });
 export type PendingDeletion = z.infer<typeof pendingDeletionSchema>;
 
@@ -82,6 +98,8 @@ export const pendingOrganizationSchema = z.object({
   requestedAt: z.iso.datetime(),
   /** ISO 8601 time at which `purge:sweep` may start. */
   purgeAfter: z.iso.datetime(),
+  /** "Delete now" was confirmed: it can no longer be restored and is being purged. */
+  purging: z.boolean(),
 });
 export type PendingOrganization = z.infer<typeof pendingOrganizationSchema>;
 

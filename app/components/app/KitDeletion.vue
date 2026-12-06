@@ -307,6 +307,12 @@ function fakePurge(): void {
               :organizations="[
                 { id: 'o1', name: 'Globex', purgeAfter: IN_6_DAYS },
                 { id: 'o2', name: 'Initech', purgeAfter: IN_5_HOURS },
+                {
+                  id: 'o3',
+                  name: 'Umbrella',
+                  purgeAfter: IN_6_DAYS,
+                  purging: true,
+                },
               ]"
             />
           </DropdownMenuContent>

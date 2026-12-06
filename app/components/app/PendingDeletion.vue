@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * What shows in place of something deleted that can still be restored. It must not look live: a
- * destructive edge, a "Pending deletion" badge, the time left and the purge date, what is lost, and
+ * destructive edge, its name struck through, a "Pending deletion" badge, the time left and the purge date, what is lost, and
  * two actions for who may use them: "Cancel deletion" (restore) and "Delete now" (purge at once,
  * emitted for the parent to confirm). Presentational.
  */
@@ -22,7 +22,7 @@ const props = defineProps<{
   busy?: boolean;
   /** Shows "Delete now" (purge before the grace period ends). */
   canPurge?: boolean;
-  /** The purge is running: the actions give way to a "Purging…" status. */
+  /** The purge is running: the badge says "Deleting now", the date goes, and the actions give way to a "Purging…" status. */
   purging?: boolean;
   /** Test id of the "Delete now" button; defaults to `testid` with `cancel-deletion` swapped. */
   purgeTestid?: string;
@@ -48,12 +48,26 @@ const locked = computed(() => props.busy || props.purging);
     :aria-busy="purging"
   >
     <div class="flex min-w-0 flex-col gap-1">
+      <span
+        class="font-medium break-words line-through decoration-destructive/60"
+        data-testid="pending-name"
+        >{{ name }}</span
+      >
       <PendingBadge
         :purge-after="purgeAfter"
         :now="now"
+        :purging="purging"
         time-testid="pending-time-left"
       />
-      <span class="text-sm whitespace-normal text-muted-foreground"
+      <span
+        v-if="purging"
+        class="text-sm whitespace-normal text-muted-foreground"
+        data-testid="pending-purging-note"
+        >Deleted · being erased for good now<template v-if="lost"
+          >; it takes {{ lost }} with it</template
+        ></span
+      >
+      <span v-else class="text-sm whitespace-normal text-muted-foreground"
         >Deleted · purged on
         <time :datetime="purgeAfter">{{ formatDay(purgeAfter) }}</time><template
           v-if="lost"

@@ -4,6 +4,7 @@ import { toast } from "vue-sonner";
 import { z } from "zod";
 import DangerZone from "@/components/app/DangerZone.vue";
 import PendingDeletion from "@/components/app/PendingDeletion.vue";
+import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
 import ProjectExport from "@/components/app/ProjectExport.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import {
 import type {
   DeleteResult,
   PendingDeletion as PendingItem,
+  PurgeNowResult,
   RestoreResult,
 } from "#shared/purge";
 import type { Usage } from "#shared/limits";
@@ -145,6 +147,26 @@ function cancelDeletion(env: PendingItem): Promise<boolean> {
   return cancel(env.id, () =>
     $fetch<RestoreResult>(
       `/api/projects/${eid}/environments/${encodeURIComponent(env.id)}/restore`,
+      { method: "POST" },
+    ),
+  );
+}
+
+/* "Delete now" of an environment: asks for the name, then the row shows "Purging…" until it is gone. */
+const purgeNow = usePurgeNow({
+  noun: "environment",
+  who: "owners and admins",
+  items: () => deletedEnvironments.value,
+  refresh: refreshDeleted,
+  onGone: reloadEnvironments,
+});
+function purgeEnvironment(env: PendingItem): void {
+  purgeNow.ask(env);
+}
+function confirmPurge(): Promise<void> {
+  return purgeNow.confirm((envId) =>
+    $fetch<PurgeNowResult>(
+      `/api/projects/${eid}/environments/${encodeURIComponent(envId)}/purge`,
       { method: "POST" },
     ),
   );
@@ -388,17 +410,17 @@ async function create(): Promise<void> {
               <div
                 class="sticky left-0 flex w-[min(100%,calc(100vw-4rem))] flex-wrap items-center justify-between gap-x-4 gap-y-2"
               >
-                <span
-                  class="font-medium line-through decoration-destructive/60"
-                  >{{ env.name }}</span
-                >
                 <PendingDeletion
                   :name="env.name"
                   :purge-after="env.purgeAfter"
                   :testid="`env-cancel-deletion-${env.id}`"
+                  lost="its data and API keys"
                   :can-cancel="canManage"
+                  :can-purge="canManage"
+                  :purging="env.purging || purgeNow.purging.value.has(env.id)"
                   :busy="restoring.size > 0"
                   @cancel="cancelDeletion(env)"
+                  @purge="purgeEnvironment(env)"
                 />
               </div>
             </TableCell>
@@ -436,6 +458,15 @@ async function create(): Promise<void> {
         :exhausted="exhausted"
       />
     </section>
+
+    <PurgeNowDialog
+      v-model:open="purgeNow.open.value"
+      noun="environment"
+      :name="purgeNow.target.value?.name ?? ''"
+      lost="its data and API keys"
+      :loading="purgeNow.submitting.value"
+      @confirm="confirmPurge"
+    />
 
     <DangerZone
       v-if="canManage && now !== null"

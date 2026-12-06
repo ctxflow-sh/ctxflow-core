@@ -12,15 +12,19 @@ import type { TenantTx } from "../utils/tenant";
 import {
   graceEnd,
   type PendingOrganization,
+  type PurgeNowStatus,
   type RestoreStatus,
 } from "#shared/purge";
 import {
+  assertExpedited,
   assertRestored,
+  expediteDeletionIn,
   markDeletedIn,
   notFoundError,
   restoreDeletedIn,
   type MarkedDeleted,
 } from "./index";
+import { kickPurgeSweep } from "./kick";
 
 type Db = PostgresJsDatabase<typeof schema>;
 
@@ -129,10 +133,37 @@ export async function restoreOrganization(
   assertRestored("organization", status);
 }
 
+/**
+ * "Delete now" for an organization pending deletion (`purgeNow` for an organization the session
+ * may not have active). Sets `app.tenant_id` itself. 404 when it is not marked deleted; 403
+ * unless `expeditedBy` is an owner (checked in the database, in the same transaction). Starts the
+ * sweep; irreversible.
+ */
+export async function purgeOrganizationNow(
+  db: Db,
+  organizationId: string,
+  expeditedBy: string,
+): Promise<void> {
+  const status: PurgeNowStatus = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
+    );
+    return expediteDeletionIn(
+      tx,
+      "organization",
+      { tenantId: organizationId },
+      expeditedBy,
+    );
+  });
+  assertExpedited("organization", status);
+  kickPurgeSweep();
+}
+
 const pendingRow = z.object({
   id: z.string(),
   name: z.string(),
   requested_at: z.coerce.date(),
+  purging: z.boolean(),
 });
 
 /**
@@ -144,7 +175,7 @@ export async function listPendingOrganizations(
   userId: string,
 ): Promise<PendingOrganization[]> {
   const rows = await db.execute(
-    sql`select id, name, requested_at from ctxflow_pending_organizations(${userId})`,
+    sql`select id, name, requested_at, purging from ctxflow_pending_organizations(${userId})`,
   );
   return rows.map((raw) => {
     const row = pendingRow.parse(raw);
@@ -153,6 +184,7 @@ export async function listPendingOrganizations(
       name: row.name,
       requestedAt: row.requested_at.toISOString(),
       purgeAfter: graceEnd(row.requested_at).toISOString(),
+      purging: row.purging,
     };
   });
 }

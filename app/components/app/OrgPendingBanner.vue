@@ -45,15 +45,23 @@ const locked = computed(() => props.busy || props.purging);
       <PendingBadge
         :purge-after="purgeAfter"
         :now="now"
+        :purging="purging"
         time-testid="org-time-left"
       />
-      <span class="text-base">
+      <span v-if="purging" class="text-base" data-testid="org-purging-title">
+        This organization is being deleted now
+      </span>
+      <span v-else class="text-base">
         This organization will be deleted on
         <time :datetime="purgeAfter">{{ formatDay(purgeAfter) }}</time>
       </span>
     </AlertTitle>
     <AlertDescription class="flex flex-col gap-3">
-      <p class="text-foreground/80">
+      <p v-if="purging" class="text-foreground/80">
+        <strong class="text-foreground">{{ name }}</strong> and its data are
+        being erased for good. This cannot be undone.
+      </p>
+      <p v-else class="text-foreground/80">
         <strong class="text-foreground">{{ name }}</strong> and its data are
         erased for good on that date. Until then you can cancel the deletion;
         its other pages stay closed.

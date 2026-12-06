@@ -13,7 +13,13 @@ import {
 import { formatTimeLeft } from "@/lib/format";
 
 const props = defineProps<{
-  organizations: { id: string; name: string; purgeAfter: string }[];
+  organizations: {
+    id: string;
+    name: string;
+    purgeAfter: string;
+    /** "Delete now" was confirmed: "Purging…" replaces the time left. */
+    purging?: boolean;
+  }[];
   /** Current time in ms; defaults to the browser clock after mount (no time left before). */
   now?: number;
 }>();
@@ -49,7 +55,13 @@ const left = (purgeAfter: string): string | null =>
             >{{ o.name }}</span
           >
           <span
-            v-if="left(o.purgeAfter)"
+            v-if="o.purging"
+            class="shrink-0 text-xs font-medium text-destructive"
+            :data-testid="`org-pending-purging-${o.id}`"
+            >Purging…</span
+          >
+          <span
+            v-else-if="left(o.purgeAfter)"
             class="shrink-0 text-xs font-medium text-destructive"
             >{{ left(o.purgeAfter) }}</span
           >
