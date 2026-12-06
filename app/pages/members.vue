@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -33,7 +34,11 @@ const session = useSession();
 const INVITE_ROLES: OrgRole[] = ["admin", "member", "viewer"];
 
 // Better Auth client calls are browser-only, so this loads after hydration.
-const { data: organization, refresh } = useAsyncData(
+const {
+  data: organization,
+  status,
+  refresh,
+} = useAsyncData(
   "full-organization",
   async () => {
     const { data } = await useAuthClient().organization.getFullOrganization();
@@ -241,7 +246,19 @@ async function cancel(invitationId: string): Promise<void> {
       </p>
     </form>
 
+    <div
+      v-if="status === 'idle' || status === 'pending'"
+      class="flex flex-col gap-2"
+      data-testid="members-loading"
+      aria-busy="true"
+    >
+      <span class="sr-only">Loading…</span>
+      <Skeleton class="h-10 w-full" /><Skeleton class="h-10 w-full" /><Skeleton
+        class="h-10 w-full"
+      />
+    </div>
     <MembersTable
+      v-else
       :members="members"
       :current-user-id="currentUserId"
       :can-manage="can({ member: ['update'] })"

@@ -102,7 +102,6 @@ const canManage = computed(() => can({ project: ["delete"] }));
 const now = useClientNow();
 const { impact, open: deleteOpen } = useDeleteImpact(
   `/api/projects/${eid}/delete-impact`,
-  canManage,
 );
 const renaming = ref(false);
 

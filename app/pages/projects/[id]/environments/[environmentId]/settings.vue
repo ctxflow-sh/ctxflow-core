@@ -14,10 +14,7 @@ const { can } = useOrgRole();
 const now = useClientNow();
 const base = `/api/projects/${encodeURIComponent(env.projectId)}/environments/${encodeURIComponent(env.environmentId)}`;
 const canManage = computed(() => can({ environment: ["delete"] }));
-const { impact, open: deleteOpen } = useDeleteImpact(
-  `${base}/delete-impact`,
-  canManage,
-);
+const { impact, open: deleteOpen } = useDeleteImpact(`${base}/delete-impact`);
 const renaming = ref(false);
 
 /* Ledger retention: days, or null to keep the evidence forever. */

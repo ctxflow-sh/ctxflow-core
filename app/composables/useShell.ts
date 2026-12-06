@@ -57,7 +57,7 @@ export function useShell() {
     typeof route.params.id === "string" ? route.params.id : null,
   );
   const { data: projects } = useShellProjects();
-  // The organization the loaded list belongs to (the session knows it on the server too; `organization` is browser-only): after a switch the old list stays until the new one lands and must not be used.
+  // The organization the loaded list belongs to (the session knows it on the server too; `organization` comes from a list that can fail or lag): after a switch the old list stays until the new one lands and must not be used.
   const listOrganization = ref<string | null>(null);
   watch(
     projects,

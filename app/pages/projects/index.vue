@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
+import { formatDate } from "@/lib/format";
 import type {
   PendingDeletion as PendingItem,
   PurgeNowResult,
@@ -162,7 +163,7 @@ async function create(): Promise<void> {
             </TableCell>
             <TableCell class="font-mono text-[13px]">{{ p.slug }}</TableCell>
             <TableCell class="text-right text-muted-foreground">{{
-              new Date(p.createdAt).toLocaleDateString()
+              formatDate(p.createdAt)
             }}</TableCell>
           </TableRow>
           <TableRow
