@@ -150,9 +150,6 @@ const purgeNow = usePurgeNow({
   refresh: refreshDeleted,
   onGone: reloadEnvironments,
 });
-function purgeEnvironment(env: PendingItem): void {
-  purgeNow.ask(env);
-}
 function confirmPurge(): Promise<void> {
   return purgeNow.confirm((envId) =>
     $fetch<PurgeNowResult>(
@@ -349,7 +346,7 @@ async function create(envName: string): Promise<void> {
           :purging="purgeNow.purging.value"
           @create="create"
           @cancel="cancelDeletion"
-          @purge="purgeEnvironment"
+          @purge="purgeNow.ask"
           @show-keys="showKeys"
         />
 

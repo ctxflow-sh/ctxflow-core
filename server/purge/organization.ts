@@ -107,6 +107,20 @@ export async function deleteOrganizationIn(
   return marked;
 }
 
+/** Runs `fn` in a transaction with `app.tenant_id` set to an organization the session may not have active. */
+function inOrganization<T>(
+  db: Db,
+  organizationId: string,
+  fn: (tx: TenantTx) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
+    );
+    return fn(tx);
+  });
+}
+
 /**
  * Undoes the delete of an organization inside its grace period (`restoreDeleted` for an
  * organization the session may not have active, since a deleted one never is). Removes the
@@ -121,17 +135,14 @@ export async function restoreOrganization(
   organizationId: string,
   cancelledBy: string,
 ): Promise<void> {
-  const status: RestoreStatus = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
-    );
-    return restoreDeletedIn(
+  const status: RestoreStatus = await inOrganization(db, organizationId, (tx) =>
+    restoreDeletedIn(
       tx,
       "organization",
       { tenantId: organizationId },
       cancelledBy,
-    );
-  });
+    ),
+  );
   assertRestored("organization", status);
 }
 
@@ -146,17 +157,17 @@ export async function purgeOrganizationNow(
   organizationId: string,
   expeditedBy: string,
 ): Promise<void> {
-  const status: PurgeNowStatus = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
-    );
-    return expediteDeletionIn(
-      tx,
-      "organization",
-      { tenantId: organizationId },
-      expeditedBy,
-    );
-  });
+  const status: PurgeNowStatus = await inOrganization(
+    db,
+    organizationId,
+    (tx) =>
+      expediteDeletionIn(
+        tx,
+        "organization",
+        { tenantId: organizationId },
+        expeditedBy,
+      ),
+  );
   assertExpedited("organization", status);
   kickPurgeSweep();
 }
@@ -171,17 +182,9 @@ export function pendingOrganizationImpact(
   organizationId: string,
   userId: string,
 ): Promise<DeleteImpact> {
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
-    );
-    return pendingImpact(
-      tx,
-      "organization",
-      { tenantId: organizationId },
-      userId,
-    );
-  });
+  return inOrganization(db, organizationId, (tx) =>
+    pendingImpact(tx, "organization", { tenantId: organizationId }, userId),
+  );
 }
 
 const pendingRow = z.object({
