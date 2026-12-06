@@ -586,6 +586,42 @@ describe("end-user erasure finds a user wherever the span names it", () => {
   }, 400_000);
 });
 
+describe("end-user erasure and the label of a shared conversation", () => {
+  it("shows a remaining user, never the erased one, and brings the label back on cancel", async () => {
+    const t = await seedTenant(admin, "erase-shared");
+    const cookie = await seedSession(admin, t);
+    const alice = `erase-alice-${suffix}`;
+    const carol = `erase-carol-${suffix}`;
+    // Same session, two users; alice is ingested last, so her principal is the label.
+    await ingest(t, [
+      turnRequest(31, carol, "sess-shared", false),
+      turnRequest(32, alice, "sess-shared", false),
+    ]);
+    expect(await conversations(cookie, t)).toEqual([alice]);
+
+    expect((await post<unknown>(cookie, t, "erase", alice)).status).toBe(200);
+    expect(await conversations(cookie, t)).toEqual([carol]);
+    expect(
+      await count(
+        admin`select count(*)::int as n from principal where environment_id = ${t.environmentId} and user_ref = ${alice}`,
+      ),
+    ).toBe(0);
+    // The user filter does not list the erased id either.
+    const filtered = await getRaw(
+      server,
+      cookie,
+      `/api/environments/${t.environmentId}/conversations?user=${alice}`,
+    );
+    expect(((await filtered.json()) as ConversationPage).items).toEqual([]);
+
+    expect((await post<unknown>(cookie, t, "erase/cancel", alice)).status).toBe(
+      200,
+    );
+    await waitNormalized(admin, t);
+    expect(await conversations(cookie, t)).toEqual([alice]);
+  }, 120_000);
+});
+
 describe("end-user erasure permissions and privileges", () => {
   it("answers 403 to member and viewer on search, erase and cancel", async () => {
     const t = await seedTenant(admin, "erase-roles");
