@@ -45,6 +45,9 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Changed
 
+- **Sidebar without an environment.** Pages such as Projects, Members, Organization and Account now
+  keep the full navigation, using the last environment you used or the project's first one. The
+  header shows the project on project pages.
 - **Rename.** After renaming an environment, project or organization, Save turns off, the tab title
   and the delete confirmation use the new name, renaming back to the old name saves, and focus
   stays on the name field.

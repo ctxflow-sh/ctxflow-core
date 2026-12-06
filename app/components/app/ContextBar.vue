@@ -16,7 +16,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 
 defineProps<{
   organization: string | null;
-  /** Null on organization pages. */
+  /** The project of the page (environment and project pages); null elsewhere. */
   project: { id: string; name: string } | null;
   projects: readonly { id: string; name: string }[];
   environments: readonly EnvironmentRow[];
@@ -44,14 +44,22 @@ defineEmits<{ "refresh-environments": [] }>();
         v-if="organization"
         :class="[
           'truncate',
-          environmentId === null
-            ? 'font-medium'
-            : 'hidden text-muted-foreground lg:inline',
+          environmentId !== null
+            ? 'hidden text-muted-foreground lg:inline'
+            : project === null
+              ? 'font-medium'
+              : 'text-muted-foreground',
         ]"
         data-testid="context-org"
         >{{ organization }}</span
       >
-      <template v-if="environmentId !== null && project">
+      <template v-if="environmentId === null && project">
+        <span class="text-muted-foreground/60">/</span>
+        <span class="truncate font-medium" data-testid="context-project">{{
+          project.name
+        }}</span>
+      </template>
+      <template v-else-if="environmentId !== null && project">
         <span class="hidden text-muted-foreground/60 lg:inline">/</span>
         <span
           class="hidden truncate text-muted-foreground sm:inline"
