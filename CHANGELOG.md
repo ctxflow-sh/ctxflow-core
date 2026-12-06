@@ -52,6 +52,10 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   example "Ledger retention days: must be at most 3650") instead of "Validation Error". The
   ledger and text retention fields check their range as you type, say it next to the field, and
   treat an empty field as invalid.
+- **Compact sidebar.** The footer is one row with your email that opens a menu (Account, Docs,
+  theme, Sign out on its own). Organization settings, Members and All projects moved into the
+  organization menu, and Project settings into the environment menu. The Knowledge group folds,
+  open when you are on one of its views, so the whole environment menu fits on a short screen.
 - **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
   Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
   Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an

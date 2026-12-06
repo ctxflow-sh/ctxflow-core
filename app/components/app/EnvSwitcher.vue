@@ -11,6 +11,7 @@ import {
   ChevronsUpDown,
   FolderKanban,
   Plus,
+  Settings,
 } from "@lucide/vue";
 import {
   glyphOf,
@@ -71,7 +72,7 @@ const keysTo = computed(() => `/projects/${props.project.id}`);
         v-if="variant === 'sidebar'"
         size="lg"
         tooltip="Project and environment"
-        class="border border-sidebar-border"
+        class="h-10 border border-sidebar-border"
         data-testid="env-switcher"
       >
         <span class="flex min-w-0 flex-1 flex-col leading-tight">
@@ -134,6 +135,12 @@ const keysTo = computed(() => `/projects/${props.project.id}`);
           class="text-muted-foreground"
           data-testid="env-new"
           ><Plus />New environment</NuxtLink
+        >
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem as-child data-testid="project-settings">
+        <NuxtLink :to="`/projects/${project.id}`"
+          ><Settings />Project settings</NuxtLink
         >
       </DropdownMenuItem>
       <DropdownMenuSeparator />
