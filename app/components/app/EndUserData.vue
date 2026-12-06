@@ -75,14 +75,11 @@ const found = computed(() => totals.value.traces > 0);
 
 <template>
   <div class="flex flex-col gap-4" data-testid="end-user-data">
-    <div>
-      <h3 class="text-sm font-medium">End-user data</h3>
-      <p class="text-sm text-muted-foreground">
-        Find what a user left in this project by the
-        <code class="font-mono text-[13px]">user.id</code> your app sends, and
-        erase it on request.
-      </p>
-    </div>
+    <p class="text-sm text-muted-foreground">
+      Find what a user left in this project by the
+      <code class="font-mono text-[13px]">user.id</code> your app sends, and
+      erase it on request.
+    </p>
 
     <section
       v-if="canErase"
@@ -175,20 +172,29 @@ const found = computed(() => totals.value.traces > 0);
     </section>
 
     <form
-      class="flex items-end gap-3"
+      class="flex items-start gap-3"
       @submit.prevent="query.trim() !== '' && emit('search', query.trim())"
     >
       <div class="flex flex-1 flex-col gap-1.75">
-        <Label for="end-user-id">user.id</Label>
+        <Label for="end-user-id">End-user ID</Label>
         <Input
           id="end-user-id"
           v-model="query"
+          aria-describedby="end-user-id-help"
           placeholder="user_8f3a21"
           class="font-mono"
           autocomplete="off"
           data-testid="end-user-id"
           :disabled="searching"
         />
+        <p
+          id="end-user-id-help"
+          class="text-xs text-muted-foreground"
+          data-testid="end-user-id-help"
+        >
+          The <code class="font-mono">user.id</code> your app sends, for example
+          an email or an internal id.
+        </p>
       </div>
       <Button
         type="submit"

@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { errorMessage } from "@/lib/errors";
+import { emailError } from "@/lib/validation";
 import type { MemberRow } from "@/lib/account-data";
 import {
   Table,
@@ -133,8 +134,16 @@ const pendingInvitations = computed(
     organization.value?.invitations.filter((i) => i.status === "pending") ?? [],
 );
 
+/** Shown after a submit with an invalid email; cleared when the user types again. */
+const emailInvalid = ref(false);
+watch(email, () => (emailInvalid.value = false));
+
 async function invite(): Promise<void> {
-  if (email.value.trim() === "" || pending.value) return;
+  if (pending.value) return;
+  if (emailError(email.value.trim()) !== null) {
+    emailInvalid.value = true;
+    return;
+  }
   pending.value = true;
   const { error } = await useAuthClient().organization.inviteMember({
     email: email.value.trim(),
@@ -173,49 +182,63 @@ async function cancel(invitationId: string): Promise<void> {
 
     <form
       v-if="can({ invitation: ['create'] })"
-      class="flex items-end gap-3"
+      class="flex flex-col gap-1.5"
+      novalidate
       @submit.prevent="invite"
     >
-      <div class="flex flex-1 flex-col gap-1.75">
-        <Label for="invite-email">Invite by email</Label>
-        <Input
-          id="invite-email"
-          v-model="email"
-          type="email"
-          placeholder="teammate@example.com"
-          data-testid="invite-email"
-          :disabled="pending"
-        />
-      </div>
-      <div class="flex w-32 flex-col gap-1.75">
-        <Label for="invite-role">Role</Label>
-        <Select v-model="role">
-          <SelectTrigger
-            id="invite-role"
-            data-testid="invite-role"
-            class="w-full"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent class="max-w-72">
-            <SelectItem
-              v-for="r in INVITE_ROLES"
-              :key="r"
-              :value="r"
-              :description="ROLE_DESCRIPTIONS[r]"
-              :data-testid="`invite-role-option-${r}`"
-              >{{ r }}</SelectItem
+      <div class="flex items-end gap-3">
+        <div class="flex flex-1 flex-col gap-1.75">
+          <Label for="invite-email">Invite by email</Label>
+          <Input
+            id="invite-email"
+            v-model="email"
+            type="email"
+            placeholder="teammate@example.com"
+            data-testid="invite-email"
+            :aria-invalid="emailInvalid"
+            :aria-describedby="emailInvalid ? 'invite-email-error' : undefined"
+            :disabled="pending"
+          />
+        </div>
+        <div class="flex w-32 flex-col gap-1.75">
+          <Label for="invite-role">Role</Label>
+          <Select v-model="role">
+            <SelectTrigger
+              id="invite-role"
+              data-testid="invite-role"
+              class="w-full"
             >
-          </SelectContent>
-        </Select>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent class="max-w-72">
+              <SelectItem
+                v-for="r in INVITE_ROLES"
+                :key="r"
+                :value="r"
+                :description="ROLE_DESCRIPTIONS[r]"
+                :data-testid="`invite-role-option-${r}`"
+                >{{ r }}</SelectItem
+              >
+            </SelectContent>
+          </Select>
+        </div>
+        <Button
+          type="submit"
+          data-testid="invite-submit"
+          :disabled="pending || email.trim() === ''"
+        >
+          Invite
+        </Button>
       </div>
-      <Button
-        type="submit"
-        data-testid="invite-submit"
-        :disabled="pending || email.trim() === ''"
+      <p
+        v-if="emailInvalid"
+        id="invite-email-error"
+        role="alert"
+        class="text-sm text-destructive"
+        data-testid="invite-email-error"
       >
-        Invite
-      </Button>
+        {{ emailError(email.trim()) }}
+      </p>
     </form>
 
     <MembersTable
