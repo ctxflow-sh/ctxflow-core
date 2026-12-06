@@ -3,7 +3,8 @@
  * First run, before the shell: one screen for the organization, the first project and its first
  * environment (Development preselected), then the key once with its set-up, then Health waiting
  * for the first trace. `?new` keeps the organization-only form (another organization of a user
- * who already has one); invitees join through `/accept-invitation` and never come here.
+ * who already has one); invitees who arrive by the link join through `/accept-invitation`; a user who signs in
+ * directly sees their pending invitations first.
  */
 import { ArrowRight, Check } from "@lucide/vue";
 import { toast } from "vue-sonner";
@@ -37,6 +38,32 @@ useHead({
 
 /** Organizations the user deleted in the last days and can still bring back. */
 const { pending: pendingOrganizations } = usePendingOrganizations();
+
+/**
+ * Pending invitations to the signed-in user's own email. Better Auth scopes the list to the
+ * session user (verified email only; the client cannot pass another email). Expired ones are
+ * hidden. It is awaited so the block does not push the form down; `?new` skips it.
+ */
+const { data: invitations, refresh: refreshInvitations } = await useAsyncData(
+  "onboarding-invitations",
+  async () => {
+    const { data } = await useAuthClient().organization.listUserInvitations();
+    const now = Date.now();
+    return (data ?? []).filter((i) => new Date(i.expiresAt).getTime() > now);
+  },
+  { server: false, immediate: !wantsNew, default: () => [] },
+);
+const { busy: answering, answer } = useAnswerInvitation();
+
+/** Answers an invitation; unless it was accepted (we navigate away), the list is reloaded. */
+async function answerInvitation(
+  invitationId: string,
+  accept: boolean,
+): Promise<void> {
+  if ((await answer(invitationId, accept)) !== "accepted") {
+    await refreshInvitations();
+  }
+}
 
 const STEPS = ["Name", "Key", "First trace"] as const;
 const activeEnvironment = useActiveEnvironment();
@@ -210,6 +237,50 @@ async function submitSetUp(): Promise<void> {
           <span class="sr-only sm:not-sr-only">{{ label }}</span>
         </li>
       </ol>
+    </div>
+
+    <div
+      v-if="created === null && invitations.length"
+      class="flex flex-col gap-3 rounded-lg border border-primary/40 px-4 py-3 text-sm"
+      data-testid="onboarding-invitations"
+    >
+      <h2 class="font-medium">You have been invited</h2>
+      <ul class="flex flex-col gap-3">
+        <li
+          v-for="i in invitations"
+          :key="i.id"
+          class="flex flex-col gap-2"
+          :data-testid="`onboarding-invitation-${i.id}`"
+        >
+          <span
+            >You were invited to
+            <span class="font-medium">{{ i.organizationName }}</span> as
+            <span class="font-mono">{{ i.role }}</span>.</span
+          >
+          <div class="flex gap-2">
+            <Button
+              size="sm"
+              :aria-label="`Accept the invitation to ${i.organizationName}`"
+              :data-testid="`onboarding-invitation-accept-${i.id}`"
+              :disabled="answering !== null"
+              @click="answerInvitation(i.id, true)"
+              >Accept</Button
+            >
+            <Button
+              size="sm"
+              variant="outline"
+              :aria-label="`Decline the invitation to ${i.organizationName}`"
+              :data-testid="`onboarding-invitation-decline-${i.id}`"
+              :disabled="answering !== null"
+              @click="answerInvitation(i.id, false)"
+              >Decline</Button
+            >
+          </div>
+        </li>
+      </ul>
+      <p class="text-muted-foreground">
+        Or set up a separate organization below.
+      </p>
     </div>
 
     <div

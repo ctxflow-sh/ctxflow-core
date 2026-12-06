@@ -45,6 +45,9 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Changed
 
+- **Invitations on onboarding.** A user with a pending invitation who signs in at `/login` sees it
+  on the onboarding page (organization and role, Accept or Decline) before the form to set up a
+  separate organization.
 - **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
   Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
   Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an

@@ -1,9 +1,7 @@
 <script setup lang="ts">
 /** Accept or decline an invitation. Requires a session (the guard handles it). */
-import { toast } from "vue-sonner";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import { Button } from "@/components/ui/button";
-import { errorMessage } from "@/lib/errors";
 
 definePageMeta({ layout: "auth" });
 useHead({ title: "Invitation · ctxflow" });
@@ -21,21 +19,12 @@ const { data: invitation, status } = useAsyncData(
   { server: false },
 );
 
-const pending = ref(false);
+const { busy, answer } = useAnswerInvitation();
 
-async function answer(accept: boolean): Promise<void> {
-  pending.value = true;
-  const client = useAuthClient().organization;
-  const { error } = accept
-    ? await client.acceptInvitation({ invitationId })
-    : await client.rejectInvitation({ invitationId });
-  if (error) {
-    pending.value = false;
-    toast.error(errorMessage(error, "Could not answer the invitation."));
-    return;
+async function respond(accept: boolean): Promise<void> {
+  if ((await answer(invitationId, accept)) === "declined") {
+    await navigateTo("/");
   }
-  await loadSession();
-  await navigateTo(accept ? "/projects" : "/");
 }
 </script>
 
@@ -66,16 +55,16 @@ async function answer(accept: boolean): Promise<void> {
         <Button
           class="flex-1"
           data-testid="invitation-accept"
-          :disabled="pending"
-          @click="answer(true)"
+          :disabled="busy !== null"
+          @click="respond(true)"
           >Accept</Button
         >
         <Button
           variant="outline"
           class="flex-1"
           data-testid="invitation-decline"
-          :disabled="pending"
-          @click="answer(false)"
+          :disabled="busy !== null"
+          @click="respond(false)"
           >Decline</Button
         >
       </div>
