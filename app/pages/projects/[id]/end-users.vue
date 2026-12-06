@@ -4,6 +4,7 @@
  * environment and erase it with a 7-day grace period. The component is presentational; this page
  * runs the three requests.
  */
+import { Lock } from "@lucide/vue";
 import { toast } from "vue-sonner";
 import EndUserData from "@/components/app/EndUserData.vue";
 import { errorMessage } from "@/lib/errors";
@@ -17,8 +18,10 @@ const id = String(useRoute().params.id);
 const base = `/api/projects/${encodeURIComponent(id)}/end-users`;
 useHead({ title: "End-user data · ctxflow" });
 
-const { can } = useOrgRole();
+const { can, role } = useOrgRole();
 const canErase = computed(() => can({ project: ["erase"] }));
+/** The role is known and lacks the erase permission: the page shows no form (null = still loading). */
+const noAccess = computed(() => role.value !== null && !canErase.value);
 
 const result = ref<EndUserSearchResult | null>(null);
 const searching = ref(false);
@@ -122,16 +125,33 @@ async function cancelErase(userId: string): Promise<void> {
         End-user data
       </h1>
     </div>
+    <div
+      v-if="noAccess"
+      class="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-12 text-center"
+      role="status"
+      data-testid="end-users-no-access"
+    >
+      <span
+        class="flex size-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground"
+      >
+        <Lock class="size-5" aria-hidden="true" />
+      </span>
+      <h2 class="text-lg font-semibold tracking-[-0.01em]">No access</h2>
+      <p class="text-sm text-muted-foreground">
+        Only an owner or an admin can search or erase end-user data.
+      </p>
+    </div>
     <EndUserData
+      v-else-if="canErase"
       :result="result"
       :pending="result?.pending ?? null"
-      :erasures="canErase ? (pendingList?.erasures ?? null) : null"
+      :erasures="pendingList?.erasures ?? null"
       :erasures-failed="pendingError !== undefined && pendingError !== null"
       :cancelling-id="cancellingId"
       :searching="searching"
       :erasing="erasing"
       :cancelling="cancelling"
-      :can-erase="canErase"
+      can-erase
       @retry-erasures="refreshPending"
       @search="search"
       @erase="erase"

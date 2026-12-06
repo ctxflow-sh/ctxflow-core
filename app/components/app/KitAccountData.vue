@@ -230,14 +230,14 @@ const noop = (): void => {};
           :now="NOW"
         />
       </div>
-      <h3 class="mt-3 text-sm font-medium">DangerZone · read-only member</h3>
+      <h3 class="mt-3 text-sm font-medium">DangerZone · admin (rename only)</h3>
       <div class="max-w-xl">
         <DangerZone
           scope="project"
           name="checkout-agent"
           :impact="impact"
           :now="NOW"
-          :can-manage="false"
+          :can-delete="false"
         />
       </div>
     </div>

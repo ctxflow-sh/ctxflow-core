@@ -434,6 +434,13 @@ async function create(envName: string): Promise<void> {
             </Button>
           </form>
           <p
+            v-if="!canEditSettings"
+            class="text-sm text-muted-foreground"
+            data-testid="text-settings-readonly"
+          >
+            Only an owner or an admin can change this.
+          </p>
+          <p
             v-if="daysError !== null"
             id="text-retention-error"
             class="text-sm text-destructive"
