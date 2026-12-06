@@ -85,7 +85,7 @@ const shortens = computed(
       />
     </div>
     <div class="flex items-end gap-3">
-      <div class="flex flex-col gap-1.75">
+      <div v-if="!forever" class="flex flex-col gap-1.75">
         <Label :for="`ledger-days-${slug}`">Keep evidence (days)</Label>
         <Input
           :id="`ledger-days-${slug}`"
@@ -110,6 +110,7 @@ const shortens = computed(
         type="submit"
         variant="outline"
         :disabled="saving || !valid || !dirty"
+        aria-label="Save ledger retention"
         :data-testid="`ledger-save-${slug}`"
       >
         Save

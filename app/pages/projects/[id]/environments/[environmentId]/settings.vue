@@ -2,6 +2,7 @@
 /** Settings of an environment: ledger retention, rename and delete (owner and admin). */
 import { toast } from "vue-sonner";
 import DangerZone from "@/components/app/DangerZone.vue";
+import RenameForm from "@/components/app/RenameForm.vue";
 import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import type { DeleteResult } from "#shared/purge";
 import type { EnvironmentSettings } from "#shared/tenancy";
@@ -102,6 +103,13 @@ const { deleting, remove } = useConfirmedDelete({
         @save="saveRetention"
       />
     </section>
+    <RenameForm
+      v-if="canManage"
+      scope="environment"
+      :name="env.environmentName"
+      :renaming="renaming"
+      @rename="rename"
+    />
     <DangerZone
       v-if="now !== null"
       v-model:open="deleteOpen"
@@ -110,9 +118,7 @@ const { deleting, remove } = useConfirmedDelete({
       :impact="impact ?? null"
       :now="now"
       :can-manage="canManage"
-      :renaming="renaming"
       :deleting="deleting"
-      @rename="rename"
       @delete="remove"
     />
   </div>

@@ -14,7 +14,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, errorStatus } from "@/lib/errors";
+import { setFlash } from "@/lib/flash";
 import { emailError } from "@/lib/validation";
 import type { MemberRow } from "@/lib/account-data";
 import {
@@ -67,17 +68,21 @@ async function run(
   member: MemberRow | null,
   request: () => Promise<{ error: unknown }>,
   failure: string,
-  done: string,
+  done: string | null,
 ): Promise<boolean> {
   busyId.value = member?.id ?? null;
   const { error } = await request();
   busyId.value = null;
   if (error) {
     toast.error(errorMessage(error, failure));
-    await refresh();
+    // A 403 usually means the role changed while the page was open: re-read it so the page matches.
+    await Promise.all([
+      refresh(),
+      errorStatus(error) === 403 ? loadRole() : undefined,
+    ]);
     return false;
   }
-  toast.success(done);
+  if (done !== null) toast.success(done);
   await Promise.all([refresh(), loadRole()]);
   return true;
 }
@@ -124,14 +129,18 @@ const transferOwnership = (member: MemberRow) =>
 async function leave(): Promise<void> {
   const organizationId = organization.value?.id;
   if (organizationId === undefined) return;
+  const organizationName = organization.value?.name ?? "the organization";
   const left = await run(
     null,
     () => useAuthClient().organization.leave({ organizationId }),
     "Could not leave the organization.",
-    "You left the organization.",
+    null, // said once, by the flash after the reload
   );
   // The session no longer has an active organization: reload so the guard re-onboards.
-  if (left) await reloadNuxtApp({ path: "/", force: true });
+  if (left) {
+    setFlash(`You left ${organizationName}.`);
+    await reloadNuxtApp({ path: "/", force: true });
+  }
 }
 
 const pendingInvitations = computed(
@@ -191,8 +200,8 @@ async function cancel(invitationId: string): Promise<void> {
       novalidate
       @submit.prevent="invite"
     >
-      <div class="flex items-end gap-3">
-        <div class="flex flex-1 flex-col gap-1.75">
+      <div class="flex flex-wrap items-end gap-3">
+        <div class="flex min-w-full flex-1 flex-col gap-1.75 sm:min-w-56">
           <Label for="invite-email">Invite by email</Label>
           <Input
             id="invite-email"
@@ -227,11 +236,7 @@ async function cancel(invitationId: string): Promise<void> {
             </SelectContent>
           </Select>
         </div>
-        <Button
-          type="submit"
-          data-testid="invite-submit"
-          :disabled="pending || email.trim() === ''"
-        >
+        <Button type="submit" data-testid="invite-submit" :disabled="pending">
           Invite
         </Button>
       </div>
@@ -247,7 +252,7 @@ async function cancel(invitationId: string): Promise<void> {
     </form>
 
     <div
-      v-if="status === 'idle' || status === 'pending'"
+      v-if="!organization && (status === 'idle' || status === 'pending')"
       class="flex flex-col gap-2"
       data-testid="members-loading"
       aria-busy="true"
@@ -264,6 +269,7 @@ async function cancel(invitationId: string): Promise<void> {
       :can-manage="can({ member: ['update'] })"
       :is-owner="myRole === 'owner'"
       :busy-id="busyId"
+      :organization-name="organization?.name"
       @change-role="changeRole"
       @remove="removeMember"
       @transfer="transferOwnership"
@@ -297,6 +303,7 @@ async function cancel(invitationId: string): Promise<void> {
                 v-if="can({ invitation: ['cancel'] })"
                 variant="ghost"
                 size="sm"
+                :aria-label="`Cancel the invitation to ${i.email}`"
                 @click="cancel(i.id)"
                 >Cancel</Button
               >

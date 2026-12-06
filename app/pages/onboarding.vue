@@ -7,6 +7,7 @@
  * directly sees their pending invitations first.
  */
 import { ArrowRight, Check } from "@lucide/vue";
+import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
 import { toast } from "vue-sonner";
 import CopyId from "@/components/app/CopyId.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
@@ -60,7 +61,10 @@ async function answerInvitation(
   invitationId: string,
   accept: boolean,
 ): Promise<void> {
-  if ((await answer(invitationId, accept)) !== "accepted") {
+  const name =
+    invitations.value.find((i) => i.id === invitationId)?.organizationName ??
+    "the organization";
+  if ((await answer(invitationId, accept, name)) !== "accepted") {
     await refreshInvitations();
   }
 }
@@ -69,6 +73,16 @@ const STEPS = ["Name", "Key", "First trace"] as const;
 const activeEnvironment = useActiveEnvironment();
 const authClient = useAuthClient();
 const endpoint = otlpEndpoint(useRequestURL().origin);
+
+/** Arrow keys move focus in the radio group; the ARIA pattern also selects the radio they land on. */
+const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+let arrowing = false;
+function onEnvKeydown(event: KeyboardEvent): void {
+  arrowing = ARROWS.has(event.key);
+}
+function onEnvFocus(slug: string): void {
+  if (arrowing) envSlug.value = slug;
+}
 
 const orgName = ref("");
 const projectName = ref("");
@@ -88,6 +102,13 @@ const created = ref<{
   environmentId: string;
 } | null>(null);
 const step = computed(() => (created.value === null ? 0 : 1));
+/** The page title: it takes focus when the key screen replaces the form, so the change is announced. */
+const heading = ref<HTMLElement | null>(null);
+watch(created, async (key) => {
+  if (key === null) return;
+  await nextTick();
+  heading.value?.focus();
+});
 
 const canSubmit = computed(
   () =>
@@ -239,6 +260,15 @@ async function submitSetUp(): Promise<void> {
       </ol>
     </div>
 
+    <h1
+      ref="heading"
+      tabindex="-1"
+      class="text-2xl font-semibold tracking-[-0.02em] outline-none"
+      data-testid="first-run-title"
+    >
+      {{ created === null ? "Set up" : "Your key" }}
+    </h1>
+
     <div
       v-if="created === null && invitations.length"
       class="flex flex-col gap-3 rounded-lg border border-primary/40 px-4 py-3 text-sm"
@@ -306,7 +336,6 @@ async function submitSetUp(): Promise<void> {
       class="flex flex-col gap-6"
       @submit.prevent="submitSetUp"
     >
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Set up</h1>
       <div class="flex flex-col gap-4">
         <div class="flex flex-col gap-2">
           <Label for="fr-org">Organization</Label>
@@ -331,31 +360,26 @@ async function submitSetUp(): Promise<void> {
         </div>
         <div class="flex flex-col gap-2">
           <span id="fr-env" class="text-sm font-medium">First environment</span>
-          <div
+          <RadioGroupRoot
+            v-model="envSlug"
             class="grid grid-cols-3 gap-1 rounded-md border border-border p-1"
-            role="radiogroup"
             aria-labelledby="fr-env"
+            :disabled="pending"
             data-testid="first-env"
+            @keydown.capture="onEnvKeydown"
+            @keyup="arrowing = false"
           >
-            <button
+            <RadioGroupItem
               v-for="e in DEFAULT_ENVIRONMENTS"
               :key="e.slug"
-              type="button"
-              role="radio"
-              :aria-checked="envSlug === e.slug"
+              :value="e.slug"
               :data-testid="`first-env-${e.slug}`"
-              :disabled="pending"
-              :class="[
-                'truncate rounded px-1 py-1.5 text-[13px] transition-colors sm:px-2 sm:text-sm',
-                envSlug === e.slug
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-accent',
-              ]"
-              @click="envSlug = e.slug"
+              class="truncate rounded px-1 py-1.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground sm:px-2 sm:text-sm"
+              @focus="onEnvFocus(e.slug)"
             >
               {{ e.name }}
-            </button>
-          </div>
+            </RadioGroupItem>
+          </RadioGroupRoot>
         </div>
       </div>
       <Button
@@ -368,7 +392,6 @@ async function submitSetUp(): Promise<void> {
     </form>
 
     <template v-else>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Your key</h1>
       <div class="flex flex-col gap-1.5 text-sm">
         <span class="text-muted-foreground">Endpoint</span>
         <CopyId :value="endpoint" label="endpoint" testid="fr-endpoint" />

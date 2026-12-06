@@ -47,6 +47,7 @@ async function requestDelete(): Promise<void> {
     :impact="data.impact"
     :now="now"
     :blocked-by="data.blockedBy"
+    :active-organization-id="session?.session.activeOrganizationId"
     :deleting="deleting"
     @delete="requestDelete"
   />

@@ -3,6 +3,7 @@
 import { toast } from "vue-sonner";
 import { z } from "zod";
 import DangerZone from "@/components/app/DangerZone.vue";
+import RenameForm from "@/components/app/RenameForm.vue";
 import EnvironmentList from "@/components/app/EnvironmentList.vue";
 import ProjectKeys from "@/components/app/ProjectKeys.vue";
 import ProjectStart from "@/components/app/ProjectStart.vue";
@@ -461,6 +462,7 @@ async function create(envName: string): Promise<void> {
               v-if="canEditSettings"
               type="submit"
               variant="outline"
+              aria-label="Save text retention"
               data-testid="text-retention-save"
               :disabled="
                 saving || !daysValid || days === settings.textRetentionDays
@@ -486,21 +488,19 @@ async function create(envName: string): Promise<void> {
           </p>
         </section>
         <template v-if="canManage && now !== null">
-          <h2
-            class="-mb-3 text-lg font-semibold tracking-[-0.01em]"
-            data-testid="rename-heading"
-          >
-            Rename project
-          </h2>
+          <RenameForm
+            scope="project"
+            :name="project?.name ?? ''"
+            :renaming="renaming"
+            @rename="rename"
+          />
           <DangerZone
             v-model:open="deleteOpen"
             scope="project"
             :name="project?.name ?? ''"
             :impact="impact ?? null"
             :now="now"
-            :renaming="renaming"
             :deleting="deleting"
-            @rename="rename"
             @delete="remove"
           />
         </template>

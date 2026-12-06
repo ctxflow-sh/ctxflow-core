@@ -5,15 +5,19 @@ export type InvitationAnswer = "accepted" | "declined" | "failed";
 
 /**
  * Accepts or declines an organization invitation. Accepting reloads the session and the shell
- * data and opens `/projects`; declining only reports it, so the caller decides where to go.
+ * data, opens `/projects` and says `You joined <organization>.`; declining only reports it, so the
+ * caller decides where to go. The reload skips the invitation's own `invitation-<id>` data: the server
+ * no longer returns an accepted invitation.
  * `busy` holds the id being answered (null when idle); a failure toasts and returns "failed".
  */
 export function useAnswerInvitation() {
   const busy = ref<string | null>(null);
+  const nuxtApp = useNuxtApp();
 
   async function answer(
     invitationId: string,
     accept: boolean,
+    organizationName: string,
   ): Promise<InvitationAnswer> {
     busy.value = invitationId;
     try {
@@ -27,8 +31,12 @@ export function useAnswerInvitation() {
       }
       if (!accept) return "declined";
       await loadSession();
-      await refreshNuxtData();
+      const own = `invitation-${invitationId}`;
+      await refreshNuxtData(
+        Object.keys(nuxtApp.payload.data).filter((key) => key !== own),
+      );
       await navigateTo("/projects");
+      toast.success(`You joined ${organizationName}.`);
       return "accepted";
     } catch (e) {
       toast.error(errorMessage(e, "Could not answer the invitation."));

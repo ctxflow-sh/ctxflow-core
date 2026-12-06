@@ -113,6 +113,8 @@ export const deleteImpactSchema = z.object({
   membersLosingAccess: z
     .partialRecord(z.enum(ORG_ROLES), z.number().int())
     .optional(),
+  /** Pending invitations the delete cancels. Only an organization delete has it. */
+  pendingInvitations: z.number().int().optional(),
   /** Contained counts; null when the scope cannot hold that kind (an environment has no projects). */
   projects: z.number().int().nullable(),
   environments: z.number().int().nullable(),
@@ -131,6 +133,7 @@ export const accountDeleteImpactSchema = z.object({
   /** Organizations where the user is the only owner and others are members. */
   blockedBy: z.array(
     z.object({
+      id: z.string(),
       organization: z.string(),
       members: z.number().int(),
       /** The other members by role: who stays without an owner. */

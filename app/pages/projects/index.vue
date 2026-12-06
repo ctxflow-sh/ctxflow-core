@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
+import { requiredError } from "@/lib/validation";
 import type {
   PendingDeletion as PendingItem,
   PurgeNowResult,
@@ -73,9 +74,16 @@ function purge(): Promise<void> {
 
 const name = ref("");
 const pending = ref(false);
+/** Shown after a submit with an empty name; cleared when the user types again. */
+const nameInvalid = ref(false);
+watch(name, () => (nameInvalid.value = false));
 
 async function create(): Promise<void> {
-  if (name.value.trim() === "" || pending.value) return;
+  if (pending.value) return;
+  if (requiredError(name.value.trim(), "a project name") !== null) {
+    nameInvalid.value = true;
+    return;
+  }
   pending.value = true;
   try {
     const created = await $fetch("/api/projects", {
@@ -106,26 +114,36 @@ async function create(): Promise<void> {
 
     <form
       v-if="can({ project: ['create'] })"
-      class="flex items-end gap-3"
+      class="flex flex-col gap-1.5"
+      novalidate
       @submit.prevent="create"
     >
-      <div class="flex flex-1 flex-col gap-1.75">
-        <Label for="project-name">New project</Label>
-        <Input
-          id="project-name"
-          v-model="name"
-          placeholder="support-agent"
-          data-testid="project-name"
-          :disabled="pending"
-        />
+      <div class="flex items-end gap-3">
+        <div class="flex flex-1 flex-col gap-1.75">
+          <Label for="project-name">New project</Label>
+          <Input
+            id="project-name"
+            v-model="name"
+            placeholder="support-agent"
+            data-testid="project-name"
+            :aria-invalid="nameInvalid"
+            :aria-describedby="nameInvalid ? 'project-name-error' : undefined"
+            :disabled="pending"
+          />
+        </div>
+        <Button type="submit" data-testid="project-create" :disabled="pending">
+          Create project
+        </Button>
       </div>
-      <Button
-        type="submit"
-        data-testid="project-create"
-        :disabled="pending || name.trim() === ''"
+      <p
+        v-if="nameInvalid"
+        id="project-name-error"
+        role="alert"
+        class="text-sm text-destructive"
+        data-testid="project-name-error"
       >
-        Create project
-      </Button>
+        Enter a project name.
+      </p>
     </form>
 
     <div class="rounded-xl border border-border bg-card">

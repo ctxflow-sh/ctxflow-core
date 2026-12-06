@@ -92,8 +92,9 @@ function validationMessage(error: unknown): string | null {
   return null;
 }
 
-/** Shown for any 403: the server's own text is a bare "Forbidden". */
-const FORBIDDEN_MESSAGE = "You don't have permission to do this.";
+/** Shown for any 403: the server's own text is a bare "Forbidden". A role change while the page was open is the usual cause. */
+const FORBIDDEN_MESSAGE =
+  "You don't have permission to do this. Your role may have changed: reload the page to see what you can do.";
 
 /** True for a 403 whose text is the bare default ("Forbidden") or empty: no reason worth showing. */
 function isBareForbidden(error: object): boolean {

@@ -22,7 +22,8 @@ const { data: invitation, status } = useAsyncData(
 const { busy, answer } = useAnswerInvitation();
 
 async function respond(accept: boolean): Promise<void> {
-  if ((await answer(invitationId, accept)) === "declined") {
+  const name = invitation.value?.organizationName ?? "the organization";
+  if ((await answer(invitationId, accept, name)) === "declined") {
     await navigateTo("/");
   }
 }
@@ -36,6 +37,7 @@ async function respond(accept: boolean): Promise<void> {
     <div class="mb-8 flex flex-col items-center gap-4">
       <CtxflowLockup :size="22" />
     </div>
+    <h1 class="sr-only">Invitation</h1>
     <p
       v-if="status === 'success' && !invitation"
       role="alert"

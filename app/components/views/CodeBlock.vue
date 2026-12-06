@@ -4,7 +4,15 @@ import { Copy } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/clipboard";
 
-const props = defineProps<{ code: string; testid: string }>();
+const props = withDefaults(
+  defineProps<{
+    code: string;
+    testid: string;
+    /** Accessible name of the copy button; unique per block when a page holds several. */
+    label?: string;
+  }>(),
+  { label: "Copy the snippet" },
+);
 
 /** Copies the code to the clipboard. */
 function copy(): Promise<void> {
@@ -19,7 +27,7 @@ function copy(): Promise<void> {
       size="icon-xs"
       class="absolute top-2 right-2"
       type="button"
-      aria-label="Copy the snippet"
+      :aria-label="label"
       :data-testid="`${testid}-copy`"
       @click="copy"
     >

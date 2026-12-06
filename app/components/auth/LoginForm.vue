@@ -36,6 +36,8 @@ const props = withDefaults(
     termsUrl?: string;
     /** Privacy Policy URL. Empty: the label links only the terms. */
     privacyUrl?: string;
+    /** Organization of the invitation that led here: the page says the user signs in to join it. */
+    joinOrganization?: string;
   }>(),
   {
     googleEnabled: false,
@@ -45,6 +47,7 @@ const props = withDefaults(
     sent: false,
     termsUrl: "",
     privacyUrl: "",
+    joinOrganization: undefined,
   },
 );
 
@@ -142,7 +145,13 @@ function social(provider: "google" | "github"): void {
   >
     <div class="mb-8 flex flex-col items-center gap-4">
       <CtxflowLockup :size="22" />
-      <p class="text-sm text-muted-foreground">Sign in to continue</p>
+      <p class="text-sm text-muted-foreground" data-testid="login-lead">
+        {{
+          joinOrganization
+            ? `Sign in to join ${joinOrganization}`
+            : "Sign in to continue"
+        }}
+      </p>
     </div>
 
     <div

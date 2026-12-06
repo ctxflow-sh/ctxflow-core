@@ -1,5 +1,5 @@
 import { toast } from "vue-sonner";
-import { restoreNotice, type DeleteScope } from "@/lib/account-data";
+import { cancelNotice, type DeleteScope } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
 import type { DeleteResult } from "#shared/purge";
 
@@ -28,8 +28,10 @@ export function useConfirmedDelete<R extends DeleteResult>(options: {
       const result = await options.request();
       options.open.value = false;
       useActiveEnvironment().clear();
+      const cancel = cancelNotice(options.scope, options.cancelHint);
+      const ending = cancel === null ? "." : "; " + cancel + ".";
       toast.success(
-        `${options.label} deleted. Its data is erased for good in ${result.graceDays} days. ${restoreNotice(options.scope)} Cancel the deletion ${options.cancelHint}.`,
+        `${options.label} deleted. Its data is erased for good in ${result.graceDays} days${ending}`,
       );
       await options.then(result);
     } catch (e) {

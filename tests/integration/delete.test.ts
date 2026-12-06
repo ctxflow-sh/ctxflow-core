@@ -178,13 +178,14 @@ describe("L3 sole owner with other members", () => {
     );
     const info = (await impact.json()) as {
       blockedBy: {
+        id: string;
         organization: string;
         members: number;
         others: Record<string, number>;
       }[];
     };
     expect(info.blockedBy).toEqual([
-      { organization: "l3", members: 3, others: { viewer: 2 } },
+      { id: t.tenantId, organization: "l3", members: 3, others: { viewer: 2 } },
     ]);
 
     const requested = await requestAccountDelete(owner.cookie);
