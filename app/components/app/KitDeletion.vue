@@ -6,12 +6,10 @@
  */
 import { ChevronsUpDown } from "@lucide/vue";
 import { computed, ref } from "vue";
-import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
-import ImpactSummary from "@/components/app/ImpactSummary.vue";
 import OrgPendingBanner from "@/components/app/OrgPendingBanner.vue";
 import OrgPendingGroup from "@/components/app/OrgPendingGroup.vue";
 import PendingDeletion from "@/components/app/PendingDeletion.vue";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
-import { PURGE_GRACE_DAYS, type DeleteImpact } from "@/lib/account-data";
+import type { DeleteImpact } from "@/lib/account-data";
 
 /** Fixed clock so "3 days left" is the same on every render. */
 const NOW = Date.parse("2026-12-05T12:00:00Z");
@@ -84,7 +82,6 @@ const dialogOpen = computed({
   },
 });
 const target = computed(() => TARGETS[purgeScope.value ?? "environment"]);
-const confirmLabel = computed(() => `Delete ${target.value.noun} now`);
 
 /** Shows the in-progress state for a moment, then closes, as the real purge would. */
 function fakePurge(): void {
@@ -169,32 +166,18 @@ function fakePurge(): void {
           >Open the confirm · organization</Button
         >
       </div>
-      <ConfirmDialog
+      <PurgeNowDialog
         v-model:open="dialogOpen"
-        :title="`Delete ${target.noun} “${target.name}” now?`"
-        :expected="target.name"
-        :confirm-label="confirmLabel"
-        loading-label="Purging…"
+        :noun="target.noun"
+        :name="target.name"
+        :lost="target.lost"
+        :impact="target.impact"
+        impact-state="ready"
+        :now="NOW"
         :loading="purging"
         testid="kit-purge"
         @confirm="fakePurge"
-      >
-        <Alert
-          variant="destructive"
-          status="destructive"
-          data-testid="kit-purge-warning"
-        >
-          <AlertTitle class="font-medium">This cannot be undone</AlertTitle>
-          <AlertDescription>
-            <p>
-              Deleting now skips the {{ PURGE_GRACE_DAYS }}-day grace period.
-              <strong class="text-foreground">{{ target.name }}</strong> is
-              erased at once and cannot be restored.
-            </p>
-          </AlertDescription>
-        </Alert>
-        <ImpactSummary :impact="target.impact" :now="NOW" immediate />
-      </ConfirmDialog>
+      />
     </div>
 
     <div class="flex flex-col gap-3" data-testid="kit-deletion-states">

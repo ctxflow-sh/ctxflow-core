@@ -27,6 +27,7 @@ const {
 const organization = computed(() =>
   pendingOrganizations.value.find((o) => o.id === id),
 );
+const now = useClientNow();
 const { restoring, cancel } = useCancelDeletion({
   noun: "organization",
   who: "owners",
@@ -36,7 +37,10 @@ const { restoring, cancel } = useCancelDeletion({
 const purgeNow = usePurgeNow({
   noun: "organization",
   who: "owners",
-  items: () => pendingOrganizations.value,
+  impactUrl: (orgId) =>
+    `/api/organization/pending-impact?organizationId=${encodeURIComponent(orgId)}`,
+  // Only this page's organization: the purge of another one must not move this page.
+  items: () => pendingOrganizations.value.filter((o) => o.id === id),
   refresh: refreshPending,
   // The organization is gone: leave the page the way an organization delete does.
   onGone: async () => {
@@ -114,6 +118,9 @@ async function cancelDeletion(): Promise<void> {
       :name="purgeNow.target.value?.name ?? ''"
       lost="its projects, data and invitations"
       :loading="purgeNow.submitting.value"
+      :impact="purgeNow.impact.value"
+      :impact-state="purgeNow.impactState.value"
+      :now="now"
       @confirm="purge"
     />
     <NuxtLink

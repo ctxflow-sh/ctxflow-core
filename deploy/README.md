@@ -153,7 +153,7 @@ select ctxflow_cancel_deletion('organization', '<organization id>', null, null, 
 commit;
 ```
 
-Use one of the three `select` lines. The function answers `restored`, `not_pending` (nothing is marked deleted there), `parent_deleted` (restore the project or organization first) or `purge_started` (the 7 days are over or the purge deleted rows already: it cannot be undone). It gives back only the API keys that the delete revoked, and writes a `cancelled` row to `purge_audit` (the last argument is the id of the user to record; for an organization it must be the id of an owner of it, otherwise the answer is `forbidden`). An organization restore does not bring back its cancelled invitations, and sessions stay on the organization they moved to: the owner picks it again in the selector.
+Use one of the three `select` lines. The function answers `restored`, `not_pending` (nothing is marked deleted there), `parent_deleted` (restore the project or organization first) or `purge_started` (the 7 days are over, the purge deleted rows already, or it was deleted now: it cannot be undone). It gives back only the API keys that the delete revoked, and writes a `cancelled` row to `purge_audit` (the last argument is the id of the user to record; for an organization it must be the id of an owner of it, otherwise the answer is `forbidden`). An organization restore does not bring back its cancelled invitations, and sessions stay on the organization they moved to: the owner picks it again in the selector.
 
 ## Backups
 

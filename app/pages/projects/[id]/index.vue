@@ -145,6 +145,8 @@ function cancelDeletion(env: PendingItem): Promise<boolean> {
 const purgeNow = usePurgeNow({
   noun: "environment",
   who: "owners and admins",
+  impactUrl: (envId) =>
+    `/api/projects/${eid}/environments/${encodeURIComponent(envId)}/pending-impact`,
   items: () => deletedEnvironments.value,
   refresh: refreshDeleted,
   onGone: reloadEnvironments,
@@ -358,6 +360,9 @@ async function create(envName: string): Promise<void> {
           :name="purgeNow.target.value?.name ?? ''"
           lost="its data and API keys"
           :loading="purgeNow.submitting.value"
+          :impact="purgeNow.impact.value"
+          :impact-state="purgeNow.impactState.value"
+          :now="now"
           @confirm="confirmPurge"
         />
 

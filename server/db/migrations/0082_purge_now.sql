@@ -10,7 +10,8 @@
 -- 3. ctxflow_purge_due and ctxflow_purge_step treat an expedited deletion as past its grace period;
 --    nothing else of them changes. The existing step-based purge does the work.
 -- 4. ctxflow_cancel_deletion refuses an expedited deletion (`purge_started`).
--- 5. ctxflow_pending_deletions and ctxflow_pending_organizations keep listing an expedited item
+-- 5. ctxflow_pending_impact reads the counts that the confirmation of a delete now shows (read-only).
+-- 6. ctxflow_pending_deletions and ctxflow_pending_organizations keep listing an expedited item
 --    until it is physically gone, with a `purging` flag, so a reload still shows it as purging.
 ALTER TABLE "purge_audit" DROP CONSTRAINT "purge_audit_event_ck";
 --> statement-breakpoint
@@ -43,8 +44,8 @@ $$;
 REVOKE ALL ON FUNCTION ctxflow_deletion_expedited(text, text, text, text, timestamptz) FROM PUBLIC;
 --> statement-breakpoint
 -- Marks a pending deletion to be purged now. Returns 'expedited' (also when it already was: the call
--- is idempotent), 'forbidden' (organization: the user is not an owner), 'not_pending' (nothing marked
--- deleted there), or 'parent_deleted' (the project or organization above is deleted too: expedite that
+-- is idempotent), 'forbidden' (organization: a member who is not an owner), 'not_pending' (nothing marked
+-- deleted there, or an organization that is gone or that the user is not a member of), or 'parent_deleted' (the project or organization above is deleted too: expedite that
 -- one). Past the grace period the purge is due anyway, so no other status is needed. Called inside the
 -- caller's `withTenant` transaction: refuses a tenant other than `app.tenant_id`. The caller checks the
 -- role of the user (owner or admin; the organization is checked here).
@@ -88,10 +89,17 @@ BEGIN
       RETURN 'parent_deleted';
     END IF;
   ELSIF p_scope = 'organization' THEN
-    -- The organization row first, then the owner check (as the cancel). A missing organization also
-    -- answers `forbidden`.
+    -- The organization row first (the `member_keep_owner` trigger locks it before a role change),
+    -- then the checks of the user. An organization that is gone, or that the user is not a member of,
+    -- answers `not_pending` (404): a repeated request after the purge, and a stranger, learn nothing
+    -- about the organization. Only a member who is not an owner gets `forbidden`.
     PERFORM 1 FROM public.organization o WHERE o.id = p_tenant FOR NO KEY UPDATE;
     IF p_expedited_by IS NULL OR NOT EXISTS (
+         SELECT 1 FROM public.member m
+         WHERE m.organization_id = p_tenant AND m.user_id = p_expedited_by) THEN
+      RETURN 'not_pending';
+    END IF;
+    IF NOT EXISTS (
          SELECT 1 FROM public.member m
          WHERE m.organization_id = p_tenant AND m.user_id = p_expedited_by
            AND 'owner' = ANY (string_to_array(m.role, ','))) THEN
@@ -121,7 +129,89 @@ REVOKE ALL ON FUNCTION ctxflow_expedite_deletion(text, text, text, text, text) F
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION ctxflow_expedite_deletion(text, text, text, text, text) TO ctxflow_app;
 --> statement-breakpoint
--- What is due (see 0075), plus what was expedited.
+-- What a "Delete now" takes with it, for the confirmation: counts only, never row data, of an
+-- environment, a project or an organization that is pending deletion (the row policies hide it from
+-- the app role, so the live-impact reads cannot see it). The same figures as the live impact: the
+-- environments and projects covered, the spans (the sum of the chain heads' `seq`, approximate), the API
+-- keys that the deletion revoked, and the last ingest. Returns one row: `status` is 'ok',
+-- 'not_pending' (nothing marked deleted there; for an organization also one that is gone or that the
+-- user is not a member of) or 'forbidden' (organization: a member who is not an owner); the counts are
+-- null unless it is 'ok'. Called inside the caller's `withTenant` transaction: refuses a tenant other
+-- than `app.tenant_id`. The caller checks the role of the user for a project and an environment.
+CREATE FUNCTION ctxflow_pending_impact(
+  p_scope text, p_tenant text, p_project text, p_environment text, p_user text
+)
+RETURNS TABLE (status text, projects bigint, environments bigint, spans numeric, active_keys bigint, last_ingest timestamptz)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_at timestamptz;
+BEGIN
+  IF p_tenant IS DISTINCT FROM nullif(current_setting('app.tenant_id', true), '') THEN
+    RAISE EXCEPTION 'ctxflow_pending_impact: tenant is not the one of the transaction'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF p_scope = 'environment' THEN
+    SELECT e.deleted_at INTO v_at FROM public.environment e
+      WHERE e.tenant_id = p_tenant AND e.project_id = p_project AND e.id = p_environment
+        AND e.deleted_at IS NOT NULL;
+  ELSIF p_scope = 'project' THEN
+    SELECT p.deleted_at INTO v_at FROM public.project p
+      WHERE p.tenant_id = p_tenant AND p.id = p_project AND p.deleted_at IS NOT NULL;
+  ELSIF p_scope = 'organization' THEN
+    IF p_user IS NULL OR NOT EXISTS (
+         SELECT 1 FROM public.member m WHERE m.organization_id = p_tenant AND m.user_id = p_user) THEN
+      RETURN QUERY SELECT 'not_pending'::text, NULL::bigint, NULL::bigint, NULL::numeric, NULL::bigint, NULL::timestamptz;
+      RETURN;
+    END IF;
+    IF NOT EXISTS (
+         SELECT 1 FROM public.member m
+         WHERE m.organization_id = p_tenant AND m.user_id = p_user
+           AND 'owner' = ANY (string_to_array(m.role, ','))) THEN
+      RETURN QUERY SELECT 'forbidden'::text, NULL::bigint, NULL::bigint, NULL::numeric, NULL::bigint, NULL::timestamptz;
+      RETURN;
+    END IF;
+    SELECT o.requested_at INTO v_at FROM public.organization_deletion o WHERE o.tenant_id = p_tenant;
+  ELSE
+    RAISE EXCEPTION 'unknown purge scope %', p_scope;
+  END IF;
+  IF v_at IS NULL THEN
+    RETURN QUERY SELECT 'not_pending'::text, NULL::bigint, NULL::bigint, NULL::numeric, NULL::bigint, NULL::timestamptz;
+    RETURN;
+  END IF;
+  RETURN QUERY
+  WITH env AS (
+    SELECT e.tenant_id, e.project_id, e.id FROM public.environment e
+    WHERE e.tenant_id = p_tenant AND e.deleted_at IS NOT NULL
+      AND (p_scope = 'organization' OR e.project_id = p_project)
+      AND (p_scope <> 'environment' OR e.id = p_environment)
+  )
+  SELECT 'ok'::text,
+    CASE WHEN p_scope = 'organization'
+         THEN (SELECT count(*) FROM public.project p WHERE p.tenant_id = p_tenant AND p.deleted_at IS NOT NULL) END,
+    CASE WHEN p_scope = 'environment' THEN NULL ELSE (SELECT count(*) FROM env) END,
+    (SELECT coalesce(sum(h.seq), 0) FROM public.evidence_chain_head h
+       JOIN env e ON e.tenant_id = h.tenant_id AND e.project_id = h.project_id AND e.id = h.environment_id),
+    (SELECT count(*) FROM public.api_key k
+       JOIN env e ON e.tenant_id = k.tenant_id AND e.project_id = k.project_id AND e.id = k.environment_id
+       WHERE k.revoked_at = v_at),
+    (SELECT max((SELECT ev.received_at FROM public.evidence_event ev
+                 WHERE ev.tenant_id = h.tenant_id AND ev.project_id = h.project_id
+                   AND ev.environment_id = h.environment_id AND ev.seq = h.seq))
+       FROM public.evidence_chain_head h
+       JOIN env e ON e.tenant_id = h.tenant_id AND e.project_id = h.project_id AND e.id = h.environment_id);
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION ctxflow_pending_impact(text, text, text, text, text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION ctxflow_pending_impact(text, text, text, text, text) TO ctxflow_app;
+--> statement-breakpoint
+-- What is due (see 0075), plus what was expedited. Expedited targets come first, so a long queue of
+-- due targets cannot hold them back behind the LIMIT.
 CREATE OR REPLACE FUNCTION ctxflow_purge_due(p_limit integer)
 RETURNS TABLE (scope text, tenant_id text, project_id text, environment_id text)
 LANGUAGE sql
@@ -129,7 +219,9 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT d.scope, d.tenant_id, d.project_id, d.environment_id
+  SELECT x.scope, x.tenant_id, x.project_id, x.environment_id
+  FROM (
+  SELECT d.*, public.ctxflow_deletion_expedited(d.scope, d.tenant_id, d.project_id, d.environment_id, d.since) AS expedited
   FROM (
     SELECT 1 AS ord, 'environment'::text AS scope, e.tenant_id, e.project_id::text AS project_id,
            e.id::text AS environment_id, e.deleted_at AS since
@@ -145,9 +237,9 @@ AS $$
     FROM public.organization_deletion o
     WHERE NOT EXISTS (SELECT 1 FROM public.project p WHERE p.tenant_id = o.tenant_id)
   ) d
-  WHERE d.since <= now() - public.ctxflow_purge_grace()
-     OR public.ctxflow_deletion_expedited(d.scope, d.tenant_id, d.project_id, d.environment_id, d.since)
-  ORDER BY d.ord, d.since, d.tenant_id, d.project_id, d.environment_id
+  ) x
+  WHERE x.since <= now() - public.ctxflow_purge_grace() OR x.expedited
+  ORDER BY x.expedited DESC, x.ord, x.since, x.tenant_id, x.project_id, x.environment_id
   LIMIT p_limit
 $$;
 --> statement-breakpoint
@@ -483,16 +575,18 @@ DECLARE
   bad text;
 BEGIN
   IF (SELECT count(*) FROM pg_proc p
-      WHERE p.proname IN ('ctxflow_expedite_deletion', 'ctxflow_deletion_expedited', 'ctxflow_purge_due',
+      WHERE p.proname IN ('ctxflow_expedite_deletion', 'ctxflow_deletion_expedited', 'ctxflow_pending_impact', 'ctxflow_purge_due',
                           'ctxflow_purge_step', 'ctxflow_cancel_deletion', 'ctxflow_pending_deletions',
                           'ctxflow_pending_organizations')
-        AND p.proowner = 'ctxflow_purger'::regrole AND p.prosecdef <> (p.proname = 'ctxflow_deletion_expedited')) <> 7 THEN
+        AND p.proowner = 'ctxflow_purger'::regrole AND p.prosecdef <> (p.proname = 'ctxflow_deletion_expedited')) <> 8 THEN
     RAISE EXCEPTION 'the purge-now functions must be owned by ctxflow_purger (SECURITY DEFINER, but the helper)';
   END IF;
   IF has_function_privilege('public', 'public.ctxflow_expedite_deletion(text, text, text, text, text)', 'EXECUTE')
+     OR has_function_privilege('public', 'public.ctxflow_pending_impact(text, text, text, text, text)', 'EXECUTE')
      OR has_function_privilege('public', 'public.ctxflow_deletion_expedited(text, text, text, text, timestamptz)', 'EXECUTE')
      OR has_function_privilege('ctxflow_app', 'public.ctxflow_deletion_expedited(text, text, text, text, timestamptz)', 'EXECUTE')
      OR NOT (has_function_privilege('ctxflow_app', 'public.ctxflow_expedite_deletion(text, text, text, text, text)', 'EXECUTE')
+             AND has_function_privilege('ctxflow_app', 'public.ctxflow_pending_impact(text, text, text, text, text)', 'EXECUTE')
              AND has_function_privilege('ctxflow_app', 'public.ctxflow_pending_deletions(text, text, text)', 'EXECUTE')
              AND has_function_privilege('ctxflow_app', 'public.ctxflow_pending_organizations(text)', 'EXECUTE')
              AND has_function_privilege('ctxflow_app', 'public.ctxflow_cancel_deletion(text, text, text, text, text)', 'EXECUTE')

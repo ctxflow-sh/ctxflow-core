@@ -11,6 +11,7 @@ import * as schema from "../db/schema";
 import type { TenantTx } from "../utils/tenant";
 import {
   graceEnd,
+  type DeleteImpact,
   type PendingOrganization,
   type PurgeNowStatus,
   type RestoreStatus,
@@ -24,6 +25,7 @@ import {
   restoreDeletedIn,
   type MarkedDeleted,
 } from "./index";
+import { pendingImpact } from "./impact";
 import { kickPurgeSweep } from "./kick";
 
 type Db = PostgresJsDatabase<typeof schema>;
@@ -157,6 +159,29 @@ export async function purgeOrganizationNow(
   });
   assertExpedited("organization", status);
   kickPurgeSweep();
+}
+
+/**
+ * What "Delete now" takes with an organization that is pending deletion, with its members by role
+ * (`pendingImpact`). Sets `app.tenant_id` itself. 404 when it is not pending (or the user is not a
+ * member), 403 unless `userId` is an owner (checked in the database).
+ */
+export function pendingOrganizationImpact(
+  db: Db,
+  organizationId: string,
+  userId: string,
+): Promise<DeleteImpact> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
+    );
+    return pendingImpact(
+      tx,
+      "organization",
+      { tenantId: organizationId },
+      userId,
+    );
+  });
 }
 
 const pendingRow = z.object({

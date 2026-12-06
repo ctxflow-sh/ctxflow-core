@@ -24,6 +24,7 @@ import type {
 useHead({ title: "Projects · ctxflow" });
 
 const { can } = useOrgRole();
+const now = useClientNow();
 const { data: projects, refresh } = await useFetch("/api/projects");
 
 /* Projects deleted in the last days: they stay listed until they are purged. */
@@ -56,6 +57,7 @@ function cancelDeletion(project: PendingItem): Promise<boolean> {
 const purgeNow = usePurgeNow({
   noun: "project",
   who: "owners and admins",
+  impactUrl: (id) => `/api/projects/${encodeURIComponent(id)}/pending-impact`,
   items: () => deletedProjects.value,
   refresh: refreshDeleted,
   onGone: () => Promise.all([refresh(), refreshNuxtData(SHELL_PROJECTS_KEY)]),
@@ -193,6 +195,9 @@ async function create(): Promise<void> {
       :name="purgeNow.target.value?.name ?? ''"
       lost="its environments, data and API keys"
       :loading="purgeNow.submitting.value"
+      :impact="purgeNow.impact.value"
+      :impact-state="purgeNow.impactState.value"
+      :now="now"
       @confirm="purge"
     />
   </section>

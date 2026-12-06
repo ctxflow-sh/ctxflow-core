@@ -1,6 +1,10 @@
 import { toast } from "vue-sonner";
 import { errorMessage, errorStatus } from "@/lib/errors";
-import type { PurgeNowResult } from "#shared/purge";
+import {
+  deleteImpactSchema,
+  type DeleteImpact,
+  type PurgeNowResult,
+} from "#shared/purge";
 
 /** Milliseconds between two reads of the pending list while something is being purged. */
 const POLL_MS = 1500;
@@ -10,13 +14,16 @@ const POLL_MS = 1500;
  * typed-name confirmation, `confirm` sends the request and closes it, and from then on the item
  * shows as purging: the list is read every moment until the item is gone, then a toast says so and
  * `onGone` runs. An item the server lists as `purging` (after a reload) is followed the same way.
- * A failure explains why (403, 404, 409) and refreshes the list.
+ * A failure explains why (403, 404, 409) and refreshes the list. When the confirmation opens it
+ * reads what the purge takes (`impactUrl`); if that fails the confirmation still works.
  */
 export function usePurgeNow(options: {
   /** Lower-case singular noun: `environment`. */
   noun: string;
   /** Who may delete now: `owners and admins`. */
   who: string;
+  /** Route that counts what the purge of an item takes with it (`GET`, a `DeleteImpact`). */
+  impactUrl: (id: string) => string;
   /** The pending items as the page lists them. */
   items: () => { id: string; purging: boolean }[];
   /** Reloads that list. */
@@ -33,6 +40,23 @@ export function usePurgeNow(options: {
     },
   });
   const submitting = ref(false);
+  /** What the purge of the item of the confirmation takes; null until read or when it could not be. */
+  const impact = ref<DeleteImpact | null>(null);
+  const impactState = ref<"loading" | "ready" | "error">("loading");
+  watch(target, async (item) => {
+    impact.value = null;
+    if (item === null) return;
+    impactState.value = "loading";
+    try {
+      const raw = await $fetch<unknown>(options.impactUrl(item.id));
+      const parsed = deleteImpactSchema.parse(raw);
+      if (target.value?.id !== item.id) return;
+      impact.value = parsed;
+      impactState.value = "ready";
+    } catch {
+      if (target.value?.id === item.id) impactState.value = "error";
+    }
+  });
   /** Ids followed until they leave the list: confirmed here, or listed as purging. */
   const following = ref(new Set<string>());
   /** Ids shown as purging: the ones followed and the ones the list flags. */
@@ -133,5 +157,14 @@ export function usePurgeNow(options: {
     }
   }
 
-  return { target, open, submitting, purging, ask, confirm };
+  return {
+    target,
+    open,
+    submitting,
+    impact,
+    impactState,
+    purging,
+    ask,
+    confirm,
+  };
 }
