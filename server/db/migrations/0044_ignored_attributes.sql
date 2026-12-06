@@ -1,4 +1,4 @@
--- Ignored attributes: the attributes the ingest of an environment left out
+-- Ignored attributes (ADR-015, M13 T14): the attributes the ingest of an environment left out
 -- instead of rejecting the request (an unknown `ctxflow.*` key, or over a limit), as
 -- `{ "writtenAt": "<ISO>", "days": { "<YYYY-MM-DD>": { "<reason>": { "count": n, "keys": { "<key>": n } } } } }`.
 -- Only the last 7 days and the 20 most frequent keys per day and reason are kept; the ingest writes

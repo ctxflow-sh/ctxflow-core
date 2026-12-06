@@ -4,11 +4,11 @@
 --
 -- Objects: `pipeline.ref` (stable id of a run in a URL; the normalizer sets it, the backfill below fills
 -- the old rows with the formula of 0051, `server/utils/ref.ts`), the indexes of the reads, the view
--- `artifact_collision`, the function `artifact_of_item` (contract C-1 of 7-1), the
+-- `artifact_collision` (ADR-019 rule 12), the function `artifact_of_item` (contract C-1 of 7-1), the
 -- bounded walk `provenance_walk`, `artifact_consumers` (the items that received an artifact: the
 -- last hop of the forward walk) and the view `pipeline_run_list` (declared runs and runs of a trace).
 -- Every function and view joins by the full chain key, is SECURITY INVOKER and is read-only for the app.
--- `step_superseded` is only read here. Expand/contract: the code of the previous release does not
+-- `step_superseded` (7-2b) is only read here. Expand/contract: the code of the previous release does not
 -- set `pipeline.ref`, so its pipeline upserts fail (NOT NULL) and retry until the new release runs; ingest
 -- is not affected (it writes the ledger).
 DROP INDEX "call_operation_app_idx";--> statement-breakpoint

@@ -13,7 +13,7 @@ export type LimitName =
   | "export.per_day"
   /** Members plus pending invitations an organization may hold. */
   | "members.max"
-  /** Projects (not deleted) an organization may hold. */
+  /** Projects an organization may hold, with those in their grace period after a delete. */
   | "projects.max"
   /** Most days a ledger retention may be set to. */
   | "retention.max_days";

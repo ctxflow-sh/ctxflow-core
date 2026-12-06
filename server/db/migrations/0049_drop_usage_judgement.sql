@@ -145,7 +145,7 @@ FROM (
   FROM "context_item" ci
   JOIN "tool_call" tc ON tc.id = ci.tool_call_id
   JOIN "turn" t ON t.id = tc.turn_id
-  -- An item with no id of its own is no chunk of the catalog.
+  -- An item with no id of its own (ADR-013) is no chunk of the catalog.
   WHERE ci.identified
 ) x;
 --> statement-breakpoint

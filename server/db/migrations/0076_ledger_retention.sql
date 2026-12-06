@@ -15,7 +15,7 @@ ALTER TABLE "evidence_chain_floor" ADD CONSTRAINT "evidence_chain_floor_tenant_p
 CREATE INDEX "evidence_event_content_idx" ON "evidence_event" USING btree ("tenant_id","project_id","environment_id","kind","content_hash","seq") WHERE "evidence_event"."kind" <> 'span';--> statement-breakpoint
 CREATE INDEX "evidence_event_received_idx" ON "evidence_event" USING btree ("tenant_id","project_id","environment_id","received_at","seq");--> statement-breakpoint
 ALTER TABLE "environment" ADD CONSTRAINT "environment_ledger_retention_ck" CHECK ("environment"."ledger_retention_days" is null or "environment"."ledger_retention_days" between 1 and 3650);--> statement-breakpoint
--- Ledger retention. Runs as the owner role (DATABASE_MIGRATION_URL).
+-- Ledger retention (ADR-021). Runs as the owner role (DATABASE_MIGRATION_URL).
 --
 -- The floor table: the app role reads it (verifyChain), it never writes it. Only
 -- ctxflow_ledger_trim, below, writes it, in the same statement flow that deletes ledger rows.

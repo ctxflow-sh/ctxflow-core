@@ -1,4 +1,4 @@
--- No custody: hashes are plain sha256 only. Takes out the keyed-hash format of 0042 and
+-- No custody (ADR-016): hashes are plain sha256 only. Takes out the keyed-hash format of 0042 and
 -- the custody columns of 0041 and 0043. A `k:<key id>:<hex>` value left in a pre-release database
 -- is just a hash that matches nothing; no data is rewritten.
 --   * `lineage_verdict`: the 0040 body again (no `hashes_comparable`, no `hash_not_comparable`).
@@ -594,7 +594,7 @@ CROSS JOIN LATERAL (
   ) d
 ) m
 -- Only what an observer saw: the pipeline reads a source when it runs, not when it changed, so
--- source-to-index lag cannot be measured from it, and it is not approximated.
+-- source-to-index lag cannot be measured from it (ADR-013), and it is not approximated.
 WHERE NOT s.resync AND s.origin = 'observer';
 --> statement-breakpoint
 REVOKE ALL ON "source_change_lag" FROM PUBLIC, ctxflow_app;

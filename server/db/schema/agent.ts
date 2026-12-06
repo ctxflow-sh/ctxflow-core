@@ -182,7 +182,7 @@ export const agent = pgTable(
   ],
 );
 
-/** A user as received (`user.id`); pseudonymization is not decided yet. */
+/** A user as received (`user.id`). */
 export const principal = pgTable(
   "principal",
   {

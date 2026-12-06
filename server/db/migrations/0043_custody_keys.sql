@@ -1,4 +1,4 @@
--- Custody key ids: the ids (`ctxflow.custody.key_id`, 8 hex, not secret) of the
+-- Custody key ids (ADR-014, M13 T12): the ids (`ctxflow.custody.key_id`, 8 hex, not secret) of the
 -- customer keys the producers of an environment declared, as `{ "<key id>": "<last seen>" }`. The
 -- ingest writes a key id at most once an hour and prunes ids not seen for 30 days. More than one
 -- recent id means keyed values that do not join. RLS and privileges are those of `environment`.

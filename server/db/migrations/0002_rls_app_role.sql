@@ -1,4 +1,4 @@
--- Application role and row-level security.
+-- Application role and row-level security (M05 T6, ADR-004).
 -- This migration runs as the owner role (DATABASE_MIGRATION_URL). The app connects as
 -- ctxflow_app (NUXT_DATABASE_URL): not the owner, NOBYPASSRLS, DML only.
 

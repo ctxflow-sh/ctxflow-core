@@ -10,7 +10,7 @@ CREATE INDEX "source_event_pipeline_idx" ON "source_event" USING btree ("tenant_
 ALTER TABLE "index_event" ADD CONSTRAINT "index_event_origin_ck" CHECK ("index_event"."origin" in ('observer', 'pipeline'));--> statement-breakpoint
 ALTER TABLE "source_event" ADD CONSTRAINT "source_event_origin_ck" CHECK ("source_event"."origin" in ('observer', 'pipeline'));
 --> statement-breakpoint
--- Index and source from the pipeline. `index_event` and `source_event` keep
+-- Index and source from the pipeline (ADR-013, M13 T10). `index_event` and `source_event` keep
 -- their shape and gain `origin` (above): pipeline events are rows like the observer's, exact (no
 -- `since`, no poll interval, no `resync`), dated one microsecond after the end of their span (a
 -- retrieval that starts at that instant is judged before the write or the read). Only facts are
@@ -23,7 +23,7 @@ ALTER TABLE "source_event" ADD CONSTRAINT "source_event_origin_ck" CHECK ("sourc
 --   * `c6_turn_items` and `context_item_lineage` give it the chunk the item is at t
 --     (`chunk_ref_of`), its source when the item declares none, and the kinds above.
 -- Does the environment have pipeline events? Then they win: the observer events of the
--- environment are ignored by the lineage and the data views (the observers go away).
+-- environment are ignored by the lineage and the data views (ADR-013; the observers go away).
 CREATE FUNCTION "env_has_pipeline"(p_tenant text, p_project text, p_environment text)
 RETURNS boolean
 LANGUAGE sql STABLE AS $ep$
@@ -49,7 +49,7 @@ SELECT CASE
   ELSE 'sha256:' || encode(sha256(convert_to(p_value, 'UTF8')), 'hex') END
 $bk$;
 --> statement-breakpoint
--- The chunk id a retrieved item stands for at t: its own id when some event of the
+-- The chunk id a retrieved item stands for at t (ADR-013): its own id when some event of the
 -- environment has it; else the ONE chunk that was live at t and was written with the same HMAC
 -- text hash IN ITS CONTENT AT t (the newest event of the chunk at or before t is a write with that
 -- hash). Two chunks with that hash at t
@@ -500,7 +500,7 @@ CROSS JOIN LATERAL (
 ) c6
 $lineage$;
 --> statement-breakpoint
--- Set-based resolution of what a retrieved item stands for, one row per context item,
+-- Set-based resolution of what a retrieved item stands for (ADR-013), one row per context item,
 -- with plain index probes (LATERAL, LIMIT 1) and no function in a join or filter predicate:
 --   chunk_ref     its id when some event has it; else the ONE chunk live at t whose latest write has
 --                 the item's HMAC text hash (two or more: no match, never picked)
@@ -582,7 +582,7 @@ LANGUAGE sql STABLE AS $items$
 -- The items C6 judges in a turn: ONE per chunk (twin items of a client and a server call count
 -- once): the one that declares the most (source id, then source hash), else the lowest id. Read
 -- from `context_item_resolved`: `item_ref` is the chunk the item stands for, `kind` can be
--- `unverifiable`, `content_mismatch` or `hash_ambiguous`. A synthesized turn
+-- `unverifiable`, `content_mismatch` or `hash_ambiguous` (ADR-013). A synthesized turn
 -- (`trace-root`) with no client call has none.
 SELECT DISTINCT ON (y.item_ref) y.*
 FROM (
@@ -764,7 +764,7 @@ CROSS JOIN LATERAL (
   ) d
 ) m
 -- Only what an observer saw: the pipeline reads a source when it runs, not when it changed, so
--- source-to-index lag cannot be measured from it, and it is not approximated.
+-- source-to-index lag cannot be measured from it (ADR-013), and it is not approximated.
 WHERE NOT s.resync AND s.origin = 'observer';
 --> statement-breakpoint
 -- Items with no id of their own are items of the turn, not chunks of the catalog nor identified
@@ -808,7 +808,7 @@ FROM (
   FROM "context_item" ci
   JOIN "tool_call" tc ON tc.id = ci.tool_call_id
   JOIN "turn" t ON t.id = tc.turn_id
-  -- An item with no id of its own is no chunk of the catalog.
+  -- An item with no id of its own (ADR-013) is no chunk of the catalog.
   WHERE ci.identified
 ) x
 CROSS JOIN LATERAL (
