@@ -3,9 +3,11 @@
 import { toast } from "vue-sonner";
 import { z } from "zod";
 import DangerZone from "@/components/app/DangerZone.vue";
-import PendingDeletion from "@/components/app/PendingDeletion.vue";
+import EnvironmentList from "@/components/app/EnvironmentList.vue";
+import ProjectKeys from "@/components/app/ProjectKeys.vue";
+import ProjectStart from "@/components/app/ProjectStart.vue";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ProjectExport from "@/components/app/ProjectExport.vue";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,14 +17,6 @@ import {
   MAX_TEXT_RETENTION_DAYS,
   type ProjectSettings,
 } from "#shared/tenancy";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import type {
   DeleteResult,
   PendingDeletion as PendingItem,
@@ -31,10 +25,6 @@ import type {
 import type { Usage } from "#shared/limits";
 import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
-import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
-
-/** Views linked from each row. */
-const VIEWS = ENVIRONMENT_NAV;
 
 const route = useRoute();
 const id = String(route.params.id);
@@ -66,7 +56,6 @@ const { data: environments, reload: reloadEnvironments } =
   await useProjectEnvironments(id);
 useHead({ title: () => `${project.value?.name ?? "Project"} · ctxflow` });
 
-const name = ref("");
 const pending = ref(false);
 
 /** Text settings (ADR-014): «Store text» and how many days the text is kept. */
@@ -162,6 +151,63 @@ const { deleting, remove } = useConfirmedDelete({
   },
 });
 
+const router = useRouter();
+
+/* Page tabs, kept in the URL (`?tab=`) so a link or a reload opens the same one. */
+const PAGE_TABS = ["environments", "export", "settings"] as const;
+type PageTab = (typeof PAGE_TABS)[number];
+/** Underline style of the page tab triggers. */
+const TAB_CLASS =
+  "flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-0.5 pb-2.5 text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent";
+const pageTab = computed<PageTab>({
+  get: () => {
+    const q = route.query.tab;
+    const tab = PAGE_TABS.find((t) => t === q) ?? "environments";
+    return tab === "export" && !canExport.value ? "environments" : tab;
+  },
+  set: (tab) => {
+    void router.replace({ query: { ...route.query, tab } });
+  },
+});
+
+/* Keys: one section, the picked environment in the URL (`?env=<slug>`). */
+const selectedEnv = computed<string>({
+  get: () => {
+    const q = route.query.env;
+    const list = environments.value ?? [];
+    return typeof q === "string" && list.some((e) => e.slug === q)
+      ? q
+      : (list[0]?.slug ?? "");
+  },
+  set: (slug) => {
+    void router.replace({ query: { ...route.query, env: slug } });
+  },
+});
+const showStart = computed(
+  () =>
+    can({ apiKey: ["create"] }) &&
+    (environments.value ?? []).length > 0 &&
+    !(environments.value ?? []).some((e) => e.status.lastEventAt !== null),
+);
+/** From the steps or a row's key count: open the keys of that environment and bring them into view. */
+async function showKeys(slug?: string): Promise<void> {
+  const target = slug ?? selectedEnv.value;
+  await router.replace({
+    query: { ...route.query, tab: "environments", env: target },
+  });
+  await nextTick();
+  const el = document.getElementById("api-keys");
+  el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const tab = el?.querySelector<HTMLElement>(
+    `[data-testid="keys-tab-${target}"]`,
+  );
+  const control =
+    tab && tab.offsetParent !== null
+      ? tab
+      : el?.querySelector<HTMLElement>('[data-testid="keys-env-select"]');
+  control?.focus({ preventScroll: true });
+}
+
 /* Export: plain downloads, streamed by the server. */
 const canExport = computed(() => can({ project: ["export"] }));
 const exportBase = `/api/projects/${eid}/export`;
@@ -184,15 +230,14 @@ const csvHref = {
   text: `${exportBase}?format=csv&type=text`,
 };
 
-async function create(): Promise<void> {
-  if (name.value.trim() === "" || pending.value) return;
+async function create(envName: string): Promise<void> {
+  if (pending.value) return;
   pending.value = true;
   try {
     await $fetch(`/api/projects/${eid}/environments`, {
       method: "POST",
-      body: { name: name.value },
+      body: { name: envName },
     });
-    name.value = "";
     await reloadEnvironments();
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the environment."));
@@ -233,218 +278,166 @@ async function create(): Promise<void> {
       </p>
     </div>
 
-    <p
-      v-if="can({ apiKey: ['create'] })"
-      class="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground"
-      data-testid="project-next-steps"
-    >
-      To see data: create an API key in an environment below, send traces to the
-      endpoint above with that key, then open the environment views
-      (Conversations, Tools, Documents, Usage). The first data shows up within
-      about a minute.
-    </p>
-
-    <section
-      v-if="settings"
-      class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
-      aria-labelledby="text-settings"
-      data-testid="text-settings"
-    >
-      <h2 id="text-settings" class="text-lg font-semibold tracking-[-0.01em]">
-        Text
-      </h2>
-      <div class="flex items-start justify-between gap-4">
-        <div class="flex flex-col gap-1">
-          <Label for="store-text">Store text</Label>
-          <p
-            class="text-sm text-muted-foreground"
-            data-testid="store-text-help"
-          >
-            <template v-if="settings.storeText"
-              >Prompts, answers, chunks and tool results are kept for
-              {{ settings.textRetentionDays }} days, then deleted. Metrics,
-              hashes and lineage stay.</template
-            ><template v-else
-              >Off: ingestion rejects spans that carry text. Text already stored
-              is deleted after {{ settings.textRetentionDays }} days.</template
-            >
-          </p>
-        </div>
-        <Switch
-          id="store-text"
-          :model-value="settings.storeText"
-          :disabled="!canEditSettings || saving"
-          data-testid="store-text"
-          @update:model-value="(v: boolean) => saveSettings({ storeText: v })"
-        />
-      </div>
-      <form
-        class="flex items-end gap-3"
-        @submit.prevent="saveSettings({ textRetentionDays: days })"
-      >
-        <div class="flex flex-col gap-1.75">
-          <Label for="text-retention">Keep text (days)</Label>
-          <Input
-            id="text-retention"
-            :model-value="days"
-            type="number"
-            min="1"
-            :max="MAX_TEXT_RETENTION_DAYS"
-            class="w-28 tabular-nums"
-            data-testid="text-retention"
-            :disabled="!canEditSettings || saving"
-            @update:model-value="(v: string | number) => (days = Number(v))"
-          />
-        </div>
-        <Button
-          v-if="canEditSettings"
-          type="submit"
-          variant="outline"
-          data-testid="text-retention-save"
-          :disabled="
-            saving || !daysValid || days === settings.textRetentionDays
-          "
-        >
-          Save
-        </Button>
-      </form>
-    </section>
-
-    <form
-      v-if="can({ environment: ['create'] })"
-      class="flex items-end gap-3"
-      @submit.prevent="create"
-    >
-      <div class="flex flex-1 flex-col gap-1.75">
-        <Label for="env-name">New environment</Label>
-        <Input
-          id="env-name"
-          v-model="name"
-          placeholder="qa"
-          data-testid="env-name"
-          :disabled="pending"
-        />
-      </div>
-      <Button
-        type="submit"
-        data-testid="env-create"
-        :disabled="pending || name.trim() === ''"
-      >
-        Add environment
-      </Button>
-    </form>
-
-    <div class="rounded-xl border border-border bg-card">
-      <Table data-testid="env-list">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Environment</TableHead>
-            <TableHead>Views</TableHead>
-            <TableHead>Id</TableHead>
-            <TableHead class="text-right">Slug</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <TableRow
-            v-for="env in environments"
-            :id="`env-live-${env.id}`"
-            :key="env.id"
-            tabindex="-1"
-            class="outline-none focus-visible:bg-muted/50"
-            :data-testid="`env-row-${env.slug}`"
-          >
-            <TableCell>{{ env.name }}</TableCell>
-            <TableCell>
-              <span class="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                <NuxtLink
-                  v-for="item in VIEWS"
-                  :key="item.id"
-                  :to="environmentPath(id, env.id, item.segment)"
-                  class="text-primary underline-offset-4 hover:underline"
-                  :data-testid="`env-view-${env.slug}-${item.id}`"
-                  >{{ item.label }}</NuxtLink
-                >
-              </span>
-            </TableCell>
-            <TableCell>
-              <AppCopyId
-                :value="env.id"
-                label="environment id"
-                :testid="`env-id-${env.slug}`"
-              />
-            </TableCell>
-            <TableCell class="text-right">
-              <Badge variant="soft" class="font-mono">{{ env.slug }}</Badge>
-            </TableCell>
-          </TableRow>
-          <TableRow
-            v-for="env in deletedEnvironments"
-            :key="env.id"
-            class="text-muted-foreground"
-            :data-testid="`env-pending-${env.id}`"
-          >
-            <TableCell colspan="4">
-              <!-- Sticky and as wide as the screen: the button stays in reach where the table scrolls. -->
-              <div
-                class="sticky left-0 flex w-[min(100%,calc(100vw-4rem))] flex-wrap items-center justify-between gap-x-4 gap-y-2"
-              >
-                <span class="font-medium">{{ env.name }}</span>
-                <PendingDeletion
-                  :name="env.name"
-                  :purge-after="env.purgeAfter"
-                  :testid="`env-cancel-deletion-${env.id}`"
-                  :can-cancel="canManage"
-                  :busy="restoring.size > 0"
-                  @cancel="cancelDeletion(env)"
-                />
-              </div>
-            </TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-    </div>
-
-    <template v-if="can({ apiKey: ['read'] })">
-      <div
-        v-for="env in environments"
-        :key="env.id"
-        class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
-      >
-        <h2 class="text-lg font-semibold tracking-[-0.01em]">{{ env.name }}</h2>
-        <AppApiKeys
-          :project-id="id"
-          :environment-id="env.id"
-          :slug="env.slug"
-        />
-      </div>
-    </template>
-
-    <section
-      v-if="canExport"
-      class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
-      data-testid="project-export-section"
-      @click="onExportClick"
-    >
-      <ProjectExport
-        :ndjson-href="`${exportBase}?format=ndjson`"
-        :csv-href="csvHref"
-        :filename="project?.slug ?? 'project'"
-        can-export
-        :exhausted="exhausted"
-      />
-    </section>
-
-    <DangerZone
-      v-if="canManage && now !== null"
-      v-model:open="deleteOpen"
-      scope="project"
-      :name="project?.name ?? ''"
-      :impact="impact ?? null"
-      :now="now"
-      :renaming="renaming"
-      :deleting="deleting"
-      @rename="rename"
-      @delete="remove"
+    <ProjectStart
+      v-if="showStart && environments"
+      :project-id="id"
+      :environments="environments"
+      @create-key="showKeys()"
     />
+
+    <Tabs v-model="pageTab" class="gap-6">
+      <TabsList
+        class="h-auto w-full justify-start gap-6 rounded-none border-b border-border bg-transparent p-0"
+        aria-label="Project sections"
+      >
+        <TabsTrigger
+          value="environments"
+          :class="TAB_CLASS"
+          data-testid="project-tab-environments"
+          >Environments</TabsTrigger
+        >
+        <TabsTrigger
+          v-if="canExport"
+          value="export"
+          :class="TAB_CLASS"
+          data-testid="project-tab-export"
+          >Export</TabsTrigger
+        >
+        <TabsTrigger
+          value="settings"
+          :class="TAB_CLASS"
+          data-testid="project-tab-settings"
+          >Project settings</TabsTrigger
+        >
+      </TabsList>
+
+      <TabsContent value="environments" class="flex flex-col gap-8">
+        <EnvironmentList
+          v-if="environments"
+          :project-id="id"
+          :environments="environments"
+          :deleted="deletedEnvironments ?? []"
+          :now="now"
+          :can-create="can({ environment: ['create'] })"
+          :can-manage="canManage"
+          :can-read-keys="can({ apiKey: ['read'] })"
+          :creating="pending"
+          :restoring="restoring.size > 0"
+          @create="create"
+          @cancel="cancelDeletion"
+          @show-keys="showKeys"
+        />
+
+        <ProjectKeys
+          v-if="can({ apiKey: ['read'] }) && environments?.length"
+          v-model="selectedEnv"
+          :project-id="id"
+          :environments="environments"
+          @changed="reloadEnvironments"
+        />
+      </TabsContent>
+
+      <TabsContent v-if="canExport" value="export" class="flex flex-col gap-6">
+        <section
+          class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+          data-testid="project-export-section"
+          @click="onExportClick"
+        >
+          <ProjectExport
+            :ndjson-href="`${exportBase}?format=ndjson`"
+            :csv-href="csvHref"
+            :filename="project?.slug ?? 'project'"
+            can-export
+            :exhausted="exhausted"
+          />
+        </section>
+      </TabsContent>
+
+      <TabsContent value="settings" class="flex flex-col gap-6">
+        <section
+          v-if="settings"
+          class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+          aria-labelledby="text-settings"
+          data-testid="text-settings"
+        >
+          <h2
+            id="text-settings"
+            class="text-lg font-semibold tracking-[-0.01em]"
+          >
+            Text
+          </h2>
+          <div class="flex items-start justify-between gap-4">
+            <div class="flex flex-col gap-1">
+              <Label for="store-text">Store text</Label>
+              <p
+                class="text-sm text-muted-foreground"
+                data-testid="store-text-help"
+              >
+                <template v-if="settings.storeText"
+                  >Prompts, answers, chunks and tool results are kept for
+                  {{ settings.textRetentionDays }} days, then deleted. Metrics,
+                  hashes and lineage stay.</template
+                ><template v-else
+                  >Off: ingestion rejects spans that carry text. Text already
+                  stored is deleted after
+                  {{ settings.textRetentionDays }} days.</template
+                >
+              </p>
+            </div>
+            <Switch
+              id="store-text"
+              :model-value="settings.storeText"
+              :disabled="!canEditSettings || saving"
+              data-testid="store-text"
+              @update:model-value="
+                (v: boolean) => saveSettings({ storeText: v })
+              "
+            />
+          </div>
+          <form
+            class="flex items-end gap-3"
+            @submit.prevent="saveSettings({ textRetentionDays: days })"
+          >
+            <div class="flex flex-col gap-1.75">
+              <Label for="text-retention">Keep text (days)</Label>
+              <Input
+                id="text-retention"
+                :model-value="days"
+                type="number"
+                min="1"
+                :max="MAX_TEXT_RETENTION_DAYS"
+                class="w-28 tabular-nums"
+                data-testid="text-retention"
+                :disabled="!canEditSettings || saving"
+                @update:model-value="(v: string | number) => (days = Number(v))"
+              />
+            </div>
+            <Button
+              v-if="canEditSettings"
+              type="submit"
+              variant="outline"
+              data-testid="text-retention-save"
+              :disabled="
+                saving || !daysValid || days === settings.textRetentionDays
+              "
+            >
+              Save
+            </Button>
+          </form>
+        </section>
+        <DangerZone
+          v-if="canManage && now !== null"
+          v-model:open="deleteOpen"
+          scope="project"
+          :name="project?.name ?? ''"
+          :impact="impact ?? null"
+          :now="now"
+          :renaming="renaming"
+          :deleting="deleting"
+          @rename="rename"
+          @delete="remove"
+        />
+      </TabsContent>
+    </Tabs>
   </section>
 </template>

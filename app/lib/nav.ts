@@ -29,7 +29,7 @@ import {
 } from "@lucide/vue";
 import { DOCS } from "#shared/docs";
 
-export interface EnvironmentNavItem {
+interface EnvironmentNavItem {
   /** Stable id: the sidebar marks exactly one item active, by id. */
   id: string;
   /** Last path segment of the view; empty for Health, the environment root. */
@@ -108,7 +108,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
 ];
 
 /** Every view of an environment, flat (project page links, active-item lookup). */
-export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
+const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
   ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items);
 
 export interface ProjectNavItem {
