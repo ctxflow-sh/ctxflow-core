@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { emailError } from "@/lib/validation";
 
 type LoginErrorCode =
   | "cancelled"
@@ -77,22 +78,16 @@ const errorMessage = computed(() => {
     ? ERROR_MESSAGES[props.error as LoginErrorCode]
     : "Something went wrong during sign-in. Please try again.";
 });
-/** `local@name.tld` shape: no whitespace, one `@`, a dot inside the domain (linear, no regex backtracking). */
-function looksLikeEmail(text: string): boolean {
-  const [local, domain, ...rest] = text.split("@");
-  if (/\s/.test(text) || !local || domain === undefined || rest.length > 0)
-    return false;
-  return domain.slice(1, -1).includes(".");
-}
-
 const EMAIL_ID = "magic-link-email";
 const TERMS_ID = "login-terms";
 const TERMS_ERROR_ID = "login-terms-error";
 const termsRequired = computed(() => props.termsUrl !== "");
 const termsOk = computed(() => !termsRequired.value || accepted.value);
-const canSend = computed(
-  () => looksLikeEmail(email.value.trim()) && !props.pending,
-);
+const canSend = computed(() => email.value.trim() !== "" && !props.pending);
+/** Shown after a submit with an invalid email; cleared when the user types again. */
+const emailInvalid = ref(false);
+const EMAIL_ERROR_ID = "login-email-error";
+watch(email, () => (emailInvalid.value = false));
 
 /** The user went back from the "link sent" message to the form (email kept). */
 const backToForm = ref(false);
@@ -124,7 +119,13 @@ function ensureTerms(): boolean {
 }
 
 function submit(): void {
-  if (canSend.value && ensureTerms()) emit("magicLink", email.value.trim());
+  if (!canSend.value) return;
+  if (emailError(email.value.trim()) !== null) {
+    emailInvalid.value = true;
+    document.getElementById(EMAIL_ID)?.focus();
+    return;
+  }
+  if (ensureTerms()) emit("magicLink", email.value.trim());
 }
 
 function social(provider: "google" | "github"): void {
@@ -233,6 +234,7 @@ function social(provider: "google" | "github"): void {
       </div>
       <form
         class="col-start-1 row-start-1 space-y-3"
+        novalidate
         :class="{ invisible: showSent }"
         :inert="showSent"
         @submit.prevent="submit"
@@ -246,8 +248,19 @@ function social(provider: "google" | "github"): void {
           placeholder="you@example.com"
           autocomplete="email"
           data-testid="login-email"
+          :aria-invalid="emailInvalid"
+          :aria-describedby="emailInvalid ? EMAIL_ERROR_ID : undefined"
           :disabled="pending"
         />
+        <p
+          v-if="emailInvalid"
+          :id="EMAIL_ERROR_ID"
+          role="alert"
+          class="text-sm text-destructive"
+          data-testid="login-email-error"
+        >
+          {{ emailError(email.trim()) }}
+        </p>
         <div v-if="termsRequired" class="pt-1">
           <Label
             :for="TERMS_ID"
