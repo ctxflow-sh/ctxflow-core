@@ -1,6 +1,9 @@
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 
+/** True only in the build the integration and e2e tests run against (tests/support/stack.ts). */
+const testBuild = process.env.CTXFLOW_TEST_BUILD === "1";
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: "2026-11-21",
@@ -60,19 +63,45 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
-    // Sweep for chains the post-append hook missed (restart, failure), and the text retention
-    // sweep (ADR-014).
-    scheduledTasks: { "* * * * *": ["normalize:sweep", "text:sweep"] },
+    // Sweep for chains the post-append hook missed (restart, failure), the text retention sweep
+    // (ADR-014), the purge of deleted environments, projects and organizations and the ledger
+    // retention sweep (ADR-021).
+    scheduledTasks: {
+      "* * * * *": [
+        "normalize:sweep",
+        "text:sweep",
+        "purge:sweep",
+        "ledger:sweep",
+      ],
+    },
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
     cloudflare: { deployConfig: true, nodeCompat: true },
+    // Build-time switch for what exists only in the test build: a paid feature and two routes
+    // (server/entitlements/test-feature.ts, server/ee). In any other build the constant is `false`,
+    // that code is dropped, and `pnpm check:bundle` fails if its names are still in the output.
+    replace: { __CTXFLOW_TEST_BUILD__: JSON.stringify(testBuild) },
+    handlers: testBuild
+      ? [
+          {
+            route: "/api/_test/paid-feature",
+            method: "get",
+            handler: fileURLToPath(
+              new URL("./server/ee/test-route.ts", import.meta.url),
+            ),
+          },
+          {
+            route: "/api/_test/limit",
+            method: "get",
+            handler: fileURLToPath(
+              new URL("./server/ee/test-limit-route.ts", import.meta.url),
+            ),
+          },
+        ]
+      : [],
     // Worker entry with a request body cap (see workers/entry.ts); Workers build only.
     ...(process.env.NITRO_PRESET === "cloudflare_module"
       ? { entry: fileURLToPath(new URL("./workers/entry.ts", import.meta.url)) }
       : {}),
-  },
-  runtimeConfig: {
-    // Overridden at runtime by NUXT_DATABASE_URL.
-    databaseUrl: "postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow",
   },
 });

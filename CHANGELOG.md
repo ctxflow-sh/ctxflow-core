@@ -4,9 +4,75 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
-- Added: `/login` shows a mandatory "I agree to the Terms of Service and the Privacy Policy" checkbox when
+### Added
+
+- **Organization members and roles.** `/members` changes roles (`owner`, `admin`, `member`, `viewer`),
+  removes members, transfers ownership and lets a member leave; `/organization` renames the
+  organization. An organization always keeps one owner (409 otherwise), an owner can add co-owners,
+  and only an owner can change or remove an owner. Removing a member keeps the API keys they created.
+  New endpoint: `POST /api/organization/transfer-ownership`.
+- **Rename and delete.** Projects and environments can be renamed (name only) and deleted; an owner
+  can delete the organization; a user can delete their account after confirming by email. A
+  confirmation shows what goes (members by role, environments, spans, active keys, last ingest).
+  A delete hides the data and revokes the API keys at once, and purges the data after 7 days. The
+  account delete answers 409 for the only owner of an organization with other members, and deletes
+  the organizations the user is alone in.
+- **Cancel a deletion.** An owner or admin restores a deleted environment or project, and an owner a
+  deleted organization, during the 7 days: `POST .../restore` (project,
+  environment) and `POST /api/organization/restore`. Only the API keys that the delete revoked work
+  again. Each restore writes a `cancelled` row to the purge audit, and so does the cancel of an
+  end-user erasure. New list routes show what can be restored: `GET /api/organization/deleted`,
+  `GET /api/organization/deleted-projects` and `GET /api/projects/:projectId/deleted-environments`.
+- **Ledger retention per environment.** `PATCH .../environments/:environmentId/settings` sets the days
+  the evidence ledger and what derives from it are kept (null keeps it forever; new environments
+  start with `CTXFLOW_LEDGER_RETENTION_DAYS`). A scheduled sweep deletes older rows and stores a floor
+  so the hash chain still verifies; `GET /api/environments/:environmentId/chain/verify` runs the check.
+- **Project export.** `GET /api/projects/:projectId/export` streams the ledger rows and span text of
+  a project as NDJSON, or as CSV with `?format=csv&type=events|text`. Owner and admin only.
+- **End-user erasure.** Owner and admin search a project for the traces of a `user.id` (or
+  `enduser.id`) and request their erasure from the end-users page. The derived data disappears at
+  once, and after 7 days the ledger rows become tombstones (the hash chain stays valid). The request
+  can be cancelled inside the 7 days. Ingest no longer stores `user.id` or `enduser.id` from
+  resource attributes.
+- **Runtime limits.** Named limits `spans.per_month`, `spans.hard_cap_factor` and `export.per_day`
+  (`CTXFLOW_LIMITS_SPANS_PER_MONTH`, `CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR`, `CTXFLOW_LIMITS_EXPORT_PER_DAY`).
+  No value means no limit. Over the quota the app shows a banner; at the hard cap `POST /v1/traces`
+  answers 429 with `Retry-After`; over the daily export limit the export answers 429. Invalid values
+  stop the boot on Node. `GET /api/usage` returns the month usage.
+- **Terms acceptance on sign-in.** `/login` shows a mandatory "I agree to the Terms of Service and the Privacy Policy" checkbox when
   `CTXFLOW_LEGAL_TERMS_URL` is set; the sign-in buttons stay disabled until it is ticked. The browser
   remembers the accepted `CTXFLOW_LEGAL_TERMS_VERSION`. With no terms URL there is no checkbox.
+
+### Changed
+
+- The resource and scope rows of the ledger are stored once per UTC day instead of once per chain,
+  so a retention cut never removes what a later span references. The content index of
+  `evidence_event` is no longer unique.
+- A fifth database role, `ctxflow_purger`, owns the functions that delete evidence. The app role still
+  has no `UPDATE`, `DELETE` or `TRUNCATE` on the ledger. Better Auth's own organization delete is
+  off, and `delete-user` is on.
+
+### Upgrade notes
+
+- `NUXT_DATABASE_URL` is now `CTXFLOW_DATABASE_URL`; rename it in your environment before you upgrade.
+  The server on Node refuses to start without it. On Workers the connection still comes from the
+  Hyperdrive binding.
+- `DATABASE_MIGRATION_URL` is now `CTXFLOW_DATABASE_MIGRATION_URL` (the `migrate` command, `pnpm db:migrate`
+  and the deploy workflow secret). `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` and
+  `GITHUB_CLIENT_SECRET` are now `CTXFLOW_GOOGLE_CLIENT_ID`, `CTXFLOW_GOOGLE_CLIENT_SECRET`,
+  `CTXFLOW_GITHUB_CLIENT_ID` and `CTXFLOW_GITHUB_CLIENT_SECRET`; rename them in your environment
+  (`deploy/.env` in the deployment kit) and, on Workers, with `wrangler secret put`. Without the
+  renamed OAuth variables the sign-in buttons are hidden without an error.
+- Run the role bootstrap before the migrations: `bootstrap-roles` (or `sh docker/initdb/01-roles.sh`)
+  creates `ctxflow_purger`; migration `0075` fails with a clear message when it is missing. The
+  deployment kit does this on every `up`.
+- Migrations `0073` to `0079` (`0078` adds the organization delete marker, `0079` the end-user
+  erasure). Two of them need a maintenance window on a big ledger: `0076` replaces an index of
+  `evidence_event`, which blocks ingest of the busiest chains while it builds; `0079` backfills the
+  end-user lookup from the whole ledger and creates an index without `CONCURRENTLY`, holding locks
+  for the length of the scan.
+- New optional variables: `CTXFLOW_LEDGER_RETENTION_DAYS` and `CTXFLOW_LIMITS_*` (see the README). Unset
+  means keep forever and no limit; a set invalid value stops the boot on Node.
 
 ## [0.3.1] - 2026-12-05
 

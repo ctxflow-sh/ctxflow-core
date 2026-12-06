@@ -78,6 +78,13 @@ export const spanText = pgTable(
       t.traceId,
       t.spanId,
     ),
+    // Keyset paging of the export: rows of an environment by id.
+    index("span_text_export_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.id,
+    ),
     // The sweep: live text of a project by age.
     index("span_text_live_idx")
       .on(t.tenantId, t.projectId, t.receivedAt)

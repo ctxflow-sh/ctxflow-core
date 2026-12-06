@@ -20,7 +20,9 @@ export default defineEventHandler(async (event) => {
     return await withTenant(
       ctx,
       async (tx) => {
-        await assertProjectInTenant(tx, ctx.tenantId, projectId);
+        await assertProjectInTenant(tx, ctx.tenantId, projectId, {
+          lock: true,
+        });
         const [created] = await tx
           .insert(environment)
           .values({
@@ -29,6 +31,7 @@ export default defineEventHandler(async (event) => {
             projectId,
             name,
             slug,
+            ledgerRetentionDays: defaultLedgerRetentionDays(),
           })
           .returning();
         if (!created) throw new Error("environment insert returned no row");

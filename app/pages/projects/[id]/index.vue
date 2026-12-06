@@ -2,6 +2,9 @@
 /** One project and its environments. */
 import { toast } from "vue-sonner";
 import { z } from "zod";
+import DangerZone from "@/components/app/DangerZone.vue";
+import PendingDeletion from "@/components/app/PendingDeletion.vue";
+import ProjectExport from "@/components/app/ProjectExport.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +23,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type {
+  DeleteResult,
+  PendingDeletion as PendingItem,
+  RestoreResult,
+} from "#shared/purge";
+import type { Usage } from "#shared/limits";
 import { errorMessage } from "@/lib/errors";
 import { otlpEndpoint } from "@/lib/otlp";
 import { ENVIRONMENT_NAV, environmentPath } from "@/lib/nav";
@@ -40,7 +49,11 @@ const eid = encodeURIComponent(id);
 const endpoint = otlpEndpoint(useRequestURL().origin);
 const { can } = useOrgRole();
 
-const { data: project, error } = await useFetch(`/api/projects/${eid}`);
+const {
+  data: project,
+  error,
+  refresh: refreshProject,
+} = await useFetch(`/api/projects/${eid}`);
 if (error.value) {
   throw createError({
     statusCode: error.value.statusCode,
@@ -49,7 +62,8 @@ if (error.value) {
   });
 }
 // The key the shell reads too: a new environment shows in the switcher at once.
-const { data: environments, refresh } = await useProjectEnvironments(id);
+const { data: environments, reload: reloadEnvironments } =
+  await useProjectEnvironments(id);
 useHead({ title: () => `${project.value?.name ?? "Project"} · ctxflow` });
 
 const name = ref("");
@@ -93,6 +107,83 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
   }
 }
 
+/* Rename and delete (the confirmation shows what goes). */
+const canManage = computed(() => can({ project: ["delete"] }));
+const now = useClientNow();
+const { impact, open: deleteOpen } = useDeleteImpact(
+  `/api/projects/${eid}/delete-impact`,
+  canManage,
+);
+const renaming = ref(false);
+
+async function rename(newName: string): Promise<void> {
+  renaming.value = true;
+  try {
+    await $fetch(`/api/projects/${eid}`, {
+      method: "PATCH",
+      body: { name: newName },
+    });
+    toast.success("Project renamed.");
+    await Promise.all([refreshProject(), refreshNuxtData()]);
+  } catch (e) {
+    toast.error(errorMessage(e, "Could not rename the project."));
+  } finally {
+    renaming.value = false;
+  }
+}
+
+/* Environments deleted in the last days: they stay listed until they are purged. */
+const { list: deletedEnvironments, refresh: refreshDeleted } =
+  usePendingDeletions(`/api/projects/${eid}/deleted-environments`, canManage);
+const { restoring, cancel } = useCancelDeletion({
+  noun: "environment",
+  who: "owners and admins",
+  refresh: () => Promise.all([reloadEnvironments(), refreshDeleted()]),
+  focusId: (id) => `env-live-${id}`,
+});
+function cancelDeletion(env: PendingItem): Promise<boolean> {
+  return cancel(env.id, () =>
+    $fetch<RestoreResult>(
+      `/api/projects/${eid}/environments/${encodeURIComponent(env.id)}/restore`,
+      { method: "POST" },
+    ),
+  );
+}
+
+const { deleting, remove } = useConfirmedDelete({
+  request: () =>
+    $fetch<DeleteResult>(`/api/projects/${eid}`, { method: "DELETE" }),
+  label: "Project",
+  cancelHint: "from the Projects list",
+  open: deleteOpen,
+  then: async () => {
+    await navigateTo("/projects");
+    await refreshNuxtData();
+  },
+});
+
+/* Export: plain downloads, streamed by the server. */
+const canExport = computed(() => can({ project: ["export"] }));
+const exportBase = `/api/projects/${eid}/export`;
+// Same key as the app layout: one request serves both.
+const { data: usage, refresh: refreshUsage } = useFetch<Usage>("/api/usage", {
+  key: "org-usage",
+  server: false,
+  lazy: true,
+});
+const exhausted = computed(() => {
+  const e = usage.value?.exports;
+  return e !== undefined && e.limit !== null && e.used >= e.limit;
+});
+/** The server counts the export when it starts: look again shortly after the click. */
+function onExportClick(): void {
+  setTimeout(() => void refreshUsage(), 1500);
+}
+const csvHref = {
+  events: `${exportBase}?format=csv&type=events`,
+  text: `${exportBase}?format=csv&type=text`,
+};
+
 async function create(): Promise<void> {
   if (name.value.trim() === "" || pending.value) return;
   pending.value = true;
@@ -102,7 +193,7 @@ async function create(): Promise<void> {
       body: { name: name.value },
     });
     name.value = "";
-    await refresh();
+    await reloadEnvironments();
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the environment."));
   } finally {
@@ -256,7 +347,10 @@ async function create(): Promise<void> {
         <TableBody>
           <TableRow
             v-for="env in environments"
+            :id="`env-live-${env.id}`"
             :key="env.id"
+            tabindex="-1"
+            class="outline-none focus-visible:bg-muted/50"
             :data-testid="`env-row-${env.slug}`"
           >
             <TableCell>{{ env.name }}</TableCell>
@@ -283,6 +377,29 @@ async function create(): Promise<void> {
               <Badge variant="soft" class="font-mono">{{ env.slug }}</Badge>
             </TableCell>
           </TableRow>
+          <TableRow
+            v-for="env in deletedEnvironments"
+            :key="env.id"
+            class="text-muted-foreground"
+            :data-testid="`env-pending-${env.id}`"
+          >
+            <TableCell colspan="4">
+              <!-- Sticky and as wide as the screen: the button stays in reach where the table scrolls. -->
+              <div
+                class="sticky left-0 flex w-[min(100%,calc(100vw-4rem))] flex-wrap items-center justify-between gap-x-4 gap-y-2"
+              >
+                <span class="font-medium">{{ env.name }}</span>
+                <PendingDeletion
+                  :name="env.name"
+                  :purge-after="env.purgeAfter"
+                  :testid="`env-cancel-deletion-${env.id}`"
+                  :can-cancel="canManage"
+                  :busy="restoring.size > 0"
+                  @cancel="cancelDeletion(env)"
+                />
+              </div>
+            </TableCell>
+          </TableRow>
         </TableBody>
       </Table>
     </div>
@@ -301,5 +418,33 @@ async function create(): Promise<void> {
         />
       </div>
     </template>
+
+    <section
+      v-if="canExport"
+      class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+      data-testid="project-export-section"
+      @click="onExportClick"
+    >
+      <ProjectExport
+        :ndjson-href="`${exportBase}?format=ndjson`"
+        :csv-href="csvHref"
+        :filename="project?.slug ?? 'project'"
+        can-export
+        :exhausted="exhausted"
+      />
+    </section>
+
+    <DangerZone
+      v-if="canManage && now !== null"
+      v-model:open="deleteOpen"
+      scope="project"
+      :name="project?.name ?? ''"
+      :impact="impact ?? null"
+      :now="now"
+      :renaming="renaming"
+      :deleting="deleting"
+      @rename="rename"
+      @delete="remove"
+    />
   </section>
 </template>

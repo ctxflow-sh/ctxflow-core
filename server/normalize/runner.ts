@@ -22,9 +22,14 @@
 import type { z } from "zod";
 import { buildArtifactGraph } from "./artifacts";
 import { pipelineIndexEvents } from "./pipeline";
-import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
-import { evidenceEvent, normalizeCursor, normalizeSkipped } from "../db/schema";
-import type { LedgerContext } from "../ledger";
+import { and, asc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import {
+  endUserErasureTrace,
+  evidenceEvent,
+  normalizeCursor,
+  normalizeSkipped,
+} from "../db/schema";
+import { latestStoredContent, type LedgerContext } from "../ledger";
 import { describeError, isDataError } from "../utils/db-errors";
 import { count, logEvent } from "./metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
@@ -135,28 +140,18 @@ async function loadContent(
   const scopes = new Map<string, ScopePayload>();
   const distinct = [...new Set(hashes)];
   for (let i = 0; i < distinct.length; i += HASH_SLICE) {
-    const rows = await tx
-      .select({
-        kind: evidenceEvent.kind,
-        hash: evidenceEvent.contentHash,
-        payload: evidenceEvent.payload,
-      })
-      .from(evidenceEvent)
-      .where(
-        and(
-          chainWhere(chain),
-          inArray(evidenceEvent.kind, ["resource", "scope"]),
-          inArray(evidenceEvent.contentHash, distinct.slice(i, i + HASH_SLICE)),
-        ),
-      );
-    for (const row of rows) {
-      if (row.kind === "resource") {
-        const parsed = resourcePayloadSchema.safeParse(row.payload);
-        if (parsed.success) resources.set(row.hash, parsed.data);
-      } else {
-        const parsed = scopePayloadSchema.safeParse(row.payload);
-        if (parsed.success) scopes.set(row.hash, parsed.data);
-      }
+    const slice = distinct.slice(i, i + HASH_SLICE);
+    const [rs, ss] = await Promise.all([
+      latestStoredContent(tx, chain, "resource", slice),
+      latestStoredContent(tx, chain, "scope", slice),
+    ]);
+    for (const row of rs) {
+      const parsed = resourcePayloadSchema.safeParse(row.payload);
+      if (parsed.success) resources.set(row.hash, parsed.data);
+    }
+    for (const row of ss) {
+      const parsed = scopePayloadSchema.safeParse(row.payload);
+      if (parsed.success) scopes.set(row.hash, parsed.data);
     }
   }
   return { resources, scopes };
@@ -189,6 +184,14 @@ async function loadSpans(
         eq(evidenceEvent.kind, "span"),
         inArray(evidenceEvent.traceId, [...traceIds]),
         lte(evidenceEvent.seq, maxSeq),
+        // Tombstones (end-user erasure, ADR-021) have no payload to read.
+        isNull(evidenceEvent.redactedAt),
+        // Traces of a pending end-user erasure stay hidden: nothing of them is derived.
+        sql`not exists (select 1 from ${endUserErasureTrace}
+          where ${endUserErasureTrace.tenantId} = ${evidenceEvent.tenantId}
+            and ${endUserErasureTrace.projectId} = ${evidenceEvent.projectId}
+            and ${endUserErasureTrace.environmentId} = ${evidenceEvent.environmentId}
+            and ${endUserErasureTrace.traceId} = ${evidenceEvent.traceId})`,
         // Dead-lettered spans stay out of every rebuild.
         sql`not exists (select 1 from ${normalizeSkipped}
           where ${normalizeSkipped.tenantId} = ${evidenceEvent.tenantId}
