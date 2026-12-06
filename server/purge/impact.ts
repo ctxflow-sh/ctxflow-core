@@ -133,8 +133,8 @@ export async function pendingInvitationCount(
   tx: TenantTx,
   organizationId: string,
 ): Promise<number> {
-  const rows = await tx
-    .select({ id: invitation.id })
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
     .from(invitation)
     .where(
       and(
@@ -142,7 +142,7 @@ export async function pendingInvitationCount(
         eq(invitation.status, "pending"),
       ),
     );
-  return rows.length;
+  return row?.n ?? 0;
 }
 
 const pendingImpactRow = z.object({

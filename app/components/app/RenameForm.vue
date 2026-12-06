@@ -18,10 +18,8 @@ const props = withDefaults(
     /** Owner or admin may rename; without it the name is read-only. */
     canManage?: boolean;
     renaming?: boolean;
-    /** Heading of the card. */
-    heading?: string;
   }>(),
-  { canManage: true, renaming: false, heading: "Name" },
+  { canManage: true, renaming: false },
 );
 const emit = defineEmits<{ rename: [name: string] }>();
 
@@ -74,7 +72,7 @@ const errorId = useId();
     :data-testid="`rename-section-${scope}`"
   >
     <h2 :id="headingId" class="text-lg font-semibold tracking-[-0.01em]">
-      {{ heading }}
+      Name
     </h2>
     <form
       class="flex flex-col gap-1.5"

@@ -68,7 +68,7 @@ async function run(
   member: MemberRow | null,
   request: () => Promise<{ error: unknown }>,
   failure: string,
-  done: string,
+  done: string | null,
 ): Promise<boolean> {
   busyId.value = member?.id ?? null;
   const { error } = await request();
@@ -82,7 +82,7 @@ async function run(
     ]);
     return false;
   }
-  toast.success(done);
+  if (done !== null) toast.success(done);
   await Promise.all([refresh(), loadRole()]);
   return true;
 }
@@ -134,7 +134,7 @@ async function leave(): Promise<void> {
     null,
     () => useAuthClient().organization.leave({ organizationId }),
     "Could not leave the organization.",
-    `You left ${organizationName}.`,
+    null, // said once, by the flash after the reload
   );
   // The session no longer has an active organization: reload so the guard re-onboards.
   if (left) {

@@ -102,6 +102,8 @@ function flushPromotion(): void {
 }
 function onSelectOpen(isOpen: boolean): void {
   selectOpen = isOpen;
+  // A pick recorded by a select that unmounted before closing must not leak into the next one.
+  if (isOpen) promoting = null;
   flushPromotion();
 }
 function onRole(m: MemberRow, v: unknown): void {
@@ -142,7 +144,16 @@ function onCloseFocus(event: Event): void {
 }
 function settle(): void {
   if (!refocus) return;
-  void nextTick(focusOpener);
+  void nextTick(() => {
+    // Only when focus was lost or is still in the table: never pull it from where the user went.
+    const active = document.activeElement;
+    if (
+      active === null ||
+      active === document.body ||
+      root.value?.contains(active)
+    )
+      focusOpener();
+  });
 }
 watch(
   () => props.busyId,

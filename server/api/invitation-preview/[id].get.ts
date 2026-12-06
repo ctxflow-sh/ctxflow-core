@@ -17,6 +17,7 @@ export default defineEventHandler(
       statusCode: 404,
       statusMessage: "Invitation not found",
     });
+    setResponseHeader(event, "Cache-Control", "no-store");
     if (!INVITATION_ID.test(id)) throw notFound;
     const [row] = await useDb()
       .select({ organizationName: organization.name })
