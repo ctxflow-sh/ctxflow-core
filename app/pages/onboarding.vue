@@ -74,6 +74,16 @@ const activeEnvironment = useActiveEnvironment();
 const authClient = useAuthClient();
 const endpoint = otlpEndpoint(useRequestURL().origin);
 
+/** Arrow keys move focus in the radio group; the ARIA pattern also selects the radio they land on. */
+const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+let arrowing = false;
+function onEnvKeydown(event: KeyboardEvent): void {
+  arrowing = ARROWS.has(event.key);
+}
+function onEnvFocus(slug: string): void {
+  if (arrowing) envSlug.value = slug;
+}
+
 const orgName = ref("");
 const projectName = ref("");
 const envSlug = ref<string>("dev");
@@ -356,6 +366,8 @@ async function submitSetUp(): Promise<void> {
             aria-labelledby="fr-env"
             :disabled="pending"
             data-testid="first-env"
+            @keydown.capture="onEnvKeydown"
+            @keyup="arrowing = false"
           >
             <RadioGroupItem
               v-for="e in DEFAULT_ENVIRONMENTS"
@@ -363,6 +375,7 @@ async function submitSetUp(): Promise<void> {
               :value="e.slug"
               :data-testid="`first-env-${e.slug}`"
               class="truncate rounded px-1 py-1.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground sm:px-2 sm:text-sm"
+              @focus="onEnvFocus(e.slug)"
             >
               {{ e.name }}
             </RadioGroupItem>
