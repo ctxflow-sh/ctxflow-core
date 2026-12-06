@@ -13,17 +13,33 @@ async function hydrated(page: Page): Promise<void> {
 test("login: the sign-in link needs the terms, and the accepted version is remembered", async ({
   page,
 }) => {
+  const sends: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      request.url().includes("/api/auth/sign-in/magic-link")
+    )
+      sends.push(request.url());
+  });
   await page.goto("/login");
   await hydrated(page);
   const checkbox = page.getByTestId("login-terms-checkbox");
   const submit = page.getByTestId("login-magic-link-submit");
   await expect(checkbox).not.toBeChecked();
-  await expect(submit).toBeDisabled();
 
-  await page.getByTestId("login-email").fill("terms-e2e@example.com");
-  await expect(submit).toBeDisabled();
+  // Enter without the terms sends nothing and shows the inline warning.
+  const email = page.getByTestId("login-email");
+  await email.fill("terms-e2e@example.com");
+  await email.press("Enter");
+  await expect(page.getByTestId("login-terms-error")).toBeVisible();
+  await expect(checkbox).toBeFocused();
+  await expect(checkbox).toHaveAttribute("aria-invalid", "true");
+  await page.waitForTimeout(500);
+  expect(sends).toHaveLength(0);
+
   await checkbox.click();
   await expect(checkbox).toBeChecked();
+  await expect(page.getByTestId("login-terms-error")).toHaveCount(0);
   await expect(submit).toBeEnabled();
   await expect(page.getByTestId("login-terms-link")).toHaveAttribute(
     "target",
@@ -32,6 +48,13 @@ test("login: the sign-in link needs the terms, and the accepted version is remem
 
   await submit.click();
   await expect(page.getByTestId("login-sent")).toBeVisible();
+  expect(sends).toHaveLength(1);
+
+  // The sent state has a way back: the form returns with the email kept.
+  await page.getByTestId("login-sent-back").click();
+  await expect(page.getByTestId("login-sent")).toHaveCount(0);
+  await expect(email).toBeFocused();
+  await expect(email).toHaveValue("terms-e2e@example.com");
 
   await page.reload();
   await hydrated(page);

@@ -87,6 +87,7 @@ async function run(
 
 async function onMagicLink(email: string): Promise<void> {
   rememberTerms();
+  sent.value = false;
   const authClient = useAuthClient();
   sent.value = await run(
     () =>
