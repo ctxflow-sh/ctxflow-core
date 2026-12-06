@@ -117,6 +117,13 @@ const shortens = computed(
       </Button>
     </div>
     <p
+      v-if="!canEdit"
+      class="text-sm text-muted-foreground"
+      :data-testid="`ledger-readonly-${slug}`"
+    >
+      Only an owner or an admin can change this.
+    </p>
+    <p
       v-if="rangeError !== null"
       :id="`ledger-days-error-${slug}`"
       class="text-sm text-destructive"
