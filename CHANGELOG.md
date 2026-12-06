@@ -45,6 +45,10 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Changed
 
+- **Pending erasures list.** The end-users page lists the project's pending erasures (user id, who
+  asked, when it is erased for good) with Cancel, so an erasure can be cancelled without searching
+  for its id again. New read route `GET /api/projects/:projectId/end-users/erasures`, for the same
+  roles that can erase.
 - **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
   Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
   Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an

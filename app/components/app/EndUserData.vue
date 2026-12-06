@@ -25,6 +25,7 @@ import {
   type PendingErasure,
 } from "@/lib/account-data";
 import { formatDay, plural } from "@/lib/format";
+import type { PendingErasureItem } from "#shared/end-user-erasure";
 
 const props = defineProps<{
   /** Result of the last search; `null` before any search. */
@@ -36,12 +37,24 @@ const props = defineProps<{
   canErase?: boolean;
   /** An erasure inside its grace period for the searched user; the counts are hidden by then. */
   pending?: PendingErasure | null;
+  /** The pending erasures of the project; `null` while they load or after a failure. */
+  erasures?: PendingErasureItem[] | null;
+  /** The load of the pending erasures failed. */
+  erasuresFailed?: boolean;
+  /** The `user.id` whose cancel from the list is running. */
+  cancellingId?: string | null;
 }>();
 const emit = defineEmits<{
   search: [userId: string];
   erase: [userId: string];
   "cancel-erase": [userId: string];
+  "retry-erasures": [];
 }>();
+
+const now = useClientNow();
+/** True once the grace period of a row is over: the sweep erases it and a cancel gets a 409. */
+const isErasing = (e: PendingErasureItem): boolean =>
+  now.value !== null && Date.parse(e.eraseAt) <= now.value;
 
 const query = ref("");
 const confirmOpen = ref(false);
@@ -70,6 +83,96 @@ const found = computed(() => totals.value.traces > 0);
         erase it on request.
       </p>
     </div>
+
+    <section
+      v-if="canErase"
+      class="flex flex-col gap-2"
+      aria-labelledby="pending-erasures-title"
+      data-testid="pending-erasures"
+    >
+      <h4 id="pending-erasures-title" class="text-sm font-medium">
+        Pending erasures
+      </h4>
+      <p
+        v-if="erasuresFailed"
+        class="flex items-center gap-3 rounded-xl border border-dashed border-border px-4 py-4 text-sm text-muted-foreground"
+        role="alert"
+        data-testid="pending-erasures-error"
+      >
+        Could not load the pending erasures.
+        <Button
+          size="sm"
+          variant="outline"
+          data-testid="pending-erasures-retry"
+          @click="emit('retry-erasures')"
+        >
+          Retry
+        </Button>
+      </p>
+      <p
+        v-else-if="!erasures"
+        class="rounded-xl border border-dashed border-border px-4 py-4 text-center text-sm text-muted-foreground"
+        role="status"
+        data-testid="pending-erasures-loading"
+      >
+        Loading pending erasures…
+      </p>
+      <div
+        v-else-if="erasures.length === 0"
+        class="rounded-xl border border-dashed border-border px-4 py-4 text-center text-sm text-muted-foreground"
+        data-testid="pending-erasures-empty"
+      >
+        No erasure is pending.
+      </div>
+      <div v-else class="rounded-xl border border-border bg-card">
+        <Table data-testid="pending-erasures-table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>user.id</TableHead>
+              <TableHead>Requested by</TableHead>
+              <TableHead>Erased for good</TableHead>
+              <TableHead class="text-right">Action</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow
+              v-for="e in erasures"
+              :key="e.userId"
+              :data-testid="`pending-erasure-${e.userId}`"
+            >
+              <TableCell class="font-mono">{{ e.userId }}</TableCell>
+              <TableCell>{{ e.requestedBy ?? "Unknown member" }}</TableCell>
+              <TableCell>{{ formatDay(e.eraseAt) }}</TableCell>
+              <TableCell class="text-right">
+                <span
+                  v-if="isErasing(e)"
+                  class="text-sm text-muted-foreground"
+                  :data-testid="`pending-erasure-erasing-${e.userId}`"
+                  >Erasing now</span
+                >
+                <Button
+                  v-else
+                  size="sm"
+                  variant="outline"
+                  :disabled="
+                    cancellingId !== null && cancellingId !== undefined
+                  "
+                  :aria-label="`Cancel the erasure of ${e.userId}`"
+                  :data-testid="`pending-erasure-cancel-${e.userId}`"
+                  @click="emit('cancel-erase', e.userId)"
+                >
+                  <Loader2Icon
+                    v-if="cancellingId === e.userId"
+                    class="animate-spin"
+                  />
+                  Cancel
+                </Button>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </div>
+    </section>
 
     <form
       class="flex items-end gap-3"
