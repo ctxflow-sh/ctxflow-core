@@ -27,8 +27,16 @@ test("login: the sign-in link needs the terms, and the accepted version is remem
   const submit = page.getByTestId("login-magic-link-submit");
   await expect(checkbox).not.toBeChecked();
 
-  // Enter without the terms sends nothing and shows the inline warning.
+  // An invalid email plus Enter shows the inline error and sends nothing.
   const email = page.getByTestId("login-email");
+  await email.fill("not-an-email");
+  await email.press("Enter");
+  await expect(page.getByTestId("login-email-error")).toBeVisible();
+  await expect(email).toBeFocused();
+  await page.waitForTimeout(500);
+  expect(sends).toHaveLength(0);
+
+  // Enter without the terms sends nothing and shows the inline warning.
   await email.fill("terms-e2e@example.com");
   await email.press("Enter");
   await expect(page.getByTestId("login-terms-error")).toBeVisible();
