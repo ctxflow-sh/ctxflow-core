@@ -50,6 +50,7 @@ async function rename(name: string): Promise<void> {
   try {
     await $fetch(base, { method: "PATCH", body: { name } });
     toast.success("Environment renamed.");
+    await env.reloadEnvironments();
     await refreshNuxtData();
   } catch (e) {
     toast.error(errorMessage(e, "Could not rename the environment."));

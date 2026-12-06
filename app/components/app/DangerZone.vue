@@ -5,7 +5,7 @@
  * the parent sends the requests and sets `renaming` / `deleting`.
  */
 import { TriangleAlertIcon } from "@lucide/vue";
-import { computed, ref, useId, watch } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import ImpactSummary from "@/components/app/ImpactSummary.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -27,7 +27,7 @@ const props = withDefaults(
     /** Null until the impact has loaded: the dialog shows a loading state, never zero counts. */
     impact: DeleteImpact | null;
     now: number;
-    /** Owner or admin may rename and delete; others see the section read-only. */
+    /** Owner or admin may rename and delete; without it (and without `canDelete`) the section is not shown. */
     canManage?: boolean;
     /** Defaults to `canManage`; an organization is deleted by an owner only. */
     canDelete?: boolean;
@@ -83,6 +83,22 @@ watch(
   () => props.name,
   (name) => (draft.value = name),
 );
+const renameInput = ref<InstanceType<typeof Input> | null>(null);
+// The input is disabled while saving, which drops focus to <body>: give it back when the save ends.
+watch(
+  () => props.renaming,
+  async (now, before) => {
+    if (!before || now) return;
+    await nextTick();
+    const el = renameInput.value?.$el;
+    if (
+      el instanceof HTMLElement &&
+      (document.activeElement === null ||
+        document.activeElement === document.body)
+    )
+      el.focus();
+  },
+);
 const renameDirty = computed(
   () => draft.value.trim() !== "" && draft.value.trim() !== props.name,
 );
@@ -107,6 +123,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
 
 <template>
   <section
+    v-if="canManage || mayDelete"
     class="flex flex-col gap-5"
     :data-testid="`danger-zone-${scope}`"
     :aria-labelledby="titleId"
@@ -121,6 +138,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
         <Label :for="renameId">Name</Label>
         <Input
           :id="renameId"
+          ref="renameInput"
           v-model="draft"
           :disabled="!canManage || renaming"
           :data-testid="`rename-input-${scope}`"
@@ -170,6 +188,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
       </Alert>
 
       <div
+        v-if="mayDelete"
         class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
       >
         <div class="flex flex-col gap-0.5">
@@ -179,7 +198,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
         <Button
           variant="destructive"
           class="shrink-0"
-          :disabled="!mayDelete || blocked || deleting"
+          :disabled="blocked || deleting"
           :data-testid="`delete-open-${scope}`"
           @click="confirmOpen = true"
         >
@@ -187,15 +206,11 @@ const blocked = computed(() => props.blockedBy.length > 0);
         </Button>
       </div>
       <p
-        v-if="!mayDelete"
+        v-else
         class="text-sm text-muted-foreground"
         :data-testid="`danger-readonly-${scope}`"
       >
-        {{
-          scope === "organization"
-            ? "Only an owner can delete the organization."
-            : "Only an owner or an admin can do this."
-        }}
+        Only an owner can delete the {{ copy.noun }}.
       </p>
     </div>
 

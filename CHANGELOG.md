@@ -45,6 +45,36 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Changed
 
+- **Sidebar without an environment.** Pages such as Projects, Members, Organization and Account now
+  keep the full navigation, using the last environment you used or the project's first one. The
+  header shows the project on project pages.
+- **Roles in the UI.** End-user data is only open to owners and admins; other roles see a short
+  no-access note instead of a form that fails. Danger zones are hidden for roles that cannot act,
+  read-only settings say who can change them, and a permission error reads "You don't have
+  permission to do this." instead of "Forbidden".
+- **Rename.** After renaming an environment, project or organization, Save turns off, the tab title
+  and the delete confirmation use the new name, renaming back to the old name saves, and focus
+  stays on the name field.
+- **Readable validation errors.** A form the server rejects shows the field and the rule (for
+  example "Ledger retention days: must be at most 3650") instead of "Validation Error". The
+  ledger and text retention fields check their range as you type, say it next to the field, and
+  treat an empty field as invalid.
+- **Compact sidebar.** The footer is one row with your email that opens a menu (Account, Docs,
+  theme, Sign out on its own). Organization settings, Members and All projects moved into the
+  organization menu, and Project settings into the environment menu. The Knowledge group folds,
+  open when you are on one of its views, so the whole environment menu fits on a short screen.
+- **Invitations on onboarding.** A user with a pending invitation who signs in at `/login` sees it
+  on the onboarding page (organization and role, Accept or Decline) before the form to set up a
+  separate organization.
+- **Pending erasures list.** The end-users page lists the project's pending erasures (user id, who
+  asked, when it is erased for good) with Cancel, so an erasure can be cancelled without searching
+  for its id again. New read route `GET /api/projects/:projectId/end-users/erasures`, for the same
+  roles that can erase.
+- **Roles.** Each role in the member and invite selectors has a one-line description of what it
+  allows, and making someone an owner asks for confirmation first.
+- **Sign-in terms.** The terms checkbox sits right above the sign-in button with a larger target.
+  Signing in without it says so next to the box instead of doing nothing. The "check your inbox"
+  message replaces the form in place, with a way back to use a different email.
 - **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
   Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
   Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an

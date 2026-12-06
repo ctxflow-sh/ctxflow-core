@@ -56,7 +56,11 @@ export async function useEnvironmentView(
 
   // All the fetches start before the first await: Nuxt loses its context after one in a composable.
   const [
-    { data: environments, error: environmentsError },
+    {
+      data: environments,
+      error: environmentsError,
+      reload: reloadEnvironments,
+    },
     { data: caps, error: capsError, refresh: refreshCaps },
     { data: keys, refresh: refreshKeys },
   ] = await Promise.all([
@@ -83,8 +87,8 @@ export async function useEnvironmentView(
       fatal: true,
     });
   }
-  const environment = environments.value?.find((e) => e.id === environmentId);
-  if (environment === undefined) {
+  const first = environments.value?.find((e) => e.id === environmentId);
+  if (first === undefined) {
     throw createError({
       statusCode: 404,
       statusMessage: "Environment not found",
@@ -99,6 +103,10 @@ export async function useEnvironmentView(
     });
   }
   activeEnvironment.set({ projectId, environmentId });
+  // Follows the shared environments key, so a rename (or any refresh) reaches the views at once.
+  const current = computed(
+    () => environments.value?.find((e) => e.id === environmentId) ?? first,
+  );
 
   const capabilities = computed<EnvironmentCapabilities>(
     () =>
@@ -255,8 +263,16 @@ export async function useEnvironmentView(
   return {
     projectId,
     environmentId,
-    environment,
-    environmentName: environment.name,
+    /** The environment row, always the latest one of the shared environments key. */
+    get environment() {
+      return current.value;
+    },
+    /** Current name of the environment (changes after a rename). */
+    get environmentName(): string {
+      return current.value.name;
+    },
+    /** Reads the project's environments again into the shared key (after a rename). */
+    reloadEnvironments,
     caps: capabilities,
     state,
     /** API keys of the environment (empty without `apiKey:read`): the gate reads their last 401. */

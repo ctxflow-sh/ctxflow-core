@@ -13,6 +13,8 @@ const { load: loadRole } = useOrgRole();
 onMounted(loadRole);
 watch(() => session.value?.session.activeOrganizationId, loadRole);
 
+// The projects first: without a project in the route the shell picks one from them, and the server needs it to render the sidebar.
+await useShellProjects();
 const shell = useShell();
 
 // Month usage for the volume banner: read on the client (it needs the active organization), again
@@ -57,7 +59,7 @@ const barEnvironmentId = computed(() =>
     <SidebarInset class="min-w-0">
       <ContextBar
         :organization="shell.organization.value?.name ?? null"
-        :project="shell.project.value ?? null"
+        :project="shell.onProject.value ? (shell.project.value ?? null) : null"
         :projects="shell.projects.value ?? []"
         :environments="shell.environments.value ?? []"
         :environment-id="barEnvironmentId"
