@@ -4,7 +4,7 @@ import {
   DEFAULT_TEXT_RETENTION_DAYS,
 } from "#shared/tenancy";
 import { slugify } from "#shared/slug";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { environment, organization, project } from "../../db/schema";
 import {
@@ -15,7 +15,7 @@ import {
 import { serializeByLimit } from "../../limits/serialize";
 
 const markerRow = z.object({ deleted: z.boolean() });
-const pendingCount = z.object({ count: z.number().int() });
+const projectCount = z.object({ count: z.number().int() });
 
 /** Creates a project with the default environments in the active organization; 409 `limit_reached` at `projects.max`. */
 export default defineEventHandler(async (event) => {
@@ -51,20 +51,13 @@ export default defineEventHandler(async (event) => {
       // grace period after a delete count too (the row policy hides them from the select), so a
       // restore never takes the organization over the limit.
       await serializeByLimit(tx, entitlements, "projects.max", ctx.tenantId);
-      const [live] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(project)
-        .where(
-          and(eq(project.tenantId, ctx.tenantId), isNull(project.deletedAt)),
-        );
-      const [pending] = await tx.execute(
-        sql`select count(*)::int as count from ctxflow_pending_deletions('project', ${ctx.tenantId}, null)`,
+      // One statement, so the live and the pending counts read the same snapshot: a restore or a
+      // delete that commits in between cannot be missed or counted twice.
+      const [used] = await tx.execute(
+        sql`select (select count(*) from project where tenant_id = ${ctx.tenantId} and deleted_at is null)::int
+          + (select count(*) from ctxflow_pending_deletions('project', ${ctx.tenantId}, null))::int as count`,
       );
-      checkLimit(
-        entitlements,
-        "projects.max",
-        (live?.count ?? 0) + pendingCount.parse(pending).count,
-      );
+      checkLimit(entitlements, "projects.max", projectCount.parse(used).count);
       const [created] = await tx
         .insert(project)
         .values({
