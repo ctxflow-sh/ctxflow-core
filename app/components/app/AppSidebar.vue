@@ -75,10 +75,6 @@ const { isDark, toggle: toggleTheme } = useThemeToggle();
 const { can } = useOrgRole();
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
-/** Project of the page when the route names one; the project pages must not use the remembered one. */
-const pageProjectId = computed(() =>
-  typeof route.params.id === "string" ? route.params.id : projectId.value,
-);
 /** Groups the user opened or closed by hand, by label; the rest follow the active item. */
 const groupOpen = ref(new Map<string, boolean>());
 function isGroupOpen(group: EnvironmentNavGroup): boolean {
@@ -236,7 +232,7 @@ async function signOut(): Promise<void> {
         </SidebarGroup>
       </template>
       <SidebarGroup
-        v-if="pageProjectId !== null && can({ project: ['erase'] })"
+        v-if="projectId !== null && can({ project: ['erase'] })"
         class="py-0"
       >
         <SidebarGroupLabel
@@ -252,7 +248,7 @@ async function signOut(): Promise<void> {
                 :tooltip="item.label"
               >
                 <NuxtLink
-                  :to="projectPath(pageProjectId, item.segment)"
+                  :to="projectPath(projectId, item.segment)"
                   :aria-current="
                     item.id === shell.activeId.value ? 'page' : undefined
                   "

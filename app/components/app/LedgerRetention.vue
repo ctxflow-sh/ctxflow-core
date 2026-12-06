@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { integerRangeError, parseNumberInput } from "@/lib/validation";
 import { MAX_LEDGER_RETENTION_DAYS } from "#shared/tenancy";
 
@@ -38,15 +39,13 @@ watch(
   },
 );
 
-const rangeError = computed(() =>
-  forever.value
-    ? null
-    : integerRangeError(draft.value, 1, MAX_LEDGER_RETENTION_DAYS),
+const draftError = computed(() =>
+  integerRangeError(draft.value, 1, MAX_LEDGER_RETENTION_DAYS),
 );
+const rangeError = computed(() => (forever.value ? null : draftError.value));
 const valid = computed(() => rangeError.value === null);
 watch(draft, (d) => {
-  if (d !== null && integerRangeError(d, 1, MAX_LEDGER_RETENTION_DAYS) === null)
-    lastValid.value = d;
+  if (d !== null && draftError.value === null) lastValid.value = d;
 });
 const next = computed(() => (forever.value ? null : draft.value));
 const dirty = computed(() => next.value !== props.days);
@@ -121,7 +120,7 @@ const shortens = computed(
       class="text-sm text-muted-foreground"
       :data-testid="`ledger-readonly-${slug}`"
     >
-      Only an owner or an admin can change this.
+      {{ OWNER_OR_ADMIN_ONLY }}
     </p>
     <p
       v-if="rangeError !== null"
