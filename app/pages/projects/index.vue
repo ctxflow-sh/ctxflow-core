@@ -148,10 +148,12 @@ async function create(): Promise<void> {
           <TableRow
             v-for="p in deletedProjects"
             :key="p.id"
-            class="text-muted-foreground"
+            class="bg-destructive/5 text-muted-foreground"
             :data-testid="`project-pending-${p.id}`"
           >
-            <TableCell>{{ p.name }}</TableCell>
+            <TableCell class="line-through decoration-destructive/60">{{
+              p.name
+            }}</TableCell>
             <TableCell colspan="2">
               <PendingDeletion
                 :name="p.name"

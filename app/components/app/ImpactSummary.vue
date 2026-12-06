@@ -17,6 +17,8 @@ const props = defineProps<{
   impact: DeleteImpact;
   /** Current time in ms, for the last-ingest age. */
   now: number;
+  /** A purge-now: no grace period, so the closing notice says the erase is immediate. */
+  immediate?: boolean;
 }>();
 
 const NUMBER = new Intl.NumberFormat("en-US");
@@ -87,7 +89,14 @@ const deletes = computed(() => {
       </li>
     </ul>
 
-    <p class="text-muted-foreground" data-testid="impact-grace">
+    <p
+      v-if="immediate"
+      class="font-medium text-destructive"
+      data-testid="impact-immediate"
+    >
+      The data is erased for good now. Nothing can restore it.
+    </p>
+    <p v-else class="text-muted-foreground" data-testid="impact-grace">
       The data is hidden now and erased for good after
       {{ PURGE_GRACE_DAYS }} days. The app cannot restore it.
     </p>

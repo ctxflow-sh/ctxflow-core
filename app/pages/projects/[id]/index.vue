@@ -380,7 +380,7 @@ async function create(): Promise<void> {
           <TableRow
             v-for="env in deletedEnvironments"
             :key="env.id"
-            class="text-muted-foreground"
+            class="bg-destructive/5 text-muted-foreground"
             :data-testid="`env-pending-${env.id}`"
           >
             <TableCell colspan="4">
@@ -388,7 +388,10 @@ async function create(): Promise<void> {
               <div
                 class="sticky left-0 flex w-[min(100%,calc(100vw-4rem))] flex-wrap items-center justify-between gap-x-4 gap-y-2"
               >
-                <span class="font-medium">{{ env.name }}</span>
+                <span
+                  class="font-medium line-through decoration-destructive/60"
+                  >{{ env.name }}</span
+                >
                 <PendingDeletion
                   :name="env.name"
                   :purge-after="env.purgeAfter"

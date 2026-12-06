@@ -24,6 +24,8 @@ const props = withDefaults(
     /** Text to type to confirm (a name, an id). Omit to confirm with the button alone. */
     expected?: string;
     confirmLabel?: string;
+    /** Label of the confirm button while `loading`. */
+    loadingLabel?: string;
     loading?: boolean;
     /** Blocks the confirm button without a spinner (something it depends on has not loaded). */
     confirmDisabled?: boolean;
@@ -34,6 +36,7 @@ const props = withDefaults(
     description: undefined,
     expected: undefined,
     confirmLabel: "Delete",
+    loadingLabel: "Working…",
     loading: false,
     confirmDisabled: false,
     testid: "confirm",
@@ -109,7 +112,7 @@ function submit(): void {
             :data-testid="`${testid}-submit`"
           >
             <Loader2Icon v-if="loading" class="animate-spin" />
-            {{ loading ? "Working…" : confirmLabel }}
+            {{ loading ? loadingLabel : confirmLabel }}
           </Button>
         </DialogFooter>
       </form>
