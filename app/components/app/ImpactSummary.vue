@@ -8,7 +8,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   accessLossLabel,
   PURGE_GRACE_DAYS,
+  restoreNotice,
   type DeleteImpact,
+  type DeleteScope,
 } from "@/lib/account-data";
 import { formatAgo } from "@/lib/api-keys";
 import { plural } from "@/lib/format";
@@ -19,13 +21,26 @@ const props = defineProps<{
   now: number;
   /** A purge-now: no grace period, so the closing notice says the erase is immediate. */
   immediate?: boolean;
+  /** What is deleted; says who can restore it during the grace period. */
+  scope?: DeleteScope;
+  /** The counts of `membersLosingAccess` hold the current user, who is named "You". */
+  includesYou?: boolean;
 }>();
 
 const NUMBER = new Intl.NumberFormat("en-US");
 const accessLoss = computed(() =>
   props.impact.membersLosingAccess === undefined
     ? null
-    : accessLossLabel(props.impact.membersLosingAccess),
+    : accessLossLabel(props.impact.membersLosingAccess, props.includesYou),
+);
+/** `no spans`, never `about 0`; the server reads the figure from the chain heads, so it is approximate. */
+function spansLabel(spans: number): string {
+  if (spans === 0) return "no spans";
+  return `about ${NUMBER.format(spans)} ${spans === 1 ? "span" : "spans"}`;
+}
+const onlyYou = computed(() => accessLoss.value === "You lose access");
+const restore = computed(() =>
+  props.scope ? restoreNotice(props.scope) : null,
 );
 const deletes = computed(() => {
   const { projects, environments, spans } = props.impact;
@@ -33,7 +48,7 @@ const deletes = computed(() => {
     ...(projects === null ? [] : [plural(projects, "project")]),
     ...(environments === null ? [] : [plural(environments, "environment")]),
     // The server reads the spans from the chain heads, so the figure is approximate.
-    `about ${NUMBER.format(spans)} ${spans === 1 ? "span" : "spans"}`,
+    spansLabel(spans),
   ];
 });
 </script>
@@ -48,7 +63,11 @@ const deletes = computed(() => {
     >
       <AlertTitle class="font-medium">{{ accessLoss }}</AlertTitle>
       <AlertDescription v-if="!immediate">
-        Their sessions in this organization end now.
+        {{
+          onlyYou
+            ? "Your session in this organization ends now."
+            : "Your session and theirs in this organization end now."
+        }}
       </AlertDescription>
     </Alert>
 
@@ -96,11 +115,12 @@ const deletes = computed(() => {
       class="font-medium text-destructive"
       data-testid="impact-immediate"
     >
-      The data is erased for good now. Nothing can restore it.
+      The data is erased for good now. No one can restore it.
     </p>
     <p v-else class="text-muted-foreground" data-testid="impact-grace">
       The data is hidden now and erased for good after
-      {{ PURGE_GRACE_DAYS }} days. The app cannot restore it.
+      {{ PURGE_GRACE_DAYS }} days.
+      <template v-if="restore">{{ restore }}</template>
     </p>
   </div>
 </template>
