@@ -39,6 +39,9 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   No value means no limit. Over the quota the app shows a banner; at the hard cap `POST /v1/traces`
   answers 429 with `Retry-After`; over the daily export limit the export answers 429. Invalid values
   stop the boot on Node. `GET /api/usage` returns the month usage.
+- **Terms acceptance on sign-in.** `/login` shows a mandatory "I agree to the Terms of Service and the Privacy Policy" checkbox when
+  `CTXFLOW_LEGAL_TERMS_URL` is set; the sign-in buttons stay disabled until it is ticked. The browser
+  remembers the accepted `CTXFLOW_LEGAL_TERMS_VERSION`. With no terms URL there is no checkbox.
 
 ### Changed
 

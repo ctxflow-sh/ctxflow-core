@@ -9,6 +9,8 @@ Open `<core>/login`. Three ways:
 - **Email link**: enter your email. You receive a link that works once and expires in 5 minutes.
 - **Google** and **GitHub**: each shown only when the operator configured it (see Operator notes).
 
+The operator can require terms acceptance: with `CTXFLOW_LEGAL_TERMS_URL` set (and the other `CTXFLOW_LEGAL_*` variables), you tick "I agree to the Terms of Service and the Privacy Policy" before you can sign in.
+
 ## 2. Create your organization
 
 On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours).

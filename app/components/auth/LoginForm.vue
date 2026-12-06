@@ -7,6 +7,7 @@
 import { computed, ref } from "vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -17,7 +18,8 @@ type LoginErrorCode =
   | "email_failed"
   | "rate_limited"
   | "expired"
-  | "unverified_email";
+  | "unverified_email"
+  | "load_failed";
 
 const props = withDefaults(
   defineProps<{
@@ -29,6 +31,10 @@ const props = withDefaults(
     error?: string;
     /** The magic link was sent. */
     sent?: boolean;
+    /** Terms of Service URL. Empty: no acceptance checkbox. */
+    termsUrl?: string;
+    /** Privacy Policy URL. Empty: the label links only the terms. */
+    privacyUrl?: string;
   }>(),
   {
     googleEnabled: false,
@@ -36,8 +42,13 @@ const props = withDefaults(
     pending: false,
     error: undefined,
     sent: false,
+    termsUrl: "",
+    privacyUrl: "",
   },
 );
+
+/** The terms are accepted. Only meaningful (and required) when `termsUrl` is set. */
+const accepted = defineModel<boolean>("accepted", { default: false });
 
 const emit = defineEmits<{
   google: [];
@@ -46,6 +57,7 @@ const emit = defineEmits<{
 }>();
 
 const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
+  load_failed: "Could not load the sign-in page. Please reload.",
   cancelled: "Sign-in was cancelled. Please try again.",
   failed: "Sign-in failed. Please try again.",
   email_failed:
@@ -73,8 +85,10 @@ function looksLikeEmail(text: string): boolean {
   return domain.slice(1, -1).includes(".");
 }
 
+const termsRequired = computed(() => props.termsUrl !== "");
+const termsOk = computed(() => !termsRequired.value || accepted.value);
 const canSend = computed(
-  () => looksLikeEmail(email.value.trim()) && !props.pending,
+  () => looksLikeEmail(email.value.trim()) && !props.pending && termsOk.value,
 );
 
 function submit(): void {
@@ -111,6 +125,45 @@ function submit(): void {
       Check your inbox. We sent a sign-in link to your email.
     </div>
 
+    <div v-if="termsRequired" class="mb-6 flex items-start gap-3">
+      <Checkbox
+        id="login-terms"
+        v-model="accepted"
+        class="mt-0.5"
+        data-testid="login-terms-checkbox"
+        :disabled="pending"
+      />
+      <Label
+        for="login-terms"
+        class="text-xs font-normal leading-relaxed text-muted-foreground"
+      >
+        <span>
+          I agree to the
+          <a
+            :href="termsUrl"
+            target="_blank"
+            rel="noopener"
+            class="text-foreground underline"
+            data-testid="login-terms-link"
+            @click.stop
+            >Terms of Service</a
+          >
+          <template v-if="privacyUrl !== ''">
+            and the
+            <a
+              :href="privacyUrl"
+              target="_blank"
+              rel="noopener"
+              class="text-foreground underline"
+              data-testid="login-privacy-link"
+              @click.stop
+              >Privacy Policy</a
+            ></template
+          ></span
+        >
+      </Label>
+    </div>
+
     <template v-if="hasSocial">
       <div class="mb-6 space-y-3">
         <Button
@@ -118,7 +171,7 @@ function submit(): void {
           variant="outline"
           class="w-full bg-secondary"
           data-testid="login-google"
-          :disabled="pending"
+          :disabled="pending || !termsOk"
           @click="emit('google')"
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" class="size-4">
@@ -146,7 +199,7 @@ function submit(): void {
           variant="outline"
           class="w-full bg-secondary"
           data-testid="login-github"
-          :disabled="pending"
+          :disabled="pending || !termsOk"
           @click="emit('github')"
         >
           <svg
@@ -184,7 +237,7 @@ function submit(): void {
       <Button
         type="submit"
         class="w-full"
-        data-testid="login-submit"
+        data-testid="login-magic-link-submit"
         :disabled="!canSend"
       >
         Email me a link
