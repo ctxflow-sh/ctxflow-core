@@ -26,7 +26,7 @@ const NOW = Date.parse("2026-12-05T12:00:00Z");
 
 /** Organization delete: the only scope where members lose access. */
 const orgImpact: DeleteImpact = {
-  membersLosingAccess: { viewer: 3, admin: 1 },
+  membersLosingAccess: { owner: 1, viewer: 3, admin: 1 },
   projects: 2,
   environments: 5,
   spans: 1_284_310,

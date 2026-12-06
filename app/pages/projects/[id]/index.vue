@@ -163,6 +163,7 @@ const { deleting, remove } = useConfirmedDelete({
   request: () =>
     $fetch<DeleteResult>(`/api/projects/${eid}`, { method: "DELETE" }),
   label: "Project",
+  scope: "project",
   cancelHint: "from the Projects list",
   open: deleteOpen,
   then: async () => {
