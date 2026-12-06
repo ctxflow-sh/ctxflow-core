@@ -87,9 +87,9 @@ const found = computed(() => totals.value.traces > 0);
       aria-labelledby="pending-erasures-title"
       data-testid="pending-erasures"
     >
-      <h4 id="pending-erasures-title" class="text-sm font-medium">
+      <h2 id="pending-erasures-title" class="text-sm font-medium">
         Pending erasures
-      </h4>
+      </h2>
       <p
         v-if="erasuresFailed"
         class="flex items-center gap-3 rounded-xl border border-dashed border-border px-4 py-4 text-sm text-muted-foreground"

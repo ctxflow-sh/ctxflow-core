@@ -8,7 +8,7 @@ import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { countByRole } from "#shared/access";
 import type { DeleteImpact, PurgeIds, PurgeScope } from "#shared/purge";
-import { member, project } from "../db/schema";
+import { invitation, member, project } from "../db/schema";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import { notFoundError } from "./index";
 
@@ -126,6 +126,23 @@ export async function membersByRole(
     .from(member)
     .where(eq(member.organizationId, organizationId));
   return countByRole(rows.map((r) => r.role));
+}
+
+/** Pending invitations of an organization: the delete cancels them. */
+export async function pendingInvitationCount(
+  tx: TenantTx,
+  organizationId: string,
+): Promise<number> {
+  const rows = await tx
+    .select({ id: invitation.id })
+    .from(invitation)
+    .where(
+      and(
+        eq(invitation.organizationId, organizationId),
+        eq(invitation.status, "pending"),
+      ),
+    );
+  return rows.length;
 }
 
 const pendingImpactRow = z.object({

@@ -9,6 +9,7 @@ import {
   accessLossLabel,
   PURGE_GRACE_DAYS,
   restoreNotice,
+  rolesLabel,
   type DeleteImpact,
   type DeleteScope,
 } from "@/lib/account-data";
@@ -28,11 +29,16 @@ const props = defineProps<{
 }>();
 
 const NUMBER = new Intl.NumberFormat("en-US");
-const accessLoss = computed(() =>
-  props.impact.membersLosingAccess === undefined
-    ? null
-    : accessLossLabel(props.impact.membersLosingAccess, props.includesYou),
-);
+const accessLoss = computed(() => {
+  const counts = props.impact.membersLosingAccess;
+  if (counts === undefined) return null;
+  // A delete that is already pending: access was lost when it was requested, so this is not news.
+  if (props.immediate) {
+    const list = rolesLabel(counts);
+    return list === null ? null : `${list} already lost access`;
+  }
+  return accessLossLabel(counts, props.includesYou);
+});
 /** `no spans`, never `about 0`; the server reads the figure from the chain heads, so it is approximate. */
 function spansLabel(spans: number): string {
   if (spans === 0) return "no spans";
@@ -88,6 +94,17 @@ const deletes = computed(() => {
           >{{ impact.alsoDeletesOrganizations.join(", ") }} (you are the only
           member)</span
         >
+      </li>
+      <li
+        v-if="impact.pendingInvitations !== undefined && !immediate"
+        class="flex items-baseline justify-between gap-4 px-3.5 py-2.5"
+      >
+        <span class="text-muted-foreground">Invitations</span>
+        <span class="text-right" data-testid="impact-invitations">{{
+          impact.pendingInvitations === 0
+            ? "none pending"
+            : `${plural(impact.pendingInvitations, "pending invitation")} ${impact.pendingInvitations === 1 ? "is" : "are"} cancelled`
+        }}</span>
       </li>
       <li class="flex items-baseline justify-between gap-4 px-3.5 py-2.5">
         <span class="text-muted-foreground">Active API keys</span>

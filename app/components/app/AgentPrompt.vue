@@ -15,6 +15,10 @@ const prompt = agentPrompt();
       Integrate with your coding agent: paste this prompt. It never contains the
       key; you set the key yourself.
     </p>
-    <CodeBlock :code="prompt" testid="agent-prompt" />
+    <CodeBlock
+      :code="prompt"
+      testid="agent-prompt"
+      label="Copy the coding-agent prompt"
+    />
   </div>
 </template>

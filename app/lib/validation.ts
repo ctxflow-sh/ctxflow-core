@@ -31,3 +31,8 @@ function isValidEmail(text: string): boolean {
 export function emailError(text: string): string | null {
   return isValidEmail(text) ? null : "Enter a valid email address.";
 }
+
+/** Message for a required text field left empty (`field`: `a name`), or null when it has text. Pass the trimmed value. */
+export function requiredError(text: string, field: string): string | null {
+  return text === "" ? `Enter ${field}.` : null;
+}

@@ -316,7 +316,7 @@ const noop = (): void => {};
             email="ana@acme.io"
             :impact="accountImpact"
             :now="NOW"
-            :blocked-by="[{ organization: 'Acme', members: 5 }]"
+            :blocked-by="[{ id: 'org-1', organization: 'Acme', members: 5 }]"
           />
         </div>
       </div>

@@ -42,6 +42,19 @@ function rememberTerms(): void {
 
 const next = computed(() => safeNext(route.query.next));
 
+/** Organization of the invitation behind `?next=/accept-invitation/<id>`; without it the page stays generic. */
+const invitationId = computed(
+  () => /^\/accept-invitation\/([A-Za-z0-9_-]{16,64})$/.exec(next.value)?.[1],
+);
+const { data: invitationPreview } = useFetch<{ organizationName: string }>(
+  () => `/api/invitation-preview/${invitationId.value}`,
+  {
+    key: "login-invitation-preview",
+    immediate: invitationId.value !== undefined,
+    watch: false,
+  },
+);
+
 const pending = ref(false);
 const sent = ref(false);
 const failure = ref<string | undefined>(undefined);
@@ -126,6 +139,7 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
     :privacy-url="privacyUrl"
     :google-enabled="providers?.google ?? false"
     :github-enabled="providers?.github ?? false"
+    :join-organization="invitationPreview?.organizationName"
     @magic-link="onMagicLink"
     @google="onSocial('google')"
     @github="onSocial('github')"

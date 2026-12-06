@@ -77,8 +77,20 @@ export function restoreNotice(scope: DeleteScope): string | null {
   return who === null ? null : `${who} can cancel the deletion until then.`;
 }
 
+/**
+ * The restore promise for the toast after a delete: `an owner or admin can cancel the deletion from the
+ * project page until then`; null where nothing can be restored.
+ */
+export function cancelNotice(scope: DeleteScope, where: string): string | null {
+  const who = RESTORED_BY[scope];
+  return who === null
+    ? null
+    : `${who.toLowerCase()} can cancel the deletion ${where} until then`;
+}
+
 /** An organization that blocks the account delete: the user is its only owner. */
 export interface BlockedOrganization {
+  id: string;
   organization: string;
   members: number;
   /** The other members by role; when missing the message only says how many. */

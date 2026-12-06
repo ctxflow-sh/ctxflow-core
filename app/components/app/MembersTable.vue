@@ -10,7 +10,7 @@ import {
   UserMinusIcon,
   KeyRoundIcon,
 } from "@lucide/vue";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,8 @@ const props = defineProps<{
   isOwner: boolean;
   /** Id of the member whose request is running. */
   busyId?: string | null;
+  /** Name of the organization, for the leave dialog. */
+  organizationName?: string;
 }>();
 const emit = defineEmits<{
   "change-role": [member: MemberRow, role: OrgRole];
@@ -86,32 +88,93 @@ function ask(a: Action): void {
   action.value = a;
   open.value = true;
 }
+/**
+ * An owner promotion waits until the role select has closed. The select returns focus to its trigger
+ * while it closes; a dialog opened before that loses focus to it.
+ */
+let promoting: MemberRow | null = null;
+let selectOpen = false;
+function flushPromotion(): void {
+  const m = promoting;
+  if (m === null || selectOpen) return;
+  promoting = null;
+  setTimeout(() => ask({ kind: "promote", member: m }), 0);
+}
+function onSelectOpen(isOpen: boolean): void {
+  selectOpen = isOpen;
+  flushPromotion();
+}
 function onRole(m: MemberRow, v: unknown): void {
   const role = typeof v === "string" ? parseOrgRole(v) : null;
   if (role === null || role === m.role) return;
   // Owners can delete the organization: ask before granting it.
-  if (role === "owner") ask({ kind: "promote", member: m });
-  else emit("change-role", m, role);
+  if (role === "owner") {
+    promoting = m;
+    flushPromotion();
+  } else emit("change-role", m, role);
 }
+
+const root = ref<HTMLElement | null>(null);
+/** Set when a confirmed action runs: focus returns once the list settles (the select or row may be gone). */
+let refocus = false;
+function byTestId(id: string): HTMLElement | null {
+  const all = root.value?.querySelectorAll<HTMLElement>("[data-testid]");
+  return Array.from(all ?? []).find((el) => el.dataset.testid === id) ?? null;
+}
+/** The control that opened the dialog, else its row, else the table: focus never falls to the page body. */
+function focusOpener(): void {
+  const a = action.value;
+  if (a === null) return;
+  const email = a.member.email;
+  const ids =
+    a.kind === "promote"
+      ? [`role-select-${email}`, `member-actions-${email}`]
+      : [`member-actions-${email}`, `role-select-${email}`];
+  const target =
+    ids.map(byTestId).find((el) => el?.matches(":not(:disabled)")) ??
+    byTestId(`member-row-${email}`) ??
+    root.value;
+  target?.focus();
+}
+function onCloseFocus(event: Event): void {
+  event.preventDefault();
+  focusOpener();
+}
+function settle(): void {
+  if (!refocus) return;
+  void nextTick(focusOpener);
+}
+watch(
+  () => props.busyId,
+  (id) => id === null && settle(),
+);
+watch(
+  () => props.members,
+  () => {
+    settle();
+    refocus = false;
+  },
+);
 
 const TEXT = {
   remove: {
-    title: (m: MemberRow) => `Remove ${m.email}?`,
+    title: (m: MemberRow, _org?: string) => `Remove ${m.email}?`,
     body: "They lose access to the organization and its projects now. API keys they created keep working.",
     label: "Remove member",
   },
   transfer: {
-    title: (m: MemberRow) => `Make ${m.email} the owner?`,
+    title: (m: MemberRow, _org?: string) => `Make ${m.email} the owner?`,
     body: "They become the owner and you become an admin. Only the new owner can undo this.",
     label: "Transfer ownership",
   },
   promote: {
-    title: (m: MemberRow) => `Make ${m.email} an owner?`,
+    title: (m: MemberRow, _org?: string) => `Make ${m.email} an owner?`,
     body: `${ROLE_DESCRIPTIONS.owner} They get the same powers as you, including changing or removing other owners, you included.`,
     label: "Make owner",
   },
   leave: {
-    title: () => "Leave this organization?",
+    title: (_m: MemberRow, org: string | undefined) =>
+      org ? `Leave ${org}?` : "Leave this organization?",
     body: "You lose access to the organization and its projects. An owner has to invite you again to come back.",
     label: "Leave organization",
   },
@@ -121,6 +184,7 @@ function confirm(): void {
   const a = action.value;
   if (a === null) return;
   open.value = false;
+  refocus = true;
   if (a.kind === "remove") emit("remove", a.member);
   else if (a.kind === "transfer") emit("transfer", a.member);
   else if (a.kind === "promote") emit("change-role", a.member, "owner");
@@ -129,7 +193,7 @@ function confirm(): void {
 </script>
 
 <template>
-  <div class="rounded-xl border border-border bg-card">
+  <div ref="root" tabindex="-1" class="rounded-xl border border-border bg-card">
     <Table data-testid="member-table">
       <TableHeader>
         <TableRow>
@@ -144,6 +208,7 @@ function confirm(): void {
         <TableRow
           v-for="m in members"
           :key="m.id"
+          tabindex="-1"
           :data-testid="`member-row-${m.email}`"
         >
           <TableCell class="whitespace-normal">
@@ -179,6 +244,7 @@ function confirm(): void {
               :model-value="m.role"
               :disabled="isLastOwner(m) || busyId === m.id"
               @update:model-value="(v) => onRole(m, v)"
+              @update:open="onSelectOpen"
             >
               <SelectTrigger
                 class="w-full"
@@ -261,10 +327,13 @@ function confirm(): void {
 
     <ConfirmDialog
       v-model:open="open"
-      :title="action ? TEXT[action.kind].title(action.member) : ''"
+      :title="
+        action ? TEXT[action.kind].title(action.member, organizationName) : ''
+      "
       :confirm-label="action ? TEXT[action.kind].label : 'Confirm'"
       testid="member-confirm"
       @confirm="confirm"
+      @close-auto-focus="onCloseFocus"
     >
       <p v-if="action" class="text-muted-foreground">
         {{ TEXT[action.kind].body }}
