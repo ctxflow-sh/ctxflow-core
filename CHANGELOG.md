@@ -45,6 +45,9 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Changed
 
+- **Sidebar without an environment.** Pages such as Projects, Members, Organization and Account now
+  keep the full navigation, using the last environment you used or the project's first one. The
+  header shows the project on project pages.
 - **Roles in the UI.** End-user data is only open to owners and admins; other roles see a short
   no-access note instead of a form that fails. Danger zones are hidden for roles that cannot act,
   read-only settings say who can change them, and a permission error reads "You don't have
