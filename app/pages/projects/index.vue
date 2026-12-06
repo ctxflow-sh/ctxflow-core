@@ -2,6 +2,7 @@
 /** Projects of the active organization, with create for roles that may. */
 import { toast } from "vue-sonner";
 import PendingDeletion from "@/components/app/PendingDeletion.vue";
+import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,12 +17,14 @@ import {
 import { errorMessage } from "@/lib/errors";
 import type {
   PendingDeletion as PendingItem,
+  PurgeNowResult,
   RestoreResult,
 } from "#shared/purge";
 
 useHead({ title: "Projects · ctxflow" });
 
 const { can } = useOrgRole();
+const now = useClientNow();
 const { data: projects, refresh } = await useFetch("/api/projects");
 
 /* Projects deleted in the last days: they stay listed until they are purged. */
@@ -47,6 +50,23 @@ function cancelDeletion(project: PendingItem): Promise<boolean> {
       `/api/projects/${encodeURIComponent(project.id)}/restore`,
       { method: "POST" },
     ),
+  );
+}
+
+/* "Delete now": irreversible, confirmed by typing the name; the row shows "Purging…" until it is gone. */
+const purgeNow = usePurgeNow({
+  noun: "project",
+  who: "owners and admins",
+  impactUrl: (id) => `/api/projects/${encodeURIComponent(id)}/pending-impact`,
+  items: () => deletedProjects.value,
+  refresh: refreshDeleted,
+  onGone: () => Promise.all([refresh(), refreshNuxtData(SHELL_PROJECTS_KEY)]),
+});
+function purge(): Promise<void> {
+  return purgeNow.confirm((id) =>
+    $fetch<PurgeNowResult>(`/api/projects/${encodeURIComponent(id)}/purge`, {
+      method: "POST",
+    }),
   );
 }
 
@@ -148,23 +168,37 @@ async function create(): Promise<void> {
           <TableRow
             v-for="p in deletedProjects"
             :key="p.id"
-            class="text-muted-foreground"
+            class="bg-destructive/5 text-muted-foreground"
             :data-testid="`project-pending-${p.id}`"
           >
-            <TableCell>{{ p.name }}</TableCell>
-            <TableCell colspan="2">
+            <TableCell colspan="3">
               <PendingDeletion
                 :name="p.name"
                 :purge-after="p.purgeAfter"
                 :testid="`project-cancel-deletion-${p.id}`"
+                lost="its environments, data and API keys"
                 :can-cancel="canRestore"
+                :can-purge="canRestore"
+                :purging="purgeNow.purging.value.has(p.id)"
                 :busy="restoring.size > 0"
                 @cancel="cancelDeletion(p)"
+                @purge="purgeNow.ask(p)"
               />
             </TableCell>
           </TableRow>
         </TableBody>
       </Table>
     </div>
+    <PurgeNowDialog
+      v-model:open="purgeNow.open.value"
+      noun="project"
+      :name="purgeNow.target.value?.name ?? ''"
+      lost="its environments, data and API keys"
+      :loading="purgeNow.submitting.value"
+      :impact="purgeNow.impact.value"
+      :impact-state="purgeNow.impactState.value"
+      :now="now"
+      @confirm="purge"
+    />
   </section>
 </template>

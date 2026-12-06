@@ -2,7 +2,7 @@
 /**
  * Environments of a project, one compact row each: name and slug, ingest status, active keys (a
  * click opens their tab in the keys section), Open (Health) and a menu with Settings, Keys and Copy
- * id. Environments deleted in the last days stay listed with Cancel deletion. The views of an
+ * id. Environments deleted in the last days stay listed with Cancel deletion and Delete now. The views of an
  * environment are in the sidebar, so the rows do not repeat them.
  */
 import {
@@ -39,10 +39,13 @@ defineProps<{
   canReadKeys: boolean;
   creating: boolean;
   restoring: boolean;
+  /** Ids of the pending environments whose purge was started ("Delete now"). */
+  purging: ReadonlySet<string>;
 }>();
 const emit = defineEmits<{
   create: [name: string];
   cancel: [env: PendingItem];
+  purge: [env: PendingItem];
   "show-keys": [slug: string];
 }>();
 
@@ -210,14 +213,17 @@ async function copyId(id: string): Promise<void> {
         class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-muted-foreground"
         :data-testid="`env-pending-${env.id}`"
       >
-        <span class="font-medium">{{ env.name }}</span>
         <PendingDeletion
           :name="env.name"
           :purge-after="env.purgeAfter"
           :testid="`env-cancel-deletion-${env.id}`"
+          lost="its data and API keys"
           :can-cancel="canManage"
+          :can-purge="canManage"
+          :purging="env.purging || purging.has(env.id)"
           :busy="restoring"
           @cancel="emit('cancel', env)"
+          @purge="emit('purge', env)"
         />
       </li>
     </ul>

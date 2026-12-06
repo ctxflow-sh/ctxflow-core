@@ -7,6 +7,7 @@ import EnvironmentList from "@/components/app/EnvironmentList.vue";
 import ProjectKeys from "@/components/app/ProjectKeys.vue";
 import ProjectStart from "@/components/app/ProjectStart.vue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
 import ProjectExport from "@/components/app/ProjectExport.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,7 @@ import {
 import type {
   DeleteResult,
   PendingDeletion as PendingItem,
+  PurgeNowResult,
   RestoreResult,
 } from "#shared/purge";
 import type { Usage } from "#shared/limits";
@@ -133,6 +135,25 @@ function cancelDeletion(env: PendingItem): Promise<boolean> {
   return cancel(env.id, () =>
     $fetch<RestoreResult>(
       `/api/projects/${eid}/environments/${encodeURIComponent(env.id)}/restore`,
+      { method: "POST" },
+    ),
+  );
+}
+
+/* "Delete now" of an environment: asks for the name, then the row shows "Purging…" until it is gone. */
+const purgeNow = usePurgeNow({
+  noun: "environment",
+  who: "owners and admins",
+  impactUrl: (envId) =>
+    `/api/projects/${eid}/environments/${encodeURIComponent(envId)}/pending-impact`,
+  items: () => deletedEnvironments.value,
+  refresh: refreshDeleted,
+  onGone: reloadEnvironments,
+});
+function confirmPurge(): Promise<void> {
+  return purgeNow.confirm((envId) =>
+    $fetch<PurgeNowResult>(
+      `/api/projects/${eid}/environments/${encodeURIComponent(envId)}/purge`,
       { method: "POST" },
     ),
   );
@@ -322,9 +343,23 @@ async function create(envName: string): Promise<void> {
           :can-read-keys="can({ apiKey: ['read'] })"
           :creating="pending"
           :restoring="restoring.size > 0"
+          :purging="purgeNow.purging.value"
           @create="create"
           @cancel="cancelDeletion"
+          @purge="purgeNow.ask"
           @show-keys="showKeys"
+        />
+
+        <PurgeNowDialog
+          v-model:open="purgeNow.open.value"
+          noun="environment"
+          :name="purgeNow.target.value?.name ?? ''"
+          lost="its data and API keys"
+          :loading="purgeNow.submitting.value"
+          :impact="purgeNow.impact.value"
+          :impact-state="purgeNow.impactState.value"
+          :now="now"
+          @confirm="confirmPurge"
         />
 
         <ProjectKeys

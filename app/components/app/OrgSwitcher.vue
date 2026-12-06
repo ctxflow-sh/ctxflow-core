@@ -6,12 +6,12 @@ import { ORGANIZATION_NAV } from "@/lib/nav";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import OrgPendingGroup from "@/components/app/OrgPendingGroup.vue";
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { errorMessage } from "@/lib/errors";
 
@@ -82,26 +82,7 @@ async function select(organizationId: string): Promise<void> {
       >
         {{ o.name }}
       </DropdownMenuItem>
-      <template v-if="pendingOrganizations.length">
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel data-testid="org-pending-label"
-            >Pending deletion</DropdownMenuLabel
-          >
-          <DropdownMenuItem
-            v-for="o in pendingOrganizations"
-            :key="o.id"
-            as-child
-            :data-testid="`org-pending-${o.id}`"
-          >
-            <NuxtLink
-              :to="`/pending-organization/${encodeURIComponent(o.id)}`"
-              class="text-muted-foreground"
-              ><span class="truncate">{{ o.name }}</span></NuxtLink
-            >
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </template>
+      <OrgPendingGroup :organizations="pendingOrganizations" />
       <DropdownMenuSeparator />
       <DropdownMenuItem as-child data-testid="org-new">
         <NuxtLink to="/onboarding?new"><Plus />New organization</NuxtLink>

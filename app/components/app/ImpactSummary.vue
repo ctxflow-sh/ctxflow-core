@@ -17,6 +17,8 @@ const props = defineProps<{
   impact: DeleteImpact;
   /** Current time in ms, for the last-ingest age. */
   now: number;
+  /** A purge-now: no grace period, so the closing notice says the erase is immediate. */
+  immediate?: boolean;
 }>();
 
 const NUMBER = new Intl.NumberFormat("en-US");
@@ -45,7 +47,7 @@ const deletes = computed(() => {
       data-testid="impact-access"
     >
       <AlertTitle class="font-medium">{{ accessLoss }}</AlertTitle>
-      <AlertDescription>
+      <AlertDescription v-if="!immediate">
         Their sessions in this organization end now.
       </AlertDescription>
     </Alert>
@@ -74,7 +76,9 @@ const deletes = computed(() => {
         <span class="tabular-nums" data-testid="impact-keys">{{
           impact.activeApiKeys === 0
             ? "none"
-            : `${impact.activeApiKeys} stop working at once`
+            : immediate
+              ? `${impact.activeApiKeys} revoked by the delete, erased for good`
+              : `${impact.activeApiKeys} stop working at once`
         }}</span>
       </li>
       <li class="flex items-baseline justify-between gap-4 px-3.5 py-2.5">
@@ -87,7 +91,14 @@ const deletes = computed(() => {
       </li>
     </ul>
 
-    <p class="text-muted-foreground" data-testid="impact-grace">
+    <p
+      v-if="immediate"
+      class="font-medium text-destructive"
+      data-testid="impact-immediate"
+    >
+      The data is erased for good now. Nothing can restore it.
+    </p>
+    <p v-else class="text-muted-foreground" data-testid="impact-grace">
       The data is hidden now and erased for good after
       {{ PURGE_GRACE_DAYS }} days. The app cannot restore it.
     </p>
