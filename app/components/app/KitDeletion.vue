@@ -59,7 +59,7 @@ const TARGETS: Record<
     noun: "organization",
     lost: "its projects, data and invitations",
     impact: {
-      membersLosingAccess: { viewer: 3, admin: 1 },
+      membersLosingAccess: { owner: 1, viewer: 3, admin: 1 },
       projects: 2,
       environments: 5,
       spans: 1_284_310,

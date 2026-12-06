@@ -1,4 +1,5 @@
 import { toast } from "vue-sonner";
+import { restoreNotice, type DeleteScope } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
 import type { DeleteResult } from "#shared/purge";
 
@@ -12,6 +13,8 @@ export function useConfirmedDelete<R extends DeleteResult>(options: {
   request: () => Promise<R>;
   /** Capitalized singular noun: `Project`. */
   label: string;
+  /** What is deleted; says who can cancel it. */
+  scope: Exclude<DeleteScope, "account">;
   /** Where the delete can be cancelled from, after "cancel": `from the Projects list`. */
   cancelHint: string;
   open: Ref<boolean>;
@@ -26,7 +29,7 @@ export function useConfirmedDelete<R extends DeleteResult>(options: {
       options.open.value = false;
       useActiveEnvironment().clear();
       toast.success(
-        `${options.label} deleted. Its data is erased for good in ${result.graceDays} days; you can cancel the deletion until then ${options.cancelHint}.`,
+        `${options.label} deleted. Its data is erased for good in ${result.graceDays} days. ${restoreNotice(options.scope)} Cancel the deletion ${options.cancelHint}.`,
       );
       await options.then(result);
     } catch (e) {

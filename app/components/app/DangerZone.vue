@@ -231,7 +231,13 @@ const blocked = computed(() => props.blockedBy.length > 0);
       >
         Loading what this removes…
       </p>
-      <ImpactSummary v-else :impact="shownImpact" :now="now" />
+      <ImpactSummary
+        v-else
+        :impact="shownImpact"
+        :now="now"
+        :scope="scope"
+        :includes-you="scope === 'organization' || scope === 'account'"
+      />
       <p v-if="scope === 'account'" class="text-muted-foreground">
         We send a confirmation link to your email before the account is deleted.
       </p>

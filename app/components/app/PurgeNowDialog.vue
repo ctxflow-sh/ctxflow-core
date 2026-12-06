@@ -51,7 +51,7 @@ defineEmits<{ confirm: [] }>();
         <p>
           Deleting now skips the {{ PURGE_GRACE_DAYS }}-day grace period.
           <strong class="text-foreground">{{ name }}</strong> and {{ lost }} are
-          erased for good, and nothing can restore them.
+          erased for good, and no one can restore them.
         </p>
       </AlertDescription>
     </Alert>
@@ -67,6 +67,7 @@ defineEmits<{ confirm: [] }>();
       :impact="impact"
       :now="now ?? Date.now()"
       immediate
+      :includes-you="noun === 'organization'"
     />
   </ConfirmDialog>
 </template>
