@@ -306,6 +306,19 @@ function after(sort: Sort, value: SQL, ref: SQL, p: Prepared) {
     ? sql`(${value}>${v} or ${value} is null or (${value}=${v} and ${ref}>${p.ref}))`
     : sql`(${value}<${v} or ${value} is null or (${value}=${v} and ${ref}>${p.ref}))`;
 }
+/**
+ * The cursor of a received-time sort (`newest`, `oldest`) as a bound on `received_at`, so an index
+ * on it starts at the cursor instead of reading the rows before it. It only repeats what `after`
+ * says for the sort value (`received_at <= c` for `newest`, `>= c` for `oldest`): no result changes.
+ */
+function receivedBound(sort: Sort, p: Prepared): SQL {
+  if (typeof p.value !== "string" || (sort !== "newest" && sort !== "oldest"))
+    return sql`true`;
+  const v = sql`${p.value}::timestamptz`;
+  return sort === "newest"
+    ? sql`received_at <= ${v}`
+    : sql`received_at >= ${v}`;
+}
 const FRACTION = /\.(\d{1,6})/;
 /**
  * A timestamp as ISO 8601 UTC text with at least milliseconds and up to microseconds (`Date` keeps
@@ -457,7 +470,7 @@ export async function listSpans(
   const value = spanValue[query.sort],
     ref = sql`span_ref`;
   const result = await tx.execute(
-    sql`select ${spanColumns}, ${value} as "sortValue" from span where ${latest} and ${filters(chain, query, p.window)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+    sql`select ${spanColumns}, ${value} as "sortValue" from span where ${latest} and ${filters(chain, query, p.window)} and ${receivedBound(query.sort, p)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
   const rows = z.array(spanRow.extend({ sortValue })).parse(result);
   const resultPage = pageResult(rows, p.limit, p.window, (last) =>
@@ -476,6 +489,102 @@ export async function listSpans(
     items: resultPage.items.map((row) => spanRow.parse(row)),
   };
 }
+/** The columns of a span that the aggregate of a trace reads. */
+const traceColumns = sql`trace_ref, trace_id, span_id, name, status, parent_span_id, service_name, started_at, ended_at, received_at`;
+const traceRows = traceRow.extend({
+  sortValue,
+  beyond: z.boolean().nullable().optional(),
+});
+type TraceRows = z.infer<typeof traceRows>[];
+/** One page of the trace summaries `grouped` selects (the `aggregate` columns); `extra` adds a column. */
+async function pageOfTraces(
+  tx: TenantTx,
+  query: TracesQuery,
+  p: Prepared,
+  grouped: SQL,
+  extra: SQL = sql``,
+): Promise<TraceRows> {
+  const value = traceValue[query.sort],
+    ref = sql`"traceRef"`;
+  const result = await tx.execute(
+    sql`with grouped as materialized (${grouped}) select *, ${value} as "sortValue"${extra} from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+  );
+  return z.array(traceRows).parse(result);
+}
+// The summaries of the traces `candidates` names (a set of `"candidateRef"`): each trace over the
+// latest receipt of each of its spans (any receipt time, one `lateral` index scan per trace), kept
+// when that receipt is in the window.
+const summariesOf = (chain: LedgerContext, p: Prepared, candidates: SQL): SQL =>
+  sql`with candidates as materialized (${candidates}) select ${aggregate} from candidates c cross join lateral (select distinct on (trace_id, span_id) ${traceColumns} from span where tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref = c."candidateRef" order by trace_id, span_id, seq desc) latest_spans where received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz group by trace_ref`;
+/** Rows of the first walk of the received index, and the most it grows to. */
+const WALK_ROWS = 4000;
+const WALK_MAX_ROWS = 256_000;
+/** The rows the walk met (past `edge`) and the column that tells a summary is past it too. */
+function edgeBounds(
+  newest: boolean,
+  edge: string | null,
+): { met: SQL; beyond: SQL } {
+  if (edge === null) return { met: sql`true`, beyond: sql`` };
+  const at = sql`${edge}::timestamptz`;
+  return newest
+    ? {
+        met: sql`received_at > ${at}`,
+        beyond: sql`, "lastReceivedAt" > ${at} as beyond`,
+      }
+    : {
+        met: sql`received_at < ${at}`,
+        beyond: sql`, "lastReceivedAt" < ${at} as beyond`,
+      };
+}
+/**
+ * The page of `newest` or `oldest` over all spans, without reading the whole window: walks the
+ * received-time index from the sort end for `rows` entries, summarizes only the traces it met and
+ * keeps the page when it cannot be changed by a trace it did not meet. A trace it did not meet has
+ * every receipt (of any version) past the last walked time `edge`, so its sort value
+ * (the latest receipt, `newest`; the latest receipt of the traces, `oldest`) is not before `edge`
+ * either; the page is complete when its last row is strictly before it. Else the walk grows; null
+ * when it reached its limit. Valid whatever the order of `received_at` and `seq`: the summary of
+ * a trace met does not use the walk, only which traces it covers.
+ */
+async function walkedTraces(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: TracesQuery,
+  p: Prepared,
+): Promise<TraceRows | null> {
+  const newest = query.sort === "newest";
+  const range = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz and ${receivedBound(query.sort, p)}`;
+  const direction = newest ? sql`desc nulls last` : sql`asc nulls last`;
+  for (
+    let rows = Math.max(WALK_ROWS, p.limit * 100);
+    rows <= WALK_MAX_ROWS;
+    rows *= 8
+  ) {
+    // The time of the first row left out; none when the walk reaches the end of the range.
+    const [edgeRow] = z
+      .array(z.object({ edge: z.string() }))
+      .parse(
+        await tx.execute(
+          sql`select received_at::text as edge from span where ${range} order by received_at ${direction} offset ${rows - 1} limit 1`,
+        ),
+      );
+    const edge = edgeRow?.edge ?? null;
+    const { met, beyond } = edgeBounds(newest, edge);
+    const page = await pageOfTraces(
+      tx,
+      query,
+      p,
+      summariesOf(
+        chain,
+        p,
+        sql`select trace_ref as "candidateRef" from span where ${range} and ${met} group by trace_ref`,
+      ),
+      beyond,
+    );
+    if (edge === null || page[p.limit]?.beyond === true) return page;
+  }
+  return null;
+}
 /** List trace summaries after filtering matching spans. */
 export async function listTraces(
   tx: TenantTx,
@@ -483,15 +592,31 @@ export async function listTraces(
   query: TracesQuery,
   p: Prepared,
 ) {
-  const value = traceValue[query.sort],
-    ref = sql`"traceRef"`;
-  // The spans of the candidate traces, each at its latest receipt (one sort of those rows, so the
-  // anti-join of `latest` does not run again for every candidate), then the received-time window.
-  const inWindow = sql`received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz`;
-  const result = await tx.execute(
-    sql`with candidates as materialized (select distinct trace_ref from span where ${latest} and ${filters(chain, query, p.window)}), grouped as materialized (select ${aggregate} from (select distinct on (trace_ref, trace_id, span_id) trace_ref, trace_id, span_id, name, status, parent_span_id, service_name, started_at, ended_at, received_at from span where tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref in (select trace_ref from candidates) order by trace_ref, trace_id, span_id, seq desc) latest_spans where ${inWindow} group by trace_ref) select *, ${value} as "sortValue" from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+  const unfiltered = !(
+    query.traceId ||
+    query.service ||
+    query.status ||
+    query.q
   );
-  const rows = z.array(traceRow.extend({ sortValue })).parse(result);
+  let rows: TraceRows | null = null;
+  if (unfiltered && (query.sort === "newest" || query.sort === "oldest"))
+    rows = await walkedTraces(tx, chain, query, p);
+  if (rows === null) {
+    // Without filters every span of the window counts, so no candidate traces are needed; with
+    // filters, the traces with a matching span at its latest receipt in the window.
+    rows = await pageOfTraces(
+      tx,
+      query,
+      p,
+      unfiltered
+        ? sql`select ${aggregate} from span where ${latest} and ${filters(chain, query, p.window)} group by trace_ref`
+        : summariesOf(
+            chain,
+            p,
+            sql`select distinct trace_ref as "candidateRef" from span where ${latest} and ${filters(chain, query, p.window)}`,
+          ),
+    );
+  }
   const resultPage = pageResult(rows, p.limit, p.window, (last) =>
     encode(
       chain,
