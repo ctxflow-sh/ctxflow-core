@@ -3,6 +3,8 @@ import {
   endUserErasureTrace,
   evidenceEvent,
   span,
+  spanArtifactRef,
+  spanChunk,
   spanDocument,
   spanRebuildCursor,
 } from "../db/schema";
@@ -22,7 +24,7 @@ import {
 import {
   normalizeSpan,
   spanKindName,
-  type SpanDocumentValues,
+  type NormalizedSpan,
 } from "./normalize-span";
 import { spanLinkOf } from "./refs";
 import type { TenantTx } from "../utils/tenant";
@@ -125,17 +127,21 @@ export async function projectEvents(
   const scopes = new Map(
     ss.map((r) => [r.hash, scopePayloadSchema.parse(r.payload)]),
   );
-  const latest = new Map<
-    string,
-    { row: typeof span.$inferInsert; documents: SpanDocumentValues[] }
-  >();
-  for (const { event, payload } of spans) {
+  // The latest receipt of each span is the one written: only it is normalized.
+  const winners = new Map<string, (typeof spans)[number]>();
+  for (const item of spans) {
+    const key = `${item.payload.span.traceId}:${item.payload.span.spanId}`;
+    if ((winners.get(key)?.event.seq ?? -1) < item.event.seq)
+      winners.set(key, item);
+  }
+  const latest = new Map<string, Projected>();
+  for (const { event, payload } of winners.values()) {
     const resource = resources.get(payload.resource_hash),
       scope = scopes.get(payload.scope_hash),
       s = payload.span;
     if (!resource || !scope)
       throw new Error("trace projection: missing metadata");
-    const { columns, documents } = normalizeSpan(defaultRegistry, {
+    const { columns, ...lists } = normalizeSpan(defaultRegistry, {
       seq: event.seq,
       span: s,
       resource,
@@ -162,9 +168,7 @@ export async function projectEvents(
       seq: event.seq,
       ...columns,
     };
-    const key = `${s.traceId}:${s.spanId}`;
-    if ((latest.get(key)?.row.seq ?? -1) < event.seq)
-      latest.set(key, { row, documents });
+    latest.set(`${s.traceId}:${s.spanId}`, { row, ...lists });
   }
   const entries = [...latest.values()];
   for (let i = 0; i < entries.length; i += 200) {
@@ -185,7 +189,7 @@ export async function projectEvents(
         setWhere: sql`${span.seq} <= excluded.seq`,
       })
       .returning({ id: span.id, traceId: span.traceId, spanId: span.spanId });
-    await replaceDocuments(tx, chain, batch, written);
+    await replaceLists(tx, chain, batch, written);
   }
 }
 /** Columns a re-projection of a span refreshes: all but its identity. */
@@ -204,35 +208,47 @@ const refreshed = Object.fromEntries(
     )
     .map(([key, column]) => [key, sql.raw(`excluded."${column.name}"`)]),
 );
+/** A span ready to write: its row and the rows of its child tables. */
+type Projected = { row: typeof span.$inferInsert } & Omit<
+  NormalizedSpan,
+  "columns"
+>;
 /**
- * Replaces the documents of the spans that were written (a span kept as it was, because a newer
- * receipt holds its row, keeps its documents too).
+ * Replaces the child rows (documents, artifact references, chunks) of the spans that were written
+ * (a span kept as it was, because a newer receipt holds its row, keeps its rows too).
  */
-async function replaceDocuments(
+async function replaceLists(
   tx: TenantTx,
   chain: LedgerContext,
-  batch: { row: typeof span.$inferInsert; documents: SpanDocumentValues[] }[],
+  batch: Projected[],
   written: { id: number; traceId: string; spanId: string }[],
 ) {
   if (!written.length) return;
-  const documents = new Map(
-    batch.map((e) => [`${e.row.traceId}:${e.row.spanId}`, e.documents]),
+  const byKey = new Map(
+    batch.map((e) => [`${e.row.traceId}:${e.row.spanId}`, e]),
   );
-  await tx.delete(spanDocument).where(
-    inArray(
-      spanDocument.spanId,
-      written.map((w) => w.id),
-    ),
-  );
-  const rows = written.flatMap((w) =>
-    (documents.get(`${w.traceId}:${w.spanId}`) ?? []).map((d) => ({
-      ...chain,
-      ...d,
-      spanId: w.id,
-    })),
-  );
-  for (let i = 0; i < rows.length; i += 1000)
-    await tx.insert(spanDocument).values(rows.slice(i, i + 1000));
+  const ids = written.map((w) => w.id);
+  const rowsOf = <T extends object>(pick: (e: Projected) => T[]) =>
+    written.flatMap((w) => {
+      const entry = byKey.get(`${w.traceId}:${w.spanId}`);
+      return (entry === undefined ? [] : pick(entry)).map((v) => ({
+        ...chain,
+        ...v,
+        spanId: w.id,
+      }));
+    });
+  await tx.delete(spanDocument).where(inArray(spanDocument.spanId, ids));
+  await tx.delete(spanArtifactRef).where(inArray(spanArtifactRef.spanId, ids));
+  await tx.delete(spanChunk).where(inArray(spanChunk.spanId, ids));
+  const documents = rowsOf((e) => e.documents);
+  for (let i = 0; i < documents.length; i += 1000)
+    await tx.insert(spanDocument).values(documents.slice(i, i + 1000));
+  const refs = rowsOf((e) => e.artifactRefs);
+  for (let i = 0; i < refs.length; i += 1000)
+    await tx.insert(spanArtifactRef).values(refs.slice(i, i + 1000));
+  const chunks = rowsOf((e) => e.chunks);
+  for (let i = 0; i < chunks.length; i += 1000)
+    await tx.insert(spanChunk).values(chunks.slice(i, i + 1000));
 }
 /** Build the atomic append hook for a chain's projection and cursor. */
 export function projectionHook(chain: LedgerContext): AppendHook {
