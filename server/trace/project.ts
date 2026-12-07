@@ -1,4 +1,5 @@
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import {
   endUserErasureTrace,
   evidenceEvent,
@@ -96,7 +97,7 @@ async function projectable(
 }
 /**
  * Projects the span events: one `span` row per event (per `seq`), with its child rows. Every
- * received span is kept (a duplicate has its own row; `v_span` gives the latest). The same event
+ * received span is kept (a duplicate has its own row; each reader picks the latest version inside its own query). The same event
  * projected again (a rebuild, an adapter change) overwrites its row and replaces its child rows.
  */
 export async function projectEvents(
@@ -194,10 +195,10 @@ type Projected = { row: typeof span.$inferInsert } & Omit<
 /** Rows per insert of a child table. */
 const CHILD_BATCH = 1000;
 /** Inserts `rows` into `table` in slices. */
-async function insertRows<T extends object>(
+async function insertRows<T extends PgTable>(
   tx: TenantTx,
-  table: Parameters<TenantTx["insert"]>[0],
-  rows: T[],
+  table: T,
+  rows: T["$inferInsert"][],
 ) {
   for (let i = 0; i < rows.length; i += CHILD_BATCH)
     await tx.insert(table).values(rows.slice(i, i + CHILD_BATCH));

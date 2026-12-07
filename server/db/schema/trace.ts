@@ -17,8 +17,9 @@ import { chainKey, confidence, environmentFk } from "./agent";
 
 /**
  * The normalized span: one row per span event of the ledger (per `seq`), written in the transaction
- * that appends it (`projectEvents`). A span that was received twice has two rows: the view `v_span`
- * gives the latest one (the highest `seq`) of each span, and every reader reads it. The row holds the
+ * that appends it (`projectEvents`). A span that was received twice has two rows: a reader that
+ * wants one row per span keeps the row with the highest `seq` of each span, inside its own query (a
+ * `not exists` on a later `seq`, backed by `span_identity_idx`). The row holds the
  * facts the span says about itself in typed columns; the columns of a span that was projected before
  * they existed stay null until it is projected again. A span can play several parts at once: each
  * part has a kind column (`turn_kind`, `llm_operation`, `tool_kind`, `app_protocol`, `step_kind`,
@@ -182,7 +183,7 @@ export const span = pgTable(
       t.environmentId,
       t.seq,
     ),
-    // The versions of one span, the latest first (`v_span`).
+    // The versions of one span, the latest first (the per-query latest-version anti-join).
     index("span_identity_idx").on(
       t.tenantId,
       t.projectId,
@@ -402,6 +403,7 @@ export const spanEvent = pgTable(
     name: text("name").notNull(),
     time: timestamp("time", { withTimezone: true, mode: "string" }),
     exceptionType: text("exception_type"),
+    /** Always null today: the ingest content gate removes `exception.message`; the text lives in `span_text` under the content policy. */
     exceptionMessage: text("exception_message"),
     attributes: jsonb("attributes").$type<JsonValue>(),
   },
