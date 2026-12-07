@@ -12,6 +12,7 @@ import {
   getRaw,
   postTraces,
   sendJson,
+  runTaskUntil,
   startServer,
   waitNormalized,
   type RunningServer,
@@ -395,16 +396,12 @@ describe("end-user erasure by user.id (ADR-021)", () => {
     expect(
       (await post<unknown>(cookie, t, "erase/cancel", USER_A)).status,
     ).toBe(409);
-    const deadline = Date.now() + 180_000;
-    for (;;) {
+    await runTaskUntil(server, "purge:sweep", async () => {
       const [row] = await admin<{ n: number }[]>`
         select count(*)::int as n from end_user_erasure
         where tenant_id = ${t.tenantId} and status = 'done'`;
-      if (row?.n === 1) break;
-      if (Date.now() > deadline)
-        throw new Error("the purge sweep did not erase");
-      await sleep(1000);
-    }
+      return row?.n === 1;
+    });
     await waitNormalized(admin, t);
 
     // No table links to A any more; the tombstones keep the chain rows.
@@ -560,16 +557,12 @@ describe("end-user erasure finds a user wherever the span names it", () => {
 
     await admin`update end_user_erasure set requested_at = now() - interval '8 days'
       where tenant_id = ${t.tenantId} and status = 'pending'`;
-    const deadline = Date.now() + 180_000;
-    for (;;) {
+    await runTaskUntil(server, "purge:sweep", async () => {
       const [row] = await admin<{ n: number }[]>`
         select count(*)::int as n from end_user_erasure
         where tenant_id = ${t.tenantId} and status = 'done'`;
-      if (row?.n === 2) break;
-      if (Date.now() > deadline)
-        throw new Error("the purge sweep did not erase");
-      await sleep(1000);
-    }
+      return row?.n === 2;
+    });
     expect(await tablesMentioning(USER_E)).toEqual([]);
     expect(await tablesMentioning(USER_N)).toEqual([]);
     expect(

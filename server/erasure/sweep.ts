@@ -4,14 +4,16 @@
  * SECURITY DEFINER, owner `ctxflow_purger`, migration 0079). A step tombstones at most
  * `ERASURE_BATCH` ledger rows (or deletes that many `span_text` or `span_projection` rows), so a
  * big erasure takes many short transactions across runs. When a step reports nothing left, the
- * derived data of the affected environments is rebuilt (`resetNormalization`: it may hold traces
- * the request did not see) and `_finish` closes the request: status `done`, counts, the
+ * derived data of the affected environments is rebuilt (`resetNormalization`, then
+ * `requestNormalize`, as the cancel does: it may hold traces the request did not see) and
+ * `_finish` closes the request: status `done`, counts, the
  * `purge_audit` row, no user data. Run by `purge:sweep`, under the same deadline and budget logic.
  */
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { log } from "../log";
 import type { PurgeSweepResult } from "../purge/sweep";
+import { requestNormalize } from "../normalize";
 import { resetNormalization } from "../normalize/reset";
 import { useDb } from "../utils/db";
 import { deadlineReached } from "../utils/request-scope";
@@ -63,13 +65,14 @@ async function eraseOne(d: Due, result: ErasureSweepResult): Promise<boolean> {
     if (s.complete) environments = s.environment_ids;
   }
   if (environments === null) return false;
-  for (const environmentId of environments) {
-    await resetNormalization({
-      tenantId: d.tenant_id,
-      projectId: d.project_id,
-      environmentId,
-    });
-  }
+  const chains = environments.map((environmentId) => ({
+    tenantId: d.tenant_id,
+    projectId: d.project_id,
+    environmentId,
+  }));
+  for (const chain of chains) await resetNormalization(chain);
+  // Rebuild now, not at the next `normalize:sweep`: until then the environment shows no data.
+  for (const chain of chains) requestNormalize(chain);
   const [row] = await db.execute(
     sql`select ctxflow_erasure_finish(${d.id}) as done`,
   );

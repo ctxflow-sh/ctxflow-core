@@ -5,6 +5,7 @@ import {
   ingestFixture,
   ingestFixtureInto,
   sendJson,
+  runTaskUntil,
   startServer,
   type RunningServer,
 } from "./harness.ts";
@@ -13,8 +14,6 @@ import { seedSession, type Tenant } from "./seed.ts";
 
 let admin: postgres.Sql;
 let server: RunningServer;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
@@ -170,13 +169,11 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
     expect(patch.status).toBe(200);
     expect(await patch.json()).toEqual({ ledgerRetentionDays: 3 });
 
-    // The sweep runs every minute.
-    const deadline = Date.now() + 150_000;
-    while ((await count("evidence_event", `and seq <= ${oldSeq}`)) > 0) {
-      if (Date.now() > deadline)
-        throw new Error("the ledger sweep did not run");
-      await sleep(1000);
-    }
+    await runTaskUntil(
+      server,
+      "ledger:sweep",
+      async () => (await count("evidence_event", `and seq <= ${oldSeq}`)) === 0,
+    );
 
     // The ledger: nothing received before the cut, everything of batch 2.
     expect(

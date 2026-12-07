@@ -43,20 +43,64 @@ export async function waitNormalized(
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const [row] = await admin<{ head: string | null; cursor: string | null }[]>`
-      select
-        (select max(seq) from evidence_event where tenant_id = ${tenant.tenantId}
-          and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId})::text as head,
-        (select last_seq from normalize_cursor where tenant_id = ${tenant.tenantId}
-          and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId})::text as cursor`;
-    if (row?.head != null && row.head === row.cursor) return;
+    const { head, cursor } = await normalizeState(admin, tenant);
+    if (head != null && head === cursor) return;
     if (Date.now() > deadline) {
       throw new Error(
-        `normalizer did not reach the ledger head: head=${row?.head} cursor=${row?.cursor}`,
+        `normalizer did not reach the ledger head: head=${head} cursor=${cursor}`,
       );
     }
     await sleep(250);
   }
+}
+
+/** True when the normalizer cursor of the environment is at the head of its ledger. */
+export async function isNormalized(
+  admin: postgres.Sql,
+  tenant: Tenant,
+): Promise<boolean> {
+  const { head, cursor } = await normalizeState(admin, tenant);
+  return head != null && head === cursor;
+}
+
+/** The ledger head and the normalizer cursor of the environment. */
+async function normalizeState(
+  admin: postgres.Sql,
+  tenant: Tenant,
+): Promise<{ head: string | null; cursor: string | null }> {
+  const [row] = await admin<{ head: string | null; cursor: string | null }[]>`
+    select
+      (select max(seq) from evidence_event where tenant_id = ${tenant.tenantId}
+        and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId})::text as head,
+      (select last_seq from normalize_cursor where tenant_id = ${tenant.tenantId}
+        and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId})::text as cursor`;
+  return { head: row?.head ?? null, cursor: row?.cursor ?? null };
+}
+
+/** The scheduled tasks of `nitro.scheduledTasks` that a test can run on demand. */
+export type SweepTask =
+  "normalize:sweep" | "text:sweep" | "purge:sweep" | "ledger:sweep";
+
+/**
+ * Runs the scheduled task `name` now (test-build route, `server/test-build/run-task-route.ts`), until
+ * `done` holds: a sweep works in bounded steps, so one run may leave work for the next. Fails after
+ * `maxRuns` runs, so a sweep that never gets there fails the test instead of looping.
+ */
+export async function runTaskUntil(
+  server: Pick<RunningServer, "baseUrl">,
+  name: SweepTask,
+  done: () => Promise<boolean>,
+  maxRuns = 10,
+): Promise<void> {
+  for (let run = 1; run <= maxRuns; run++) {
+    const res = await fetch(
+      `${server.baseUrl}/api/_test/tasks/${encodeURIComponent(name)}`,
+      { method: "POST", headers: { origin: server.baseUrl } },
+    );
+    if (!res.ok) throw new Error(`task ${name} -> ${res.status}`);
+    if (await done()) return;
+  }
+  throw new Error(`${name} did not finish in ${maxRuns} runs`);
 }
 
 /** GETs a JSON API route as the signed-in user whose session `cookie` is given (see `seedSession`). */
