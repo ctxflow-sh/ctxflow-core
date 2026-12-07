@@ -224,8 +224,11 @@ async function resolveAnchor(
  * reads (an index lookup each, on `span_identity_idx`), never as a pass over the table.
  */
 const latest = sql`not exists (select 1 from span later where later.tenant_id = span.tenant_id and later.project_id = span.project_id and later.environment_id = span.environment_id and later.trace_id = span.trace_id and later.span_id = span.span_id and later.seq > span.seq)`;
+/** Start and end at the millisecond floor the API has always returned (the columns keep microseconds). */
+const startMs = sql`date_trunc('milliseconds', started_at)`;
+const endMs = sql`date_trunc('milliseconds', ended_at)`;
 /** Title of a trace over its spans (an aggregate): see `aggregate`. The sort and the cursor use it. */
-const traceTitle = sql`(array_agg(name order by (parent_span_id is not null), started_at nulls last, name collate "C"))[1]`;
+const traceTitle = sql`(array_agg(name order by (parent_span_id is not null), ${startMs} nulls last, name collate "C"))[1]`;
 /** The text sort value of one span or one trace, the same as `spanValue` and `traceValue`. */
 function anchorValue(type: "span" | "trace", byName: boolean): SQL {
   if (type === "span")
@@ -340,12 +343,12 @@ const traceRow = z.object({
   spanNames: z.array(z.string()),
   name: z.string(),
 });
-const spanColumns = sql`trace_ref as "traceRef", span_ref as "spanRef", trace_id as "traceId", span_id as "spanId", parent_span_id as "parentSpanId", name, kind, service_name as "serviceName", scope_name as "scopeName", scope_version as "scopeVersion", started_at as "startedAt", ended_at as "endedAt", received_at as "receivedAt", duration_ms as "durationMs", status`;
+const spanColumns = sql`trace_ref as "traceRef", span_ref as "spanRef", trace_id as "traceId", span_id as "spanId", parent_span_id as "parentSpanId", name, kind, service_name as "serviceName", scope_name as "scopeName", scope_version as "scopeVersion", ${startMs} as "startedAt", ${endMs} as "endedAt", received_at as "receivedAt", duration_ms as "durationMs", status`;
 /**
  * `name` of a trace is the name of its root span (no parent), the earliest when there are several;
  * a trace whose root has not arrived (partial) takes its earliest span instead.
  */
-const aggregate = sql`trace_ref as "traceRef", min(trace_id) as "traceId", min(started_at) as "firstStartedAt", max(ended_at) as "lastEndedAt", max(received_at) as "lastReceivedAt", case when max(ended_at)>=min(started_at) then (extract(epoch from (max(ended_at)-min(started_at)))*1000)::float8 end as "durationMs", count(*)::int as "spanCount", count(*) filter (where status='error')::int as "errorCount", count(*) filter (where parent_span_id is null)::int as "rootCount", coalesce((array_agg(distinct service_name collate "C" order by service_name collate "C") filter (where service_name is not null))[1:20], array[]::text[]) as "serviceNames", (array_agg(distinct name collate "C" order by name collate "C"))[1:20] as "spanNames", ${traceTitle} as "name"`;
+const aggregate = sql`trace_ref as "traceRef", min(trace_id) as "traceId", min(${startMs}) as "firstStartedAt", max(${endMs}) as "lastEndedAt", max(received_at) as "lastReceivedAt", case when max(${endMs})>=min(${startMs}) then (extract(epoch from (max(${endMs})-min(${startMs})))*1000)::float8 end as "durationMs", count(*)::int as "spanCount", count(*) filter (where status='error')::int as "errorCount", count(*) filter (where parent_span_id is null)::int as "rootCount", coalesce((array_agg(distinct service_name collate "C" order by service_name collate "C") filter (where service_name is not null))[1:20], array[]::text[]) as "serviceNames", (array_agg(distinct name collate "C" order by name collate "C"))[1:20] as "spanNames", ${traceTitle} as "name"`;
 function encode(
   chain: LedgerContext,
   type: "span" | "trace",
@@ -478,7 +481,7 @@ export async function listTraces(
   // anti-join of `latest` does not run again for every candidate), then the received-time window.
   const inWindow = sql`received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz`;
   const result = await tx.execute(
-    sql`with candidates as materialized (select distinct trace_ref from span where ${latest} and ${filters(chain, query, p.window)}), grouped as materialized (select ${aggregate} from (select distinct on (trace_id, span_id) * from span where tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref in (select trace_ref from candidates) order by trace_id, span_id, seq desc) latest_spans where ${inWindow} group by trace_ref) select *, ${value} as "sortValue" from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+    sql`with candidates as materialized (select distinct trace_ref from span where ${latest} and ${filters(chain, query, p.window)}), grouped as materialized (select ${aggregate} from (select distinct on (trace_id, span_id) trace_ref, trace_id, span_id, name, status, parent_span_id, service_name, started_at, ended_at, received_at from span where tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref in (select trace_ref from candidates) order by trace_id, span_id, seq desc) latest_spans where ${inWindow} group by trace_ref) select *, ${value} as "sortValue" from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
   const rows = z.array(traceRow.extend({ sortValue })).parse(result);
   const resultPage = pageResult(rows, p.limit, p.window, (last) =>
