@@ -10,6 +10,7 @@ import type {
 import { parseGraphqlType } from "../../shared/operation-access";
 import type { JsonValue } from "../ledger";
 import {
+  mergeItemSources,
   mergeLlmCalls,
   mergeToolCalls,
   mergeTurns,
@@ -174,6 +175,21 @@ const first = <T>(values: readonly (T | undefined)[]): T | undefined =>
   values.find((v) => v !== undefined);
 const orNull = <T>(value: T | undefined): T | null => value ?? null;
 
+/** Failure logs per window: a hostile body cannot flood the log; the counter keeps counting. */
+const FAILURE_LOG_CAP = 20;
+const FAILURE_LOG_WINDOW_MS = 60_000;
+let failureLogWindowStart = 0;
+let failureLogged = 0;
+function takeFailureLog(): boolean {
+  const now = Date.now();
+  if (now - failureLogWindowStart >= FAILURE_LOG_WINDOW_MS) {
+    failureLogWindowStart = now;
+    failureLogged = 0;
+  }
+  failureLogged += 1;
+  return failureLogged <= FAILURE_LOG_CAP;
+}
+
 /**
  * Counts and logs a failing adapter. The counter has its own name (`span_append_adapter_failures`):
  * the normalizer counts the same failure again as `adapter_failures`, so one counter would count it twice.
@@ -184,6 +200,7 @@ function reportAdapterFailure(
   error: unknown,
 ): void {
   count(`span_append_adapter_failures.${adapter.name}@${adapter.version}`);
+  if (!takeFailureLog()) return;
   logEvent(
     "warn",
     "normalize.adapter_failed",
@@ -261,8 +278,8 @@ function stepColumns(
     pipelineParentRef: orNull(step?.pipeline?.parentRef),
     stepVersionLabel: orNull(declaredText(declared, "source_version")),
     stepVersionHash: orNull(declaredText(declared, "source_hash")),
-    // Bounded as `index_event.source_id` and `source_event.source_id` store it: the tables join on it.
-    stepSourceId: sourceId === undefined ? null : boundKey(sourceId),
+    // As declared (raw, like `step.declared`): a reader bounds it where it joins the event tables.
+    stepSourceId: orNull(sourceId),
     stepIdMode: orNull(declaredText(declared, "id_mode")),
     stepChunkerVersion: orNull(declaredText(declared, "chunker_version")),
     stepEmbedModel: orNull(declaredText(declared, "embed_model")),
@@ -526,22 +543,21 @@ export function normalizeSpan(
     ),
   };
 
-  // One document per rank: the first adapter that names it keeps it.
-  const byRank = new Map<number, SpanDocumentValues>();
-  for (const item of outputs.flatMap((o) => o.contextItems)) {
-    if (byRank.has(item.rank)) continue;
-    byRank.set(item.rank, {
-      rank: item.rank,
-      itemRef: item.itemRef,
-      score: orNull(item.score),
-      kind: item.kind,
-      contentHash: orNull(item.contentHash),
-      textHash: orNull(item.textHash),
-      declared: orNull(item.declaredC1),
-      verifiable: item.verifiable ?? true,
-      identified: item.identified ?? true,
-    });
-  }
+  // One document per rank: the drafts of one rank and item merge field by field, as dedup does.
+  const documents: SpanDocumentValues[] = mergeItemSources(
+    outputs.flatMap((o) => o.contextItems),
+    index,
+  ).map((item) => ({
+    rank: item.rank,
+    itemRef: item.itemRef,
+    score: orNull(item.score),
+    kind: item.kind,
+    contentHash: orNull(item.contentHash),
+    textHash: orNull(item.textHash),
+    declared: orNull(item.declaredC1),
+    verifiable: item.verifiable ?? true,
+    identified: item.identified ?? true,
+  }));
   const documentRef = step?.document;
   const artifactRefs: SpanArtifactRefValues[] = [
     ...refRows("input", step?.inputs ?? []),
@@ -584,7 +600,7 @@ export function normalizeSpan(
   );
   return {
     columns,
-    documents: [...byRank.values()].sort((a, b) => a.rank - b.rank),
+    documents,
     artifactRefs,
     artifactPairs: [...pairs.values()],
     chunks,
