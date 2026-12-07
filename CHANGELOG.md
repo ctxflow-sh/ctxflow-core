@@ -4,6 +4,8 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
 ### Added
 
 - **Organization members and roles.** `/members` changes roles (`owner`, `admin`, `member`, `viewer`),
@@ -42,6 +44,15 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - **Terms acceptance on sign-in.** `/login` shows a mandatory "I agree to the Terms of Service and the Privacy Policy" checkbox when
   `CTXFLOW_LEGAL_TERMS_URL` is set; the sign-in buttons stay disabled until it is ticked. The browser
   remembers the accepted `CTXFLOW_LEGAL_TERMS_VERSION`. With no terms URL there is no checkbox.
+- **Delete now.** An environment, project or organization pending deletion can be purged at once
+  instead of waiting for the end of the 7 days: `POST /api/projects/:projectId/purge`,
+  `POST /api/projects/:projectId/environments/:environmentId/purge` and `POST /api/organization/purge`,
+  with the same roles as the delete (owner only for the organization). The confirmation shows what
+  goes (`GET .../pending-impact` for the same three targets) and that no one can restore it. A purge
+  that started cannot be cancelled; the item shows "Deleting now" until it is gone, also after a reload.
+- **Invitation on sign-in.** A sign-in page opened from an invitation link names the organization.
+  New public route `GET /api/invitation-preview/:id`: the organization name of a pending, unexpired
+  invitation, and the same 404 for any other id.
 
 ### Changed
 
@@ -75,6 +86,18 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - **Sign-in terms.** The terms checkbox sits right above the sign-in button with a larger target.
   Signing in without it says so next to the box instead of doing nothing. The "check your inbox"
   message replaces the form in place, with a way back to use a different email.
+- **Pending deletion.** A pending environment, project or organization carries a "Pending deletion"
+  badge, the time left and the purge date. The delete confirmation and the toast say who can cancel
+  during the 7 days, a zero count reads "no spans", and the organization delete counts you as "You".
+- **Keyboard and screen readers.** Confirmations of destructive actions are alert dialogs with a
+  description; Enter confirms the owner role from the keyboard; focus returns to the control that
+  opened a dialog; the onboarding role choice moves with the arrow keys; headings follow their order;
+  repeated controls have distinct names. Empty names, accepting an invitation, leaving an
+  organization and a permission error after a role change each get a message. Name and Save of the
+  organization, project and environment moved out of the danger zone.
+- **Loading.** Settings, members and account pages show skeletons while they load, the organization
+  name no longer flashes a placeholder, the organization list is fetched once per page, and the
+  delete impact loads only when its dialog opens. Dates on `/projects` read like "6 Dec 2026".
 - **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
   Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
   Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an
@@ -87,9 +110,17 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - A fifth database role, `ctxflow_purger`, owns the functions that delete evidence. The app role still
   has no `UPDATE`, `DELETE` or `TRUNCATE` on the ledger. Better Auth's own organization delete is
   off, and `delete-user` is on.
+- Internal: a feature catalog and route gating layer for features that need an entitlement. No
+  route is gated today; the runtime limits still come from `CTXFLOW_LIMITS_*`.
+
+### Fixed
+
+- `pnpm semconv:sync <ref>` passes the ref to the sync script instead of `schemas:compile`.
 
 ### Upgrade notes
 
+- Ingest no longer reads `user.id` or `enduser.id` from resource attributes. Send them as span
+  attributes, or end-user search and erasure will not find those traces.
 - `NUXT_DATABASE_URL` is now `CTXFLOW_DATABASE_URL`; rename it in your environment before you upgrade.
   The server on Node refuses to start without it. On Workers the connection still comes from the
   Hyperdrive binding.
@@ -102,8 +133,8 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - Run the role bootstrap before the migrations: `bootstrap-roles` (or `sh docker/initdb/01-roles.sh`)
   creates `ctxflow_purger`; migration `0075` fails with a clear message when it is missing. The
   deployment kit does this on every `up`.
-- Migrations `0073` to `0079` (`0078` adds the organization delete marker, `0079` the end-user
-  erasure). Two of them need a maintenance window on a big ledger: `0076` replaces an index of
+- Migrations `0073` to `0082` (`0078` adds the organization delete marker, `0079` the end-user
+  erasure, `0080` the cancel of a deletion, `0082` Delete now). Two of them need a maintenance window on a big ledger: `0076` replaces an index of
   `evidence_event`, which blocks ingest of the busiest chains while it builds; `0079` backfills the
   end-user lookup from the whole ledger and creates an index without `CONCURRENTLY`, holding locks
   for the length of the scan.
