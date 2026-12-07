@@ -456,9 +456,10 @@ const order = computed(
       v-if="page?.indexing.state === 'building'"
       status="warning"
       data-testid="trace-indexing"
-      ><AlertTitle>Older telemetry is still being indexed</AlertTitle
+      ><AlertTitle>Older telemetry is not indexed yet</AlertTitle
       ><AlertDescription
-        >Refresh can reveal more after a minute.</AlertDescription
+        >It appears here after the operator rebuilds the span
+        index.</AlertDescription
       ></Alert
     >
     <template v-if="status === 'pending' && !page"

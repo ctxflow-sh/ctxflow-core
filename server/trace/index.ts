@@ -3,7 +3,20 @@ import type { z } from "zod";
 import type { H3Event } from "h3";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { catchUp } from "./backfill";
+import type { TraceIndexing } from "#shared/trace-read";
+import { rebuildState } from "./rebuild";
+
+/**
+ * Whether the span projection of a chain has reached its ledger head. Read only: a chain behind
+ * its head stays `building` until `pnpm span:rebuild` projects it.
+ */
+async function traceIndexing(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<TraceIndexing> {
+  const { lastSeq, headSeq } = await rebuildState(tx, chain);
+  return { state: lastSeq >= headSeq ? "ready" : "building" };
+}
 
 /** Authorize and execute a bounded environment-scoped trace read. */
 export async function readTrace<P, T>(
@@ -12,7 +25,7 @@ export async function readTrace<P, T>(
   read: (
     tx: TenantTx,
     chain: LedgerContext,
-    indexing: Awaited<ReturnType<typeof catchUp>>,
+    indexing: TraceIndexing,
     prepared: P,
   ) => Promise<T>,
 ): Promise<T> {
@@ -30,7 +43,7 @@ export async function readTrace<P, T>(
       async (tx, chain) => {
         await tx.execute(sql`set local statement_timeout = '3s'`);
         const prepared = await prepare(tx, chain);
-        const indexing = await catchUp(tx, chain);
+        const indexing = await traceIndexing(tx, chain);
         try {
           const value = await tx.transaction((inner) =>
             read(inner, chain, indexing, prepared),

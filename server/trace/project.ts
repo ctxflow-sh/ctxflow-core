@@ -65,7 +65,7 @@ function duration(start: string, end: string): number | null {
 }
 /**
  * The span events to project: tombstones (end-user erasure, ADR-021) have no payload, and the
- * traces of a pending erasure stay hidden, so neither the append hook nor the backfill brings
+ * traces of a pending erasure stay hidden, so neither the append hook nor the rebuild brings
  * them back.
  */
 async function projectable(
@@ -99,17 +99,18 @@ async function projectable(
  * Projects the span events: one `span` row per event (per `seq`), with its child rows. Every
  * received span is kept (a duplicate has its own row; each reader picks the latest version inside its own query). The same event
  * projected again (a rebuild, an adapter change) overwrites its row and replaces its child rows.
+ * Returns the number of `span` rows written.
  */
 export async function projectEvents(
   tx: TenantTx,
   chain: LedgerContext,
   events: Event[],
-) {
+): Promise<number> {
   const spans = (await projectable(tx, chain, events)).map((e) => ({
     event: e,
     payload: spanEventSchema.parse(e.payload),
   }));
-  if (!spans.length) return;
+  if (!spans.length) return 0;
   const [rs, ss] = await Promise.all([
     latestStoredContent(
       tx,
@@ -177,6 +178,7 @@ export async function projectEvents(
       .returning({ id: span.id, seq: span.seq });
     await replaceLists(tx, chain, batch, written);
   }
+  return entries.length;
 }
 /** Columns a re-projection of a span event refreshes: all but its identity. */
 const refreshed = Object.fromEntries(
