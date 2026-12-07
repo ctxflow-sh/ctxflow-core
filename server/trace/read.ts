@@ -218,6 +218,12 @@ async function resolveAnchor(
   return { value, ref };
 }
 
+/**
+ * Keeps the latest receipt of each span: `span` holds one row per received span event, so a row
+ * counts only when no later `seq` of the same span exists. Evaluated for the rows a query already
+ * reads (an index lookup each, on `span_identity_idx`), never as a pass over the table.
+ */
+const latest = sql`not exists (select 1 from span later where later.tenant_id = span.tenant_id and later.project_id = span.project_id and later.environment_id = span.environment_id and later.trace_id = span.trace_id and later.span_id = span.span_id and later.seq > span.seq)`;
 /** Title of a trace over its spans (an aggregate): see `aggregate`. The sort and the cursor use it. */
 const traceTitle = sql`(array_agg(name order by (parent_span_id is not null), started_at nulls last, name collate "C"))[1]`;
 /** The text sort value of one span or one trace, the same as `spanValue` and `traceValue`. */
@@ -243,8 +249,8 @@ async function resolveTextAnchor(
   const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${parsed.traceRef} and received_at >= ${window.from}::timestamptz and received_at < ${window.to}::timestamptz`;
   const result = await tx.execute(
     type === "span"
-      ? sql`select ${normalized} as value from span where ${where} and span_ref=${parsed.spanRef}`
-      : sql`select ${normalized} as value from span where ${where} having count(*) > 0`,
+      ? sql`select ${normalized} as value from span where ${latest} and ${where} and span_ref=${parsed.spanRef}`
+      : sql`select ${normalized} as value from span where ${latest} and ${where} having count(*) > 0`,
   );
   const rows = z
     .array(z.object({ value: z.string().nullable() }))
@@ -440,7 +446,7 @@ export async function listSpans(
   const value = spanValue[query.sort],
     ref = sql`span_ref`;
   const result = await tx.execute(
-    sql`select ${spanColumns}, ${value} as "sortValue" from span where ${filters(chain, query, p.window)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+    sql`select ${spanColumns}, ${value} as "sortValue" from span where ${latest} and ${filters(chain, query, p.window)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
   const rows = z.array(spanRow.extend({ sortValue })).parse(result);
   const resultPage = pageResult(rows, p.limit, p.window, (last) =>
@@ -468,13 +474,11 @@ export async function listTraces(
 ) {
   const value = traceValue[query.sort],
     ref = sql`"traceRef"`;
-  const windowFilter = filters(
-    chain,
-    { limit: query.limit, sort: query.sort },
-    p.window,
-  );
+  // The spans of the candidate traces, each at its latest receipt (one sort of those rows, so the
+  // anti-join of `latest` does not run again for every candidate), then the received-time window.
+  const inWindow = sql`received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz`;
   const result = await tx.execute(
-    sql`with candidates as (select distinct trace_ref from span where ${filters(chain, query, p.window)}), grouped as (select ${aggregate} from span where ${windowFilter} and trace_ref in (select trace_ref from candidates) group by trace_ref) select *, ${value} as "sortValue" from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+    sql`with candidates as materialized (select distinct trace_ref from span where ${latest} and ${filters(chain, query, p.window)}), grouped as materialized (select ${aggregate} from (select distinct on (trace_id, span_id) * from span where tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref in (select trace_ref from candidates) order by trace_id, span_id, seq desc) latest_spans where ${inWindow} group by trace_ref) select *, ${value} as "sortValue" from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
   const rows = z.array(traceRow.extend({ sortValue })).parse(result);
   const resultPage = pageResult(rows, p.limit, p.window, (last) =>
@@ -580,7 +584,7 @@ export async function detail(
     .array(traceRow)
     .parse(
       await tx.execute(
-        sql`select ${aggregate} from span where ${where} group by trace_ref`,
+        sql`select ${aggregate} from span where ${latest} and ${where} group by trace_ref`,
       ),
     );
   if (!summary)
@@ -590,7 +594,7 @@ export async function detail(
         .array(spanRow)
         .parse(
           await tx.execute(
-            sql`select ${spanColumns} from span where ${where} and span_ref=${spanRef}`,
+            sql`select ${spanColumns} from span where ${latest} and ${where} and span_ref=${spanRef}`,
           ),
         )
     : [];
@@ -600,7 +604,7 @@ export async function detail(
     .array(spanRow)
     .parse(
       await tx.execute(
-        sql`select ${spanColumns} from span where ${where}${notWanted} order by span_id asc limit ${room + 1}`,
+        sql`select ${spanColumns} from span where ${latest} and ${where}${notWanted} order by span_id asc limit ${room + 1}`,
       ),
     );
   const spans: SpanSummary[] = [...wanted, ...rows.slice(0, room)].sort(
@@ -613,7 +617,7 @@ export async function detail(
   const found = parents.length
     ? z.array(z.object({ spanId: z.string() })).parse(
         await tx.execute(
-          sql`select span_id as "spanId" from span where ${where} and span_id in (${sql.join(
+          sql`select span_id as "spanId" from span where ${latest} and ${where} and span_id in (${sql.join(
             parents.map((parent) => sql`${parent}`),
             sql`, `,
           )})`,

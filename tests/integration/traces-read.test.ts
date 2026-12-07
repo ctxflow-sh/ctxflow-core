@@ -396,7 +396,7 @@ it("keeps the highest receipt sequence for duplicate and late spans", async () =
   ).toBe(true);
   const rows = await admin<
     { seq: string; name: string }[]
-  >`select seq, name from span where tenant_id = ${tenant.tenantId}`;
+  >`select seq, name from span where tenant_id = ${tenant.tenantId} and not exists (select 1 from span later where later.tenant_id = span.tenant_id and later.project_id = span.project_id and later.environment_id = span.environment_id and later.trace_id = span.trace_id and later.span_id = span.span_id and later.seq > span.seq)`;
   expect(rows).toHaveLength(1);
   expect(String(rows[0]?.seq)).toBe(String(events.at(-1)?.seq));
   expect(rows[0]?.name).toBe("latest");
@@ -952,7 +952,7 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
           );
           const changed = await admin<
             { name: string; service_name: string }[]
-          >`select name, service_name from span where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef} and received_at >= ${windowFrom}::timestamptz and received_at < ${windowTo}::timestamptz`;
+          >`select name, service_name from span where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef} and received_at >= ${windowFrom}::timestamptz and received_at < ${windowTo}::timestamptz and not exists (select 1 from span later where later.tenant_id = span.tenant_id and later.project_id = span.project_id and later.environment_id = span.environment_id and later.trace_id = span.trace_id and later.span_id = span.span_id and later.seq > span.seq)`;
           expect(changed).toMatchObject([
             { name: "zz-changed", service_name: "zz-service" },
           ]);

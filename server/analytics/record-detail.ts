@@ -139,8 +139,11 @@ interface Ancestry {
   origins: Map<number, AncestorRow>;
 }
 
+/** A row `p` of `span` counts only when it is the latest receipt of its span (the table keeps one row per received event). */
+const LATEST_P = sql`not exists (select 1 from span l where l.tenant_id = p.tenant_id and l.project_id = p.project_id and l.environment_id = p.environment_id and l.trace_id = p.trace_id and l.span_id = p.span_id and l.seq > p.seq)`;
+
 /**
- * The span ancestors of each write span (`span`, by parent id) in one walk, and from them
+ * The span ancestors of each write span (`span`, by parent id, the latest receipt) in one walk, and from them
  * the nearest call (the HTTP, database or MCP operation with the smallest distance; the transport
  * rows folded under a model or MCP call are not calls of their own) and the nearest incoming request
  * (a SERVER span with an HTTP method, or the server span of an MCP `tools/call`).
@@ -155,12 +158,12 @@ async function readAncestry(
       with recursive w(idx, trace_id, span_id) as (values ${keys}),
       anc as (
         select w.idx, w.trace_id, p.parent_span_id as span_id, 1 as depth
-        from w join span p on ${chainFilter("p", chain)}
+        from w join span p on ${chainFilter("p", chain)} and ${LATEST_P}
           and p.trace_id = w.trace_id and p.span_id = w.span_id
         where p.parent_span_id is not null
         union all
         select a.idx, a.trace_id, p.parent_span_id, a.depth + 1
-        from anc a join span p on ${chainFilter("p", chain)}
+        from anc a join span p on ${chainFilter("p", chain)} and ${LATEST_P}
           and p.trace_id = a.trace_id and p.span_id = a.span_id
         where p.parent_span_id is not null and a.depth < ${MAX_SPAN_DEPTH}
       ), calls as (
@@ -176,7 +179,7 @@ async function readAncestry(
         select distinct on (a.idx) a.idx, 'origin' as rel, a.depth, null::bigint as call_id,
                a.span_id, p.service_name, p.app_protocol, p.app_operation,
                p.app_target, p.app_status_code, p.status
-        from anc a join span p on ${chainFilter("p", chain)}
+        from anc a join span p on ${chainFilter("p", chain)} and ${LATEST_P}
           and p.trace_id = a.trace_id and p.span_id = a.span_id
         where p.kind = 'server'
           and (p.app_protocol = 'http' or (p.app_protocol = 'mcp' and p.app_operation = 'tools/call'))
