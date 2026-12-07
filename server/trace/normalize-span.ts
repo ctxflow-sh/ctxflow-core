@@ -1,12 +1,24 @@
 import type {
   span,
+  spanArtifactPair,
   spanArtifactRef,
   spanChunk,
   spanDocument,
+  spanEvent,
+  spanLink,
 } from "../db/schema";
+import { parseGraphqlType } from "../../shared/operation-access";
+import type { JsonValue } from "../ledger";
+import {
+  mergeLlmCalls,
+  mergeToolCalls,
+  mergeTurns,
+} from "../normalize/dedup-merge";
 import { boundKey, prepareDrafts } from "../normalize/keys";
 import { count, logEvent } from "../normalize/metrics";
 import type { AdapterRegistry } from "../normalize/registry";
+import { dialectOf } from "../normalize/runner";
+import { SpanIndex } from "../normalize/trace-index";
 import {
   Attributes,
   MalformedObserverSpan,
@@ -15,82 +27,48 @@ import {
   type ArtifactRefDraft,
   type Entities,
   type IndexEventDraft,
+  type OperationDraft,
+  type PayloadKeyValue,
   type SourceEventDraft,
   type StepDraft,
+  type ToolCallDraft,
   type ResourcePayload,
   type ScopePayload,
   type SpanPayload,
 } from "../normalize/types";
-import { nonEmpty } from "../normalize/values";
+import { nanoToDate, nanoToTimestamp, nonEmpty } from "../normalize/values";
 import { describeError } from "../utils/db-errors";
-import { requestOf } from "./request";
+import { requestOf, type RequestFacts } from "./request";
 
-/** The normalized columns of a `span` row (everything the span says about itself). */
-type SpanColumns = Pick<
-  typeof span.$inferInsert,
-  | "role"
-  | "dialect"
-  | "conversationKey"
-  | "conversationTitle"
-  | "endUserRef"
-  | "agentKey"
-  | "runtime"
-  | "llmProvider"
-  | "llmModel"
-  | "llmTokensIn"
-  | "llmTokensOut"
-  | "llmTokensCacheRead"
-  | "llmTokensCacheWrite"
-  | "llmTokensReasoning"
-  | "toolName"
-  | "toolKind"
-  | "toolSide"
-  | "toolCallId"
-  | "toolRemote"
-  | "toolServer"
-  | "toolDeclaredOp"
-  | "appProtocol"
-  | "appOperation"
-  | "appHost"
-  | "appPort"
-  | "appTarget"
-  | "appTargetTemplate"
-  | "appSystem"
-  | "appStatusCode"
-  | "appAccess"
-  | "stepName"
-  | "stepAttempt"
-  | "stepDerivation"
-  | "stepStatus"
-  | "pipelineRef"
-  | "pipelineName"
-  | "pipelineParentRef"
-  | "stepVersionLabel"
-  | "stepVersionHash"
-  | "obsOp"
-  | "obsLevel"
-  | "obsEventId"
-  | "obsObservedAt"
-  | "obsSince"
-  | "obsPollIntervalS"
-  | "obsConfigVersion"
-  | "obsResync"
-  | "obsVersion"
-  | "obsIndexName"
-  | "obsChunkId"
-  | "obsTextHash"
-  | "obsSourceName"
-  | "obsSourceId"
-  | "obsSourceVersion"
-  | "obsSourceHash"
-  | "obsSourceKind"
-  | "obsEtag"
-  | "obsLastModified"
-  | "obsSize"
-  | "obsIdMode"
-  | "obsChunkerVersion"
-  | "obsEmbedModel"
-  | "obsDataSource"
+/**
+ * The columns `normalizeSpan` fills: every column of `span` but the identity of the row and what the
+ * span event itself carries (names, times, status), which `projectEvents` writes. All are required
+ * (`null` when the span does not say), so a rebuild overwrites a column an adapter no longer fills.
+ */
+type SpanColumns = Required<
+  Omit<
+    typeof span.$inferInsert,
+    | "id"
+    | "tenantId"
+    | "projectId"
+    | "environmentId"
+    | "traceId"
+    | "spanId"
+    | "traceRef"
+    | "spanRef"
+    | "parentSpanId"
+    | "name"
+    | "kind"
+    | "serviceName"
+    | "scopeName"
+    | "scopeVersion"
+    | "startedAt"
+    | "endedAt"
+    | "receivedAt"
+    | "durationMs"
+    | "status"
+    | "seq"
+  >
 >;
 
 /** A row of `span_document`, before the span id is known. */
@@ -118,17 +96,43 @@ type SpanArtifactRefValues = Pick<
   | "versionHash"
 >;
 
+/** A row of `span_artifact_pair`, before the span id is known. */
+type SpanArtifactPairValues = Pick<
+  typeof spanArtifactPair.$inferInsert,
+  "inputPosition" | "outputPosition"
+>;
+
 /** A row of `span_chunk`, before the span id is known. */
 type SpanChunkValues = Pick<
   typeof spanChunk.$inferInsert,
   "position" | "chunkId" | "textHash"
 >;
 
+/** A row of `span_link`, before the span id is known. */
+type SpanLinkValues = Pick<
+  typeof spanLink.$inferInsert,
+  "position" | "linkedTraceId" | "linkedSpanId" | "traceState" | "attributes"
+>;
+
+/** A row of `span_event`, before the span id is known. */
+type SpanEventValues = Pick<
+  typeof spanEvent.$inferInsert,
+  | "position"
+  | "name"
+  | "time"
+  | "exceptionType"
+  | "exceptionMessage"
+  | "attributes"
+>;
+
 export interface NormalizedSpan {
   columns: SpanColumns;
   documents: SpanDocumentValues[];
   artifactRefs: SpanArtifactRefValues[];
+  artifactPairs: SpanArtifactPairValues[];
   chunks: SpanChunkValues[];
+  links: SpanLinkValues[];
+  events: SpanEventValues[];
 }
 
 /** What `normalizeSpan` reads: one span event with its resource and scope. */
@@ -150,6 +154,19 @@ export function spanKindName(kind: number): string {
   );
 }
 
+/** Latest year Postgres reads from an ISO string with a four digit year. */
+const MAX_MICROS = 253_402_300_800_000_000n;
+
+/**
+ * An OTLP nanosecond timestamp as RFC 3339 UTC text with microseconds (a JS `Date` keeps only
+ * milliseconds). Null when it is not a number, is 0 (the span did not say) or is past year 9999.
+ */
+export function timestampOf(nano: string): string | null {
+  if (!/^\d+$/.test(nano)) return null;
+  const micros = BigInt(nano) / 1_000n;
+  return micros === 0n || micros >= MAX_MICROS ? null : nanoToTimestamp(nano);
+}
+
 /** An event the edge observer reported (`ctxflow.observe.*`), not one derived from a pipeline span. */
 const isObserved = (e: { origin: "observer" | "pipeline" }): boolean =>
   e.origin === "observer";
@@ -157,13 +174,16 @@ const first = <T>(values: readonly (T | undefined)[]): T | undefined =>
   values.find((v) => v !== undefined);
 const orNull = <T>(value: T | undefined): T | null => value ?? null;
 
-/** Counts and logs a failing adapter; same event as the normalizer's, so one alert covers both. */
+/**
+ * Counts and logs a failing adapter. The counter has its own name (`span_append_adapter_failures`):
+ * the normalizer counts the same failure again as `adapter_failures`, so one counter would count it twice.
+ */
 function reportAdapterFailure(
   adapter: Pick<Adapter, "name" | "version">,
   seq: number,
   error: unknown,
 ): void {
-  count(`adapter_failures.${adapter.name}@${adapter.version}`);
+  count(`span_append_adapter_failures.${adapter.name}@${adapter.version}`);
   logEvent(
     "warn",
     "normalize.adapter_failed",
@@ -182,14 +202,14 @@ function reportAdapterFailure(
   );
 }
 
-/** The artifacts of one side of a step, one row per element. */
+/** The artifacts of one side of a step, one row per element at the place the span declared. */
 const refRows = (
   direction: "input" | "output",
   refs: readonly ArtifactRefDraft[],
 ): SpanArtifactRefValues[] =>
-  refs.map((r, position) => ({
+  refs.map((r, i) => ({
     direction,
-    position,
+    position: r.slot ?? i,
     artifactKind: r.kind,
     artifactRef: r.ref,
     versionLabel: orNull(r.versionLabel),
@@ -210,6 +230,7 @@ function stepColumns(
   step: StepDraft | undefined,
 ): Pick<
   SpanColumns,
+  | "stepKind"
   | "stepName"
   | "stepAttempt"
   | "stepDerivation"
@@ -219,9 +240,18 @@ function stepColumns(
   | "pipelineParentRef"
   | "stepVersionLabel"
   | "stepVersionHash"
+  | "stepSourceId"
+  | "stepIdMode"
+  | "stepChunkerVersion"
+  | "stepEmbedModel"
+  | "stepTruncated"
+  | "stepIgnored"
 > {
   const declared = step?.declared ?? {};
+  const sourceId = declaredText(declared, "source_id");
+  const ignored = declared["ignored"];
   return {
+    stepKind: orNull(step?.kind),
     stepName: orNull(step?.name),
     stepAttempt: orNull(step?.attempt),
     stepDerivation: orNull(step?.derivation),
@@ -231,6 +261,13 @@ function stepColumns(
     pipelineParentRef: orNull(step?.pipeline?.parentRef),
     stepVersionLabel: orNull(declaredText(declared, "source_version")),
     stepVersionHash: orNull(declaredText(declared, "source_hash")),
+    // Bounded as `index_event.source_id` and `source_event.source_id` store it: the tables join on it.
+    stepSourceId: sourceId === undefined ? null : boundKey(sourceId),
+    stepIdMode: orNull(declaredText(declared, "id_mode")),
+    stepChunkerVersion: orNull(declaredText(declared, "chunker_version")),
+    stepEmbedModel: orNull(declaredText(declared, "embed_model")),
+    stepTruncated: step === undefined ? null : declared["truncated"] === true,
+    stepIgnored: Array.isArray(ignored) ? ignored : null,
   };
 }
 
@@ -242,9 +279,15 @@ function observedColumns(
   index: IndexEventDraft | undefined,
   source: SourceEventDraft | undefined,
   record: SourceEventDraft | undefined,
+  isRecordWrite: boolean,
 ): Pick<SpanColumns, Extract<keyof SpanColumns, `obs${string}`>> {
   const event = index ?? source;
+  let kind: "index_event" | "source_event" | "record_write" | null = null;
+  if (index !== undefined) kind = "index_event";
+  else if (source !== undefined) kind = "source_event";
+  else if (isRecordWrite) kind = "record_write";
   return {
+    obsKind: kind,
     obsOp: orNull(event?.op),
     obsLevel: orNull(event?.level),
     obsEventId: orNull(event?.eventId),
@@ -272,11 +315,100 @@ function observedColumns(
   };
 }
 
+/** An attribute list as a JSON object (the first value of a key wins); null when it is empty. */
+function attributesJson(list: readonly PayloadKeyValue[]): JsonValue | null {
+  const attributes = new Attributes(list);
+  const entries = [...attributes.keys()].flatMap((key) => {
+    const value = attributes.json(key);
+    return value === undefined ? [] : [[key, value] as const];
+  });
+  return entries.length === 0 ? null : Object.fromEntries(entries);
+}
+
+/** The links of the span, as the ledger keeps them. */
+const linkRows = (span: SpanPayload): SpanLinkValues[] =>
+  span.links.map((l, position) => ({
+    position,
+    linkedTraceId: l.traceId,
+    linkedSpanId: l.spanId,
+    traceState: nonEmpty(l.traceState) ?? null,
+    attributes: attributesJson(l.attributes),
+  }));
+
+/** The events of the span, as the ledger keeps them (content attributes are not there). */
+const eventRows = (span: SpanPayload): SpanEventValues[] =>
+  span.events.map((e, position) => {
+    const attributes = new Attributes(e.attributes);
+    return {
+      position,
+      name: e.name,
+      time: timestampOf(e.timeUnixNano),
+      exceptionType: orNull(nonEmpty(attributes.string("exception.type"))),
+      exceptionMessage: orNull(
+        nonEmpty(attributes.string("exception.message")),
+      ),
+      attributes: attributesJson(e.attributes),
+    };
+  });
+
+/**
+ * The side of a tool call: a side that is only a default (`sideInferred`) does not count when
+ * another draft of the span says it.
+ */
+function sideOf(
+  tools: readonly ToolCallDraft[],
+  merged: ToolCallDraft | undefined,
+  index: SpanIndex,
+): ToolCallDraft["side"] | undefined {
+  const declared = tools.filter((t) => t.sideInferred !== true);
+  return declared.length === 0
+    ? merged?.side
+    : mergeToolCalls(declared, index).side;
+}
+
+/** The `app_*` columns that come from the call the span makes or the request it serves. */
+function appColumns(
+  op: OperationDraft | undefined,
+  request: RequestFacts,
+  spanAttributes: Attributes,
+): Pick<SpanColumns, Extract<keyof SpanColumns, `app${string}`>> {
+  return {
+    appProtocol: orNull(op?.protocol ?? request.appProtocol),
+    appOperation: orNull(op?.operation ?? request.appOperation),
+    appHost: orNull(op?.host),
+    appPort: orNull(op?.port),
+    appTarget: orNull(op?.target ?? request.appTarget),
+    appTargetTemplate: orNull(op?.targetTemplate),
+    appSystem: orNull(op?.system),
+    appStatusCode: orNull(op?.statusCode ?? request.appStatusCode),
+    appAccess: orNull(op?.access),
+    appScheme: orNull(op?.scheme),
+    // A request the span serves (`requestOf`) is a SERVER span.
+    appSide: orNull(
+      op?.side ?? (request.appProtocol === null ? undefined : "server"),
+    ),
+    appTemplateDerived: orNull(op?.templateDerived),
+    appServer: orNull(op?.serverName),
+    appDeclaredOp: orNull(op?.declaredOperation),
+    appAccessBasis: orNull(op?.accessBasis),
+    appProtocolCall: orNull(op?.protocolCall),
+    appGraphqlType: orNull(
+      op?.graphqlType ??
+        parseGraphqlType(spanAttributes.string("graphql.operation.type")),
+    ),
+    appStatus: orNull(op?.status),
+    appAdapter: orNull(op?.prov.adapter),
+  };
+}
+
 /**
  * Normalizes one span: runs the adapters the registry selects for it and reads the typed columns
- * and the documents off their drafts. Pure and per span: what needs other spans (turn root, pairing,
- * step scope, merging) is not here. A failing adapter is skipped, as the normalizer does: the append
- * must not fail because of it. Cache and reasoning tokens are sub-counts of the input and output ones: stored as the span reports them.
+ * and the child rows off their drafts. Pure and per span: what needs other spans (turn root, pairing,
+ * step scope, clusters) is not here. When several adapters describe the span, each family is merged
+ * with the merge the normalizer applies (`mergeTurns`, `mergeLlmCalls`, `mergeToolCalls`) over a
+ * trace that holds only this span. A failing adapter is skipped, as the normalizer does: the append
+ * must not fail because of it. Cache and reasoning tokens are sub-counts of the input and output
+ * ones: stored as the span reports them.
  */
 export function normalizeSpan(
   registry: AdapterRegistry,
@@ -288,87 +420,62 @@ export function normalizeSpan(
     spanAttributes,
     resourceAttributes: new Attributes(input.resource.attributes),
   };
-  const outputs: { adapter: string; out: Entities }[] = [];
-  for (const adapter of registry.select(adapterInput)) {
+  const selected = registry.select(adapterInput);
+  const outputs: Entities[] = [];
+  for (const adapter of selected) {
     try {
-      outputs.push({
-        adapter: adapter.name,
-        out: prepareDrafts(
-          adapter.normalize(adapterInput),
-          input.seq,
-          input.span,
-        ),
-      });
+      outputs.push(
+        prepareDrafts(adapter.normalize(adapterInput), input.seq, input.span),
+      );
     } catch (error) {
       // Same rule as the normalizer: the span keeps what the other adapters say, and the
       // failure is reported (names and counts only, never a payload).
       reportAdapterFailure(adapter, input.seq, error);
     }
   }
-  const turns = outputs.flatMap((o) => o.out.turns);
-  const llmCalls = outputs.flatMap((o) => o.out.llmCalls);
-  const tools = outputs.flatMap((o) => o.out.toolCalls);
-  const operations = outputs.flatMap((o) => o.out.operations);
-  const conversations = outputs.flatMap((o) => o.out.conversations);
-  const principals = outputs.flatMap((o) => o.out.principals);
-  const agents = outputs.flatMap((o) => o.out.agents);
+  const turns = outputs.flatMap((o) => o.turns);
+  const llmCalls = outputs.flatMap((o) => o.llmCalls);
+  const tools = outputs.flatMap((o) => o.toolCalls);
+  const operations = outputs.flatMap((o) => o.operations);
+  const conversations = outputs.flatMap((o) => o.conversations);
+  const principals = outputs.flatMap((o) => o.principals);
+  const agents = outputs.flatMap((o) => o.agents);
+  const steps = outputs.flatMap((o) => o.steps);
   const request = requestOf(
     spanKindName(input.span.kind),
     input.span.name,
     spanAttributes,
   );
 
-  // The role, and the adapter that decided it. A turn that reads as an agent wins over a
-  // chain candidate, a model call over a tool, and an app call comes last.
-  const decided = (
-    role: string,
-    pick: (o: Entities) => unknown[],
-  ): { role: string; adapter?: string } | undefined => {
-    const found = outputs.find((o) => pick(o.out).length > 0);
-    return found === undefined ? undefined : { role, adapter: found.adapter };
-  };
-  const toolRole = tools[0]?.kind;
-  const step = outputs.flatMap((o) => o.out.steps)[0];
-  const indexEvent = outputs.flatMap((o) => o.out.indexEvents).find(isObserved);
-  const sourceEvent = outputs
-    .flatMap((o) => o.out.sourceEvents)
-    .find(isObserved);
+  // The merges rank drafts by the depth of their span: the trace is this span alone.
+  const index = new SpanIndex([
+    {
+      spanId: input.span.spanId,
+      parentSpanId: input.span.parentSpanId,
+      startedAt: nanoToDate(input.span.startTimeUnixNano),
+      endedAt: nanoToDate(input.span.endTimeUnixNano),
+      kind: input.span.kind,
+    },
+  ]);
+  const turn =
+    turns[0] === undefined ? undefined : mergeTurns(turns, index, turns[0]);
+  const llm =
+    llmCalls.length === 0 ? undefined : mergeLlmCalls(llmCalls, index);
+  const tool = tools.length === 0 ? undefined : mergeToolCalls(tools, index);
+  const step = steps[0];
+  const indexEvent = outputs.flatMap((o) => o.indexEvents).find(isObserved);
+  const sourceEvent = outputs.flatMap((o) => o.sourceEvents).find(isObserved);
   const recordEvent = outputs
-    .flatMap((o) => o.out.sourceEvents)
+    .flatMap((o) => o.sourceEvents)
     .find((e) => e.kind === "record");
-  const pipelineSpan = outputs.flatMap((o) => o.out.pipelineSpans)[0];
-  const role =
-    decided("turn_agent", (o) => o.turns.filter((t) => t.kind === "agent")) ??
-    decided("llm", (o) => o.llmCalls) ??
-    (toolRole === undefined
-      ? undefined
-      : decided(toolRole, (o) => o.toolCalls)) ??
-    decided("turn_chain", (o) => o.turns) ??
-    decided("index_event", (o) => o.indexEvents.filter(isObserved)) ??
-    decided("source_event", (o) => o.sourceEvents.filter(isObserved)) ??
-    decided("record_write", (o) =>
-      o.steps.filter((st) => st.kind === "data-write"),
-    ) ??
-    decided("pipeline", (o) => o.steps.filter((st) => st.kind === "run")) ??
-    decided("step", (o) => o.steps) ??
-    (operations[0] === undefined
-      ? undefined
-      : decided(`app_${operations[0].protocol}`, (o) => o.operations)) ??
-    (request.appProtocol === null
-      ? undefined
-      : { role: `app_${request.appProtocol}` });
-
-  const usage = [...llmCalls, ...turns];
-  const tool = tools[0];
+  const pipelineSpan = outputs.flatMap((o) => o.pipelineSpans)[0];
   const op = operations[0];
   const callId = nonEmpty(spanAttributes.string("gen_ai.tool.call.id"));
 
   const columns: SpanColumns = {
-    role: role?.role ?? "other",
-    dialect: orNull(role?.adapter),
     conversationKey: orNull(
       first(conversations.map((c) => c.conversationKey)) ??
-        first(turns.map((t) => t.conversationKey)),
+        turn?.conversationKey,
     ),
     conversationTitle: orNull(first(conversations.map((c) => c.title))),
     endUserRef: orNull(
@@ -376,40 +483,52 @@ export function normalizeSpan(
         first(conversations.map((c) => c.userRef)),
     ),
     agentKey: orNull(
-      first(agents.map((a) => a.serviceName)) ??
-        first(turns.map((t) => t.serviceName)),
+      first(agents.map((a) => a.serviceName)) ?? turn?.serviceName,
     ),
+    agentName: orNull(first(agents.map((a) => a.name))),
     runtime: orNull(first(agents.map((a) => a.runtime))),
-    llmProvider: orNull(first(usage.map((u) => u.provider))),
-    llmModel: orNull(first(usage.map((u) => u.model))),
-    llmTokensIn: orNull(first(usage.map((u) => u.tokensIn))),
-    llmTokensOut: orNull(first(usage.map((u) => u.tokensOut))),
-    llmTokensCacheRead: orNull(first(usage.map((u) => u.tokensCacheRead))),
-    llmTokensCacheWrite: orNull(first(usage.map((u) => u.tokensCacheWrite))),
-    llmTokensReasoning: orNull(first(usage.map((u) => u.tokensReasoning))),
+    turnKind: orNull(turn?.kind),
+    turnStatus: orNull(turn?.status),
+    turnConfidence: orNull(turn?.prov.confidence),
+    turnAdapter: orNull(turn?.prov.adapter),
+    llmOperation: orNull(llm?.operation),
+    llmConfidence: orNull(llm?.prov.confidence),
+    transportDialect: orNull(dialectOf(adapterInput, selected)),
+    llmProvider: orNull(llm?.provider ?? turn?.provider),
+    llmModel: orNull(llm?.model ?? turn?.model),
+    llmTokensIn: orNull(llm?.tokensIn ?? turn?.tokensIn),
+    llmTokensOut: orNull(llm?.tokensOut ?? turn?.tokensOut),
+    llmTokensCacheRead: orNull(llm?.tokensCacheRead ?? turn?.tokensCacheRead),
+    llmTokensCacheWrite: orNull(
+      llm?.tokensCacheWrite ?? turn?.tokensCacheWrite,
+    ),
+    llmTokensReasoning: orNull(llm?.tokensReasoning ?? turn?.tokensReasoning),
     toolName: orNull(tool?.toolName),
     toolKind: orNull(tool?.kind),
-    toolSide: orNull(tool?.side),
+    toolSide: orNull(sideOf(tools, tool, index)),
     toolCallId: tool === undefined ? null : orNull(callId),
     toolRemote: orNull(tool?.remote),
     toolServer: orNull(tool?.serverName),
     toolDeclaredOp: orNull(tool?.declaredOperation),
-    appProtocol: orNull(op?.protocol ?? request.appProtocol),
-    appOperation: orNull(op?.operation ?? request.appOperation),
-    appHost: orNull(op?.host),
-    appPort: orNull(op?.port),
-    appTarget: orNull(op?.target ?? request.appTarget),
-    appTargetTemplate: orNull(op?.targetTemplate),
-    appSystem: orNull(op?.system),
-    appStatusCode: orNull(op?.statusCode ?? request.appStatusCode),
-    appAccess: orNull(op?.access),
+    toolStatus: orNull(tool?.status),
+    toolConfidence: orNull(tool?.prov.confidence),
+    toolAdapter: orNull(tool?.prov.adapter),
+    toolSideInferred:
+      tool === undefined ? null : tools.every((t) => t.sideInferred === true),
+    pairId: orNull(tool?.pairId ?? op?.pairId),
+    ...appColumns(op, request, spanAttributes),
     ...stepColumns(step),
-    ...observedColumns(indexEvent, sourceEvent, recordEvent),
+    ...observedColumns(
+      indexEvent,
+      sourceEvent,
+      recordEvent,
+      steps.some((st) => st.kind === "data-write"),
+    ),
   };
 
   // One document per rank: the first adapter that names it keeps it.
   const byRank = new Map<number, SpanDocumentValues>();
-  for (const item of outputs.flatMap((o) => o.out.contextItems)) {
+  for (const item of outputs.flatMap((o) => o.contextItems)) {
     if (byRank.has(item.rank)) continue;
     byRank.set(item.rank, {
       rank: item.rank,
@@ -423,10 +542,33 @@ export function normalizeSpan(
       identified: item.identified ?? true,
     });
   }
-  const artifactRefs = [
+  const documentRef = step?.document;
+  const artifactRefs: SpanArtifactRefValues[] = [
     ...refRows("input", step?.inputs ?? []),
     ...refRows("output", step?.outputs ?? []),
+    // The document the C1 keys of an upsert name (the unobserved link).
+    ...(documentRef === undefined
+      ? []
+      : [
+          {
+            direction: "document",
+            position: 0,
+            artifactKind: documentRef.kind,
+            artifactRef: documentRef.ref,
+            versionLabel: orNull(documentRef.versionLabel),
+            versionHash: orNull(documentRef.hash),
+          },
+        ]),
   ];
+  // The pairs of an explicit derivation, at the places of their two ends; a repeated pair is one row.
+  const pairs = new Map<string, SpanArtifactPairValues>();
+  for (const { input: from, output: to } of step?.pairs ?? []) {
+    if (from.slot === undefined || to.slot === undefined) continue;
+    pairs.set(`${from.slot}:${to.slot}`, {
+      inputPosition: from.slot,
+      outputPosition: to.slot,
+    });
+  }
   // One chunk per declared id: a place with no id has no row, and keeps its text hash position.
   const chunks = (pipelineSpan?.ids ?? []).flatMap(
     (id, position): SpanChunkValues[] =>
@@ -444,6 +586,9 @@ export function normalizeSpan(
     columns,
     documents: [...byRank.values()].sort((a, b) => a.rank - b.rank),
     artifactRefs,
+    artifactPairs: [...pairs.values()],
     chunks,
+    links: linkRows(input.span),
+    events: eventRows(input.span),
   };
 }

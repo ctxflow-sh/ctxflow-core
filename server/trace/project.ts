@@ -3,9 +3,12 @@ import {
   endUserErasureTrace,
   evidenceEvent,
   span,
+  spanArtifactPair,
   spanArtifactRef,
   spanChunk,
   spanDocument,
+  spanEvent,
+  spanLink,
   spanRebuildCursor,
 } from "../db/schema";
 import {
@@ -24,6 +27,7 @@ import {
 import {
   normalizeSpan,
   spanKindName,
+  timestampOf,
   type NormalizedSpan,
 } from "./normalize-span";
 import { spanLinkOf } from "./refs";
@@ -44,12 +48,6 @@ export const chainCursor = (c: LedgerContext) =>
     eq(spanRebuildCursor.projectId, c.projectId),
     eq(spanRebuildCursor.environmentId, c.environmentId),
   );
-function time(value: string): Date | null {
-  if (!/^\d+$/.test(value)) return null;
-  const ms = BigInt(value) / BigInt(1000000);
-  if (ms === BigInt(0) || ms > BigInt(8640000000000000)) return null;
-  return new Date(Number(ms));
-}
 function duration(start: string, end: string): number | null {
   if (!/^\d+$/.test(start) || !/^\d+$/.test(end)) return null;
   const a = BigInt(start),
@@ -96,7 +94,11 @@ async function projectable(
   );
   return live.filter((e) => e.traceId === null || !erased.has(e.traceId));
 }
-/** Project safe span metadata, keeping the latest receipt for each span. */
+/**
+ * Projects the span events: one `span` row per event (per `seq`), with its child rows. Every
+ * received span is kept (a duplicate has its own row; `v_span` gives the latest). The same event
+ * projected again (a rebuild, an adapter change) overwrites its row and replaces its child rows.
+ */
 export async function projectEvents(
   tx: TenantTx,
   chain: LedgerContext,
@@ -127,15 +129,7 @@ export async function projectEvents(
   const scopes = new Map(
     ss.map((r) => [r.hash, scopePayloadSchema.parse(r.payload)]),
   );
-  // The latest receipt of each span is the one written: only it is normalized.
-  const winners = new Map<string, (typeof spans)[number]>();
-  for (const item of spans) {
-    const key = `${item.payload.span.traceId}:${item.payload.span.spanId}`;
-    if ((winners.get(key)?.event.seq ?? -1) < item.event.seq)
-      winners.set(key, item);
-  }
-  const latest = new Map<string, Projected>();
-  for (const { event, payload } of winners.values()) {
+  const entries: Projected[] = spans.map(({ event, payload }) => {
     const resource = resources.get(payload.resource_hash),
       scope = scopes.get(payload.scope_hash),
       s = payload.span;
@@ -160,51 +154,35 @@ export async function projectEvents(
         new Attributes(resource.attributes).string("service.name") ?? null,
       scopeName: scope.name || null,
       scopeVersion: scope.version || null,
-      startedAt: time(s.startTimeUnixNano),
-      endedAt: time(s.endTimeUnixNano),
+      startedAt: timestampOf(s.startTimeUnixNano),
+      endedAt: timestampOf(s.endTimeUnixNano),
       receivedAt: event.receivedAt,
       durationMs: duration(s.startTimeUnixNano, s.endTimeUnixNano),
       status: ["unset", "ok", "error"][s.status.code] ?? "unset",
       seq: event.seq,
       ...columns,
     };
-    latest.set(`${s.traceId}:${s.spanId}`, { row, ...lists });
-  }
-  const entries = [...latest.values()];
+    return { row, ...lists };
+  });
   for (let i = 0; i < entries.length; i += 200) {
     const batch = entries.slice(i, i + 200);
     const written = await tx
       .insert(span)
       .values(batch.map((e) => e.row))
       .onConflictDoUpdate({
-        target: [
-          span.tenantId,
-          span.projectId,
-          span.environmentId,
-          span.traceId,
-          span.spanId,
-        ],
+        target: [span.tenantId, span.projectId, span.environmentId, span.seq],
         set: refreshed,
-        // Equal seq: the same event projected again (a cursor reset) refreshes its row.
-        setWhere: sql`${span.seq} <= excluded.seq`,
       })
-      .returning({ id: span.id, traceId: span.traceId, spanId: span.spanId });
+      .returning({ id: span.id, seq: span.seq });
     await replaceLists(tx, chain, batch, written);
   }
 }
-/** Columns a re-projection of a span refreshes: all but its identity. */
+/** Columns a re-projection of a span event refreshes: all but its identity. */
 const refreshed = Object.fromEntries(
   Object.entries(getTableColumns(span))
     .filter(
       ([key]) =>
-        ![
-          "id",
-          "tenantId",
-          "projectId",
-          "environmentId",
-          "traceId",
-          "spanId",
-        ].includes(key),
+        !["id", "tenantId", "projectId", "environmentId", "seq"].includes(key),
     )
     .map(([key, column]) => [key, sql.raw(`excluded."${column.name}"`)]),
 );
@@ -213,24 +191,30 @@ type Projected = { row: typeof span.$inferInsert } & Omit<
   NormalizedSpan,
   "columns"
 >;
-/**
- * Replaces the child rows (documents, artifact references, chunks) of the spans that were written
- * (a span kept as it was, because a newer receipt holds its row, keeps its rows too).
- */
+/** Rows per insert of a child table. */
+const CHILD_BATCH = 1000;
+/** Inserts `rows` into `table` in slices. */
+async function insertRows<T extends object>(
+  tx: TenantTx,
+  table: Parameters<TenantTx["insert"]>[0],
+  rows: T[],
+) {
+  for (let i = 0; i < rows.length; i += CHILD_BATCH)
+    await tx.insert(table).values(rows.slice(i, i + CHILD_BATCH));
+}
+/** Replaces the child rows (documents, artifacts, pairs, chunks, links, events) of the span rows that were written. */
 async function replaceLists(
   tx: TenantTx,
   chain: LedgerContext,
   batch: Projected[],
-  written: { id: number; traceId: string; spanId: string }[],
+  written: { id: number; seq: number }[],
 ) {
   if (!written.length) return;
-  const byKey = new Map(
-    batch.map((e) => [`${e.row.traceId}:${e.row.spanId}`, e]),
-  );
+  const bySeq = new Map(batch.map((e) => [e.row.seq, e]));
   const ids = written.map((w) => w.id);
   const rowsOf = <T extends object>(pick: (e: Projected) => T[]) =>
     written.flatMap((w) => {
-      const entry = byKey.get(`${w.traceId}:${w.spanId}`);
+      const entry = bySeq.get(w.seq);
       return (entry === undefined ? [] : pick(entry)).map((v) => ({
         ...chain,
         ...v,
@@ -239,16 +223,42 @@ async function replaceLists(
     });
   await tx.delete(spanDocument).where(inArray(spanDocument.spanId, ids));
   await tx.delete(spanArtifactRef).where(inArray(spanArtifactRef.spanId, ids));
+  await tx
+    .delete(spanArtifactPair)
+    .where(inArray(spanArtifactPair.spanId, ids));
   await tx.delete(spanChunk).where(inArray(spanChunk.spanId, ids));
-  const documents = rowsOf((e) => e.documents);
-  for (let i = 0; i < documents.length; i += 1000)
-    await tx.insert(spanDocument).values(documents.slice(i, i + 1000));
-  const refs = rowsOf((e) => e.artifactRefs);
-  for (let i = 0; i < refs.length; i += 1000)
-    await tx.insert(spanArtifactRef).values(refs.slice(i, i + 1000));
-  const chunks = rowsOf((e) => e.chunks);
-  for (let i = 0; i < chunks.length; i += 1000)
-    await tx.insert(spanChunk).values(chunks.slice(i, i + 1000));
+  await tx.delete(spanLink).where(inArray(spanLink.spanId, ids));
+  await tx.delete(spanEvent).where(inArray(spanEvent.spanId, ids));
+  await insertRows(
+    tx,
+    spanDocument,
+    rowsOf((e) => e.documents),
+  );
+  await insertRows(
+    tx,
+    spanArtifactRef,
+    rowsOf((e) => e.artifactRefs),
+  );
+  await insertRows(
+    tx,
+    spanArtifactPair,
+    rowsOf((e) => e.artifactPairs),
+  );
+  await insertRows(
+    tx,
+    spanChunk,
+    rowsOf((e) => e.chunks),
+  );
+  await insertRows(
+    tx,
+    spanLink,
+    rowsOf((e) => e.links),
+  );
+  await insertRows(
+    tx,
+    spanEvent,
+    rowsOf((e) => e.events),
+  );
 }
 /** Build the atomic append hook for a chain's projection and cursor. */
 export function projectionHook(chain: LedgerContext): AppendHook {
