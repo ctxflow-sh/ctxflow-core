@@ -199,14 +199,14 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await expect(page.getByTestId("lineage-graph")).toHaveCount(0);
 
   // Cross-view links: turn -> root span in the trace explorer -> turn, and call -> its span. The
-  // expected refs are read from SQL (`span_projection` holds the hashed refs; `turn` and
+  // expected refs are read from SQL (`span` holds the hashed refs; `turn` and
   // `tool_call` hold the raw ids).
   await test.step("turn and tool call link to their spans in the trace explorer", async () => {
     const [rootSpan] = await admin<
       { trace_ref: string; span_ref: string; name: string }[]
     >`
       select sp.trace_ref, sp.span_ref, sp.name
-      from turn t join span_projection sp
+      from turn t join span sp
         on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
        and sp.environment_id = t.environment_id
        and sp.trace_id = t.trace_id and sp.span_id = t.root_span_id
@@ -217,7 +217,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       select sp.span_ref, sp.name
       from turn t
       join tool_call c on c.turn_id = t.id
-      join span_projection sp
+      join span sp
         on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
        and sp.environment_id = t.environment_id
        and sp.trace_id = t.trace_id and sp.span_id = c.span_ref

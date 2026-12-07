@@ -1,7 +1,7 @@
 import type { SpanLink } from "#shared/trace-read";
 import { stableRef } from "../utils/ref";
 
-/** `span_projection.trace_ref`: the hashed ref of a raw OTel trace id. */
+/** `span.trace_ref`: the hashed ref of a raw OTel trace id. */
 export function traceRefOf(environmentId: string, traceId: string): string {
   return stableRef(environmentId, traceId);
 }

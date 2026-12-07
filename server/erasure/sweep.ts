@@ -2,7 +2,7 @@
  * Second half of the end-user erasure (ADR-021): the requests past their grace period. The
  * database lists what is due and does each step itself (`ctxflow_erasure_due`, `_step`, `_finish`:
  * SECURITY DEFINER, owner `ctxflow_purger`, migration 0079). A step tombstones at most
- * `ERASURE_BATCH` ledger rows (or deletes that many `span_text` or `span_projection` rows), so a
+ * `ERASURE_BATCH` ledger rows (or deletes that many `span_text` or `span` rows), so a
  * big erasure takes many short transactions across runs. When a step reports nothing left, the
  * derived data of the affected environments is rebuilt (`resetNormalization`, then
  * `requestNormalize`, as the cancel does: it may hold traces the request did not see) and

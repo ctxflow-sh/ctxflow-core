@@ -8,7 +8,7 @@
  * Search, request and sweep all use it. A span of the user appended while the request is pending
  * adds its trace to the request's list in the same transaction (a trigger), so it is hidden at once.
  *
- * Request: one transaction records the request, lists the traces, deletes their `span_projection`
+ * Request: one transaction records the request, lists the traces, deletes their `span`
  * rows and the derived rows of those traces only (`derived.ts`), and settles the aggregates they
  * touched. The data of other users is never touched: it stays visible with no rebuild. The
  * normalizer and the projection skip a pending erasure's traces. `span_text` and the ledger payloads
@@ -307,7 +307,7 @@ export async function cancelErasure(
   };
 }
 
-/** Projects the span events of `traceIds` again (the request deleted their `span_projection` rows). */
+/** Projects the span events of `traceIds` again (the request deleted their `span` rows). */
 async function reproject(
   tx: TenantTx,
   chain: Scope & { environmentId: string },

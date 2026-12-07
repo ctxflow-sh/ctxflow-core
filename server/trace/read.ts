@@ -243,8 +243,8 @@ async function resolveTextAnchor(
   const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${parsed.traceRef} and received_at >= ${window.from}::timestamptz and received_at < ${window.to}::timestamptz`;
   const result = await tx.execute(
     type === "span"
-      ? sql`select ${normalized} as value from span_projection where ${where} and span_ref=${parsed.spanRef}`
-      : sql`select ${normalized} as value from span_projection where ${where} having count(*) > 0`,
+      ? sql`select ${normalized} as value from span where ${where} and span_ref=${parsed.spanRef}`
+      : sql`select ${normalized} as value from span where ${where} having count(*) > 0`,
   );
   const rows = z
     .array(z.object({ value: z.string().nullable() }))
@@ -440,7 +440,7 @@ export async function listSpans(
   const value = spanValue[query.sort],
     ref = sql`span_ref`;
   const result = await tx.execute(
-    sql`select ${spanColumns}, ${value} as "sortValue" from span_projection where ${filters(chain, query, p.window)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+    sql`select ${spanColumns}, ${value} as "sortValue" from span where ${filters(chain, query, p.window)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
   const rows = z.array(spanRow.extend({ sortValue })).parse(result);
   const resultPage = pageResult(rows, p.limit, p.window, (last) =>
@@ -474,7 +474,7 @@ export async function listTraces(
     p.window,
   );
   const result = await tx.execute(
-    sql`with candidates as (select distinct trace_ref from span_projection where ${filters(chain, query, p.window)}), grouped as (select ${aggregate} from span_projection where ${windowFilter} and trace_ref in (select trace_ref from candidates) group by trace_ref) select *, ${value} as "sortValue" from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
+    sql`with candidates as (select distinct trace_ref from span where ${filters(chain, query, p.window)}), grouped as (select ${aggregate} from span where ${windowFilter} and trace_ref in (select trace_ref from candidates) group by trace_ref) select *, ${value} as "sortValue" from grouped where ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
   );
   const rows = z.array(traceRow.extend({ sortValue })).parse(result);
   const resultPage = pageResult(rows, p.limit, p.window, (last) =>
@@ -580,7 +580,7 @@ export async function detail(
     .array(traceRow)
     .parse(
       await tx.execute(
-        sql`select ${aggregate} from span_projection where ${where} group by trace_ref`,
+        sql`select ${aggregate} from span where ${where} group by trace_ref`,
       ),
     );
   if (!summary)
@@ -590,7 +590,7 @@ export async function detail(
         .array(spanRow)
         .parse(
           await tx.execute(
-            sql`select ${spanColumns} from span_projection where ${where} and span_ref=${spanRef}`,
+            sql`select ${spanColumns} from span where ${where} and span_ref=${spanRef}`,
           ),
         )
     : [];
@@ -600,7 +600,7 @@ export async function detail(
     .array(spanRow)
     .parse(
       await tx.execute(
-        sql`select ${spanColumns} from span_projection where ${where}${notWanted} order by span_id asc limit ${room + 1}`,
+        sql`select ${spanColumns} from span where ${where}${notWanted} order by span_id asc limit ${room + 1}`,
       ),
     );
   const spans: SpanSummary[] = [...wanted, ...rows.slice(0, room)].sort(
@@ -613,7 +613,7 @@ export async function detail(
   const found = parents.length
     ? z.array(z.object({ spanId: z.string() })).parse(
         await tx.execute(
-          sql`select span_id as "spanId" from span_projection where ${where} and span_id in (${sql.join(
+          sql`select span_id as "spanId" from span where ${where} and span_id in (${sql.join(
             parents.map((parent) => sql`${parent}`),
             sql`, `,
           )})`,

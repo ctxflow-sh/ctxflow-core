@@ -3,7 +3,7 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import {
   evidenceChainHead,
   evidenceEvent,
-  spanProjectionCursor,
+  spanRebuildCursor,
 } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
@@ -13,10 +13,10 @@ export async function catchUp(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<TraceIndexing> {
-  await tx.insert(spanProjectionCursor).values(chain).onConflictDoNothing();
+  await tx.insert(spanRebuildCursor).values(chain).onConflictDoNothing();
   const [cursor] = await tx
     .select()
-    .from(spanProjectionCursor)
+    .from(spanRebuildCursor)
     .where(chainCursor(chain))
     .for("update");
   if (!cursor) throw new Error("trace cursor unavailable");
@@ -43,7 +43,7 @@ export async function catchUp(
     await projectEvents(tx, chain, events);
     last = events.at(-1)?.seq ?? last;
     await tx
-      .update(spanProjectionCursor)
+      .update(spanRebuildCursor)
       .set({ lastSeq: last, attemptedAt: new Date(), updatedAt: new Date() })
       .where(chainCursor(chain));
   }

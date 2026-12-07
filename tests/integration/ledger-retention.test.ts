@@ -91,7 +91,7 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
       update span_text set received_at = date_trunc('day', now()) - interval '10 days' + interval '12 hours'
       where environment_id = ${env}`;
     await admin`
-      update span_projection set received_at = date_trunc('day', now()) - interval '10 days' + interval '12 hours'
+      update span set received_at = date_trunc('day', now()) - interval '10 days' + interval '12 hours'
       where environment_id = ${env}`;
     const [boundary] = await admin<{ seq: string; hash: string }[]>`
       select max(seq)::text as seq, (array_agg(hash order by seq desc))[1] as hash
@@ -145,7 +145,7 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
           and trace_id <> all (${purged})`
     )[0]?.n;
     const textNew = await count("span_text", `and seq > ${oldSeq}`);
-    const projNew = await count("span_projection", `and seq > ${oldSeq}`);
+    const projNew = await count("span", `and seq > ${oldSeq}`);
     expect(newRows).toBeGreaterThan(0);
     // Day epoch: batch 2 stored its own resources and scopes, it did not reuse those of ten days ago.
     expect(
@@ -185,9 +185,9 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
     expect(await count("evidence_event")).toBe(newRows);
     // Text and projection of batch 1 are gone, those of batch 2 stay.
     expect(await count("span_text", `and seq <= ${oldSeq}`)).toBe(0);
-    expect(await count("span_projection", `and seq <= ${oldSeq}`)).toBe(0);
+    expect(await count("span", `and seq <= ${oldSeq}`)).toBe(0);
     expect(await count("span_text")).toBe(textNew);
-    expect(await count("span_projection")).toBe(projNew);
+    expect(await count("span")).toBe(projNew);
     // Derived: the turns of batch 1 and their lineage are gone, those of batch 2 stay, and so
     // does the turn of the crossing trace (it still has evidence on the new side).
     const oldLeft = await admin<{ n: string }[]>`
@@ -210,7 +210,7 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
       "evidence_link",
       "normalize_skipped",
       "span_text",
-      "span_projection",
+      "span",
     ]) {
       expect(await count(table, `and seq <= ${oldSeq}`)).toBe(0);
     }

@@ -434,7 +434,7 @@ describe("end-user erasure by user.id (ADR-021)", () => {
     ).toBe(0);
     expect(
       await count(
-        admin`select count(*)::int as n from span_projection where environment_id = ${t.environmentId} and trace_id = any(${traceA})`,
+        admin`select count(*)::int as n from span where environment_id = ${t.environmentId} and trace_id = any(${traceA})`,
       ),
     ).toBe(0);
     expect(

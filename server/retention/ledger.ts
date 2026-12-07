@@ -13,7 +13,7 @@
  *    pointing at some deleted `seq`); the signals (S1-S6) are re-derived for the traces that
  *    lost their turn (`deriveSignals`: exact, incremental).
  * 2. `evidence_link` rows with `seq <= S` and the aggregates they justified.
- * 3. `span_text`, `span_projection` and `normalize_skipped` rows with `seq <= S`.
+ * 3. `span_text`, `span` and `normalize_skipped` rows with `seq <= S`.
  * 4. The ledger rows, through `ctxflow_ledger_trim` (migration 0076): `SECURITY DEFINER`, owned by
  *    `ctxflow_purger`, stores the floor `(seq, hash)` of the last deleted event in the same call
  *    that deletes, and refuses anything newer than the cut. The app role has no DELETE on the ledger.
@@ -66,7 +66,7 @@ import {
   normalizeSkipped,
   pipeline,
   sourceEvent,
-  spanProjection,
+  span,
   spanText,
   step,
   toolCall,
@@ -426,7 +426,7 @@ async function deleteOrphanBatch(
 }
 
 /** Tables whose rows go with the ledger events they came from, by `seq`. */
-const BY_SEQ: readonly SeqTable[] = [spanText, spanProjection];
+const BY_SEQ: readonly SeqTable[] = [spanText, span];
 
 /** Deletes one batch of rows of `table` with `seq <= upTo`; returns how many. */
 async function deleteSeqBatch(

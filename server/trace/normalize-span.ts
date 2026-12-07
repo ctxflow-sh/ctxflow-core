@@ -1,0 +1,231 @@
+import type { span, spanDocument } from "../db/schema";
+import { prepareDrafts } from "../normalize/keys";
+import type { AdapterRegistry } from "../normalize/registry";
+import {
+  Attributes,
+  type AdapterInput,
+  type Entities,
+  type ResourcePayload,
+  type ScopePayload,
+  type SpanPayload,
+} from "../normalize/types";
+import { nonEmpty } from "../normalize/values";
+import { requestOf } from "./request";
+
+/** The normalized columns of a `span` row (everything the span says about itself). */
+export type SpanColumns = Pick<
+  typeof span.$inferInsert,
+  | "role"
+  | "dialect"
+  | "conversationKey"
+  | "conversationTitle"
+  | "endUserRef"
+  | "agentKey"
+  | "runtime"
+  | "llmProvider"
+  | "llmModel"
+  | "llmTokensIn"
+  | "llmTokensOut"
+  | "llmTokensCacheRead"
+  | "llmTokensCacheWrite"
+  | "llmTokensReasoning"
+  | "toolName"
+  | "toolKind"
+  | "toolSide"
+  | "toolCallId"
+  | "toolRemote"
+  | "toolServer"
+  | "toolDeclaredOp"
+  | "appProtocol"
+  | "appOperation"
+  | "appHost"
+  | "appPort"
+  | "appTarget"
+  | "appTargetTemplate"
+  | "appSystem"
+  | "appStatusCode"
+  | "appAccess"
+>;
+
+/** A row of `span_document`, before the span id is known. */
+export type SpanDocumentValues = Pick<
+  typeof spanDocument.$inferInsert,
+  | "rank"
+  | "itemRef"
+  | "score"
+  | "kind"
+  | "contentHash"
+  | "textHash"
+  | "declared"
+  | "verifiable"
+  | "identified"
+>;
+
+export interface NormalizedSpan {
+  columns: SpanColumns;
+  documents: SpanDocumentValues[];
+}
+
+/** What `normalizeSpan` reads: one span event with its resource and scope. */
+export interface SpanInput {
+  /** `evidence_event.seq` of the span event. */
+  seq: number;
+  span: SpanPayload;
+  resource: ResourcePayload;
+  scope: ScopePayload;
+  receivedAt: Date;
+}
+
+/** OTLP span kind as the name stored in `span.kind`. */
+export function spanKindName(kind: number): string {
+  return (
+    ["unspecified", "internal", "server", "client", "producer", "consumer"][
+      kind
+    ] ?? "unspecified"
+  );
+}
+
+const first = <T>(values: readonly (T | undefined)[]): T | undefined =>
+  values.find((v) => v !== undefined);
+const orNull = <T>(value: T | undefined): T | null => value ?? null;
+
+/**
+ * Normalizes one span: runs the adapters the registry selects for it and reads the typed columns
+ * and the documents off their drafts. Pure and per span: what needs other spans (turn root, pairing,
+ * step scope, merging) is not here. A failing adapter is skipped, as the normalizer does: the append
+ * must not fail because of it. No cache or reasoning token column is set: the attribute names
+ * of the repository's conventions carry neither.
+ */
+export function normalizeSpan(
+  registry: AdapterRegistry,
+  input: SpanInput,
+): NormalizedSpan {
+  const spanAttributes = new Attributes(input.span.attributes);
+  const adapterInput: AdapterInput = {
+    ...input,
+    spanAttributes,
+    resourceAttributes: new Attributes(input.resource.attributes),
+  };
+  const outputs: { adapter: string; out: Entities }[] = [];
+  for (const adapter of registry.select(adapterInput)) {
+    try {
+      outputs.push({
+        adapter: adapter.name,
+        out: prepareDrafts(
+          adapter.normalize(adapterInput),
+          input.seq,
+          input.span,
+        ),
+      });
+    } catch {
+      // Same rule as the normalizer: the span keeps what the other adapters say.
+    }
+  }
+  const turns = outputs.flatMap((o) => o.out.turns);
+  const llmCalls = outputs.flatMap((o) => o.out.llmCalls);
+  const tools = outputs.flatMap((o) => o.out.toolCalls);
+  const operations = outputs.flatMap((o) => o.out.operations);
+  const conversations = outputs.flatMap((o) => o.out.conversations);
+  const principals = outputs.flatMap((o) => o.out.principals);
+  const agents = outputs.flatMap((o) => o.out.agents);
+  const request = requestOf(
+    spanKindName(input.span.kind),
+    input.span.name,
+    spanAttributes,
+  );
+
+  // The role, and the adapter that decided it. A turn that reads as an agent wins over a
+  // chain candidate, a model call over a tool, and an app call comes last.
+  const decided = (
+    role: string,
+    pick: (o: Entities) => unknown[],
+  ): { role: string; adapter?: string } | undefined => {
+    const found = outputs.find((o) => pick(o.out).length > 0);
+    return found === undefined ? undefined : { role, adapter: found.adapter };
+  };
+  const toolRole = tools[0]?.kind;
+  const role =
+    decided("turn_agent", (o) => o.turns.filter((t) => t.kind === "agent")) ??
+    decided("llm", (o) => o.llmCalls) ??
+    (toolRole === undefined
+      ? undefined
+      : decided(toolRole, (o) => o.toolCalls)) ??
+    decided("turn_chain", (o) => o.turns) ??
+    (operations[0] === undefined
+      ? undefined
+      : decided(`app_${operations[0].protocol}`, (o) => o.operations)) ??
+    (request.appProtocol === null
+      ? undefined
+      : { role: `app_${request.appProtocol}` });
+
+  const usage = [...llmCalls, ...turns];
+  const tool = tools[0];
+  const op = operations[0];
+  const callId = nonEmpty(spanAttributes.string("gen_ai.tool.call.id"));
+  const provider =
+    nonEmpty(spanAttributes.string("gen_ai.provider.name")) ??
+    nonEmpty(spanAttributes.string("gen_ai.system"));
+
+  const columns: SpanColumns = {
+    role: role?.role ?? "other",
+    dialect: orNull(role?.adapter ?? outputs[0]?.adapter),
+    conversationKey: orNull(
+      first(conversations.map((c) => c.conversationKey)) ??
+        first(turns.map((t) => t.conversationKey)),
+    ),
+    conversationTitle: orNull(first(conversations.map((c) => c.title))),
+    endUserRef: orNull(
+      first(principals.map((p) => p.userRef)) ??
+        first(conversations.map((c) => c.userRef)),
+    ),
+    agentKey: orNull(
+      first(agents.map((a) => a.serviceName)) ??
+        first(turns.map((t) => t.serviceName)),
+    ),
+    runtime: orNull(first(agents.map((a) => a.runtime))),
+    llmProvider: orNull(provider),
+    llmModel: orNull(first(usage.map((u) => u.model))),
+    llmTokensIn: orNull(first(usage.map((u) => u.tokensIn))),
+    llmTokensOut: orNull(first(usage.map((u) => u.tokensOut))),
+    llmTokensCacheRead: null,
+    llmTokensCacheWrite: null,
+    llmTokensReasoning: null,
+    toolName: orNull(tool?.toolName),
+    toolKind: orNull(tool?.kind),
+    toolSide: orNull(tool?.side),
+    toolCallId: tool === undefined ? null : orNull(callId),
+    toolRemote: orNull(tool?.remote),
+    toolServer: orNull(tool?.serverName),
+    toolDeclaredOp: orNull(tool?.declaredOperation),
+    appProtocol: orNull(op?.protocol ?? request.appProtocol),
+    appOperation: orNull(op?.operation ?? request.appOperation),
+    appHost: orNull(op?.host),
+    appPort: orNull(op?.port),
+    appTarget: orNull(op?.target ?? request.appTarget),
+    appTargetTemplate: orNull(op?.targetTemplate),
+    appSystem: orNull(op?.system),
+    appStatusCode: orNull(op?.statusCode ?? request.appStatusCode),
+    appAccess: orNull(op?.access),
+  };
+
+  // One document per rank: the first adapter that names it keeps it.
+  const byRank = new Map<number, SpanDocumentValues>();
+  for (const item of outputs.flatMap((o) => o.out.contextItems)) {
+    if (byRank.has(item.rank)) continue;
+    byRank.set(item.rank, {
+      rank: item.rank,
+      itemRef: item.itemRef,
+      score: orNull(item.score),
+      kind: item.kind,
+      contentHash: orNull(item.contentHash),
+      textHash: orNull(item.textHash),
+      declared: orNull(item.declaredC1),
+      verifiable: item.verifiable ?? true,
+      identified: item.identified ?? true,
+    });
+  }
+  return {
+    columns,
+    documents: [...byRank.values()].sort((a, b) => a.rank - b.rank),
+  };
+}

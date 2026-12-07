@@ -147,7 +147,7 @@ describe("purge (ADR-021): delete an environment with data", () => {
       "evidence_chain_head",
       "api_key",
       "turn",
-      "span_projection",
+      "span",
       "span_text",
     ]) {
       expect(e1Before[table], table).toBeGreaterThan(0);

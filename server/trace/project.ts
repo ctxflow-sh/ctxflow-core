@@ -1,9 +1,10 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import {
   endUserErasureTrace,
   evidenceEvent,
-  spanProjection,
-  spanProjectionCursor,
+  span,
+  spanDocument,
+  spanRebuildCursor,
 } from "../db/schema";
 import {
   latestStoredContent,
@@ -11,14 +12,19 @@ import {
   type AppendInfo,
   type LedgerContext,
 } from "../ledger";
+import { defaultRegistry } from "../normalize/runner";
 import {
   Attributes,
   resourcePayloadSchema,
   scopePayloadSchema,
   spanEventSchema,
 } from "../normalize/types";
+import {
+  normalizeSpan,
+  spanKindName,
+  type SpanDocumentValues,
+} from "./normalize-span";
 import { spanLinkOf } from "./refs";
-import { requestOf } from "./request";
 import type { TenantTx } from "../utils/tenant";
 
 type Event = typeof evidenceEvent.$inferSelect;
@@ -32,9 +38,9 @@ export const chainEvents = (c: LedgerContext) =>
 /** Restrict projection cursors to the full environment chain. */
 export const chainCursor = (c: LedgerContext) =>
   and(
-    eq(spanProjectionCursor.tenantId, c.tenantId),
-    eq(spanProjectionCursor.projectId, c.projectId),
-    eq(spanProjectionCursor.environmentId, c.environmentId),
+    eq(spanRebuildCursor.tenantId, c.tenantId),
+    eq(spanRebuildCursor.projectId, c.projectId),
+    eq(spanRebuildCursor.environmentId, c.environmentId),
   );
 function time(value: string): Date | null {
   if (!/^\d+$/.test(value)) return null;
@@ -119,25 +125,31 @@ export async function projectEvents(
   const scopes = new Map(
     ss.map((r) => [r.hash, scopePayloadSchema.parse(r.payload)]),
   );
-  const latest = new Map<string, typeof spanProjection.$inferInsert>();
+  const latest = new Map<
+    string,
+    { row: typeof span.$inferInsert; documents: SpanDocumentValues[] }
+  >();
   for (const { event, payload } of spans) {
     const resource = resources.get(payload.resource_hash),
       scope = scopes.get(payload.scope_hash),
       s = payload.span;
     if (!resource || !scope)
       throw new Error("trace projection: missing metadata");
-    const kind =
-      ["unspecified", "internal", "server", "client", "producer", "consumer"][
-        s.kind
-      ] ?? "unspecified";
-    const row: typeof spanProjection.$inferInsert = {
+    const { columns, documents } = normalizeSpan(defaultRegistry, {
+      seq: event.seq,
+      span: s,
+      resource,
+      scope,
+      receivedAt: event.receivedAt,
+    });
+    const row: typeof span.$inferInsert = {
       ...chain,
       traceId: s.traceId,
       spanId: s.spanId,
       ...spanLinkOf(chain.environmentId, s.traceId, s.spanId),
       parentSpanId: s.parentSpanId || null,
       name: s.name,
-      kind,
+      kind: spanKindName(s.kind),
       serviceName:
         new Attributes(resource.attributes).string("service.name") ?? null,
       scopeName: scope.name || null,
@@ -148,66 +160,97 @@ export async function projectEvents(
       durationMs: duration(s.startTimeUnixNano, s.endTimeUnixNano),
       status: ["unset", "ok", "error"][s.status.code] ?? "unset",
       seq: event.seq,
-      ...requestOf(kind, s.name, new Attributes(s.attributes)),
+      ...columns,
     };
     const key = `${s.traceId}:${s.spanId}`;
-    if ((latest.get(key)?.seq ?? -1) < event.seq) latest.set(key, row);
+    if ((latest.get(key)?.row.seq ?? -1) < event.seq)
+      latest.set(key, { row, documents });
   }
-  const rows = [...latest.values()];
-  for (let i = 0; i < rows.length; i += 200)
-    await tx
-      .insert(spanProjection)
-      .values(rows.slice(i, i + 200))
+  const entries = [...latest.values()];
+  for (let i = 0; i < entries.length; i += 200) {
+    const batch = entries.slice(i, i + 200);
+    const written = await tx
+      .insert(span)
+      .values(batch.map((e) => e.row))
       .onConflictDoUpdate({
         target: [
-          spanProjection.tenantId,
-          spanProjection.projectId,
-          spanProjection.environmentId,
-          spanProjection.traceId,
-          spanProjection.spanId,
+          span.tenantId,
+          span.projectId,
+          span.environmentId,
+          span.traceId,
+          span.spanId,
         ],
-        set: {
-          traceRef: sql`excluded.trace_ref`,
-          spanRef: sql`excluded.span_ref`,
-          parentSpanId: sql`excluded.parent_span_id`,
-          name: sql`excluded.name`,
-          kind: sql`excluded.kind`,
-          serviceName: sql`excluded.service_name`,
-          scopeName: sql`excluded.scope_name`,
-          scopeVersion: sql`excluded.scope_version`,
-          startedAt: sql`excluded.started_at`,
-          endedAt: sql`excluded.ended_at`,
-          receivedAt: sql`excluded.received_at`,
-          durationMs: sql`excluded.duration_ms`,
-          status: sql`excluded.status`,
-          seq: sql`excluded.seq`,
-          httpMethod: sql`excluded.http_method`,
-          httpTarget: sql`excluded.http_target`,
-          httpStatusCode: sql`excluded.http_status_code`,
-          mcpMethod: sql`excluded.mcp_method`,
-          mcpTool: sql`excluded.mcp_tool`,
-        },
+        set: refreshed,
         // Equal seq: the same event projected again (a cursor reset) refreshes its row.
-        setWhere: sql`${spanProjection.seq} <= excluded.seq`,
-      });
+        setWhere: sql`${span.seq} <= excluded.seq`,
+      })
+      .returning({ id: span.id, traceId: span.traceId, spanId: span.spanId });
+    await replaceDocuments(tx, chain, batch, written);
+  }
+}
+/** Columns a re-projection of a span refreshes: all but its identity. */
+const refreshed = Object.fromEntries(
+  Object.entries(getTableColumns(span))
+    .filter(
+      ([key]) =>
+        ![
+          "id",
+          "tenantId",
+          "projectId",
+          "environmentId",
+          "traceId",
+          "spanId",
+        ].includes(key),
+    )
+    .map(([key, column]) => [key, sql.raw(`excluded."${column.name}"`)]),
+);
+/**
+ * Replaces the documents of the spans that were written (a span kept as it was, because a newer
+ * receipt holds its row, keeps its documents too).
+ */
+async function replaceDocuments(
+  tx: TenantTx,
+  chain: LedgerContext,
+  batch: { row: typeof span.$inferInsert; documents: SpanDocumentValues[] }[],
+  written: { id: number; traceId: string; spanId: string }[],
+) {
+  if (!written.length) return;
+  const documents = new Map(
+    batch.map((e) => [`${e.row.traceId}:${e.row.spanId}`, e.documents]),
+  );
+  await tx.delete(spanDocument).where(
+    inArray(
+      spanDocument.spanId,
+      written.map((w) => w.id),
+    ),
+  );
+  const rows = written.flatMap((w) =>
+    (documents.get(`${w.traceId}:${w.spanId}`) ?? []).map((d) => ({
+      ...chain,
+      ...d,
+      spanId: w.id,
+    })),
+  );
+  for (let i = 0; i < rows.length; i += 1000)
+    await tx.insert(spanDocument).values(rows.slice(i, i + 1000));
 }
 /** Build the atomic append hook for a chain's projection and cursor. */
 export function projectionHook(chain: LedgerContext): AppendHook {
   return async (tx, seqs, info: AppendInfo) => {
     await tx
-      .insert(spanProjectionCursor)
+      .insert(spanRebuildCursor)
       .values({
         ...chain,
         lastSeq: info.previousHeadSeq === 0 ? info.headSeq : 0,
       })
       .onConflictDoNothing();
     await tx
-      .update(spanProjectionCursor)
+      .update(spanRebuildCursor)
       .set({ lastSeq: info.headSeq, updatedAt: new Date() })
       .where(
         and(
           chainCursor(chain),
-          eq(spanProjectionCursor.lastSeq, info.previousHeadSeq),
+          eq(spanRebuildCursor.lastSeq, info.previousHeadSeq),
         ),
       );
     if (seqs.length) {

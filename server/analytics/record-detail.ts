@@ -76,11 +76,10 @@ const ancestorRow = z.object({
   call_id: z.coerce.number().int().nullable(),
   span_id: z.string(),
   service_name: z.string().nullable(),
-  http_method: z.string().nullable(),
-  http_target: z.string().nullable(),
-  http_status_code: z.number().int().nullable(),
-  mcp_method: z.string().nullable(),
-  mcp_tool: z.string().nullable(),
+  app_protocol: z.string().nullable(),
+  app_operation: z.string().nullable(),
+  app_target: z.string().nullable(),
+  app_status_code: z.number().int().nullable(),
   status: z.string(),
 });
 type AncestorRow = z.infer<typeof ancestorRow>;
@@ -141,7 +140,7 @@ interface Ancestry {
 }
 
 /**
- * The span ancestors of each write span (`span_projection`, by parent id) in one walk, and from them
+ * The span ancestors of each write span (`span`, by parent id) in one walk, and from them
  * the nearest call (the HTTP, database or MCP operation with the smallest distance; the transport
  * rows folded under a model or MCP call are not calls of their own) and the nearest incoming request
  * (a SERVER span with an HTTP method, or the server span of an MCP `tools/call`).
@@ -156,18 +155,18 @@ async function readAncestry(
       with recursive w(idx, trace_id, span_id) as (values ${keys}),
       anc as (
         select w.idx, w.trace_id, p.parent_span_id as span_id, 1 as depth
-        from w join span_projection p on ${chainFilter("p", chain)}
+        from w join span p on ${chainFilter("p", chain)}
           and p.trace_id = w.trace_id and p.span_id = w.span_id
         where p.parent_span_id is not null
         union all
         select a.idx, a.trace_id, p.parent_span_id, a.depth + 1
-        from anc a join span_projection p on ${chainFilter("p", chain)}
+        from anc a join span p on ${chainFilter("p", chain)}
           and p.trace_id = a.trace_id and p.span_id = a.span_id
         where p.parent_span_id is not null and a.depth < ${MAX_SPAN_DEPTH}
       ), calls as (
         select distinct on (a.idx) a.idx, 'call' as rel, a.depth, co.id as call_id, a.span_id,
-               null::text as service_name, null::text as http_method, null::text as http_target,
-               null::int as http_status_code, null::text as mcp_method, null::text as mcp_tool,
+               null::text as service_name, null::text as app_protocol, null::text as app_operation,
+               null::text as app_target, null::int as app_status_code,
                '' as status
         from anc a join call_operation co on ${chainFilter("co", chain)}
           and co.trace_ref = a.trace_id and co.span_ref = a.span_id
@@ -175,11 +174,12 @@ async function readAncestry(
         order by a.idx, a.depth, co.id
       ), origins as (
         select distinct on (a.idx) a.idx, 'origin' as rel, a.depth, null::bigint as call_id,
-               a.span_id, p.service_name, p.http_method, p.http_target, p.http_status_code,
-               p.mcp_method, p.mcp_tool, p.status
-        from anc a join span_projection p on ${chainFilter("p", chain)}
+               a.span_id, p.service_name, p.app_protocol, p.app_operation,
+               p.app_target, p.app_status_code, p.status
+        from anc a join span p on ${chainFilter("p", chain)}
           and p.trace_id = a.trace_id and p.span_id = a.span_id
-        where p.kind = 'server' and (p.http_method is not null or p.mcp_method = 'tools/call')
+        where p.kind = 'server'
+          and (p.app_protocol = 'http' or (p.app_protocol = 'mcp' and p.app_operation = 'tools/call'))
         order by a.idx, a.depth
       )
       select * from calls union all select * from origins`)
@@ -221,19 +221,19 @@ function originOf(
     outsideCall: callDepth === undefined || r.depth > callDepth,
     span: spanLinkOf(environmentId, traceId, r.span_id),
   };
-  return r.http_method !== null
+  return r.app_protocol === "http"
     ? {
         ...base,
         protocol: "http",
-        method: r.http_method,
-        target: r.http_target,
-        statusCode: r.http_status_code,
+        method: r.app_operation ?? "",
+        target: r.app_target,
+        statusCode: r.app_status_code,
       }
     : {
         ...base,
         protocol: "mcp",
-        method: r.mcp_method ?? "tools/call",
-        target: r.mcp_tool,
+        method: r.app_operation ?? "tools/call",
+        target: r.app_target,
         statusCode: null,
       };
 }

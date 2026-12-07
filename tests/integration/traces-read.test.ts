@@ -133,7 +133,7 @@ it("projects unknown OTLP spans atomically and returns safe resource/scope metad
     await admin`select seq from evidence_event where tenant_id = ${tenant.tenantId} and kind = 'span'`;
   expect(ledger).toHaveLength(1);
   const projected =
-    await admin`select * from span_projection where tenant_id = ${tenant.tenantId}`;
+    await admin`select * from span where tenant_id = ${tenant.tenantId}`;
   expect(projected).toHaveLength(1);
   expect(JSON.stringify(projected)).not.toContain("private-content-marker");
   const result = await page(cookie, `${base(tenant)}/spans`);
@@ -294,7 +294,7 @@ it("filters every supported field on spans and traces and preserves full trace s
   expect(directSpan.items.map((item) => item.spanId)).toEqual([span(13)]);
   const persisted = await admin<
     { trace_id: string; received_at: Date }[]
-  >`select trace_id, received_at from span_projection where tenant_id=${tenant.tenantId} and span_id=${span(13)}`;
+  >`select trace_id, received_at from span where tenant_id=${tenant.tenantId} and span_id=${span(13)}`;
   expect(persisted).toHaveLength(1);
   const instant = persisted[0]!.received_at.toISOString();
   const next = new Date(persisted[0]!.received_at.getTime() + 1).toISOString();
@@ -369,7 +369,7 @@ it("rejects malformed or mismatched explorer queries without database leakage", 
     const response = await getRaw(server, cookie, path);
     expect(response.status, path).toBe(400);
     expect(await response.text()).not.toMatch(
-      /select\s|from\s+span_projection|postgres|parameters/i,
+      /select\s|from\s+span|postgres|parameters/i,
     );
   }
 });
@@ -396,7 +396,7 @@ it("keeps the highest receipt sequence for duplicate and late spans", async () =
   ).toBe(true);
   const rows = await admin<
     { seq: string; name: string }[]
-  >`select seq, name from span_projection where tenant_id = ${tenant.tenantId}`;
+  >`select seq, name from span where tenant_id = ${tenant.tenantId}`;
   expect(rows).toHaveLength(1);
   expect(String(rows[0]?.seq)).toBe(String(events.at(-1)?.seq));
   expect(rows[0]?.name).toBe("latest");
@@ -467,10 +467,10 @@ it("isolates tenants and catches up historical ledger in bounded cooldown batche
   await upload(b.tenant, [makeSpan(51, 1)]);
   const bPage = await page(b.cookie, `${base(b.tenant)}/traces`);
   const bRef = bPage.items[0]!.traceRef;
-  await admin`delete from span_projection where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
-  await admin`delete from span_projection_cursor where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
+  await admin`delete from span where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
+  await admin`delete from span_rebuild_cursor where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
   // Hold a real cursor row lock: invalid requests must be rejected before attempting catch-up.
-  await admin`insert into span_projection_cursor (tenant_id, project_id, environment_id) values (${a.tenant.tenantId}, ${a.tenant.projectId}, ${a.tenant.environmentId})`;
+  await admin`insert into span_rebuild_cursor (tenant_id, project_id, environment_id) values (${a.tenant.tenantId}, ${a.tenant.projectId}, ${a.tenant.environmentId})`;
   let releaseLock!: () => void;
   let locked!: () => void;
   const lockHeld = new Promise<void>((resolve) => {
@@ -480,7 +480,7 @@ it("isolates tenants and catches up historical ledger in bounded cooldown batche
     releaseLock = resolve;
   });
   const lockTransaction = admin.begin(async (tx) => {
-    await tx`select last_seq from span_projection_cursor where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId} for update`;
+    await tx`select last_seq from span_rebuild_cursor where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId} for update`;
     locked();
     await lockRelease;
   });
@@ -508,12 +508,12 @@ it("isolates tenants and catches up historical ledger in bounded cooldown batche
     (
       await admin<
         { n: number }[]
-      >`select count(*)::int as n from span_projection where tenant_id = ${a.tenant.tenantId}`
+      >`select count(*)::int as n from span where tenant_id = ${a.tenant.tenantId}`
     )[0]!.n;
   const cursor = async () =>
     (
       await admin<{ last_seq: string; attempted_at: Date | null }[]>`
-    select last_seq, attempted_at from span_projection_cursor where tenant_id = ${a.tenant.tenantId}
+    select last_seq, attempted_at from span_rebuild_cursor where tenant_id = ${a.tenant.tenantId}
       and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`
     )[0]!;
   const missingPath = `${base(a.tenant)}/traces/${"a".repeat(22)}`;
@@ -541,7 +541,7 @@ it("isolates tenants and catches up historical ledger in bounded cooldown batche
     "building",
   );
   expect(await count()).toBe(n);
-  await admin`update span_projection_cursor set attempted_at = now() - interval '61 seconds' where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
+  await admin`update span_rebuild_cursor set attempted_at = now() - interval '61 seconds' where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
   expect((await page(a.cookie, `${base(a.tenant)}/spans`)).indexing.state).toBe(
     "ready",
   );
@@ -637,7 +637,7 @@ it("globally sorts every supported span and trace column before keyset paginatio
       span_ref: string;
       received_at: Date;
     }[]
-  >`select trace_id, span_id, trace_ref, span_ref, received_at from span_projection where tenant_id=${tenant.tenantId}`;
+  >`select trace_id, span_id, trace_ref, span_ref, received_at from span where tenant_id=${tenant.tenantId}`;
   expect(rows).toHaveLength(9);
   const tieRows = rows.filter((row) =>
     [span(28), span(29)].includes(row.span_id),
@@ -719,10 +719,10 @@ it("globally sorts every supported span and trace column before keyset paginatio
       endpoint === "spans"
         ? await admin<
             { ref: string }[]
-          >`select span_ref as ref from span_projection where tenant_id=${tenant.tenantId} order by span_ref`
+          >`select span_ref as ref from span where tenant_id=${tenant.tenantId} order by span_ref`
         : await admin<
             { ref: string }[]
-          >`select distinct trace_ref as ref from span_projection where tenant_id=${tenant.tenantId} order by ref`;
+          >`select distinct trace_ref as ref from span where tenant_id=${tenant.tenantId} order by ref`;
     const refRank = new Map(orderedRefs.map((row, i) => [row.ref, i]));
     const compareRef = (a: string, b: string) =>
       refRank.get(a)! - refRank.get(b)!;
@@ -787,7 +787,7 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
   );
   const persisted = await admin<
     { received_at: Date }[]
-  >`select received_at from span_projection where tenant_id=${tenant.tenantId} order by received_at`;
+  >`select received_at from span where tenant_id=${tenant.tenantId} order by received_at`;
   expect(persisted).toHaveLength(2);
   const from = new Date(
     persisted[0]!.received_at.getTime() - 1000,
@@ -899,10 +899,10 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
   const path = `${base(tenant)}/spans?sort=name_asc&limit=1`;
   const first = await page(cookie, path);
   const anchor = first.items[0]!;
-  await admin`update span_projection_cursor set last_seq=0, attempted_at=null where tenant_id=${tenant.tenantId} and project_id=${tenant.projectId} and environment_id=${tenant.environmentId}`;
+  await admin`update span_rebuild_cursor set last_seq=0, attempted_at=null where tenant_id=${tenant.tenantId} and project_id=${tenant.projectId} and environment_id=${tenant.environmentId}`;
   const before =
-    await admin`select last_seq, attempted_at from span_projection_cursor where tenant_id=${tenant.tenantId}`;
-  await admin`delete from span_projection where tenant_id=${tenant.tenantId} and trace_ref=${anchor.traceRef} and span_ref=${anchor.spanRef}`;
+    await admin`select last_seq, attempted_at from span_rebuild_cursor where tenant_id=${tenant.tenantId}`;
+  await admin`delete from span where tenant_id=${tenant.tenantId} and trace_ref=${anchor.traceRef} and span_ref=${anchor.spanRef}`;
   expect(
     (
       await getRaw(
@@ -913,7 +913,7 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
     ).status,
   ).toBe(400);
   const after =
-    await admin`select last_seq, attempted_at from span_projection_cursor where tenant_id=${tenant.tenantId}`;
+    await admin`select last_seq, attempted_at from span_rebuild_cursor where tenant_id=${tenant.tenantId}`;
   expect(after).toEqual(before);
   for (const endpoint of ["spans", "traces"] as const) {
     for (const sort of ["name_asc", "service_asc"] as const) {
@@ -937,11 +937,11 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
         const issuedAnchor = issued.items[0]!;
         expect(issuedAnchor.traceId).toBe(trace(401));
         if (mutation === "missing") {
-          await admin`delete from span_projection where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef}`;
+          await admin`delete from span where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef}`;
         } else {
           const original = await admin<
             { name: string; service_name: string }[]
-          >`select name, service_name from span_projection where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef} and received_at >= ${windowFrom}::timestamptz and received_at < ${windowTo}::timestamptz`;
+          >`select name, service_name from span where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef} and received_at >= ${windowFrom}::timestamptz and received_at < ${windowTo}::timestamptz`;
           expect(original).toMatchObject([
             { name: "a-first", service_name: "a-service" },
           ]);
@@ -952,7 +952,7 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
           );
           const changed = await admin<
             { name: string; service_name: string }[]
-          >`select name, service_name from span_projection where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef} and received_at >= ${windowFrom}::timestamptz and received_at < ${windowTo}::timestamptz`;
+          >`select name, service_name from span where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId} and trace_ref=${issuedAnchor.traceRef} and received_at >= ${windowFrom}::timestamptz and received_at < ${windowTo}::timestamptz`;
           expect(changed).toMatchObject([
             { name: "zz-changed", service_name: "zz-service" },
           ]);
@@ -962,9 +962,9 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
             original[0]![sort === "name_asc" ? "name" : "service_name"],
           );
         }
-        await admin`update span_projection_cursor set last_seq=0, attempted_at=null where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+        await admin`update span_rebuild_cursor set last_seq=0, attempted_at=null where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
         const snapshot =
-          await admin`select last_seq, attempted_at from span_projection_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+          await admin`select last_seq, attempted_at from span_rebuild_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
         expect(
           (
             await getRaw(
@@ -976,7 +976,7 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
           `${endpoint} ${sort} ${mutation}`,
         ).toBe(400);
         const unchanged =
-          await admin`select last_seq, attempted_at from span_projection_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+          await admin`select last_seq, attempted_at from span_rebuild_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
         expect(unchanged, `${endpoint} ${sort} ${mutation}`).toEqual(snapshot);
       }
     }

@@ -6,21 +6,22 @@ import { nonEmpty } from "../normalize/values";
 const MAX_TARGET = 1024;
 const MCP_TOOLS_CALL = "tools/call";
 
-/** The safe facts of an incoming request, as stored on `span_projection`. */
+/**
+ * The safe facts of an incoming request, as stored in the `app_*` columns of `span`. For an MCP
+ * request `appTarget` is the tool of a `tools/call`.
+ */
 export interface RequestFacts {
-  httpMethod: string | null;
-  httpTarget: string | null;
-  httpStatusCode: number | null;
-  mcpMethod: string | null;
-  mcpTool: string | null;
+  appProtocol: "http" | "mcp" | null;
+  appOperation: string | null;
+  appTarget: string | null;
+  appStatusCode: number | null;
 }
 
 const NONE: RequestFacts = {
-  httpMethod: null,
-  httpTarget: null,
-  httpStatusCode: null,
-  mcpMethod: null,
-  mcpTool: null,
+  appProtocol: null,
+  appOperation: null,
+  appTarget: null,
+  appStatusCode: null,
 };
 
 /** Non-empty string attribute of the first key that has one (new key first). */
@@ -58,7 +59,12 @@ export function requestOf(
   if (mcpMethod !== undefined) {
     const tool =
       mcpMethod === MCP_TOOLS_CALL ? toolOf(spanName, attrs) : undefined;
-    return { ...NONE, mcpMethod, mcpTool: tool ?? null };
+    return {
+      ...NONE,
+      appProtocol: "mcp",
+      appOperation: mcpMethod,
+      appTarget: tool ?? null,
+    };
   }
   const method = first(attrs, "http.request.method", "http.method");
   if (method === undefined) return NONE;
@@ -69,9 +75,10 @@ export function requestOf(
     attrs.number("http.status_code");
   return {
     ...NONE,
-    httpMethod: method.toUpperCase().slice(0, 16),
-    httpTarget: target === undefined ? null : target.slice(0, MAX_TARGET),
-    httpStatusCode:
+    appProtocol: "http",
+    appOperation: method.toUpperCase().slice(0, 16),
+    appTarget: target === undefined ? null : target.slice(0, MAX_TARGET),
+    appStatusCode:
       code !== undefined && Number.isInteger(code) && code >= 100 && code <= 599
         ? code
         : null,

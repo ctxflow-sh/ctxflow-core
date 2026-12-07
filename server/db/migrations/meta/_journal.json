@@ -582,6 +582,13 @@
       "when": 1798901400000,
       "tag": "0082_purge_now",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798987800000,
+      "tag": "0083_span_wide",
+      "breakpoints": true
     }
   ]
 }
