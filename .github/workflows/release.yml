@@ -16,7 +16,7 @@ jobs:
   image:
     name: Push ctxflow-core to GHCR
     timeout-minutes: 60
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: write
