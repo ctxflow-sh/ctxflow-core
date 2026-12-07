@@ -43,6 +43,11 @@ export const project = pgTable(
     storeText: boolean("store_text").notNull().default(true),
     /** Days the text is kept, from its arrival; the sweep deletes it after. */
     textRetentionDays: integer("text_retention_days").notNull().default(30),
+    /**
+     * Soft delete (ADR-021): set by `markDeleted`. The row policy hides a deleted project, so it is
+     * gone for the app at once; `purge:sweep` deletes it for good after the grace period.
+     */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (table) => [
     uniqueIndex("project_tenant_slug_uq").on(table.tenantId, table.slug),
@@ -74,8 +79,19 @@ export const environment = pgTable(
      * `writtenAt`. Written at most once a minute (`server/utils/ignored-attributes.ts`).
      */
     ignoredAttributes: jsonb("ignored_attributes").default({}).notNull(),
+    /** Soft delete (ADR-021), as `project.deleted_at`; a deleted environment accepts no key and no read. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /**
+     * Days the evidence ledger and what derives from it are kept (ADR-021); null keeps it forever.
+     * The scheduled task `ledger:sweep` deletes the older days.
+     */
+    ledgerRetentionDays: integer("ledger_retention_days"),
   },
   (table) => [
+    check(
+      "environment_ledger_retention_ck",
+      sql`${table.ledgerRetentionDays} is null or ${table.ledgerRetentionDays} between 1 and 3650`,
+    ),
     check(
       "environment_ignored_attributes_ck",
       sql`jsonb_typeof(${table.ignoredAttributes}) = 'object'`,
@@ -143,5 +159,55 @@ export const apiKey = pgTable(
     uniqueIndex("api_key_hash_uq").on(table.hash),
     index("api_key_environment_idx").on(table.environmentId),
     index("api_key_prefix_idx").on(table.prefix),
+  ],
+);
+
+/**
+ * Marker of an organization being deleted (ADR-021). Better Auth owns `organization`, so the
+ * marker has its own table. Deleting the organization also marks its projects and environments.
+ * RLS and grants (the app role only reads; `ctxflow_mark_deleted` writes) live in migration 0075.
+ */
+export const organizationDeletion = pgTable("organization_deletion", {
+  tenantId: text("tenant_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  requestedAt: timestamp("requested_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  requestedBy: text("requested_by"),
+});
+
+/**
+ * Audit of deletions (ADR-021), insert only: the app role has no UPDATE and no DELETE. A
+ * `requested` row is written by `markDeleted`; a `purged` row by each batch of the purge function
+ * (`complete` on the last one); a `cancelled` row by a restore or by the cancel of an end-user
+ * erasure. No foreign keys: the rows outlive what they describe.
+ */
+export const purgeAudit = pgTable(
+  "purge_audit",
+  {
+    id: text("id").primaryKey(),
+    event: text("event").notNull(),
+    scope: text("scope").notNull(),
+    tenantId: text("tenant_id").notNull(),
+    projectId: text("project_id"),
+    environmentId: text("environment_id"),
+    requestedBy: text("requested_by"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }),
+    purgedAt: timestamp("purged_at", { withTimezone: true }),
+    /** Rows deleted by this batch, per table. */
+    rowCounts: jsonb("row_counts").default({}).notNull(),
+    complete: boolean("complete").notNull().default(false),
+  },
+  (table) => [
+    check(
+      "purge_audit_event_ck",
+      sql`${table.event} in ('requested', 'purged', 'cancelled', 'expedited')`,
+    ),
+    check(
+      "purge_audit_scope_ck",
+      sql`${table.scope} in ('environment', 'project', 'organization', 'end_user')`,
+    ),
+    index("purge_audit_tenant_idx").on(table.tenantId, table.requestedAt),
   ],
 );

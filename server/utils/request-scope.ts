@@ -8,6 +8,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 interface Scope {
   cleanups: Array<(forced: boolean) => Promise<unknown> | unknown>;
   pending: Set<Promise<unknown>>;
+  /** Producers of a streamed response body (see `holdUntilSettled`). */
+  streams: Set<Promise<unknown>>;
   waitUntil: ((promise: Promise<unknown>) => void) | undefined;
   /** `Date.now()` after which background work should stop starting new batches. */
   deadline: number;
@@ -88,8 +90,26 @@ export function background(promise: Promise<unknown>): void {
   scope.waitUntil?.(tracked);
 }
 
+/**
+ * Keeps the scope open until `promise` settles, without the hard time limit of `background`.
+ * For the producer of a streamed response body: Workers bounds CPU time, not wall time, while a
+ * body streams, and a client disconnect cancels the readable so the producer's next write
+ * rejects and it settles. Forcing the cleanup at the wall limit would cut a healthy download.
+ * No-op on Node.
+ */
+export function holdUntilSettled(promise: Promise<unknown>): void {
+  const scope = storage.getStore();
+  if (scope === undefined) return;
+  const tracked = promise.catch(() => {});
+  scope.streams.add(tracked);
+  void tracked.finally(() => scope.streams.delete(tracked));
+  scope.waitUntil?.(tracked);
+}
+
 /** Waits for the background work of a scope (including work it starts meanwhile), then runs the cleanups. */
 async function drain(scope: Scope): Promise<void> {
+  // Streams first, unbounded: the normal budget applies to what remains afterwards.
+  while (scope.streams.size > 0) await Promise.all([...scope.streams]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, Math.max(0, hardLimit(scope) - Date.now()));
@@ -128,6 +148,7 @@ export async function runInScope<T>(
   const scope: Scope = {
     cleanups: [],
     pending: new Set(),
+    streams: new Set(),
     waitUntil,
     deadline: Date.now() + budgetMs,
   };

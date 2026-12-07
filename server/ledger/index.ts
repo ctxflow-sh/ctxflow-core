@@ -2,10 +2,21 @@
  * Evidence ledger (M05 T9, ADR-007). The only module that writes or reads evidence rows, so a
  * mass store can replace Postgres behind `appendSpans` and `verifyChain` later. Appends are
  * serialized per chain (tenant, project, environment) by a row lock on the chain head.
+ *
+ * Retention (ADR-021) deletes a prefix of a chain (`server/retention/ledger.ts`) and stores the
+ * floor (`evidence_chain_floor`); `verifyChain` starts there. Resources and scopes are stored once
+ * per UTC day (see `knownContent`), so a prefix cut at a day boundary keeps every remaining span
+ * next to its resource and scope.
  */
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { evidenceChainHead, evidenceEvent } from "../db/schema";
+import {
+  endUserTrace,
+  evidenceChainFloor,
+  evidenceChainHead,
+  evidenceEvent,
+} from "../db/schema";
+import { countSpans } from "../limits/usage";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import {
   canonicalJson,
@@ -45,7 +56,13 @@ export interface LedgerBatch {
  * @public Return type of the ledger verifier API.
  */
 export type ChainVerification =
-  | { ok: true; length: number; headHash: string | null }
+  | {
+      ok: true;
+      length: number;
+      headHash: string | null;
+      /** `seq` of the floor a retention cut stored (ADR-021); null for a chain never cut. */
+      floor: number | null;
+    }
   | { ok: false; seq: number; reason: string };
 
 /** The batch is too big to append (canonical size above {@link MAX_BATCH_CANONICAL_BYTES}). */
@@ -58,6 +75,80 @@ type EventKind = "span" | "resource" | "scope";
 
 /** Rows per INSERT statement (14 columns each, far below the 65534 parameter limit). */
 const INSERT_BATCH = 500;
+/** Start of the UTC day of `at`. */
+function utcDayStart(at: Date): Date {
+  return new Date(
+    Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()),
+  );
+}
+
+/**
+ * Payload of a tombstone (end-user erasure, ADR-021): what the database writes in place of the
+ * payload of a span row (`ctxflow_erasure_step`, migration 0079). Never a hash input again: the
+ * row is verified by its stored `hash`.
+ */
+export const TOMBSTONE_PAYLOAD = { redacted: true } as const;
+
+const spanAttributesSchema = z.object({
+  span: z.object({
+    attributes: z
+      .array(z.object({ key: z.string(), value: z.unknown() }))
+      .optional(),
+  }),
+});
+const stringValueSchema = z.object({ stringValue: z.string() });
+
+/** Attributes that name an end user (ADR-021): the lookup of `end_user_trace` is made from them. */
+const END_USER_KEYS: ReadonlySet<string> = new Set(["user.id", "enduser.id"]);
+/** Longest user id the lookup keeps (the erasure search takes ids up to the same size). */
+const MAX_END_USER_BYTES = 1024;
+
+/**
+ * Lookup rows of the spans of a batch: one per (user id, trace), with the first `seq` of the batch
+ * that names the user in the trace. Reads only the span attributes `user.id` and `enduser.id`
+ * (string values); an empty batch result costs nothing. `firstSeq` is the `seq` of `spans[0]`.
+ */
+function endUserRows(
+  ctx: LedgerContext,
+  spans: readonly PreparedEvent[],
+  firstSeq: number,
+): (typeof endUserTrace.$inferInsert)[] {
+  const rows = new Map<string, typeof endUserTrace.$inferInsert>();
+  spans.forEach((event, i) => {
+    // Cheap test on the canonical text first: most spans name no user.
+    if (
+      event.traceId === null ||
+      !(
+        event.canonical.includes('"user.id"') ||
+        event.canonical.includes('"enduser.id"')
+      )
+    ) {
+      return;
+    }
+    const parsed = spanAttributesSchema.safeParse(event.payload);
+    if (!parsed.success) return;
+    for (const attribute of parsed.data.span.attributes ?? []) {
+      if (!END_USER_KEYS.has(attribute.key)) continue;
+      const value = stringValueSchema.safeParse(attribute.value);
+      if (!value.success) continue;
+      const userRef = value.data.stringValue;
+      if (userRef === "" || Buffer.byteLength(userRef) > MAX_END_USER_BYTES) {
+        continue;
+      }
+      const key = `${userRef}\0${event.traceId}`;
+      if (!rows.has(key)) {
+        rows.set(key, {
+          ...ctx,
+          userRef,
+          traceId: event.traceId,
+          firstSeq: firstSeq + i,
+        });
+      }
+    }
+  });
+  return [...rows.values()];
+}
+
 /** Rows per read page of `verifyChain`. */
 const READ_PAGE = 1000;
 
@@ -190,7 +281,8 @@ export function composeAppendHooks(
  * Appends a batch to the chain in one transaction: the resource and scope events that the chain
  * does not hold yet (looked up by content hash), then the spans. Serialization and hashing of
  * payloads happen before the chain lock; under the lock only seq, time and the chain hash are
- * added. `onAppend` runs last, in the same transaction. Returns the number of events appended
+ * added. Resources and scopes are reused only within the UTC day of `receivedAt` (day epoch): the
+ * resource and scope events of a span are always in the same UTC day as the span. `onAppend` runs last, in the same transaction. Returns the number of events appended
  * and the new head seq. A failed call appends nothing.
  */
 export function appendSpans(
@@ -203,7 +295,13 @@ export function appendSpans(
     ctx,
     async (tx) => {
       const head = await lockHead(tx, ctx);
-      const known = await knownContent(tx, ctx, [
+      // Read after the lock is taken. The head row is locked `FOR UPDATE` until commit and every
+      // append of the chain (the insert of its events and the bump of the head) runs under it,
+      // so no other append adds events between `knownContent` and the insert, and `receivedAt`
+      // follows the order of the chain (up to the clock differences of the app processes). That
+      // is what makes the day epoch of the content sound.
+      const receivedAt = new Date();
+      const known = await knownContent(tx, ctx, receivedAt, [
         ...prepared.resources,
         ...prepared.scopes,
       ]);
@@ -212,7 +310,6 @@ export function appendSpans(
         ...prepared.scopes.filter((e) => !known.has(e.contentHash)),
         ...prepared.spans,
       ];
-      const receivedAt = new Date();
       let seq = head.seq;
       let prevHash = head.hash;
       const rows: (typeof evidenceEvent.$inferInsert)[] = [];
@@ -251,9 +348,22 @@ export function appendSpans(
           .set({ seq, hash: prevHash })
           .where(chainFilter(ctx));
       }
+      // Same transaction and under the head lock, so the month counter never drifts from the chain.
+      if (prepared.spans.length > 0) {
+        await countSpans(tx, ctx, receivedAt, prepared.spans.length);
+      }
+      // Spans are the last events of the batch, in batch order.
+      const first = seq - prepared.spans.length + 1;
+      // The trace lookup of the end users named in the spans (ADR-021), in the same transaction;
+      // a trigger adds the trace to a pending erasure of the user. Before the hooks, which read it.
+      const users = endUserRows(ctx, prepared.spans, first);
+      for (let i = 0; i < users.length; i += INSERT_BATCH) {
+        await tx
+          .insert(endUserTrace)
+          .values(users.slice(i, i + INSERT_BATCH))
+          .onConflictDoNothing();
+      }
       if (onAppend !== undefined) {
-        // Spans are the last events of the batch, in batch order.
-        const first = seq - prepared.spans.length + 1;
         await onAppend(
           tx,
           prepared.spans.map((_, i) => first + i),
@@ -302,6 +412,7 @@ export async function traceSpanTree(
         chainFilterEvent(ctx),
         eq(evidenceEvent.traceId, traceId),
         eq(evidenceEvent.kind, "span"),
+        isNull(evidenceEvent.redactedAt),
       ),
     )
     .orderBy(asc(evidenceEvent.seq))
@@ -317,11 +428,41 @@ export async function traceSpanTree(
 
 type EvidenceRow = typeof evidenceEvent.$inferSelect;
 
-/** Where `verifyChain` stands: the next seq, the hash of the last good row, the stored content seen. */
+/**
+ * Where `verifyChain` stands: the next seq, the hash of the last good row, the stored content
+ * seen. `lenientUntil`: spans received before it may reference a resource or scope that the
+ * retention cut deleted (those of the UTC day of the floor event, while a cut is half done).
+ */
 interface VerifyState {
   expectedSeq: number;
   prevHash: string | null;
   seen: { resource: Set<string>; scope: Set<string> };
+  lenientUntil: Date | null;
+}
+
+/**
+ * Checks a tombstone (end-user erasure): the payload is gone, so the row is not recomputed. Its
+ * stored `hash` stays in the chain because the next row's `prev_hash` must equal it (checked on
+ * that row).
+ */
+function verifyTombstone(
+  row: EvidenceRow,
+  state: VerifyState,
+): ChainVerification | null {
+  const stored = jsonValueSchema.safeParse(row.payload);
+  if (
+    row.kind !== "span" ||
+    !stored.success ||
+    canonicalJson(stored.data) !== canonicalJson(TOMBSTONE_PAYLOAD) ||
+    row.traceId !== null ||
+    row.spanId !== null ||
+    row.eventTime !== null
+  ) {
+    return { ok: false, seq: row.seq, reason: "malformed tombstone" };
+  }
+  state.prevHash = row.hash;
+  state.expectedSeq += 1;
+  return null;
 }
 
 /** Checks one row against `state`; returns the failure, or null and moves `state` past the row. */
@@ -342,6 +483,7 @@ function verifyRow(
   if (row.kind !== "span" && row.kind !== "resource" && row.kind !== "scope") {
     return bad("unknown kind");
   }
+  if (row.redactedAt !== null) return verifyTombstone(row, state);
   const payload = jsonValueSchema.safeParse(row.payload);
   if (!payload.success) return bad("payload is not JSON");
   const canonical = canonicalJson(payload.data);
@@ -373,8 +515,9 @@ function verifyRow(
   if (row.kind === "span") {
     const refs = spanPayloadSchema.parse(payload.data);
     if (
-      !state.seen.resource.has(refs.resource_hash) ||
-      !state.seen.scope.has(refs.scope_hash)
+      (!state.seen.resource.has(refs.resource_hash) ||
+        !state.seen.scope.has(refs.scope_hash)) &&
+      (state.lenientUntil === null || row.receivedAt >= state.lenientUntil)
     ) {
       return bad("span references a missing resource or scope");
     }
@@ -388,21 +531,32 @@ function verifyRow(
 
 /**
  * Recomputes the whole chain and compares it with what is stored, in one consistent snapshot
- * (so concurrent appends never show as a mismatch): gapless `seq` from 1, `prev_hash` links,
+ * (so concurrent appends never show as a mismatch): gapless `seq` from 1 (from the floor when a
+ * retention cut stored one: the `prev_hash` of the first remaining row must be the floor `hash`),
+ * `prev_hash` links,
  * every `hash` over the envelope (so `kind` and `received_at` are bound), the columns derived
  * from the payload (`trace_id`, `span_id`, `event_time`, `content_hash`), that every span
- * references a resource and a scope stored earlier, and the chain head. Read-only.
+ * references a resource and a scope stored earlier (and still stored), and the chain head.
+ * Read-only.
  *
- * @public Integrity verifier of the ledger API; no caller yet.
+ * @public Integrity verifier of the ledger API (`GET /api/environments/:environmentId/chain/verify`).
  */
 export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
   return withTenant(
     ctx,
     async (tx): Promise<ChainVerification> => {
+      const [floor] = await tx
+        .select()
+        .from(evidenceChainFloor)
+        .where(floorFilter(ctx));
       const state: VerifyState = {
-        expectedSeq: 1,
-        prevHash: null,
+        expectedSeq: (floor?.seq ?? 0) + 1,
+        prevHash: floor?.hash ?? null,
         seen: { resource: new Set(), scope: new Set() },
+        lenientUntil:
+          floor === undefined
+            ? null
+            : new Date(utcDayStart(floor.receivedAt).getTime() + 86_400_000),
       };
       for (;;) {
         const page = await tx
@@ -433,33 +587,85 @@ export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
       ) {
         return { ok: false, seq: length, reason: "chain head mismatch" };
       }
-      return { ok: true, length, headHash: state.prevHash };
+      return {
+        ok: true,
+        length,
+        headHash: state.prevHash,
+        floor: floor?.seq ?? null,
+      };
     },
     { projectId: ctx.projectId, snapshot: true },
   );
 }
 
-/** Content hashes of the given resource and scope events that the chain already holds. */
+/**
+ * Content hashes of the given resource and scope events that the chain received on the UTC day of
+ * `receivedAt` (an event of an earlier day is not reused: day epoch, ADR-021). Must run under the
+ * head lock of the chain (see `appendSpans`).
+ */
 async function knownContent(
   tx: TenantTx,
   ctx: LedgerContext,
+  receivedAt: Date,
   events: readonly PreparedEvent[],
 ): Promise<Set<string>> {
   if (events.length === 0) return new Set();
-  const rows = await tx
-    .select({ contentHash: evidenceEvent.contentHash })
-    .from(evidenceEvent)
-    .where(
-      and(
-        chainFilterEvent(ctx),
-        inArray(evidenceEvent.kind, ["resource", "scope"]),
-        inArray(
-          evidenceEvent.contentHash,
-          events.map((e) => e.contentHash),
-        ),
+  const dayStart = utcDayStart(receivedAt);
+  const found = await Promise.all(
+    (["resource", "scope"] as const).map((kind) =>
+      latestStoredContent(
+        tx,
+        ctx,
+        kind,
+        events.map((e) => e.contentHash),
       ),
-    );
-  return new Set(rows.map((r) => r.contentHash));
+    ),
+  );
+  return new Set(
+    found.flat().flatMap((r) => (r.receivedAt >= dayStart ? [r.hash] : [])),
+  );
+}
+
+/** The newest stored copy of a resource or scope content. */
+export interface StoredContent {
+  hash: string;
+  payload: unknown;
+  receivedAt: Date;
+}
+
+/**
+ * The newest stored copy of each given content hash of one kind: one backward probe of
+ * `evidence_event_content_idx` per hash, so the cost does not grow with the number of UTC days a
+ * content was stored on (ADR-021). Every copy of a hash has the same payload. A hash with no copy
+ * is absent from the result.
+ */
+export async function latestStoredContent(
+  tx: TenantTx,
+  chain: LedgerContext,
+  kind: "resource" | "scope",
+  hashes: readonly string[],
+): Promise<StoredContent[]> {
+  const distinct = [...new Set(hashes)];
+  if (distinct.length === 0) return [];
+  const rows = await tx.execute<{
+    hash: string;
+    payload: unknown;
+    received_at: Date | string;
+  }>(sql`
+    select c.hash, c.payload, c.received_at
+    from unnest(${sql.param(distinct)}::text[]) as h(hash)
+    cross join lateral (
+      select e.content_hash as hash, e.payload, e.received_at
+      from evidence_event e
+      where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
+        and e.environment_id = ${chain.environmentId}
+        and e.kind = ${kind} and e.kind <> 'span' and e.content_hash = h.hash
+      order by e.seq desc limit 1) c`);
+  return rows.map((r) => ({
+    hash: r.hash,
+    payload: r.payload,
+    receivedAt: new Date(r.received_at),
+  }));
 }
 
 /** Creates the chain head when missing, then locks it until the transaction ends. */
@@ -491,6 +697,14 @@ function chainFilter(ctx: LedgerContext) {
     eq(evidenceChainHead.tenantId, ctx.tenantId),
     eq(evidenceChainHead.projectId, ctx.projectId),
     eq(evidenceChainHead.environmentId, ctx.environmentId),
+  );
+}
+
+function floorFilter(ctx: LedgerContext) {
+  return and(
+    eq(evidenceChainFloor.tenantId, ctx.tenantId),
+    eq(evidenceChainFloor.projectId, ctx.projectId),
+    eq(evidenceChainFloor.environmentId, ctx.environmentId),
   );
 }
 

@@ -18,6 +18,8 @@ const props = defineProps<{
   keys: ApiKeySummary[];
   canRotate: boolean;
   canRevoke: boolean;
+  /** Text of the empty list; it names the environment where the list sits under a selector. */
+  emptyText?: string;
 }>();
 defineEmits<{ rotate: [key: ApiKeySummary]; revoke: [key: ApiKeySummary] }>();
 
@@ -93,7 +95,7 @@ const rows = computed(() => {
       class="px-4 py-3 text-sm text-muted-foreground sm:px-5"
       data-testid="key-rows-none"
     >
-      No keys yet.
+      {{ emptyText ?? "No keys yet." }}
     </li>
     <li
       v-for="{ k, s } in rows"

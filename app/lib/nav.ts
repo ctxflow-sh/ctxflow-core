@@ -19,13 +19,17 @@ import {
   MessagesSquare,
   Radio,
   RefreshCw,
+  Settings,
+  SlidersHorizontal,
+  UserRound,
+  UserX,
   Users,
   Workflow,
   Wrench,
 } from "@lucide/vue";
 import { DOCS } from "#shared/docs";
 
-export interface EnvironmentNavItem {
+interface EnvironmentNavItem {
   /** Stable id: the sidebar marks exactly one item active, by id. */
   id: string;
   /** Last path segment of the view; empty for Health, the environment root. */
@@ -37,6 +41,8 @@ export interface EnvironmentNavItem {
 export interface EnvironmentNavGroup {
   /** Null for the first group, which has no heading. */
   label: string | null;
+  /** Shown as a disclosure: closed unless its active view is inside (or the user opens it). */
+  collapsible?: boolean;
   items: readonly EnvironmentNavItem[];
 }
 
@@ -70,6 +76,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
   },
   {
     label: "Knowledge",
+    collapsible: true,
     items: [
       {
         id: "documents",
@@ -93,25 +100,70 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         icon: Radio,
       },
       { id: "keys", segment: "keys", label: "Keys", icon: KeyRound },
+      {
+        id: "settings",
+        segment: "settings",
+        label: "Settings",
+        icon: SlidersHorizontal,
+      },
     ],
   },
 ];
 
 /** Every view of an environment, flat (project page links, active-item lookup). */
-export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
+const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
   ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items);
 
-export interface OrganizationNavItem {
+export interface ProjectNavItem {
+  id: string;
+  /** Last path segment of the page: `/projects/:projectId/<segment>`. */
+  segment: string;
+  label: string;
+  icon: Component;
+}
+
+/** Pages of a project that are not an environment view (owner and admin only). */
+export const PROJECT_NAV: readonly ProjectNavItem[] = [
+  {
+    id: "end-users",
+    segment: "end-users",
+    label: "End-user data",
+    icon: UserX,
+  },
+];
+
+/** Path of a project page. */
+export function projectPath(projectId: string, segment: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/${segment}`;
+}
+
+export interface LinkNavItem {
   id: string;
   href: string;
   label: string;
   icon: Component;
 }
 
-/** Organization links of the sidebar footer. */
-export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
+/** Organization pages, in the menu of the organization switcher. */
+export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
+  {
+    id: "organization",
+    href: "/organization",
+    label: "Organization settings",
+    icon: Settings,
+  },
   { id: "members", href: "/members", label: "Members", icon: Users },
-  { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
+  {
+    id: "projects",
+    href: "/projects",
+    label: "All projects",
+    icon: FolderKanban,
+  },
+];
+
+/** Account links, in the user menu of the sidebar footer. */
+export const ACCOUNT_NAV: readonly LinkNavItem[] = [
+  { id: "account", href: "/account", label: "Account", icon: UserRound },
   { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
 
@@ -127,7 +179,8 @@ export function environmentPath(
 
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the organization page, else null. Turns belong to Conversations, unless the page says
+ * else the project page (End-user data), else the organization or account page, else "projects"
+ * (the list and the project pages), else null. Turns belong to Conversations, unless the page says
  * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */
 export function activeNavId(
@@ -142,6 +195,11 @@ export function activeNavId(
     if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
+  const projectPage = /^\/projects\/[^/]+\/([^/]+)/.exec(path);
+  const projectItem = PROJECT_NAV.find((i) => i.segment === projectPage?.[1]);
+  if (projectItem !== undefined) return projectItem.id;
+  if (path === "/organization") return "organization";
+  if (path === "/account") return "account";
   if (path === "/members" || path.startsWith("/members/")) return "members";
   if (path === "/" || path === "/projects" || path.startsWith("/projects/"))
     return "projects";

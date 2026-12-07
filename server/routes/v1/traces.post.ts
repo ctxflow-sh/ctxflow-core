@@ -1,3 +1,4 @@
+import { nextUtcMonthStart, retryAfterSeconds } from "#shared/limits";
 import type { H3Event } from "h3";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
@@ -16,6 +17,7 @@ import {
   composeAppendHooks,
 } from "../../ledger";
 import { projectionHook } from "../../trace/project";
+import { hardCap, monthSpans } from "../../limits";
 import { log } from "../../log";
 import { requestNormalize } from "../../normalize";
 import { projectStoresText, textHook } from "../../text/store";
@@ -31,6 +33,7 @@ const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const RPC_INVALID_ARGUMENT = 3;
 const RPC_UNAUTHENTICATED = 16;
 const RPC_UNAVAILABLE = 14;
+const RPC_RESOURCE_EXHAUSTED = 8;
 
 /** Seconds a client should wait before it retries after a 503. */
 const RETRY_AFTER_SECONDS = 5;
@@ -131,6 +134,24 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       environmentId: key.environmentId,
     };
     if (ingest.batch.spans.length > 0) {
+      // Hard cap (`spans.per_month` x `spans.hard_cap_factor`): no value, no query. Below the cap
+      // nothing is dropped; at or over it the whole request is refused and the exporter retries.
+      const cap = hardCap();
+      const now = new Date();
+      if (cap !== null && (await monthSpans(key.tenantId, now)) >= cap) {
+        setResponseHeader(
+          event,
+          "retry-after",
+          retryAfterSeconds(now, nextUtcMonthStart(now)),
+        );
+        return fail(
+          event,
+          format,
+          429,
+          RPC_RESOURCE_EXHAUSTED,
+          "monthly span limit reached: ingest resumes at the start of next month (UTC)",
+        );
+      }
       await appendSpans(
         chain,
         ingest.batch,

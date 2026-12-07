@@ -1,7 +1,7 @@
 name: Deploy
 
 # Deploys production (Cloudflare Workers + Neon) after CI succeeds on a push to main (CI also runs on staging; the `branches: [main]` filter below keeps those runs from deploying); also by hand from main (CI must have passed on that commit).
-# Environment `production` (deployment branches: main only) must hold the secrets DATABASE_MIGRATION_URL (owner role, Neon direct endpoint),
+# Environment `production` (deployment branches: main only) must hold the secrets CTXFLOW_DATABASE_MIGRATION_URL (owner role, Neon direct endpoint),
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Worker secrets (BETTER_AUTH_SECRET, OAuth) stay in `wrangler secret put`.
 on:
   workflow_run:
@@ -23,7 +23,7 @@ jobs:
     # Skipped runs (CI failed, other event) never reach the concurrency group below.
     if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     timeout-minutes: 20
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     environment: production
     # One deploy at a time; a newer pending run replaces an older pending one.
     concurrency:
@@ -57,6 +57,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Build before the migration: the new schema and the old Worker coexist only for the seconds between the two steps.
       - run: pnpm build:workers
+      - run: pnpm check:bundle
       # A stale CI completion, a re-run or a queued older run must not deploy over a newer main.
       - name: Check this commit is still main
         id: fresh
@@ -74,7 +75,7 @@ jobs:
         if: steps.fresh.outputs.current == 'true'
         run: node scripts/db-migrate.ts
         env:
-          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+          CTXFLOW_DATABASE_MIGRATION_URL: ${{ secrets.CTXFLOW_DATABASE_MIGRATION_URL }}
       - name: Deploy Worker
         if: steps.fresh.outputs.current == 'true'
         run: pnpm exec wrangler deploy
@@ -90,7 +91,7 @@ jobs:
     needs: deploy
     if: needs.deploy.outputs.deployed == 'true'
     timeout-minutes: 5
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       # Retries absorb the propagation delay of the new version.
       - name: Check production

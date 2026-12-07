@@ -45,7 +45,7 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
    If the image package on GHCR is private, run `docker login ghcr.io` first (a token with `read:packages`).
 
-   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the four roles, once and safe to repeat), `migrate` (as the owner role), then `core` (healthy when `/api/health` answers), then Caddy. Both one-shot services must exit with code 0.
+   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), `migrate` (as the owner role), then `core` (healthy when `/api/health` answers), then Caddy. Both one-shot services must exit with code 0.
 
 3. Check: `curl https://app.ctxflow.sh/api/health` gives `{"status":"ok","db":"ok",...}`. Open the site, sign in with your email, create the organization, a project and an API key (see the core `docs/onboarding.md`).
 4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
@@ -60,7 +60,7 @@ For a trial without a public domain, set `CTXFLOW_DOMAIN=localhost` (or a LAN na
 2. In `.env`: remove `internal-db` from `COMPOSE_PROFILES` (keep `backup`), set `CTXFLOW_DB_HOST`, `CTXFLOW_DB_PORT`, `CTXFLOW_DB_NAME`, `CTXFLOW_DB_SSLMODE=require` (see "TLS to the database"), `CTXFLOW_DB_ADMIN_USER` and `CTXFLOW_DB_ADMIN_PASSWORD`.
 3. `docker compose up -d --wait`. The stack skips the `postgres` service and uses your server.
 
-**Why the admin needs more than a normal user.** The database has four roles (see the core README, "Database roles"). Two of them, `ctxflow_key_resolver` and `ctxflow_chain_scanner`, are `NOLOGIN BYPASSRLS` and own one SQL function each (the API key lookup before the tenant is known, and the normalizer sweep). Only a superuser, or (PostgreSQL 16+) a role that has `CREATEROLE` **and** `BYPASSRLS` itself, can create a `BYPASSRLS` role. A non-superuser can only change an attribute it has itself, so it also needs `CREATEDB` to change the owner of the database to `ctxflow` (not needed when `ctxflow` owns it already) and to remove `CREATEDB` from a role, and `REPLICATION` to remove `REPLICATION` from a role; it can never change `SUPERUSER`. `bootstrap-roles` runs as the admin in one transaction, checks all this first and stops with a message, before any change, if the admin cannot do it. At the end the four roles are `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION` and the owner is a member of the two function owners with `INHERIT` false, `SET` true and `ADMIN` false (a grant with `ADMIN` or `INHERIT` made by another role cannot be revoked by a non-superuser: the command says so). For a non-superuser admin it also grants itself `SET` (and `INHERIT` on the owner role `ctxflow`) so it can hand the database over and read every table for the backup. The same admin takes the backups: a dump must read every row, and the owner role is subject to row-level security. Tested on PostgreSQL 18 with a non-superuser `CREATEROLE BYPASSRLS` admin: `bootstrap-roles` twice, `migrate`, backup and restore all work.
+**Why the admin needs more than a normal user.** The database has five roles (see the core README, "Database roles"). Three of them, `ctxflow_key_resolver`, `ctxflow_chain_scanner` and `ctxflow_purger`, are `NOLOGIN BYPASSRLS` and own SQL functions (the API key lookup before the tenant is known, the normalizer sweep, and the purge of deleted data). Only a superuser, or (PostgreSQL 16+) a role that has `CREATEROLE` **and** `BYPASSRLS` itself, can create a `BYPASSRLS` role. A non-superuser can only change an attribute it has itself, so it also needs `CREATEDB` to change the owner of the database to `ctxflow` (not needed when `ctxflow` owns it already) and to remove `CREATEDB` from a role, and `REPLICATION` to remove `REPLICATION` from a role; it can never change `SUPERUSER`. `bootstrap-roles` runs as the admin in one transaction, checks all this first and stops with a message, before any change, if the admin cannot do it. At the end the five roles are `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION` and the owner is a member of the three function owners with `INHERIT` false, `SET` true and `ADMIN` false (a grant with `ADMIN` or `INHERIT` made by another role cannot be revoked by a non-superuser: the command says so). For a non-superuser admin it also grants itself `SET` (and `INHERIT` on the owner role `ctxflow`) so it can hand the database over and read every table for the backup. The same admin takes the backups: a dump must read every row, and the owner role is subject to row-level security. Tested on PostgreSQL 18 with a non-superuser `CREATEROLE BYPASSRLS` admin: `bootstrap-roles` twice, `migrate`, backup and restore all work.
 
 **TLS to the database.** `require` encrypts the link but does not check the server certificate. `verify-full` checks it and needs the CA, and the two client libraries find it in different ways (tested): the Node driver of the core and `migrate` uses the system CA store of the container (a provider with a public CA works as is; a private CA needs `NODE_EXTRA_CA_CERTS=<file>`), and `psql`/`pg_dump` (libpq) need `PGSSLROOTCERT=system` (libpq 16+, which the images have) or `PGSSLROOTCERT=<file>`; without it libpq refuses to connect. So with `CTXFLOW_DB_SSLMODE=verify-full` add a `docker-compose.override.yml` (compose loads it by itself):
 
@@ -135,7 +135,25 @@ Limits to know in `cloudflare` mode:
 
    (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
 
-`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/health`. Downtime is the time of the core restart (seconds) plus any slow migration.
+`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
+
+## Undo a deletion without the app
+
+The app restores a deleted environment, project or organization during the 7-day grace period (`POST .../restore`, see `README.md`, "Deletion"). If you cannot use the app, call the same database function with `psql` connected to the `ctxflow` database as the owner role (`ctxflow`; on Neon, `neondb_owner`) (the migration connection; use `-v ON_ERROR_STOP=1`). The owner may `SET ROLE ctxflow_purger`, which owns the function. Do not clear `deleted_at` by hand: the `UPDATE` matches no row.
+
+```sql
+begin;
+set local role ctxflow_purger;
+-- The tenant is the organization id. Use the same one in the call below.
+select set_config('app.tenant_id', '<organization id>', true);
+-- environment: select ctxflow_cancel_deletion('environment', '<organization id>', '<project id>', '<environment id>', null);
+-- project:     select ctxflow_cancel_deletion('project', '<organization id>', '<project id>', null, null);
+-- organization:
+select ctxflow_cancel_deletion('organization', '<organization id>', null, null, '<owner user id>');
+commit;
+```
+
+Use one of the three `select` lines. The function answers `restored`, `not_pending` (nothing is marked deleted there), `parent_deleted` (restore the project or organization first) or `purge_started` (the 7 days are over, the purge deleted rows already, or it was deleted now: it cannot be undone). It gives back only the API keys that the delete revoked, and writes a `cancelled` row to `purge_audit` (the last argument is the id of the user to record; for an organization it must be the id of an owner of it, otherwise the answer is `forbidden`). An organization restore does not bring back its cancelled invitations, and sessions stay on the organization they moved to: the owner picks it again in the selector.
 
 ## Backups
 

@@ -4,6 +4,143 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
+### Added
+
+- **Organization members and roles.** `/members` changes roles (`owner`, `admin`, `member`, `viewer`),
+  removes members, transfers ownership and lets a member leave; `/organization` renames the
+  organization. An organization always keeps one owner (409 otherwise), an owner can add co-owners,
+  and only an owner can change or remove an owner. Removing a member keeps the API keys they created.
+  New endpoint: `POST /api/organization/transfer-ownership`.
+- **Rename and delete.** Projects and environments can be renamed (name only) and deleted; an owner
+  can delete the organization; a user can delete their account after confirming by email. A
+  confirmation shows what goes (members by role, environments, spans, active keys, last ingest).
+  A delete hides the data and revokes the API keys at once, and purges the data after 7 days. The
+  account delete answers 409 for the only owner of an organization with other members, and deletes
+  the organizations the user is alone in.
+- **Cancel a deletion.** An owner or admin restores a deleted environment or project, and an owner a
+  deleted organization, during the 7 days: `POST .../restore` (project,
+  environment) and `POST /api/organization/restore`. Only the API keys that the delete revoked work
+  again. Each restore writes a `cancelled` row to the purge audit, and so does the cancel of an
+  end-user erasure. New list routes show what can be restored: `GET /api/organization/deleted`,
+  `GET /api/organization/deleted-projects` and `GET /api/projects/:projectId/deleted-environments`.
+- **Ledger retention per environment.** `PATCH .../environments/:environmentId/settings` sets the days
+  the evidence ledger and what derives from it are kept (null keeps it forever; new environments
+  start with `CTXFLOW_LEDGER_RETENTION_DAYS`). A scheduled sweep deletes older rows and stores a floor
+  so the hash chain still verifies; `GET /api/environments/:environmentId/chain/verify` runs the check.
+- **Project export.** `GET /api/projects/:projectId/export` streams the ledger rows and span text of
+  a project as NDJSON, or as CSV with `?format=csv&type=events|text`. Owner and admin only.
+- **End-user erasure.** Owner and admin search a project for the traces of a `user.id` (or
+  `enduser.id`) and request their erasure from the end-users page. The derived data disappears at
+  once, and after 7 days the ledger rows become tombstones (the hash chain stays valid). The request
+  can be cancelled inside the 7 days. Ingest no longer stores `user.id` or `enduser.id` from
+  resource attributes.
+- **Runtime limits.** Named limits `spans.per_month`, `spans.hard_cap_factor` and `export.per_day`
+  (`CTXFLOW_LIMITS_SPANS_PER_MONTH`, `CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR`, `CTXFLOW_LIMITS_EXPORT_PER_DAY`).
+  No value means no limit. Over the quota the app shows a banner; at the hard cap `POST /v1/traces`
+  answers 429 with `Retry-After`; over the daily export limit the export answers 429. Invalid values
+  stop the boot on Node. `GET /api/usage` returns the month usage.
+- **Terms acceptance on sign-in.** `/login` shows a mandatory "I agree to the Terms of Service and the Privacy Policy" checkbox when
+  `CTXFLOW_LEGAL_TERMS_URL` is set; the sign-in buttons stay disabled until it is ticked. The browser
+  remembers the accepted `CTXFLOW_LEGAL_TERMS_VERSION`. With no terms URL there is no checkbox.
+- **Delete now.** An environment, project or organization pending deletion can be purged at once
+  instead of waiting for the end of the 7 days: `POST /api/projects/:projectId/purge`,
+  `POST /api/projects/:projectId/environments/:environmentId/purge` and `POST /api/organization/purge`,
+  with the same roles as the delete (owner only for the organization). The confirmation shows what
+  goes (`GET .../pending-impact` for the same three targets) and that no one can restore it. A purge
+  that started cannot be cancelled; the item shows "Deleting now" until it is gone, also after a reload.
+- **Invitation on sign-in.** A sign-in page opened from an invitation link names the organization.
+  New public route `GET /api/invitation-preview/:id`: the organization name of a pending, unexpired
+  invitation, and the same 404 for any other id.
+
+### Changed
+
+- **Sidebar without an environment.** Pages such as Projects, Members, Organization and Account now
+  keep the full navigation, using the last environment you used or the project's first one. The
+  header shows the project on project pages.
+- **Roles in the UI.** End-user data is only open to owners and admins; other roles see a short
+  no-access note instead of a form that fails. Danger zones are hidden for roles that cannot act,
+  read-only settings say who can change them, and a permission error reads "You don't have
+  permission to do this." instead of "Forbidden".
+- **Rename.** After renaming an environment, project or organization, Save turns off, the tab title
+  and the delete confirmation use the new name, renaming back to the old name saves, and focus
+  stays on the name field.
+- **Readable validation errors.** A form the server rejects shows the field and the rule (for
+  example "Ledger retention days: must be at most 3650") instead of "Validation Error". The
+  ledger and text retention fields check their range as you type, say it next to the field, and
+  treat an empty field as invalid.
+- **Compact sidebar.** The footer is one row with your email that opens a menu (Account, Docs,
+  theme, Sign out on its own). Organization settings, Members and All projects moved into the
+  organization menu, and Project settings into the environment menu. The Knowledge group folds,
+  open when you are on one of its views, so the whole environment menu fits on a short screen.
+- **Invitations on onboarding.** A user with a pending invitation who signs in at `/login` sees it
+  on the onboarding page (organization and role, Accept or Decline) before the form to set up a
+  separate organization.
+- **Pending erasures list.** The end-users page lists the project's pending erasures (user id, who
+  asked, when it is erased for good) with Cancel, so an erasure can be cancelled without searching
+  for its id again. New read route `GET /api/projects/:projectId/end-users/erasures`, for the same
+  roles that can erase.
+- **Roles.** Each role in the member and invite selectors has a one-line description of what it
+  allows, and making someone an owner asks for confirmation first.
+- **Sign-in terms.** The terms checkbox sits right above the sign-in button with a larger target.
+  Signing in without it says so next to the box instead of doing nothing. The "check your inbox"
+  message replaces the form in place, with a way back to use a different email.
+- **Pending deletion.** A pending environment, project or organization carries a "Pending deletion"
+  badge, the time left and the purge date. The delete confirmation and the toast say who can cancel
+  during the 7 days, a zero count reads "no spans", and the organization delete counts you as "You".
+- **Keyboard and screen readers.** Confirmations of destructive actions are alert dialogs with a
+  description; Enter confirms the owner role from the keyboard; focus returns to the control that
+  opened a dialog; the onboarding role choice moves with the arrow keys; headings follow their order;
+  repeated controls have distinct names. Empty names, accepting an invitation, leaving an
+  organization and a permission error after a role change each get a message. Name and Save of the
+  organization, project and environment moved out of the danger zone.
+- **Loading.** Settings, members and account pages show skeletons while they load, the organization
+  name no longer flashes a placeholder, the organization list is fetched once per page, and the
+  delete impact loads only when its dialog opens. Dates on `/projects` read like "6 Dec 2026".
+- **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
+  Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
+  Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an
+  environment selector (tabs, or a select on narrow screens and past four environments; `?env=<slug>`)
+  instead of one key card per environment at the bottom of the page. A project with no data yet shows
+  three getting-started steps. The create key dialog names its environment.
+- The resource and scope rows of the ledger are stored once per UTC day instead of once per chain,
+  so a retention cut never removes what a later span references. The content index of
+  `evidence_event` is no longer unique.
+- A fifth database role, `ctxflow_purger`, owns the functions that delete evidence. The app role still
+  has no `UPDATE`, `DELETE` or `TRUNCATE` on the ledger. Better Auth's own organization delete is
+  off, and `delete-user` is on.
+- Internal: a feature catalog and route gating layer for features that need an entitlement. No
+  route is gated today; the runtime limits still come from `CTXFLOW_LIMITS_*`.
+
+### Fixed
+
+- `pnpm semconv:sync <ref>` passes the ref to the sync script instead of `schemas:compile`.
+
+### Upgrade notes
+
+- Ingest no longer reads `user.id` or `enduser.id` from resource attributes. Send them as span
+  attributes, or end-user search and erasure will not find those traces.
+- `NUXT_DATABASE_URL` is now `CTXFLOW_DATABASE_URL`; rename it in your environment before you upgrade.
+  The server on Node refuses to start without it. On Workers the connection still comes from the
+  Hyperdrive binding.
+- `DATABASE_MIGRATION_URL` is now `CTXFLOW_DATABASE_MIGRATION_URL` (the `migrate` command, `pnpm db:migrate`
+  and the deploy workflow secret). `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` and
+  `GITHUB_CLIENT_SECRET` are now `CTXFLOW_GOOGLE_CLIENT_ID`, `CTXFLOW_GOOGLE_CLIENT_SECRET`,
+  `CTXFLOW_GITHUB_CLIENT_ID` and `CTXFLOW_GITHUB_CLIENT_SECRET`; rename them in your environment
+  (`deploy/.env` in the deployment kit) and, on Workers, with `wrangler secret put`. Without the
+  renamed OAuth variables the sign-in buttons are hidden without an error.
+- Run the role bootstrap before the migrations: `bootstrap-roles` (or `sh docker/initdb/01-roles.sh`)
+  creates `ctxflow_purger`; migration `0075` fails with a clear message when it is missing. The
+  deployment kit does this on every `up`.
+- Migrations `0073` to `0082` (`0078` adds the organization delete marker, `0079` the end-user
+  erasure, `0080` the cancel of a deletion, `0082` Delete now). Two of them need a maintenance window on a big ledger: `0076` replaces an index of
+  `evidence_event`, which blocks ingest of the busiest chains while it builds; `0079` backfills the
+  end-user lookup from the whole ledger and creates an index without `CONCURRENTLY`, holding locks
+  for the length of the scan.
+- New optional variables: `CTXFLOW_LEDGER_RETENTION_DAYS` and `CTXFLOW_LIMITS_*` (see the README). Unset
+  means keep forever and no limit; a set invalid value stops the boot on Node.
+
 ## [0.3.1] - 2026-12-05
 
 - Fixed: in Traces sorted by name, the next page answered `400 Invalid trace query`. The cursor checked

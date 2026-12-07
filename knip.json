@@ -20,7 +20,9 @@
   "ignoreDependencies": ["esbuild", "wrangler", "jscpd", "vue-tsc"],
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
-    "server/db/schema/*.ts": ["exports"]
+    "server/db/schema/*.ts": ["exports"],
+    "app/components/app/FeatureGate.vue": ["files"],
+    "app/composables/useEntitlements.ts": ["files"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",

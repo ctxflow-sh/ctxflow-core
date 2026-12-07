@@ -13,7 +13,7 @@ export function useProjectEnvironments(
   projectId: MaybeRefOrGetter<string | null>,
 ) {
   const fetcher = useRequestFetch();
-  return useAsyncData(
+  const asyncData = useAsyncData(
     () => projectEnvironmentsKey(toValue(projectId)),
     async () => {
       const id = toValue(projectId);
@@ -24,5 +24,34 @@ export function useProjectEnvironments(
           );
     },
     { watch: [() => toValue(projectId)] },
+  );
+  /**
+   * Reads the environments of this caller's project and writes them to the shared key. Use it
+   * instead of `refresh()`: that runs the handler of the first caller, which may be the shell, and
+   * the shell may have no project (after a delete cleared the remembered environment). The
+   * `refresh` returned with it has that same limit.
+   */
+  async function reload(): Promise<void> {
+    const id = toValue(projectId);
+    if (id === null) return;
+    asyncData.data.value = await fetcher<EnvironmentRow[]>(
+      `/api/projects/${encodeURIComponent(id)}/environments`,
+    );
+  }
+  const { data, error, status, pending, refresh, execute, clear } = asyncData;
+  const result = {
+    data,
+    error,
+    status,
+    pending,
+    refresh,
+    execute,
+    clear,
+    reload,
+  };
+  // Awaitable like `useAsyncData`: the pages `await` it and read the same fields.
+  return Object.assign(
+    asyncData.then(() => result),
+    result,
   );
 }

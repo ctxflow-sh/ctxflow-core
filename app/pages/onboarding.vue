@@ -3,9 +3,11 @@
  * First run, before the shell: one screen for the organization, the first project and its first
  * environment (Development preselected), then the key once with its set-up, then Health waiting
  * for the first trace. `?new` keeps the organization-only form (another organization of a user
- * who already has one); invitees join through `/accept-invitation` and never come here.
+ * who already has one); invitees who arrive by the link join through `/accept-invitation`; a user who signs in
+ * directly sees their pending invitations first.
  */
 import { ArrowRight, Check } from "@lucide/vue";
+import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
 import { toast } from "vue-sonner";
 import CopyId from "@/components/app/CopyId.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
@@ -35,10 +37,52 @@ useHead({
   title: wantsNew ? "Create organization · ctxflow" : "Set up · ctxflow",
 });
 
+/** Organizations the user deleted in the last days and can still bring back. */
+const { pending: pendingOrganizations } = usePendingOrganizations();
+
+/**
+ * Pending invitations to the signed-in user's own email. Better Auth scopes the list to the
+ * session user (verified email only; the client cannot pass another email). Expired ones are
+ * hidden. It is awaited so the block does not push the form down; `?new` skips it.
+ */
+const { data: invitations, refresh: refreshInvitations } = await useAsyncData(
+  "onboarding-invitations",
+  async () => {
+    const { data } = await useAuthClient().organization.listUserInvitations();
+    const now = Date.now();
+    return (data ?? []).filter((i) => new Date(i.expiresAt).getTime() > now);
+  },
+  { server: false, immediate: !wantsNew, default: () => [] },
+);
+const { busy: answering, answer } = useAnswerInvitation();
+
+/** Answers an invitation; unless it was accepted (we navigate away), the list is reloaded. */
+async function answerInvitation(
+  invitationId: string,
+  accept: boolean,
+): Promise<void> {
+  const name =
+    invitations.value.find((i) => i.id === invitationId)?.organizationName ??
+    "the organization";
+  if ((await answer(invitationId, accept, name)) !== "accepted") {
+    await refreshInvitations();
+  }
+}
+
 const STEPS = ["Name", "Key", "First trace"] as const;
 const activeEnvironment = useActiveEnvironment();
 const authClient = useAuthClient();
 const endpoint = otlpEndpoint(useRequestURL().origin);
+
+/** Arrow keys move focus in the radio group; the ARIA pattern also selects the radio they land on. */
+const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+let arrowing = false;
+function onEnvKeydown(event: KeyboardEvent): void {
+  arrowing = ARROWS.has(event.key);
+}
+function onEnvFocus(slug: string): void {
+  if (arrowing) envSlug.value = slug;
+}
 
 const orgName = ref("");
 const projectName = ref("");
@@ -58,6 +102,13 @@ const created = ref<{
   environmentId: string;
 } | null>(null);
 const step = computed(() => (created.value === null ? 0 : 1));
+/** The page title: it takes focus when the key screen replaces the form, so the change is announced. */
+const heading = ref<HTMLElement | null>(null);
+watch(created, async (key) => {
+  if (key === null) return;
+  await nextTick();
+  heading.value?.focus();
+});
 
 const canSubmit = computed(
   () =>
@@ -209,12 +260,82 @@ async function submitSetUp(): Promise<void> {
       </ol>
     </div>
 
+    <h1
+      ref="heading"
+      tabindex="-1"
+      class="text-2xl font-semibold tracking-[-0.02em] outline-none"
+      data-testid="first-run-title"
+    >
+      {{ created === null ? "Set up" : "Your key" }}
+    </h1>
+
+    <div
+      v-if="created === null && invitations.length"
+      class="flex flex-col gap-3 rounded-lg border border-primary/40 px-4 py-3 text-sm"
+      data-testid="onboarding-invitations"
+    >
+      <h2 class="font-medium">You have been invited</h2>
+      <ul class="flex flex-col gap-3">
+        <li
+          v-for="i in invitations"
+          :key="i.id"
+          class="flex flex-col gap-2"
+          :data-testid="`onboarding-invitation-${i.id}`"
+        >
+          <span
+            >You were invited to
+            <span class="font-medium">{{ i.organizationName }}</span> as
+            <span class="font-mono">{{ i.role }}</span>.</span
+          >
+          <div class="flex gap-2">
+            <Button
+              size="sm"
+              :aria-label="`Accept the invitation to ${i.organizationName}`"
+              :data-testid="`onboarding-invitation-accept-${i.id}`"
+              :disabled="answering !== null"
+              @click="answerInvitation(i.id, true)"
+              >Accept</Button
+            >
+            <Button
+              size="sm"
+              variant="outline"
+              :aria-label="`Decline the invitation to ${i.organizationName}`"
+              :data-testid="`onboarding-invitation-decline-${i.id}`"
+              :disabled="answering !== null"
+              @click="answerInvitation(i.id, false)"
+              >Decline</Button
+            >
+          </div>
+        </li>
+      </ul>
+      <p class="text-muted-foreground">
+        Or set up a separate organization below.
+      </p>
+    </div>
+
+    <div
+      v-if="created === null && pendingOrganizations.length"
+      class="flex flex-col gap-2 rounded-lg border border-border px-4 py-3 text-sm"
+      data-testid="onboarding-pending"
+    >
+      <h2 class="font-medium">Pending deletion</h2>
+      <ul class="flex flex-col gap-1">
+        <li v-for="o in pendingOrganizations" :key="o.id">
+          <NuxtLink
+            :to="`/pending-organization/${encodeURIComponent(o.id)}`"
+            class="text-primary underline-offset-4 hover:underline"
+            :data-testid="`onboarding-pending-${o.id}`"
+            >{{ o.name }}: cancel its deletion</NuxtLink
+          >
+        </li>
+      </ul>
+    </div>
+
     <form
       v-if="created === null"
       class="flex flex-col gap-6"
       @submit.prevent="submitSetUp"
     >
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Set up</h1>
       <div class="flex flex-col gap-4">
         <div class="flex flex-col gap-2">
           <Label for="fr-org">Organization</Label>
@@ -239,31 +360,26 @@ async function submitSetUp(): Promise<void> {
         </div>
         <div class="flex flex-col gap-2">
           <span id="fr-env" class="text-sm font-medium">First environment</span>
-          <div
+          <RadioGroupRoot
+            v-model="envSlug"
             class="grid grid-cols-3 gap-1 rounded-md border border-border p-1"
-            role="radiogroup"
             aria-labelledby="fr-env"
+            :disabled="pending"
             data-testid="first-env"
+            @keydown.capture="onEnvKeydown"
+            @keyup="arrowing = false"
           >
-            <button
+            <RadioGroupItem
               v-for="e in DEFAULT_ENVIRONMENTS"
               :key="e.slug"
-              type="button"
-              role="radio"
-              :aria-checked="envSlug === e.slug"
+              :value="e.slug"
               :data-testid="`first-env-${e.slug}`"
-              :disabled="pending"
-              :class="[
-                'truncate rounded px-1 py-1.5 text-[13px] transition-colors sm:px-2 sm:text-sm',
-                envSlug === e.slug
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-accent',
-              ]"
-              @click="envSlug = e.slug"
+              class="truncate rounded px-1 py-1.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground sm:px-2 sm:text-sm"
+              @focus="onEnvFocus(e.slug)"
             >
               {{ e.name }}
-            </button>
-          </div>
+            </RadioGroupItem>
+          </RadioGroupRoot>
         </div>
       </div>
       <Button
@@ -276,7 +392,6 @@ async function submitSetUp(): Promise<void> {
     </form>
 
     <template v-else>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Your key</h1>
       <div class="flex flex-col gap-1.5 text-sm">
         <span class="text-muted-foreground">Endpoint</span>
         <CopyId :value="endpoint" label="endpoint" testid="fr-endpoint" />

@@ -42,6 +42,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
   // Entry, as a new user would find it: the sidebar, then the project, then the environment.
   await page.goto("/");
+  await page.getByTestId("org-switcher").click();
   await page.getByTestId("nav-projects").click();
   // The whole row opens the project: click the slug cell, away from the name link.
   await page
@@ -49,7 +50,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     .getByRole("cell")
     .nth(1)
     .click({ force: true });
-  await page.getByTestId("env-view-prod-conversations").click();
+  // The project lists its environments; Open goes to the environment, the sidebar to its views.
+  await page.getByTestId("env-open-prod").click();
+  await page.getByTestId("nav-conversations").click();
 
   // The 12 conversations of the fixture, newest first; open the one with a retrieval and a tool.
   await expect(page.getByTestId("conversation-list")).toBeVisible();
@@ -312,6 +315,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
           group by 1, 2) v using (source_id)
         group by d.source_id) docs`;
     expect(documents).toBeGreaterThan(0);
+    // Knowledge is closed by default when none of its views is active.
+    await expect(page.getByTestId("nav-group-knowledge")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await page.getByTestId("nav-group-knowledge").click();
     await page.getByTestId("nav-documents").click();
     await expect(page.getByTestId("catalog-doc-row")).toHaveCount(documents);
     const cells = page.getByTestId("cell-versions");
@@ -380,6 +389,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
             and (e.origin = 'pipeline' or not exists (select 1 from ev p where p.origin = 'pipeline'))))::int as versioned
       from latest`;
     expect(versioned).toBeGreaterThan(0);
+    // Knowledge is closed by default when none of its views is active.
+    await expect(page.getByTestId("nav-group-knowledge")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await page.getByTestId("nav-group-knowledge").click();
     await page.getByTestId("nav-sources").click();
     await expect(page.getByTestId("source-row")).toHaveCount(sources);
     const cells = page.getByTestId("cell-version");

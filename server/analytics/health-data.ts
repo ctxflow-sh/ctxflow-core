@@ -119,7 +119,8 @@ async function ingestReceived(
       select to_char(d.day, 'YYYY-MM-DD') as day, d.n from (
         select date_trunc('day', e.received_at at time zone 'UTC') as day, count(*)::int as n
         from evidence_event e
-        where ${chainSql("e", chain)} and e.kind = 'span' and ${inRange("e.received_at", query)}
+        where ${chainSql("e", chain)} and e.kind = 'span' and e.redacted_at is null
+          and ${inRange("e.received_at", query)}
         group by 1) d`),
     tx.execute(sql`
       select to_char(date_trunc('day', t.first_at at time zone 'UTC'), 'YYYY-MM-DD') as day, count(*)::int as n

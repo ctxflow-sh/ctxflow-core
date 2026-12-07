@@ -8,7 +8,7 @@ on:
 
 jobs:
   gates:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -23,11 +23,13 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm build
+      # A production build must not hold code that exists only in the test build.
+      - run: pnpm check:bundle
       # The committed Ajv validators must match their schemas.
       - run: pnpm schemas:compile && git diff --exit-code server/semconv server/ingest
 
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -41,7 +43,7 @@ jobs:
       - run: pnpm quality:ci
 
   image:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -56,7 +58,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=ctxflow-core
 
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
         image: postgres:17
@@ -65,16 +67,23 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: ctxflow
         ports:
-          - 5432:5432
+          # Docker picks the host port: a self-hosted runner shares the host network.
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s
           --health-retries 15
-    env:
-      CTXFLOW_IT_ADMIN_URL: postgres://postgres:postgres@localhost:5432/ctxflow
-      CTXFLOW_IT_OWNER_URL: postgres://ctxflow:ctxflow@localhost:5432/ctxflow
-      CTXFLOW_IT_APP_URL: postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow
     steps:
+      - name: Database URLs
+        env:
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          {
+            echo "PGPORT=$PGPORT"
+            echo "CTXFLOW_IT_ADMIN_URL=postgres://postgres:postgres@localhost:$PGPORT/ctxflow"
+            echo "CTXFLOW_IT_OWNER_URL=postgres://ctxflow:ctxflow@localhost:$PGPORT/ctxflow"
+            echo "CTXFLOW_IT_APP_URL=postgres://ctxflow_app:ctxflow_app@localhost:$PGPORT/ctxflow"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -93,7 +102,7 @@ jobs:
       - run: pnpm test:integration
 
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
         image: postgres:17
@@ -102,16 +111,23 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: ctxflow
         ports:
-          - 5432:5432
+          # Docker picks the host port: a self-hosted runner shares the host network.
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s
           --health-retries 15
-    env:
-      CTXFLOW_E2E_ADMIN_URL: postgres://postgres:postgres@localhost:5432/ctxflow
-      CTXFLOW_E2E_OWNER_URL: postgres://ctxflow:ctxflow@localhost:5432/ctxflow
-      CTXFLOW_E2E_APP_URL: postgres://ctxflow_app:ctxflow_app@localhost:5432/ctxflow
     steps:
+      - name: Database URLs
+        env:
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          {
+            echo "PGPORT=$PGPORT"
+            echo "CTXFLOW_E2E_ADMIN_URL=postgres://postgres:postgres@localhost:$PGPORT/ctxflow"
+            echo "CTXFLOW_E2E_OWNER_URL=postgres://ctxflow:ctxflow@localhost:$PGPORT/ctxflow"
+            echo "CTXFLOW_E2E_APP_URL=postgres://ctxflow_app:ctxflow_app@localhost:$PGPORT/ctxflow"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -130,7 +146,7 @@ jobs:
         id: browsers
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps chromium
         if: steps.browsers.outputs.cache-hit != 'true'
       - run: pnpm exec playwright install-deps chromium

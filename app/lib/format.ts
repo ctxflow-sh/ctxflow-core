@@ -3,7 +3,7 @@
 import { displayName, type DisplayName } from "#shared/display-name";
 import type { VersionFacts } from "#shared/lineage";
 
-export { formatDateTime, formatDay } from "#shared/format-time";
+export { formatDate, formatDateTime, formatDay } from "#shared/format-time";
 
 /**
  * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
@@ -61,6 +61,20 @@ export function formatSpan(
   const ms = msBetween(from, to);
   if (ms === null || ms < 0) return null;
   return ms < 60_000 ? formatDuration(from, to) : formatSeconds(ms / 1000);
+}
+
+/**
+ * Time left until an ISO 8601 purge time: `6 days left`, `5 hours left`, `Purge due`. Rounds up, so
+ * "1 day left" means less than 24 hours but more than none; null `now` (before mount) gives null.
+ */
+export function formatTimeLeft(iso: string, now: number | null): string | null {
+  if (now === null) return null;
+  const ms = new Date(iso).getTime() - now;
+  if (ms <= 0) return "Purge due";
+  const hours = Math.ceil(ms / 3_600_000);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} left`;
+  const days = Math.ceil(ms / 86_400_000);
+  return `${days} ${days === 1 ? "day" : "days"} left`;
 }
 
 /** `62 %` from a 0..1 ratio, rounded; null in, null out (callers show "not available"). */

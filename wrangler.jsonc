@@ -2,8 +2,8 @@
 // file into `.output/server/wrangler.json` and points `.wrangler/deploy/config.json` at it, so
 // `pnpm exec wrangler deploy` (or `wrangler dev`) from the repo root uses the build.
 // `main` and `assets` are filled in by the build. Secrets are NOT here: `wrangler secret put`
-// (BETTER_AUTH_SECRET; optional sign-in providers GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET and
-// GITHUB_CLIENT_ID/GITHUB_CLIENT_SECRET, each shown on the login screen only when both are set).
+// (BETTER_AUTH_SECRET; optional sign-in providers CTXFLOW_GOOGLE_CLIENT_ID/CTXFLOW_GOOGLE_CLIENT_SECRET and
+// CTXFLOW_GITHUB_CLIENT_ID/CTXFLOW_GITHUB_CLIENT_SECRET, each shown on the login screen only when both are set).
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ctxflow-core",
@@ -14,7 +14,7 @@
   // Run the Worker next to the database (Neon, AWS eu-central-1), not next to the user: a request makes
   // many sequential database round trips and one user round trip. See README "Run on Cloudflare Workers".
   "placement": { "region": "aws:eu-central-1" },
-  // The sweeps (`nitro.scheduledTasks` in nuxt.config.ts: normalize and text retention). Keep both in sync.
+  // The sweeps (`nitro.scheduledTasks` in nuxt.config.ts: normalize, text retention, purge and ledger retention). Keep both in sync.
   "triggers": { "crons": ["* * * * *"] },
   "hyperdrive": [
     {
@@ -24,6 +24,8 @@
     },
   ],
   "send_email": [{ "name": "EMAIL" }],
+  // The named limits (README "Limits": CTXFLOW_LIMITS_SPANS_PER_MONTH, CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR,
+  // CTXFLOW_LIMITS_EXPORT_PER_DAY) are set by the Cloud deployment as vars or secrets. No figures in the repo.
   "vars": {
     "NODE_ENV": "production",
     "BETTER_AUTH_URL": "https://app.ctxflow.sh",
@@ -31,5 +33,9 @@
     "CTXFLOW_MAIL_TRANSPORT": "cloudflare",
     "CTXFLOW_MAIL_FROM": "ctxflow <no-reply@ctxflow.sh>",
     "CTXFLOW_INGEST_STALE_HOURS": "24",
+    // Sign-in terms shown on /login (read at runtime). Bump the version with each new terms text.
+    "CTXFLOW_LEGAL_TERMS_URL": "https://ctxflow.sh/terms",
+    "CTXFLOW_LEGAL_PRIVACY_URL": "https://ctxflow.sh/privacy",
+    "CTXFLOW_LEGAL_TERMS_VERSION": "2026-12-05",
   },
 }
