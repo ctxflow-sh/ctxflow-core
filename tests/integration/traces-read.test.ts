@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, expect, inject, it } from "vitest";
 import {
@@ -457,7 +459,7 @@ it("returns observed trace detail for missing roots and bounds oversized trees",
   ).toBe(404);
 }, 120_000);
 
-it("isolates tenants and catches up historical ledger in bounded cooldown batches", async () => {
+it("isolates tenants, reads without projecting, and rebuilds the span rows in bounded batches", async () => {
   const a = await setup("history-a");
   const b = await setup("history-b");
   await upload(
@@ -512,8 +514,8 @@ it("isolates tenants and catches up historical ledger in bounded cooldown batche
     )[0]!.n;
   const cursor = async () =>
     (
-      await admin<{ last_seq: string; attempted_at: Date | null }[]>`
-    select last_seq, attempted_at from span_rebuild_cursor where tenant_id = ${a.tenant.tenantId}
+      await admin<{ last_seq: string }[]>`
+    select last_seq from span_rebuild_cursor where tenant_id = ${a.tenant.tenantId}
       and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`
     )[0]!;
   const missingPath = `${base(a.tenant)}/traces/${"a".repeat(22)}`;
@@ -521,27 +523,61 @@ it("isolates tenants and catches up historical ledger in bounded cooldown batche
   const afterMissing = await count();
   const firstCursor = await cursor();
   const missingAgain = await getRaw(server, a.cookie, missingPath);
-  const afterRepeat = await count();
   const secondCursor = await cursor();
   expect(invalidStatuses).toEqual([400, 400, 400, 400]);
   expect(anonymousStatus).toBe(401);
   expect(missingFirst.status).toBe(404);
-  expect(afterMissing).toBeGreaterThan(0);
-  expect(afterMissing).toBeLessThanOrEqual(1000);
-  expect(firstCursor.attempted_at).not.toBeNull();
   expect(missingAgain.status).toBe(404);
-  expect(afterRepeat).toBe(afterMissing);
+  // Reads never project: nothing was written.
+  expect(afterMissing).toBe(0);
+  expect(await count()).toBe(0);
   expect(secondCursor).toEqual(firstCursor);
   const first = await page(a.cookie, `${base(a.tenant)}/spans`);
   expect(first.indexing.state).toBe("building");
+  expect(first.items).toEqual([]);
+  expect(await count()).toBe(0);
+  // The rebuild (the code of `pnpm span:rebuild`) projects the chain in bounded batches.
+  const chain = {
+    tenantId: a.tenant.tenantId,
+    projectId: a.tenant.projectId,
+    environmentId: a.tenant.environmentId,
+  };
+  // The rebuild module is loaded at run time: the test typecheck cannot follow server code (Nuxt auto-imports).
+  const rebuildPath = "../../server/trace/rebuild.ts";
+  const schemaPath = "../../server/db/schema/index.ts";
+  const rebuild: unknown = await import(/* @vite-ignore */ rebuildPath);
+  const schema: unknown = await import(/* @vite-ignore */ schemaPath);
+  if (
+    typeof rebuild !== "object" ||
+    rebuild === null ||
+    !("rebuildBatch" in rebuild) ||
+    typeof rebuild.rebuildBatch !== "function" ||
+    typeof schema !== "object" ||
+    schema === null
+  )
+    throw new Error("rebuild module not found");
+  const rebuildBatch = rebuild.rebuildBatch as (
+    tx: unknown,
+    chain: { tenantId: string; projectId: string; environmentId: string },
+    size: number,
+    cursor: "last_seq",
+  ) => Promise<{ events: number } | null>;
+  const batch = () =>
+    drizzle(admin, { schema: { ...schema } }).transaction(async (tx) => {
+      await tx.execute(
+        sql`select set_config('app.tenant_id', ${chain.tenantId}, true), set_config('app.project_id', ${chain.projectId}, true)`,
+      );
+      return rebuildBatch(tx, chain, 400, "last_seq");
+    });
+  const firstBatch = await batch();
+  expect(firstBatch?.events).toBe(400);
   const n = await count();
   expect(n).toBeGreaterThan(0);
-  expect(n).toBeLessThanOrEqual(1000);
+  expect(n).toBeLessThanOrEqual(400);
   expect((await page(a.cookie, `${base(a.tenant)}/spans`)).indexing.state).toBe(
     "building",
   );
-  expect(await count()).toBe(n);
-  await admin`update span_rebuild_cursor set attempted_at = now() - interval '61 seconds' where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
+  while ((await batch()) !== null);
   expect((await page(a.cookie, `${base(a.tenant)}/spans`)).indexing.state).toBe(
     "ready",
   );
@@ -899,9 +935,9 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
   const path = `${base(tenant)}/spans?sort=name_asc&limit=1`;
   const first = await page(cookie, path);
   const anchor = first.items[0]!;
-  await admin`update span_rebuild_cursor set last_seq=0, attempted_at=null where tenant_id=${tenant.tenantId} and project_id=${tenant.projectId} and environment_id=${tenant.environmentId}`;
+  await admin`update span_rebuild_cursor set last_seq=0 where tenant_id=${tenant.tenantId} and project_id=${tenant.projectId} and environment_id=${tenant.environmentId}`;
   const before =
-    await admin`select last_seq, attempted_at from span_rebuild_cursor where tenant_id=${tenant.tenantId}`;
+    await admin`select last_seq from span_rebuild_cursor where tenant_id=${tenant.tenantId}`;
   await admin`delete from span where tenant_id=${tenant.tenantId} and trace_ref=${anchor.traceRef} and span_ref=${anchor.spanRef}`;
   expect(
     (
@@ -913,7 +949,7 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
     ).status,
   ).toBe(400);
   const after =
-    await admin`select last_seq, attempted_at from span_rebuild_cursor where tenant_id=${tenant.tenantId}`;
+    await admin`select last_seq from span_rebuild_cursor where tenant_id=${tenant.tenantId}`;
   expect(after).toEqual(before);
   for (const endpoint of ["spans", "traces"] as const) {
     for (const sort of ["name_asc", "service_asc"] as const) {
@@ -962,9 +998,9 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
             original[0]![sort === "name_asc" ? "name" : "service_name"],
           );
         }
-        await admin`update span_rebuild_cursor set last_seq=0, attempted_at=null where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+        await admin`update span_rebuild_cursor set last_seq=0 where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
         const snapshot =
-          await admin`select last_seq, attempted_at from span_rebuild_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+          await admin`select last_seq from span_rebuild_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
         expect(
           (
             await getRaw(
@@ -976,7 +1012,7 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
           `${endpoint} ${sort} ${mutation}`,
         ).toBe(400);
         const unchanged =
-          await admin`select last_seq, attempted_at from span_rebuild_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
+          await admin`select last_seq from span_rebuild_cursor where tenant_id=${scoped.tenant.tenantId} and project_id=${scoped.tenant.projectId} and environment_id=${scoped.tenant.environmentId}`;
         expect(unchanged, `${endpoint} ${sort} ${mutation}`).toEqual(snapshot);
       }
     }
