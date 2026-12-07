@@ -91,6 +91,9 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Postgres client
+        # GitHub-hosted images ship psql; the self-hosted runner image (root) does not.
+        run: command -v psql || { apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client; }
       - name: Create database roles
         run: sh docker/initdb/01-roles.sh
         env:
@@ -135,6 +138,9 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Postgres client
+        # GitHub-hosted images ship psql; the self-hosted runner image (root) does not.
+        run: command -v psql || { apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client; }
       - name: Create database roles
         run: sh docker/initdb/01-roles.sh
         env:
