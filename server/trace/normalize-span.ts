@@ -160,12 +160,15 @@ const MAX_MICROS = 253_402_300_800_000_000n;
 
 /**
  * An OTLP nanosecond timestamp as RFC 3339 UTC text with microseconds (a JS `Date` keeps only
- * milliseconds). Null when it is not a number, is 0 (the span did not say) or is past year 9999.
+ * milliseconds). Null when it is not a number, is below 1 ms since the epoch (the span did not say)
+ * or is past year 9999.
  */
 export function timestampOf(nano: string): string | null {
   if (!/^\d+$/.test(nano)) return null;
-  const micros = BigInt(nano) / 1_000n;
-  return micros === 0n || micros >= MAX_MICROS ? null : nanoToTimestamp(nano);
+  const value = BigInt(nano);
+  return value < 1_000_000n || value / 1_000n >= MAX_MICROS
+    ? null
+    : nanoToTimestamp(nano);
 }
 
 /** An event the edge observer reported (`ctxflow.observe.*`), not one derived from a pipeline span. */
