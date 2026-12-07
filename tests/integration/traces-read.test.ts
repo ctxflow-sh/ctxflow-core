@@ -562,8 +562,11 @@ it("isolates tenants, reads without projecting, and rebuilds the span rows in bo
     size: number,
     cursor: "last_seq",
   ) => Promise<{ events: number } | null>;
+  // Its own client: drizzle replaces the type parsers of the client it wraps.
+  const rebuildClient = postgres(inject("adminUrl"), { max: 1 });
+  const rebuildDb = drizzle(rebuildClient, { schema: { ...schema } });
   const batch = () =>
-    drizzle(admin, { schema: { ...schema } }).transaction(async (tx) => {
+    rebuildDb.transaction(async (tx) => {
       await tx.execute(
         sql`select set_config('app.tenant_id', ${chain.tenantId}, true), set_config('app.project_id', ${chain.projectId}, true)`,
       );
@@ -578,6 +581,7 @@ it("isolates tenants, reads without projecting, and rebuilds the span rows in bo
     "building",
   );
   while ((await batch()) !== null);
+  await rebuildClient.end();
   expect((await page(a.cookie, `${base(a.tenant)}/spans`)).indexing.state).toBe(
     "ready",
   );
