@@ -12,13 +12,19 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { DeclaredC1 } from "../../semconv";
-import { chainKey, environmentFk } from "./agent";
+import type { JsonValue } from "../../ledger";
+import { chainKey, confidence, environmentFk } from "./agent";
 
 /**
- * The normalized span: one row per span, written in the transaction that appends it to the ledger
- * (`projectEvents`). It holds the facts the span says about itself in typed columns; the columns of
- * a span that was projected before they existed stay null until it is projected again. Lists inside
- * a span are child tables (`span_document`).
+ * The normalized span: one row per span event of the ledger (per `seq`), written in the transaction
+ * that appends it (`projectEvents`). A span that was received twice has two rows: the view `v_span`
+ * gives the latest one (the highest `seq`) of each span, and every reader reads it. The row holds the
+ * facts the span says about itself in typed columns; the columns of a span that was projected before
+ * they existed stay null until it is projected again. A span can play several parts at once: each
+ * part has a kind column (`turn_kind`, `llm_operation`, `tool_kind`, `app_protocol`, `step_kind`,
+ * `obs_kind`) that is null when the span does not play it. Lists inside a span are child tables
+ * (`span_document`, `span_artifact_ref`, `span_artifact_pair`, `span_chunk`, `span_link`, `span_event`).
+ * Times from the OTLP nanoseconds are kept with microseconds, as text.
  */
 export const span = pgTable(
   "span",
@@ -37,21 +43,30 @@ export const span = pgTable(
     serviceName: text("service_name"),
     scopeName: text("scope_name"),
     scopeVersion: text("scope_version"),
-    startedAt: timestamp("started_at", { withTimezone: true }),
-    endedAt: timestamp("ended_at", { withTimezone: true }),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "string" }),
+    endedAt: timestamp("ended_at", { withTimezone: true, mode: "string" }),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
     durationMs: doublePrecision("duration_ms"),
     status: text("status").notNull(),
     seq: bigint("seq", { mode: "number" }).notNull(),
-    /** What the span is: llm, tool, retrieval, rerank, turn_agent, turn_chain, index_event, source_event, record_write, pipeline, step, app_http, app_db, app_mcp, other. */
-    role: text("role"),
-    /** Name of the adapter that decided the role. */
-    dialect: text("dialect"),
     conversationKey: text("conversation_key"),
     conversationTitle: text("conversation_title"),
     endUserRef: text("end_user_ref"),
     agentKey: text("agent_key"),
+    /** `gen_ai.agent.name`. */
+    agentName: text("agent_name"),
     runtime: text("runtime"),
+    /** `agent` or `chain`: the span is a turn candidate (null when it is not one). */
+    turnKind: text("turn_kind"),
+    turnStatus: text("turn_status"),
+    turnConfidence: confidence("turn_confidence"),
+    /** Adapter of the best turn draft (the one `turn.adapter` would carry). */
+    turnAdapter: text("turn_adapter"),
+    /** What the model call is, as the adapter drafted it (`chat`, `text_completion`, `generate_content`, `llm`); null when the span is not one. */
+    llmOperation: text("llm_operation"),
+    llmConfidence: confidence("llm_confidence"),
+    /** `model` for a GenAI inference or embeddings span, `mcp` for the client side of an MCP call, `other` for any other span a dialect adapter reads (null: none does). */
+    transportDialect: text("transport_dialect"),
     llmProvider: text("llm_provider"),
     llmModel: text("llm_model"),
     // Token counts as the span reports them: no arithmetic between them.
@@ -67,6 +82,14 @@ export const span = pgTable(
     toolRemote: boolean("tool_remote"),
     toolServer: text("tool_server"),
     toolDeclaredOp: text("tool_declared_op"),
+    toolStatus: text("tool_status"),
+    toolConfidence: confidence("tool_confidence"),
+    /** Adapter of the best tool draft (the one `tool_call.adapter` would carry). */
+    toolAdapter: text("tool_adapter"),
+    /** The side is a default (the span says nothing): `dedup` takes it from the enclosing tool call. */
+    toolSideInferred: boolean("tool_side_inferred"),
+    /** `tool.pairId ?? operation.pairId`: the model's call id, else the MCP `mcp.session.id:jsonrpc.request.id`. */
+    pairId: text("pair_id"),
     // An HTTP, database or MCP call, made (client span) or served (server span). Never content:
     // no query text, no URL query, no header (see `requestOf` and the client call adapter).
     appProtocol: text("app_protocol"),
@@ -78,8 +101,23 @@ export const span = pgTable(
     appSystem: text("app_system"),
     appStatusCode: integer("app_status_code"),
     appAccess: text("app_access"),
+    appScheme: text("app_scheme"),
+    /** `client` or `server`. */
+    appSide: text("app_side"),
+    appTemplateDerived: boolean("app_template_derived"),
+    appServer: text("app_server"),
+    appDeclaredOp: text("app_declared_op"),
+    appAccessBasis: text("app_access_basis"),
+    /** An MCP protocol method (grouped in the UI). */
+    appProtocolCall: boolean("app_protocol_call"),
+    appGraphqlType: text("app_graphql_type"),
+    appStatus: text("app_status"),
+    /** Adapter of the operation (`call_operation.adapter`). */
+    appAdapter: text("app_adapter"),
     // A step of a provenance graph (`ctxflow.step.*`, `ctxflow.pipeline.*`, the C1 keys of an `ingest.*`
     // span). The artifacts it names are in `span_artifact_ref`, the chunk ids in `span_chunk`.
+    /** `parse`, `chunk`, `embed`, `upsert`, `delete`, `data-write`, `run`, `document` or `generic`; null when the span is not a step. */
+    stepKind: text("step_kind"),
     stepName: text("step_name"),
     stepAttempt: integer("step_attempt"),
     /** How the outputs derive from the inputs: `all`, `pairs` or `explicit`. */
@@ -92,8 +130,17 @@ export const span = pgTable(
     /** `ctxflow.source_version` and `ctxflow.source_hash` of the span, as the step keeps them. */
     stepVersionLabel: text("step_version_label"),
     stepVersionHash: text("step_version_hash"),
+    // The other keys a step declares (`StepDraft.declared`). The source id is bounded like `index_event.source_id`.
+    stepSourceId: text("step_source_id"),
+    stepIdMode: text("step_id_mode"),
+    stepChunkerVersion: text("step_chunker_version"),
+    stepEmbedModel: text("step_embed_model"),
+    stepTruncated: boolean("step_truncated"),
+    stepIgnored: text("step_ignored").array(),
     // An observer event (`index.change`, `source.version`, `ctxflow.observe.*`) or a record write
     // (`data.write`, `ctxflow.data.*`). Times are event time, kept as text (microseconds survive).
+    /** `index_event`, `source_event` or `record_write`; null when the span reports none. */
+    obsKind: text("obs_kind"),
     obsOp: text("obs_op"),
     obsLevel: text("obs_level"),
     obsEventId: text("obs_event_id"),
@@ -128,12 +175,21 @@ export const span = pgTable(
   },
   (t) => [
     environmentFk("span_environment_fk", t).onDelete("cascade"),
-    uniqueIndex("span_identity_uq").on(
+    // One row per span event of the ledger.
+    uniqueIndex("span_seq_uq").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.seq,
+    ),
+    // The versions of one span, the latest first (`v_span`).
+    index("span_identity_idx").on(
       t.tenantId,
       t.projectId,
       t.environmentId,
       t.traceId,
       t.spanId,
+      t.seq.desc(),
     ),
     index("span_received_idx").on(
       t.tenantId,
@@ -223,15 +279,17 @@ export const spanDocument = pgTable(
 
 /**
  * An artifact a step span names as input or output (`ctxflow.step.input_ids`, `output_ids` and their
- * parallel lists; the document and chunks of an `ingest.*` span): one row per element, as the span
- * declares it (a failed step keeps what it declared). `position` is the place in the list of the
- * adapter, which leaves out an element with no id. Rows go with their span (cascade).
+ * parallel lists; the document and chunks of an `ingest.*` span), or the document an `ingest.upsert`
+ * names by its C1 keys (`direction = 'document'`, position 0): one row per element, as the span
+ * declares it (a failed step keeps what it declared). `position` is the place in the list the span
+ * declared, so an element with no id leaves a gap: the positions of `span_artifact_pair` are the
+ * same. Rows go with their span (cascade).
  */
 export const spanArtifactRef = pgTable(
   "span_artifact_ref",
   {
     ...spanChild,
-    /** `input` or `output`. */
+    /** `input`, `output` or `document`. */
     direction: text("direction").notNull(),
     position: integer("position").notNull(),
     /** `document`, `chunk`, `record`, a kind a client declared, or `''` for a plain value. */
@@ -279,5 +337,76 @@ export const spanChunk = pgTable(
       t.environmentId,
       t.chunkId,
     ),
+  ],
+);
+
+/**
+ * A pair of an explicit derivation (`ctxflow.step.output_derived_from`): the output at
+ * `output_position` derives from the input at `input_position`, the positions of `span_artifact_ref`
+ * (`direction` `output` and `input`). Only pairs whose two ends are named. Rows go with their span.
+ */
+export const spanArtifactPair = pgTable(
+  "span_artifact_pair",
+  {
+    ...spanChild,
+    inputPosition: integer("input_position").notNull(),
+    outputPosition: integer("output_position").notNull(),
+  },
+  (t) => [
+    environmentFk("span_artifact_pair_environment_fk", t).onDelete("cascade"),
+    uniqueIndex("span_artifact_pair_uq").on(
+      t.spanId,
+      t.inputPosition,
+      t.outputPosition,
+    ),
+  ],
+);
+
+/**
+ * A link of the span (OTLP `links`, as the ledger keeps them: content attributes are already off):
+ * one row per link, `position` is its place in the span's list. Rows go with their span (cascade).
+ */
+export const spanLink = pgTable(
+  "span_link",
+  {
+    ...spanChild,
+    position: integer("position").notNull(),
+    linkedTraceId: text("linked_trace_id").notNull(),
+    linkedSpanId: text("linked_span_id").notNull(),
+    traceState: text("trace_state"),
+    attributes: jsonb("attributes").$type<JsonValue>(),
+  },
+  (t) => [
+    environmentFk("span_link_environment_fk", t).onDelete("cascade"),
+    uniqueIndex("span_link_position_uq").on(t.spanId, t.position),
+    index("span_link_linked_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.linkedTraceId,
+    ),
+  ],
+);
+
+/**
+ * An event of the span (OTLP `events`, as the ledger keeps them: the content attributes, such as
+ * `exception.message`, `exception.stacktrace` and the GenAI prompts, never reach the ledger, so they
+ * are not here): one row per event, `position` is its place in the span's list. The time keeps
+ * microseconds. Rows go with their span (cascade).
+ */
+export const spanEvent = pgTable(
+  "span_event",
+  {
+    ...spanChild,
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    time: timestamp("time", { withTimezone: true, mode: "string" }),
+    exceptionType: text("exception_type"),
+    exceptionMessage: text("exception_message"),
+    attributes: jsonb("attributes").$type<JsonValue>(),
+  },
+  (t) => [
+    environmentFk("span_event_environment_fk", t).onDelete("cascade"),
+    uniqueIndex("span_event_position_uq").on(t.spanId, t.position),
   ],
 );
