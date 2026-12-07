@@ -603,6 +603,13 @@
       "when": 1798988100000,
       "tag": "0085_span_wide_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1798988200000,
+      "tag": "0086_span_received_desc_idx",
+      "breakpoints": true
     }
   ]
 }

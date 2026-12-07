@@ -199,6 +199,14 @@ export const span = pgTable(
       t.receivedAt,
       t.id,
     ),
+    // `newest` of the span list: the latest receipt first, as `order by received_at desc nulls last, span_ref`.
+    index("span_received_desc_idx").on(
+      t.tenantId,
+      t.projectId,
+      t.environmentId,
+      t.receivedAt.desc(),
+      t.spanRef,
+    ),
     index("span_trace_ref_idx").on(
       t.tenantId,
       t.projectId,
