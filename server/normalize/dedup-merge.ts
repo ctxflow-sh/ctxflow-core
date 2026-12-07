@@ -6,7 +6,7 @@
  */
 import { unionSeqs } from "./evidence";
 import type { SpanIndex } from "./trace-index";
-import { pickServerName } from "./values";
+import { definedUsage, pickServerName, type UsageFields } from "./values";
 import type {
   Confidence,
   ContextItemDraft,
@@ -97,6 +97,22 @@ function range<T>(
   return out;
 }
 
+/**
+ * The sub-counts (cache and reasoning tokens) and the provider of the best drafts that have them.
+ * Nothing in `dedup` reads them: they are kept so that the span append (`span` row) merges them
+ * with the same ranking as the model and the tokens.
+ */
+function usageExtras(
+  ranked: readonly (LlmCallDraft | TurnDraft)[],
+): UsageFields {
+  return definedUsage({
+    tokensCacheRead: pick(ranked, (d) => d.tokensCacheRead),
+    tokensCacheWrite: pick(ranked, (d) => d.tokensCacheWrite),
+    tokensReasoning: pick(ranked, (d) => d.tokensReasoning),
+    provider: pick(ranked, (d) => d.provider),
+  });
+}
+
 /** One tool call from drafts of one operation; `spanRef` is the outermost span. */
 export function mergeToolCalls(
   drafts: readonly ToolCallDraft[],
@@ -170,10 +186,12 @@ export function mergeLlmCalls(
   const model = pick(ranked, (d) => d.model);
   const tokensIn = pick(ranked, (d) => d.tokensIn);
   const tokensOut = pick(ranked, (d) => d.tokensOut);
+  const operation = pick(ranked, (d) => d.operation);
   if (model !== undefined) out.model = model;
   if (tokensIn !== undefined) out.tokensIn = tokensIn;
   if (tokensOut !== undefined) out.tokensOut = tokensOut;
-  return out;
+  if (operation !== undefined) out.operation = operation;
+  return { ...out, ...usageExtras(ranked) };
 }
 
 /** One turn from drafts of one span, or of the same turn seen by several dialects. */
@@ -190,6 +208,7 @@ export function mergeTurns(
   );
   const out: TurnDraft = {
     ...root,
+    ...usageExtras(ranked),
     kind: ranked.some((d) => d.kind === "agent") ? "agent" : "chain",
     ...range(
       ranked,

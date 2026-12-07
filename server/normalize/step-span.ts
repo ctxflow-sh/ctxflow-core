@@ -118,9 +118,10 @@ function readSide(
   const kinds = parallel(keys.kinds);
   const hashes = parallel(keys.hashes);
   const basis = parallel(keys.basis);
-  return ids.map((id, i) =>
-    refAt(id, kinds?.[i] ?? "", hashes?.[i] ?? "", basis?.[i]),
-  );
+  return ids.map((id, i) => {
+    const ref = refAt(id, kinds?.[i] ?? "", hashes?.[i] ?? "", basis?.[i]);
+    return ref === undefined ? undefined : { ...ref, slot: i };
+  });
 }
 
 /** The list when every member is an integer in `[0, limit)` (`limit` is exclusive; a count may be any size); else undefined. */

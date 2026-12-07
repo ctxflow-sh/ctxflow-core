@@ -30,6 +30,36 @@ export function tokenCount(n: number | undefined): number | undefined {
   return n !== undefined && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
 }
 
+/** What a span says about model usage: counts as reported (cache and reasoning ones are sub-counts) and the provider. */
+export interface UsageFields {
+  tokensIn?: number;
+  tokensOut?: number;
+  tokensCacheRead?: number;
+  tokensCacheWrite?: number;
+  tokensReasoning?: number;
+  provider?: string;
+}
+
+/** The usage fields that have a value. The argument is a typed literal, so a wrong field name fails the type check. */
+export function definedUsage(u: {
+  [K in keyof UsageFields]: UsageFields[K] | undefined;
+}): UsageFields {
+  return {
+    ...(u.tokensIn === undefined ? {} : { tokensIn: u.tokensIn }),
+    ...(u.tokensOut === undefined ? {} : { tokensOut: u.tokensOut }),
+    ...(u.tokensCacheRead === undefined
+      ? {}
+      : { tokensCacheRead: u.tokensCacheRead }),
+    ...(u.tokensCacheWrite === undefined
+      ? {}
+      : { tokensCacheWrite: u.tokensCacheWrite }),
+    ...(u.tokensReasoning === undefined
+      ? {}
+      : { tokensReasoning: u.tokensReasoning }),
+    ...(u.provider === undefined ? {} : { provider: u.provider }),
+  };
+}
+
 /** The string, or undefined when it is absent or empty. */
 export function nonEmpty(text: string | undefined): string | undefined {
   return text === undefined || text === "" ? undefined : text;

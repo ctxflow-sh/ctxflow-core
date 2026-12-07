@@ -274,7 +274,7 @@ const SPAN_KIND_SERVER = 2;
  * HTTP calls are the transport), `other` for any other dialect span (the client call adapter does
  * not count).
  */
-function dialectOf(
+export function dialectOf(
   input: AdapterInput,
   selected: readonly Adapter[],
 ): "model" | "mcp" | "other" | undefined {

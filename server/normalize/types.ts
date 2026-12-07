@@ -57,11 +57,18 @@ const spanPayloadSchema = z.object({
   startTimeUnixNano: z.string(),
   endTimeUnixNano: z.string(),
   attributes: attributeList,
-  /** Links as the ingest validated them (lowercase hex ids). */
+  /** Links as the ingest validated them (lowercase hex ids), without their content attributes. */
   links: z
-    .array(z.object({ traceId: z.string(), spanId: z.string() }))
+    .array(
+      z.object({
+        traceId: z.string(),
+        spanId: z.string(),
+        traceState: z.string().default(""),
+        attributes: attributeList.default([]),
+      }),
+    )
     .default([]),
-  /** Not loaded by the runner (see `loadSpans`); adapters that need events extend that query. */
+  /** Not loaded by the normalizer (see `loadSpans`); the span append (`normalizeSpan`) reads them from the whole payload. */
   events: z
     .array(
       z.object({
@@ -276,6 +283,8 @@ export interface LlmCallDraft {
   traceId: string;
   spanId: string;
   parentSpanId: string;
+  /** What the call is as the adapter says (`chat`, `text_completion`, `generate_content`; `llm` for an OpenInference LLM span). Only the span append reads it. */
+  operation?: string;
   model?: string;
   startedAt?: Date;
   endedAt?: Date;
@@ -417,6 +426,12 @@ export interface ArtifactRefDraft {
   /** Declared version label (`source_version`, record version). */
   versionLabel?: string;
   hash?: string;
+  /**
+   * Place in the list the span declared, empty ids included (a generic step; the position of a pair
+   * of an explicit derivation). Absent for the artifacts of an `ingest.*` span: their lists have no gaps.
+   * Only the span append (`span_artifact_ref`) reads it.
+   */
+  slot?: number;
 }
 /** The pipeline run a step names with its `ctxflow.pipeline.*` keys. */
 interface StepPipelineDraft {

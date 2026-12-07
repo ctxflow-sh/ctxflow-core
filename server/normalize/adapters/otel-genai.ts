@@ -12,8 +12,10 @@ import {
   isRemoteCall,
   mcpServerName,
   nonEmpty,
+  definedUsage,
   tokenCount,
   UNKNOWN_MCP_SERVER,
+  type UsageFields,
 } from "../values";
 import { titleOf } from "../../semconv";
 import { declaresRecordRead } from "../data-records";
@@ -166,42 +168,28 @@ function spanStatus(input: AdapterInput): "ok" | "error" | "unset" {
   return input.span.status.code === 1 ? "ok" : "unset";
 }
 
-/** The usage keys of a span that carry a count: `[draft field, keys in order of preference]`. */
-const USAGE_KEYS = [
-  ["tokensIn", ["gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens"]],
-  [
-    "tokensOut",
-    ["gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens"],
-  ],
-  ["tokensCacheRead", ["gen_ai.usage.cache_read.input_tokens"]],
-  ["tokensCacheWrite", ["gen_ai.usage.cache_write.input_tokens"]],
-  ["tokensReasoning", ["gen_ai.usage.reasoning.output_tokens"]],
-] as const;
-
 /**
  * Tokens of a span (current names, then the deprecated ones) and the provider (`gen_ai.provider.name`,
  * else the deprecated `gen_ai.system`). Cache and reasoning tokens are sub-counts of the input and
  * output ones, kept as reported.
  */
-function tokensOf(input: AdapterInput): {
-  tokensIn?: number;
-  tokensOut?: number;
-  tokensCacheRead?: number;
-  tokensCacheWrite?: number;
-  tokensReasoning?: number;
-  provider?: string;
-} {
-  const provider =
-    str(input, "gen_ai.provider.name") ?? str(input, "gen_ai.system");
-  return {
-    ...Object.fromEntries(
-      USAGE_KEYS.flatMap(([field, keys]) => {
-        const n = count(input, ...keys);
-        return n === undefined ? [] : [[field, n]];
-      }),
+function tokensOf(input: AdapterInput): UsageFields {
+  return definedUsage({
+    tokensIn: count(
+      input,
+      "gen_ai.usage.input_tokens",
+      "gen_ai.usage.prompt_tokens",
     ),
-    ...(provider === undefined ? {} : { provider }),
-  };
+    tokensOut: count(
+      input,
+      "gen_ai.usage.output_tokens",
+      "gen_ai.usage.completion_tokens",
+    ),
+    tokensCacheRead: count(input, "gen_ai.usage.cache_read.input_tokens"),
+    tokensCacheWrite: count(input, "gen_ai.usage.cache_write.input_tokens"),
+    tokensReasoning: count(input, "gen_ai.usage.reasoning.output_tokens"),
+    provider: str(input, "gen_ai.provider.name") ?? str(input, "gen_ai.system"),
+  });
 }
 
 /** Model the span reports: the one that answered, else the one asked for. */
@@ -329,12 +317,13 @@ function addTool(ctx: Ctx, kind: ToolKind, named = false): void {
   });
 }
 
-function addLlm(ctx: Ctx): void {
+function addLlm(ctx: Ctx, operation: string): void {
   const { input } = ctx;
   ctx.out.llmCalls.push({
     traceId: input.span.traceId,
     spanId: input.span.spanId,
     parentSpanId: input.span.parentSpanId,
+    operation,
     startedAt: ctx.startedAt,
     endedAt: ctx.endedAt,
     ...tokensOf(input),
@@ -382,7 +371,7 @@ export const otelGenAiAdapter: Adapter = {
         true,
       );
     else if (op === "retrieval") addTool(ctx, "retrieval");
-    else if (op !== undefined && LLM_OPERATIONS.has(op)) addLlm(ctx);
+    else if (op !== undefined && LLM_OPERATIONS.has(op)) addLlm(ctx, op);
     return out;
   },
 };

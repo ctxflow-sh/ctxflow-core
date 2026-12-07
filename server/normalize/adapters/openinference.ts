@@ -15,6 +15,8 @@ import {
   stringifyScalars,
   tokenCount,
   isRemoteCall,
+  definedUsage,
+  type UsageFields,
 } from "../values";
 import {
   emptyEntities,
@@ -239,39 +241,27 @@ function addIdentity(ctx: Ctx): void {
  * Tokens, model and provider of a span (`llm.token_count.*`, `llm.model_name`, `llm.provider`, else
  * `llm.system`). Cache and reasoning tokens are sub-counts of the prompt and completion ones, kept as reported.
  */
-function usageOf(input: AdapterInput): {
-  tokensIn?: number;
-  tokensOut?: number;
-  tokensCacheRead?: number;
-  tokensCacheWrite?: number;
-  tokensReasoning?: number;
-  model?: string;
-  provider?: string;
-} {
+function usageOf(input: AdapterInput): UsageFields & { model?: string } {
   const attrs = input.spanAttributes;
-  const counts = {
-    tokensIn: tokenCount(attrs.number("llm.token_count.prompt")),
-    tokensOut: tokenCount(attrs.number("llm.token_count.completion")),
-    tokensCacheRead: tokenCount(
-      attrs.number("llm.token_count.prompt_details.cache_read"),
-    ),
-    tokensCacheWrite: tokenCount(
-      attrs.number("llm.token_count.prompt_details.cache_write"),
-    ),
-    tokensReasoning: tokenCount(
-      attrs.number("llm.token_count.completion_details.reasoning"),
-    ),
-  };
   const model = nonEmpty(attrs.string("llm.model_name"));
-  const provider =
-    nonEmpty(attrs.string("llm.provider")) ??
-    nonEmpty(attrs.string("llm.system"));
   return {
-    ...Object.fromEntries(
-      Object.entries(counts).filter(([, n]) => n !== undefined),
-    ),
+    ...definedUsage({
+      tokensIn: tokenCount(attrs.number("llm.token_count.prompt")),
+      tokensOut: tokenCount(attrs.number("llm.token_count.completion")),
+      tokensCacheRead: tokenCount(
+        attrs.number("llm.token_count.prompt_details.cache_read"),
+      ),
+      tokensCacheWrite: tokenCount(
+        attrs.number("llm.token_count.prompt_details.cache_write"),
+      ),
+      tokensReasoning: tokenCount(
+        attrs.number("llm.token_count.completion_details.reasoning"),
+      ),
+      provider:
+        nonEmpty(attrs.string("llm.provider")) ??
+        nonEmpty(attrs.string("llm.system")),
+    }),
     ...(model === undefined ? {} : { model }),
-    ...(provider === undefined ? {} : { provider }),
   };
 }
 
@@ -303,6 +293,7 @@ function addLlm(ctx: Ctx): void {
     traceId: span.traceId,
     spanId: span.spanId,
     parentSpanId: span.parentSpanId,
+    operation: "llm",
     startedAt: ctx.startedAt,
     endedAt: ctx.endedAt,
     ...usageOf(ctx.input),
