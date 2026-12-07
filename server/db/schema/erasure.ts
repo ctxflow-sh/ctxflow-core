@@ -60,7 +60,7 @@ export const endUserErasure = pgTable(
 );
 
 /**
- * The traces of a pending erasure, per environment: the normalizer and the projection backfill
+ * The traces of a pending erasure, per environment: the normalizer and the span projection (append and rebuild)
  * skip them, and the sweep tombstones their ledger rows. Rows exist only while the erasure is
  * pending; written only by the definer functions.
  */

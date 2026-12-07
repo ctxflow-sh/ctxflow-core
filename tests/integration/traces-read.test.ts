@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/postgres-js";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import postgres from "postgres";
 import { afterAll, beforeAll, expect, inject, it } from "vitest";
 import {
@@ -15,6 +15,7 @@ import {
   type Tenant,
 } from "./seed.ts";
 
+const run = promisify(execFile);
 let admin: postgres.Sql;
 let server: RunningServer;
 const trace = (n: number) => n.toString(16).padStart(32, "0");
@@ -471,7 +472,7 @@ it("isolates tenants, reads without projecting, and rebuilds the span rows in bo
   const bRef = bPage.items[0]!.traceRef;
   await admin`delete from span where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
   await admin`delete from span_rebuild_cursor where tenant_id = ${a.tenant.tenantId} and project_id = ${a.tenant.projectId} and environment_id = ${a.tenant.environmentId}`;
-  // Hold a real cursor row lock: invalid requests must be rejected before attempting catch-up.
+  // Hold a real cursor row lock: invalid requests must be rejected without waiting for it.
   await admin`insert into span_rebuild_cursor (tenant_id, project_id, environment_id) values (${a.tenant.tenantId}, ${a.tenant.projectId}, ${a.tenant.environmentId})`;
   let releaseLock!: () => void;
   let locked!: () => void;
@@ -536,52 +537,21 @@ it("isolates tenants, reads without projecting, and rebuilds the span rows in bo
   expect(first.indexing.state).toBe("building");
   expect(first.items).toEqual([]);
   expect(await count()).toBe(0);
-  // The rebuild (the code of `pnpm span:rebuild`) projects the chain in bounded batches.
-  const chain = {
-    tenantId: a.tenant.tenantId,
-    projectId: a.tenant.projectId,
-    environmentId: a.tenant.environmentId,
-  };
-  // The rebuild module is loaded at run time: the test typecheck cannot follow server code (Nuxt auto-imports).
-  const rebuildPath = "../../server/trace/rebuild.ts";
-  const schemaPath = "../../server/db/schema/index.ts";
-  const rebuild: unknown = await import(/* @vite-ignore */ rebuildPath);
-  const schema: unknown = await import(/* @vite-ignore */ schemaPath);
-  if (
-    typeof rebuild !== "object" ||
-    rebuild === null ||
-    !("rebuildBatch" in rebuild) ||
-    typeof rebuild.rebuildBatch !== "function" ||
-    typeof schema !== "object" ||
-    schema === null
-  )
-    throw new Error("rebuild module not found");
-  const rebuildBatch = rebuild.rebuildBatch as (
-    tx: unknown,
-    chain: { tenantId: string; projectId: string; environmentId: string },
-    size: number,
-    cursor: "last_seq",
-  ) => Promise<{ events: number } | null>;
-  // Its own client: drizzle replaces the type parsers of the client it wraps.
-  const rebuildClient = postgres(inject("adminUrl"), { max: 1 });
-  const rebuildDb = drizzle(rebuildClient, { schema: { ...schema } });
-  const batch = () =>
-    rebuildDb.transaction(async (tx) => {
-      await tx.execute(
-        sql`select set_config('app.tenant_id', ${chain.tenantId}, true), set_config('app.project_id', ${chain.projectId}, true)`,
-      );
-      return rebuildBatch(tx, chain, 400, "last_seq");
-    });
-  const firstBatch = await batch();
-  expect(firstBatch?.events).toBe(400);
-  const n = await count();
-  expect(n).toBeGreaterThan(0);
-  expect(n).toBeLessThanOrEqual(400);
-  expect((await page(a.cookie, `${base(a.tenant)}/spans`)).indexing.state).toBe(
-    "building",
+  // The rebuild is the command itself, as the app role (row-level security applies).
+  await run(
+    "pnpm",
+    [
+      "span:rebuild",
+      "--environment",
+      a.tenant.environmentId,
+      "--batch-size",
+      "400",
+    ],
+    {
+      cwd: new URL("../..", import.meta.url),
+      env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
+    },
   );
-  while ((await batch()) !== null);
-  await rebuildClient.end();
   expect((await page(a.cookie, `${base(a.tenant)}/spans`)).indexing.state).toBe(
     "ready",
   );
