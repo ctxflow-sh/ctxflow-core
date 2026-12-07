@@ -8,14 +8,22 @@ import { parseArgs } from "node:util";
 import postgres from "postgres";
 import * as schema from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { rebuildBatch, rebuildState, resetRebuild } from "../trace/rebuild";
+import { defaultRegistry } from "../normalize/runner";
+import {
+  markProjected,
+  rebuildBatch,
+  rebuildState,
+  startRebuild,
+  type RebuildCursor,
+} from "../trace/rebuild";
 import type { TenantTx } from "../utils/tenant";
 
 const USAGE = `span:rebuild: projects the ledger into span and its child tables.
 
   --environment <id>  only this environment
   --project <id>      only this project
-  --all               rebuild every chain from its first event (default: chains behind their ledger head)
+  --all               project every chain again from its first event (default: chains behind their ledger head,
+                      or written by other adapter versions, or with an unfinished run)
   --dry-run           list what would be rebuilt and write nothing
   --batch-size <n>    ledger events per transaction (default 1000)`;
 
@@ -86,38 +94,22 @@ type ChainRow = {
   environment_id: string;
 };
 
-/**
- * Every chain with ledger events, across tenants. The two lister functions are the ones the
- * normalizer sweep uses (chains whose head is ahead of its cursor; chains with a cursor, any
- * adapter tag, so `''` matches them all). Chains in a failure backoff are not listed by either.
- */
-async function listChains(): Promise<LedgerContext[]> {
-  const [pending, known] = await Promise.all([
-    db.execute<ChainRow>(
-      sql`select * from ctxflow_pending_chains(${CHAIN_LIMIT})`,
-    ),
-    db.execute<ChainRow>(
-      sql`select * from ctxflow_stale_chains(${""}, ${CHAIN_LIMIT})`,
-    ),
-  ]);
-  const byKey = new Map<string, LedgerContext>();
-  for (const r of [...pending, ...known])
-    byKey.set(`${r.tenant_id}/${r.project_id}/${r.environment_id}`, {
+/** The chains that need a rebuild (all of them with `--all`), across tenants, in scope. */
+async function listChains(tag: string): Promise<LedgerContext[]> {
+  const rows = await db.execute<ChainRow>(
+    sql`select * from ctxflow_span_rebuild_chains(${tag}, ${args.all === true}, ${CHAIN_LIMIT})`,
+  );
+  return rows
+    .map((r) => ({
       tenantId: r.tenant_id,
       projectId: r.project_id,
       environmentId: r.environment_id,
-    });
-  return [...byKey.values()]
+    }))
     .filter(
       (c) =>
         (args.environment === undefined ||
           c.environmentId === args.environment) &&
         (args.project === undefined || c.projectId === args.project),
-    )
-    .sort((a, b) =>
-      `${a.tenantId}/${a.projectId}/${a.environmentId}`.localeCompare(
-        `${b.tenantId}/${b.projectId}/${b.environmentId}`,
-      ),
     );
 }
 
@@ -126,9 +118,34 @@ const label = (c: LedgerContext) =>
 
 const total = { chains: 0, events: 0, spans: 0 };
 const started = Date.now();
+const tag = defaultRegistry.versionTag();
+
+/** Runs batches of one cursor until no event is left (or a stop was asked). */
+async function walk(
+  chain: LedgerContext,
+  which: RebuildCursor,
+): Promise<boolean> {
+  let batches = 0;
+  let events = 0;
+  while (!stopping) {
+    const batch = await inChain(chain, (tx) =>
+      rebuildBatch(tx, chain, batchSize, which),
+    );
+    if (batch === null) return true;
+    batches += 1;
+    events += batch.events;
+    total.events += batch.events;
+    total.spans += batch.spans;
+    if (batches % PROGRESS_EVERY === 0)
+      console.log(
+        `    ${label(chain)} (${which}): seq ${batch.lastSeq}, ${events} events`,
+      );
+  }
+  return false;
+}
 
 try {
-  const chains = await listChains();
+  const chains = await listChains(tag);
   console.log(
     `span:rebuild: ${chains.length} chain(s) in scope${args["dry-run"] ? " (dry run)" : ""}.`,
   );
@@ -136,35 +153,35 @@ try {
     if (stopping) break;
     const state = await inChain(chain, (tx) => rebuildState(tx, chain));
     const behind = state.lastSeq < state.headSeq;
-    if (!args.all && !behind) continue;
-    const todo = args.all ? state.headSeq : state.headSeq - state.lastSeq;
+    const walkAfter =
+      args.all === true ||
+      state.rebuildSeq !== null ||
+      state.projectionTag !== tag;
+    // A catch-up that begins at the first event projects everything with this code.
+    const coversAll = behind && state.lastSeq === 0;
+    const catchUp = behind ? state.headSeq - state.lastSeq : 0;
+    const from = state.rebuildSeq ?? 0;
+    const again = walkAfter && !coversAll ? state.headSeq - from : 0;
     if (args["dry-run"]) {
       console.log(
-        `  would rebuild ${label(chain)}: from seq ${args.all ? 0 : state.lastSeq} to ${state.headSeq} (~${todo} events)`,
+        `  would rebuild ${label(chain)}: ~${catchUp} events to catch up, ~${again} to project again`,
       );
       total.chains += 1;
-      total.events += todo;
+      total.events += catchUp + again;
       continue;
     }
-    if (args.all) await inChain(chain, (tx) => resetRebuild(tx, chain));
-    console.log(`  ${label(chain)}: ~${todo} events`);
+    console.log(
+      `  ${label(chain)}: ~${catchUp} events to catch up, ~${again} to project again`,
+    );
     total.chains += 1;
-    let batches = 0;
-    let events = 0;
-    for (;;) {
-      if (stopping) break;
-      const batch = await inChain(chain, (tx) =>
-        rebuildBatch(tx, chain, batchSize),
-      );
-      if (batch === null) break;
-      batches += 1;
-      events += batch.events;
-      total.events += batch.events;
-      total.spans += batch.spans;
-      if (batches % PROGRESS_EVERY === 0)
-        console.log(
-          `    ${label(chain)}: seq ${batch.lastSeq}, ${events} events`,
-        );
+    if (behind && !(await walk(chain, "last_seq"))) break;
+    if (coversAll) {
+      await inChain(chain, (tx) => markProjected(tx, chain, tag));
+      continue;
+    }
+    if (walkAfter) {
+      await inChain(chain, (tx) => startRebuild(tx, chain, tag));
+      if (!(await walk(chain, "rebuild_seq"))) break;
     }
   }
 } finally {

@@ -271,6 +271,9 @@ export function projectionHook(chain: LedgerContext): AppendHook {
       .values({
         ...chain,
         lastSeq: info.previousHeadSeq === 0 ? info.headSeq : 0,
+        // A chain that starts here is written whole by this code.
+        projectionTag:
+          info.previousHeadSeq === 0 ? defaultRegistry.versionTag() : null,
       })
       .onConflictDoNothing();
     await tx
