@@ -6,8 +6,10 @@ import {
   getJson,
   getRaw,
   ingestFixture,
+  isNormalized,
   postTraces,
   resetDerived,
+  runTaskUntil,
   startServer,
   waitNormalized,
   type RunningServer,
@@ -598,7 +600,7 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
     ]);
 
     // Rebuild from the ledger gives the same rows as the incremental run: after the reset the
-    // cursor is 0 and the scheduled `normalize:sweep` (every minute) rebuilds the environment.
+    // cursor is 0 and `normalize:sweep` rebuilds the environment.
     const incremental = await snapshot(tenant);
 
     // 5-5: the refs are the ids of the links. Read them over the API, check them against the SQL
@@ -636,7 +638,9 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
     expect(before.turn.ref).toBe(migrated?.turn);
 
     await resetDerived(admin, tenant);
-    await waitNormalized(admin, tenant, 150_000);
+    await runTaskUntil(server, "normalize:sweep", () =>
+      isNormalized(admin, tenant),
+    );
     expect(await snapshot(tenant)).toEqual(incremental);
 
     const after = await refsOf();

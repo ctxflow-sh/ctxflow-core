@@ -1,8 +1,10 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  isNormalized,
   postTraces,
   resetDerived,
+  runTaskUntil,
   startServer,
   waitNormalized,
   type RunningServer,
@@ -695,7 +697,9 @@ describe("provenance graph from the ingest spans (POST /v1/traces)", () => {
     expect(await naturalRows(upsertFirst)).toEqual(reference);
 
     await resetDerived(admin, chunkFirst);
-    await waitNormalized(admin, chunkFirst, 150_000);
+    await runTaskUntil(server, "normalize:sweep", () =>
+      isNormalized(admin, chunkFirst),
+    );
     expect(await naturalRows(chunkFirst)).toEqual(reference);
   }, 300_000);
 
