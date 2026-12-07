@@ -71,7 +71,8 @@ const ADAPTER = "otel-genai";
 // 9: a tool span carries `ctxflow.data.operation` (6-2, D13).
 // 10: a tool that returns C7 records and has no child operation is observed `read` (6-2, D17).
 // 11: the MCP server address also reads `net.peer.port` (6-2, D19).
-const VERSION = "11";
+// 12: the usage drafts carry the cache and reasoning sub-counts and the provider.
+const VERSION = "12";
 
 /** Operations of a model call; an LLM call is not a turn, `dedup` sums its usage into the turn. */
 export const LLM_OPERATIONS: ReadonlySet<string> = new Set([
@@ -165,24 +166,41 @@ function spanStatus(input: AdapterInput): "ok" | "error" | "unset" {
   return input.span.status.code === 1 ? "ok" : "unset";
 }
 
-/** Input and output tokens of a span (current names, then the deprecated ones). */
+/** The usage keys of a span that carry a count: `[draft field, keys in order of preference]`. */
+const USAGE_KEYS = [
+  ["tokensIn", ["gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens"]],
+  [
+    "tokensOut",
+    ["gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens"],
+  ],
+  ["tokensCacheRead", ["gen_ai.usage.cache_read.input_tokens"]],
+  ["tokensCacheWrite", ["gen_ai.usage.cache_write.input_tokens"]],
+  ["tokensReasoning", ["gen_ai.usage.reasoning.output_tokens"]],
+] as const;
+
+/**
+ * Tokens of a span (current names, then the deprecated ones) and the provider (`gen_ai.provider.name`,
+ * else the deprecated `gen_ai.system`). Cache and reasoning tokens are sub-counts of the input and
+ * output ones, kept as reported.
+ */
 function tokensOf(input: AdapterInput): {
   tokensIn?: number;
   tokensOut?: number;
+  tokensCacheRead?: number;
+  tokensCacheWrite?: number;
+  tokensReasoning?: number;
+  provider?: string;
 } {
-  const tokensIn = count(
-    input,
-    "gen_ai.usage.input_tokens",
-    "gen_ai.usage.prompt_tokens",
-  );
-  const tokensOut = count(
-    input,
-    "gen_ai.usage.output_tokens",
-    "gen_ai.usage.completion_tokens",
-  );
+  const provider =
+    str(input, "gen_ai.provider.name") ?? str(input, "gen_ai.system");
   return {
-    ...(tokensIn === undefined ? {} : { tokensIn }),
-    ...(tokensOut === undefined ? {} : { tokensOut }),
+    ...Object.fromEntries(
+      USAGE_KEYS.flatMap(([field, keys]) => {
+        const n = count(input, ...keys);
+        return n === undefined ? [] : [[field, n]];
+      }),
+    ),
+    ...(provider === undefined ? {} : { provider }),
   };
 }
 

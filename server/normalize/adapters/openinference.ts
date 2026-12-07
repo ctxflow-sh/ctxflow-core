@@ -31,7 +31,8 @@ import {
 const NAME = "openinference";
 // 5: S6 `content_hash` from the hash the ingest derives from the document text (plain sha256).
 // 6: no output change; replays the ledger for the dedup rule that merges sibling retrievals.
-const VERSION = "6";
+// 7: the usage drafts carry the cache and reasoning sub-counts and the provider.
+const VERSION = "7";
 
 /** Document index segment; `docIndex` validates and bounds it. */
 const INDEX = String.raw`(\d+)`;
@@ -234,20 +235,43 @@ function addIdentity(ctx: Ctx): void {
   }
 }
 
-/** Tokens and model of a span (`llm.token_count.*`, `llm.model_name`). */
+/**
+ * Tokens, model and provider of a span (`llm.token_count.*`, `llm.model_name`, `llm.provider`, else
+ * `llm.system`). Cache and reasoning tokens are sub-counts of the prompt and completion ones, kept as reported.
+ */
 function usageOf(input: AdapterInput): {
   tokensIn?: number;
   tokensOut?: number;
+  tokensCacheRead?: number;
+  tokensCacheWrite?: number;
+  tokensReasoning?: number;
   model?: string;
+  provider?: string;
 } {
   const attrs = input.spanAttributes;
-  const tokensIn = tokenCount(attrs.number("llm.token_count.prompt"));
-  const tokensOut = tokenCount(attrs.number("llm.token_count.completion"));
+  const counts = {
+    tokensIn: tokenCount(attrs.number("llm.token_count.prompt")),
+    tokensOut: tokenCount(attrs.number("llm.token_count.completion")),
+    tokensCacheRead: tokenCount(
+      attrs.number("llm.token_count.prompt_details.cache_read"),
+    ),
+    tokensCacheWrite: tokenCount(
+      attrs.number("llm.token_count.prompt_details.cache_write"),
+    ),
+    tokensReasoning: tokenCount(
+      attrs.number("llm.token_count.completion_details.reasoning"),
+    ),
+  };
   const model = nonEmpty(attrs.string("llm.model_name"));
+  const provider =
+    nonEmpty(attrs.string("llm.provider")) ??
+    nonEmpty(attrs.string("llm.system"));
   return {
-    ...(tokensIn === undefined ? {} : { tokensIn }),
-    ...(tokensOut === undefined ? {} : { tokensOut }),
+    ...Object.fromEntries(
+      Object.entries(counts).filter(([, n]) => n !== undefined),
+    ),
     ...(model === undefined ? {} : { model }),
+    ...(provider === undefined ? {} : { provider }),
   };
 }
 

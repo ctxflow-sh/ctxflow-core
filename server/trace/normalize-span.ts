@@ -276,8 +276,7 @@ function observedColumns(
  * Normalizes one span: runs the adapters the registry selects for it and reads the typed columns
  * and the documents off their drafts. Pure and per span: what needs other spans (turn root, pairing,
  * step scope, merging) is not here. A failing adapter is skipped, as the normalizer does: the append
- * must not fail because of it. No cache or reasoning token column is set: the attribute names
- * of the repository's conventions carry neither.
+ * must not fail because of it. Cache and reasoning tokens are sub-counts of the input and output ones: stored as the span reports them.
  */
 export function normalizeSpan(
   registry: AdapterRegistry,
@@ -363,9 +362,6 @@ export function normalizeSpan(
   const tool = tools[0];
   const op = operations[0];
   const callId = nonEmpty(spanAttributes.string("gen_ai.tool.call.id"));
-  const provider =
-    nonEmpty(spanAttributes.string("gen_ai.provider.name")) ??
-    nonEmpty(spanAttributes.string("gen_ai.system"));
 
   const columns: SpanColumns = {
     role: role?.role ?? "other",
@@ -384,13 +380,13 @@ export function normalizeSpan(
         first(turns.map((t) => t.serviceName)),
     ),
     runtime: orNull(first(agents.map((a) => a.runtime))),
-    llmProvider: orNull(provider),
+    llmProvider: orNull(first(usage.map((u) => u.provider))),
     llmModel: orNull(first(usage.map((u) => u.model))),
     llmTokensIn: orNull(first(usage.map((u) => u.tokensIn))),
     llmTokensOut: orNull(first(usage.map((u) => u.tokensOut))),
-    llmTokensCacheRead: null,
-    llmTokensCacheWrite: null,
-    llmTokensReasoning: null,
+    llmTokensCacheRead: orNull(first(usage.map((u) => u.tokensCacheRead))),
+    llmTokensCacheWrite: orNull(first(usage.map((u) => u.tokensCacheWrite))),
+    llmTokensReasoning: orNull(first(usage.map((u) => u.tokensReasoning))),
     toolName: orNull(tool?.toolName),
     toolKind: orNull(tool?.kind),
     toolSide: orNull(tool?.side),

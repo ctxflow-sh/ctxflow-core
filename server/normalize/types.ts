@@ -231,6 +231,15 @@ export interface TurnDraft {
   endedAt?: Date;
   tokensIn?: number;
   tokensOut?: number;
+  /**
+   * Sub-counts as the span reports them, never summed: cache tokens are part of `tokensIn`,
+   * reasoning tokens part of `tokensOut`. Only the span append (`span` row) reads them.
+   */
+  tokensCacheRead?: number;
+  tokensCacheWrite?: number;
+  tokensReasoning?: number;
+  /** Provider the span names (`gen_ai.provider.name`, `llm.provider`). */
+  provider?: string;
   model?: string;
   status?: SpanStatus;
   prov: Provenance;
@@ -272,6 +281,15 @@ export interface LlmCallDraft {
   endedAt?: Date;
   tokensIn?: number;
   tokensOut?: number;
+  /**
+   * Sub-counts as the span reports them, never summed: cache tokens are part of `tokensIn`,
+   * reasoning tokens part of `tokensOut`. Only the span append (`span` row) reads them.
+   */
+  tokensCacheRead?: number;
+  tokensCacheWrite?: number;
+  tokensReasoning?: number;
+  /** Provider the span names (`gen_ai.provider.name`, `llm.provider`). */
+  provider?: string;
   prov: Provenance;
 }
 export interface ContextItemDraft {
