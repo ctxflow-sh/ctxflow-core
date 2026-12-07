@@ -13,7 +13,7 @@ import { nonEmpty } from "../normalize/values";
 import { requestOf } from "./request";
 
 /** The normalized columns of a `span` row (everything the span says about itself). */
-export type SpanColumns = Pick<
+type SpanColumns = Pick<
   typeof span.$inferInsert,
   | "role"
   | "dialect"
