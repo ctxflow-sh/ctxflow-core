@@ -77,8 +77,8 @@ export default defineNuxtConfig({
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
     cloudflare: { deployConfig: true, nodeCompat: true },
-    // Build-time switch for what exists only in the test build: a paid feature and two routes
-    // (server/entitlements/test-feature.ts, server/ee). In any other build the constant is `false`,
+    // Build-time switch for what exists only in the test build: a paid feature and three routes
+    // (server/entitlements/test-feature.ts, server/ee, server/test-build). In any other build the constant is `false`,
     // that code is dropped, and `pnpm check:bundle` fails if its names are still in the output.
     replace: { __CTXFLOW_TEST_BUILD__: JSON.stringify(testBuild) },
     handlers: testBuild
@@ -95,6 +95,13 @@ export default defineNuxtConfig({
             method: "get",
             handler: fileURLToPath(
               new URL("./server/ee/test-limit-route.ts", import.meta.url),
+            ),
+          },
+          {
+            route: "/api/_test/tasks/:name",
+            method: "post",
+            handler: fileURLToPath(
+              new URL("./server/test-build/run-task-route.ts", import.meta.url),
             ),
           },
         ]

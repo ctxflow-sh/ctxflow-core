@@ -59,6 +59,32 @@ export async function waitNormalized(
   }
 }
 
+/** The scheduled tasks of `nitro.scheduledTasks` that a test can run on demand. */
+export type SweepTask =
+  "normalize:sweep" | "text:sweep" | "purge:sweep" | "ledger:sweep";
+
+/**
+ * Runs the scheduled task `name` now (test-build route, `server/test-build/run-task-route.ts`), until
+ * `done` holds: a sweep works in bounded steps, so one run may leave work for the next. Fails after
+ * `maxRuns` runs, so a sweep that never gets there fails the test instead of looping.
+ */
+export async function runTaskUntil(
+  server: Pick<RunningServer, "baseUrl">,
+  name: SweepTask,
+  done: () => Promise<boolean>,
+  maxRuns = 10,
+): Promise<void> {
+  for (let run = 1; run <= maxRuns; run++) {
+    const res = await fetch(
+      `${server.baseUrl}/api/_test/tasks/${encodeURIComponent(name)}`,
+      { method: "POST", headers: { origin: server.baseUrl } },
+    );
+    if (!res.ok) throw new Error(`task ${name} -> ${res.status}`);
+    if (await done()) return;
+  }
+  throw new Error(`${name} did not finish in ${maxRuns} runs`);
+}
+
 /** GETs a JSON API route as the signed-in user whose session `cookie` is given (see `seedSession`). */
 export async function getJson<T>(
   server: Pick<RunningServer, "baseUrl">,

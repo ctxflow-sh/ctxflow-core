@@ -7,6 +7,7 @@ import {
   ingestFixtureInto,
   postTraces,
   sendJson,
+  runTaskUntil,
   startServer,
   waitNormalized,
   type RunningServer,
@@ -26,8 +27,6 @@ import {
 
 let admin: postgres.Sql;
 let server: RunningServer;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
@@ -220,15 +219,11 @@ describe("purge (ADR-021): delete an environment with data", () => {
 
     // Past the grace period (the test sets the time; the 7 days are in the database).
     await admin`update environment set deleted_at = now() - interval '8 days' where id = ${e1.environmentId}`;
-    // The sweep runs every minute.
-    const deadline = Date.now() + 150_000;
-    for (;;) {
+    await runTaskUntil(server, "purge:sweep", async () => {
       const [row] = await admin<{ n: number }[]>`
         select count(*)::int as n from environment where id = ${e1.environmentId}`;
-      if (row?.n === 0) break;
-      if (Date.now() > deadline) throw new Error("the purge sweep did not run");
-      await sleep(1000);
-    }
+      return row?.n === 0;
+    });
 
     // Every table is empty for E1, E2 is as it was, and the audit says what happened.
     const e1After = await rowsOf(e1.environmentId);

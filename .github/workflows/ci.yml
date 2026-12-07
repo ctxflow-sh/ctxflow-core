@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main, staging]
 
+# A new push to a pull request cancels its older run. Runs of a push (main, staging) are never
+# cancelled: Deploy waits for the CI of each commit on main.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   gates:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -15,7 +21,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          # A self-hosted runner keeps its pnpm store; the Actions cache only downloads it again (slowly).
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
@@ -27,18 +34,6 @@ jobs:
       - run: pnpm check:bundle
       # The committed Ajv validators must match their schemas.
       - run: pnpm schemas:compile && git diff --exit-code server/semconv server/ingest
-
-  quality:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
       # Ratchet: fails if any count rose or the committed baseline is higher than actual.
       - run: pnpm quality:ci
 
@@ -47,15 +42,19 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # Self-hosted: the host's Docker builder, whose layer cache stays between jobs (the Actions
+      # cache downloads it again, slowly). GitHub-hosted: a fresh builder with the Actions cache.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ vars.CI_RUNNER == 'self-hosted' && 'docker' || 'docker-container' }}
       # Build only (no push); amd64 only for speed, release.yml builds amd64 and arm64.
       - uses: docker/build-push-action@v6
         with:
           context: .
           push: false
           platforms: linux/amd64
-          cache-from: type=gha,scope=ctxflow-core
-          cache-to: type=gha,mode=max,scope=ctxflow-core
+          cache-from: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,scope=ctxflow-core' || '' }}
+          cache-to: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,mode=max,scope=ctxflow-core' || '' }}
 
   integration:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -89,7 +88,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          # A self-hosted runner keeps its pnpm store; the Actions cache only downloads it again (slowly).
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - name: Create database roles
         run: sh docker/initdb/01-roles.sh
@@ -133,7 +133,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          # A self-hosted runner keeps its pnpm store; the Actions cache only downloads it again (slowly).
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - name: Create database roles
         run: sh docker/initdb/01-roles.sh

@@ -7,6 +7,7 @@ import {
   getJson,
   ingestFixture,
   sendJson,
+  runTaskUntil,
   startServer,
   type RunningServer,
 } from "./harness.ts";
@@ -14,8 +15,6 @@ import { seedSession } from "./seed.ts";
 
 let admin: postgres.Sql;
 let server: RunningServer;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Attribute = { key: string; value: { stringValue?: string } };
 type Request = {
@@ -159,12 +158,7 @@ describe("text retention (ADR-014): the scheduled text:sweep", () => {
           where tenant_id = ${tenant.tenantId} and trace_id <> ${kept.trace_id}
             and value is not null`
       )[0]?.n ?? 0;
-    // The sweep runs every minute.
-    const deadline = Date.now() + 150_000;
-    while ((await live()) > 0) {
-      if (Date.now() > deadline) throw new Error("the text sweep did not run");
-      await sleep(1000);
-    }
+    await runTaskUntil(server, "text:sweep", async () => (await live()) === 0);
 
     const after = await read();
     expect(after.text.prompt.state).toBe("expired");
