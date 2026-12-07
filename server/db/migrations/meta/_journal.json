@@ -610,6 +610,13 @@
       "when": 1798988200000,
       "tag": "0086_span_received_desc_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1798988300000,
+      "tag": "0087_span_rebuild_state",
+      "breakpoints": true
     }
   ]
 }

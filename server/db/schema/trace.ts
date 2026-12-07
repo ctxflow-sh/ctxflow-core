@@ -229,13 +229,30 @@ export const span = pgTable(
     ),
   ],
 );
-/** Where the span rebuild stands in the ledger of a chain (the head `seq` it has projected). */
+/**
+ * Where the span projection of a chain stands against its ledger. One row per chain.
+ *
+ * - `last_seq`: every ledger event up to it has a `span` row. The append hook moves it to the new
+ *   head when it was at the old head (`last_seq = previous head`); a chain that is behind its head
+ *   (no row, or `last_seq < head`) is caught up by `pnpm span:rebuild`, which walks `last_seq`
+ *   forward. Reads are `ready` exactly when `last_seq >= head`.
+ * - `projection_tag`: `AdapterRegistry.versionTag()` of the code the rows are written with. A new
+ *   chain gets the tag of the code that appends to it. When it differs from the running code (or is
+ *   null) the chain needs a full re-projection.
+ * - `rebuild_seq`: the cursor of that re-projection (a version bump, or `--all`), separate from
+ *   `last_seq`. Null: no re-projection is running. Not null: the events up to it were written again
+ *   with the code of `projection_tag`, and the walk goes on after it. The walk never changes
+ *   `last_seq`, so reads stay `ready` and the old rows are served until a batch writes them again.
+ *   It ends when no ledger event is left after `rebuild_seq`, which is cleared then. An event
+ *   appended meanwhile is projected by the hook, and the walk reaches it again (same content).
+ */
 export const spanRebuildCursor = pgTable(
   "span_rebuild_cursor",
   {
     ...chainKey,
     lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
-    attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+    projectionTag: text("projection_tag"),
+    rebuildSeq: bigint("rebuild_seq", { mode: "number" }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
