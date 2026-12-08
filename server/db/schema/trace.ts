@@ -259,6 +259,10 @@ export const span = pgTable(
     index("span_pipeline_parent_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.pipelineParentRef)
       .where(sql`${t.pipelineParentRef} is not null`),
+    // Pipeline and lineage spans of a window by kind (parse, delete, upsert, data-write, generic …).
+    index("span_step_kind_received_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.stepKind, t.receivedAt)
+      .where(sql`${t.stepKind} is not null`),
   ],
 );
 /**
