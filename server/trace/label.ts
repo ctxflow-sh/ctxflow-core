@@ -26,10 +26,15 @@ export type LabelSpan = Pick<
 /** The rule that decided a label: 0 own value, 1 one mark in the trace, 2 time containment, 3 none. */
 export type LabelRule = 0 | 1 | 2 | 3;
 
-/** A label and the rule that decided it. `value` is null only under rule 3. */
+/**
+ * A label and the rule that decided it. `value` is null only under rule 3. `inherited` is true
+ * when the span sits in a step with no mark of its own and took the value from a mark outside
+ * the step that contains it in time (always with rule 2).
+ */
 export interface Labeled {
   value: string | null;
   rule: LabelRule;
+  inherited: boolean;
 }
 
 /** The four labels of one span. `step` and `turn` hold span ids. */
@@ -43,10 +48,12 @@ export interface SpanLabel {
 
 /** One turn of a trace. */
 export interface TraceTurn {
-  /** The turn span, or for a trace-with-activity turn its earliest parentless span. */
+  /** The turn span; for a trace turn its earliest parentless span; for a step turn the step span. */
   turnSpanId: string;
   /** True when the trace has no agent turn span and is itself the turn. */
   traceTurn: boolean;
+  /** True when the turn is a step with LLM or tool activity and no agent above or inside it. */
+  stepTurn: boolean;
   startedAt: string | null;
   endedAt: string | null;
   status: string;
@@ -141,32 +148,51 @@ const isLlm = (s: LabelSpan) => s.llmOperation !== null;
 const reportsTokens = (s: LabelSpan) =>
   s.llmTokensIn !== null || s.llmTokensOut !== null;
 
-/**
- * The innermost mark that contains `s`, or null. Innermost: the latest start, then the earliest
- * end, then the lowest id. The containers must nest: the innermost has the smallest end of all of
- * them, otherwise two containers overlap and the answer is null (rule 3).
- */
-function innermost(
+/** The marks that contain `s` in time (a mark never contains itself). Null times contain nothing. */
+function containersOf(
   s: { id: string; start: number | null; end: number | null },
   marks: Mark[],
-): Mark | null {
-  if (s.start === null || s.end === null) return null;
-  let best: Mark | null = null;
-  let minEnd = Infinity;
+): Mark[] {
+  if (s.start === null || s.end === null) return [];
+  const out: Mark[] = [];
   for (const m of marks) {
     if (m.id === s.id || m.start === null || m.end === null) continue;
-    if (m.start > s.start || m.end < s.end) continue;
-    if (m.end < minEnd) minEnd = m.end;
+    if (m.start <= s.start && m.end >= s.end) out.push(m);
+  }
+  return out;
+}
+
+/**
+ * Rule 2: the innermost of the containers of a span. Innermost: the latest start, then the
+ * earliest end, then the lowest id. The containers must nest: the innermost has the smallest end
+ * of all of them. Two owner decisions relax that, and only that:
+ * - zero-length boundary: the containers do not nest only because they touch at one instant
+ *   (an earlier one ends exactly where the innermost starts, so the span is a point there); the
+ *   latest start wins;
+ * - same value: every container holds the same value, so the answer is that value whichever is
+ *   innermost.
+ * Otherwise the containers overlap and the answer is null (rule 3).
+ */
+function innermost(containers: Mark[]): Mark | null {
+  let best: Mark | null = null;
+  let minEnd = Infinity;
+  for (const m of containers) {
+    if (m.end! < minEnd) minEnd = m.end!;
     if (
       best === null ||
-      m.start > best.start! ||
+      m.start! > best.start! ||
       (m.start === best.start &&
-        (m.end < best.end! || (m.end === best.end && m.id < best.id)))
+        (m.end! < best.end! || (m.end === best.end && m.id < best.id)))
     )
       best = m;
   }
   if (best === null) return null;
-  return best.end === minEnd ? best : null;
+  if (best.end === minEnd) return best;
+  if (containers.every((m) => m.end! >= best.end! || m.end === best.start)) {
+    return best;
+  }
+  if (containers.every((m) => m.value === best.value)) return best;
+  return null;
 }
 
 interface MarkSet {
@@ -187,6 +213,7 @@ function markSet(marks: Mark[]): MarkSet {
 interface Resolved {
   mark: Mark | null;
   rule: LabelRule;
+  inherited?: boolean;
 }
 
 /**
@@ -203,13 +230,24 @@ function resolve(
   if (own) return { mark: own, rule: 0 };
   if (set.marks.length === 0) return { mark: null, rule: 3 };
   if (set.single) return { mark: set.marks[0]!, rule: 1 };
-  const mark = innermost(s, set.marks);
+  const mark = innermost(containersOf(s, set.marks));
   return mark ? { mark, rule: 2 } : { mark: null, rule: 3 };
+}
+
+/**
+ * Inheritance into a step (owner decision): a step with no mark of a dimension of its own takes
+ * the mark from the outer marks that contain the step span in time. Rules 1-2 over those
+ * containers, labelled rule 2 and `inherited`.
+ */
+function inherit(step: Mark, outer: MarkSet): Resolved | null {
+  const mark = innermost(containersOf(step, outer.marks));
+  return mark ? { mark, rule: 2, inherited: true } : null;
 }
 
 const labeled = (r: Resolved): Labeled => ({
   value: r.mark?.value ?? null,
   rule: r.rule,
+  inherited: r.inherited === true,
 });
 
 /** The start and end of each span in microseconds, parsed once per span. */
@@ -264,10 +302,18 @@ function turnMarks(
  * not null). Span dimensions (step, turn) use the same rules over the marking spans: a step span
  * is `isStep`; a turn span is an agent span whose direct parent is not an agent or a tool
  * (P3), or, in a trace with activity and no such span, the trace itself (fallback turn).
- * P1: with more than one step span, the conversation and turn rules run inside each step (the
- * spans in no step form one more segment); the run rules always run over the whole trace.
+ * Steps split the trace: with more than one step span, the conversation and turn rules run
+ * inside each step (the spans in no step form one more segment, "outside"); the run rules always
+ * run over the whole trace. Per step and per dimension (conversation, turn), in this order:
+ * (a) the step has marks of its own: rules 0-3 inside it;
+ * (b) else the marks outside every step that contain the step span in time give their value to
+ *     every span of the step (rules 1-2, labelled rule 2 with `inherited`), so an agent or a
+ *     conversation that wraps several steps keeps the tokens of the LLM spans inside them;
+ * (c) else, for the turn only, a step with LLM or tool activity is a turn itself (`stepTurn`).
+ * A mark inside step A is never seen from step B. Rule 2 also accepts two containers that only
+ * touch at one instant (the latest start wins) and containers that all hold the same value.
  * Tokens of a turn: the counted LLM spans of the turn, or the turn span's own usage when none
- * of them reports tokens; the model is the first counted LLM span's.
+ * of them reports tokens; the model is the first counted LLM span's that has one.
  */
 export function labelTrace(spans: LabelSpan[]): TraceLabels {
   const byId = new Map(spans.map((s) => [s.spanId, s]));
@@ -314,16 +360,48 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
   }
   const conversation = new Map<string, Resolved>();
   const turn = new Map<string, Resolved>();
-  for (const members of segments.values()) {
+  const stepTurns: LabelSpan[] = [];
+  const outerIds = new Set((segments.get(null) ?? []).map((s) => s.spanId));
+  const outerConv = markSet(convAll.filter((m) => outerIds.has(m.id)));
+  const outerTurns = markSet(turnAll.filter((m) => outerIds.has(m.id)));
+  for (const [key, members] of segments) {
     const ids = new Set(members.map((s) => s.spanId));
-    const conv = markSet(convAll.filter((m) => ids.has(m.id)));
+    const convMarks = convAll.filter((m) => ids.has(m.id));
     // A trace turn covers the whole trace and is never split.
-    const turns = markSet(
-      traceTurn ? turnAll : turnAll.filter((m) => ids.has(m.id)),
-    );
+    const turnMarkList = traceTurn
+      ? turnAll
+      : turnAll.filter((m) => ids.has(m.id));
+    const conv = markSet(convMarks);
+    const turns = markSet(turnMarkList);
+    // A step with no mark of a dimension inherits from the outer marks that contain it (a),
+    // else a step with activity and no turn is a turn itself (c).
+    const stepMark =
+      key === null ? undefined : stepMarks.find((m) => m.id === key);
+    const convInherited =
+      stepMark && convMarks.length === 0 ? inherit(stepMark, outerConv) : null;
+    const turnInherited =
+      stepMark && !traceTurn && turnMarkList.length === 0
+        ? inherit(stepMark, outerTurns)
+        : null;
+    const asStepTurn =
+      stepMark !== undefined &&
+      !traceTurn &&
+      turnMarkList.length === 0 &&
+      turnInherited === null &&
+      members.some((s) => isLlm(s) || isTool(s));
+    if (asStepTurn) stepTurns.push(byId.get(key!)!);
     for (const s of members) {
-      conversation.set(s.spanId, resolve(node(s), conv));
-      turn.set(s.spanId, resolve(node(s), turns));
+      conversation.set(s.spanId, convInherited ?? resolve(node(s), conv));
+      turn.set(
+        s.spanId,
+        turnInherited ??
+          (asStepTurn
+            ? {
+                mark: stepMark!,
+                rule: s.spanId === key ? 0 : 1,
+              }
+            : resolve(node(s), turns)),
+      );
     }
   }
 
@@ -378,7 +456,11 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     else countedByTurn.set(turnId, [s]);
   }
 
-  const turns: TraceTurn[] = turnSpans.map((t) => {
+  const turnList = [
+    ...turnSpans.map((t) => ({ span: t, stepTurn: false })),
+    ...stepTurns.map((t) => ({ span: t, stepTurn: true })),
+  ];
+  const turns: TraceTurn[] = turnList.map(({ span: t, stepTurn }) => {
     const mine = countedByTurn.get(t.spanId) ?? [];
     const reporting = mine.filter(reportsTokens);
     const own = reporting.length === 0;
@@ -389,6 +471,7 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     return {
       turnSpanId: t.spanId,
       traceTurn,
+      stepTurn,
       startedAt: span.first,
       endedAt: span.last,
       status: t.status,
@@ -400,7 +483,7 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
       tokensOut: own
         ? t.llmTokensOut
         : sum(reporting.map((s) => s.llmTokensOut)),
-      model: mine[0]?.llmModel ?? null,
+      model: mine.find((s) => s.llmModel !== null)?.llmModel ?? null,
       countedLlmSpanIds: mine.map((s) => s.spanId),
     };
   });
