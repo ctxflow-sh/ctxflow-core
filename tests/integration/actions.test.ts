@@ -189,6 +189,8 @@ async function ingest(t: Tenant, bodies: unknown[]): Promise<void> {
     expect((await postTraces(server, t.secret, body)).status).toBe(200);
   }
   await waitNormalized(admin, t);
+  // Windows read the arrival of a span: make it the event time, as for spans that arrive as they end.
+  await admin`update span set received_at = coalesce(started_at, received_at) where environment_id = ${t.environmentId}`;
 }
 
 /** GET as `cookie`; the status and the JSON body (no throw on a non-2xx). */
@@ -334,7 +336,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     ]);
     const [first] = aliceCalls.items;
     expect(first?.sides).toEqual(["client"]);
-    expect(first?.conversationId).not.toBeNull();
+    expect(first?.conversationRef).not.toBeNull();
     expect(aliceCalls.items[2]?.sides).toEqual(["client", "server"]);
 
     const pageOne = await getJson<ActionCallPage>(
@@ -359,7 +361,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       ["search_docs", null],
     ]);
 
-    // `from` is inclusive and `to` exclusive on the event time of the turn: hours 1 and 2 only.
+    // `from` is inclusive and `to` exclusive on the arrival of the span: hours 1 and 2 only.
     const from = new Date(Number(T0 + HOUR)).toISOString();
     const to = new Date(Number(T0 + 3n * HOUR)).toISOString();
     const ranged = await getJson<ActionUsersPage>(

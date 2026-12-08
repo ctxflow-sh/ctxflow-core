@@ -1,11 +1,21 @@
 /**
- * Actions per end user (M08 T3): tool calls (kind `tool`) grouped by the user the turn names. The
- * unit is the logical call: the client and the server call of a pair count once (same rule as the
- * `tool_failed` omission). Reads the derived tables only; calls whose turn names no user are the
- * "unattributed" bucket. Pure function of the database: the caller opens the tenant transaction.
+ * Actions per end user: tool calls grouped by the user they ran for. The unit is the logical call:
+ * the client and the server row of one call count once (same rule as the turn page).
+ *
+ * Every read goes to `span` only. A tool call is a span with `tool_kind`; the two sides of one call
+ * are rebuilt here, at read, on the rows already narrowed to the window:
+ * - the rows with the same `pair_id` of a trace are one call;
+ * - a server row with no `pair_id` joins the client row of the same trace and tool name that
+ *   contains it in time (the innermost one);
+ * - a row that pairs with nothing is a call of its own.
+ * The end user of a call is its own `end_user_ref`, else the single user of its trace, else the
+ * innermost user mark that contains it in time (rules 0 to 2 of `labelTrace`). What a tool did
+ * (read, write) and where (targets) come from the operation spans that run inside the call in time.
+ * Calls whose user is unknown are the "unattributed" bucket. Pure function of the database: the
+ * caller opens the tenant transaction.
  */
 import { z } from "zod";
-import { and, desc, eq, isNull, lte, max, sql, type SQL } from "drizzle-orm";
+import { and, desc, sql, type SQL } from "drizzle-orm";
 import { ACCESS_VALUES, type OperationAccess } from "#shared/operation-access";
 import type {
   ActionCall,
@@ -23,10 +33,9 @@ import type {
 } from "#shared/actions";
 import { MAX_TARGETS_PER_TOOL, MAX_TOOLS } from "#shared/actions";
 import { UNNAMED_TOOL } from "#shared/agent-read";
-import { conversation, principal, toolCall, turn } from "../db/schema";
-import { spanLinkOf } from "../trace/refs";
-import { conversationTopics } from "./display-facts";
+import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
+import { RETRIEVAL_SPAN } from "../semconv/generated";
 import {
   decodeCountCursor,
   decodeJsonCursor,
@@ -34,14 +43,10 @@ import {
   validCursorTime,
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
-import { requireTurnRef, turnRefs } from "./refs";
+import { conversationRefOf, turnRefOf } from "./refs";
 import { presentSignals, unavailableReason } from "./metrics";
-import {
-  findPrincipal,
-  isToolCall,
-  logicalCallKey,
-  logicalToolCall,
-} from "./slice";
+import { spanSliceFilters, type SpanSlice } from "./slice";
+import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
 const NEEDS_CALLS = { requires: ["S3"] } as const;
@@ -53,9 +58,6 @@ const TOP_TOOLS = 10;
 /** S2 can be unlocked by a conversation id alone, so the note says it. */
 const S2_NOTE =
   " (S2 can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)";
-
-/** Event time of a turn, the expression of the index `turn_occurred_idx`. */
-const occurredAt = sql`coalesce(${turn.startedAt}, ${turn.endedAt}, ${turn.createdAt})`;
 
 /** Reason the actions are unavailable in the environment, null when they can be computed. */
 async function unavailableActions(
@@ -74,105 +76,178 @@ async function unavailableActions(
     : reason;
 }
 
+// ---------------------------------------------------------------------------------------------
+// The logical calls of a narrowed set of spans
+// ---------------------------------------------------------------------------------------------
+
+/** `chain` as a SQL predicate on unqualified `span` columns. */
+const chainSql = (chain: LedgerContext): SQL =>
+  sql`tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId}`;
+
 /**
- * One row per logical call of the slice (turn plus pair, or the call alone without a pair), with
- * the turn's user, agent and conversation. `having` filters on the aggregated columns (cursor).
+ * The span is a tool call: kind `tool`, or kind `retrieval` with a name of its own (a native or MCP
+ * tool that returns items). The generic `retrieval` span of a framework and `rerank` are not tool
+ * calls. Unqualified columns.
  */
-function logicalCalls(
-  tx: TenantTx,
-  chain: LedgerContext,
-  query: Pick<ActionUsersQuery, "from" | "to" | "agent">,
-  extra: { where?: SQL[]; having?: SQL; maxCallId?: number },
-) {
-  const callKey = logicalCallKey;
-  const filters: SQL[] = [
-    eq(toolCall.tenantId, chain.tenantId),
-    eq(toolCall.projectId, chain.projectId),
-    eq(toolCall.environmentId, chain.environmentId),
-    ...(query.from === undefined
-      ? []
-      : [
-          sql`${occurredAt} >= ${new Date(query.from).toISOString()}::timestamptz`,
-        ]),
-    ...(query.to === undefined
-      ? []
-      : [
-          sql`${occurredAt} < ${new Date(query.to).toISOString()}::timestamptz`,
-        ]),
-    ...(query.agent === undefined ? [] : [eq(turn.agentId, query.agent)]),
-    ...(extra.maxCallId === undefined
-      ? []
-      : [lte(toolCall.id, extra.maxCallId)]),
-    ...(extra.where ?? []),
-  ];
-  return tx
-    .select({
-      id: sql<number>`min(${toolCall.id})`.mapWith(Number).as("call_id"),
-      // Span of the call whose id is `id` (the smallest of the pair).
-      spanRef:
-        sql<string>`(array_agg(${toolCall.spanRef} order by ${toolCall.id}))[1]`.as(
-          "span_ref",
-        ),
-      traceId: turn.traceId,
-      turnId: turn.id,
-      turnSeq: turn.seq,
-      conversationId: turn.conversationId,
-      agentId: turn.agentId,
-      principalId: turn.principalId,
-      occurredAt: sql<Date>`${occurredAt}`.as("occurred_at"),
-      occurredAtText: sql<string>`${occurredAt}::text`.as("occurred_at_text"),
-      toolName:
-        sql<string>`(array_agg(${toolCall.toolName} order by (${toolCall.toolName} = ${UNNAMED_TOOL}) , ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1]`.as(
-          "tool_name",
-        ),
-      sides:
-        sql<string>`string_agg(distinct ${toolCall.side}, ',' order by ${toolCall.side})`.as(
-          "sides",
-        ),
-      remote:
-        sql<boolean>`(bool_or(${toolCall.remote}) or bool_or(${toolCall.side} = 'server'))`.as(
-          "remote",
-        ),
-      failed: sql<boolean>`bool_or(${toolCall.status} = 'error')`.as("failed"),
-      access: sql<
-        string | null
-      >`case when bool_or(${toolCall.access} = 'write') then 'write' when bool_or(${toolCall.access} is not null) then (case when bool_and(coalesce(${toolCall.access}, 'unknown') = 'read') then 'read' else 'unknown' end) else null end`.as(
-        "access",
-      ),
-      durationMs: sql<
-        number | null
-      >`(extract(epoch from (max(${toolCall.endedAt}) - min(${toolCall.startedAt}))) * 1000)::float8`.as(
-        "duration_ms",
-      ),
-      status: sql<
-        string | null
-      >`case when bool_or(${toolCall.status} = 'error') then 'error' when bool_or(${toolCall.status} = 'ok') then 'ok' else max(${toolCall.status}) end`.as(
-        "status",
-      ),
-    })
-    .from(toolCall)
-    .innerJoin(
-      turn,
-      and(
-        eq(turn.id, toolCall.turnId),
-        eq(turn.tenantId, toolCall.tenantId),
-        eq(turn.projectId, toolCall.projectId),
-        eq(turn.environmentId, toolCall.environmentId),
-      ),
-    )
-    .where(and(...filters))
-    .groupBy(
-      turn.id,
-      turn.traceId,
-      turn.seq,
-      turn.conversationId,
-      turn.agentId,
-      turn.principalId,
-      occurredAt,
-      callKey,
-    )
-    .having(and(logicalToolCall, extra.having));
+const IS_TOOL_SQL = sql`(tool_kind = 'tool' or (tool_kind = 'retrieval' and tool_name <> ${RETRIEVAL_SPAN}))`;
+
+/** The dialects of a span that carries a model or an MCP call: the HTTP calls inside it are its transport. */
+const OPERATION_TRANSPORT_DIALECTS = sql`('model', 'mcp')`;
+
+/** Which parts of the logical calls a read needs: each costs a read of the operation or user spans. */
+interface CallParts {
+  /** What each call did (`access`) and the operations that ran inside it (`op_call`). */
+  operations: boolean;
+  /** The end user of each call (`user_ref`). */
+  user: boolean;
 }
+
+/**
+ * The CTEs that build the logical calls of the spans `narrow` selects (a SQL predicate on `span`:
+ * the chain, a window or a set of traces). Narrow first: only the latest version of the tool rows
+ * `narrow` selects are read; the operation and user spans are read only for the traces of those
+ * calls. The last CTE is `calls`: one row per logical call.
+ */
+function callsCtes(
+  chain: LedgerContext,
+  narrow: SQL,
+  parts: CallParts,
+): SQL {
+  const ctes: SQL[] = [
+    sql`tool_rows as (
+      select distinct on (trace_id, span_id)
+             trace_id, span_id, span_ref, trace_ref, received_at, started_at, ended_at, tool_name,
+             tool_side, tool_remote, tool_status, tool_declared_op, pair_id, end_user_ref,
+             ${IS_TOOL_SQL} as is_tool
+      from ${span}
+      where ${narrow} and tool_kind is not null
+      order by trace_id, span_id, seq desc)`,
+    // A server row with no pair id joins the innermost client row of the same name that contains it.
+    sql`twin as (
+      select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
+      from tool_rows s
+      join tool_rows c on c.trace_id = s.trace_id and c.tool_name = s.tool_name
+        and c.tool_side = 'client' and c.pair_id is null and c.span_id <> s.span_id
+        and c.started_at <= s.started_at and c.ended_at >= s.ended_at
+      where s.tool_side = 'server' and s.pair_id is null
+      order by s.trace_id, s.span_id, c.started_at desc, c.span_id)`,
+    sql`keyed as (
+      select r.*, (case when r.pair_id is not null then 'pair:' || r.pair_id
+                        else 'span:' || coalesce(t.client_span_id, r.span_id) end) as call_key
+      from tool_rows r
+      left join twin t on t.trace_id = r.trace_id and t.span_id = r.span_id)`,
+    sql`calls_base as (
+      select k.trace_id, k.call_key,
+             (array_agg(k.span_ref order by k.started_at nulls last, k.span_id))[1] as span_ref,
+             array_agg(k.span_id) as span_ids,
+             min(k.trace_ref) as trace_ref,
+             coalesce(min(k.started_at), min(k.received_at)) as started_at,
+             max(k.ended_at) as ended_at,
+             (array_agg(k.tool_name order by (k.tool_name = ${UNNAMED_TOOL}), (not k.is_tool), (k.tool_side = 'server') desc, k.span_id))[1] as tool_name,
+             string_agg(distinct k.tool_side, ',' order by k.tool_side) as sides,
+             (coalesce(bool_or(k.tool_remote), false) or bool_or(k.tool_side = 'server')) as remote,
+             coalesce(bool_or(k.tool_status = 'error'), false) as failed,
+             (case when bool_or(k.tool_status = 'error') then 'error' when bool_or(k.tool_status = 'ok') then 'ok' else max(k.tool_status) end) as status,
+             (array_agg(k.end_user_ref) filter (where k.end_user_ref is not null))[1] as own_user,
+             (array_agg(k.tool_declared_op) filter (where k.tool_declared_op is not null))[1] as declared_op,
+             -- never negative (a clock that ran backwards must not skew the percentiles); null with no end
+             (greatest(0, extract(epoch from (max(k.ended_at) - min(k.started_at))) * 1000))::float8 as duration_ms
+      from keyed k
+      group by k.trace_id, k.call_key
+      having bool_or(k.is_tool))`,
+  ];
+  if (parts.operations) {
+    ctes.push(
+      // The operations of the traces of the calls, and the spans that carry a model or MCP call
+      // (an HTTP span inside one of them is transport, never an operation of the tool).
+      sql`ops as (
+        select distinct on (trace_id, span_id)
+               trace_id, span_id, started_at, ended_at, app_protocol, app_operation, app_host,
+               app_server, app_system, app_target, app_target_template, app_template_derived,
+               app_access, app_side, pair_id, app_protocol_call, transport_dialect, obs_kind
+        from ${span}
+        where ${chainSql(chain)} and trace_id in (select trace_id from calls_base)
+          and (app_protocol is not null or obs_kind = 'record_write'
+               or transport_dialect in ${OPERATION_TRANSPORT_DIALECTS})
+        order by trace_id, span_id, seq desc)`,
+      sql`op_child as (
+        select o.trace_id, o.span_id, o.started_at, o.ended_at, o.app_protocol,
+               o.app_operation, o.app_host, o.app_server, o.app_system, o.app_template_derived,
+               coalesce(o.app_target_template, o.app_target) as target,
+               (case when o.obs_kind = 'record_write' then 'write' else coalesce(o.app_access, 'unknown') end) as access
+        from ops o
+        where (o.app_protocol is not null or o.obs_kind = 'record_write')
+          and not coalesce(o.app_protocol_call, false)
+          and (o.pair_id is null or o.app_side is distinct from 'server')
+          and not (o.app_protocol = 'http' and exists (
+            select 1 from ops d
+            where d.trace_id = o.trace_id and d.span_id <> o.span_id
+              and d.transport_dialect in ${OPERATION_TRANSPORT_DIALECTS}
+              and d.started_at <= o.started_at and d.ended_at >= o.ended_at)))`,
+      // The call an operation ran in: the innermost call that contains it in time.
+      sql`op_call as (
+        select distinct on (c.trace_id, c.span_id) c.*, k.call_key
+        from op_child c
+        join keyed k on k.trace_id = c.trace_id and k.span_id <> c.span_id
+          and k.started_at <= c.started_at and k.ended_at >= c.ended_at
+        order by c.trace_id, c.span_id, k.started_at desc, k.span_id)`,
+      sql`call_access as (
+        select trace_id, call_key, bool_or(access = 'write') as writes,
+               bool_and(access = 'read') as all_read
+        from op_call group by trace_id, call_key)`,
+    );
+  }
+  const access = parts.operations
+    ? sql`(case when a.writes then 'write'
+                when a.writes is null then (case when b.declared_op is null then 'unknown' when b.declared_op = 'read' then 'read' else 'write' end)
+                when a.all_read then 'read' else 'unknown' end)`
+    : sql`null::text`;
+  if (parts.user) {
+    // Users of the traces whose calls name none themselves.
+    ctes.push(
+      sql`carriers as (
+        select distinct on (trace_id, span_id) trace_id, started_at, ended_at, end_user_ref
+        from ${span}
+        where ${chainSql(chain)} and end_user_ref is not null
+          and trace_id in (select trace_id from calls_base where own_user is null)
+        order by trace_id, span_id, seq desc)`,
+      sql`trace_users as (
+        select trace_id, count(distinct end_user_ref)::int as n, min(end_user_ref) as one
+        from carriers group by trace_id)`,
+    );
+  }
+  const user = parts.user
+    ? sql`coalesce(b.own_user, (case when u.n = 1 then u.one when u.n > 1 then (
+          select k.end_user_ref from carriers k
+          where k.trace_id = b.trace_id and k.started_at <= b.started_at and k.ended_at >= b.ended_at
+          order by k.started_at desc limit 1) end))`
+    : sql`null::text`;
+  ctes.push(sql`calls as (
+      select b.trace_id, b.call_key, b.span_ref, b.span_ids, b.trace_ref, b.started_at,
+             b.started_at::text as started_at_text, b.tool_name, b.sides, b.remote, b.failed,
+             b.status, b.duration_ms, ${access} as access, ${user} as user_ref
+      from calls_base b
+      ${parts.operations ? sql`left join call_access a on a.trace_id = b.trace_id and a.call_key = b.call_key` : sql``}
+      ${parts.user ? sql`left join trace_users u on u.trace_id = b.trace_id` : sql``})`);
+  return sql.join(ctes, sql`, `);
+}
+
+/** The narrowing of a window read: chain, window, agent and user, on `received_at` and the partial index of tool spans. */
+function sliceNarrow(chain: LedgerContext, query: SpanSlice): SQL {
+  return and(...spanSliceFilters(chain, query)) ?? sql`true`;
+}
+
+/** The narrowing of a read of known traces: the chain and the trace ids. */
+function tracesNarrow(chain: LedgerContext, traceIds: readonly string[]): SQL {
+  return sql`${chainSql(chain)} and trace_id in (${sql.join(
+    traceIds.map((t) => sql`${t}`),
+    sql`, `,
+  )})`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Users
+// ---------------------------------------------------------------------------------------------
 
 interface TotalsRow {
   calls: number;
@@ -195,14 +270,10 @@ function toTotals(row: TotalsRow | undefined): ActionTotals {
   };
 }
 
-/** Decoded cursor of a user page: (calls, user id) of the last row and the call-id bound of the first page. */
+/** Decoded cursor of a user page: (calls, user) of the last row and the ledger bound of the first page. */
 function decodeUsersCursor(cursor: string) {
   const { count: n, key, asOf } = decodeCountCursor(cursor);
-  const id = Number(key);
-  if (!Number.isSafeInteger(id)) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
-  }
-  return { n, id, asOf };
+  return { n, user: key, asOf };
 }
 
 const totalsJson = z.object({
@@ -212,9 +283,7 @@ const totalsJson = z.object({
   lastCallAt: z.string().nullable(),
 });
 const usersJson = z.object({
-  rows: z.array(
-    totalsJson.extend({ principalId: z.number(), userRef: z.string() }),
-  ),
+  rows: z.array(totalsJson.extend({ userRef: z.string() })),
   unattributed: totalsJson,
   all: totalsJson.extend({ users: z.number() }).nullable(),
   byTool: z
@@ -231,13 +300,24 @@ const usersJson = z.object({
 /** SQL of the totals of a group of rows of the CTE `calls` (`alias` is the table alias). */
 const totalsSql = (alias: string) => {
   const a = sql.raw(alias);
-  return sql`count(*)::int as "calls", (count(*) filter (where ${a}.failed))::int as "failures", (count(*) filter (where ${a}.remote))::int as "remoteCalls", (max(${a}.occurred_at_text::timestamptz))::text as "lastCallAt"`;
+  return sql`count(*)::int as "calls", (count(*) filter (where ${a}.failed))::int as "failures", (count(*) filter (where ${a}.remote))::int as "remoteCalls", (max(${a}.started_at_text::timestamptz))::text as "lastCallAt"`;
 };
+
+/** The highest ledger position of the environment: spans that arrive later are not in a paged read. */
+async function ledgerHead(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<number> {
+  const [row] = await tx.execute<{ head: number | null }>(
+    sql`select max(seq)::float8 as head from ${span} where ${chainSql(chain)}`,
+  );
+  return row?.head ?? 0;
+}
 
 /**
  * Users of the environment `chain` with their calls and failures in the slice, most calls first
- * (keyset on calls, then user id), plus the unattributed bucket. The cursor carries the highest
- * call id of the first page: later pages ignore calls that arrived after it, so the order holds.
+ * (keyset on calls, then user), plus the unattributed bucket. The cursor carries the ledger head of
+ * the first page: later pages ignore spans that arrived after it, so the order holds.
  * The logical calls are computed once (one CTE, one statement); the whole-slice `summary` is only
  * computed on the first page (no cursor): later pages have `summary: null`.
  */
@@ -258,46 +338,25 @@ export async function listActionUsers(
   }
   const after =
     query.cursor === undefined ? null : decodeUsersCursor(query.cursor);
-  let maxCallId = after?.asOf;
-  if (maxCallId === undefined) {
-    const [head] = await tx
-      .select({ id: max(toolCall.id) })
-      .from(toolCall)
-      .where(
-        and(
-          eq(toolCall.tenantId, chain.tenantId),
-          eq(toolCall.projectId, chain.projectId),
-          eq(toolCall.environmentId, chain.environmentId),
-        ),
-      );
-    maxCallId = head?.id ?? 0;
-  }
-  const calls = tx
-    .$with("calls")
-    .as(logicalCalls(tx, chain, query, { maxCallId }));
-  const cte = sql.raw('"calls"');
+  const asOf = after?.asOf ?? (await ledgerHead(tx, chain));
+  const narrow = sql`${sliceNarrow(chain, query)} and seq <= ${asOf}`;
+  const cte = sql.raw("calls");
   const havingAfter =
     after === null
       ? sql``
-      : sql`having (count(*) < ${after.n} or (count(*) = ${after.n} and p.id > ${after.id}))`;
+      : sql`having (count(*) < ${after.n} or (count(*) = ${after.n} and c.user_ref > ${after.user}))`;
   const first = after === null;
-  const rowsSql = sql`(select coalesce(json_agg(r), '[]'::json) from (select p.id as "principalId", p.user_ref as "userRef", ${totalsSql("c")} from ${cte} c join ${principal} p on p.id = c.principal_id group by p.id, p.user_ref ${havingAfter} order by count(*) desc, p.id limit ${query.limit + 1}) r)`;
-  const unattributedSql = sql`(select row_to_json(t) from (select ${totalsSql("c")} from ${cte} c where c.principal_id is null) t)`;
+  const rowsSql = sql`(select coalesce(json_agg(r), '[]'::json) from (select c.user_ref as "userRef", ${totalsSql("c")} from ${cte} c where c.user_ref is not null group by c.user_ref ${havingAfter} order by count(*) desc, c.user_ref limit ${query.limit + 1}) r)`;
+  const unattributedSql = sql`(select row_to_json(t) from (select ${totalsSql("c")} from ${cte} c where c.user_ref is null) t)`;
   const allSql = first
-    ? sql`(select row_to_json(t) from (select ${totalsSql("c")}, count(distinct c.principal_id)::int as "users" from ${cte} c) t)`
+    ? sql`(select row_to_json(t) from (select ${totalsSql("c")}, count(distinct c.user_ref)::int as "users" from ${cte} c) t)`
     : sql`null::json`;
   const byToolSql = first
     ? sql`(select coalesce(json_agg(t), '[]'::json) from (select c.tool_name as "toolName", count(*)::int as "calls", (count(*) filter (where c.failed))::int as "failures" from ${cte} c group by c.tool_name order by count(*) desc, c.tool_name limit ${TOP_TOOLS}) t)`
     : sql`null::json`;
-  const [row] = await tx
-    .with(calls)
-    .select({
-      rows: sql<unknown>`${rowsSql}`,
-      unattributed: sql<unknown>`${unattributedSql}`,
-      all: sql<unknown>`${allSql}`,
-      byTool: sql<unknown>`${byToolSql}`,
-    })
-    .from(sql`(select 1) as "one"`);
+  const [row] = await tx.execute(sql`
+    with ${callsCtes(chain, narrow, { operations: false, user: true })}
+    select ${rowsSql} as rows, ${unattributedSql} as unattributed, ${allSql} as "all", ${byToolSql} as "byTool"`);
   const data = usersJson.parse(row);
   const page = data.rows.slice(0, query.limit);
   const last = page.at(-1);
@@ -313,12 +372,16 @@ export async function listActionUsers(
     items: page.map((r) => ({ userRef: r.userRef, ...toTotals(r) })),
     nextCursor:
       data.rows.length > query.limit && last
-        ? encodeCountCursor(last.calls, String(last.principalId), maxCallId)
+        ? encodeCountCursor(last.calls, last.userRef, asOf)
         : null,
     unattributed: toTotals(data.unattributed),
     unavailable: null,
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Calls
+// ---------------------------------------------------------------------------------------------
 
 /** Narrows an access as stored. */
 function accessOf(access: string): OperationAccess {
@@ -330,24 +393,108 @@ function isSide(side: string): side is ActionSide {
   return side === "client" || side === "server";
 }
 
-/** Filter for the calls after the cursor `[time text, id]`; throws 400 on any other cursor. */
-function callsAfter(cursor: string): SQL {
-  const [time, id] = decodeJsonCursor(cursor);
+/** The keyset position `[received_at text, span ref]` of the last call of a page; throws 400 on any other cursor. */
+function decodeCallsCursor(cursor: string): { time: string; ref: string } {
+  const [time, ref] = decodeJsonCursor(cursor);
   if (
     typeof time !== "string" ||
     !validCursorTime(time) ||
-    typeof id !== "number" ||
-    !Number.isSafeInteger(id)
+    typeof ref !== "string" ||
+    ref === ""
   ) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
   }
-  const at = sql`${time}::timestamptz`;
-  return sql`(${occurredAt} < ${at} or (${occurredAt} = ${at} and min(${toolCall.id}) < ${id}))`;
+  return { time, ref };
 }
 
 /**
- * Logical calls of the environment `chain`, newest first (keyset on event time, call id), for a
- * user (`user`), the unattributed bucket (`unattributed`) or all. An unknown user gives an empty page.
+ * SQL of the end user of a tool row, as `labelTrace` would give it: the row's own mark, else the
+ * only user of its trace, else the innermost user mark that contains it in time. A correlated
+ * expression on the outer `span` row, run only for the rows that survive the other filters.
+ */
+const ROW_USER_SQL = sql`coalesce(${span.endUserRef}, (
+  select (case when count(distinct k.end_user_ref) = 1 then min(k.end_user_ref) else (
+    select k2.end_user_ref from ${span} k2
+    where k2.tenant_id = ${span.tenantId} and k2.project_id = ${span.projectId}
+      and k2.environment_id = ${span.environmentId} and k2.trace_id = ${span.traceId}
+      and k2.end_user_ref is not null and k2.started_at <= ${span.startedAt} and k2.ended_at >= ${span.endedAt}
+    order by k2.started_at desc limit 1) end)
+  from ${span} k
+  where k.tenant_id = ${span.tenantId} and k.project_id = ${span.projectId}
+    and k.environment_id = ${span.environmentId} and k.trace_id = ${span.traceId}
+    and k.end_user_ref is not null
+  having count(*) > 0))`;
+
+/**
+ * The head row of a logical call: not the server row that a client row of the same call holds.
+ * Same pairing rule as `callsCtes`, as a per-row test, so a page of calls can be taken from the
+ * rows in order without building every call of the window first.
+ */
+const IS_HEAD_ROW_SQL = sql`not (${span.toolSide} = 'server' and exists (
+  select 1 from ${span} c
+  where c.tenant_id = ${span.tenantId} and c.project_id = ${span.projectId}
+    and c.environment_id = ${span.environmentId} and c.trace_id = ${span.traceId}
+    and c.tool_side = 'client' and c.span_id <> ${span.spanId}
+    and c.tool_name = ${span.toolName}
+    and ((${span.pairId} is not null and c.pair_id = ${span.pairId})
+      or (${span.pairId} is null and c.pair_id is null
+          and c.started_at <= ${span.startedAt} and c.ended_at >= ${span.endedAt}))))`;
+
+const headRowsJson = z.array(
+  z.object({
+    trace_id: z.string(),
+    span_id: z.string(),
+    span_ref: z.string(),
+    received_at: z.string(),
+  }),
+);
+
+const callRowsJson = z.array(
+  z.object({
+    trace_id: z.string(),
+    span_ref: z.string(),
+    span_ids: z.array(z.string()),
+    trace_ref: z.string(),
+    started_at_text: z.string().nullable(),
+    tool_name: z.string(),
+    sides: z.string(),
+    remote: z.boolean(),
+    status: z.string().nullable(),
+    duration_ms: z.number().nullable(),
+    access: z.string().nullable(),
+    user_ref: z.string().nullable(),
+  }),
+);
+
+/** The titles the conversations of a page declared, by conversation key (one probe of `span_conversation_idx` per key). */
+async function conversationTitles(
+  tx: TenantTx,
+  chain: LedgerContext,
+  keys: readonly string[],
+): Promise<Map<string, string>> {
+  if (keys.length === 0) return new Map();
+  const rows = z
+    .array(z.object({ key: z.string(), title: z.string().nullable() }))
+    .parse(
+      await tx.execute(sql`
+        select k.key as key, (select conversation_title from ${span}
+                 where ${chainSql(chain)} and conversation_key = k.key and conversation_title is not null
+                 limit 1) as title
+        from unnest(${sql`${keys}::text[]`}) as k(key)`),
+    );
+  return new Map(
+    rows.flatMap((r) => (r.title === null ? [] : [[r.key, r.title] as const])),
+  );
+}
+
+/**
+ * Logical calls of the environment `chain`, newest first (keyset on the arrival of the call's
+ * head row, then its span ref), for a user (`user`), the unattributed bucket (`unattributed`) or
+ * all. An unknown user gives an empty page.
+ *
+ * Two steps, both narrowed: the page of head rows comes straight from the window index, in order,
+ * with the user filter run per row; then the calls of the traces of that page (and only those) are
+ * built, and the traces are labelled for the conversation and the turn of each call.
  */
 export async function listActionCalls(
   tx: TenantTx,
@@ -362,100 +509,115 @@ export async function listActionCalls(
   if (unavailable !== null) {
     return { items: [], nextCursor: null, unavailable };
   }
-  const where: SQL[] = [];
-  if (query.user !== undefined) {
-    const principalId = await findPrincipal(tx, chain, query.user);
-    if (principalId === null) {
-      return { items: [], nextCursor: null, unavailable: null };
-    }
-    where.push(eq(turn.principalId, principalId));
-  } else if (query.unattributed === true) {
-    where.push(isNull(turn.principalId));
+  const after =
+    query.cursor === undefined ? null : decodeCallsCursor(query.cursor);
+  const filters: SQL[] = [
+    ...spanSliceFilters(chain, query),
+    sql`${span.toolKind} is not null`,
+    sql`(${span.toolKind} = 'tool' or (${span.toolKind} = 'retrieval' and ${span.toolName} <> ${RETRIEVAL_SPAN}))`,
+    sql`not exists (select 1 from ${span} n where n.tenant_id = ${span.tenantId} and n.project_id = ${span.projectId} and n.environment_id = ${span.environmentId} and n.trace_id = ${span.traceId} and n.span_id = ${span.spanId} and n.seq > ${span.seq})`,
+    IS_HEAD_ROW_SQL,
+  ];
+  if (after !== null) {
+    filters.push(
+      sql`(${span.receivedAt} < ${after.time}::timestamptz or (${span.receivedAt} = ${after.time}::timestamptz and ${span.spanRef} < ${after.ref}))`,
+    );
   }
-  const sq = logicalCalls(tx, chain, query, {
-    where,
-    having: query.cursor === undefined ? undefined : callsAfter(query.cursor),
-  })
-    .orderBy(desc(occurredAt), desc(sql`min(${toolCall.id})`))
-    .limit(query.limit + 1)
-    .as("calls");
-  const rows = await tx
-    .select({
-      id: sq.id,
-      spanRef: sq.spanRef,
-      traceId: sq.traceId,
-      toolName: sq.toolName,
-      status: sq.status,
-      remote: sq.remote,
-      sides: sq.sides,
-      userRef: principal.userRef,
-      agentId: sq.agentId,
-      conversationId: sq.conversationId,
-      conversationRef: conversation.ref,
-      conversationKey: conversation.conversationKey,
-      conversationFirstSeen: conversation.firstSeen,
-      conversationTitle: conversation.title,
-      turnId: sq.turnId,
-      turnSeq: sq.turnSeq,
-      occurredAt: sq.occurredAt,
-      occurredAtText: sq.occurredAtText,
-      access: sq.access,
-      durationMs: sq.durationMs,
-    })
-    .from(sq)
-    .leftJoin(principal, eq(principal.id, sq.principalId))
-    .leftJoin(conversation, eq(conversation.id, sq.conversationId))
-    .orderBy(desc(sq.occurredAt), desc(sq.id));
-  const page = rows.slice(0, query.limit);
-  const last = page.at(-1);
-  const turnRefByTurn = await turnRefs(
-    tx,
-    chain,
-    page.map((r) => r.turnId),
+  if (query.user !== undefined) {
+    filters.push(sql`${ROW_USER_SQL} = ${query.user}`);
+  } else if (query.unattributed === true) {
+    filters.push(sql`${ROW_USER_SQL} is null`);
+  }
+  const heads = headRowsJson.parse(
+    await tx.execute(sql`
+      select ${span.traceId} as trace_id, ${span.spanId} as span_id, ${span.spanRef} as span_ref,
+             ${span.receivedAt}::text as received_at
+      from ${span}
+      where ${and(...filters)}
+      order by ${desc(span.receivedAt)}, ${desc(span.spanRef)}
+      limit ${query.limit + 1}`),
   );
-  // One aggregate statement for the conversations of the page, never one per row.
-  const topics = await conversationTopics(tx, chain, [
-    ...new Set(
-      page.flatMap((r) =>
-        r.conversationId === null ? [] : [r.conversationId],
-      ),
-    ),
-  ]);
-  return {
-    items: page.map((r): ActionCall => ({
-      id: r.id,
-      span: spanLinkOf(chain.environmentId, r.traceId, r.spanRef),
-      toolName: r.toolName,
-      status: r.status,
-      remote: r.remote,
-      sides: r.sides.split(",").filter(isSide),
-      userRef: r.userRef,
-      agentId: r.agentId,
-      conversationId: r.conversationId,
-      conversationRef: r.conversationRef,
-      conversationKey: r.conversationKey,
-      conversationTopics:
-        r.conversationId === null
+  const page = heads.slice(0, query.limit);
+  const last = page.at(-1);
+  const nextCursor =
+    heads.length > query.limit && last
+      ? Buffer.from(JSON.stringify([last.received_at, last.span_ref])).toString(
+          "base64url",
+        )
+      : null;
+  if (page.length === 0) return { items: [], nextCursor, unavailable: null };
+
+  const traceIds = [...new Set(page.map((h) => h.trace_id))];
+  const calls = callRowsJson.parse(
+    await tx.execute(sql`
+      with ${callsCtes(chain, tracesNarrow(chain, traceIds), { operations: true, user: true })}
+      select trace_id, span_ref, span_ids, trace_ref, started_at_text, tool_name, sides, remote,
+             status, duration_ms, access, user_ref
+      from calls`),
+  );
+  const callOf = new Map(
+    calls.flatMap((c) => c.span_ids.map((id) => [`${c.trace_id}|${id}`, c])),
+  );
+  const labeled = new Map<
+    string,
+    Awaited<ReturnType<typeof labelTraces>> extends Map<string, infer T>
+      ? T
+      : never
+  >();
+  for (let i = 0; i < traceIds.length; i += MAX_TRACES_PER_LOAD) {
+    const part = await labelTraces(
+      tx,
+      chain,
+      traceIds.slice(i, i + MAX_TRACES_PER_LOAD),
+    );
+    for (const [id, t] of part) labeled.set(id, t);
+  }
+  const keys = new Set<string>();
+  const items: ActionCall[] = [];
+  const places = page.flatMap((h) => {
+    const call = callOf.get(`${h.trace_id}|${h.span_id}`);
+    if (call === undefined) return [];
+    const label = labeled.get(h.trace_id)?.labels.spans.get(h.span_id);
+    const turnSpanId = label?.turn.value ?? null;
+    const conversationKey = label?.conversation.value ?? null;
+    if (conversationKey !== null) keys.add(conversationKey);
+    return [{ h, call, turnSpanId, conversationKey }];
+  });
+  const titles = await conversationTitles(tx, chain, [...keys]);
+  for (const { h, call, turnSpanId, conversationKey } of places) {
+    items.push({
+      id: h.span_ref,
+      span: { traceRef: call.trace_ref, spanRef: call.span_ref },
+      toolName: call.tool_name,
+      status: call.status,
+      remote: call.remote,
+      sides: call.sides.split(",").filter(isSide),
+      userRef: call.user_ref,
+      agentId:
+        turnSpanId === null
           ? null
-          : (topics.get(r.conversationId) ?? null),
-      conversationFirstSeen: r.conversationFirstSeen?.toISOString() ?? null,
-      conversationTitle: r.conversationTitle,
-      turnId: r.turnId,
-      turnRef: requireTurnRef(turnRefByTurn, r.turnId),
-      turnSeq: r.turnSeq,
-      occurredAt: new Date(r.occurredAtText).toISOString(),
-      access: r.access === null ? null : accessOf(r.access),
-      durationMs: r.durationMs === null ? null : Math.round(r.durationMs),
-    })),
-    nextCursor:
-      rows.length > query.limit && last
-        ? Buffer.from(JSON.stringify([last.occurredAtText, last.id])).toString(
-            "base64url",
-          )
-        : null,
-    unavailable: null,
-  };
+          : (labeled.get(h.trace_id)?.agentOf(turnSpanId) ?? null),
+      conversationRef:
+        conversationKey === null ? null : conversationRefOf(conversationKey),
+      conversationKey,
+      conversationTitle:
+        conversationKey === null ? null : (titles.get(conversationKey) ?? null),
+      turnRef:
+        turnSpanId === null
+          ? null
+          : turnRefOf({ traceId: h.trace_id, spanId: turnSpanId }),
+      occurredAt: new Date(call.started_at_text ?? h.received_at).toISOString(),
+      access: call.access === null ? null : accessOf(call.access),
+      durationMs:
+        call.duration_ms === null ? null : Math.round(call.duration_ms),
+    });
+  }
+  return { items, nextCursor, unavailable: null };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------------------------
 
 const toolRowsJson = z.array(
   z.object({
@@ -494,79 +656,38 @@ function windowOfQuery(query: { from: string; to: string }) {
 }
 
 /**
- * The logical calls of a window (the `calls` CTE), the unit of every per-tool figure: a client and
- * a server row of one pair are one call, named by the same rule (`isToolCall`, `logicalCallKey`)
- * and keeping all their row ids. Window on the event time of the turn.
- */
-function toolCallsCte(
-  chain: LedgerContext,
-  window: { from: string; to: string },
-  agent: number | undefined,
-): SQL {
-  const agentOnTurn =
-    agent === undefined ? sql`` : sql`and ${turn.agentId} = ${agent}`;
-  const inWindow = sql`${turn.tenantId} = ${chain.tenantId} and ${turn.projectId} = ${chain.projectId} and ${turn.environmentId} = ${chain.environmentId}
-    and ${occurredAt} >= ${window.from}::timestamptz and ${occurredAt} < ${window.to}::timestamptz
-    ${agentOnTurn}`;
-  return sql`calls as (
-        select min(${toolCall.id}) as call_id,
-               array_agg(${toolCall.id}) as ids,
-               (array_agg(${toolCall.toolName} order by (${toolCall.toolName} = ${UNNAMED_TOOL}), ${isToolCall} desc, (${toolCall.side} = 'server') desc, ${toolCall.id}))[1] as tool_name,
-               bool_or(${toolCall.status} = 'error') as failed,
-               case when bool_or(${toolCall.access} = 'write') then 'write'
-                    when bool_or(${toolCall.access} is not null) and bool_and(coalesce(${toolCall.access}, 'unknown') = 'read') then 'read'
-                    else 'unknown' end as access,
-               -- never negative (a clock that ran backwards must not skew the percentiles); null with no end
-               (case when max(${toolCall.endedAt}) is null then null else greatest(0, extract(epoch from (max(${toolCall.endedAt}) - min(${toolCall.startedAt}))) * 1000) end)::float8 as duration_ms
-        from ${toolCall}
-        join ${turn} on ${turn.id} = ${toolCall.turnId}
-        where ${toolCall.tenantId} = ${chain.tenantId} and ${toolCall.projectId} = ${chain.projectId}
-          and ${toolCall.environmentId} = ${chain.environmentId} and ${inWindow}
-        group by ${turn.id}, ${logicalCallKey}
-        having ${logicalToolCall}
-      )`;
-}
-
-/**
  * Destinations of tools: one line per distinct (protocol, method, host, system, template) of a
  * tool, most calls first, positions `offset + 1` to `offset + limit` (of one tool when `toolName`
- * is given, of each tool otherwise). An operation belongs to the tool of its logical call,
- * whichever row of the pair it hangs on, so it is never attributed to a twin of another name. An
- * MCP pair is one call: its server row is left out. Protocol calls and the model transport are not
- * destinations of the tool.
+ * is given, of each tool otherwise). An operation belongs to the innermost call that contains it
+ * in time, whichever row of the pair it ran under. An MCP pair is one call: its server row is left
+ * out. Protocol calls and the model transport are not destinations of the tool.
  */
 async function toolTargetRows(
   tx: TenantTx,
   chain: LedgerContext,
   window: { from: string; to: string },
-  agent: number | undefined,
+  agent: string | undefined,
   page: { toolName?: string; offset: number; limit: number },
 ) {
-  const host = sql`(case when co.protocol = 'mcp' then co.server_name else co.host end)`;
-  const target = sql`coalesce(co.target_template, co.target)`;
+  const host = sql`(case when o.app_protocol = 'mcp' then o.app_server else o.app_host end)`;
   return targetRowsJson.parse(
     await tx.execute(sql`
-      with ${toolCallsCte(chain, window, agent)},
-      call_ids as (
-        select tool_name, unnest(ids) as tool_call_id from calls
-        ${page.toolName === undefined ? sql`` : sql`where tool_name = ${page.toolName}`}
-      )
+      with ${callsCtes(chain, sliceNarrow(chain, { ...window, agent }), { operations: true, user: false })}
       select tool_name, protocol, method, host, system, target, template_derived, calls, access, target_count
       from (
-        select ci.tool_name as tool_name, co.protocol as protocol, co.operation as method, ${host} as host,
-               co.system as system, ${target} as target,
-               co.template_derived as template_derived,
+        select c.tool_name as tool_name, o.app_protocol as protocol, o.app_operation as method, ${host} as host,
+               o.app_system as system, o.target as target,
+               coalesce(bool_or(o.app_template_derived), false) as template_derived,
                count(*)::int as calls,
-               case when bool_or(co.access = 'write') then 'write'
-                    when bool_and(co.access = 'read') then 'read' else 'unknown' end as access,
-               (count(*) over (partition by ci.tool_name))::int as target_count,
-               row_number() over (partition by ci.tool_name order by count(*) desc, co.protocol, co.operation, ${host}, ${target}, co.system, co.template_derived) as pos
-        from call_operation co
-        join call_ids ci on ci.tool_call_id = co.tool_call_id
-        where co.tenant_id = ${chain.tenantId} and co.project_id = ${chain.projectId} and co.environment_id = ${chain.environmentId}
-          and not co.model_transport and not co.mcp_transport and not co.protocol_call
-          and (co.pair_id is null or co.side = 'client')
-        group by ci.tool_name, co.protocol, co.operation, ${host}, co.system, ${target}, co.template_derived
+               case when bool_or(o.access = 'write') then 'write'
+                    when bool_and(o.access = 'read') then 'read' else 'unknown' end as access,
+               (count(*) over (partition by c.tool_name))::int as target_count,
+               row_number() over (partition by c.tool_name order by count(*) desc, o.app_protocol, o.app_operation, ${host}, o.target, o.app_system, coalesce(bool_or(o.app_template_derived), false)) as pos
+        from op_call o
+        join calls c on c.trace_id = o.trace_id and c.call_key = o.call_key
+        where o.app_protocol is not null
+          ${page.toolName === undefined ? sql`` : sql`and c.tool_name = ${page.toolName}`}
+        group by c.tool_name, o.app_protocol, o.app_operation, ${host}, o.app_system, o.target
       ) x
       where pos > ${page.offset} and pos <= ${page.offset + page.limit}
       order by tool_name, pos`),
@@ -585,10 +706,11 @@ const toTarget = (t: z.infer<typeof targetRowsJson>[number]): ToolTarget => ({
 });
 
 /**
- * Per tool, in the window (6-2, D18): logical calls (a pair counts once) with what they did
- * (reads, writes, `unknown`), failures, median and p95 duration (percentile_cont over the calls
- * of the window, D22) and the first endpoints and tables its operations reached (the rest through
- * {@link listToolTargets}). The model transport is left out (R2). Window on the event time of the turn.
+ * Per tool, in the window: logical calls (a pair counts once) with what they did (reads, writes,
+ * `unknown`), failures, median and p95 duration (percentile_cont over the calls of the window) and
+ * the first endpoints and tables its operations reached (the rest through
+ * {@link listToolTargets}). The model transport is left out. The window is on the arrival of the
+ * tool spans.
  */
 export async function listToolStats(
   tx: TenantTx,
@@ -602,7 +724,7 @@ export async function listToolStats(
   }
   const tools = toolRowsJson.parse(
     await tx.execute(sql`
-      with ${toolCallsCte(chain, window, query.agent)}
+      with ${callsCtes(chain, sliceNarrow(chain, { ...window, agent: query.agent }), { operations: true, user: false })}
       select tool_name,
              count(*)::int as calls,
              (count(*) filter (where failed))::int as failures,
@@ -657,7 +779,7 @@ export async function listToolStats(
 
 /**
  * The destinations of one tool beyond the first ones {@link listToolStats} embeds: a page of
- * `limit` lines from `offset`, most calls first, in the same window and agent (D1: none is
+ * `limit` lines from `offset`, most calls first, in the same window and agent (none is
  * unreachable).
  */
 export async function listToolTargets(
