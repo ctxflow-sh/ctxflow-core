@@ -45,18 +45,17 @@ export function windowTurnCtes(
   return sql`
 act as materialized (
   select distinct on (s.trace_id, s.span_id)
-         s.id, s.seq, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.status, s.turn_kind,
-         s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.pair_id,
-         s.agent_name, s.agent_key, s.service_name, s.conversation_key, s.end_user_ref
+         s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
+         s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref
   from span s
   where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
     and s.environment_id = ${chain.environmentId}${sql.join(window)}${candidate}
     and ${activityPredicate}
   order by s.trace_id, s.span_id, s.seq desc),
 agent_turn as (
-  select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
-  from act a
+  select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(x.agent_name, x.agent_key) as agent,
+         false as trace_turn, a.span_id as ref_span, x.agent_name, x.service_name as agent_service
+  from act a join span x on x.id = a.id
   where a.turn_kind = 'agent'
     and (a.parent_span_id is null or (a.trace_id, a.parent_span_id) not in (
            select p.trace_id, p.span_id from act p
@@ -72,12 +71,12 @@ turns as (
 calls0 as (
   select distinct on (a.id) a.id, a.trace_id, a.span_id, a.started_at,
          coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
-         coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
-         coalesce(a.tool_status, a.status) as status, t.turn_span, t.agent,
-         case when a.pair_id is null then 'call:' || a.span_id else 'pair:' || a.pair_id end as lkey,
+         coalesce(x.tool_side, 'client') as side, coalesce(x.tool_remote, false) as remote, x.pair_id,
+         coalesce(x.tool_status, x.status) as status, t.turn_span, t.agent,
+         case when x.pair_id is null then 'call:' || a.span_id else 'pair:' || x.pair_id end as lkey,
          (coalesce(a.tool_kind, 'tool') = 'tool'
           or (a.tool_kind = 'retrieval' and coalesce(a.tool_name, 'unknown') <> ${RETRIEVAL_SPAN})) as is_tool
-  from act a join turns t on t.trace_id = a.trace_id
+  from act a join span x on x.id = a.id join turns t on t.trace_id = a.trace_id
   where a.tool_name is not null or a.tool_kind is not null
   order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
 calls as (
