@@ -759,3 +759,56 @@ export function assembleTurnCalls(
     })),
   };
 }
+
+/** Which operation spans of one trace `readOperationViews` reads. */
+export type OperationScope =
+  { spanIds: readonly string[] } | { stepSpanId: string; trace: LabeledTrace };
+
+/**
+ * The operation views (HTTP, database, MCP calls) of some spans of one trace: the spans named by
+ * `spanIds`, or the spans `labelTrace` puts in the step `stepSpanId` (pass the labelled trace).
+ * Same builder as the turn calls (`operationRowOf`, `operationViews`): the two rows of an MCP pair
+ * are one view. At most `limit` views, in start order; `truncated` says there were more.
+ */
+export async function readOperationViews(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceId: string,
+  scope: OperationScope,
+  limit: number,
+): Promise<{ operations: OperationView[]; truncated: boolean }> {
+  const rows = await tx
+    .select()
+    .from(span)
+    .where(
+      and(
+        ...inChain(span, chain),
+        eq(span.traceId, traceId),
+        sql`${span.appProtocol} is not null`,
+        sql`not exists (select 1 from span n where n.tenant_id = ${span.tenantId} and n.project_id = ${span.projectId} and n.environment_id = ${span.environmentId} and n.trace_id = ${span.traceId} and n.span_id = ${span.spanId} and n.seq > ${span.seq})`,
+      ),
+    );
+  const wanted =
+    "spanIds" in scope
+      ? new Set(scope.spanIds)
+      : new Set(
+          rows
+            .filter(
+              (r) =>
+                scope.trace.labels.spans.get(r.spanId)?.step.value ===
+                scope.stepSpanId,
+            )
+            .map((r) => r.spanId),
+        );
+  const views = operationViews(
+    rows.flatMap((r) =>
+      wanted.has(r.spanId)
+        ? (operationRowOf(chain.environmentId, r) ?? [])
+        : [],
+    ),
+  );
+  return {
+    operations: views.slice(0, limit).map(({ view }) => view),
+    truncated: views.length > limit,
+  };
+}

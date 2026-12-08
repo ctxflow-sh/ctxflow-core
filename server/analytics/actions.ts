@@ -119,7 +119,7 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
       where ${narrow} and tool_kind is not null
       order by trace_id, span_id, seq desc)`,
     // A server row with no pair id joins the innermost client row of the same name that contains it.
-    sql`twin as (
+    sql`twin as materialized (
       select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
       from tool_rows s
       join tool_rows c on c.trace_id = s.trace_id and c.tool_name = s.tool_name
@@ -166,6 +166,9 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
           and (app_protocol is not null or obs_kind = 'record_write'
                or transport_dialect in ${OPERATION_TRANSPORT_DIALECTS})
         order by trace_id, span_id, seq desc)`,
+      sql`dialects as materialized (
+        select trace_id, span_id, started_at, ended_at from ops
+        where transport_dialect in ${OPERATION_TRANSPORT_DIALECTS})`,
       sql`op_child as (
         select o.trace_id, o.span_id, o.started_at, o.ended_at, o.app_protocol,
                o.app_operation, o.app_host, o.app_server, o.app_system, o.app_template_derived,
@@ -176,9 +179,8 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
           and not coalesce(o.app_protocol_call, false)
           and (o.pair_id is null or o.app_side is distinct from 'server')
           and not (o.app_protocol = 'http' and exists (
-            select 1 from ops d
+            select 1 from dialects d
             where d.trace_id = o.trace_id and d.span_id <> o.span_id
-              and d.transport_dialect in ${OPERATION_TRANSPORT_DIALECTS}
               and d.started_at <= o.started_at and d.ended_at >= o.ended_at)))`,
       // The call an operation ran in: the innermost call that contains it in time.
       sql`op_call as (
@@ -299,17 +301,24 @@ const totalsSql = (alias: string) => {
   return sql`count(*)::int as "calls", (count(*) filter (where ${a}.failed))::int as "failures", (count(*) filter (where ${a}.remote))::int as "remoteCalls", (max(${a}.started_at_text::timestamptz))::text as "lastCallAt"`;
 };
 
-/** The highest ledger position of the environment: spans that arrive later are not in a paged read. */
-async function ledgerHead(tx: TenantTx, chain: LedgerContext): Promise<number> {
+/**
+ * The latest arrival of the environment, in milliseconds (rounded up): spans that arrive after it
+ * are not in a paged read. It is a bound on `received_at`, so it narrows on the same index as the
+ * window.
+ */
+async function arrivalHead(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<number> {
   const [row] = await tx.execute<{ head: number | null }>(
-    sql`select max(seq)::float8 as head from ${span} where ${chainSql(chain)}`,
+    sql`select ceil(extract(epoch from max(received_at)) * 1000)::float8 as head from ${span} where ${chainSql(chain)}`,
   );
   return row?.head ?? 0;
 }
 
 /**
  * Users of the environment `chain` with their calls and failures in the slice, most calls first
- * (keyset on calls, then user), plus the unattributed bucket. The cursor carries the ledger head of
+ * (keyset on calls, then user), plus the unattributed bucket. The cursor carries the latest arrival of
  * the first page: later pages ignore spans that arrived after it, so the order holds.
  * The logical calls are computed once (one CTE, one statement); the whole-slice `summary` is only
  * computed on the first page (no cursor): later pages have `summary: null`.
@@ -331,8 +340,8 @@ export async function listActionUsers(
   }
   const after =
     query.cursor === undefined ? null : decodeUsersCursor(query.cursor);
-  const asOf = after?.asOf ?? (await ledgerHead(tx, chain));
-  const narrow = sql`${sliceNarrow(chain, query)} and seq <= ${asOf}`;
+  const asOf = after?.asOf ?? (await arrivalHead(tx, chain));
+  const narrow = sql`${sliceNarrow(chain, query)} and received_at < to_timestamp(${asOf + 1} / 1000.0)`;
   const cte = sql.raw("calls");
   const havingAfter =
     after === null

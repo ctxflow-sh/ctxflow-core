@@ -93,7 +93,7 @@ export async function listAppCalls(
   const window = windowOf(query);
   const narrow = and(
     ...spanWindowFilters(chain, window),
-    sql`${span.appProtocol} is not null`,
+    sql`${span.appProtocol} in ('http', 'db', 'mcp')`,
   );
   const rows = groupRows.parse(
     await tx.execute(sql`
