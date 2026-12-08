@@ -40,8 +40,12 @@ export function inList(values: readonly (string | number)[]): SQL {
   )})`;
 }
 
-/** A user step: `step_name` set and the kind unset or `generic` (see `isStep` in `trace/label.ts`). */
-export const STEP_SQL = sql`(step_name is not null and (step_kind is null or step_kind = 'generic'))`;
+/**
+ * A pipeline step: `step_name` is set only on real steps (`ctxflow.step.name`). Lineage spans
+ * (`ingest.*`, `data.write`) have `step_name` null and are recognised by `step_kind`. Unqualified
+ * columns: use it where `span` is the only table in scope.
+ */
+export const STEP_SQL = sql`(step_name is not null)`;
 
 /**
  * `v:<label>` when the span gave a label, else `h:<hash>`, else `''` (a version that cannot be told
@@ -410,7 +414,7 @@ export const STEP_COLUMNS = sql`n.id, n.trace_id, n.span_id, n.span_ref, n.trace
   n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref, n.started_at::text as started_text, n.ended_at::text as ended_text,
   ${ISO("n.started_at")} as started_iso, ${ISO("n.ended_at")} as ended_iso,
   n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
-  n.step_name is not null and (n.step_kind is null or n.step_kind = 'generic') as is_step`;
+  n.step_name is not null as is_step`;
 
 /** The latest versions of the spans of `where` (a condition on `span`), as step rows. Narrow first: `where` must use an index. */
 export function stepRowsOf(chain: LedgerContext, where: SQL): SQL {
