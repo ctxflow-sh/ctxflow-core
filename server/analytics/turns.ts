@@ -325,3 +325,97 @@ export const callFailed = (s: DetailSpan): boolean =>
 
 /** The status text of a call: the tool's own, else the span's. */
 export const callStatusOf = (s: DetailSpan): string => s.toolStatus ?? s.status;
+
+// ---------------------------------------------------------------------------------------------
+// Retrieved items of the calls of a turn
+// ---------------------------------------------------------------------------------------------
+
+/** A retrieved item as `span_document` holds it. */
+export interface ItemRow {
+  /** Span id of the call that returned it. */
+  callSpanId: string;
+  rank: number;
+  itemRef: string;
+  score: number | null;
+  kind: string;
+  contentHash: string | null;
+  textHash: string | null;
+  declared: Record<string, string> | null;
+  verifiable: boolean;
+  identified: boolean;
+}
+
+/**
+ * The first `perCall` items of each call by rank (the rest is cut in SQL, not read), by call span
+ * id. One query over `span_document` by span row id.
+ */
+export async function loadItems(
+  tx: TenantTx,
+  calls: readonly DetailSpan[],
+  perCall: number,
+): Promise<Map<string, ItemRow[]>> {
+  const out = new Map<string, ItemRow[]>();
+  if (calls.length === 0) return out;
+  const byRow = new Map(calls.map((c) => [c.id, c.spanId]));
+  const rows = await tx.execute<{
+    span_id: number;
+    rank: number;
+    item_ref: string;
+    score: number | null;
+    kind: string;
+    content_hash: string | null;
+    text_hash: string | null;
+    declared: Record<string, string> | null;
+    verifiable: boolean;
+    identified: boolean;
+  }>(sql`
+    select * from (
+      select d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash,
+             d.declared, d.verifiable, d.identified,
+             row_number() over (partition by d.span_id order by d.rank) as pos
+      from span_document d where d.span_id in (${sql.join([...byRow.keys()].map((i) => sql`${i}`), sql`, `)})) x
+    where x.pos <= ${perCall} order by x.span_id, x.rank`);
+  for (const r of rows) {
+    const callSpanId = byRow.get(r.span_id);
+    if (callSpanId === undefined) continue;
+    const list = out.get(callSpanId) ?? [];
+    list.push({
+      callSpanId,
+      rank: r.rank,
+      itemRef: r.item_ref,
+      score: r.score,
+      kind: r.kind,
+      contentHash: r.content_hash,
+      textHash: r.text_hash,
+      declared: r.declared,
+      verifiable: r.verifiable,
+      identified: r.identified,
+    });
+    out.set(callSpanId, list);
+  }
+  return out;
+}
+
+/**
+ * Microseconds since the epoch of a timestamp text (`2026-12-08 10:00:00.123456+00` or ISO 8601);
+ * null when absent or unparsable.
+ */
+export function parseMicros(text: string | null): number | null {
+  if (text === null) return null;
+  const m =
+    /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d(?::?\d\d)?)?$/.exec(
+      text,
+    );
+  if (!m) return null;
+  const zone =
+    m[4] === undefined || m[4] === "Z"
+      ? "Z"
+      : m[4].length === 3
+        ? `${m[4]}:00`
+        : m[4].length === 5
+          ? `${m[4].slice(0, 3)}:${m[4].slice(3)}`
+          : m[4];
+  const ms = Date.parse(`${m[1]}T${m[2]}${zone}`);
+  if (Number.isNaN(ms)) return null;
+  return ms * 1000 + Number((m[3] ?? "").padEnd(6, "0").slice(0, 6));
+}

@@ -33,7 +33,6 @@ import type { LedgerContext } from "../ledger";
 import { boundKey } from "../normalize/keys";
 import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
-import { presentSignals } from "./metrics";
 import { agentTurnSpan, inChain, inTracesWhere } from "./slice";
 
 const jitMemo = new MemoKey<void>();
@@ -583,8 +582,7 @@ async function hasPipeline(tx: TenantTx, chain: LedgerContext): Promise<boolean>
 }
 
 /**
- * The index events of these chunks: observer events (`obs_kind = 'index_event'`) and, when the
- * environment has a pipeline, the pipeline writes and deletes (`span_chunk` of an `ingest.upsert`
+ * The index events of these chunks: the pipeline writes (observer events are not read) and deletes (`span_chunk` of an `ingest.upsert`
  * or `ingest.delete` span, completed with the C1 keys of the `ingest.chunk` span that named the
  * chunk). In a pipeline environment only the pipeline events count. The latest version of each
  * span only. By chunk id.
@@ -603,51 +601,7 @@ export async function loadIndexEvents(
     if (list) list.push(e);
     else out.set(e.chunkId, [e]);
   };
-  if (!pipe) {
-    const rows = await tx
-      .selectDistinctOn([span.traceId, span.spanId], {
-        seq: span.seq,
-        traceId: span.traceId,
-        spanId: span.spanId,
-        indexName: span.obsIndexName,
-        chunkId: span.obsChunkId,
-        op: span.obsOp,
-        resync: span.obsResync,
-        observedAt: micros(span.obsObservedAt),
-        since: microsOrNull(span.obsSince),
-        poll: span.obsPollIntervalS,
-        sourceId: span.obsSourceId,
-        sourceVersion: span.obsSourceVersion,
-        sourceHash: span.obsSourceHash,
-      })
-      .from(span)
-      .where(
-        and(
-          ...inChain(span, chain),
-          eq(span.obsKind, "index_event"),
-          inArray(span.obsChunkId, ids),
-        ),
-      )
-      .orderBy(span.traceId, span.spanId, sql`${span.seq} desc`);
-    for (const r of rows) {
-      if (r.indexName === null || r.chunkId === null) continue;
-      push({
-        seq: r.seq,
-        extraSeqs: [],
-        indexName: r.indexName,
-        chunkId: r.chunkId,
-        op: asOp(r.op),
-        resync: r.resync === true,
-        origin: "observer",
-        observedAt: r.observedAt,
-        windowStart: r.since ?? (r.poll === null ? r.observedAt : r.observedAt - r.poll * 1e6),
-        sourceId: r.sourceId,
-        sourceVersion: r.sourceVersion,
-        sourceHash: r.sourceHash,
-      });
-    }
-    return out;
-  }
+  if (!pipe) return out;
   const rows = await tx.execute<{
     seq: number;
     trace_id: string;
@@ -718,28 +672,21 @@ export async function loadFirstObserved(
   if (indexNames.length === 0) return out;
   const names = [...new Set(indexNames)];
   const list = sql.join(names.map((n) => sql`${n}`), sql`, `);
-  const rows = pipe
-    ? await tx.execute<{ name: string; first: number }>(sql`
-        select s.service_name as name, min(extract(epoch from s.ended_at) * 1000000)::float8 as first
-        from span s
-        where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-          and s.environment_id = ${chain.environmentId} and s.service_name in (${list})
-          and s.step_kind in ('upsert', 'delete')
-        group by 1`)
-    : await tx.execute<{ name: string; first: number }>(sql`
-        select s.obs_index_name as name, min(extract(epoch from s.obs_observed_at) * 1000000)::float8 as first
-        from span s
-        where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-          and s.environment_id = ${chain.environmentId} and s.obs_kind = 'index_event'
-          and s.obs_index_name in (${list})
-        group by 1`);
+  if (!pipe) return out;
+  const rows = await tx.execute<{ name: string; first: number }>(sql`
+    select s.service_name as name, min(extract(epoch from s.ended_at) * 1000000)::float8 as first
+    from span s
+    where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+      and s.environment_id = ${chain.environmentId} and s.service_name in (${list})
+      and s.step_kind in ('upsert', 'delete')
+    group by 1`);
   for (const r of rows) out.set(r.name, Number(r.first));
   return out;
 }
 
 /**
  * The source events of these source keys and kind: observer events (`obs_kind = 'source_event'`)
- * and, in a pipeline environment, the reads and deletes of the ingest steps (`step_source_id`) and the
+ * the reads and deletes of the ingest steps (`step_source_id`) and the
  * writes of records (`data.write`). Grouped by source id, then by source name (`""` for a record).
  */
 export async function loadSourceEvents(
@@ -762,40 +709,7 @@ export async function loadSourceEvents(
     out.set(e.sourceId, bySource);
   };
   const base = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}`;
-  if (!pipe) {
-    const rows = await tx.execute<{
-      seq: number; source_name: string | null; source_id: string; op: string | null; level: string | null;
-      resync: boolean | null; at: number; since: number | null; poll: number | null;
-      hash: string | null; version: string | null;
-    }>(sql`
-      select distinct on (s.trace_id, s.span_id)
-             s.seq, s.obs_source_name as source_name, s.obs_source_id as source_id, s.obs_op as op,
-             s.obs_level as level, s.obs_resync as resync,
-             (extract(epoch from s.obs_observed_at) * 1000000)::float8 as at,
-             (extract(epoch from s.obs_since) * 1000000)::float8 as since,
-             s.obs_poll_interval_s as poll, s.obs_source_hash as hash, s.obs_version as version
-      from span s
-      where ${base} and s.obs_kind = 'source_event' and coalesce(s.obs_source_kind, 'document') = ${kind}
-        and s.obs_source_id in (${list})
-      order by s.trace_id, s.span_id, s.seq desc`);
-    for (const r of rows) {
-      push({
-        seq: r.seq,
-        sourceName: r.source_name ?? "",
-        sourceId: r.source_id,
-        kind,
-        op: asOp(r.op),
-        resync: r.resync === true,
-        origin: "observer",
-        level: r.level === "N2" ? "N2" : "N1",
-        observedAt: r.at,
-        windowStart: r.since ?? (r.poll === null ? r.at : r.at - r.poll * 1e6),
-        sourceHash: r.hash,
-        version: r.version,
-      });
-    }
-    return out;
-  }
+  if (!pipe) return out;
   if (kind === "document") {
     const rows = await tx.execute<{
       seq: number; step_kind: string; service_name: string | null; source_id: string; at: number;
@@ -896,11 +810,11 @@ async function lineageEnv(
   chunkEvents: ReadonlyMap<string, readonly IndexEvt[]>,
   pipe: boolean,
 ): Promise<LineageEnv> {
-  const present = await presentSignals(tx, chain);
+  // Observer events are not read: the signals are the pipeline's own events.
   const names = [...chunkEvents.values()].flatMap((l) => l.map((e) => e.indexName));
   return {
-    hasS9: present.has("S9"),
-    hasS10: present.has("S10"),
+    hasS9: pipe,
+    hasS10: pipe,
     pipe,
     firstObs: await loadFirstObserved(tx, chain, names, pipe),
   };
