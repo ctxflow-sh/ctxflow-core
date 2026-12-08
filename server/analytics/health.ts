@@ -204,7 +204,7 @@ async function logicalCalls(
   const [row] = await tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
     g as (select bool_or(c.is_tool) as tool from calls c group by c.trace_id, c.turn_span, c.lkey)
-    select count(*) as n from g where tool is ${tool}`);
+    select count(*) as n from g where tool = ${tool}`);
   return turnsRow.parse(row).n;
 }
 
