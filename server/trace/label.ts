@@ -17,6 +17,7 @@ export type LabelSpan = Pick<
   | "toolName"
   | "toolKind"
   | "agentName"
+  | "agentKey"
   | "llmOperation"
   | "llmModel"
   | "llmTokensIn"
@@ -59,6 +60,7 @@ export interface TraceTurn {
   status: string;
   conversation: Labeled;
   endUser: string | null;
+  /** The agent id: `agent_name`, else `agent_key`. The one definition of an agent (`agentIdSql`). */
   agent: string | null;
   step: Labeled;
   tokensIn: number | null;
@@ -477,7 +479,7 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
       status: t.status,
       conversation: label.conversation,
       endUser: userOf(label.conversation, t),
-      agent: t.agentName,
+      agent: t.agentName ?? t.agentKey,
       step: label.step,
       tokensIn: own ? t.llmTokensIn : sum(reporting.map((s) => s.llmTokensIn)),
       tokensOut: own

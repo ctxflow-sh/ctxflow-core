@@ -5,8 +5,12 @@ import { labelTrace, type LabelSpan, type TraceLabels } from "../trace/label";
 import type { TenantTx } from "../utils/tenant";
 import { inChain } from "./slice";
 
-/** Most traces one `loadTraceSpans` call reads: the callers narrow to a page first. */
-export const MAX_TRACES_PER_LOAD = 500;
+/**
+ * Most traces one `loadTraceSpans` call reads: the callers narrow to a page first. The worst case
+ * is this many traces times the spans of the largest trace (a trace is 3-8 levels deep and about
+ * 20-50 spans in the benchmark; 100 traces of 1000 spans each would be 100000 rows in memory).
+ */
+export const MAX_TRACES_PER_LOAD = 100;
 
 /** The columns of `span` that `labelTrace` reads (type `LabelSpan`). */
 const labelColumns = {
@@ -32,16 +36,11 @@ const labelColumns = {
   llmTokensOut: span.llmTokensOut,
 };
 
-/** A span as `loadTraceSpans` returns it: the columns of `labelTrace` plus the agent key. */
-export type LoadedSpan = LabelSpan & { agentKey: string | null };
-
 /** A trace with its latest span versions and the labels the per-trace rules give them. */
 export interface LabeledTrace {
   traceId: string;
-  spans: LoadedSpan[];
+  spans: LabelSpan[];
   labels: TraceLabels;
-  /** Id of the agent of a span (`agent_name`, else `agent_key`); null when it names none. */
-  agentOf: (spanId: string) => string | null;
 }
 
 /**
@@ -53,8 +52,8 @@ export async function loadTraceSpans(
   tx: TenantTx,
   chain: LedgerContext,
   traceIds: readonly string[],
-): Promise<Map<string, LoadedSpan[]>> {
-  const out = new Map<string, LoadedSpan[]>();
+): Promise<Map<string, LabelSpan[]>> {
+  const out = new Map<string, LabelSpan[]>();
   if (traceIds.length === 0) return out;
   if (traceIds.length > MAX_TRACES_PER_LOAD) {
     throw new Error(`loadTraceSpans: more than ${MAX_TRACES_PER_LOAD} traces`);
@@ -81,16 +80,7 @@ export async function labelTraces(
   const loaded = await loadTraceSpans(tx, chain, traceIds);
   const out = new Map<string, LabeledTrace>();
   for (const [traceId, spans] of loaded) {
-    const byId = new Map(spans.map((s) => [s.spanId, s]));
-    out.set(traceId, {
-      traceId,
-      spans,
-      labels: labelTrace(spans),
-      agentOf: (spanId) => {
-        const s = byId.get(spanId);
-        return s?.agentName ?? s?.agentKey ?? null;
-      },
-    });
+    out.set(traceId, { traceId, spans, labels: labelTrace(spans) });
   }
   return out;
 }
