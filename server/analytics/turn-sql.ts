@@ -58,8 +58,9 @@ agent_turn as (
          false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
   from act a
   where a.turn_kind = 'agent'
-    and not exists (select 1 from act p where p.trace_id = a.trace_id and p.span_id = a.parent_span_id
-                      and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null))),
+    and (a.parent_span_id is null or (a.trace_id, a.parent_span_id) not in (
+           select p.trace_id, p.span_id from act p
+           where p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null))),
 turns as (
   select * from agent_turn
   union all
@@ -68,34 +69,37 @@ turns as (
          null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
-calls as (
-  select a.id, a.trace_id, a.span_id, a.started_at, coalesce(a.tool_kind, 'tool') as kind,
-         coalesce(a.tool_name, 'unknown') as name, coalesce(a.tool_side, 'client') as side,
-         coalesce(a.tool_remote, false) as remote, a.pair_id,
+calls0 as (
+  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.started_at,
+         coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
+         coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
          coalesce(a.tool_status, a.status) as status, t.turn_span, t.agent,
          case when a.pair_id is null then 'call:' || a.span_id else 'pair:' || a.pair_id end as lkey,
          (coalesce(a.tool_kind, 'tool') = 'tool'
           or (a.tool_kind = 'retrieval' and coalesce(a.tool_name, 'unknown') <> ${RETRIEVAL_SPAN})) as is_tool
-  from act a
-  cross join lateral (
-    select tt.turn_span, tt.agent from turns tt where tt.trace_id = a.trace_id
-    order by (tt.turn_span is not null and tt.started_at <= a.started_at) desc, tt.started_at desc nulls last
-    limit 1) t
-  where a.tool_name is not null or a.tool_kind is not null),
+  from act a join turns t on t.trace_id = a.trace_id
+  where a.tool_name is not null or a.tool_kind is not null
+  order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
+calls as (
+  select c.*, case when c.pair_id is null then false
+                   else bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.pair_id) end as has_server_twin
+  from calls0 c),
+trace_facts as (
+  select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
+  from act a group by a.trace_id),
 tstat as (
   select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
          coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
          coalesce(bool_or(c.is_tool), false) as has_action,
          coalesce(bool_or(c.side = 'client'), false) as has_client,
-         coalesce(bool_or(c.side = 'client' and c.remote and not exists (
-           select 1 from calls s where s.trace_id = c.trace_id and s.turn_span is not distinct from c.turn_span
-             and s.pair_id = c.pair_id and s.side = 'server')), false) as has_unlinked,
+         coalesce(bool_or(c.side = 'client' and c.remote and not c.has_server_twin), false) as has_unlinked,
          coalesce(bool_or(c.status = 'error'), false) as has_failed,
-         (select min(x.conversation_key) from act x where x.trace_id = t.trace_id) as conv,
-         exists (select 1 from act x where x.trace_id = t.trace_id and x.conversation_key is not null) as has_conversation,
-         exists (select 1 from act x where x.trace_id = t.trace_id and x.end_user_ref is not null) as has_user
-  from turns t left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
-  group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service)`;
+         f.conv, f.conv is not null as has_conversation, f.has_user
+  from turns t
+  left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
+  join trace_facts f on f.trace_id = t.trace_id
+  group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
+           t.agent_service, f.conv, f.has_user)`;
 }
 
 /** `and <alias>.agent = $agent` when the slice has an agent; else nothing. `alias` is a constant of the caller. */
