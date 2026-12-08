@@ -1,21 +1,19 @@
 /**
- * Contract of the pipeline runs (7-3): the list, and the detail of one run with its steps. A run is a
- * `pipeline` the application declared (`declared`) or the steps of a trace that declared none (`trace`).
- * Nothing here carries content: names, ids, counts and states.
+ * Contract of the pipeline runs: the list, and the detail of one run with its steps. A run is a
+ * pipeline id the application declared on its spans. Nothing here carries content: names, ids,
+ * counts and states.
  */
 import { z } from "zod";
 import { metricsQuerySchema } from "./metrics";
 import type { Page } from "./agent-read";
-import type { OperationView } from "./call-operations";
 import type { StepNode } from "./provenance";
 import type { SpanLink } from "./trace-read";
 
 /** Largest page of runs. */
 const MAX_RUN_PAGE_SIZE = 50;
-/** Steps names a summary lists, and children and calls a detail lists. */
+/** Steps names a summary lists, and children a detail lists. */
 export const RUN_STEP_NAMES_SHOWN = 3;
 export const MAX_RUN_CHILDREN = 50;
-export const MAX_STEP_CALLS = 50;
 /** Steps one run detail lists; a longer run is cut (`stepsTruncated`). */
 export const MAX_RUN_STEPS = 2000;
 
@@ -106,11 +104,8 @@ export interface PipelineFacets {
 }
 
 export interface PipelineRunSummary {
-  /** Ref for the URL: a stable id of the pipeline, or the trace id for a run of a trace. */
+  /** Ref for the URL: the pipeline id the application declared (`ctxflow.pipeline.id`). */
   ref: string;
-  kind: "declared" | "trace";
-  /** Hashed ref of the trace of a run of kind `trace`; null for a declared run (it can cover several traces). */
-  traceRef: string | null;
   /** Name the application declared; null when none (the view composes one from `stepNames`). */
   name: string | null;
   /** The run that started this one, when it is in the environment. */
@@ -165,9 +160,6 @@ export interface StepView extends Omit<StepNode, "id" | "type" | "depth"> {
   discarded: number;
   /** Turns of the agents that ran inside the step. */
   turns: { ref: string; seq: number | null; agentName: string | null }[];
-  /** HTTP, database and MCP calls of the step that belong to no turn, oldest first, at most `MAX_STEP_CALLS`. */
-  calls: OperationView[];
-  callsTruncated: boolean;
   /** Inputs that did not get through, at most `MAX_STEP_NOT_THROUGH` (7-4). */
   notThrough: NotThroughInput[];
   notThroughCount: number;

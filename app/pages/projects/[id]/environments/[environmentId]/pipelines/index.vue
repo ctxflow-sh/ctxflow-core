@@ -184,7 +184,8 @@ const runPage = computed(() =>
 );
 const rows = computed(() => runPage.value?.items ?? []);
 const nextCursor = computed(() => runPage.value?.nextCursor ?? null);
-const rowTo = (r: { ref: string }): string => env.pathOf(`pipelines/${r.ref}`);
+const rowTo = (r: { ref: string }): string =>
+  env.pathOf(`pipelines/${encodeURIComponent(r.ref)}`);
 const hasResults = computed(() =>
   groupPage.value === null
     ? rows.value.length > 0

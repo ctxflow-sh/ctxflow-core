@@ -51,7 +51,6 @@ function secondary(r: PipelineRunSummary): string {
   const traces = r.traceCount === 1 ? "trace" : "traces";
   const parts = [
     r.parentName === null ? null : `child of ${r.parentName}`,
-    r.kind === "trace" ? "run of a trace" : null,
     r.traceCount > 0 ? `${r.traceCount} ${traces}` : null,
   ];
   return parts.filter((p) => p !== null).join(" · ");
@@ -76,7 +75,6 @@ function secondary(r: PipelineRunSummary): string {
         class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_9rem_6rem_4rem_8rem] md:items-center md:gap-4 md:py-2"
         data-testid="pipeline-row"
         :data-run-ref="r.ref"
-        :data-kind="r.kind"
         :data-status="statusOf(r).key"
       >
         <div class="flex min-w-0 flex-col">
