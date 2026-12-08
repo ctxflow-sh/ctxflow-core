@@ -1,0 +1,1 @@
+CREATE INDEX "span_step_kind_received_idx" ON "span" USING btree ("tenant_id","project_id","environment_id","step_kind","received_at") WHERE "span"."step_kind" is not null;
