@@ -48,7 +48,7 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
             groups,
             after,
             query.limit,
-            sql`md5(coalesce(source_id, '')) = p.key_hash`,
+            sql`md5(coalesce(source_id, ''))`,
             sql`source_key = ''`,
           ),
         ),

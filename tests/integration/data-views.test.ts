@@ -368,23 +368,10 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ["kb-main", "N2", 9, { numerator: 8, denominator: 9, ratio: 8 / 9 }],
     ]);
 
-    // M2: doc/a was re-ingested (c1 became c1x; c2 and c14 kept their ids and emitted nothing):
-    // 2 of its 3 chunks kept their id. doc/c (deterministic): c5 became c5b, c11 kept: 1 of 2.
-    expect(view.idStability.status).toBe("available");
-    expect(
-      view.idStability.value?.map((r) => [
-        r.idMode,
-        r.stability.status,
-        r.stability.value,
-      ]),
-    ).toEqual([
-      ["default", "available", { numerator: 2, denominator: 3, ratio: 2 / 3 }],
-      [
-        "deterministic",
-        "available",
-        { numerator: 1, denominator: 2, ratio: 0.5 },
-      ],
-    ]);
+    // M2 needs the history of an observer, which is not read from the spans: unavailable, never 0 %.
+    expect(view.idStability.status).toBe("unavailable");
+    expect(view.idStability.value).toBeNull();
+    expect(view.idStability.reason).toContain("observer");
 
     // Changes per day: the resync baseline (c10) is apart, not a change.
     expect(view.daily.status).toBe("available");
@@ -417,17 +404,10 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ],
     });
 
-    // Lag: measured 0, 10, 30, 40, 60, 60, 60, 120 s; pending: the update of doc/c (never in the
-    // index) and the delete of doc/g (c9 is still live); the N1 change is not measured.
-    expect(view.lag.status).toBe("partial");
-    expect(view.lag.unlockedBy).toContain("ctxflow.source_hash");
-    const lag = view.lag.value;
-    expect(lag?.medianS).toBe(50);
-    expect(lag?.p95S).toBeCloseTo(99, 6);
-    expect(lag?.maxS).toBe(120);
-    expect(lag?.measured).toBe(8);
-    expect(lag?.pending).toEqual({ count: 2, oldestAgeS: 138_600 });
-    expect(lag?.uncertaintyS).toBe(20);
+    // Lag needs the polls of an observer, which are not read from the spans: unavailable.
+    expect(view.lag.status).toBe("unavailable");
+    expect(view.lag.value).toBeNull();
+    expect(view.lag.reason).toContain("observer");
   });
 
   it("is not changed by another environment or another tenant", async () => {
@@ -486,11 +466,9 @@ describe("GET /api/environments/:id/data/index-health", () => {
     expect(view.lag.status).toBe("unavailable");
     expect(view.lag.value).toBeNull();
     expect(view.lag.unlockedBy).toContain("S10");
-    // Nothing was re-ingested: the stability is n/a, never 0 % or 100 %.
-    expect(view.idStability.value?.map((r) => r.stability.value)).toEqual([
-      null,
-      null,
-    ]);
+    // The stability is not read from the spans: unavailable, never 0 % or 100 %.
+    expect(view.idStability.status).toBe("unavailable");
+    expect(view.idStability.value).toBeNull();
   });
 
   it("is n/a in an environment with no observer at all", async () => {

@@ -339,7 +339,6 @@ const bySource = (a: NeverDocumentRow, b: NeverDocumentRow) =>
 describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () => {
   let a: Tenant;
   let cookieA: string;
-
   beforeAll(async () => {
     a = await seedTenant(admin, "never-a");
     cookieA = await seedSession(admin, a);
@@ -465,45 +464,6 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
         inIndexSince: since,
       },
     ]);
-  });
-
-  it("applies the range: a chunk deleted before `from` is not live in it, and retrievals outside it do not count", async () => {
-    // From 09:00: c5 was deleted at 08:30, so live = c1 c2 c3 c4 f1 (5). Retrieved in range: c1, c3,
-    // ghost. Never: c2 c4 f1 (3).
-    const from = await neverRetrieved(a, cookieA, `?from=${at("09:00:00")}`);
-    expect(from.range.from).toBe("2027-01-15T09:00:00.000Z");
-    expect(from.range.to).toBeNull();
-    expect(from.range.label).toBe("2027-01-15 09:00 UTC to now");
-    expect(from.result.value?.total).toEqual({
-      numerator: 3,
-      denominator: 5,
-      ratio: 3 / 5,
-    });
-
-    // To 10:30 (exclusive): only c1 was retrieved, and its id is in the index (1 of 1), so the
-    // figure is available. Live before 10:30: c1 c2 c3 c4 c5 f1 (6); never: c2 c3 c4 c5 f1 (5).
-    const to = await neverRetrieved(a, cookieA, `?to=${at("10:30:00")}`);
-    expect(to.result.status).toBe("available");
-    expect(to.result.reason).toBeNull();
-    expect(to.result.value?.guard.complete).toBe(true);
-    expect(to.result.value?.guard.matchRate).toEqual({
-      numerator: 1,
-      denominator: 1,
-      ratio: 1,
-    });
-    expect(to.result.value?.total).toEqual({
-      numerator: 5,
-      denominator: 6,
-      ratio: 5 / 6,
-    });
-  });
-
-  it("is unavailable, with no figure, when no chunk is live in the range", async () => {
-    const res = await neverRetrieved(a, cookieA, `?to=${at("07:00:00")}`);
-    expect(res.result.status).toBe("unavailable");
-    expect(res.result.value).toBeNull();
-    expect(res.result.reason).toContain("No live chunks");
-    expect(res.result.unlockedBy).toBeNull();
   });
 
   it("pages with a cursor and rejects a cursor it did not issue", async () => {
@@ -899,5 +859,84 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     const s9 = signalOf(await capabilities(t, cookie), "S9");
     // Its last event is 36 days before the last turn.
     expect(s9).toMatchObject({ state: "active", stoppedDaysAgo: null });
+  });
+});
+
+describe("never-retrieved range (POST /v1/traces, GET .../data/never-retrieved?from&to)", () => {
+  let t: Tenant;
+  let cookie: string;
+  /** The ledger stamps `received_at` on its own clock: the fixture is built on it, not on `DAY`. */
+  let tStart: string;
+  let tMid: string;
+  let beforeIndex: string;
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  beforeAll(async () => {
+    t = await seedTenant(admin, "never-range");
+    cookie = await seedSession(admin, t);
+    const base = Date.now();
+    // The events of `INDEX_EVENTS` moved to the hours before now: 08:00 -> base - 3 h, 08:30 -> base - 2.5 h.
+    const shift = (iso: string) =>
+      new Date(
+        base - 3 * 3_600_000 + (Date.parse(iso) - Date.parse(at("08:00:00"))),
+      ).toISOString();
+    beforeIndex = new Date(base - 4 * 3_600_000).toISOString();
+    await ingest(t, [
+      indexBody(
+        INDEX_EVENTS.map((e) => ({ ...e, observedAt: shift(e.observedAt) })),
+      ),
+    ]);
+    await pause();
+    tStart = new Date().toISOString();
+    await pause();
+    await ingest(t, [retrievalBody("c1", "10:00:00")]);
+    await pause();
+    tMid = new Date().toISOString();
+    await pause();
+    await ingest(t, [
+      retrievalBody("c3", "11:00:00"),
+      retrievalBody("ghost", "11:30:00"),
+    ]);
+  });
+
+  it("applies the range: a chunk deleted before `from` is not live in it, and retrievals received outside it do not count", async () => {
+    // From `tStart` (after the index events and before every retrieval): c5 was deleted before it,
+    // so live = c1 c2 c3 c4 f1 (5). Retrieved in range: c1, c3, ghost. Never: c2 c4 f1 (3).
+    const from = await neverRetrieved(t, cookie, `?from=${tStart}`);
+    expect(from.range.from).toBe(tStart);
+    expect(from.range.to).toBeNull();
+    expect(from.range.label).toBe(
+      `${tStart.slice(0, 10)} ${tStart.slice(11, 16)} UTC to now`,
+    );
+    expect(from.result.value?.total).toEqual({
+      numerator: 3,
+      denominator: 5,
+      ratio: 3 / 5,
+    });
+
+    // To `tMid` (exclusive): only c1 was retrieved, and its id is in the index (1 of 1), so the
+    // figure is available. Live before it: c1 c2 c3 c4 c5 f1 (6); never: c2 c3 c4 c5 f1 (5).
+    const to = await neverRetrieved(t, cookie, `?to=${tMid}`);
+    expect(to.result.status).toBe("available");
+    expect(to.result.reason).toBeNull();
+    expect(to.result.value?.guard.complete).toBe(true);
+    expect(to.result.value?.guard.matchRate).toEqual({
+      numerator: 1,
+      denominator: 1,
+      ratio: 1,
+    });
+    expect(to.result.value?.total).toEqual({
+      numerator: 5,
+      denominator: 6,
+      ratio: 5 / 6,
+    });
+  });
+
+  it("is unavailable, with no figure, when no chunk is live in the range", async () => {
+    const res = await neverRetrieved(t, cookie, `?to=${beforeIndex}`);
+    expect(res.result.status).toBe("unavailable");
+    expect(res.result.value).toBeNull();
+    expect(res.result.reason).toContain("No live chunks");
+    expect(res.result.unlockedBy).toBeNull();
   });
 });

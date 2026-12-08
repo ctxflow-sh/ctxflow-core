@@ -4,7 +4,9 @@ import {
   getJson,
   getRaw,
   ingestFixture,
+  postTraces,
   startServer,
+  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import {
@@ -150,7 +152,9 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
       `${base}/conversations/${convA.ref}/turns`,
     );
     expect(turns.items.length).toBeGreaterThan(0);
-    expect(turns.items.every((t) => t.conversationRef === convA.ref)).toBe(true);
+    expect(turns.items.every((t) => t.conversationRef === convA.ref)).toBe(
+      true,
+    );
 
     const detail = await getJson<TurnDetail>(
       server,
@@ -208,74 +212,109 @@ interface CatalogSeed {
   tenant: Tenant;
 }
 
-const derived = {
-  confidence: "observed",
-  method: "it",
-  adapter: "it",
-  adapter_version: "1",
-};
+/** A chunk a retrieval returns: its id and the source it declares (none: no `ctxflow.source_id`). */
+interface Delivered {
+  id: string;
+  source: string | null;
+}
 
-/** Seeds, as the superuser, canonical rows with known catalog counters (see the table below). */
+/**
+ * A turn of the OTLP ingest: agent turn, tool call and one `retrieval` span per entry of
+ * `retrievals`, each returning its chunks with their C1 source.
+ */
+function catalogTurn(n: number, retrievals: Delivered[][]) {
+  const trace = `9${n.toString().padStart(31, "0")}`;
+  const now = Date.now();
+  const nano = (plusMs: number) => String(BigInt(now + plusMs) * 1_000_000n);
+  const span = (
+    id: string,
+    name: string,
+    plusMs: number,
+    attrs: Record<string, string | number>,
+    parent = "",
+  ) => ({
+    traceId: trace,
+    spanId: id,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: nano(plusMs),
+    endTimeUnixNano: nano(plusMs + 100),
+    attributes: Object.entries(attrs).map(([key, value]) => ({
+      key,
+      value:
+        typeof value === "string"
+          ? { stringValue: value }
+          : { doubleValue: value },
+    })),
+    status: { code: 0 },
+  });
+  const turn = `a${n.toString().padStart(15, "0")}`;
+  const call = `b${n.toString().padStart(15, "0")}`;
+  const identity = { "session.id": `s-${n}`, "user.id": "u-1" };
+  const spans = [
+    span(turn, "agent.turn", 0, identity),
+    span(
+      call,
+      "agent.tool_call",
+      10,
+      { ...identity, "tool.name": "search" },
+      turn,
+    ),
+    ...retrievals.map((docs, i) =>
+      span(
+        `${i}${n.toString().padStart(15, "0")}`,
+        "retrieval",
+        20 + i,
+        Object.fromEntries(
+          docs.flatMap((d, j) => [
+            [`retrieval.documents.${j}.document.id`, d.id],
+            [`retrieval.documents.${j}.document.score`, 0.9],
+            ...(d.source === null
+              ? []
+              : [
+                  [
+                    `retrieval.documents.${j}.document.metadata`,
+                    JSON.stringify({ "ctxflow.source_id": d.source }),
+                  ],
+                ]),
+          ]),
+        ),
+        call,
+      ),
+    ),
+  ];
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: "service.name", value: { stringValue: "catalog-agent" } },
+          ],
+        },
+        scopeSpans: [{ scope: { name: "ctxflow-otel" }, spans }],
+      },
+    ],
+  };
+}
+
+/** Seeds, through the OTLP ingest, a catalog with known counters (see the table below). */
 async function seedCatalog(): Promise<CatalogSeed> {
   const tenant = await seedTenant(admin, "catalog");
-  const chain = {
-    tenant_id: tenant.tenantId,
-    project_id: tenant.projectId,
-    environment_id: tenant.environmentId,
-  };
-  const startedAt = new Date("2026-01-01T10:00:00Z");
-
-  async function turn(n: number): Promise<number> {
-    const [row] = await admin<{ id: number }[]>`
-      insert into turn ${admin({ ...chain, ...derived, trace_id: `trace-${n}`, root_span_id: `root-${n}`, ref: `trace-${n}-root-${n}`, started_at: startedAt })}
-      returning id`;
-    if (row === undefined) throw new Error("turn");
-    return row.id;
+  const a = (id: string): Delivered => ({ id, source: "doc://a" });
+  const b = (id: string): Delivered => ({ id, source: "doc://b" });
+  const bodies = [
+    // T1: one retrieval returns a1, a2, b1; a second one in the same turn returns a1 again.
+    catalogTurn(1, [[a("a1"), a("a2"), b("b1")], [a("a1")]]),
+    // T2: a1 and b1.
+    catalogTurn(2, [[a("a1"), b("b1")]]),
+    // T3: a1 and an item with no source.
+    catalogTurn(3, [[a("a1"), { id: "x1", source: null }]]),
+  ];
+  for (const body of bodies) {
+    expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
   }
-  async function call(turnId: number, span: string, kind: string) {
-    const [row] = await admin<{ id: number }[]>`
-      insert into tool_call ${admin({ ...chain, ...derived, turn_id: turnId, tool_name: "search", side: "server", kind, span_ref: span })}
-      returning id`;
-    if (row === undefined) throw new Error("tool_call");
-    return row.id;
-  }
-  async function item(
-    callId: number,
-    rank: number,
-    itemRef: string,
-    source: string | null,
-  ) {
-    const [row] = await admin<{ id: number }[]>`
-      insert into context_item ${admin({
-        ...chain,
-        ...derived,
-        tool_call_id: callId,
-        rank,
-        kind: "chunk",
-        item_ref: itemRef,
-        declared_c1:
-          source === null ? null : admin.json({ "ctxflow.source_id": source }),
-      })}
-      returning id`;
-    if (row === undefined) throw new Error("context_item");
-    return row.id;
-  }
-  const [t1, t2, t3] = [await turn(1), await turn(2), await turn(3)];
-  // T1: one retrieval returns a1, a2, b1; a rerank in the same turn returns a1 again.
-  const t1Search = await call(t1, "s1", "retrieval");
-  await item(t1Search, 0, "a1", "doc://a");
-  await item(t1Search, 1, "a2", "doc://a");
-  await item(t1Search, 2, "b1", "doc://b");
-  await item(await call(t1, "s2", "rerank"), 0, "a1", "doc://a");
-  // T2: a1 and b1.
-  const t2Search = await call(t2, "s1", "retrieval");
-  await item(t2Search, 0, "a1", "doc://a");
-  await item(t2Search, 1, "b1", "doc://b");
-  // T3: a1 and an item with no source.
-  const t3Search = await call(t3, "s1", "retrieval");
-  await item(t3Search, 0, "a1", "doc://a");
-  await item(t3Search, 1, "x1", null);
-
+  await waitNormalized(admin, tenant);
   return { tenant };
 }
 

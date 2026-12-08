@@ -40,7 +40,7 @@ export default defineEventHandler(
             groups,
             after,
             query.limit,
-            sql`item_ref = p.item_ref`,
+            sql`md5(item_ref)`,
           ),
         ),
       { projectId, snapshot: true },

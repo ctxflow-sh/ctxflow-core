@@ -23,10 +23,10 @@ import {
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
 import type { LedgerContext } from "../ledger";
-import { activityPredicate } from "../trace/sql";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals } from "./metrics";
 import { spanWindowFilters } from "./slice";
+import { windowTurnCtes } from "./turn-sql";
 
 /** Buckets of chunks per turn, in display order: the label and the inclusive bounds. */
 const BUCKETS = [
@@ -102,20 +102,18 @@ export async function readDelivered(
     }),
     sql`, `,
   );
-  const window = sql.join(spanWindowFilters(chain, query), sql` and `);
   // One pass: `d` is read once and feeds both aggregates.
   const rows = await tx.execute(sql`
-    with d as materialized (${delivered(chain, query)}),
-    turns as (
-      select count(distinct span.trace_id)::int as n from span
-      where ${window} and ${activityPredicate}),
+    with ${windowTurnCtes(chain, query)},
+    d as materialized (${delivered(chain, query)}),
+    n_turns as (select count(*)::int as n from turns),
     per_trace as (select trace_id, count(*)::int as n from d group by trace_id),
     per_turn as (
       select n from per_trace
       union all
-      select 0 from generate_series(1, greatest((select n from turns) - (select count(*) from per_trace), 0))),
+      select 0 from generate_series(1, greatest((select n from n_turns) - (select count(*) from per_trace), 0))),
     totals as (
-      select (select n from turns) as turns, coalesce(sum(n), 0)::int as chunks,
+      select (select n from n_turns) as turns, coalesce(sum(n), 0)::int as chunks,
         array[${buckets}] as buckets
       from per_turn),
     docs as (

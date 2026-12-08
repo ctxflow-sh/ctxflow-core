@@ -56,10 +56,9 @@ agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(x.agent_name, x.agent_key) as agent,
          false as trace_turn, a.span_id as ref_span, x.agent_name, x.service_name as agent_service
   from act a join span x on x.id = a.id
-  where a.turn_kind = 'agent'
-    and (a.parent_span_id is null or (a.trace_id, a.parent_span_id) not in (
-           select p.trace_id, p.span_id from act p
-           where p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null))),
+  left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
+    and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
+  where a.turn_kind = 'agent' and p.span_id is null),
 turns as (
   select * from agent_turn
   union all

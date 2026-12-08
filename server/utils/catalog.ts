@@ -43,7 +43,7 @@ export const countsSelect = sql`
  * Wraps the grouped rows `groups` (columns `key_hash` and the counters, read from `ci`) into the
  * page query: keyset filter, sort, limit, and the versions of each row of the page (latest 20 by
  * retrieval time and their number). `ci` is the consulted items (`consultedItems`), evaluated
- * once. `sameKey` tells which rows of `ci` belong to the group `p`. `tail` (a predicate over `g`)
+ * once. `keyOf` is the expression over a `ci` row that equals the `key_hash` of its group. `tail` (a predicate over `g`)
  * marks the one group that sorts after all others whatever its count; it is never part of a cursor
  * (it is the last row of the last page), so every page after the first still includes it and the
  * keyset stays strict.
@@ -53,7 +53,7 @@ export function pageSql(
   groups: SQL,
   after: { count: number; key: string } | null,
   limit: number,
-  sameKey: SQL,
+  keyOf: SQL,
   tail: SQL | null = null,
 ): SQL {
   const tailFirst = tail === null ? sql`` : sql`(${tail}), `;
@@ -71,17 +71,18 @@ export function pageSql(
       }
       order by ${tailFirst}retrieved desc, key_hash
       limit ${limit + 1}
+    ),
+    vs as materialized (
+      select ${keyOf} as kh, source_version as sv, max(retrieved_at) as last_at
+      from ci
+      where source_version is not null and ${keyOf} in (select key_hash from p)
+      group by 1, 2
     )
     select p.*, v.versions, v.versions_count from p
     cross join lateral (
       select coalesce((array_agg(sv order by last_at desc, sv))[1:20], '{}') as versions,
         count(*)::int as versions_count
-      from (
-        select source_version as sv, max(retrieved_at) as last_at
-        from ci
-        where ${sameKey} and source_version is not null
-        group by 1
-      ) s
+      from vs where vs.kh = p.key_hash
     ) v
     order by ${tailFirst}p.retrieved desc, p.key_hash`;
 }
