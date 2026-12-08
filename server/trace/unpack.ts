@@ -33,6 +33,7 @@ import {
   AGENT_OPERATION,
   AgentOperation,
   CALL_PROTOCOL,
+  CALL_STATUS,
   CONVERSATION_ID,
   CTXFLOW_TOOL_NAME,
   DATA_KIND,
@@ -384,7 +385,9 @@ export function unpack(
       ? orNull(parseDeclaredOperation(nonEmpty(a.string(DATA_OPERATION))))
       : null,
     toolStatus: isTool
-      ? (declaredStatus(a.string(TOOL_STATUS)) ?? status)
+      ? (declaredStatus(a.string(TOOL_STATUS)) ??
+        declaredStatus(a.string(CALL_STATUS)) ??
+        status)
       : null,
     toolConfidence: isTool ? "declared" : null,
     toolAdapter: isTool ? dialectOf(TOOL_KIND) : null,

@@ -6,13 +6,13 @@ import {
   CALL_PORT,
   CALL_PROTOCOL,
   CALL_SCHEME,
+  CALL_STATUS,
   CALL_STATUS_CODE,
   CALL_SYSTEM,
   CALL_TARGET,
   CALL_TARGET_TEMPLATE,
   CONVERSATION_ID,
   END_USER_ID,
-  TOOL_STATUS,
 } from "../generated.ts";
 import type { CompatRow, Dialect } from "./types.ts";
 import { when } from "./types.ts";
@@ -72,8 +72,15 @@ const DB_ASKS_KEYS = [
   "db.query.summary",
 ] as const;
 
-/** An HTTP row applies to a span that is not a database span (a database span may carry HTTP keys too). */
-const NOT_DB = DB_SYSTEM_KEYS.map((key) => when.absent(key));
+/**
+ * An HTTP row applies to a span that is not a database span (it may carry HTTP keys too) and not an MCP span (MCP over
+ * HTTP takes its target only from `mcp.resource.uri`).
+ */
+const NOT_MCP = [when.absent("mcp.method.name")];
+const HTTP_ONLY = [
+  ...NOT_MCP,
+  ...DB_SYSTEM_KEYS.map((key) => when.absent(key)),
+];
 
 const constant = (value: string): CompatRow["transform"] => ({
   kind: "const",
@@ -82,7 +89,7 @@ const constant = (value: string): CompatRow["transform"] => ({
 
 /**
  * OTel core conventions. `session.id` is the conversation and `user.id` or `enduser.id` the end user. A span with
- * `error.type` failed: its tool call has the status `error`, and so does a call it makes.
+ * `error.type` failed: the call it makes has the status `error` (`ctxflow.call.status`), and so has its tool call.
  *
  * Application calls (HTTP, database; MCP is in the otel-genai file) become `ctxflow.call.*`. The protocol is the
  * first row that holds, in this order: a database span (it has a `db.system`; it may carry HTTP keys too), an HTTP
@@ -97,7 +104,7 @@ export const compat: Dialect["compat"] = [
   {
     source: "error.type",
     when: [when.present("error.type")],
-    target: TOOL_STATUS,
+    target: CALL_STATUS,
     transform: constant("error"),
   },
   ...DB_SYSTEM_KEYS.map((source): CompatRow => ({
@@ -116,17 +123,17 @@ export const compat: Dialect["compat"] = [
     transform: constant("db"),
   })),
   // Operation: the HTTP method, else the database verb.
-  { source: "http.request.method", when: NOT_DB, target: CALL_OPERATION },
-  { source: "http.method", when: NOT_DB, target: CALL_OPERATION },
+  { source: "http.request.method", when: HTTP_ONLY, target: CALL_OPERATION },
+  { source: "http.method", when: HTTP_ONLY, target: CALL_OPERATION },
   { source: "db.operation.name", target: CALL_OPERATION },
   { source: "db.operation", target: CALL_OPERATION },
   // Target: the path (HTTP), else the table or query summary (database). The route is the template of a request served.
-  { source: "url.path", when: NOT_DB, target: CALL_TARGET },
-  { source: "db.collection.name", target: CALL_TARGET },
-  { source: "db.sql.table", target: CALL_TARGET },
-  { source: "db.query.summary", target: CALL_TARGET },
-  { source: "url.template", when: NOT_DB, target: CALL_TARGET_TEMPLATE },
-  { source: "http.route", when: NOT_DB, target: CALL_TARGET_TEMPLATE },
+  { source: "url.path", when: HTTP_ONLY, target: CALL_TARGET },
+  { source: "db.collection.name", when: NOT_MCP, target: CALL_TARGET },
+  { source: "db.sql.table", when: NOT_MCP, target: CALL_TARGET },
+  { source: "db.query.summary", when: NOT_MCP, target: CALL_TARGET },
+  { source: "url.template", when: HTTP_ONLY, target: CALL_TARGET_TEMPLATE },
+  { source: "http.route", when: HTTP_ONLY, target: CALL_TARGET_TEMPLATE },
   { source: "server.address", target: CALL_HOST },
   { source: "net.peer.name", target: CALL_HOST },
   { source: "server.port", target: CALL_PORT, transform: { kind: "to_int" } },

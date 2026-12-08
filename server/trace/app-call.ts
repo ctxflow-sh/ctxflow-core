@@ -2,7 +2,7 @@
  * The `app_*` columns: an HTTP, database or MCP call the span makes (client span) or the request it serves
  * (server span). Never content: no query text, no URL query, no header, no argument.
  *
- * Reads only the canonical `ctxflow.call.*` attributes (and `ctxflow.tool.status`, which the compatibility table
+ * Reads only the canonical `ctxflow.call.*` attributes (and `ctxflow.call.status`, which the compatibility table
  * sets from `error.type`): the OTel `http.*`, `url.*`, `db.*`, `server.*`, `mcp.*` and `jsonrpc.*` keys are rows of
  * the `otel-core` and `otel-genai` dialects. A span that is a model call (`ctxflow.llm.operation`) is not a call it
  * makes. Nothing is read from the span name.
@@ -29,12 +29,12 @@ import {
   CALL_PROTOCOL,
   CALL_SCHEME,
   CALL_SERVER,
+  CALL_STATUS,
   CALL_STATUS_CODE,
   CALL_SYSTEM,
   CALL_TARGET,
   CALL_TARGET_TEMPLATE,
   DATA_OPERATION,
-  TOOL_STATUS,
 } from "../semconv/generated";
 import type { span } from "../db/schema";
 import type { Attributes } from "../normalize/types";
@@ -309,9 +309,9 @@ const isClientLike = (kind: number): boolean =>
 
 /** The call the span makes, if it makes one. */
 function callOf(a: Attributes, s: CallStructure): Call | undefined {
-  // `ctxflow.tool.status` is `error` when the span carries `error.type` (a row of the otel-core dialect).
+  // `ctxflow.call.status` is `error` when the span carries `error.type` (a row of the otel-core dialect).
   const failed =
-    s.statusCode === STATUS_ERROR || str(a, TOOL_STATUS) === "error";
+    s.statusCode === STATUS_ERROR || str(a, CALL_STATUS) === "error";
   const protocol = str(a, CALL_PROTOCOL);
   const operation = str(a, CALL_OPERATION);
   if (protocol === "mcp") {
