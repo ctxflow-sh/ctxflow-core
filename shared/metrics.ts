@@ -72,12 +72,17 @@ export const RANGE_ORDER_ISSUE = {
   path: ["from"],
 };
 
+/**
+ * The `agent` filter: the id of an agent as the agents list names it (`AgentRef.id`), which is the
+ * agent name (`gen_ai.agent.name`) of its turn spans, else their agent key. An agent has no row of its own, so the id is that text.
+ */
+export const agentFilterSchema = z.string().min(1).max(1024).optional();
+
 /** Query of `GET /api/environments/:environmentId/metrics`: `from` inclusive, `to` exclusive. */
 export const metricsQuerySchema = z
   .object({
     ...rangeFields,
-    /** Id of the agent (`agent.id` of the conversations list). */
-    agent: z.coerce.number().int().positive().optional(),
+    agent: agentFilterSchema,
   })
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
@@ -111,7 +116,8 @@ export interface EnvironmentMetrics {
   environmentId: string;
   /** The filters applied (ISO 8601 times, event time of the turn). */
   range: { from: string | null; to: string | null };
-  agentId: number | null;
+  /** The `agent` filter as given (the agent's id); null when none. */
+  agentId: string | null;
   metrics: MetricResult[];
 }
 

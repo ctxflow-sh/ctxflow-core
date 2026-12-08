@@ -4,7 +4,7 @@ import {
   type ConversationTopics,
   type Page,
 } from "./agent-read";
-import { metricsQuerySchema } from "./metrics";
+import { agentFilterSchema, metricsQuerySchema } from "./metrics";
 import {
   checkWindow,
   windowFields,
@@ -164,7 +164,7 @@ export const MAX_TARGETS_PER_TOOL = 50;
 export const toolStatsQuerySchema = z
   .object({
     ...windowFields,
-    agent: z.coerce.number().int().positive().optional(),
+    agent: agentFilterSchema,
     /** Tools to skip, most calls first: the next page of a list longer than {@link MAX_TOOLS} starts at `nextOffset`. */
     offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   })
@@ -204,7 +204,7 @@ const MAX_TARGETS_PAGE = 100;
 export const toolTargetsQuerySchema = z
   .object({
     ...windowFields,
-    agent: z.coerce.number().int().positive().optional(),
+    agent: agentFilterSchema,
     /** The tool name as stored (`unknown` for the unnamed tool). */
     toolName: z.string().min(1).max(4096),
     offset: z.coerce.number().int().min(0).max(1_000_000).default(0),

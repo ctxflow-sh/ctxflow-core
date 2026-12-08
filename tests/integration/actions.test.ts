@@ -393,14 +393,15 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     }
     // An agent of another tenant is a 404, not an empty page.
     const [agentOfB] = await admin<
-      { id: number }[]
-    >`select id::int from agent where environment_id = ${b.environmentId}`;
+      { id: string }[]
+    >`select coalesce(agent_name, agent_key) as id from span where environment_id = ${b.environmentId} and turn_kind = 'agent' and coalesce(agent_name, agent_key) is not null limit 1`;
     expect(agentOfB).toBeDefined();
+    const agentParam = encodeURIComponent(agentOfB?.id ?? "");
     expect(
-      (await get(cookieA, `${base(a)}/users?agent=${agentOfB?.id}`)).status,
+      (await get(cookieA, `${base(a)}/users?agent=${agentParam}`)).status,
     ).toBe(404);
     expect(
-      (await get(cookieA, `${base(a)}/calls?agent=${agentOfB?.id}`)).status,
+      (await get(cookieA, `${base(a)}/calls?agent=${agentParam}`)).status,
     ).toBe(404);
   });
 

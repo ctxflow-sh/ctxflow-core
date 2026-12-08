@@ -29,10 +29,9 @@ const listQuery = useConversationsListQuery(view.environmentId);
 const param = useQueryParam();
 /** Filters of the URL query. Without S2 the user filter is dropped. */
 function fromQuery(): Filters {
-  const agent = Number(param("agent"));
   return {
     principalRef: view.has(["S2"]) ? param("user") : "",
-    agentId: param("agent") !== "" && Number.isInteger(agent) ? agent : null,
+    agentId: param("agent") !== "" ? param("agent") : null,
     from: param("from"),
     to: param("to"),
     dateMode: param("dateMode") === "active" ? "active" : "started",
@@ -44,7 +43,7 @@ function fromQuery(): Filters {
 function toQuery(f: Filters): Record<string, string> {
   const q: Record<string, string> = {};
   if (f.principalRef !== "") q.user = f.principalRef;
-  if (f.agentId !== null) q.agent = String(f.agentId);
+  if (f.agentId !== null) q.agent = f.agentId;
   if (f.from !== "") q.from = f.from;
   if (f.to !== "") q.to = f.to;
   if (f.dateMode !== "started") q.dateMode = f.dateMode;

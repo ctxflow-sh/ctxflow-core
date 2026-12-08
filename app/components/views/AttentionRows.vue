@@ -92,7 +92,7 @@ function rowOf(a: AttentionItem): Row {
         count: plural(a.turns, "turn"),
         to: conversations({
           issue: "missing-retrieval",
-          agent: String(a.agent.id),
+          agent: a.agent.id,
         }),
       };
     case "deleted_still_indexed":

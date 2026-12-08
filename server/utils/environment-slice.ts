@@ -11,7 +11,7 @@ type Event = Parameters<typeof requirePermission>[0];
 /**
  * Runs a read of an environment slice (`from`, `to`, `agent` and the query of `schema`) as the
  * caller: `environment:read`, the environment's project, one read-only snapshot, and a 404 for an
- * agent of another environment. `read` also gets the caller's context (role). Another tenant's environment is a 404 as well.
+ * agent with no turn span in the environment. `read` also gets the caller's context (role). Another tenant's environment is a 404 as well.
  */
 export async function readEnvironmentSlice<Q extends MetricsQuery, T>(
   event: Event,
