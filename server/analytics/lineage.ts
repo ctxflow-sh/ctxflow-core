@@ -7,8 +7,7 @@
  * event that arrives late changes the verdict of the next call. Pure function of the database: the
  * caller opens the tenant transaction.
  */
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import {
   C6_REASON_CODES,
   C6_REASON_STATE,
@@ -28,12 +27,11 @@ import {
 } from "#shared/lineage";
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import { versionKey } from "#shared/version-key";
-import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { boundKey } from "../normalize/keys";
 import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
-import { agentTurnSpan, inChain, inTracesWhere } from "./slice";
+import { agentTurnSpan, inTracesWhere } from "./slice";
 
 const jitMemo = new MemoKey<void>();
 
@@ -190,12 +188,20 @@ function around(
   events.forEach((e, i) => {
     if (e.observedAt <= tq) {
       const c = cur < 0 ? null : events[cur]!;
-      if (c === null || e.observedAt > c.observedAt || (e.observedAt === c.observedAt && e.seq > c.seq)) {
+      if (
+        c === null ||
+        e.observedAt > c.observedAt ||
+        (e.observedAt === c.observedAt && e.seq > c.seq)
+      ) {
         cur = i;
       }
     } else {
       const n = nxt < 0 ? null : events[nxt]!;
-      if (n === null || e.observedAt < n.observedAt || (e.observedAt === n.observedAt && e.seq < n.seq)) {
+      if (
+        n === null ||
+        e.observedAt < n.observedAt ||
+        (e.observedAt === n.observedAt && e.seq < n.seq)
+      ) {
         nxt = i;
       }
     }
@@ -222,7 +228,11 @@ function indexVerdict(
   let validity: IndexVerdict["validity"];
   let reason: C4ReasonCode;
   if (cur === null) {
-    if (tq < firstObs || nxt?.resync === true || (nxt !== null && nxt.op !== "insert")) {
+    if (
+      tq < firstObs ||
+      nxt?.resync === true ||
+      (nxt !== null && nxt.op !== "insert")
+    ) {
       validity = "unknown";
       reason = "never_observed";
     } else if (nxtPlay) {
@@ -232,7 +242,11 @@ function indexVerdict(
       validity = "not_valid";
       reason = "not_indexed_yet";
     }
-  } else if (nxtPlay && nxt !== null && (cur.op === "delete") !== (nxt.op === "delete")) {
+  } else if (
+    nxtPlay &&
+    nxt !== null &&
+    (cur.op === "delete") !== (nxt.op === "delete")
+  ) {
     validity = "ambiguous";
     reason = nxt.resync ? "resync_gap" : "within_poll_window";
   } else if (cur.op === "delete") {
@@ -243,7 +257,9 @@ function indexVerdict(
     reason = "in_interval";
   }
   const sourceOk = (e: IndexEvt): boolean =>
-    subject.sourceKey === null || e.sourceId === null || e.sourceId === subject.sourceKey;
+    subject.sourceKey === null ||
+    e.sourceId === null ||
+    e.sourceId === subject.sourceKey;
   const live = cur !== null && cur.op !== "delete";
   return {
     indexName,
@@ -253,18 +269,26 @@ function indexVerdict(
     nxt,
     nxtDecides: validity === "ambiguous" || reason === "not_indexed_yet",
     curCand: live && sourceOk(cur),
-    nxtCand: nxtPlay && live && nxt !== null && nxt.op !== "delete" && sourceOk(nxt),
+    nxtCand:
+      nxtPlay && live && nxt !== null && nxt.op !== "delete" && sourceOk(nxt),
     c1Agree:
       live &&
       subject.spanHash !== null &&
       cur.sourceHash === subject.spanHash &&
       (subject.sourceKey === null || cur.sourceId === subject.sourceKey) &&
-      (subject.spanVersion === null || cur.sourceVersion === subject.spanVersion),
+      (subject.spanVersion === null ||
+        cur.sourceVersion === subject.spanVersion),
     c1Conflict:
       live &&
-      ((subject.spanHash !== null && cur.sourceHash !== null && cur.sourceHash !== subject.spanHash) ||
-        (subject.sourceKey !== null && cur.sourceId !== null && cur.sourceId !== subject.sourceKey) ||
-        (subject.spanVersion !== null && cur.sourceVersion !== null && cur.sourceVersion !== subject.spanVersion)),
+      ((subject.spanHash !== null &&
+        cur.sourceHash !== null &&
+        cur.sourceHash !== subject.spanHash) ||
+        (subject.sourceKey !== null &&
+          cur.sourceId !== null &&
+          cur.sourceId !== subject.sourceKey) ||
+        (subject.spanVersion !== null &&
+          cur.sourceVersion !== null &&
+          cur.sourceVersion !== subject.spanVersion)),
   };
 }
 
@@ -281,7 +305,10 @@ function c4Of(
 } {
   const fixed = ((): [Verdict["validity"], C4ReasonCode] | null => {
     if (subject.kind === "unverifiable") return ["unknown", "not_verifiable"];
-    if (subject.kind === "content_mismatch" || subject.kind === "hash_ambiguous") {
+    if (
+      subject.kind === "content_mismatch" ||
+      subject.kind === "hash_ambiguous"
+    ) {
       return ["ambiguous", subject.kind];
     }
     if (subject.kind !== "chunk") return ["unknown", "not_a_chunk"];
@@ -289,23 +316,36 @@ function c4Of(
     if (!env.hasS9) return ["unknown", "no_index_signal"];
     return null;
   })();
-  if (fixed !== null) return { validity: fixed[0], reason: fixed[1], perIndex: [] };
+  if (fixed !== null)
+    return { validity: fixed[0], reason: fixed[1], perIndex: [] };
   const byIndex = new Map<string, IndexEvt[]>();
   for (const e of events) {
     const list = byIndex.get(e.indexName);
     if (list) list.push(e);
     else byIndex.set(e.indexName, [e]);
   }
-  const perIndex = [...byIndex].map(([name, list]) => indexVerdict(subject, env, name, list, tq!));
-  if (perIndex.length === 0) return { validity: "unknown", reason: "never_observed", perIndex };
-  const known = new Set(perIndex.filter((p) => p.validity === "valid" || p.validity === "not_valid").map((p) => p.validity));
+  const perIndex = [...byIndex].map(([name, list]) =>
+    indexVerdict(subject, env, name, list, tq!),
+  );
+  if (perIndex.length === 0)
+    return { validity: "unknown", reason: "never_observed", perIndex };
+  const known = new Set(
+    perIndex
+      .filter((p) => p.validity === "valid" || p.validity === "not_valid")
+      .map((p) => p.validity),
+  );
   const firstOf = (v: IndexVerdict["validity"]): C4ReasonCode =>
-    perIndex.filter((p) => p.validity === v).map((p) => p.reason).sort()[0]!;
-  if (known.size > 1) return { validity: "ambiguous", reason: "multiple_indexes", perIndex };
+    perIndex
+      .filter((p) => p.validity === v)
+      .map((p) => p.reason)
+      .sort()[0]!;
+  if (known.size > 1)
+    return { validity: "ambiguous", reason: "multiple_indexes", perIndex };
   if (perIndex.some((p) => p.validity === "ambiguous")) {
     return { validity: "ambiguous", reason: firstOf("ambiguous"), perIndex };
   }
-  if (perIndex.some((p) => p.validity === "valid")) return { validity: "valid", reason: "in_interval", perIndex };
+  if (perIndex.some((p) => p.validity === "valid"))
+    return { validity: "valid", reason: "in_interval", perIndex };
   if (perIndex.some((p) => p.validity === "not_valid")) {
     return { validity: "not_valid", reason: firstOf("not_valid"), perIndex };
   }
@@ -351,7 +391,10 @@ function combine(
     seqs: [],
   });
   if (subject.kind === "unverifiable") return none("unknown", "not_verifiable");
-  if (subject.kind === "content_mismatch" || subject.kind === "hash_ambiguous") {
+  if (
+    subject.kind === "content_mismatch" ||
+    subject.kind === "hash_ambiguous"
+  ) {
     return none("ambiguous", subject.kind);
   }
   if (subject.sourceId === null) return none("unknown", "no_source_id");
@@ -373,11 +416,20 @@ function combine(
   const codes = new Set(picked.map((p) => p.code));
   const hashes = new Set(
     picked
-      .filter((p) => ["hash_match", "hash_mismatch", "version_match", "version_mismatch"].includes(p.code))
+      .filter((p) =>
+        [
+          "hash_match",
+          "hash_mismatch",
+          "version_match",
+          "version_mismatch",
+        ].includes(p.code),
+      )
       .map((p) => p.key),
   );
   const ordered = [...picked].sort(
-    (a, b) => CODE_RANK[a.code] - CODE_RANK[b.code] || (a.row.name < b.row.name ? -1 : a.row.name > b.row.name ? 1 : 0),
+    (a, b) =>
+      CODE_RANK[a.code] - CODE_RANK[b.code] ||
+      (a.row.name < b.row.name ? -1 : a.row.name > b.row.name ? 1 : 0),
   );
   const first = ordered[0]!;
   const published = {
@@ -387,18 +439,25 @@ function combine(
     writer: first.row.writer,
   };
   const seqs = picked.flatMap((p) => (p.evt === null ? [] : [p.evt.seq]));
-  const done = (state: C6State, reason: C6ReasonCode): C6Out => ({ state, reason, ...published, seqs });
+  const done = (state: C6State, reason: C6ReasonCode): C6Out => ({
+    state,
+    reason,
+    ...published,
+    seqs,
+  });
   if (codes.has("source_deleted")) return done("stale", "source_deleted");
   if (hashes.size > 1) return done("ambiguous", "multiple_sources");
   if (codes.has("hash_mismatch")) return done("stale", "hash_mismatch");
   if (codes.has("version_mismatch")) return done("stale", "version_mismatch");
   if (codes.has("hash_match")) return done("current", "hash_match");
   if (codes.has("version_match")) return done("current", "version_match");
-  const rest: C6ReasonCode =
-    codes.has("no_item_hash") ? "no_item_hash"
-    : codes.has("no_published_hash") ? "no_published_hash"
-    : codes.has("source_level_n1") ? "source_level_n1"
-    : "source_not_observed";
+  const rest: C6ReasonCode = codes.has("no_item_hash")
+    ? "no_item_hash"
+    : codes.has("no_published_hash")
+      ? "no_published_hash"
+      : codes.has("source_level_n1")
+        ? "source_level_n1"
+        : "source_not_observed";
   return done("unknown", rest);
 }
 
@@ -415,7 +474,9 @@ function c6OfHash(
     subject.sourceId !== null &&
     tq !== null &&
     env.hasS10 &&
-    !["unverifiable", "content_mismatch", "hash_ambiguous"].includes(subject.kind);
+    !["unverifiable", "content_mismatch", "hash_ambiguous"].includes(
+      subject.kind,
+    );
   const codeOf = (e: SourceEvt): SourceCode => {
     if (e.op === "delete") return "source_deleted";
     if (
@@ -445,13 +506,21 @@ function c6OfHash(
           nxt,
           curCode: cur === null ? "source_not_observed" : codeOf(cur),
           nxtCode: nxt === null ? null : codeOf(nxt),
-          nxtPlay: cur !== null && nxt !== null && (nxt.resync || tq! >= nxt.windowStart),
+          nxtPlay:
+            cur !== null &&
+            nxt !== null &&
+            (nxt.resync || tq! >= nxt.windowStart),
         };
       })
     : [];
   const base = combine(subject, env, rows, null, tq);
-  const flips = rows.filter((r) => r.nxtPlay).sort((a, b) => (a.name < b.name ? -1 : 1));
-  const scenarios = flips.map((r) => ({ row: r, out: combine(subject, env, rows, r.name, tq) }));
+  const flips = rows
+    .filter((r) => r.nxtPlay)
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  const scenarios = flips.map((r) => ({
+    row: r,
+    out: combine(subject, env, rows, r.name, tq),
+  }));
   const differing = scenarios.filter((s) => s.out.state !== base.state);
   if (differing.length === 0) return base;
   if (base.state === "ambiguous") return base;
@@ -483,18 +552,40 @@ export function lineageVerdict(
       ? null
       : (index
           .filter((e) => e.observedAt <= tq && e.op !== "delete")
-          .sort((a, b) => b.observedAt - a.observedAt || b.seq - a.seq)[0]?.sourceVersion ?? null));
+          .sort((a, b) => b.observedAt - a.observedAt || b.seq - a.seq)[0]
+          ?.sourceVersion ?? null));
   const cands: (Candidate & { ord: number })[] = [];
   if (subject.spanHash !== null) {
-    cands.push({ hash: subject.spanHash, grp: "cur", resync: false, seq: 0, ord: 0 });
+    cands.push({
+      hash: subject.spanHash,
+      grp: "cur",
+      resync: false,
+      seq: 0,
+      ord: 0,
+    });
   } else {
     for (const p of c4.perIndex) {
-      if (p.curCand && p.cur) cands.push({ hash: p.cur.sourceHash, grp: "cur", resync: false, seq: p.cur.seq, ord: 1 });
+      if (p.curCand && p.cur)
+        cands.push({
+          hash: p.cur.sourceHash,
+          grp: "cur",
+          resync: false,
+          seq: p.cur.seq,
+          ord: 1,
+        });
     }
     for (const p of c4.perIndex) {
-      if (p.nxtCand && p.nxt) cands.push({ hash: p.nxt.sourceHash, grp: "nxt", resync: p.nxt.resync, seq: p.nxt.seq, ord: 2 });
+      if (p.nxtCand && p.nxt)
+        cands.push({
+          hash: p.nxt.sourceHash,
+          grp: "nxt",
+          resync: p.nxt.resync,
+          seq: p.nxt.seq,
+          ord: 2,
+        });
     }
-    if (cands.length === 0) cands.push({ hash: null, grp: "cur", resync: false, seq: 0, ord: 3 });
+    if (cands.length === 0)
+      cands.push({ hash: null, grp: "cur", resync: false, seq: 0, ord: 3 });
   }
   const outs = cands.map((c) => ({
     cand: c,
@@ -506,8 +597,13 @@ export function lineageVerdict(
   let reason: C6ReasonCode;
   if (states.size > 1) {
     state = "ambiguous";
-    const amb = outs.filter((o) => o.out.state === "ambiguous").map((o) => o.out.reason).sort()[0];
-    const curStates = new Set(outs.filter((o) => o.cand.grp === "cur").map((o) => o.out.state));
+    const amb = outs
+      .filter((o) => o.out.state === "ambiguous")
+      .map((o) => o.out.reason)
+      .sort()[0];
+    const curStates = new Set(
+      outs.filter((o) => o.cand.grp === "cur").map((o) => o.out.state),
+    );
     reason =
       amb ??
       (curStates.size > 1
@@ -520,7 +616,9 @@ export function lineageVerdict(
     reason = first.out.reason;
   }
   const hasCandHash = c4.perIndex.some(
-    (p) => (p.curCand && p.cur?.sourceHash != null) || (p.nxtCand && p.nxt?.sourceHash != null),
+    (p) =>
+      (p.curCand && p.cur?.sourceHash != null) ||
+      (p.nxtCand && p.nxt?.sourceHash != null),
   );
   const indexSeqs = uniqSorted(
     c4.perIndex.flatMap((p) => [
@@ -528,10 +626,12 @@ export function lineageVerdict(
       ...(p.nxtDecides && p.nxt ? [p.nxt.seq, ...p.nxt.extraSeqs] : []),
     ]),
   );
-  const candSeqs = states.size > 1 ? outs.map((o) => o.cand.seq).filter((s) => s > 0) : [];
+  const candSeqs =
+    states.size > 1 ? outs.map((o) => o.cand.seq).filter((s) => s > 0) : [];
   const sourceSeqs = uniqSorted(outs.flatMap((o) => o.out.seqs));
   const c1Verified =
-    c4.perIndex.some((p) => p.c1Agree) && !c4.perIndex.some((p) => p.c1Conflict);
+    c4.perIndex.some((p) => p.c1Agree) &&
+    !c4.perIndex.some((p) => p.c1Conflict);
   return {
     validity: c4.validity,
     validityReasonCode: c4.reason,
@@ -541,8 +641,10 @@ export function lineageVerdict(
     publishedVersion: first.out.version,
     publishedLevel: first.out.level,
     sourceName: first.out.writer,
-    hashOrigin: subject.spanHash !== null ? "span" : hasCandHash ? "index-c1" : null,
-    confidence: state === "unknown" ? "unresolved" : c1Verified ? "verified" : "observed",
+    hashOrigin:
+      subject.spanHash !== null ? "span" : hasCandHash ? "index-c1" : null,
+    confidence:
+      state === "unknown" ? "unresolved" : c1Verified ? "verified" : "observed",
     indexNames: [...new Set(c4.perIndex.map((p) => p.indexName))].sort(),
     indexEventSeqs: uniqSorted([...indexSeqs, ...candSeqs]),
     sourceEventSeqs: sourceSeqs,
@@ -555,20 +657,13 @@ export function lineageVerdict(
 // Loading the events from `span`
 // ---------------------------------------------------------------------------------------------
 
-/** `epoch` of a timestamp column in microseconds, as a float (exact below 2^53). */
-const micros = (col: SQL | PgColumn): SQL<number> =>
-  sql<number>`(extract(epoch from ${col}) * 1000000)::float8`;
-
-const microsOrNull = (col: SQL | PgColumn): SQL<number | null> =>
-  sql<number | null>`(extract(epoch from ${col}) * 1000000)::float8`;
-
-const asOp = (op: string | null): IndexEvt["op"] =>
-  op === "delete" ? "delete" : op === "update" ? "update" : "insert";
-
 const envMemo = new MemoKey<{ pipe: boolean }>();
 
 /** Whether the environment records pipeline index events (an `ingest.upsert` or `ingest.delete` with chunk ids). */
-async function hasPipeline(tx: TenantTx, chain: LedgerContext): Promise<boolean> {
+async function hasPipeline(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<boolean> {
   const { pipe } = await envMemo.run(tx, chain.environmentId, async () => {
     const rows = await tx.execute<{ one: number }>(sql`
       select 1 as one from span s
@@ -622,26 +717,39 @@ export async function loadIndexEvents(
     from span_chunk c join span s on s.id = c.span_id
     where c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId}
       and c.environment_id = ${chain.environmentId}
-      and c.chunk_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})
+      and c.chunk_id in (${sql.join(
+        ids.map((i) => sql`${i}`),
+        sql`, `,
+      )})
       and s.step_kind in ('chunk', 'upsert', 'delete')
     order by s.trace_id, s.span_id, c.chunk_id, s.seq desc`);
   const chunkSpans = new Map<string, (typeof rows)[number]>();
-  for (const r of rows) if (r.step_kind === "chunk") chunkSpans.set(`${r.trace_id}\0${r.chunk_id}`, r);
+  for (const r of rows)
+    if (r.step_kind === "chunk")
+      chunkSpans.set(`${r.trace_id}\0${r.chunk_id}`, r);
   const seen = new Set<string>();
   const writes = rows
     .filter((r) => r.step_kind !== "chunk")
     .sort((a, b) => a.at - b.at || a.seq - b.seq);
   for (const r of writes) {
-    const known = r.step_kind === "upsert" ? chunkSpans.get(`${r.trace_id}\0${r.chunk_id}`) : undefined;
+    const known =
+      r.step_kind === "upsert"
+        ? chunkSpans.get(`${r.trace_id}\0${r.chunk_id}`)
+        : undefined;
     const own = r.source_id !== null;
     const merged =
       r.step_kind === "delete"
         ? { id: null, version: null, hash: null }
         : own
           ? { id: r.source_id, version: r.source_version, hash: r.source_hash }
-          : { id: known?.source_id ?? null, version: known?.source_version ?? null, hash: known?.source_hash ?? null };
+          : {
+              id: known?.source_id ?? null,
+              version: known?.source_version ?? null,
+              hash: known?.source_hash ?? null,
+            };
     const key = r.chunk_id;
-    const op: IndexEvt["op"] = r.step_kind === "delete" ? "delete" : seen.has(key) ? "update" : "insert";
+    const op: IndexEvt["op"] =
+      r.step_kind === "delete" ? "delete" : seen.has(key) ? "update" : "insert";
     if (op !== "delete") seen.add(key);
     push({
       seq: r.seq,
@@ -671,7 +779,10 @@ export async function loadFirstObserved(
   const out = new Map<string, number>();
   if (indexNames.length === 0) return out;
   const names = [...new Set(indexNames)];
-  const list = sql.join(names.map((n) => sql`${n}`), sql`, `);
+  const list = sql.join(
+    names.map((n) => sql`${n}`),
+    sql`, `,
+  );
   if (!pipe) return out;
   const rows = await tx.execute<{ name: string; first: number }>(sql`
     select s.service_name as name, min(extract(epoch from s.ended_at) * 1000000)::float8 as first
@@ -699,7 +810,10 @@ export async function loadSourceEvents(
   const out = new Map<string, Map<string, SourceEvt[]>>();
   if (sourceKeys.length === 0) return out;
   const keys = [...new Set(sourceKeys)];
-  const list = sql.join(keys.map((k) => sql`${k}`), sql`, `);
+  const list = sql.join(
+    keys.map((k) => sql`${k}`),
+    sql`, `,
+  );
   const push = (e: SourceEvt): void => {
     const bySource = out.get(e.sourceId) ?? new Map<string, SourceEvt[]>();
     const name = e.kind === "record" ? "" : e.sourceName;
@@ -712,8 +826,13 @@ export async function loadSourceEvents(
   if (!pipe) return out;
   if (kind === "document") {
     const rows = await tx.execute<{
-      seq: number; step_kind: string; service_name: string | null; source_id: string; at: number;
-      hash: string | null; version: string | null;
+      seq: number;
+      step_kind: string;
+      service_name: string | null;
+      source_id: string;
+      at: number;
+      hash: string | null;
+      version: string | null;
     }>(sql`
       select distinct on (s.trace_id, s.span_id)
              s.seq, s.step_kind, s.service_name, s.step_source_id as source_id,
@@ -744,7 +863,11 @@ export async function loadSourceEvents(
     return out;
   }
   const rows = await tx.execute<{
-    seq: number; service_name: string | null; ref: string; at: number; version: string | null;
+    seq: number;
+    service_name: string | null;
+    ref: string;
+    at: number;
+    version: string | null;
   }>(sql`
     select distinct on (s.trace_id, s.span_id, r.artifact_ref)
            s.seq, s.service_name, r.artifact_ref as ref,
@@ -794,7 +917,10 @@ const DECLARED_ID = "ctxflow.source_id";
 const DECLARED_VERSION = "ctxflow.source_version";
 const DECLARED_HASH = "ctxflow.source_hash";
 
-const declaredOf = (d: Record<string, string> | null, key: string): string | null => {
+const declaredOf = (
+  d: Record<string, string> | null,
+  key: string,
+): string | null => {
   const v = d?.[key];
   return v === undefined || v === "" ? null : v;
 };
@@ -811,7 +937,9 @@ async function lineageEnv(
   pipe: boolean,
 ): Promise<LineageEnv> {
   // Observer events are not read: the signals are the pipeline's own events.
-  const names = [...chunkEvents.values()].flatMap((l) => l.map((e) => e.indexName));
+  const names = [...chunkEvents.values()].flatMap((l) =>
+    l.map((e) => e.indexName),
+  );
   return {
     hasS9: pipe,
     hasS10: pipe,
@@ -840,7 +968,9 @@ export async function evaluateItems(
   if (items.length === 0) return [];
   await withoutJit(tx);
   const pipe = await hasPipeline(tx, chain);
-  const chunkIds = items.filter((i) => i.kind === "chunk").map((i) => i.itemRef);
+  const chunkIds = items
+    .filter((i) => i.kind === "chunk")
+    .map((i) => i.itemRef);
   const chunkEvents = await loadIndexEvents(tx, chain, chunkIds, pipe);
   const env = await lineageEnv(tx, chain, chunkEvents, pipe);
   // Source key: the declared id, else the one an index event of the chunk gave before t.
@@ -851,7 +981,9 @@ export async function evaluateItems(
     if (sourceKey === null && i.t !== null && i.kind === "chunk") {
       const tq = floorTq(i.t);
       const hit = (chunkEvents.get(i.itemRef) ?? [])
-        .filter((e) => e.observedAt <= tq && e.op !== "delete" && e.sourceId !== null)
+        .filter(
+          (e) => e.observedAt <= tq && e.op !== "delete" && e.sourceId !== null,
+        )
         .sort((a, b) => b.observedAt - a.observedAt || b.seq - a.seq)[0];
       if (hit?.sourceId != null) {
         sourceKey = hit.sourceId;
@@ -868,10 +1000,15 @@ export async function evaluateItems(
       t: i.t,
     };
   });
-  const sourcesOf = new Map<"document" | "record", Map<string, Map<string, SourceEvt[]>>>();
+  const sourcesOf = new Map<
+    "document" | "record",
+    Map<string, Map<string, SourceEvt[]>>
+  >();
   for (const kind of ["document", "record"] as const) {
     const keys = subjects.flatMap((s, n) =>
-      s.sourceKey !== null && eventKindOf(items[n]!.kind) === kind ? [s.sourceKey] : [],
+      s.sourceKey !== null && eventKindOf(items[n]!.kind) === kind
+        ? [s.sourceKey]
+        : [],
     );
     sourcesOf.set(kind, await loadSourceEvents(tx, chain, keys, kind, pipe));
   }
@@ -880,25 +1017,41 @@ export async function evaluateItems(
     const sources =
       subject.sourceKey === null
         ? new Map<string, SourceEvt[]>()
-        : (sourcesOf.get(kind)?.get(subject.sourceKey) ?? new Map<string, SourceEvt[]>());
-    const verdict = lineageVerdict(subject, env, chunkEvents.get(subject.itemRef) ?? [], sources);
+        : (sourcesOf.get(kind)?.get(subject.sourceKey) ??
+          new Map<string, SourceEvt[]>());
+    const verdict = lineageVerdict(
+      subject,
+      env,
+      chunkEvents.get(subject.itemRef) ?? [],
+      sources,
+    );
     const latest =
       env.hasS10 && subject.sourceKey !== null
-        ? ([...sources.values()].flat().sort((a, b) => b.observedAt - a.observedAt || b.seq - a.seq)[0] ?? null)
+        ? ([...sources.values()]
+            .flat()
+            .sort((a, b) => b.observedAt - a.observedAt || b.seq - a.seq)[0] ??
+          null)
         : null;
     return { subject, verdict, latest };
   });
 }
 
 /** The unlock text of an `unknown` verdict; null for any other state. */
-function unlockedBy(state: string, code: C4ReasonCode | C6ReasonCode): string | null {
+function unlockedBy(
+  state: string,
+  code: C4ReasonCode | C6ReasonCode,
+): string | null {
   return state === "unknown" ? (LINEAGE_UNLOCKED_BY[code] ?? null) : null;
 }
 
-const isoOfMicros = (t: number): string => new Date(Math.round(t / 1000)).toISOString();
+const isoOfMicros = (t: number): string =>
+  new Date(Math.round(t / 1000)).toISOString();
 
 /** The newest source event as `LatestSource`; null when the source was never observed. */
-function latestOf(versionFacts: VersionFacts | null, e: SourceEvt | null): LatestSource | null {
+function latestOf(
+  versionFacts: VersionFacts | null,
+  e: SourceEvt | null,
+): LatestSource | null {
   if (e === null) return null;
   const deleted = e.op === "delete";
   return {
@@ -920,7 +1073,9 @@ export function toItemLineage(
 ): ItemLineage {
   const v = ev.verdict;
   if (C6_REASON_STATE[v.sourceReasonCode] !== v.sourceState) {
-    throw new Error(`lineage: reason ${v.sourceReasonCode} does not give state ${v.sourceState}`);
+    throw new Error(
+      `lineage: reason ${v.sourceReasonCode} does not give state ${v.sourceState}`,
+    );
   }
   return {
     t: item.t === null ? null : isoOfMicros(item.t),
@@ -937,7 +1092,9 @@ export function toItemLineage(
       sourceName: v.sourceName,
       hash: v.publishedHash,
       version: v.publishedVersion,
-      versionFacts: versionFacts(versionKey(v.publishedVersion, v.publishedHash)),
+      versionFacts: versionFacts(
+        versionKey(v.publishedVersion, v.publishedHash),
+      ),
       level: v.publishedLevel,
     },
     hashOrigin: v.hashOrigin,
@@ -945,7 +1102,14 @@ export function toItemLineage(
     latest: latestOf(
       ev.latest === null
         ? null
-        : versionFacts(versionKey(ev.latest.op === "delete" ? null : ev.latest.version, ev.latest.op === "delete" || ev.latest.level === "N1" ? null : ev.latest.sourceHash)),
+        : versionFacts(
+            versionKey(
+              ev.latest.op === "delete" ? null : ev.latest.version,
+              ev.latest.op === "delete" || ev.latest.level === "N1"
+                ? null
+                : ev.latest.sourceHash,
+            ),
+          ),
       ev.latest,
     ),
     confidence: v.confidence,
@@ -993,12 +1157,15 @@ function tally(t: C6Tally, ev: EvaluatedItem): void {
   } else if (sourceState === "ambiguous") t.ambiguous += 1;
   else {
     t[sourceState] += 1;
-    if (publishedLevel !== null && OBSERVER_LEVELS.includes(publishedLevel)) t.knownByLevel[publishedLevel] += 1;
+    if (publishedLevel !== null && OBSERVER_LEVELS.includes(publishedLevel))
+      t.knownByLevel[publishedLevel] += 1;
   }
 }
 
 /** The unknown items by reason, most frequent first, with the text and what unlocks each. */
-function toUnknown(unknown: ReadonlyMap<C6ReasonCode, number>): C6Coverage["unknown"] {
+function toUnknown(
+  unknown: ReadonlyMap<C6ReasonCode, number>,
+): C6Coverage["unknown"] {
   return [...unknown]
     .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
     .map(([reasonCode, count]) => ({
@@ -1056,8 +1223,13 @@ async function sliceItems(
   const from = query.from ?? null;
   const to = query.to ?? null;
   const rows = await tx.execute<{
-    trace_id: string; item_ref: string; kind: string; verifiable: boolean;
-    declared: Record<string, string> | null; t: number | null; started_at: string | null;
+    trace_id: string;
+    item_ref: string;
+    kind: string;
+    verifiable: boolean;
+    declared: Record<string, string> | null;
+    t: number | null;
+    started_at: string | null;
   }>(sql`
     with calls as materialized (
       select distinct on (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id,
@@ -1113,29 +1285,42 @@ export async function c6Aggregate(
     tally(t, ev);
     const key = ev.subject.sourceKey ?? ev.subject.sourceId;
     if (ev.subject.sourceId !== null && key !== null) sources.add(key);
-    const known = ev.verdict.sourceState === "current" || ev.verdict.sourceState === "stale";
+    const known =
+      ev.verdict.sourceState === "current" ||
+      ev.verdict.sourceState === "stale";
     if (known && key !== null) knownSources.add(key);
     if (known) turnsKnown.add(item.turn);
     if (ev.verdict.sourceState === "stale") {
       turnsStale.add(item.turn);
       const id = ev.subject.sourceId;
       if (id !== null) {
-        const cur = staleBy.get(id) ?? { turns: new Set<string>(), deleted: false };
+        const cur = staleBy.get(id) ?? {
+          turns: new Set<string>(),
+          deleted: false,
+        };
         cur.turns.add(item.turn);
-        cur.deleted = cur.deleted || ev.verdict.sourceReasonCode === "source_deleted";
+        cur.deleted =
+          cur.deleted || ev.verdict.sourceReasonCode === "source_deleted";
         staleBy.set(id, cur);
       }
     }
     if (known && item.occurredAt !== "") {
       const day = new Date(item.occurredAt).toISOString().slice(0, 10);
-      const d = days.get(day) ?? { known: new Set<string>(), stale: new Set<string>() };
+      const d = days.get(day) ?? {
+        known: new Set<string>(),
+        stale: new Set<string>(),
+      };
       d.known.add(item.turn);
       if (ev.verdict.sourceState === "stale") d.stale.add(item.turn);
       days.set(day, d);
     }
   });
   const staleList = [...staleBy]
-    .map(([sourceId, v]) => ({ sourceId, turns: v.turns.size, deleted: v.deleted }))
+    .map(([sourceId, v]) => ({
+      sourceId,
+      turns: v.turns.size,
+      deleted: v.deleted,
+    }))
     .sort((a, b) => b.turns - a.turns || (a.sourceId < b.sourceId ? -1 : 1));
   return {
     stale: t.stale,
@@ -1151,14 +1336,21 @@ export async function c6Aggregate(
     staleSources:
       options.staleSources === undefined
         ? null
-        : { rows: staleList.slice(0, options.staleSources), total: staleList.length },
+        : {
+            rows: staleList.slice(0, options.staleSources),
+            total: staleList.length,
+          },
     turnCounts: options.turnCounts
       ? {
           known: turnsKnown.size,
           stale: turnsStale.size,
           byDay: [...days]
             .sort(([a], [b]) => (a < b ? -1 : 1))
-            .map(([day, d]) => ({ day, known: d.known.size, stale: d.stale.size })),
+            .map(([day, d]) => ({
+              day,
+              known: d.known.size,
+              stale: d.stale.size,
+            })),
         }
       : null,
   };

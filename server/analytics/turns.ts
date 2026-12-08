@@ -292,7 +292,10 @@ export const callNameOf = (s: DetailSpan): string => s.toolName ?? UNNAMED_TOOL;
 /** The one definition of a tool call, as `isToolCall` in SQL: kind `tool`, or a named retrieval. */
 export function isToolCallSpan(s: DetailSpan): boolean {
   const kind = callKindOf(s);
-  return kind === "tool" || (kind === "retrieval" && callNameOf(s) !== RETRIEVAL_SPAN);
+  return (
+    kind === "tool" ||
+    (kind === "retrieval" && callNameOf(s) !== RETRIEVAL_SPAN)
+  );
 }
 
 /** The key of a logical call: a client and server pair counts once. */
@@ -309,7 +312,10 @@ export function compareCalls(a: DetailSpan, b: DetailSpan): number {
 }
 
 /** The tool call spans of a turn, in order: the tool spans `labelTrace` assigns to the turn. */
-export function callsOfTurn(trace: DetailTrace, turnSpanId: string): DetailSpan[] {
+export function callsOfTurn(
+  trace: DetailTrace,
+  turnSpanId: string,
+): DetailSpan[] {
   return trace.spans
     .filter(
       (s) =>
@@ -373,7 +379,10 @@ export async function loadItems(
       select d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash,
              d.declared, d.verifiable, d.identified,
              row_number() over (partition by d.span_id order by d.rank) as pos
-      from span_document d where d.span_id in (${sql.join([...byRow.keys()].map((i) => sql`${i}`), sql`, `)})) x
+      from span_document d where d.span_id in (${sql.join(
+        [...byRow.keys()].map((i) => sql`${i}`),
+        sql`, `,
+      )})) x
     where x.pos <= ${perCall} order by x.span_id, x.rank`);
   for (const r of rows) {
     const callSpanId = byRow.get(r.span_id);

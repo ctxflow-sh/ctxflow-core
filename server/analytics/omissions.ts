@@ -41,11 +41,7 @@ import {
 } from "./lineage";
 import { anyRetrievalCall, presentSignals, unavailableWhy } from "./metrics";
 import { agentTurnSpan } from "./slice";
-import {
-  agentFilter,
-  NO_RETRIEVAL_ROW,
-  windowTurnCtes,
-} from "./turn-sql";
+import { agentFilter, NO_RETRIEVAL_ROW, windowTurnCtes } from "./turn-sql";
 import {
   callFailed,
   callKindOf,
@@ -133,8 +129,11 @@ async function agentRetrieves(
   chain: LedgerContext,
   agent: string,
 ): Promise<boolean> {
-  return agentRetrievesMemo.run(tx, `${chain.environmentId}\0${agent}`, async () => {
-    const rows = await tx.execute(sql`
+  return agentRetrievesMemo.run(
+    tx,
+    `${chain.environmentId}\0${agent}`,
+    async () => {
+      const rows = await tx.execute(sql`
       select 1 from span t
       where t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
         and t.environment_id = ${chain.environmentId} and ${agentTurnSpan("t", agent)}
@@ -142,8 +141,9 @@ async function agentRetrieves(
                       and r.environment_id = t.environment_id and r.trace_id = t.trace_id
                       and r.tool_kind = 'retrieval')
       limit 1`);
-    return rows.length > 0;
-  });
+      return rows.length > 0;
+    },
+  );
 }
 
 /** A retrieved item judged stale in a turn. */
@@ -165,21 +165,35 @@ async function staleItemsOf(
   views: readonly TurnView[],
 ): Promise<Map<string, StaleItem[]>> {
   const out = new Map<string, StaleItem[]>();
-  const perTurn = views.map((v) => ({ v, calls: callsOfTurn(v.trace, v.key.spanId) }));
+  const perTurn = views.map((v) => ({
+    v,
+    calls: callsOfTurn(v.trace, v.key.spanId),
+  }));
   const wanted = perTurn.filter(
-    ({ v, calls }) => !v.turn.traceTurn || calls.some((c) => (c.toolSide ?? "client") === "client"),
+    ({ v, calls }) =>
+      !v.turn.traceTurn ||
+      calls.some((c) => (c.toolSide ?? "client") === "client"),
   );
   const all = wanted.flatMap((w) => w.calls);
   const items = await loadItems(tx, all, MAX_ITEMS_PER_CALL);
   const subjects: LineageItem[] = [];
   const owner: { ref: string; callSpanId: string }[] = [];
   for (const { v, calls } of wanted) {
-    const best = new Map<string, { call: DetailSpan; row: NonNullable<ReturnType<typeof items.get>>[number] }>();
+    const best = new Map<
+      string,
+      {
+        call: DetailSpan;
+        row: NonNullable<ReturnType<typeof items.get>>[number];
+      }
+    >();
     for (const call of calls) {
       for (const row of items.get(call.spanId) ?? []) {
         const have = best.get(row.itemRef);
-        const score = (r: typeof row) => (r.declared?.["ctxflow.source_id"] ? 2 : 0) + (r.declared?.["ctxflow.source_hash"] ? 1 : 0);
-        if (have === undefined || score(row) > score(have.row)) best.set(row.itemRef, { call, row });
+        const score = (r: typeof row) =>
+          (r.declared?.["ctxflow.source_id"] ? 2 : 0) +
+          (r.declared?.["ctxflow.source_hash"] ? 1 : 0);
+        if (have === undefined || score(row) > score(have.row))
+          best.set(row.itemRef, { call, row });
       }
     }
     for (const { call, row } of best.values()) {
@@ -232,7 +246,10 @@ function omissionsOfTurn(
     ).toISOString(),
   };
   const seqOf = (cs: readonly DetailSpan[]): number[] =>
-    sortedUnique([...(turnSpan ? [turnSpan.seq] : []), ...cs.map((c) => c.seq)]);
+    sortedUnique([
+      ...(turnSpan ? [turnSpan.seq] : []),
+      ...cs.map((c) => c.seq),
+    ]);
   const out: Omission[] = [];
   const hasRetrieval = calls.some((c) => callKindOf(c) === "retrieval");
   const hasClient = calls.some((c) => (c.toolSide ?? "client") === "client");
@@ -303,7 +320,9 @@ function omissionsOfTurn(
       kind: "stale_context",
       subject: s.itemRef,
       reasonCode: s.reasonCode,
-      reason: LINEAGE_REASON_TEXT[s.reasonCode as keyof typeof LINEAGE_REASON_TEXT] ?? s.reasonCode,
+      reason:
+        LINEAGE_REASON_TEXT[s.reasonCode as keyof typeof LINEAGE_REASON_TEXT] ??
+        s.reasonCode,
       confidence: "high",
       evidence: {
         toolCallIds: [s.callSpanId],
@@ -328,9 +347,13 @@ export async function omissionsOfTurns(
   const out = new Map<string, Omission[]>();
   if (views.length === 0 || kinds.length === 0) return out;
   await withoutJit(tx);
-  const agents = [...new Set(views.flatMap((v) => (v.agentId === null ? [] : [v.agentId])))];
+  const agents = [
+    ...new Set(views.flatMap((v) => (v.agentId === null ? [] : [v.agentId]))),
+  ];
   const retrieving = new Map(
-    await Promise.all(agents.map(async (a) => [a, await agentRetrieves(tx, chain, a)] as const)),
+    await Promise.all(
+      agents.map(async (a) => [a, await agentRetrieves(tx, chain, a)] as const),
+    ),
   );
   const stale = kinds.includes("stale_context")
     ? await staleItemsOf(tx, chain, views)
@@ -338,16 +361,20 @@ export async function omissionsOfTurns(
   for (const v of views) {
     out.set(
       v.ref,
-      omissionsOfTurn(v, v.agentId === null || retrieving.get(v.agentId) === true, stale.get(v.ref) ?? []).filter(
-        (o) => kinds.includes(o.kind),
-      ),
+      omissionsOfTurn(
+        v,
+        v.agentId === null || retrieving.get(v.agentId) === true,
+        stale.get(v.ref) ?? [],
+      ).filter((o) => kinds.includes(o.kind)),
     );
   }
   return out;
 }
 
 /** Omissions per kind, high confidence only. */
-export function countsByKind(omissions: readonly Omission[]): Map<OmissionKind, number> {
+export function countsByKind(
+  omissions: readonly Omission[],
+): Map<OmissionKind, number> {
   const counts = new Map<OmissionKind, number>();
   for (const o of omissions) {
     if (countedOmission(o)) counts.set(o.kind, (counts.get(o.kind) ?? 0) + 1);
@@ -405,7 +432,13 @@ export function conversationOmissionKinds(
       presentSignals(tx, chain),
       anyRetrievalCall(tx, chain),
     ]);
-    const reasons = await kindReasons(tx, chain, present, undefined, hasRetrieval);
+    const reasons = await kindReasons(
+      tx,
+      chain,
+      present,
+      undefined,
+      hasRetrieval,
+    );
     return {
       available: availableKinds(reasons),
       unavailable: unavailableKinds(reasons),
@@ -488,13 +521,22 @@ export async function omissionSummary(
   };
 }
 
-const md5 = (text: string): string => createHash("md5").update(text).digest("hex");
+const md5 = (text: string): string =>
+  createHash("md5").update(text).digest("hex");
 
 /** Keyset position of an omission: the turn (time as text, trace, turn span), the kind and the md5 of the subject. */
-type Position = { at: string | null; trace: string; turn: string; kind: string; subject: string };
+type Position = {
+  at: string | null;
+  trace: string;
+  turn: string;
+  kind: string;
+  subject: string;
+};
 
 function encodePosition(p: Position): string {
-  return Buffer.from(JSON.stringify([p.at, p.trace, p.turn, p.kind, p.subject])).toString("base64url");
+  return Buffer.from(
+    JSON.stringify([p.at, p.trace, p.turn, p.kind, p.subject]),
+  ).toString("base64url");
 }
 
 function decodePosition(cursor: string): Position {
@@ -534,7 +576,13 @@ export async function listOmissions(
 ): Promise<OmissionPage> {
   await withoutJit(tx);
   const present = await presentSignals(tx, chain);
-  const c6 = await scopeC6(tx, chain, query, present, query.kind === undefined || query.kind === "stale_context");
+  const c6 = await scopeC6(
+    tx,
+    chain,
+    query,
+    present,
+    query.kind === undefined || query.kind === "stale_context",
+  );
   const reasons = await kindReasons(tx, chain, present, c6);
   const unavailable: UnavailableOmissionKind[] = [];
   const available: OmissionKind[] = [];
@@ -543,16 +591,24 @@ export async function listOmissions(
     if (why === null) available.push(kind);
     else unavailable.push({ kind, ...why });
   }
-  if (available.length === 0) return { items: [], nextCursor: null, unavailable };
+  if (available.length === 0)
+    return { items: [], nextCursor: null, unavailable };
   const conditions: SQL[] = [];
-  if (available.includes("no_retrieval")) conditions.push(sql`${NO_RETRIEVAL_ROW}`);
-  if (available.includes("tool_failed") || available.includes("retrieval_failed")) conditions.push(sql`t.has_failed`);
-  if (available.includes("stale_context")) conditions.push(sql`t.has_retrieval`);
-  const after = query.cursor === undefined ? null : decodePosition(query.cursor);
+  if (available.includes("no_retrieval"))
+    conditions.push(sql`${NO_RETRIEVAL_ROW}`);
+  if (
+    available.includes("tool_failed") ||
+    available.includes("retrieval_failed")
+  )
+    conditions.push(sql`t.has_failed`);
+  if (available.includes("stale_context"))
+    conditions.push(sql`t.has_retrieval`);
+  const after =
+    query.cursor === undefined ? null : decodePosition(query.cursor);
   const items: Omission[] = [];
   const positions: Position[] = [];
-  let cursorAt: { at: string | null; trace: string; turn: string } | null = after;
-  let more = false;
+  let cursorAt: { at: string | null; trace: string; turn: string } | null =
+    after;
   for (let batch = 0; batch < 20 && items.length <= query.limit; batch++) {
     const keyset =
       cursorAt === null
@@ -568,29 +624,60 @@ export async function listOmissions(
       limit 100`);
     const cands = rows.map((r) => candidateRow.parse(r));
     if (cands.length === 0) break;
-    const traces = await loadDetailTraces(tx, chain, cands.map((c) => c.trace_id));
+    const traces = await loadDetailTraces(
+      tx,
+      chain,
+      cands.map((c) => c.trace_id),
+    );
     const views = cands.flatMap((c) => {
       const trace = traces.get(c.trace_id);
-      const v = trace === undefined ? undefined : turnViewsOf(trace).find((x) => x.key.spanId === (c.turn_span ?? x.key.spanId));
+      const v =
+        trace === undefined
+          ? undefined
+          : turnViewsOf(trace).find(
+              (x) => x.key.spanId === (c.turn_span ?? x.key.spanId),
+            );
       return v === undefined ? [] : [{ v, c }];
     });
-    const found = await omissionsOfTurns(tx, chain, views.map((x) => x.v), available);
+    const found = await omissionsOfTurns(
+      tx,
+      chain,
+      views.map((x) => x.v),
+      available,
+    );
     for (const { v, c } of views) {
-      const key: Position = { at: c.at, trace: c.trace_id, turn: v.key.spanId, kind: "", subject: "" };
+      const key: Position = {
+        at: c.at,
+        trace: c.trace_id,
+        turn: v.key.spanId,
+        kind: "",
+        subject: "",
+      };
       const rowsOfTurn = (found.get(v.ref) ?? []).sort(
-        (a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) || (md5(a.subject) < md5(b.subject) ? -1 : 1),
+        (a, b) =>
+          (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) ||
+          (md5(a.subject) < md5(b.subject) ? -1 : 1),
       );
       for (const o of rowsOfTurn) {
-        if (after !== null && key.trace === after.trace && key.turn === after.turn && !afterInTurn(o, after)) continue;
+        if (
+          after !== null &&
+          key.trace === after.trace &&
+          key.turn === after.turn &&
+          !afterInTurn(o, after)
+        )
+          continue;
         if (items.length > query.limit) break;
         items.push(o);
         positions.push({ ...key, kind: o.kind, subject: md5(o.subject) });
       }
     }
-    more = cands.length === 100;
     const tail = cands.at(-1)!;
-    cursorAt = { at: tail.at, trace: tail.trace_id, turn: tail.turn_span ?? "" };
-    if (!more) break;
+    cursorAt = {
+      at: tail.at,
+      trace: tail.trace_id,
+      turn: tail.turn_span ?? "",
+    };
+    if (cands.length < 100) break;
   }
   const page = items.slice(0, query.limit);
   const lastOnPage = positions[page.length - 1];

@@ -62,17 +62,24 @@ const NO_TOPICS: ConversationTopics = {
  * that hold a match (candidates: the turns refine them), and the dates are conditions on the
  * aggregate. `started` bounds the first start; `active` asks that the conversation overlaps the range.
  */
-function candidatesSql(chain: LedgerContext, query: ConversationListFilters): SQL {
+function candidatesSql(
+  chain: LedgerContext,
+  query: ConversationListFilters,
+): SQL {
   const traceIn = sql.raw("s.trace_id");
   const filters: SQL[] = [];
   const none = {};
   if (query.agent !== undefined) {
     const agent = query.agent;
-    filters.push(sql` and ${inTracesWhere(chain, none, traceIn, (m) => agentTurnSpan(m, agent))}`);
+    filters.push(
+      sql` and ${inTracesWhere(chain, none, traceIn, (m) => agentTurnSpan(m, agent))}`,
+    );
   }
   if (query.user !== undefined) {
     const user = query.user;
-    filters.push(sql` and ${inTracesWhere(chain, none, traceIn, (m) => endUserSpan(m, user))}`);
+    filters.push(
+      sql` and ${inTracesWhere(chain, none, traceIn, (m) => endUserSpan(m, user))}`,
+    );
   }
   if (query.document !== undefined) {
     filters.push(sql` and s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
@@ -81,11 +88,13 @@ function candidatesSql(chain: LedgerContext, query: ConversationListFilters): SQ
   }
   const having: SQL[] = [];
   if (query.dateMode === "active") {
-    if (query.from !== undefined) having.push(sql`max(s.started_at) >= ${query.from}::timestamptz`);
+    if (query.from !== undefined)
+      having.push(sql`max(s.started_at) >= ${query.from}::timestamptz`);
   } else if (query.from !== undefined) {
     having.push(sql`min(s.started_at) >= ${query.from}::timestamptz`);
   }
-  if (query.to !== undefined) having.push(sql`min(s.started_at) < ${query.to}::timestamptz`);
+  if (query.to !== undefined)
+    having.push(sql`min(s.started_at) < ${query.to}::timestamptz`);
   return sql`select s.conversation_key, min(s.started_at) as first_seen, max(s.started_at) as last_seen
     from span s
     where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
@@ -105,7 +114,11 @@ type Candidate = z.infer<typeof candidate>;
 /** Keyset position of a conversation: its first start as the database prints it, then its key. */
 function decodePosition(cursor: string): { first: string; key: string } {
   const [first, key] = decodeJsonCursor(cursor);
-  if (typeof first !== "string" || !validCursorTime(first) || typeof key !== "string") {
+  if (
+    typeof first !== "string" ||
+    !validCursorTime(first) ||
+    typeof key !== "string"
+  ) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
   }
   return { first, key };
@@ -154,9 +167,17 @@ async function tracesOfKeys(
     select distinct conversation_key, trace_id from span
     where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
       and environment_id = ${chain.environmentId}
-      and conversation_key in (${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`);
-  for (const r of rows.map((x) => z.object({ conversation_key: z.string(), trace_id: z.string() }).parse(x))) {
-    out.set(r.conversation_key, [...(out.get(r.conversation_key) ?? []), r.trace_id]);
+      and conversation_key in (${sql.join(
+        keys.map((k) => sql`${k}`),
+        sql`, `,
+      )})`);
+  for (const r of rows.map((x) =>
+    z.object({ conversation_key: z.string(), trace_id: z.string() }).parse(x),
+  )) {
+    out.set(r.conversation_key, [
+      ...(out.get(r.conversation_key) ?? []),
+      r.trace_id,
+    ]);
   }
   return out;
 }
@@ -166,10 +187,18 @@ async function tracesOfKeys(
  * returned, most turns first, then first retrieval, then id) and the tools (non-retrieval tools,
  * a logical call counted once, most calls first, then name), at most {@link TOPICS_SHOWN} names each.
  */
-async function topicsOf(tx: TenantTx, turns: readonly TurnView[]): Promise<ConversationTopics> {
+async function topicsOf(
+  tx: TenantTx,
+  turns: readonly TurnView[],
+): Promise<ConversationTopics> {
   if (turns.length === 0) return NO_TOPICS;
-  const perTurn = turns.map((t) => ({ t, calls: callsOfTurn(t.trace, t.key.spanId) }));
-  const retrievalCalls = perTurn.flatMap((p) => p.calls.filter((c) => callKindOf(c) === "retrieval"));
+  const perTurn = turns.map((t) => ({
+    t,
+    calls: callsOfTurn(t.trace, t.key.spanId),
+  }));
+  const retrievalCalls = perTurn.flatMap((p) =>
+    p.calls.filter((c) => callKindOf(c) === "retrieval"),
+  );
   const items = await loadItems(tx, retrievalCalls, MAX_ITEMS_PER_CALL);
   const docs = new Map<string, { turns: Set<string>; first: number }>();
   perTurn.forEach(({ t, calls }, order) => {
@@ -186,15 +215,24 @@ async function topicsOf(tx: TenantTx, turns: readonly TurnView[]): Promise<Conve
   const tools = new Map<string, number>();
   for (const { calls } of perTurn) {
     const groups = new Map<string, typeof calls>();
-    for (const c of calls) groups.set(logicalKeyOf(c), [...(groups.get(logicalKeyOf(c)) ?? []), c]);
+    for (const c of calls)
+      groups.set(logicalKeyOf(c), [...(groups.get(logicalKeyOf(c)) ?? []), c]);
     for (const rows of groups.values()) {
-      if (rows.some((r) => callKindOf(r) === "retrieval" || callKindOf(r) === "rerank")) continue;
+      if (
+        rows.some(
+          (r) => callKindOf(r) === "retrieval" || callKindOf(r) === "rerank",
+        )
+      )
+        continue;
       const name = callNameOf(rows[0]!);
       tools.set(name, (tools.get(name) ?? 0) + 1);
     }
   }
   const documents = [...docs]
-    .sort(([a, x], [b, y]) => y.turns.size - x.turns.size || x.first - y.first || (a < b ? -1 : 1))
+    .sort(
+      ([a, x], [b, y]) =>
+        y.turns.size - x.turns.size || x.first - y.first || (a < b ? -1 : 1),
+    )
     .map(([id]) => id);
   const names = [...tools]
     .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))
@@ -218,31 +256,56 @@ export async function conversationFacts(
   kinds: readonly OmissionKind[],
 ): Promise<Map<string, ConversationFacts>> {
   const traceIds = await tracesOfKeys(tx, chain, keys);
-  const traces = await loadDetailTraces(tx, chain, [...traceIds.values()].flat());
+  const traces = await loadDetailTraces(
+    tx,
+    chain,
+    [...traceIds.values()].flat(),
+  );
   const turnsOf = new Map<string, TurnView[]>();
   for (const key of keys) {
     const mine = (traceIds.get(key) ?? []).flatMap((id) => {
       const trace = traces.get(id);
-      return trace === undefined ? [] : turnViewsOf(trace).filter((v) => v.conversationKey === key);
+      return trace === undefined
+        ? []
+        : turnViewsOf(trace).filter((v) => v.conversationKey === key);
     });
     turnsOf.set(key, mine.sort(compareTurns));
   }
-  const omissions = await omissionsOfTurns(tx, chain, [...turnsOf.values()].flat(), kinds);
+  const omissions = await omissionsOfTurns(
+    tx,
+    chain,
+    [...turnsOf.values()].flat(),
+    kinds,
+  );
   const out = new Map<string, ConversationFacts>();
   for (const key of keys) {
     const turns = turnsOf.get(key) ?? [];
     const carriers = (traceIds.get(key) ?? []).flatMap((id) =>
-      (traces.get(id)?.spans ?? []).filter((s) => s.conversationKey === key && s.conversationTitle !== null),
+      (traces.get(id)?.spans ?? []).filter(
+        (s) => s.conversationKey === key && s.conversationTitle !== null,
+      ),
     );
-    const title = carriers.sort((a, b) => b.seq - a.seq)[0]?.conversationTitle ?? null;
-    out.set(key, { key, turns, traces, title, topics: await topicsOf(tx, turns), omissions });
+    const title =
+      carriers.sort((a, b) => b.seq - a.seq)[0]?.conversationTitle ?? null;
+    out.set(key, {
+      key,
+      turns,
+      traces,
+      title,
+      topics: await topicsOf(tx, turns),
+      omissions,
+    });
   }
   return out;
 }
 
 /** Omissions of the conversation by kind (high confidence). */
-export function conversationCounts(facts: ConversationFacts): Map<OmissionKind, number> {
-  return countsByKind(facts.turns.flatMap((t) => facts.omissions.get(t.ref) ?? []));
+export function conversationCounts(
+  facts: ConversationFacts,
+): Map<OmissionKind, number> {
+  return countsByKind(
+    facts.turns.flatMap((t) => facts.omissions.get(t.ref) ?? []),
+  );
 }
 
 /** Conversations of the environment `chain` that match `query`. */
@@ -251,37 +314,76 @@ export async function listConversations(
   chain: LedgerContext,
   query: ConversationsQuery,
 ): Promise<ConversationPage> {
-  const { available: kinds, unavailable } = await conversationOmissionKinds(tx, chain);
-  const empty: ConversationPage = { items: [], nextCursor: null, omissionKindsUnavailable: unavailable };
+  const { available: kinds, unavailable } = await conversationOmissionKinds(
+    tx,
+    chain,
+  );
+  const empty: ConversationPage = {
+    items: [],
+    nextCursor: null,
+    omissionKindsUnavailable: unavailable,
+  };
   // A kind the environment cannot compute lists nothing: its rows would be false.
   if (query.kind !== undefined && !kinds.includes(query.kind)) return empty;
   const available = new Set(kinds);
   let after = query.cursor === undefined ? null : decodePosition(query.cursor);
   const items: ConversationSummary[] = [];
   let exhausted = false;
-  for (let batch = 0; batch < 10 && items.length <= query.limit && !exhausted; batch++) {
-    const cands = await nextCandidates(tx, chain, query, after, query.limit + 1);
+  for (
+    let batch = 0;
+    batch < 10 && items.length <= query.limit && !exhausted;
+    batch++
+  ) {
+    const cands = await nextCandidates(
+      tx,
+      chain,
+      query,
+      after,
+      query.limit + 1,
+    );
     exhausted = cands.length < query.limit + 1;
     if (cands.length === 0) break;
-    const facts = await conversationFacts(tx, chain, cands.map((c) => c.conversation_key), kinds);
+    const facts = await conversationFacts(
+      tx,
+      chain,
+      cands.map((c) => c.conversation_key),
+      kinds,
+    );
     for (const c of cands) {
       const f = facts.get(c.conversation_key)!;
-      after = c.first_seen === null ? after : { first: c.first_seen, key: c.conversation_key };
+      after =
+        c.first_seen === null
+          ? after
+          : { first: c.first_seen, key: c.conversation_key };
       // A candidate holds a match somewhere in a trace; the turns decide.
       if (f.turns.length === 0) continue;
-      if (query.agent !== undefined && !f.turns.some((t) => t.agentId === query.agent)) continue;
-      if (query.user !== undefined && !f.turns.some((t) => t.turn.endUser === query.user)) continue;
+      if (
+        query.agent !== undefined &&
+        !f.turns.some((t) => t.agentId === query.agent)
+      )
+        continue;
+      if (
+        query.user !== undefined &&
+        !f.turns.some((t) => t.turn.endUser === query.user)
+      )
+        continue;
       const counts = conversationCounts(f);
-      if (query.kind !== undefined && (counts.get(query.kind) ?? 0) === 0) continue;
+      if (query.kind !== undefined && (counts.get(query.kind) ?? 0) === 0)
+        continue;
       const first = f.turns[0]!;
       items.push({
         id: conversationRefOf(f.key),
         ref: conversationRefOf(f.key),
         key: f.key,
         agent: agentRefOfTurn(first),
-        principalRef: f.turns.find((t) => t.turn.endUser !== null)?.turn.endUser ?? null,
-        firstSeen: new Date(c.first_seen ?? first.turn.startedAt ?? 0).toISOString(),
-        lastSeen: new Date(c.last_seen ?? first.turn.startedAt ?? 0).toISOString(),
+        principalRef:
+          f.turns.find((t) => t.turn.endUser !== null)?.turn.endUser ?? null,
+        firstSeen: new Date(
+          c.first_seen ?? first.turn.startedAt ?? 0,
+        ).toISOString(),
+        lastSeen: new Date(
+          c.last_seen ?? first.turn.startedAt ?? 0,
+        ).toISOString(),
         turnCount: f.turns.length,
         topics: f.topics,
         title: f.title,
@@ -297,7 +399,12 @@ export async function listConversations(
     items: page,
     nextCursor:
       items.length > query.limit && lastItem !== undefined
-        ? Buffer.from(JSON.stringify([firstSeenText(lastItem.firstSeen, after), lastItem.key])).toString("base64url")
+        ? Buffer.from(
+            JSON.stringify([
+              firstSeenText(lastItem.firstSeen, after),
+              lastItem.key,
+            ]),
+          ).toString("base64url")
         : null,
     omissionKindsUnavailable: unavailable,
   };
@@ -322,14 +429,20 @@ export async function conversationIssueCounts(
   chain: LedgerContext,
   query: ConversationListFilters,
 ): Promise<IssueCounts> {
-  const { available: kinds, unavailable } = await conversationOmissionKinds(tx, chain);
+  const { available: kinds, unavailable } = await conversationOmissionKinds(
+    tx,
+    chain,
+  );
   const stale: UnavailableOmissionKind = {
     kind: "stale_context",
-    reason: "Stale context is not counted per conversation: see the Usage page for its total",
+    reason:
+      "Stale context is not counted per conversation: see the Usage page for its total",
     unlockedBy: null,
   };
   const countable: OmissionKind[] = kinds.filter((k) => k !== "stale_context");
-  const [total] = await tx.execute(sql`select count(*)::int as n from (${candidatesSql(chain, query)}) c`);
+  const [total] = await tx.execute(
+    sql`select count(*)::int as n from (${candidatesSql(chain, query)}) c`,
+  );
   const counts = new Map<OmissionKind, number>();
   if (countable.length > 0) {
     const rows = await tx.execute(sql`
@@ -355,7 +468,10 @@ export async function conversationIssueCounts(
   return {
     conversations: Number((total as { n?: number } | undefined)?.n ?? 0),
     byKind: omissionCountsOf(have, counts),
-    unavailable: [...unavailable.filter((u) => u.kind !== "stale_context"), stale],
+    unavailable: [
+      ...unavailable.filter((u) => u.kind !== "stale_context"),
+      stale,
+    ],
   };
 }
 

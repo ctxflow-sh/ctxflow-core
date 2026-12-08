@@ -46,7 +46,8 @@ export async function conversationContext(
     prevTurnRef: facts.turns[at - 1]?.ref ?? null,
     nextTurnRef: facts.turns[at + 1]?.ref ?? null,
     startedAt: first === null ? null : new Date(first).toISOString(),
-    endedAt: ends.length === 0 ? null : new Date(Math.max(...ends)).toISOString(),
+    endedAt:
+      ends.length === 0 ? null : new Date(Math.max(...ends)).toISOString(),
     firstSeen: iso(open.turn.startedAt) ?? new Date(first ?? 0).toISOString(),
     topics: facts.topics,
     title: facts.title,
@@ -83,4 +84,3 @@ export async function turnNeighbours(
       ),
     );
 }
-

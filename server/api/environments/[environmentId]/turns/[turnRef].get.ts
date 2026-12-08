@@ -127,8 +127,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         document: await sourceVersions(tx, chain, idsOf(false), "document"),
         record: await sourceVersions(tx, chain, idsOf(true), "record"),
       };
-      const callStart = (c: (typeof calls)[number]) =>
-        parseMicros(c.startedAt);
+      const callStart = (c: (typeof calls)[number]) => parseMicros(c.startedAt);
       const subjects: LineageItem[] = flat.map(({ call, row }) => {
         const callT = callStart(call);
         const t = callT ?? parseMicros(view.turn.startedAt);

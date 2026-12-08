@@ -4,7 +4,7 @@
  * (S1-S11, `environment_signal`) are missing is `unavailable`, never 0. Pure function of the
  * database: no state, the caller opens the tenant transaction (`withTenant`, with the project).
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   METRIC_CATALOG,

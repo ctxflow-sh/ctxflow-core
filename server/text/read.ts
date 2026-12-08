@@ -133,7 +133,10 @@ function ownLlmSpans(
   const children = new Map<string, string[]>();
   for (const s of trace.spans) {
     if (s.parentSpanId === null) continue;
-    children.set(s.parentSpanId, [...(children.get(s.parentSpanId) ?? []), s.spanId]);
+    children.set(s.parentSpanId, [
+      ...(children.get(s.parentSpanId) ?? []),
+      s.spanId,
+    ]);
   }
   const out: string[] = [];
   const seen = new Set<string>([root]);
@@ -201,9 +204,10 @@ async function fallbackRole(
  * Exactly the (span seq, key) pairs of the items shown, as two parallel arrays: the item row
  * budget counts nothing else. An item's text sits on the span version of the call that returned it.
  */
-function itemKeyPairs(
-  items: readonly { rank: number; seq: number }[],
-): { pairSeqs: number[]; pairKeys: string[] } {
+function itemKeyPairs(items: readonly { rank: number; seq: number }[]): {
+  pairSeqs: number[];
+  pairKeys: string[];
+} {
   const pairs = new Map<string, { seq: number; key: string }>();
   for (const i of items) {
     for (const key of itemContentKeys(i.rank)) {
@@ -267,62 +271,61 @@ export async function turnText(
     ...inChain(spanText, chain),
     eq(spanText.traceId, found.traceId),
   );
-  const [rootRows, callRows, itemRows, itemMarkers] =
-    await Promise.all([
-      tx
-        .select(ROW)
-        .from(spanText)
-        .where(
-          and(
-            inTrace,
-            eq(spanText.spanId, found.rootSpanId),
-            keyIn([...INPUT_KEYS, ...OUTPUT_KEYS]),
-          ),
+  const [rootRows, callRows, itemRows, itemMarkers] = await Promise.all([
+    tx
+      .select(ROW)
+      .from(spanText)
+      .where(
+        and(
+          inTrace,
+          eq(spanText.spanId, found.rootSpanId),
+          keyIn([...INPUT_KEYS, ...OUTPUT_KEYS]),
         ),
-      calls.length === 0
-        ? []
-        : tx
-            .select(ROW)
-            .from(spanText)
-            .where(
-              and(
-                inTrace,
-                inArray(
-                  spanText.spanId,
-                  calls.map((c) => c.spanId),
-                ),
-                keyIn(CALL_KEYS),
+      ),
+    calls.length === 0
+      ? []
+      : tx
+          .select(ROW)
+          .from(spanText)
+          .where(
+            and(
+              inTrace,
+              inArray(
+                spanText.spanId,
+                calls.map((c) => c.spanId),
               ),
+              keyIn(CALL_KEYS),
             ),
-      itemSeqs.length === 0
-        ? []
-        : tx
-            .select(ROW)
-            .from(spanText)
-            .where(
-              and(
-                inTrace,
-                eq(spanText.location, "span"),
-                sql`(${spanText.seq}, ${spanText.key}) in (select * from unnest(
+          ),
+    itemSeqs.length === 0
+      ? []
+      : tx
+          .select(ROW)
+          .from(spanText)
+          .where(
+            and(
+              inTrace,
+              eq(spanText.location, "span"),
+              sql`(${spanText.seq}, ${spanText.key}) in (select * from unnest(
                 ${sql.param(pairSeqs)}::bigint[], ${sql.param(pairKeys)}::text[]))`,
-              ),
-            )
-            .orderBy(asc(spanText.seq), asc(spanText.id))
-            .limit(MAX_ITEM_ROWS + 1),
-      // The omitted-texts marker of each span that returned items (one per span at most).
-      itemSeqs.length === 0
-        ? []
-        : tx
-            .select(ROW)
-            .from(spanText)
-            .where(
-              and(
-                inTrace,
-                inArray(spanText.seq, itemSeqs),
-                eq(spanText.key, OMITTED_TEXT_KEY),
-              ),
             ),
-    ]);
+          )
+          .orderBy(asc(spanText.seq), asc(spanText.id))
+          .limit(MAX_ITEM_ROWS + 1),
+    // The omitted-texts marker of each span that returned items (one per span at most).
+    itemSeqs.length === 0
+      ? []
+      : tx
+          .select(ROW)
+          .from(spanText)
+          .where(
+            and(
+              inTrace,
+              inArray(spanText.seq, itemSeqs),
+              eq(spanText.key, OMITTED_TEXT_KEY),
+            ),
+          ),
+  ]);
   const root = bySpanKey(rootRows).get(found.rootSpanId);
   const callTexts = bySpanKey(callRows);
   const itemsCut = itemRows.length > MAX_ITEM_ROWS;

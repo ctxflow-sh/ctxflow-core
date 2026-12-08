@@ -28,7 +28,9 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
     const key = parseConversationRef(conversationRef);
     if (key === null) return null;
     const { available } = await conversationOmissionKinds(tx, chain);
-    const facts = (await conversationFacts(tx, chain, [key], available)).get(key);
+    const facts = (await conversationFacts(tx, chain, [key], available)).get(
+      key,
+    );
     if (facts === undefined || facts.turns.length === 0) return null;
     return { facts, available: new Set(available) };
   });
@@ -53,10 +55,15 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
       toTurnSummary(
         t,
         start + n + 1,
-        omissionCountsOf(available, countsByKind(facts.omissions.get(t.ref) ?? [])),
+        omissionCountsOf(
+          available,
+          countsByKind(facts.omissions.get(t.ref) ?? []),
+        ),
       ),
     ),
     nextCursor:
-      last !== undefined && start + limit < facts.turns.length ? last.ref : null,
+      last !== undefined && start + limit < facts.turns.length
+        ? last.ref
+        : null,
   };
 });

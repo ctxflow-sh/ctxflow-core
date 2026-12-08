@@ -1,4 +1,3 @@
-
 /** Encodes the keyset position (time, id) of the last row of a page. */
 export function encodeCursor(time: Date | null, id: number): string {
   return Buffer.from(`${time?.toISOString() ?? ""}|${id}`).toString(
