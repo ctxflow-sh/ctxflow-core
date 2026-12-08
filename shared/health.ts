@@ -166,7 +166,6 @@ export type AttentionItem =
       tool: string;
       calls: number;
       /** The newest turn with a failed call of the tool (the row opens it by `turnRef`). */
-      turnId: number;
       turnRef: string;
     }
   | {
