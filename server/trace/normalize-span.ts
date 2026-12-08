@@ -37,7 +37,12 @@ import {
   type ScopePayload,
   type SpanPayload,
 } from "../normalize/types";
-import { nanoToDate, nanoToTimestamp, nonEmpty } from "../normalize/values";
+import {
+  boundName,
+  nanoToDate,
+  nanoToTimestamp,
+  nonEmpty,
+} from "../normalize/values";
 import { describeError } from "../utils/db-errors";
 import { requestOf, type RequestFacts } from "./request";
 import { readSpanMarks, type SpanMarks } from "./span-marks";
@@ -177,6 +182,11 @@ const isObserved = (e: { origin: "observer" | "pipeline" }): boolean =>
   e.origin === "observer";
 const first = <T>(values: readonly (T | undefined)[]): T | undefined =>
   values.find((v) => v !== undefined);
+/** A name an adapter gave, bounded like a mark; undefined when it is absent or empty. */
+const orBound = (name: string | undefined): string | undefined => {
+  const text = nonEmpty(name);
+  return text === undefined ? undefined : boundName(text);
+};
 const orNull = <T>(value: T | undefined): T | null => value ?? null;
 
 /** Failure logs per window: a hostile body cannot flood the log; the counter keeps counting. */
@@ -277,13 +287,14 @@ function stepColumns(
   const ignored = declared["ignored"];
   return {
     stepKind: orNull(step?.kind),
-    stepName: step?.name ?? marks.stepName,
+    stepName: orBound(step?.name) ?? marks.stepName,
     stepAttempt: step?.attempt ?? marks.stepAttempt,
     stepDerivation: orNull(step?.derivation),
     stepStatus: orNull(step?.status),
-    pipelineRef: step?.pipeline?.ref ?? marks.pipelineRef,
-    pipelineName: step?.pipeline?.name ?? marks.pipelineName,
-    pipelineParentRef: step?.pipeline?.parentRef ?? marks.pipelineParentRef,
+    pipelineRef: nonEmpty(step?.pipeline?.ref) ?? marks.pipelineRef,
+    pipelineName: orBound(step?.pipeline?.name) ?? marks.pipelineName,
+    pipelineParentRef:
+      nonEmpty(step?.pipeline?.parentRef) ?? marks.pipelineParentRef,
     stepVersionLabel: orNull(declaredText(declared, "source_version")),
     stepVersionHash: orNull(declaredText(declared, "source_hash")),
     // As declared (raw, like `step.declared`): a reader bounds it where it joins the event tables.
@@ -501,15 +512,17 @@ export function normalizeSpan(
   const marks = readSpanMarks(spanAttributes);
 
   const columns: SpanColumns = {
+    // `nonEmpty`: an empty adapter value must not hide a mark.
     conversationKey:
-      first(conversations.map((c) => c.conversationKey)) ??
-      turn?.conversationKey ??
+      nonEmpty(first(conversations.map((c) => c.conversationKey))) ??
+      nonEmpty(turn?.conversationKey) ??
       marks.conversationKey,
     conversationTitle:
-      first(conversations.map((c) => c.title)) ?? marks.conversationTitle,
+      nonEmpty(first(conversations.map((c) => c.title))) ??
+      marks.conversationTitle,
     endUserRef:
-      first(principals.map((p) => p.userRef)) ??
-      first(conversations.map((c) => c.userRef)) ??
+      nonEmpty(first(principals.map((p) => p.userRef))) ??
+      nonEmpty(first(conversations.map((c) => c.userRef))) ??
       marks.endUserRef,
     agentKey: orNull(
       first(agents.map((a) => a.serviceName)) ?? turn?.serviceName,

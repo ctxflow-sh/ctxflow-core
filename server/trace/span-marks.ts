@@ -8,9 +8,14 @@ import {
   USER_ID,
 } from "../semconv/generated";
 import { CONVERSATION_TITLE, titleOf } from "../semconv";
-import { attemptOf } from "../normalize/adapters/ctxflow";
+import { boundKey } from "../normalize/keys";
 import type { Attributes } from "../normalize/types";
-import { firstNonEmpty, nonEmpty } from "../normalize/values";
+import {
+  attemptOf,
+  boundName,
+  firstNonEmpty,
+  nonEmpty,
+} from "../normalize/values";
 
 /** Association keys of OpenLLMetry (Traceloop), stamped on every span of the context. */
 const TRACELOOP_SESSION_ID = "traceloop.association.properties.session_id";
@@ -39,6 +44,7 @@ export interface SpanMarks {
  * - end user: `user.id`, `enduser.id`, Traceloop `user_id`;
  * - the pipeline run is `ctxflow.pipeline.id`; a parent equal to the run itself is no parent;
  * - step: `ctxflow.step.name` and a whole `ctxflow.step.attempt` from 1.
+ * - keys are bounded with `boundKey`, names with `boundName`, as the adapters do.
  *
  * The caller merges with the adapters: the value an adapter selected for the span wins, and these
  * marks fill what it left empty. Both read the same keys, so they differ only where an adapter
@@ -47,30 +53,35 @@ export interface SpanMarks {
 export function readSpanMarks(attributes: Attributes): SpanMarks {
   const pipelineRef = nonEmpty(attributes.string(PIPELINE_ID));
   const parent = nonEmpty(attributes.string(PIPELINE_PARENT_ID));
+  const conversation = firstNonEmpty(
+    attributes.string(GEN_AI_CONVERSATION_ID),
+    attributes.string(SESSION_ID),
+    attributes.string(TRACELOOP_SESSION_ID),
+  );
+  const endUser = firstNonEmpty(
+    attributes.string(USER_ID),
+    attributes.string(ENDUSER_ID),
+    attributes.string(TRACELOOP_USER_ID),
+  );
+  const pipelineName = nonEmpty(attributes.string(PIPELINE_NAME));
+  const stepName = nonEmpty(attributes.string(STEP_NAME));
+  // Keys are bounded as the adapters bound them (`boundKey`); the parent is compared with the run first.
   return {
-    conversationKey:
-      firstNonEmpty(
-        attributes.string(GEN_AI_CONVERSATION_ID),
-        attributes.string(SESSION_ID),
-        attributes.string(TRACELOOP_SESSION_ID),
-      ) ?? null,
+    conversationKey: conversation === undefined ? null : boundKey(conversation),
     conversationTitle: titleOf(attributes.string(CONVERSATION_TITLE)) ?? null,
-    endUserRef:
-      firstNonEmpty(
-        attributes.string(USER_ID),
-        attributes.string(ENDUSER_ID),
-        attributes.string(TRACELOOP_USER_ID),
-      ) ?? null,
-    pipelineRef: pipelineRef ?? null,
+    endUserRef: endUser === undefined ? null : boundKey(endUser),
+    pipelineRef: pipelineRef === undefined ? null : boundKey(pipelineRef),
     pipelineName:
-      pipelineRef === undefined
+      pipelineRef === undefined || pipelineName === undefined
         ? null
-        : (nonEmpty(attributes.string(PIPELINE_NAME)) ?? null),
+        : boundName(pipelineName),
     pipelineParentRef:
-      pipelineRef === undefined || parent === pipelineRef
+      pipelineRef === undefined ||
+      parent === undefined ||
+      parent === pipelineRef
         ? null
-        : (parent ?? null),
-    stepName: nonEmpty(attributes.string(STEP_NAME)) ?? null,
+        : boundKey(parent),
+    stepName: stepName === undefined ? null : boundName(stepName),
     stepAttempt: attemptOf(attributes).attempt ?? null,
   };
 }

@@ -50,7 +50,6 @@ import {
   SOURCE_ID,
   SOURCE_VERSION,
   SOURCE_VERSION_SPAN,
-  STEP_ATTEMPT,
   STEP_NAME,
   STEP_TRUNCATED,
   USAGE_SPAN_NAME,
@@ -86,6 +85,7 @@ import {
   statusOfCode,
   DERIVED_HASH_PREFIX,
   SHA256_HEX,
+  attemptOf,
   docIndex,
   firstNonEmpty,
   nonEmpty,
@@ -729,25 +729,6 @@ function pipelineOf(
     ...(name === undefined ? {} : { name }),
     ...(parent === undefined || parent === ref ? {} : { parentRef: parent }),
   };
-}
-
-/** Largest `step.attempt` the integer column stores. */
-const MAX_ATTEMPT = 2_147_483_647;
-
-/**
- * `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number
- * above the column range is not stored and its key is reported in `ignored`.
- */
-export function attemptOf(a: AdapterInput["spanAttributes"]): {
-  attempt?: number;
-  ignored: string[];
-} {
-  const n = a.number(STEP_ATTEMPT);
-  if (n === undefined || !Number.isSafeInteger(n) || n < 1)
-    return { ignored: [] };
-  return n > MAX_ATTEMPT
-    ? { ignored: [STEP_ATTEMPT] }
-    : { attempt: n, ignored: [] };
 }
 
 /**

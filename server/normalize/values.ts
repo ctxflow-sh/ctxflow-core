@@ -3,6 +3,9 @@
  * dialect applies the same bounds.
  */
 
+import { STEP_ATTEMPT } from "../semconv/generated";
+import type { Attributes } from "./types";
+
 /** Documents read per span; a document index at or above this is ignored. */
 const MAX_DOC_INDEX = 10_000;
 
@@ -203,4 +206,30 @@ export function clipUtf8(text: string, maxBytes: number): string {
     out += ch;
   }
   return out + ELLIPSIS;
+}
+
+/** Longest display name (step, pipeline) stored, in UTF-8 bytes: far below the btree row limit. */
+const MAX_NAME_BYTES = 512;
+
+/** A step or pipeline name cut to `MAX_NAME_BYTES`, so an index that holds it never fails on a long value. */
+export const boundName = (name: string): string =>
+  clipUtf8(name, MAX_NAME_BYTES);
+
+/** Largest `step.attempt` the integer column stores. */
+const MAX_ATTEMPT = 2_147_483_647;
+
+/**
+ * `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number
+ * above the column range is not stored and its key is reported in `ignored`.
+ */
+export function attemptOf(a: Attributes): {
+  attempt?: number;
+  ignored: string[];
+} {
+  const n = a.number(STEP_ATTEMPT);
+  if (n === undefined || !Number.isSafeInteger(n) || n < 1)
+    return { ignored: [] };
+  return n > MAX_ATTEMPT
+    ? { ignored: [STEP_ATTEMPT] }
+    : { attempt: n, ignored: [] };
 }
