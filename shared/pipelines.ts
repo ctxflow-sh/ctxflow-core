@@ -22,7 +22,7 @@ export const MAX_RUN_STEPS = 2000;
 /** Params of `GET .../pipelines/:runRef`. */
 export const runParamsSchema = z.object({
   environmentId: z.string().min(1),
-  runRef: z.string().min(1).max(200),
+  runRef: z.string().min(1).max(256),
 });
 
 /** Largest text of a filter value (a name, a worker, a step name, an artifact id). */

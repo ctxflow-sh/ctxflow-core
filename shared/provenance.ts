@@ -18,7 +18,7 @@ export const MAX_EXPANDED_GROUP = 100;
 /** Group keys `expand` takes at once. */
 const MAX_EXPAND_KEYS = 8;
 
-const ref = z.string().min(1).max(200);
+const ref = z.string().min(1).max(256);
 
 /** `expand`: up to `MAX_EXPAND_KEYS` group keys, comma separated. */
 const expandField = z

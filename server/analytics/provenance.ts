@@ -101,19 +101,27 @@ async function stepsNaming(
   chain: LedgerContext,
   wanted: readonly Start[],
   directions: readonly ("input" | "output" | "document")[],
-): Promise<WalkStep[]> {
-  if (wanted.length === 0) return [];
-  const kinds = [...new Set(wanted.map((w) => w.kind))];
-  const refs = [...new Set(wanted.map((w) => w.ref))];
-  const spans = hopRows.parse(
+): Promise<{ steps: WalkStep[]; cut: boolean }> {
+  if (wanted.length === 0) return { steps: [], cut: false };
+  const pairs = sql.join(
+    [...new Map(wanted.map((w) => [`${w.kind}\0${w.ref}`, w])).values()].map(
+      (w) => sql`(${w.kind}, ${w.ref})`,
+    ),
+    sql`, `,
+  );
+  // One row more than the cap tells the cut; the order makes the part kept the same on every read.
+  const found = hopRows.parse(
     await tx.execute(sql`
       select distinct s.trace_id, s.span_id
       from span_artifact_ref r join span s on s.id = r.span_id
-      where ${chainSql("r", chain)} and r.artifact_kind in ${inList(kinds)}
-        and r.artifact_ref in ${inList(refs)} and r.direction in ${inList(directions)}
-      limit ${MAX_HOP_SPANS}`),
+      where ${chainSql("r", chain)} and (r.artifact_kind, r.artifact_ref) in (${pairs})
+        and r.direction in ${inList(directions)}
+      order by s.trace_id, s.span_id
+      limit ${MAX_HOP_SPANS + 1}`),
   );
-  if (spans.length === 0) return [];
+  const cut = found.length > MAX_HOP_SPANS;
+  const spans = found.slice(0, MAX_HOP_SPANS);
+  if (spans.length === 0) return { steps: [], cut };
   const rows = z.array(stepRow).parse(
     await tx.execute(
       stepRowsOf(
@@ -132,12 +140,15 @@ async function stepsNaming(
     chain,
     latest.map((r) => r.id),
   );
-  return latest.flatMap((row) => {
-    const a = artifacts.get(row.id);
-    return a === undefined
-      ? []
-      : [{ row, step: lineageStepOf(row), artifacts: a }];
-  });
+  return {
+    steps: latest.flatMap((row) => {
+      const a = artifacts.get(row.id);
+      return a === undefined
+        ? []
+        : [{ row, step: lineageStepOf(row), artifacts: a }];
+    }),
+    cut,
+  };
 }
 
 /** An edge of the walk, with the ends as versions. */
@@ -239,13 +250,16 @@ async function walk(
   const visited = new Set(starts.map(keyOf));
   let frontier: Start[] = [...starts];
   const back = direction === "backward";
+  let spansCut = false;
   for (let d = 1; d <= depth && frontier.length > 0; d++) {
-    const steps = await stepsNaming(
+    const named = await stepsNaming(
       tx,
       chain,
       frontier,
       back ? ["output"] : ["input", "document"],
     );
+    const steps = named.steps;
+    spansCut ||= named.cut;
     const next: Start[] = [];
     const add = (e: WalkEdge, far: Start | null) => {
       const id = `${e.kind}|${e.step?.row.span_ref ?? ""}|${e.from ? keyOf(e.from) : ""}|${e.to ? keyOf(e.to) : ""}`;
@@ -385,7 +399,7 @@ async function walk(
     frontier = next;
     if (edges.length > MAX_HOPS) return { edges, cut: true };
   }
-  return { edges, cut: false };
+  return { edges, cut: spansCut };
 }
 
 /** A version node of the walk before its facts are read. */
@@ -990,11 +1004,11 @@ async function readConsumers(
   tx: TenantTx,
   chain: LedgerContext,
   versions: ReadonlyMap<string, VersionNode>,
-): Promise<Consumption[]> {
+): Promise<{ items: Consumption[]; cut: boolean }> {
   const nodes = [...versions.entries()].filter(([, n]) =>
     ["chunk", "record"].includes(n.kind),
   );
-  if (nodes.length === 0) return [];
+  if (nodes.length === 0) return { items: [], cut: false };
   const refs = [...new Set(nodes.map(([, n]) => n.ref))];
   const raw = docRows.parse(
     await tx.execute(
@@ -1002,11 +1016,13 @@ async function readConsumers(
         sql`select s.*, d.item_ref, d.kind as doc_kind, d.content_hash, d.text_hash
             from span_document d join span s on s.id = d.span_id
             where ${chainSql("d", chain)} and d.item_ref in ${inList(refs)}
-            limit ${MAX_CONSUMERS * 4}`,
+            order by s.trace_id, s.span_id, d.rank
+            limit ${MAX_CONSUMERS * 4 + 1}`,
         sql`n.id, n.trace_id, n.span_id, n.item_ref, n.doc_kind as kind, n.content_hash, n.text_hash`,
       ),
     ),
   );
+  let cut = raw.length > MAX_CONSUMERS * 4;
   const traceIds = [...new Set(raw.map((r) => r.trace_id))];
   const traces = new Map<
     string,
@@ -1048,9 +1064,12 @@ async function readConsumers(
       turn: node,
       match: hit[1].versionKey !== "" && hash !== null ? "version" : "artifact",
     });
-    if (out.length >= MAX_CONSUMERS) break;
+    if (out.length >= MAX_CONSUMERS) {
+      cut = true;
+      break;
+    }
   }
-  return out;
+  return { items: out, cut };
 }
 
 /** Adds the turns that read the artifacts of the graph, and the consumption edges to them. */
@@ -1084,6 +1103,8 @@ function addConsumptions(
 interface Resolved {
   starts: Start[];
   startsCut: number;
+  /** The start read only part of the steps it needed (a run of more than `MAX_HOP_SPANS` steps). */
+  stepsCut: boolean;
   startMatch: ProvenanceGraph["start"]["match"];
   /** The turn that read the item (items only). */
   itemTurn: Omit<TurnNode, "depth"> | null;
@@ -1093,6 +1114,7 @@ interface Resolved {
 
 const NONE = {
   startsCut: 0,
+  stepsCut: false,
   startMatch: null,
   itemTurn: null,
   readAt: null,
@@ -1244,15 +1266,23 @@ async function runStart(
   chain: LedgerContext,
   runRef: string,
   direction: "backward" | "forward",
-): Promise<{ starts: Start[]; cut: number }> {
-  const rows = z
+): Promise<{ starts: Start[]; cut: number; stepsCut: boolean }> {
+  const all = z
     .array(stepRow)
     .parse(await tx.execute(stepRowsOf(chain, sql`pipeline_ref = ${runRef}`)));
-  if (rows.length === 0) throw notFound("Run");
+  if (all.length === 0) throw notFound("Run");
+  // The steps in start order, the first `MAX_HOP_SPANS`: the same ones on every read.
+  const rows = [...all]
+    .sort(
+      (a, b) =>
+        (a.started_text ?? "").localeCompare(b.started_text ?? "", "en") ||
+        a.span_ref.localeCompare(b.span_ref, "en"),
+    )
+    .slice(0, MAX_HOP_SPANS);
   const artifacts = await loadStepArtifacts(
     tx,
     chain,
-    rows.slice(0, MAX_HOP_SPANS).map((r) => r.id),
+    rows.map((r) => r.id),
   );
   const ins: { step: number; v: Start }[] = [];
   const outs: { step: number; v: Start }[] = [];
@@ -1293,6 +1323,7 @@ async function runStart(
   return {
     starts: sorted.slice(0, MAX_RUN_STARTS),
     cut: Math.max(0, sorted.length - MAX_RUN_STARTS),
+    stepsCut: all.length > MAX_HOP_SPANS,
   };
 }
 
@@ -1308,7 +1339,12 @@ async function resolveStart(
     return { ...NONE, starts: [await artifactStart(tx, chain, query)] };
   }
   const run = await runStart(tx, chain, query.run, direction);
-  return { ...NONE, starts: run.starts, startsCut: run.cut };
+  return {
+    ...NONE,
+    starts: run.starts,
+    startsCut: run.cut,
+    stepsCut: run.stepsCut,
+  };
 }
 
 /**
@@ -1346,7 +1382,7 @@ export async function readProvenance(
   // One level more than `depth` only tells `depthReached`; a limit hit there cuts nothing asked for.
   const walked = await walk(tx, chain, direction, starts, query.depth + 1);
   const inDepth = walked.edges.filter((e) => e.depth <= query.depth);
-  const hopsCut = inDepth.length > MAX_HOPS || walked.cut;
+  let hopsCut = inDepth.length > MAX_HOPS || walked.cut || resolved.stepsCut;
   const rows = inDepth.slice(0, MAX_HOPS);
   const depthReached = walked.edges.some((e) => e.depth > query.depth);
   const graph = graphOfEdges(chain, rows, direction, starts);
@@ -1391,10 +1427,12 @@ export async function readProvenance(
       }
     }
   }
-  const consumed =
+  const read =
     direction === "forward"
       ? await readConsumers(tx, chain, graph.versions)
-      : [];
+      : { items: [], cut: false };
+  const consumed = [...read.items];
+  hopsCut ||= read.cut;
   if (resolved.itemTurn !== null) {
     for (const [id, n] of graph.versions) {
       if (n.start) {

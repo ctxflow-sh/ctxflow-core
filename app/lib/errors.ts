@@ -145,6 +145,24 @@ export function errorStatus(error: unknown): number | null {
   return null;
 }
 
+/** The `data.code` a server error carries (`createError({ data: { code } })`), when it has one. */
+export function errorCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("data" in error)) {
+    return null;
+  }
+  const body = error.data;
+  if (typeof body !== "object" || body === null) return null;
+  // ofetch nests the server body one level: `{ data: { code } }`.
+  const inner =
+    "data" in body && typeof body.data === "object" ? body.data : body;
+  return typeof inner === "object" &&
+    inner !== null &&
+    "code" in inner &&
+    typeof inner.code === "string"
+    ? inner.code
+    : null;
+}
+
 /** True for a request that does not exist or is malformed (404, 400): a page of it is "not found", not a retry. */
 export function isNotFound(error: unknown): boolean {
   const status = errorStatus(error);

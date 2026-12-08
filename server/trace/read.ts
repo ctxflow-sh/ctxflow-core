@@ -18,11 +18,14 @@ import { spanLinkOf } from "./refs";
 import { latestVersionOf } from "./sql";
 
 /**
- * Longest window accepted with `sort=duration_desc`. No index narrows the span table by duration,
- * so the sort reads every row of the window (about 33 s for 31 days on 1M spans, 7 s on 5M).
- * One day stays under a second. Lift this only when a duration index exists.
+ * Longest window accepted with a sort that no index narrows. Only `newest` and `oldest` follow the
+ * received-time index; every other sort (`duration_*`, `name_*`, `service_*`, `status_*` and the
+ * trace sorts `spans_*` and `errors_*`) reads and sorts every row of the window: 33 s for 31 days on
+ * 1M spans (duration), 16.5 s for traces by name on 5M. One day stays under a second. Refused with
+ * the code `sort_window_too_long`; lift it only when an index serves the sort.
  */
-const MAX_DURATION_SORT_WINDOW_MS = 86400000;
+const MAX_UNINDEXED_SORT_WINDOW_MS = 86400000;
+const INDEXED_SORTS: readonly string[] = ["newest", "oldest"];
 const bad = () =>
   createError({ statusCode: 400, statusMessage: "Invalid trace query" });
 const refSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
@@ -189,11 +192,14 @@ export async function prepareTraceQuery(
   const delta = Date.parse(window.to) - Date.parse(window.from);
   if (!Number.isFinite(delta) || delta <= 0 || delta > 31 * 86400000)
     throw bad();
-  if (query.sort === "duration_desc" && delta > MAX_DURATION_SORT_WINDOW_MS)
+  if (
+    !INDEXED_SORTS.includes(query.sort) &&
+    delta > MAX_UNINDEXED_SORT_WINDOW_MS
+  )
     throw createError({
       statusCode: 400,
-      statusMessage: "Sort by duration needs a window of at most 1 day",
-      data: { code: "duration_sort_window_too_long" },
+      statusMessage: "This sort needs a window of at most 1 day",
+      data: { code: "sort_window_too_long" },
     });
   const { value, ref } = await resolveAnchor(
     tx,
@@ -498,8 +504,11 @@ export async function listSpans(
   // for those few spans. Older versions inside the candidates make the page short: read more rows.
   let candidates = (p.limit + 1) * 2;
   let result: Awaited<ReturnType<typeof tx.execute>>;
+  /** More rows exist after the candidates read, and the page is not full. */
+  let more = false;
+  let narrowed: SQL | undefined;
   for (let round = 0; ; round++) {
-    const narrowed = sql`select * from span where ${scope(chain, query, p.window)} and ${receivedBound(query.sort, p)} and ${attributeFilters(query)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${candidates}`;
+    narrowed = sql`select * from span where ${scope(chain, query, p.window)} and ${receivedBound(query.sort, p)} and ${attributeFilters(query)} and ${after(query.sort, value, ref, p)} order by ${order(query.sort, value, ref)} limit ${candidates}`;
     const latest = latestVersionOf(
       narrowed,
       sql`${READ_COLUMNS}, n.tenant_id, n.project_id, n.environment_id, n.seq`,
@@ -507,16 +516,24 @@ export async function listSpans(
     result = await tx.execute(
       sql`select ${spanColumns}, ${value} as "sortValue" from (${latest}) t where not exists (select 1 from span later where later.tenant_id = t.tenant_id and later.project_id = t.project_id and later.environment_id = t.environment_id and later.trace_id = t.trace_id and later.span_id = t.span_id and later.seq > t.seq) order by ${order(query.sort, value, ref)} limit ${p.limit + 1}`,
     );
-    if (result.length > p.limit || round >= 3) break;
+    if (result.length > p.limit) break;
     // Fewer rows than the page: stop when the candidates did not reach their cap.
     const probe = await tx.execute(
       sql`select 1 from (select 1 from span where ${scope(chain, query, p.window)} and ${receivedBound(query.sort, p)} and ${attributeFilters(query)} and ${after(query.sort, value, ref, p)} limit ${candidates + 1}) x offset ${candidates}`,
     );
     if (probe.length === 0) break;
+    if (round >= 3) {
+      more = true;
+      break;
+    }
     candidates *= 4;
   }
   const rows = z.array(spanRow.extend({ sortValue })).parse(result);
-  const resultPage = pageResult(rows, p.limit, p.window, (last) =>
+  const encodeAt = (last: {
+    sortValue: z.infer<typeof sortValue>;
+    traceRef: string;
+    spanRef: string;
+  }) =>
     encode(
       chain,
       "span",
@@ -525,10 +542,29 @@ export async function listSpans(
       makeKey(query.sort, last.sortValue),
       last.traceRef,
       last.spanRef,
-    ),
-  );
+    );
+  const resultPage = pageResult(rows, p.limit, p.window, encodeAt);
+  let nextCursor = resultPage.nextCursor;
+  if (more && nextCursor === null && narrowed !== undefined) {
+    // The rounds ran out before the page was full and rows remain: continue after the last candidate read.
+    const [lastRead] = z
+      .array(
+        z.object({
+          sortValue,
+          traceRef: z.string(),
+          spanRef: z.string(),
+        }),
+      )
+      .parse(
+        await tx.execute(
+          sql`select ${value} as "sortValue", trace_ref as "traceRef", span_ref as "spanRef" from (${narrowed}) c order by ${order(query.sort, value, ref)} offset ${candidates - 1} limit 1`,
+        ),
+      );
+    if (lastRead !== undefined) nextCursor = encodeAt(lastRead);
+  }
   return {
     ...resultPage,
+    nextCursor,
     items: resultPage.items.map((row) => spanRow.parse(row)),
   };
 }

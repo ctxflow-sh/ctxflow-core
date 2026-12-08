@@ -337,13 +337,14 @@ interface ExactFilter {
   notThrough: boolean;
 }
 
-/** SQL failed-step count of a run's carriers, ignoring the retry rule (an upper bound of the failures). */
+/** SQL failed-step count of a run's carriers, ignoring the retry rule (an upper bound of the failures: it counts a failed attempt that a later retry took over, and old versions of a span). */
 const RAW_FAILED = sql`count(*) filter (where ${STEP_SQL} and status = 'error')`;
 
 /**
  * The conditions of the query on the aggregates of one run (`having`), the conditions on its rows
  * (`where`) and what is left to check once the run is read (`exact`). Status is exact only after the
- * retry rule: SQL keeps the runs that may match (`ok` is exact, `failed` is an upper bound).
+ * retry rule: SQL keeps the runs that may match for `failed` (an upper bound); `ok` has no SQL
+ * bound, because a run with a failed attempt that a retry took over is `ok`.
  */
 function runConditions(
   chain: LedgerContext,
@@ -404,7 +405,6 @@ function runConditions(
         break;
     }
   }
-  if (exact.status === "ok") having.push(sql`${RAW_FAILED} = 0`);
   if (exact.status === "failed" || exact.notThrough) {
     having.push(sql`${RAW_FAILED} > 0`);
   }
@@ -480,7 +480,7 @@ async function listRuns(
   let after = query.cursor === undefined ? null : decodeRunCursor(query.cursor);
   const conditions = runConditions(chain, query);
   const needsRows =
-    conditions.exact.status === "failed" || conditions.exact.notThrough;
+    conditions.exact.status !== undefined || conditions.exact.notThrough;
   const take = query.limit + 1;
   const found: { row: RunRow; orderAt: string }[] = [];
   let more = false;
@@ -509,16 +509,23 @@ async function listRuns(
   }
   const page = found.slice(0, query.limit);
   const last = page.at(-1);
-  const hasNext = found.length > query.limit || (more && found.length < take);
+  // A full page continues after its last run. A short page that ran out of rounds continues after
+  // the last run read (found or not), so no run is skipped.
+  const cursorAt =
+    found.length > query.limit && last !== undefined
+      ? { startedAt: last.orderAt, ref: last.row.ref }
+      : more
+        ? after
+        : null;
   const instrumented = await isInstrumented(tx, chain);
   return {
     items: page.map((p) => summaryOf(p.row)),
     nextCursor:
-      hasNext && last !== undefined
-        ? Buffer.from(JSON.stringify([last.orderAt, last.row.ref])).toString(
-            "base64url",
-          )
-        : null,
+      cursorAt === null
+        ? null
+        : Buffer.from(
+            JSON.stringify([cursorAt.startedAt, cursorAt.ref]),
+          ).toString("base64url"),
     instrumented,
   };
 }
@@ -583,6 +590,7 @@ async function listRunGroups(
   );
   const groups = new Map<string, PipelineRunGroup>();
   for (const r of rows.values()) {
+    if (!passes(r, conditions.exact)) continue;
     for (const key of keysOf(r, groupBy)) {
       const known = groups.get(key) ?? {
         key,

@@ -1881,8 +1881,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
           )
         ).groups.map((g) => [g.key, [g.runs, g.failedRuns, g.notThroughRuns]]),
       );
+    // No run without a pipeline id: the two `ingest.upsert` traces are in no group.
     expect(await groups("groupBy=name")).toEqual({
-      "": [2, 0, 0],
       broken: [1, 1, 0],
       mini: [1, 0, 0],
       page: [1, 0, 0],
@@ -1892,7 +1892,6 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(await groups("groupBy=worker")).toEqual({
       svc: [4, 1, 0],
       "dedup-worker": [1, 0, 0],
-      "idx-a": [2, 0, 0],
     });
     expect(await names("groupBy=worker&group=dedup-worker")).toEqual([
       "pdf-ingest",
@@ -1900,13 +1899,13 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(await names("groupBy=worker&group=svc")).toContain("pdf-ingest");
     expect(await groups("groupBy=status")).toEqual({
       failed: [1, 1, 0],
-      ok: [5, 0, 0],
+      ok: [3, 0, 0],
     });
     expect(await names("groupBy=status&group=failed")).toEqual(["broken"]);
-    expect(await names("groupBy=status&group=ok")).toHaveLength(5);
+    expect(await names("groupBy=status&group=ok")).toHaveLength(3);
     expect(await names("groupBy=status&group=notThrough")).toEqual([]);
-    expect(await groups("groupBy=day")).toEqual({ "2027-01-15": [6, 1, 0] });
-    expect(await names("groupBy=day&group=2027-01-15")).toHaveLength(6);
+    expect(await groups("groupBy=day")).toEqual({ "2027-01-15": [4, 1, 0] });
+    expect(await names("groupBy=day&group=2027-01-15")).toHaveLength(4);
     expect(await names("groupBy=day&group=2027-01-16")).toEqual([]);
     expect(await groups("groupBy=worker&q=pdf")).toEqual({
       svc: [1, 0, 0],
@@ -2018,12 +2017,11 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(await groups("groupBy=worker")).toEqual({
       svc: [4, 1, 0],
       "dedup-worker": [1, 0, 0],
-      "idx-a": [2, 0, 0],
     });
     expect(await groups("groupBy=name")).not.toHaveProperty("b-only");
     expect(await groups("groupBy=status")).toEqual({
       failed: [1, 1, 0],
-      ok: [5, 0, 0],
+      ok: [3, 0, 0],
     });
     const factsA = await getJson<PipelineFacets>(
       server,
