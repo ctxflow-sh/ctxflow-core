@@ -43,7 +43,7 @@ import {
   compareTurns,
   loadDetailTraces,
   loadItems,
-  logicalKeyOf,
+  logicalKeys,
   turnViewsOf,
   type DetailTrace,
   type TurnView,
@@ -86,6 +86,12 @@ function candidatesSql(
       where c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId} and c.environment_id = ${chain.environmentId}
         and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = ${query.document})`);
   }
+  // The last activity: the latest start (index only) or, to say whether a conversation overlaps a
+  // range (`active`), the latest end, which needs the heap row of each span of the key.
+  const lastSeen =
+    query.dateMode === "active"
+      ? sql`max(coalesce(s.ended_at, s.started_at))`
+      : sql`max(s.started_at)`;
   const having: SQL[] = [];
   if (query.dateMode === "active") {
     if (query.from !== undefined)
@@ -95,7 +101,7 @@ function candidatesSql(
   }
   if (query.to !== undefined)
     having.push(sql`min(s.started_at) < ${query.to}::timestamptz`);
-  return sql`select s.conversation_key, min(s.started_at) as first_seen, max(s.started_at) as last_seen
+  return sql`select s.conversation_key, min(s.started_at) as first_seen, ${lastSeen} as last_seen
     from span s
     where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
       and s.environment_id = ${chain.environmentId} and s.conversation_key is not null${sql.join(filters)}
@@ -214,9 +220,12 @@ async function topicsOf(
   });
   const tools = new Map<string, number>();
   for (const { calls } of perTurn) {
+    const keys = logicalKeys(calls);
     const groups = new Map<string, typeof calls>();
-    for (const c of calls)
-      groups.set(logicalKeyOf(c), [...(groups.get(logicalKeyOf(c)) ?? []), c]);
+    for (const c of calls) {
+      const k = keys.get(c.spanId) ?? c.spanId;
+      groups.set(k, [...(groups.get(k) ?? []), c]);
+    }
     for (const rows of groups.values()) {
       if (
         rows.some(
