@@ -6,7 +6,7 @@
           {
             "key": "ctxflow.semconv.version",
             "value": {
-              "stringValue": "0.3.1"
+              "stringValue": "0.3.2a0"
             }
           },
           {
@@ -32,32 +32,26 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "",
+              "parentSpanId": "0000000000000004",
               "name": "agent.turn",
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-rag-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-rag-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
                   "key": "openinference.span.kind",
                   "value": {
                     "stringValue": "AGENT"
-                  }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
                   }
                 }
               ]
@@ -69,6 +63,18 @@
               "name": "retrieve",
               "kind": 1,
               "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-rag-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
                 {
                   "key": "ctxflow.retrieval.item_hashes",
                   "value": {
@@ -121,18 +127,6 @@
                         }
                       ]
                     }
-                  }
-                },
-                {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-rag-1"
                   }
                 },
                 {
@@ -200,12 +194,6 @@
                   "value": {
                     "doubleValue": 0.44
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ]
             },
@@ -217,15 +205,15 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-rag-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-rag-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
@@ -257,9 +245,31 @@
                   "value": {
                     "stringValue": "LLM"
                   }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "ctxflow/otel"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000004",
+              "parentSpanId": "",
+              "name": "conversation",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-rag-1"
+                  }
                 },
                 {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-42"
                   }

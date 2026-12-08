@@ -1,6 +1,10 @@
 // Copies the generated semantic-convention files and the SDK conformance golden from
 // ctxflow-edge into server/semconv.
-// Usage: pnpm semconv:sync <ref>   (ref = tag, branch or SHA)
+// Usage:
+//   pnpm semconv:sync <ref>                        ref = tag, branch or SHA, read from GitHub
+//   pnpm semconv:sync --local <path> [--ref <ref>] a local ctxflow-edge checkout or worktree; the files
+//                                                  are read from git at <ref> (default HEAD), so the
+//                                                  result is reproducible and the working tree is ignored
 import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -17,7 +21,6 @@ const MAX_BUFFER = 16 * 1024 * 1024;
 const SOURCES = {
   ts: `${SRC}/generated/ts/semconv.ts`,
   schema: `${SRC}/src/ctxflow_semconv/schema/ctxflow-attributes.schema.json`,
-  keys: `${SRC}/src/ctxflow_semconv/schema/content-keys.json`,
   // The golden of the rag-turn scenario of the SDK conformance (sdk-spec section 7.6).
   ragTurnGolden: "conformance/scenarios/rag-turn.golden.json",
   // The golden of the pipeline scenario (steps, nested pipelines, an agent turn inside a step).
@@ -56,6 +59,34 @@ function gh(endpoint: string, raw: boolean): string {
   }
 }
 
+/** Resolves a ref of a local checkout to its commit sha. */
+function localSha(path: string, ref: string): string {
+  return git(path, ["rev-parse", "--verify", `${ref}^{commit}`]).trim();
+}
+
+/** Runs `git -C <path> ...` and returns stdout; exits with a clear message on failure. */
+function git(path: string, args: readonly string[]): string {
+  try {
+    return execFileSync("git", ["-C", path, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: MAX_BUFFER,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    fail(`git ${args.join(" ")} failed in ${path}: ${detail}`);
+  }
+}
+
+/** Resolves a ref of the GitHub repo to its commit sha. */
+function remoteSha(ref: string): string {
+  const commit = parseJson(
+    "commit response",
+    gh(`repos/${REPO}/commits/${encodeURIComponent(ref)}`, false),
+  );
+  return typeof commit.sha === "string" ? commit.sha : "";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -71,37 +102,45 @@ function parseJson(label: string, text: string): Record<string, unknown> {
   return parsed;
 }
 
-const ref = process.argv[2];
-if (!ref) fail("missing <ref>. Usage: pnpm semconv:sync <tag|branch|sha>");
+const args = process.argv.slice(2);
+const flagValue = (flag: string): string | undefined => {
+  const i = args.indexOf(flag);
+  if (i === -1) return undefined;
+  const value = args[i + 1];
+  if (value === undefined || value.startsWith("--")) {
+    fail(`${flag} needs a value`);
+  }
+  return value;
+};
+const localPath = flagValue("--local");
+const ref =
+  localPath === undefined
+    ? args.find((a) => !a.startsWith("--"))
+    : (flagValue("--ref") ?? "HEAD");
+if (!ref) {
+  fail(
+    "missing <ref>. Usage: pnpm semconv:sync <tag|branch|sha> | --local <path> [--ref <ref>]",
+  );
+}
 // eslint-disable-next-line no-control-regex -- rejects control characters on purpose
 if (/[\u0000-\u001f\u007f]/.test(ref)) fail("ref contains control characters");
 
-const commit = parseJson(
-  "commit response",
-  gh(`repos/${REPO}/commits/${encodeURIComponent(ref)}`, false),
-);
-const sha = commit.sha;
-if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
-  fail("commit response has no valid 40-hex sha");
-}
+const sha =
+  localPath === undefined ? remoteSha(ref) : localSha(resolve(localPath), ref);
+if (!/^[0-9a-f]{40}$/.test(sha)) fail("no valid 40-hex sha");
 
 const fetchAt = (path: string): string =>
-  gh(`repos/${REPO}/contents/${path}?ref=${sha}`, true);
+  localPath === undefined
+    ? gh(`repos/${REPO}/contents/${path}?ref=${sha}`, true)
+    : git(resolve(localPath), ["show", `${sha}:${path}`]);
 const tsBody = fetchAt(SOURCES.ts);
 const schemaBody = fetchAt(SOURCES.schema);
-const keysBody = fetchAt(SOURCES.keys);
 const ragTurnGoldenBody = fetchAt(SOURCES.ragTurnGolden);
 const pipelineGoldenBody = fetchAt(SOURCES.pipelineGolden);
 
-// Validate that the three files agree on one semconv version.
+// Validate that the files agree on one semconv version.
 const version = /SEMCONV_VERSION\s*=\s*"([^"]+)"/.exec(tsBody)?.[1];
 if (!version) fail("SEMCONV_VERSION not found in semconv.ts");
-const keys = parseJson("content-keys.json", keysBody);
-if (keys.semconvVersion !== version) {
-  fail(
-    `content-keys.json semconvVersion (${String(keys.semconvVersion)}) != TS ${version}`,
-  );
-}
 const schema = parseJson("attributes.schema.json", schemaBody);
 if (typeof schema.$id !== "string" || !schema.$id.includes(`:${version}:`)) {
   fail(
@@ -129,7 +168,6 @@ const header = `// Generated by ctxflow-edge (${sha}), do not edit; run pnpm sem
 const files: readonly [string, string][] = [
   ["generated.ts", header + tsBody],
   ["attributes.schema.json", schemaBody],
-  ["content-keys.json", keysBody],
   ["conformance/rag-turn.golden.json", ragTurnGoldenBody],
   ["conformance/pipeline.golden.json", pipelineGoldenBody],
   ["VERSION", `ref: ${ref}\nsha: ${sha}\nsemconv: ${version}\nrepo: ${REPO}\n`],

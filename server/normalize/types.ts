@@ -121,6 +121,19 @@ export class Attributes {
     return this.values.keys();
   }
 
+  /** The value of a key as it arrived; undefined when the key is absent. */
+  raw(key: string): PayloadAnyValue | undefined {
+    return this.values.get(key);
+  }
+
+  /** A copy with `extra` set: a key the copy already has takes the value of `extra`. */
+  with(extra: ReadonlyMap<string, PayloadAnyValue>): Attributes {
+    const copy = new Attributes([]);
+    for (const [key, value] of this.values) copy.values.set(key, value);
+    for (const [key, value] of extra) copy.values.set(key, value);
+    return copy;
+  }
+
   string(key: string): string | undefined {
     return this.values.get(key)?.stringValue;
   }
