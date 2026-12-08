@@ -1,5 +1,20 @@
-import { CONVERSATION_ID, END_USER_ID, TOOL_STATUS } from "../generated.ts";
-import type { Dialect } from "./types.ts";
+import { DERIVED_URL_SOURCE_KEY } from "../../normalize/derived-keys.ts";
+import {
+  CALL_GRAPHQL_TYPE,
+  CALL_HOST,
+  CALL_OPERATION,
+  CALL_PORT,
+  CALL_PROTOCOL,
+  CALL_SCHEME,
+  CALL_STATUS_CODE,
+  CALL_SYSTEM,
+  CALL_TARGET,
+  CALL_TARGET_TEMPLATE,
+  CONVERSATION_ID,
+  END_USER_ID,
+  TOOL_STATUS,
+} from "../generated.ts";
+import type { CompatRow, Dialect } from "./types.ts";
 import { when } from "./types.ts";
 
 /**
@@ -40,13 +55,40 @@ export const content: Dialect["content"] = [
   },
 ];
 
+const HTTP_KEYS = [
+  "http.request.method",
+  "http.method",
+  "url.template",
+  "url.path",
+  "url.scheme",
+  DERIVED_URL_SOURCE_KEY,
+] as const;
+const DB_SYSTEM_KEYS = ["db.system.name", "db.system"] as const;
+const DB_ASKS_KEYS = [
+  "db.operation.name",
+  "db.operation",
+  "db.collection.name",
+  "db.sql.table",
+  "db.query.summary",
+] as const;
+
+/** An HTTP row applies to a span that is not a database span (a database span may carry HTTP keys too). */
+const NOT_DB = DB_SYSTEM_KEYS.map((key) => when.absent(key));
+
+const constant = (value: string): CompatRow["transform"] => ({
+  kind: "const",
+  value,
+});
+
 /**
  * OTel core conventions. `session.id` is the conversation and `user.id` or `enduser.id` the end user. A span with
- * `error.type` failed: its tool call has the status `error`.
+ * `error.type` failed: its tool call has the status `error`, and so does a call it makes.
  *
- * Application calls (HTTP, database, MCP: `http.*`, `url.*`, `db.*`, `server.*`, `mcp.*`, `jsonrpc.*`) have no
- * `ctxflow.call.*` attribute yet. They are not rows of this table: the unpacker reads these OTel core keys itself,
- * as a second native input (see `app-call.ts`).
+ * Application calls (HTTP, database; MCP is in the otel-genai file) become `ctxflow.call.*`. The protocol is the
+ * first row that holds, in this order: a database span (it has a `db.system`; it may carry HTTP keys too), an HTTP
+ * span, a database span with no system. The other call attributes follow the same order, so a database span
+ * never takes its operation or target from HTTP keys. A response status code alone (the ASGI `http send` spans) is
+ * not a call: no row gives a protocol for it. Nothing is content: no query text, URL query, header or argument.
  */
 export const compat: Dialect["compat"] = [
   { source: "session.id", target: CONVERSATION_ID },
@@ -56,8 +98,53 @@ export const compat: Dialect["compat"] = [
     source: "error.type",
     when: [when.present("error.type")],
     target: TOOL_STATUS,
-    transform: { kind: "const", value: "error" },
+    transform: constant("error"),
   },
+  ...DB_SYSTEM_KEYS.map((source): CompatRow => ({
+    source,
+    target: CALL_PROTOCOL,
+    transform: constant("db"),
+  })),
+  ...HTTP_KEYS.map((source): CompatRow => ({
+    source,
+    target: CALL_PROTOCOL,
+    transform: constant("http"),
+  })),
+  ...DB_ASKS_KEYS.map((source): CompatRow => ({
+    source,
+    target: CALL_PROTOCOL,
+    transform: constant("db"),
+  })),
+  // Operation: the HTTP method, else the database verb.
+  { source: "http.request.method", when: NOT_DB, target: CALL_OPERATION },
+  { source: "http.method", when: NOT_DB, target: CALL_OPERATION },
+  { source: "db.operation.name", target: CALL_OPERATION },
+  { source: "db.operation", target: CALL_OPERATION },
+  // Target: the path (HTTP), else the table or query summary (database). The route is the template of a request served.
+  { source: "url.path", when: NOT_DB, target: CALL_TARGET },
+  { source: "db.collection.name", target: CALL_TARGET },
+  { source: "db.sql.table", target: CALL_TARGET },
+  { source: "db.query.summary", target: CALL_TARGET },
+  { source: "url.template", when: NOT_DB, target: CALL_TARGET_TEMPLATE },
+  { source: "http.route", when: NOT_DB, target: CALL_TARGET_TEMPLATE },
+  { source: "server.address", target: CALL_HOST },
+  { source: "net.peer.name", target: CALL_HOST },
+  { source: "server.port", target: CALL_PORT, transform: { kind: "to_int" } },
+  { source: "net.peer.port", target: CALL_PORT, transform: { kind: "to_int" } },
+  { source: "url.scheme", target: CALL_SCHEME },
+  { source: "db.system.name", target: CALL_SYSTEM },
+  { source: "db.system", target: CALL_SYSTEM },
+  {
+    source: "http.response.status_code",
+    target: CALL_STATUS_CODE,
+    transform: { kind: "to_int" },
+  },
+  {
+    source: "http.status_code",
+    target: CALL_STATUS_CODE,
+    transform: { kind: "to_int" },
+  },
+  { source: "graphql.operation.type", target: CALL_GRAPHQL_TYPE },
 ];
 
 export const otel_core: Dialect = {

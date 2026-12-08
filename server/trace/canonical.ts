@@ -77,6 +77,11 @@ function holds(c: Condition, attributes: Attributes): boolean {
   return !hasValue(attributes.raw(c.key));
 }
 
+/** The text of a text or integer value. */
+function scalarText(value: PayloadAnyValue): string | undefined {
+  return value.intValue === undefined ? text(value) : String(value.intValue);
+}
+
 /** A number or a text of digits as a safe non-negative integer. */
 function intOf(value: PayloadAnyValue): number | undefined {
   if (value.intValue !== undefined) return tokenCount(Number(value.intValue));
@@ -121,6 +126,7 @@ function jsonInt(value: PayloadAnyValue, field: string): number | undefined {
 function transformed(
   value: PayloadAnyValue,
   t: Transform | undefined,
+  attributes: Attributes,
 ): PayloadAnyValue | undefined {
   if (t === undefined || t.kind === "copy") {
     return hasValue(value) ? value : undefined;
@@ -128,6 +134,14 @@ function transformed(
   switch (t.kind) {
     case "const":
       return { stringValue: t.value };
+    case "join": {
+      const left = scalarText(value);
+      const other = attributes.raw(t.with);
+      const right = other === undefined ? undefined : scalarText(other);
+      return left === undefined || right === undefined
+        ? undefined
+        : { stringValue: `${left}${t.separator}${right}` };
+    }
     case "to_int": {
       const n = intOf(value);
       return n === undefined ? undefined : { intValue: String(n) };
@@ -185,7 +199,7 @@ function listValue(
   if (found.size === 0) return undefined;
   const items = new Map<number, PayloadAnyValue>();
   for (const [at, value] of found) {
-    const out = transformed(value, row.transform);
+    const out = transformed(value, row.transform, attributes);
     if (out !== undefined) items.set(at, out);
   }
   if (items.size === 0) return undefined;
@@ -208,13 +222,15 @@ function apply(
 ): PayloadAnyValue | undefined {
   if (row.when?.some((c) => !holds(c, attributes)) === true) return undefined;
   if (row.from === "scope") {
-    return transformed({ stringValue: scopeName }, row.transform);
+    return transformed({ stringValue: scopeName }, row.transform, attributes);
   }
   if (row.source.includes("{i}")) return listValue(row, attributes);
   const value = (row.from === "resource" ? resource : attributes).raw(
     row.source,
   );
-  return value === undefined ? undefined : transformed(value, row.transform);
+  return value === undefined
+    ? undefined
+    : transformed(value, row.transform, attributes);
 }
 
 /**
