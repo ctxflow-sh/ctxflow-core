@@ -10,10 +10,6 @@ import {
   type TurnStepContext,
 } from "#shared/agent-read";
 import { versionKey } from "#shared/version-key";
-import {
-  declaredMismatch,
-  parseDeclaredOperation,
-} from "#shared/operation-access";
 import { OMISSION_KINDS } from "#shared/omissions";
 import {
   chunkKey,
@@ -35,14 +31,9 @@ import {
   turnOmissions,
 } from "../../../../analytics/omissions";
 import { conversationContext } from "../../../../analytics/turn-context";
+import { readTurnCalls } from "../../../../analytics/turn-operations";
 import {
   agentRefOfTurn,
-  callKindOf,
-  callNameOf,
-  callsOfTurn,
-  callStatusOf,
-  iso,
-  isToolCallSpan,
   loadItems,
   loadTurn,
   parseMicros,
@@ -102,7 +93,17 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     async (tx, chain) => {
       const view = await loadTurn(tx, chain, turnRef);
       if (view === null) return null;
-      const calls = callsOfTurn(view.trace, view.key.spanId);
+      const activity = await readTurnCalls(
+        tx,
+        chain,
+        view.trace,
+        view.key.spanId,
+        view.turn.step.value,
+      );
+      const calls = activity.calls.flatMap((c) => {
+        const span = view.trace.byId.get(c.id);
+        return span === undefined ? [] : [span];
+      });
       const [items, { omissions, unavailable }, context] = await Promise.all([
         loadItems(tx, calls, MAX_ITEMS_PER_CALL + 1),
         turnOmissions(tx, chain, view),
@@ -160,6 +161,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       ]);
       return {
         view,
+        activity,
         calls,
         items,
         flat,
@@ -178,8 +180,16 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const { view, calls, flat, subjects, evaluated, versions, titles, ordinals } =
-    found;
+  const {
+    view,
+    activity,
+    flat,
+    subjects,
+    evaluated,
+    versions,
+    titles,
+    ordinals,
+  } = found;
   const byCall = new Map<string, ContextItemView[]>();
   flat.forEach(({ call, row }, n) => {
     const sourceId = declaredOf(row.declared, DECLARED_SOURCE_ID);
@@ -213,34 +223,12 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     });
     byCall.set(call.spanId, list);
   });
-  const empty = { operations: [], writes: [], transport: [] };
-  const toolCalls: ToolCallView[] = calls.map((c) => {
-    const declaredOperation =
-      parseDeclaredOperation(c.toolDeclaredOp ?? undefined) ?? null;
-    return {
-      id: c.spanId,
-      spanRef: c.spanId,
-      span: spanLinkOf(environmentId, view.key.traceId, c.spanId),
-      toolName: callNameOf(c),
-      side: c.toolSide ?? "client",
-      kind: callKindOf(c),
-      tool: isToolCallSpan(c),
-      status: callStatusOf(c),
-      pairId: c.pairId,
-      remote: c.toolRemote ?? false,
-      startedAt: iso(c.startedAt),
-      endedAt: iso(c.endedAt),
-      contextItems: byCall.get(c.spanId) ?? [],
-      contextItemsTruncated:
-        (found.items.get(c.spanId)?.length ?? 0) > MAX_ITEMS_PER_CALL,
-      serverName: c.toolServer,
-      // The observed access comes from the call's child operations, which the operations task reads.
-      access: null,
-      declaredOperation,
-      declaredMismatch: declaredMismatch(declaredOperation, null),
-      activity: empty,
-    };
-  });
+  const toolCalls: ToolCallView[] = activity.calls.map((c) => ({
+    ...c,
+    contextItems: byCall.get(c.id) ?? [],
+    contextItemsTruncated:
+      (found.items.get(c.id)?.length ?? 0) > MAX_ITEMS_PER_CALL,
+  }));
   const unavailableKinds = new Set(found.unavailable.map((u) => u.kind));
   const counts = omissionCountsOf(
     new Set(OMISSION_KINDS.filter((k) => !unavailableKinds.has(k))),
@@ -258,9 +246,9 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     principalRef: view.turn.endUser,
     closed: view.turn.endedAt !== null,
     toolCalls,
-    outsideTool: empty,
-    protocolCalls: { count: 0, methods: [], operations: [] },
-    modelTransport: [],
+    outsideTool: activity.outsideTool,
+    protocolCalls: activity.protocolCalls,
+    modelTransport: activity.modelTransport,
     omissions: found.omissions,
     unavailableOmissions: found.unavailable,
   };
