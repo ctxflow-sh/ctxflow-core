@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-  pageQuerySchema,
-  type ConversationTopics,
-  type Page,
-} from "./agent-read";
+import { pageQuerySchema, type Page } from "./agent-read";
 import { agentFilterSchema, metricsQuerySchema } from "./metrics";
 import {
   checkWindow,
@@ -108,8 +104,8 @@ export type ActionSide = "client" | "server";
 
 /** One logical tool call. */
 export interface ActionCall {
-  /** Smallest tool call id of the pair: stable, and the keyset tie-break. */
-  id: number;
+  /** The span ref of the call's first span: stable, and the keyset tie-break. */
+  id: string;
   /** The received span of the call, for the trace explorer. */
   span: SpanLink;
   toolName: string;
@@ -119,28 +115,21 @@ export interface ActionCall {
   remote: boolean;
   /** Sides that reported it, `client` and/or `server`. */
   sides: ActionSide[];
-  /** The user id as received; null when the turn names none (unattributed). */
+  /** The user id as received; null when the call names none (unattributed). */
   userRef: string | null;
-  agentId: number | null;
-  conversationId: number | null;
-  /** Stable id of the conversation for links (`conversation.ref`); null with no conversation. */
+  /** The agent of the call's turn (`AgentRef.id`); null when the call is in no turn. */
+  agentId: string | null;
+  /** Stable id of the conversation for links; null with no conversation. */
   conversationRef: string | null;
-  turnId: number;
-  /** Stable id of the turn for links (`turn.ref`). */
-  turnRef: string;
-  /** Order of the turn inside its conversation (`turn.seq`), the number "Turn N" shows; null when it has none. */
-  turnSeq: number | null;
   /** The conversation id as emitted by the instrumentation; null with no conversation. */
   conversationKey: string | null;
-  /** Raw facts for the conversation name (`displayName`); null with no conversation. */
-  conversationTopics: ConversationTopics | null;
-  /** ISO 8601 first time the conversation was seen; null with no conversation. */
-  conversationFirstSeen: string | null;
-  /** Title the instrumentation declared for the conversation; always null until task 5-2. */
+  /** Title the instrumentation declared for the conversation; null when it declared none. */
   conversationTitle: string | null;
-  /** ISO 8601, event time of the turn. */
+  /** Stable id of the turn for links; null when the call is in no turn. */
+  turnRef: string | null;
+  /** ISO 8601, start of the call. */
   occurredAt: string;
-  /** What the call did, observed (D17): `write` if either side wrote. Null before the replay of an old chain. */
+  /** What the call did, observed (D17): `write` if any operation inside it wrote. */
   access: OperationAccess | null;
   /** Milliseconds from the first start to the last end of the call's sides; null when no span reported them. */
   durationMs: number | null;

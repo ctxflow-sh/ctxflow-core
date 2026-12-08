@@ -16,7 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime, statusHint, statusLabel } from "@/lib/format";
-import { displayName, turnLabel } from "#shared/display-name";
+import { turnLabel } from "#shared/display-name";
 import { formatMs, toolLabel } from "@/lib/turn-view";
 import { spanTo } from "@/lib/trace-links";
 import { Badge } from "@/components/ui/badge";
@@ -32,26 +32,21 @@ import {
 const pathOf = useEnvPathOf();
 const props = defineProps<{
   rows: ActionCall[];
-  /** Link to the turn timeline of a row. */
-  turnTo: (row: ActionCall) => RouteLocationRaw;
+  /** Link to the turn timeline of a call that has a turn. */
+  turnTo: (row: { turnRef: string; id: string }) => RouteLocationRaw;
   /** Link to the conversation of a row; null for a call with none. Without it the id is plain text. */
   conversationTo?: (row: ActionCall) => RouteLocationRaw | null;
 }>();
 
-/** The conversation name of each call by call id; a call with no conversation has none. */
+/** The conversation name of each call by call id: the title the instrumentation declared, else a plain label. */
 const names = computed(
   () =>
     new Map(
-      props.rows.map((a): [number, string | null] => [
+      props.rows.map((a): [string, string | null] => [
         a.id,
-        a.conversationTopics === null || a.conversationFirstSeen === null
+        a.conversationRef === null
           ? null
-          : displayName({
-              kind: "conversation",
-              sdkTitle: a.conversationTitle,
-              topics: a.conversationTopics,
-              startedAt: a.conversationFirstSeen,
-            }).label,
+          : (a.conversationTitle ?? "Conversation"),
       ]),
     ),
 );
@@ -177,11 +172,12 @@ const names = computed(
             class="text-right max-md:col-start-2 max-md:row-start-3"
           >
             <NuxtLink
-              :to="turnTo(a)"
+              v-if="a.turnRef !== null"
+              :to="turnTo({ turnRef: a.turnRef, id: a.id })"
               class="font-mono text-[13px] text-primary hover:underline"
               data-testid="action-turn-link"
             >
-              {{ turnLabel(a.turnSeq) }}
+              {{ turnLabel(null) }}
             </NuxtLink>
             <NuxtLink
               :to="spanTo(pathOf, a.span)"

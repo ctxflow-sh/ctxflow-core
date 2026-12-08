@@ -2439,6 +2439,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       tenant,
       httpSpan({ trace: 2, span: 3, from: 100, to: 300, url: "/v1/loose" }),
     );
+    // Windows read the arrival of a span: make it the event time, as for spans that arrive as they end.
+    await admin`update span set received_at = coalesce(started_at, received_at) where environment_id = ${tenant.environmentId}`;
     const window = "from=2027-01-15T00:00:00.000Z&to=2027-01-16T00:00:00.000Z";
     const groups = await getJson<AppCallsPage>(
       server,
