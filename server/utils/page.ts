@@ -1,5 +1,3 @@
-import type { OmissionCounts, TurnSummary } from "#shared/agent-read";
-import type { turn } from "../db/schema";
 
 /** Encodes the keyset position (time, id) of the last row of a page. */
 export function encodeCursor(time: Date | null, id: number): string {
@@ -84,25 +82,4 @@ export function validCursorTime(time: string): boolean {
     !Number.isNaN(wall.getTime()) &&
     wall.toISOString().slice(0, 19) === time.slice(0, 19).replace(" ", "T")
   );
-}
-
-/** Wire form of a `turn` row. */
-export function toTurnSummary(
-  row: typeof turn.$inferSelect,
-  omissionsByKind: OmissionCounts,
-): TurnSummary {
-  return {
-    id: row.id,
-    ref: row.ref,
-    conversationId: row.conversationId,
-    seq: row.seq,
-    traceId: row.traceId,
-    startedAt: row.startedAt?.toISOString() ?? null,
-    endedAt: row.endedAt?.toISOString() ?? null,
-    tokensIn: row.tokensIn,
-    tokensOut: row.tokensOut,
-    model: row.model,
-    status: row.status,
-    omissionsByKind,
-  };
 }

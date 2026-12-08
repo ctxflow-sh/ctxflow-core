@@ -184,7 +184,7 @@ export function compareTurns(a: TurnView, b: TurnView): number {
   return a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0;
 }
 
-const iso = (t: string | null): string | null =>
+export const iso = (t: string | null): string | null =>
   t === null ? null : new Date(t).toISOString();
 
 /** Wire form of a turn. `seq` is its 1-based place in its conversation. */

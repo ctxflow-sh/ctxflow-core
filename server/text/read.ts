@@ -18,16 +18,16 @@ import type {
   ToolCallText,
   TurnText,
 } from "#shared/turn-text";
-import { contextItem, project, spanText, toolCall, turn } from "../db/schema";
+import { project, spanText } from "../db/schema";
 import { inChain } from "../analytics/slice";
-import { OMITTED_TEXT_KEY, STATUS_MESSAGE_KEY } from "../ingest/text";
 import {
-  traceSpanTree,
-  type LedgerContext,
-  type TraceSpanNode,
-} from "../ledger";
-import { LLM_OPERATIONS } from "../normalize/adapters/otel-genai";
-import { GEN_AI_OPERATION } from "../semconv/generated";
+  callsOfTurn,
+  loadItems,
+  type DetailTrace,
+  type TurnView,
+} from "../analytics/turns";
+import { OMITTED_TEXT_KEY, STATUS_MESSAGE_KEY } from "../ingest/text";
+import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { INPUT_KEYS, OUTPUT_KEYS, itemContentKeys } from "./roles";
 
@@ -88,13 +88,6 @@ function keyIn(keys: readonly string[]): SQL {
   ) as SQL;
 }
 
-/** The order of the calls in the turn detail: start of the span, then arrival, then id. */
-const CALL_ORDER = [
-  sql`${toolCall.startedAt} asc nulls last`,
-  sql`${toolCall.evidenceIds}[1] asc`,
-  asc(toolCall.id),
-];
-
 const CALL_KEYS = [...INPUT_KEYS, ...OUTPUT_KEYS, STATUS_MESSAGE_KEY];
 
 /** Rows by span, then key; a span sent twice is stored twice and its latest copy wins. */
@@ -128,33 +121,28 @@ function pick(
     : null;
 }
 
-/** Marks of an LLM call: OpenInference span kind LLM, or a GenAI model operation. */
-const LLM_MARKS = [
-  { key: "openinference.span.kind", values: ["LLM"] },
-  { key: GEN_AI_OPERATION, values: [...LLM_OPERATIONS] },
-];
-
 /**
- * The LLM calls of the turn: descendants of `root` (not itself) that carry an LLM mark, outside
- * every tool call of the turn and its subtree.
+ * The LLM calls of the turn: descendants of `root` (not itself) that are LLM spans, outside every
+ * tool call of the turn and its subtree.
  */
 function ownLlmSpans(
-  tree: Map<string, TraceSpanNode>,
+  trace: DetailTrace,
   root: string,
   calls: ReadonlySet<string>,
 ): string[] {
   const children = new Map<string, string[]>();
-  for (const [span, { parent }] of tree) {
-    children.set(parent, [...(children.get(parent) ?? []), span]);
+  for (const s of trace.spans) {
+    if (s.parentSpanId === null) continue;
+    children.set(s.parentSpanId, [...(children.get(s.parentSpanId) ?? []), s.spanId]);
   }
   const out: string[] = [];
   const seen = new Set<string>([root]);
   const queue = [...(children.get(root) ?? [])];
-  for (let span = queue.shift(); span !== undefined; span = queue.shift()) {
-    if (calls.has(span) || seen.has(span)) continue;
-    seen.add(span);
-    if (tree.get(span)?.marked === true) out.push(span);
-    queue.push(...(children.get(span) ?? []));
+  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    if (calls.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    if (trace.byId.get(id)?.llmOperation != null) out.push(id);
+    queue.push(...(children.get(id) ?? []));
   }
   return out;
 }
@@ -211,17 +199,15 @@ async function fallbackRole(
 
 /**
  * Exactly the (span seq, key) pairs of the items shown, as two parallel arrays: the item row
- * budget counts nothing else.
+ * budget counts nothing else. An item's text sits on the span version of the call that returned it.
  */
 function itemKeyPairs(
-  items: readonly { rank: number; evidenceIds: number[] }[],
+  items: readonly { rank: number; seq: number }[],
 ): { pairSeqs: number[]; pairKeys: string[] } {
   const pairs = new Map<string, { seq: number; key: string }>();
   for (const i of items) {
-    for (const seq of i.evidenceIds) {
-      for (const key of itemContentKeys(i.rank)) {
-        pairs.set(`${seq}|${key}`, { seq, key });
-      }
+    for (const key of itemContentKeys(i.rank)) {
+      pairs.set(`${i.seq}|${key}`, { seq: i.seq, key });
     }
   }
   const all = [...pairs.values()];
@@ -239,46 +225,17 @@ function bySeqKey(rows: readonly TextRow[]): Map<number, Map<string, TextRow>> {
   return out;
 }
 
-/** The text of turn `turnId` of `chain`, or null when the chain has no such turn. */
+/** The text of the turn `turn` of `chain`, or null when the project is gone. */
 export async function turnText(
   tx: TenantTx,
   chain: LedgerContext,
-  turnId: number,
+  turn: TurnView,
 ): Promise<TurnText | null> {
-  // Stage 1: the turn, the calls shown, their items and the settings (one round trip).
-  const ofTurn = and(...inChain(toolCall, chain), eq(toolCall.turnId, turnId));
-  const shownCalls = tx
-    .select({ id: toolCall.id })
-    .from(toolCall)
-    .where(ofTurn)
-    .orderBy(...CALL_ORDER)
-    .limit(MAX_TEXT_CALLS);
-  const [[found], allCalls, everyCall, items, [settings]] = await Promise.all([
-    tx
-      .select({ traceId: turn.traceId, rootSpanId: turn.rootSpanId })
-      .from(turn)
-      .where(and(...inChain(turn, chain), eq(turn.id, turnId))),
-    tx
-      .select({ id: toolCall.id, spanRef: toolCall.spanRef })
-      .from(toolCall)
-      .where(ofTurn)
-      .orderBy(...CALL_ORDER)
-      .limit(MAX_TEXT_CALLS + 1),
-    tx.select({ spanRef: toolCall.spanRef }).from(toolCall).where(ofTurn),
-    tx
-      .select({
-        toolCallId: contextItem.toolCallId,
-        rank: contextItem.rank,
-        evidenceIds: contextItem.evidenceIds,
-      })
-      .from(contextItem)
-      .where(
-        and(
-          ...inChain(contextItem, chain),
-          inArray(contextItem.toolCallId, shownCalls),
-        ),
-      )
-      .orderBy(asc(contextItem.toolCallId), asc(contextItem.rank)),
+  const found = { traceId: turn.key.traceId, rootSpanId: turn.key.spanId };
+  const everyCall = callsOfTurn(turn.trace, turn.key.spanId);
+  const calls = everyCall.slice(0, MAX_TEXT_CALLS);
+  const [itemsByCall, [settings]] = await Promise.all([
+    loadItems(tx, calls, MAX_ITEMS_PER_CALL),
     tx
       .select({
         storeText: project.storeText,
@@ -292,17 +249,17 @@ export async function turnText(
         ),
       ),
   ]);
-  if (found === undefined || settings === undefined) return null;
-  const calls = allCalls.slice(0, MAX_TEXT_CALLS);
+  if (settings === undefined) return null;
   // Every tool call of the turn, shown or not: their spans are never the prompt or the answer.
-  const callSpans = new Set(everyCall.map((c) => c.spanRef));
-  const perCallCount = new Map<number, number>();
-  const shownItems = items.filter((i) => {
-    const n = (perCallCount.get(i.toolCallId) ?? 0) + 1;
-    perCallCount.set(i.toolCallId, n);
-    return n <= MAX_ITEMS_PER_CALL;
-  });
-  const itemSeqs = [...new Set(shownItems.flatMap((i) => i.evidenceIds))];
+  const callSpans = new Set(everyCall.map((c) => c.spanId));
+  const shownItems = calls.flatMap((c) =>
+    (itemsByCall.get(c.spanId) ?? []).map((i) => ({
+      toolCallId: c.spanId,
+      rank: i.rank,
+      seq: c.seq,
+    })),
+  );
+  const itemSeqs = [...new Set(shownItems.map((i) => i.seq))];
   const { pairSeqs, pairKeys } = itemKeyPairs(shownItems);
 
   // Stage 2: the rows the turn shows, by span and key, and the spans of the trace.
@@ -310,7 +267,7 @@ export async function turnText(
     ...inChain(spanText, chain),
     eq(spanText.traceId, found.traceId),
   );
-  const [rootRows, callRows, itemRows, itemMarkers, parents] =
+  const [rootRows, callRows, itemRows, itemMarkers] =
     await Promise.all([
       tx
         .select(ROW)
@@ -332,7 +289,7 @@ export async function turnText(
                 inTrace,
                 inArray(
                   spanText.spanId,
-                  calls.map((c) => c.spanRef),
+                  calls.map((c) => c.spanId),
                 ),
                 keyIn(CALL_KEYS),
               ),
@@ -365,7 +322,6 @@ export async function turnText(
                 eq(spanText.key, OMITTED_TEXT_KEY),
               ),
             ),
-      traceSpanTree(tx, chain, found.traceId, LLM_MARKS),
     ]);
   const root = bySpanKey(rootRows).get(found.rootSpanId);
   const callTexts = bySpanKey(callRows);
@@ -377,7 +333,7 @@ export async function turnText(
   ]);
 
   // Stage 3, only when the root lacks them: from the turn's own spans.
-  const own = ownLlmSpans(parents, found.rootSpanId, callSpans);
+  const own = ownLlmSpans(turn.trace, found.rootSpanId, callSpans);
   const prompt =
     pick(root, INPUT_KEYS) ?? (await fallbackRole(tx, inTrace, own, "input"));
   const answer =
@@ -385,26 +341,24 @@ export async function turnText(
 
   const itemFound = (item: (typeof shownItems)[number]): Found => {
     const keys = itemContentKeys(item.rank);
-    for (const seq of item.evidenceIds) {
-      const row = pick(itemBySeq.get(seq), keys);
-      if (row !== null) return row;
-    }
+    const row = pick(itemBySeq.get(item.seq), keys);
+    if (row !== null) return row;
     return itemsCut ? "unread" : null;
   };
-  const perCall = new Map<number, { rank: number; row: Found }[]>();
+  const perCall = new Map<string, { rank: number; row: Found }[]>();
   for (const item of shownItems) {
     const list = perCall.get(item.toolCallId) ?? [];
     list.push({ rank: item.rank, row: itemFound(item) });
     perCall.set(item.toolCallId, list);
   }
   const shownCallsRows = calls.map((c) => {
-    const texts = callTexts.get(c.spanRef);
+    const texts = callTexts.get(c.spanId);
     return {
-      id: c.id,
+      id: c.spanId,
       input: pick(texts, INPUT_KEYS),
       output: pick(texts, OUTPUT_KEYS),
       error: pick(texts, [STATUS_MESSAGE_KEY]),
-      items: perCall.get(c.id) ?? [],
+      items: perCall.get(c.spanId) ?? [],
     };
   });
 
@@ -471,6 +425,6 @@ export async function turnText(
     prompt: view(prompt),
     answer: view(answer),
     toolCalls,
-    toolCallsTruncated: allCalls.length > MAX_TEXT_CALLS,
+    toolCallsTruncated: everyCall.length > MAX_TEXT_CALLS,
   };
 }
