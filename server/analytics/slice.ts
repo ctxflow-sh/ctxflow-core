@@ -26,24 +26,36 @@ export type SpanSlice = Pick<MetricsQuery, "from" | "to" | "agent"> & {
   user?: string | undefined;
 };
 
+/** An SQL alias (a constant of the caller, never user text) as a prefix of a column. */
+const col = (alias: string, column: string): SQL =>
+  sql.raw(`${alias}.${column}`);
+
 /**
  * The id of the agent of a turn span: its `agent_name`, else its `agent_key` (the service that ran
- * it). An agent has no row; this text is its id. Unqualified columns.
+ * it). An agent has no row; this text is its id. It is the same value as `TraceTurn.agent`
+ * (`labelTrace`).
  */
-export const AGENT_ID_SQL = sql.raw("coalesce(agent_name, agent_key)");
-
-/**
- * A turn span of the agent `agent`. `turn_kind = 'agent'` is the first term of the predicate of
- * index I1 (`span_activity_received_idx`), so the planner can narrow with it. Columns are
- * unqualified: use it where `span` is the only table in scope.
- */
-export function agentTurnPredicate(agent: string): SQL {
-  return sql`(turn_kind = 'agent' and ${AGENT_ID_SQL} = ${agent})`;
+export function agentIdSql(alias: string): SQL {
+  return sql`coalesce(${col(alias, "agent_name")}, ${col(alias, "agent_key")})`;
 }
 
-/** A span that names the end user `user` (`end_user_ref`). Unqualified columns, like the others. */
-export function endUserPredicate(user: string): SQL {
-  return sql`end_user_ref = ${user}`;
+/**
+ * THE definition of "turn span of an agent", for every SQL read: an agent span (`turn_kind =
+ * 'agent'`, the first term of index I1, `span_activity_received_idx`) whose direct parent is not an
+ * agent or a tool span (rule P3 of `labelTrace`: that one is a sub-agent). With `agent`, only the
+ * agent with that id (`agentIdSql`). `alias` is the alias of the `span` row it tests.
+ */
+export function agentTurnSpan(alias: string, agent?: string): SQL {
+  const a = (c: string) => col(alias, c);
+  const parent = sql`not exists (select 1 from span p where p.tenant_id = ${a("tenant_id")} and p.project_id = ${a("project_id")} and p.environment_id = ${a("environment_id")} and p.trace_id = ${a("trace_id")} and p.span_id = ${a("parent_span_id")} and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null))`;
+  return agent === undefined
+    ? sql`(${a("turn_kind")} = 'agent' and ${parent})`
+    : sql`(${a("turn_kind")} = 'agent' and ${agentIdSql(alias)} = ${agent} and ${parent})`;
+}
+
+/** A span of the alias `alias` that names the end user `user` (`end_user_ref`). */
+export function endUserSpan(alias: string, user: string): SQL {
+  return sql`${col(alias, "end_user_ref")} = ${user}`;
 }
 
 /**
@@ -63,52 +75,67 @@ export function spanWindowFilters(
 }
 
 /**
- * Predicate "this span is in a trace that has a span matching `predicate`". The inner query
- * narrows first (chain and window, on the window index) and the outer one reads only the traces it
- * found. `predicate` has unqualified column names, which bind to the inner `span`.
+ * Predicate "the trace of this span has a span matching `matches`". The inner query narrows first
+ * (chain and window, on the window index) and the outer one reads only the traces it found.
+ * `traceId` is the trace id column of the outer query (qualified when the outer query joins other
+ * tables); `matches` gets the alias of the inner `span` row.
+ *
+ * It finds CANDIDATE traces: a trace with several turns (agents, users) can hold a match for one
+ * turn and be read for another. Refine per turn with {@link turnInSlice} on the turns `labelTrace`
+ * returns.
  */
 export function inTracesWhere(
   chain: LedgerContext,
   query: Pick<MetricsQuery, "from" | "to">,
-  predicate: SQL,
+  traceId: SQL,
+  matches: (alias: string) => SQL,
 ): SQL {
   const window: SQL[] = [];
   if (query.from !== undefined)
-    window.push(sql` and received_at >= ${query.from}::timestamptz`);
+    window.push(sql` and m.received_at >= ${query.from}::timestamptz`);
   if (query.to !== undefined)
-    window.push(sql` and received_at < ${query.to}::timestamptz`);
-  return sql`trace_id in (select trace_id from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId}${sql.join(window)} and ${predicate})`;
+    window.push(sql` and m.received_at < ${query.to}::timestamptz`);
+  return sql`${traceId} in (select m.trace_id from span m where m.tenant_id = ${chain.tenantId} and m.project_id = ${chain.projectId} and m.environment_id = ${chain.environmentId}${sql.join(window)} and ${matches("m")})`;
 }
 
 /**
  * Filters of `span` for a slice: the chain key, the window and, when set, the agent and the end
- * user, each as a narrowing to the traces that hold a matching span (`inTracesWhere`). That is
- * exact for a trace with one agent and one user. A trace with several turns is refined per turn
- * with {@link turnInSlice} on the turns `labelTrace` returns.
+ * user, each as a narrowing to the traces that hold a matching span (`inTracesWhere`).
+ *
+ * THESE ARE CANDIDATE TRACES, not the turns of the slice. A trace with several turns can match
+ * through one and be read for another, and `end_user_ref` can sit on a non-turn span. A reader
+ * that returns turns, or counts per turn, must run `labelTrace` on what it reads and keep only the
+ * turns for which {@link turnInSlice} is true.
  */
 export function spanSliceFilters(
   chain: LedgerContext,
   query: SpanSlice,
 ): SQL[] {
   const filters = spanWindowFilters(chain, query);
-  if (query.agent !== undefined)
-    filters.push(inTracesWhere(chain, query, agentTurnPredicate(query.agent)));
-  if (query.user !== undefined)
-    filters.push(inTracesWhere(chain, query, endUserPredicate(query.user)));
+  const traceId = sql.raw("span.trace_id");
+  const { agent, user } = query;
+  if (agent !== undefined)
+    filters.push(
+      inTracesWhere(chain, query, traceId, (m) => agentTurnSpan(m, agent)),
+    );
+  if (user !== undefined)
+    filters.push(
+      inTracesWhere(chain, query, traceId, (m) => endUserSpan(m, user)),
+    );
   return filters;
 }
 
 /**
- * True when the turn belongs to the agent and the user of the slice (`labelTrace` semantics).
- * `agent` is the id of the turn's agent (`LabeledTrace.agentOf`).
+ * True when the turn is in the slice: its agent (`TraceTurn.agent`, the agent id) and its end user
+ * are the ones asked for. The exact test that follows the candidate narrowing of
+ * {@link spanSliceFilters}.
  */
 export function turnInSlice(
-  turn: Pick<TraceTurn, "endUser">,
-  agent: string | null,
+  turn: Pick<TraceTurn, "agent" | "endUser">,
   query: Pick<SpanSlice, "agent" | "user">,
 ): boolean {
   return (
-    (query.agent === undefined || agent === query.agent) &&
+    (query.agent === undefined || turn.agent === query.agent) &&
     (query.user === undefined || turn.endUser === query.user)
   );
 }
@@ -122,18 +149,25 @@ export function agentRefOf(
   return { id, serviceName: serviceName ?? id, name };
 }
 
-/** Throws 404 unless the environment `chain` has a turn span of the agent `agent`. */
+/**
+ * Throws 404 unless the environment `chain` has a turn span of the agent `agent` (`agentTurnSpan`)
+ * received in the window `[from, to)` of the slice. The window narrows first, on index I1.
+ */
 export async function requireAgent(
   tx: TenantTx,
   chain: LedgerContext,
   agent: string,
+  window: Pick<MetricsQuery, "from" | "to">,
 ): Promise<void> {
-  const [found] = await tx
-    .select({ one: sql<number>`1` })
-    .from(span)
-    .where(and(...inChain(span, chain), agentTurnPredicate(agent)))
-    .limit(1);
-  if (found === undefined) {
+  const bounds: SQL[] = [];
+  if (window.from !== undefined)
+    bounds.push(sql` and s.received_at >= ${window.from}::timestamptz`);
+  if (window.to !== undefined)
+    bounds.push(sql` and s.received_at < ${window.to}::timestamptz`);
+  const found = await tx.execute(
+    sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}${sql.join(bounds)} and ${agentTurnSpan("s", agent)} limit 1`,
+  );
+  if (found.length === 0) {
     throw createError({ statusCode: 404, statusMessage: "Agent not found" });
   }
 }

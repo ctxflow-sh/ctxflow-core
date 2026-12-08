@@ -18,10 +18,6 @@ const view = await useEnvironmentView();
 useHead({ title: () => `Conversations · ${view.environment.name} · ctxflow` });
 const eid = encodeURIComponent(view.environmentId);
 
-const { data: agents } = await useFetch(`/api/environments/${eid}/agents`, {
-  default: () => [],
-});
-
 const route = useRoute();
 const router = useRouter();
 const listQuery = useConversationsListQuery(view.environmentId);
@@ -113,6 +109,16 @@ const range = computed(() => {
         to: to === "" ? undefined : toIso,
         invalid: false as const,
       };
+});
+
+/** The agents seen in the range of the page: the options of the agent filter. */
+const agentsQuery = computed(() => ({
+  from: range.value.invalid ? undefined : range.value.from,
+  to: range.value.invalid ? undefined : range.value.to,
+}));
+const { data: agents } = await useFetch(`/api/environments/${eid}/agents`, {
+  query: agentsQuery,
+  default: () => [],
 });
 
 /** Cursor of the page shown; a filter change drops it (back to the newest page). */
