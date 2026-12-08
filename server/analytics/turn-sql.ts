@@ -47,7 +47,7 @@ act as materialized (
   select distinct on (s.trace_id, s.span_id)
          s.id, s.seq, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.status, s.turn_kind,
          s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.pair_id,
-         s.agent_name, s.agent_key, s.conversation_key, s.end_user_ref
+         s.agent_name, s.agent_key, s.service_name, s.conversation_key, s.end_user_ref
   from span s
   where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
     and s.environment_id = ${chain.environmentId}${sql.join(window)}${candidate}
@@ -55,7 +55,7 @@ act as materialized (
   order by s.trace_id, s.span_id, s.seq desc),
 agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn
+         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
   from act a
   where a.turn_kind = 'agent'
     and not exists (select 1 from act p where p.trace_id = a.trace_id and p.span_id = a.parent_span_id
@@ -63,7 +63,9 @@ agent_turn as (
 turns as (
   select * from agent_turn
   union all
-  select a.trace_id, null::text, min(a.started_at), null::text, true
+  select a.trace_id, null::text, min(a.started_at), null::text, true,
+         (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
+         null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 calls as (
@@ -81,7 +83,7 @@ calls as (
     limit 1) t
   where a.tool_name is not null or a.tool_kind is not null),
 tstat as (
-  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn,
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
          coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
          coalesce(bool_or(c.is_tool), false) as has_action,
          coalesce(bool_or(c.side = 'client'), false) as has_client,
@@ -93,7 +95,7 @@ tstat as (
          exists (select 1 from act x where x.trace_id = t.trace_id and x.conversation_key is not null) as has_conversation,
          exists (select 1 from act x where x.trace_id = t.trace_id and x.end_user_ref is not null) as has_user
   from turns t left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
-  group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn)`;
+  group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service)`;
 }
 
 /** `and <alias>.agent = $agent` when the slice has an agent; else nothing. `alias` is a constant of the caller. */
