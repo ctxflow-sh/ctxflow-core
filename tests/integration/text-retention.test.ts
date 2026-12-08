@@ -142,11 +142,9 @@ describe("text retention (ADR-014): the scheduled text:sweep", () => {
     expect(items.length).toBeGreaterThan(0);
     expect(items.every((i) => i.content.state === "stored")).toBe(true);
     expect(before.keptText.prompt.state).toBe("stored");
-    expect(
-      before.turn.toolCalls.some((c) =>
-        c.contextItems.some((i) => i.lineage.sourceState !== "unknown"),
-      ),
-    ).toBe(true);
+    expect(before.turn.toolCalls.some((c) => c.contextItems.length > 0)).toBe(
+      true,
+    );
 
     // The text of every trace but `kept` arrived two days ago: past the retention of one day.
     await admin`

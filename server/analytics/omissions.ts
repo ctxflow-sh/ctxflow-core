@@ -51,7 +51,7 @@ import {
   isToolCallSpan,
   loadDetailTraces,
   loadItems,
-  logicalKeyOf,
+  logicalKeys,
   parseMicros,
   turnViewsOf,
   type DetailSpan,
@@ -253,11 +253,17 @@ function omissionsOfTurn(
   const out: Omission[] = [];
   const hasRetrieval = calls.some((c) => callKindOf(c) === "retrieval");
   const hasClient = calls.some((c) => (c.toolSide ?? "client") === "client");
+  const pairKeys = logicalKeys(calls);
   const hasUnlinked = calls.some(
     (c) =>
       (c.toolSide ?? "client") === "client" &&
       c.toolRemote === true &&
-      !calls.some((s) => s.pairId === c.pairId && s.toolSide === "server"),
+      !calls.some(
+        (s) =>
+          s.toolSide === "server" &&
+          s !== c &&
+          pairKeys.get(s.spanId) === pairKeys.get(c.spanId),
+      ),
   );
   if (
     !hasRetrieval &&
@@ -282,9 +288,10 @@ function omissionsOfTurn(
       },
     });
   }
+  const keys = logicalKeys(calls);
   const groups = new Map<string, DetailSpan[]>();
   for (const c of calls) {
-    const key = logicalKeyOf(c);
+    const key = keys.get(c.spanId) ?? c.spanId;
     groups.set(key, [...(groups.get(key) ?? []), c]);
   }
   for (const [subject, rows] of groups) {

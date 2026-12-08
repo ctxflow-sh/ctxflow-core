@@ -43,7 +43,7 @@ import {
   compareTurns,
   loadDetailTraces,
   loadItems,
-  logicalKeyOf,
+  logicalKeys,
   turnViewsOf,
   type DetailTrace,
   type TurnView,
@@ -214,9 +214,12 @@ async function topicsOf(
   });
   const tools = new Map<string, number>();
   for (const { calls } of perTurn) {
+    const keys = logicalKeys(calls);
     const groups = new Map<string, typeof calls>();
-    for (const c of calls)
-      groups.set(logicalKeyOf(c), [...(groups.get(logicalKeyOf(c)) ?? []), c]);
+    for (const c of calls) {
+      const k = keys.get(c.spanId) ?? c.spanId;
+      groups.set(k, [...(groups.get(k) ?? []), c]);
+    }
     for (const rows of groups.values()) {
       if (
         rows.some(

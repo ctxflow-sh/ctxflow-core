@@ -247,7 +247,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     expect(stale.items[0]).toMatchObject({
       kind: "stale_context",
       reasonCode: "version_mismatch",
-      turnId: row?.id,
+      turnRef: detail.ref,
     });
 
     // The provenance graph (7-1): the write is a step whose outputs are the record versions, and

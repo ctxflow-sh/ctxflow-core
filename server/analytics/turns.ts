@@ -298,9 +298,37 @@ export function isToolCallSpan(s: DetailSpan): boolean {
   );
 }
 
-/** The key of a logical call: a client and server pair counts once. */
-export const logicalKeyOf = (s: DetailSpan): string =>
-  s.pairId === null ? `call:${s.spanId}` : `pair:${s.pairId}`;
+/**
+ * The logical key of each call of a turn (span id -> key): a client and server pair counts once.
+ * Rows with the same pair id are one call; a server row with no pair id joins the client row of the
+ * same name that started last before it (the same rule as `turn-sql.ts`); any other row is its own.
+ */
+export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const ordered = [...calls].sort(
+    (a, b) =>
+      callNameOf(a).localeCompare(callNameOf(b)) ||
+      compareCalls(a, b) ||
+      Number(b.toolSide === "client") - Number(a.toolSide === "client"),
+  );
+  let name: string | null = null;
+  let client: string | null = null;
+  for (const c of ordered) {
+    if (callNameOf(c) !== name) {
+      name = callNameOf(c);
+      client = null;
+    }
+    const side = c.toolSide ?? "client";
+    if (side === "client") client = c.spanId;
+    out.set(
+      c.spanId,
+      c.pairId !== null
+        ? `pair:${c.pairId}`
+        : `call:${side === "server" && client !== null ? client : c.spanId}`,
+    );
+  }
+  return out;
+}
 
 /** Order of the calls of a turn: start (nulls last), arrival, then span id. */
 export function compareCalls(a: DetailSpan, b: DetailSpan): number {

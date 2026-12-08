@@ -8,6 +8,9 @@
  * - step turns (rule P1: a pipeline step with LLM or tool activity and no agent) are not counted;
  * - a call goes to the agent turn of its trace that started last before it (the one that contains it
  *   when several overlap), not to the one the labels give.
+ * - a server call with no pair id joins the client call of the same trace and name that started last
+ *   before it (the tool-calls reader also asks that the client contains it in time; here it is not
+ *   checked, so a client that ended earlier still pairs).
  * The per-turn pages (turn detail, conversation turns) use `labelTrace` itself.
  */
 import { sql, type SQL } from "drizzle-orm";
@@ -56,10 +59,9 @@ agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(x.agent_name, x.agent_key) as agent,
          false as trace_turn, a.span_id as ref_span, x.agent_name, x.service_name as agent_service
   from act a join span x on x.id = a.id
-  where a.turn_kind = 'agent'
-    and (a.parent_span_id is null or (a.trace_id, a.parent_span_id) not in (
-           select p.trace_id, p.span_id from act p
-           where p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null))),
+  left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
+                 and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
+  where a.turn_kind = 'agent' and p.span_id is null),
 turns as (
   select * from agent_turn
   union all
@@ -69,20 +71,29 @@ turns as (
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 calls0 as (
-  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.started_at,
+  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.started_at, x.ended_at as ended_at,
          coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
          coalesce(x.tool_side, 'client') as side, coalesce(x.tool_remote, false) as remote, x.pair_id,
          coalesce(x.tool_status, x.status) as status, t.turn_span, t.agent,
-         case when x.pair_id is null then 'call:' || a.span_id else 'pair:' || x.pair_id end as lkey,
          (coalesce(a.tool_kind, 'tool') = 'tool'
           or (a.tool_kind = 'retrieval' and coalesce(a.tool_name, 'unknown') <> ${RETRIEVAL_SPAN})) as is_tool
   from act a join span x on x.id = a.id join turns t on t.trace_id = a.trace_id
   where a.tool_name is not null or a.tool_kind is not null
   order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
-calls as (
-  select c.*, case when c.pair_id is null then false
-                   else bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.pair_id) end as has_server_twin
+calls1 as (
+  select c.*, count(*) filter (where c.side = 'client')
+           over (partition by c.trace_id, c.name order by c.started_at, (c.side = 'client') desc, c.id) as grp
   from calls0 c),
+calls2 as (
+  select c.*,
+         case when c.pair_id is not null then 'pair:' || c.pair_id
+              when c.side = 'server' then 'call:' || coalesce(
+                min(c.span_id) filter (where c.side = 'client') over (partition by c.trace_id, c.name, c.grp), c.span_id)
+              else 'call:' || c.span_id end as lkey
+  from calls1 c),
+calls as (
+  select c.*, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
+  from calls2 c),
 trace_facts as (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),
