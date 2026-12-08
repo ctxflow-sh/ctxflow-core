@@ -659,7 +659,7 @@ export function lineageVerdict(
 
 const envMemo = new MemoKey<{ pipe: boolean }>();
 
-/** Whether the environment records pipeline index events (an `ingest.upsert` or `ingest.delete` with chunk ids). */
+/** Whether the environment records pipeline events: an `ingest.upsert` or `ingest.delete` with chunk ids, or a record write. */
 async function hasPipeline(
   tx: TenantTx,
   chain: LedgerContext,
@@ -668,8 +668,9 @@ async function hasPipeline(
     const rows = await tx.execute<{ one: number }>(sql`
       select 1 as one from span s
       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId} and s.step_kind in ('upsert', 'delete')
-        and exists (select 1 from span_chunk c where c.span_id = s.id)
+        and s.environment_id = ${chain.environmentId}
+        and (s.obs_kind = 'record_write'
+          or (s.step_kind in ('upsert', 'delete') and exists (select 1 from span_chunk c where c.span_id = s.id)))
       limit 1`);
     return { pipe: rows.length > 0 };
   });

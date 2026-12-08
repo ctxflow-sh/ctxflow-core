@@ -385,7 +385,7 @@ export async function loadItems(
       )})) x
     where x.pos <= ${perCall} order by x.span_id, x.rank`);
   for (const r of rows) {
-    const callSpanId = byRow.get(r.span_id);
+    const callSpanId = byRow.get(Number(r.span_id));
     if (callSpanId === undefined) continue;
     const list = out.get(callSpanId) ?? [];
     list.push({

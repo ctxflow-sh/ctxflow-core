@@ -163,12 +163,19 @@ function recordReadBody(
   };
 }
 
-/** The ref of the only turn of the environment (`<trace>-<turn span>`): its agent span, else its first root span. */
+/**
+ * The ref of the turn of the environment's trace that has retrieved items, else of its only trace
+ * (`<trace>-<turn span>`): the earliest root span, which is the turn span of these scenarios.
+ */
 async function onlyTurnRef(tenant: Tenant): Promise<string> {
   const rows = await admin<{ ref: string }[]>`
-    select distinct on (trace_id) trace_id || '-' || span_id as ref from span
-    where environment_id = ${tenant.environmentId}
-    order by trace_id, (turn_kind = 'agent') desc, (parent_span_id is not null), started_at, span_id`;
+    select distinct on (s.trace_id) s.trace_id || '-' || s.span_id as ref from span s
+    where s.environment_id = ${tenant.environmentId}
+      and (not exists (select 1 from span_document d join span x on x.id = d.span_id
+                       where x.environment_id = s.environment_id)
+        or s.trace_id in (select x.trace_id from span_document d join span x on x.id = d.span_id
+                          where x.environment_id = s.environment_id))
+    order by s.trace_id, (s.parent_span_id is not null), s.started_at, s.span_id`;
   expect(rows).toHaveLength(1);
   const [row] = rows;
   if (row === undefined) throw new Error("no turn");

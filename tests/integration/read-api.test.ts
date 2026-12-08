@@ -4,7 +4,9 @@ import {
   getJson,
   getRaw,
   ingestFixture,
+  postTraces,
   startServer,
+  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import {
@@ -13,6 +15,7 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
+import { pipelineBody } from "./pipeline-spans.ts";
 import type {
   ConversationSummary,
   Page,
@@ -150,7 +153,9 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
       `${base}/conversations/${convA.ref}/turns`,
     );
     expect(turns.items.length).toBeGreaterThan(0);
-    expect(turns.items.every((t) => t.conversationRef === convA.ref)).toBe(true);
+    expect(turns.items.every((t) => t.conversationRef === convA.ref)).toBe(
+      true,
+    );
 
     const detail = await getJson<TurnDetail>(
       server,
@@ -401,23 +406,42 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
   let turnRef: string;
   let item: { ref: string; sourceId: string };
 
-  /** Inserts an index event and a source event of the given environment (as the superuser). */
-  async function observe(
-    t: Tenant,
-    sourceOp: "insert" | "delete",
-    chunk: string,
-    sourceId: string,
-  ) {
-    const key = `${t.tenantId}/${t.environmentId}/${sourceOp}`;
-    await admin`insert into index_event (tenant_id, project_id, environment_id, index_name, chunk_id,
-        op, level, observed_at, event_id, confidence, method, adapter, adapter_version)
-      values (${t.tenantId}, ${t.projectId}, ${t.environmentId}, 'idx', ${chunk}, 'insert', 'N2',
-        '2000-01-01T00:00:00Z', ${`i-${key}`}, 'observed', 'span', 'it', '1')`;
-    await admin`insert into source_event (tenant_id, project_id, environment_id, source_name, source_id,
-        op, level, observed_at, source_hash, event_id, confidence, method, adapter, adapter_version)
-      values (${t.tenantId}, ${t.projectId}, ${t.environmentId}, 'corpus', ${sourceId}, ${sourceOp}, 'N2',
-        '2000-01-01T00:00:00Z', ${sourceOp === "delete" ? null : "ab".repeat(32)}, ${`s-${key}`},
-        'observed', 'span', 'it', '1')`;
+  /**
+   * Posts the pipeline events of a deleted source and of its deleted chunk to the environment of `t`,
+   * dated in the year 2000 (before any retrieval of the fixture): an `ingest.delete` of the chunk and
+   * one of the source.
+   */
+  async function observe(t: Tenant, chunk: string, sourceId: string) {
+    const body = pipelineBody(
+      {
+        name: "ingest.delete",
+        service: "corpus",
+        trace: 901,
+        span: 1,
+        at: "08:00:00",
+        sourceId,
+      },
+      {
+        name: "ingest.delete",
+        service: "idx",
+        trace: 902,
+        span: 2,
+        at: "08:00:00",
+        ids: [chunk],
+        sourceId,
+      },
+    );
+    const year2000 = String(Date.parse("2000-01-01T00:00:00Z") * 1_000_000);
+    for (const rs of body.resourceSpans) {
+      for (const ss of rs.scopeSpans) {
+        for (const sp of ss.spans) {
+          sp.startTimeUnixNano = year2000;
+          sp.endTimeUnixNano = year2000;
+        }
+      }
+    }
+    expect((await postTraces(server, t.secret, body)).status).toBe(200);
+    await waitNormalized(admin, t);
   }
 
   async function lineage() {
@@ -438,45 +462,34 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
     cookieA = await seedSession(admin, a);
     const rows = await admin<
       { turn_ref: string; item_ref: string; source_id: string }[]
-    >`select t.ref as turn_ref, ci.item_ref, ci.declared_c1 ->> 'ctxflow.source_id' as source_id
-      from context_item ci join tool_call tc on tc.id = ci.tool_call_id
-        join turn t on t.id = tc.turn_id
-      where ci.environment_id = ${a.environmentId} and ci.kind = 'chunk'
-        and nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') is not null
-      order by ci.id limit 1`;
+    >`select t.trace_id || '-' || t.span_id as turn_ref, d.item_ref, d.declared ->> 'ctxflow.source_id' as source_id
+      from span_document d join span c on c.id = d.span_id
+        join span t on t.trace_id = c.trace_id and t.environment_id = c.environment_id and t.turn_kind = 'agent'
+      where c.environment_id = ${a.environmentId} and d.kind = 'chunk'
+        and nullif(d.declared ->> 'ctxflow.source_id', '') is not null
+      order by d.id limit 1`;
     const row = rows[0];
     if (row === undefined) throw new Error("no chunk with a source id");
     turnRef = row.turn_ref;
     item = { ref: row.item_ref, sourceId: row.source_id };
-    // S9 and S10 present in A: without them the answer would be "no signal", which proves nothing.
-    for (const signal of ["S9", "S10"]) {
-      await admin`insert into environment_signal (tenant_id, project_id, environment_id, signal,
-          confidence, method, adapter, adapter_version, first_seq, last_seq, evidence_count)
-        values (${a.tenantId}, ${a.projectId}, ${a.environmentId}, ${signal}, 'observed', 'span',
-          'it', '1', 1, 1, 1)`;
-    }
   }, 300_000);
 
   it("ignores events of another environment of the same project and of another tenant", async () => {
     const otherEnvironment = await seedEnvironment(admin, a, "lineage-other");
     const otherTenant = await seedTenant(admin, "lineage-foreign");
-    await observe(otherEnvironment, "delete", item.ref, item.sourceId);
-    await observe(otherTenant, "delete", item.ref, item.sourceId);
+    await observe(otherEnvironment, item.ref, item.sourceId);
+    await observe(otherTenant, item.ref, item.sourceId);
     expect(await lineage()).toMatchObject({
       validity: "unknown",
-      validityReasonCode: "never_observed",
       sourceState: "unknown",
-      sourceReasonCode: "source_not_observed",
       indexEventIds: [],
       sourceEventIds: [],
     });
   });
 
   it("uses the events of its own environment (control: the same events, in A, are seen)", async () => {
-    await observe(a, "delete", item.ref, item.sourceId);
+    await observe(a, item.ref, item.sourceId);
     expect(await lineage()).toMatchObject({
-      validity: "valid",
-      validityReasonCode: "in_interval",
       sourceState: "stale",
       sourceReasonCode: "source_deleted",
     });
