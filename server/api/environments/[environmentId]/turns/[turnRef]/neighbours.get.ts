@@ -3,11 +3,8 @@ import {
   turnParamsSchema,
   type TurnSummary,
 } from "#shared/agent-read";
-import {
-  findOpenTurn,
-  turnNeighbours,
-} from "../../../../../analytics/turn-context";
-import { turnIdByRef } from "../../../../../analytics/refs";
+import { turnNeighbours } from "../../../../../analytics/turn-context";
+import { loadTurn } from "../../../../../analytics/turns";
 
 /** The turns around one turn of its conversation (up to `radius` each side), for the turn tabs. */
 export default defineEventHandler(async (event): Promise<TurnSummary[]> => {
@@ -24,17 +21,8 @@ export default defineEventHandler(async (event): Promise<TurnSummary[]> => {
     ctx,
     environmentId,
     async (tx, chain) => {
-      const turnId = await turnIdByRef(tx, chain, turnRef);
-      if (turnId === null) return null;
-      const open = await findOpenTurn(tx, chain, turnId);
-      if (!open) return null;
-      if (open.conversationId === null) return [];
-      return turnNeighbours(
-        tx,
-        chain,
-        { ...open, conversationId: open.conversationId },
-        radius,
-      );
+      const open = await loadTurn(tx, chain, turnRef);
+      return open === null ? null : turnNeighbours(tx, chain, open, radius);
     },
     { snapshot: true },
   );

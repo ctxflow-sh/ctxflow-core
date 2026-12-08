@@ -1,4 +1,3 @@
-import { and, asc, eq, getTableColumns, lte, sql } from "drizzle-orm";
 import {
   DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
@@ -8,24 +7,14 @@ import {
   type ContextItemView,
   type ToolCallView,
   type TurnDetail,
+  type TurnStepContext,
 } from "#shared/agent-read";
 import { versionKey } from "#shared/version-key";
 import {
-  agent,
-  contextItem,
-  conversation,
-  principal,
-  toolCall,
-  turn,
-} from "../../../../db/schema";
-import { inChain, isToolCall } from "../../../../analytics/slice";
-import { itemLineages } from "../../../../analytics/lineage";
-import {
-  conversationOmissionKinds,
-  omissionCountsOf,
-  turnOmissions,
-} from "../../../../analytics/omissions";
-import { OMISSION_KINDS, type OmissionKind } from "#shared/omissions";
+  declaredMismatch,
+  parseDeclaredOperation,
+} from "#shared/operation-access";
+import { OMISSION_KINDS } from "#shared/omissions";
 import {
   chunkKey,
   chunkOrdinals,
@@ -35,14 +24,31 @@ import {
   type SourceVersions,
   versionFactsOf,
 } from "../../../../analytics/display-facts";
+import {
+  evaluateItems,
+  toItemLineage,
+  type LineageItem,
+} from "../../../../analytics/lineage";
+import {
+  countsByKind,
+  omissionCountsOf,
+  turnOmissions,
+} from "../../../../analytics/omissions";
 import { conversationContext } from "../../../../analytics/turn-context";
 import {
-  assembleTurnCalls,
-  readTurnCalls,
-} from "../../../../analytics/turn-operations";
-import { declaredMismatch } from "#shared/operation-access";
-import { turnIdByRef } from "../../../../analytics/refs";
-import { stepContextOf } from "../../../../analytics/pipelines";
+  agentRefOfTurn,
+  callKindOf,
+  callNameOf,
+  callsOfTurn,
+  callStatusOf,
+  iso,
+  isToolCallSpan,
+  loadItems,
+  loadTurn,
+  parseMicros,
+  toTurnSummary,
+  type TurnView,
+} from "../../../../analytics/turns";
 import { spanLinkOf } from "../../../../trace/refs";
 
 /** A non-empty value the span declared for `key` (C1), else null. */
@@ -59,14 +65,31 @@ type VersionsByKind = Record<SourceEventKind, Map<string, SourceVersions>>;
 /** The series of the source of an item: a `record` reads the record series, any other item the document one. */
 function seriesOf(
   versions: VersionsByKind,
-  itemKind: ContextItemView["kind"] | undefined,
+  itemKind: string,
   sourceId: string | null,
 ): SourceVersions | undefined {
   if (sourceId === null) return undefined;
   return versions[itemKind === "record" ? "record" : "document"].get(sourceId);
 }
 
-/** One turn with its tool calls and the context items they returned. */
+/**
+ * The step a turn runs in, from the step span the labels name. The run ref is the pipeline ref the
+ * step span carries; the pipelines task replaces this with its own function for the run page.
+ */
+function stepOf(view: TurnView): TurnStepContext | null {
+  const id = view.turn.step.value;
+  const s = id === null ? undefined : view.trace.byId.get(id);
+  if (s === undefined || s.stepName === null) return null;
+  return {
+    runRef: s.pipelineRef,
+    runName: s.pipelineName,
+    stepName: s.stepName,
+    stepStatus: s.stepStatus === "ok" ? "ok" : "failed",
+    attempt: s.stepAttempt,
+  };
+}
+
+/** One turn with its tool calls and the retrieved items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
   const ctx = await requirePermission(event, { environment: ["read"] });
   const { environmentId, turnRef } = await getValidatedRouterParams(
@@ -77,163 +100,77 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     ctx,
     environmentId,
     async (tx, chain) => {
-      const turnId = await turnIdByRef(tx, chain, turnRef);
-      if (turnId === null) return null;
-      // Stage 1: everything that needs only the turn id, queued together on the transaction's
-      // connection (postgres.js pipelines them: one round trip for the lot). The calls, items,
-      // omissions of a turn that does not exist come back empty and are dropped.
-      const rowQuery = tx
-        .select({
-          turn,
-          agentId: agent.id,
-          serviceName: agent.serviceName,
-          agentName: agent.name,
-          principalRef: principal.userRef,
-          conversationKey: conversation.conversationKey,
-          conversationFirstSeen: conversation.firstSeen,
-          conversationTitle: conversation.title,
-        })
-        .from(turn)
-        .leftJoin(conversation, eq(conversation.id, turn.conversationId))
-        .leftJoin(agent, eq(agent.id, turn.agentId))
-        .leftJoin(principal, eq(principal.id, turn.principalId))
-        .where(and(...inChain(turn, chain), eq(turn.id, turnId)));
-      const callsQuery = tx
-        .select({ ...getTableColumns(toolCall), tool: isToolCall })
-        .from(toolCall)
-        .where(eq(toolCall.turnId, turnId))
-        // Time order: the start of the span (milliseconds), then the order the spans arrived in
-        // (same millisecond: spans reach the ledger as they end), then the row id.
-        .orderBy(
-          sql`${toolCall.startedAt} asc nulls last`,
-          sql`${toolCall.evidenceIds}[1] asc`,
-          asc(toolCall.id),
-        );
-      // The first MAX + 1 items of each call by rank: the extra row only signals truncation.
-      const ranked = tx
-        .select({
-          id: contextItem.id,
-          pos: sql<number>`row_number() over (partition by ${contextItem.toolCallId} order by ${contextItem.rank}, ${contextItem.id})`.as(
-            "pos",
-          ),
-        })
-        .from(contextItem)
-        .innerJoin(toolCall, eq(toolCall.id, contextItem.toolCallId))
-        .where(eq(toolCall.turnId, turnId))
-        .as("ranked");
-      const itemsQuery = tx
-        .select({ item: contextItem })
-        .from(contextItem)
-        .innerJoin(ranked, eq(ranked.id, contextItem.id))
-        .where(lte(ranked.pos, MAX_ITEMS_PER_CALL + 1))
-        .orderBy(
-          asc(contextItem.toolCallId),
-          asc(contextItem.rank),
-          asc(contextItem.id),
-        );
-      const [[row], calls, items, turnCalls, { omissions, unavailable }] =
-        await Promise.all([
-          rowQuery,
-          callsQuery,
-          itemsQuery,
-          readTurnCalls(tx, chain, turnId),
-          turnOmissions(tx, chain, turnId),
-          // Warms the memo the conversation context reads next.
-          conversationOmissionKinds(tx, chain),
-        ]);
-      if (!row) return null;
-      // Stage 2: the lineage of the items the response keeps (the first MAX per call), at
-      // request time, and the conversation context, which needs the turn row.
-      const perCall = new Map<number, number>();
-      const kept = items.filter(({ item }) => {
-        const n = (perCall.get(item.toolCallId) ?? 0) + 1;
-        perCall.set(item.toolCallId, n);
-        return n <= MAX_ITEMS_PER_CALL;
-      });
-      const declared = kept.map(({ item }) => ({
-        item,
-        sourceId: declaredOf(item.declaredC1, DECLARED_SOURCE_ID),
-      }));
-      // Titles and version series cover records too (a record's declared title and version are shown,
-      // D13); only the chunk numbers below are chunk-only. A record reads the series of `record`
-      // events and a document the one of `document` events: the same id can be both (D21).
-      // Version series of the sources of the turn, in this environment: they number the served and the newest version.
+      const view = await loadTurn(tx, chain, turnRef);
+      if (view === null) return null;
+      const calls = callsOfTurn(view.trace, view.key.spanId);
+      const [items, { omissions, unavailable }, context] = await Promise.all([
+        loadItems(tx, calls, MAX_ITEMS_PER_CALL + 1),
+        turnOmissions(tx, chain, view),
+        conversationContext(tx, chain, view),
+      ]);
+      const kept = new Map(
+        [...items].map(([id, rows]) => [id, rows.slice(0, MAX_ITEMS_PER_CALL)]),
+      );
+      const flat = calls.flatMap((c) =>
+        (kept.get(c.spanId) ?? []).map((row) => ({ call: c, row })),
+      );
+      const sourceOf = (row: { declared: Record<string, string> | null }) =>
+        declaredOf(row.declared, DECLARED_SOURCE_ID);
+      // Titles and version series cover records too; only the chunk numbers are chunk-only. A record
+      // reads the series of `record` events and a document the one of `document` events.
       const idsOf = (record: boolean) =>
-        declared
-          .filter(({ item }) => (item.kind === "record") === record)
-          .flatMap(({ sourceId }) => (sourceId === null ? [] : [sourceId]));
+        flat.flatMap(({ row }) => {
+          const id = sourceOf(row);
+          return id !== null && (row.kind === "record") === record ? [id] : [];
+        });
       const versions: VersionsByKind = {
         document: await sourceVersions(tx, chain, idsOf(false), "document"),
         record: await sourceVersions(tx, chain, idsOf(true), "record"),
       };
-      const titles = await sourceTitles(
-        tx,
-        chain,
-        declared.flatMap(({ sourceId }) =>
-          sourceId === null ? [] : [sourceId],
-        ),
-      );
-      const sourceOf = new Map(
-        declared.map(({ item, sourceId }) => [item.id, sourceId]),
-      );
-      const kindOf = new Map(declared.map(({ item }) => [item.id, item.kind]));
-      const [lineage, context, ordinals, step] = await Promise.all([
-        itemLineages(
+      const callStart = (c: (typeof calls)[number]) => parseMicros(c.startedAt);
+      const subjects: LineageItem[] = flat.map(({ call, row }) => {
+        const callT = callStart(call);
+        const t = callT ?? parseMicros(view.turn.startedAt);
+        return {
+          kind: row.kind,
+          itemRef: row.itemRef,
+          verifiable: row.verifiable,
+          declared: row.declared,
+          t,
+          tOrigin: t === null ? null : callT !== null ? "tool_call" : "turn",
+        };
+      });
+      const [titles, ordinals, evaluated] = await Promise.all([
+        sourceTitles(
           tx,
           chain,
-          turnId,
-          kept.map(({ item }) => item.id),
-          (itemId, key) => {
-            const sourceId = sourceOf.get(itemId) ?? null;
-            return versionFactsOf(
-              seriesOf(versions, kindOf.get(itemId), sourceId),
-              key,
-            );
-          },
-          (itemId) => (sourceOf.get(itemId) ?? null) !== null,
+          flat.flatMap(({ row }) => sourceOf(row) ?? []),
         ),
-        row.turn.conversationId === null || row.conversationFirstSeen === null
-          ? null
-          : conversationContext(
-              tx,
-              chain,
-              {
-                id: row.turn.id,
-                conversationId: row.turn.conversationId,
-                startedAt: row.turn.startedAt,
-              },
-              row.conversationFirstSeen,
-              row.conversationTitle,
-            ),
-        // Display facts: the chunk numbers and version numbers of the documents of the turn.
         chunkOrdinals(
           tx,
           chain,
-          declared
-            .filter(({ item }) => item.identified && item.kind === "chunk")
-            .map(({ item, sourceId }) => ({
-              sourceId,
-              itemRef: item.itemRef,
+          flat
+            .filter(({ row }) => row.identified && row.kind === "chunk")
+            .map(({ row }) => ({
+              sourceId: sourceOf(row),
+              itemRef: row.itemRef,
             })),
         ),
-        // The step the turn runs in (7-3); null outside any step.
-        row.turn.stepSpanRef === null
-          ? null
-          : stepContextOf(tx, chain, row.turn.traceId, row.turn.stepSpanRef),
+        evaluateItems(tx, chain, subjects),
       ]);
       return {
-        row,
+        view,
         calls,
         items,
-        turnCalls,
+        flat,
+        subjects,
+        evaluated,
         omissions,
         unavailable,
-        lineage,
         context,
-        ordinals,
-        step,
         versions,
         titles,
+        ordinals,
       };
     },
     { snapshot: true },
@@ -241,127 +178,90 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   if (found === null) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }
-  const {
-    row,
-    calls,
-    items,
-    turnCalls,
-    omissions,
-    unavailable,
-    lineage,
-    context,
-    ordinals,
-    step,
-    versions,
-    titles,
-  } = found;
-  const activity = assembleTurnCalls(
-    turnCalls.operations,
-    turnCalls.writes,
-    calls,
-    turnCalls.steps,
-    {
-      environmentId,
-      traceId: row.turn.traceId,
-      stepSpanRef: row.turn.stepSpanRef,
-    },
-  );
-  const byCall = new Map<number, ContextItemView[]>();
-  const truncated = new Set<number>();
-  for (const { item } of items) {
-    const list = byCall.get(item.toolCallId) ?? [];
-    if (list.length >= MAX_ITEMS_PER_CALL) {
-      truncated.add(item.toolCallId);
-      continue;
-    }
-    const itemLineage = lineage.get(item.id);
-    if (itemLineage === undefined) {
-      throw new Error(
-        `turn ${turnRef}: no lineage for context item ${item.id}`,
-      );
-    }
-    const sourceId = declaredOf(item.declaredC1, DECLARED_SOURCE_ID);
-    const source = seriesOf(versions, item.kind, sourceId);
+  const { view, calls, flat, subjects, evaluated, versions, titles, ordinals } =
+    found;
+  const byCall = new Map<string, ContextItemView[]>();
+  flat.forEach(({ call, row }, n) => {
+    const sourceId = declaredOf(row.declared, DECLARED_SOURCE_ID);
+    const series = seriesOf(versions, row.kind, sourceId);
+    const versionOf = (key: string | null) => versionFactsOf(series, key);
+    const list = byCall.get(call.spanId) ?? [];
     list.push({
-      rank: item.rank,
-      kind: item.kind,
-      ref: item.itemRef,
-      score: item.score,
-      declaredC1: item.declaredC1 ?? null,
-      hasContentHash: item.contentHash !== null,
+      rank: row.rank,
+      kind: row.kind,
+      ref: row.itemRef,
+      score: row.score,
+      declaredC1: row.declared,
+      hasContentHash: row.contentHash !== null,
       chunkOrdinal:
-        item.kind === "chunk" && item.identified
-          ? (ordinals.get(chunkKey(sourceId, item.itemRef)) ?? null)
+        row.kind === "chunk" && row.identified
+          ? (ordinals.get(chunkKey(sourceId, row.itemRef)) ?? null)
           : null,
-      version: versionFactsOf(
-        source,
+      version: versionOf(
         versionKey(
-          declaredOf(item.declaredC1, DECLARED_SOURCE_VERSION),
-          declaredOf(item.declaredC1, DECLARED_SOURCE_HASH),
+          declaredOf(row.declared, DECLARED_SOURCE_VERSION),
+          declaredOf(row.declared, DECLARED_SOURCE_HASH),
         ),
       ),
       sourceTitle: sourceId === null ? null : (titles.get(sourceId) ?? null),
-      lineage: itemLineage,
+      lineage: toItemLineage(
+        subjects[n]!,
+        evaluated[n]!,
+        versionOf,
+        sourceId !== null,
+      ),
     });
-    byCall.set(item.toolCallId, list);
-  }
-  const unavailableKinds = new Set(unavailable.map((u) => u.kind));
+    byCall.set(call.spanId, list);
+  });
+  const empty = { operations: [], writes: [], transport: [] };
+  const toolCalls: ToolCallView[] = calls.map((c) => {
+    const declaredOperation =
+      parseDeclaredOperation(c.toolDeclaredOp ?? undefined) ?? null;
+    return {
+      id: c.spanId,
+      spanRef: c.spanId,
+      span: spanLinkOf(environmentId, view.key.traceId, c.spanId),
+      toolName: callNameOf(c),
+      side: c.toolSide ?? "client",
+      kind: callKindOf(c),
+      tool: isToolCallSpan(c),
+      status: callStatusOf(c),
+      pairId: c.pairId,
+      remote: c.toolRemote ?? false,
+      startedAt: iso(c.startedAt),
+      endedAt: iso(c.endedAt),
+      contextItems: byCall.get(c.spanId) ?? [],
+      contextItemsTruncated:
+        (found.items.get(c.spanId)?.length ?? 0) > MAX_ITEMS_PER_CALL,
+      serverName: c.toolServer,
+      // The observed access comes from the call's child operations, which the operations task reads.
+      access: null,
+      declaredOperation,
+      declaredMismatch: declaredMismatch(declaredOperation, null),
+      activity: empty,
+    };
+  });
+  const unavailableKinds = new Set(found.unavailable.map((u) => u.kind));
   const counts = omissionCountsOf(
     new Set(OMISSION_KINDS.filter((k) => !unavailableKinds.has(k))),
-    // Low-confidence omissions are listed in `omissions` but never counted (see `countedOmission`).
-    omissions
-      .filter((o) => o.confidence === "high")
-      .reduce(
-        (m, o) => m.set(o.kind, (m.get(o.kind) ?? 0) + 1),
-        new Map<OmissionKind, number>(),
-      ),
+    // Low-confidence omissions are listed in `omissions` but never counted.
+    countsByKind(found.omissions),
   );
-  const toolCalls: ToolCallView[] = calls.map((c) => ({
-    id: c.id,
-    spanRef: c.spanRef,
-    span: spanLinkOf(environmentId, row.turn.traceId, c.spanRef),
-    toolName: c.toolName,
-    side: c.side,
-    kind: c.kind,
-    tool: c.tool,
-    status: c.status,
-    pairId: c.pairId,
-    remote: c.remote,
-    startedAt: c.startedAt?.toISOString() ?? null,
-    endedAt: c.endedAt?.toISOString() ?? null,
-    contextItems: byCall.get(c.id) ?? [],
-    contextItemsTruncated: truncated.has(c.id),
-    serverName: c.serverName,
-    access: c.access,
-    declaredOperation: c.declaredOperation,
-    declaredMismatch: declaredMismatch(c.declaredOperation, c.access),
-    activity: activity.byTool.get(c.id) ?? {
-      operations: [],
-      writes: [],
-      transport: [],
-    },
-  }));
+  const span = spanLinkOf(environmentId, view.key.traceId, view.key.spanId);
   return {
-    ...toTurnSummary(row.turn, counts),
-    span: spanLinkOf(environmentId, row.turn.traceId, row.turn.rootSpanId),
-    step,
-    conversationKey: row.conversationKey,
-    conversation: context,
-    agent:
-      row.agentId === null || row.serviceName === null
-        ? null
-        : {
-            id: row.agentId,
-            serviceName: row.serviceName,
-            name: row.agentName,
-          },
-    principalRef: row.principalRef,
-    closed: row.turn.closed,
+    ...toTurnSummary(view, found.context?.position ?? null, counts),
+    span,
+    step: stepOf(view),
+    conversationKey: view.conversationKey,
+    conversation: found.context,
+    agent: agentRefOfTurn(view),
+    principalRef: view.turn.endUser,
+    closed: view.turn.endedAt !== null,
     toolCalls,
-    outsideTool: activity.outsideTool,
-    protocolCalls: activity.protocolCalls,
-    modelTransport: activity.modelTransport,
-    omissions,
-    unavailableOmissions: unavailable,
+    outsideTool: empty,
+    protocolCalls: { count: 0, methods: [], operations: [] },
+    modelTransport: [],
+    omissions: found.omissions,
+    unavailableOmissions: found.unavailable,
   };
 });

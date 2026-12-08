@@ -21,9 +21,9 @@ import {
 
 const props = defineProps<{
   rows: CallRow[];
-  defaultOpen?: number | null;
+  defaultOpen?: string | null;
   /** Input, result and error text of each call by row id (ADR-014); absent where text is not shown. */
-  texts?: TextsOf<Map<number, CallTexts>>;
+  texts?: TextsOf<Map<string, CallTexts>>;
 }>();
 
 /** One text of a call: undefined while loading, null when the texts failed to load. */
@@ -37,9 +37,9 @@ function textOf(
 }
 
 const pathOf = useEnvPathOf();
-const open = ref(new Set<number>());
+const open = ref(new Set<string>());
 const uid = useId();
-const detailId = (id: number): string => `call-detail-${uid}-${id}`;
+const detailId = (id: string): string => `call-detail-${uid}-${id}`;
 
 /** Opens the row of a call id; either span of a client and server pair matches. */
 watch(
@@ -59,7 +59,7 @@ watch(
   },
   { immediate: true },
 );
-function toggle(id: number): void {
+function toggle(id: string): void {
   const next = new Set(open.value);
   if (next.has(id)) next.delete(id);
   else next.add(id);

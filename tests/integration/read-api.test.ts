@@ -27,9 +27,9 @@ import type {
   DocumentsPage,
 } from "../../shared/catalog";
 
-/** A conversation or turn row as the tests read it: the id and the stable ref. */
+/** A conversation or turn as the tests read it: the id and the stable ref (the same string). */
 interface Row {
-  id: number;
+  id: string;
   ref: string;
 }
 
@@ -55,16 +55,28 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
   let convA: Row;
   let turnA: Row;
 
-  /** First row (id and ref) of `table` in the environment of the tenant (seeded by the real ingest). */
+  /** First conversation or turn of the environment of the tenant (seeded by the real ingest), read from `span`. */
   async function firstId(
-    table: "conversation" | "turn",
+    kind: "conversation" | "turn",
     t: Tenant,
   ): Promise<Row> {
-    const rows = await admin<Row[]>`
-      select id::int as id, ref from ${admin(table)} where environment_id = ${t.environmentId} order by id limit 1`;
+    const rows =
+      kind === "conversation"
+        ? await admin<{ ref: string }[]>`
+            select conversation_key as ref from span
+            where environment_id = ${t.environmentId} and conversation_key is not null
+            order by started_at, seq limit 1`
+        : await admin<{ ref: string }[]>`
+            select trace_id || '-' || span_id as ref from span
+            where environment_id = ${t.environmentId} and turn_kind = 'agent'
+            order by started_at, seq limit 1`;
     const row = rows[0];
-    if (row === undefined) throw new Error(`no ${table} for ${t.tenantId}`);
-    return row;
+    if (row === undefined) throw new Error(`no ${kind} for ${t.tenantId}`);
+    const ref =
+      kind === "conversation"
+        ? Buffer.from(row.ref, "utf8").toString("base64url")
+        : row.ref;
+    return { id: ref, ref };
   }
 
   beforeAll(async () => {
@@ -138,7 +150,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
       `${base}/conversations/${convA.ref}/turns`,
     );
     expect(turns.items.length).toBeGreaterThan(0);
-    expect(turns.items.every((t) => t.conversationId === convA.id)).toBe(true);
+    expect(turns.items.every((t) => t.conversationRef === convA.ref)).toBe(true);
 
     const detail = await getJson<TurnDetail>(
       server,

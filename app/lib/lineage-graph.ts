@@ -117,7 +117,7 @@ function stateWord(state: C6State, deleted: boolean): string {
 interface ChunkEntry {
   row: ChunkRow;
   /** Ids of the retrieval calls that delivered it. */
-  calls: number[];
+  calls: string[];
   /** The rank it had in each of them. */
   ranks: number[];
   sourceKey: string;
