@@ -63,7 +63,7 @@ type CallStatus = "ok" | "failed" | "unknown";
 
 /** One logical call: the client and server spans of a remote call are one row. */
 export interface CallRow {
-  id: number;
+  id: string;
   name: string;
   status: CallStatus;
   /** Milliseconds; null when a span has no times. */
