@@ -268,7 +268,7 @@ export const span = pgTable(
  *   head when it was at the old head (`last_seq = previous head`); a chain that is behind its head
  *   (no row, or `last_seq < head`) is caught up by `pnpm span:rebuild`, which walks `last_seq`
  *   forward. Reads are `ready` exactly when `last_seq >= head`.
- * - `projection_tag`: `AdapterRegistry.versionTag()` of the code the rows are written with. A new
+ * - `projection_tag`: `PROJECTION_TAG` (`server/trace/projection-tag.ts`) of the code the rows are written with. A new
  *   chain gets the tag of the code that appends to it, and a re-projection sets it when it starts (to
  *   the tag it writes with). When it differs from the running code (or is
  *   null) the chain needs a full re-projection.

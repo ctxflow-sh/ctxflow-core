@@ -566,13 +566,14 @@ Add a component with `npx shadcn-vue@latest add <name>`, then align it with `/ui
 
 ### Semantic conventions
 
-Attribute names and the content-key lists come from `ctxflow-edge` (private repo, needs `gh` logged in). Never edit `server/semconv/*` by hand; copy a new version with:
+The `ctxflow.*` attribute names come from `ctxflow-edge` (private repo, needs `gh` logged in). Never edit `server/semconv/generated.ts` or the other synced files by hand; copy a new version with:
 
 ```sh
-pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,content-keys.json,VERSION} and the precompiled validators
+pnpm semconv:sync <tag|branch|sha>   # writes server/semconv/{generated.ts,attributes.schema.json,VERSION} and the precompiled validators
+pnpm semconv:sync --local <path> [--ref <ref>]   # the same from a local ctxflow-edge checkout or worktree, read from git at <ref> (default HEAD)
 ```
 
-Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind`, `DIALECTS`, and the filter allow-lists. Code uses the TS data; `content-keys.json` is kept for parity and tools. `VERSION` records the ref and commit SHA that were copied. The JSON Schema validators of the span attributes (values of the known keys, and the known `ctxflow.*` names) are precompiled to `server/semconv/*.validator.generated.mjs` by `pnpm schemas:compile` (run by `semconv:sync`; commit the result), because Ajv's runtime compiler uses `new Function`, which Workers forbids. The OTLP protobuf messages are likewise compiled ahead of time: `server/ingest/otlp.proto` -> `server/ingest/otlp.generated.{js,d.ts}` with `pnpm proto:compile` (also run by `schemas:compile`; commit the result; CI fails on a diff), because protobufjs reflection also generates code at run time. The plain `Reader`/`Writer` are used, since the Buffer-based ones fail in workerd.
+Import from `server/semconv` (`index.ts`): `SEMCONV_VERSION`, `isContentKey`, `contentKind` and the filter allow-lists. What the core knows about other conventions (OTel GenAI, OpenInference, OpenLLMetry, Langfuse, OTel core) is core code, one file per dialect in `server/semconv/dialects/`: the content keys the ingest drops, and the compatibility table that `toCanonical` (`server/trace/canonical.ts`) uses to map public attributes to `ctxflow.*`. `VERSION` records the ref and commit SHA that were copied. The JSON Schema validators of the span attributes (values of the known keys, and the known `ctxflow.*` names) are precompiled to `server/semconv/*.validator.generated.mjs` by `pnpm schemas:compile` (run by `semconv:sync`; commit the result), because Ajv's runtime compiler uses `new Function`, which Workers forbids. The OTLP protobuf messages are likewise compiled ahead of time: `server/ingest/otlp.proto` -> `server/ingest/otlp.generated.{js,d.ts}` with `pnpm proto:compile` (also run by `schemas:compile`; commit the result; CI fails on a diff), because protobufjs reflection also generates code at run time. The plain `Reader`/`Writer` are used, since the Buffer-based ones fail in workerd.
 
 ### Code quality
 
