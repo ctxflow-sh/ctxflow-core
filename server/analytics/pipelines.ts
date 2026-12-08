@@ -8,11 +8,13 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { TurnStepContext } from "#shared/agent-read";
+import type { OperationView } from "#shared/call-operations";
 import {
   MAX_FACET_VALUES,
   MAX_RUN_CHILDREN,
   MAX_RUN_GROUPS,
   MAX_RUN_STEPS,
+  MAX_STEP_CALLS,
   MAX_STEP_NOT_THROUGH,
   RUN_STEP_NAMES_SHOWN,
   type NotThroughInput,
@@ -31,6 +33,7 @@ import { spanLinkOf } from "../trace/refs";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { turnRefOf } from "./refs";
+import { readOperationViews } from "./turn-operations";
 import {
   candidatesOf,
   chainSql,
@@ -696,13 +699,12 @@ function enclosingStep(
   );
 }
 
-/** Turns of the agents that ran inside each step, by `trace/span` of the step. */
-async function stepTurns(
+/** The labelled traces of the steps, at most `MAX_LABELED_TRACES`. */
+async function labelStepTraces(
   tx: TenantTx,
   chain: LedgerContext,
   steps: readonly StepRow[],
-): Promise<Map<string, StepView["turns"]>> {
-  const out = new Map<string, StepView["turns"]>();
+): Promise<Map<string, LabeledTrace>> {
   const traceIds = [...new Set(steps.map((s) => s.trace_id))].slice(
     0,
     MAX_LABELED_TRACES,
@@ -716,6 +718,40 @@ async function stepTurns(
     );
     for (const [id, t] of loaded) traces.set(id, t);
   }
+  return traces;
+}
+
+/** Most steps of a run detail whose calls are read (one read each); the rest list none. */
+const MAX_CALL_STEPS = 100;
+
+/** HTTP, database and MCP calls of each step that belong to no turn, by `trace/span` of the step. */
+async function stepCalls(
+  tx: TenantTx,
+  chain: LedgerContext,
+  steps: readonly StepRow[],
+  traces: ReadonlyMap<string, LabeledTrace>,
+): Promise<Map<string, { calls: OperationView[]; truncated: boolean }>> {
+  const out = new Map<string, { calls: OperationView[]; truncated: boolean }>();
+  for (const s of steps.slice(0, MAX_CALL_STEPS)) {
+    const trace = traces.get(s.trace_id);
+    if (trace === undefined) continue;
+    const { operations, truncated } = await readOperationViews(
+      tx,
+      chain,
+      s.trace_id,
+      { stepSpanId: s.span_id, trace },
+      MAX_STEP_CALLS,
+    );
+    out.set(`${s.trace_id}/${s.span_id}`, { calls: operations, truncated });
+  }
+  return out;
+}
+
+/** Turns of the agents that ran inside each step, by `trace/span` of the step. */
+function stepTurns(
+  traces: ReadonlyMap<string, LabeledTrace>,
+): Map<string, StepView["turns"]> {
+  const out = new Map<string, StepView["turns"]>();
   for (const trace of traces.values()) {
     const turns = [...trace.labels.turns].sort(
       (a, b) =>
@@ -768,7 +804,9 @@ export async function readRun(
     chain,
     steps.map((s) => s.id),
   );
-  const turns = await stepTurns(tx, chain, steps);
+  const traces = await labelStepTraces(tx, chain, steps);
+  const turns = stepTurns(traces);
+  const calls = await stepCalls(tx, chain, steps, traces);
   const byTrace = new Map<string, StepRow[]>();
   for (const s of allSteps) {
     byTrace.set(s.trace_id, [...(byTrace.get(s.trace_id) ?? []), s]);
@@ -803,6 +841,9 @@ export async function readRun(
         outputs: facts.outputs,
         discarded: facts.discarded,
         turns: turns.get(`${s.trace_id}/${s.span_id}`) ?? [],
+        calls: calls.get(`${s.trace_id}/${s.span_id}`)?.calls ?? [],
+        callsTruncated:
+          calls.get(`${s.trace_id}/${s.span_id}`)?.truncated ?? false,
         notThrough: notThrough
           .slice(0, MAX_STEP_NOT_THROUGH)
           .map((n): NotThroughInput => ({

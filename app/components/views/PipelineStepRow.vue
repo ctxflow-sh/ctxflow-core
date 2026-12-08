@@ -14,6 +14,7 @@ import {
 import type { Component } from "vue";
 import type { StepView } from "#shared/pipelines";
 import { displayName, turnLabel } from "#shared/display-name";
+import OperationLine from "@/components/views/OperationLine.vue";
 import { formatClock, formatSeconds } from "@/lib/format";
 import { countsText } from "@/lib/pipeline-steps";
 import { spanTo } from "@/lib/trace-links";
@@ -248,6 +249,15 @@ const declared = (s: StepView): [string, string][] =>
           ></NuxtLink
         >
       </p>
+      <div v-if="step.calls.length > 0">
+        <p class="text-muted-foreground">Calls</p>
+        <ul class="divide-y divide-border/60" data-testid="step-calls">
+          <OperationLine v-for="op in step.calls" :key="op.id" :op="op" />
+        </ul>
+        <p v-if="step.callsTruncated" class="text-xs text-muted-foreground">
+          Only the first calls are shown.
+        </p>
+      </div>
     </div>
   </li>
 </template>
