@@ -223,10 +223,17 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       // no user: 1 remote call at hour 2
       remoteTurn(3, 2, nobody, [{ tool: "search_docs", status: "OK" }]),
     ]);
+    // Another service name: agents are named by their service, so tenant B has an agent A lacks.
+    const ofB = (body: unknown): unknown =>
+      JSON.parse(
+        JSON.stringify(body).replaceAll('"act-agent"', '"act-agent-b"'),
+      );
     await ingest(b, [
-      remoteTurn(5, 0, { "user.id": "mallory", "session.id": "m" }, [
-        { tool: "x", status: "OK" },
-      ]),
+      ofB(
+        remoteTurn(5, 0, { "user.id": "mallory", "session.id": "m" }, [
+          { tool: "x", status: "OK" },
+        ]),
+      ),
     ]);
     // Same tenant and project, other environments: one with another user, one with no identity.
     staging = await seedEnvironment(admin, a, "staging");

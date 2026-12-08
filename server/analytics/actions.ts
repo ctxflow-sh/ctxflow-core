@@ -108,11 +108,7 @@ interface CallParts {
  * `narrow` selects are read; the operation and user spans are read only for the traces of those
  * calls. The last CTE is `calls`: one row per logical call.
  */
-function callsCtes(
-  chain: LedgerContext,
-  narrow: SQL,
-  parts: CallParts,
-): SQL {
+function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
   const ctes: SQL[] = [
     sql`tool_rows as (
       select distinct on (trace_id, span_id)
@@ -304,10 +300,7 @@ const totalsSql = (alias: string) => {
 };
 
 /** The highest ledger position of the environment: spans that arrive later are not in a paged read. */
-async function ledgerHead(
-  tx: TenantTx,
-  chain: LedgerContext,
-): Promise<number> {
+async function ledgerHead(tx: TenantTx, chain: LedgerContext): Promise<number> {
   const [row] = await tx.execute<{ head: number | null }>(
     sql`select max(seq)::float8 as head from ${span} where ${chainSql(chain)}`,
   );
@@ -480,7 +473,10 @@ async function conversationTitles(
         select k.key as key, (select conversation_title from ${span}
                  where ${chainSql(chain)} and conversation_key = k.key and conversation_title is not null
                  limit 1) as title
-        from unnest(${sql`${keys}::text[]`}) as k(key)`),
+        from (values ${sql.join(
+          keys.map((k) => sql`(${k}::text)`),
+          sql`, `,
+        )}) as k(key)`),
     );
   return new Map(
     rows.flatMap((r) => (r.title === null ? [] : [[r.key, r.title] as const])),
@@ -585,6 +581,12 @@ export async function listActionCalls(
   });
   const titles = await conversationTitles(tx, chain, [...keys]);
   for (const { h, call, turnSpanId, conversationKey } of places) {
+    const agentId =
+      labeled
+        .get(h.trace_id)
+        ?.labels.turns.find((t) => t.turnSpanId === turnSpanId)?.agent ?? null;
+    // The slice narrowed to candidate traces: keep the calls of the turns of the agent asked for.
+    if (query.agent !== undefined && agentId !== query.agent) continue;
     items.push({
       id: h.span_ref,
       span: { traceRef: call.trace_ref, spanRef: call.span_ref },
@@ -593,10 +595,7 @@ export async function listActionCalls(
       remote: call.remote,
       sides: call.sides.split(",").filter(isSide),
       userRef: call.user_ref,
-      agentId:
-        turnSpanId === null
-          ? null
-          : (labeled.get(h.trace_id)?.agentOf(turnSpanId) ?? null),
+      agentId,
       conversationRef:
         conversationKey === null ? null : conversationRefOf(conversationKey),
       conversationKey,
