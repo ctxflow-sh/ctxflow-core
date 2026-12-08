@@ -242,6 +242,7 @@ const failedRow = z.object({
   calls: z.coerce.number(),
   trace_id: z.string(),
   span: z.string(),
+  trace_turn: z.boolean(),
 });
 
 /** Failed logical calls per tool (`tool_failed` omissions), with the newest turn, most first. */
@@ -254,21 +255,38 @@ async function failedByTool(
   const rows = await tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
     failed as (
-      select c.trace_id, t.ref_span, t.started_at,
+      select c.trace_id, t.ref_span, t.trace_turn, t.started_at,
              (array_agg(c.name order by (c.name = ${UNNAMED_TOOL}), c.is_tool desc, (c.side = 'server') desc, c.id))[1] as tool
       from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
-      group by c.trace_id, c.turn_span, t.ref_span, t.started_at, c.lkey
+      group by c.trace_id, c.turn_span, t.ref_span, t.trace_turn, t.started_at, c.lkey
       having bool_or(c.status = 'error') and bool_or(c.is_tool))
     select f.tool, count(*) as calls,
            (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1] as trace_id,
-           (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1] as span
+           (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1] as span,
+           (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1] as trace_turn
     from failed f group by f.tool`);
+  // The turn span of a trace turn is the trace's earliest parentless span, which need not be an
+  // activity span: it is looked up for the one row of each tool, after the narrowing.
+  const roots = new Map<string, string>();
+  for (const r of rows.map((x) => failedRow.parse(x))) {
+    if (!r.trace_turn) continue;
+    const [root] = await tx.execute(sql`
+      select s.span_id from span s
+      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId} and s.trace_id = ${r.trace_id}
+      order by (s.parent_span_id is not null), s.started_at nulls last, s.span_id limit 1`);
+    const id = z.object({ span_id: z.string() }).safeParse(root);
+    if (id.success) roots.set(r.trace_id, id.data.span_id);
+  }
   return rows
     .map((r) => failedRow.parse(r))
     .map((r) => ({
       tool: r.tool,
       calls: r.calls,
-      turnRef: turnRefOf({ traceId: r.trace_id, spanId: r.span }),
+      turnRef: turnRefOf({
+        traceId: r.trace_id,
+        spanId: roots.get(r.trace_id) ?? r.span,
+      }),
     }))
     .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
 }
