@@ -12,6 +12,7 @@ export type LabelSpan = Pick<
   | "endUserRef"
   | "pipelineRef"
   | "stepName"
+  | "stepKind"
   | "turnKind"
   | "toolName"
   | "toolKind"
@@ -75,22 +76,65 @@ interface Mark {
 }
 
 const TIME =
-  /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d(?::?\d\d)?)?$/;
+  /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)(?:\.(\d+))?(?:Z|([+-])(\d\d)(?::?(\d\d))?)?$/;
 
-/** Microseconds since the epoch of a timestamp text (Postgres or ISO), or null when absent or invalid. */
+/** Days from 1970-01-01 to a proleptic Gregorian date (month 1-12). */
+function daysFromCivil(y: number, m: number, d: number): number {
+  const yy = m <= 2 ? y - 1 : y;
+  const era = Math.floor(yy / 400);
+  const yoe = yy - era * 400;
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+/**
+ * Microseconds since the epoch of a timestamp text, or null when absent or unparsable (a null
+ * time contains nothing and is contained by nothing). It reads the text Postgres returns under
+ * DateStyle=ISO (`2026-12-08 10:00:00.123456+00`) and ISO 8601 (`T`, `Z`); any other DateStyle
+ * output is unparsable and so treated as null. Parsed by arithmetic: a `Date.parse` per span
+ * dominated the cost of a page of traces.
+ */
 function micros(value: string | null): number | null {
   if (value === null) return null;
   const m = TIME.exec(value);
   if (!m) return null;
-  const fraction = (m[3] ?? "").padEnd(6, "0").slice(0, 6);
-  let zone = m[4] ?? "Z";
-  if (/^[+-]\d\d$/.test(zone)) zone += ":00";
-  else if (/^[+-]\d\d\d\d$/.test(zone))
-    zone = `${zone.slice(0, 3)}:${zone.slice(3)}`;
-  const ms = Date.parse(`${m[1]}T${m[2]}${zone}`);
-  return Number.isNaN(ms) ? null : ms * 1000 + Number(fraction);
+  const y = +m[1]!;
+  const mo = +m[2]!;
+  const d = +m[3]!;
+  const h = +m[4]!;
+  const mi = +m[5]!;
+  const sec = +m[6]!;
+  const zh = +(m[9] ?? 0);
+  const zm = +(m[10] ?? 0);
+  const fraction = Number((m[7] ?? "").padEnd(6, "0").slice(0, 6));
+  if (
+    mo < 1 ||
+    mo > 12 ||
+    d < 1 ||
+    d > 31 ||
+    h > 24 ||
+    (h === 24 && (mi > 0 || sec > 0)) ||
+    mi > 59 ||
+    sec > 59 ||
+    zh > 23 ||
+    zm > 59
+  )
+    return null;
+  const zone = (m[8] === "-" ? -1 : 1) * (zh * 60 + zm);
+  const seconds =
+    daysFromCivil(y, mo, d) * 86400 + h * 3600 + (mi - zone) * 60 + sec;
+  return seconds * 1e6 + fraction;
 }
 
+/**
+ * A pipeline step span: `step_name` set and the kind a user step. The ingest adapters also fill
+ * `step_name` (with the span name) on `ingest.*` and `data.write` spans, with `step_kind` `parse`,
+ * `chunk`, `embed`, `upsert`, `delete`, `run`, `document` or `data-write`: those are lineage
+ * records inside a step, never a step of their own. A user step is `generic` (`ctxflow.step.name`).
+ */
+const isStep = (s: LabelSpan) =>
+  s.stepName !== null && (s.stepKind === null || s.stepKind === "generic");
 const isAgent = (s: LabelSpan) => s.turnKind === "agent";
 const isTool = (s: LabelSpan) => s.toolName !== null || s.toolKind !== null;
 const isLlm = (s: LabelSpan) => s.llmOperation !== null;
@@ -107,24 +151,37 @@ function innermost(
   marks: Mark[],
 ): Mark | null {
   if (s.start === null || s.end === null) return null;
-  const containers = marks.filter(
-    (m) =>
-      m.id !== s.id &&
-      m.start !== null &&
-      m.end !== null &&
-      m.start <= s.start! &&
-      m.end >= s.end!,
-  );
-  if (containers.length === 0) return null;
-  containers.sort(
-    (a, b) =>
-      b.start! - a.start! ||
-      a.end! - b.end! ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
-  const best = containers[0]!;
-  const minEnd = Math.min(...containers.map((m) => m.end!));
+  let best: Mark | null = null;
+  let minEnd = Infinity;
+  for (const m of marks) {
+    if (m.id === s.id || m.start === null || m.end === null) continue;
+    if (m.start > s.start || m.end < s.end) continue;
+    if (m.end < minEnd) minEnd = m.end;
+    if (
+      best === null ||
+      m.start > best.start! ||
+      (m.start === best.start &&
+        (m.end < best.end! || (m.end === best.end && m.id < best.id)))
+    )
+      best = m;
+  }
+  if (best === null) return null;
   return best.end === minEnd ? best : null;
+}
+
+interface MarkSet {
+  marks: Mark[];
+  byId: Map<string, Mark>;
+  /** All marks hold one distinct value (rule 1). */
+  single: boolean;
+}
+
+function markSet(marks: Mark[]): MarkSet {
+  return {
+    marks,
+    byId: new Map(marks.map((m) => [m.id, m])),
+    single: new Set(marks.map((m) => m.value)).size === 1,
+  };
 }
 
 interface Resolved {
@@ -140,15 +197,13 @@ interface Resolved {
  */
 function resolve(
   s: { id: string; start: number | null; end: number | null },
-  marks: Mark[],
+  set: MarkSet,
 ): Resolved {
-  const own = marks.find((m) => m.id === s.id);
+  const own = set.byId.get(s.id);
   if (own) return { mark: own, rule: 0 };
-  if (marks.length === 0) return { mark: null, rule: 3 };
-  if (new Set(marks.map((m) => m.value)).size === 1) {
-    return { mark: marks[0]!, rule: 1 };
-  }
-  const mark = innermost(s, marks);
+  if (set.marks.length === 0) return { mark: null, rule: 3 };
+  if (set.single) return { mark: set.marks[0]!, rule: 1 };
+  const mark = innermost(s, set.marks);
   return mark ? { mark, rule: 2 } : { mark: null, rule: 3 };
 }
 
@@ -157,16 +212,21 @@ const labeled = (r: Resolved): Labeled => ({
   rule: r.rule,
 });
 
-/** Spans ordered by start (nulls last), then id: the order of every "first" in the rules. */
-function byStart(a: LabelSpan, b: LabelSpan): number {
-  const x = micros(a.startedAt);
-  const y = micros(b.startedAt);
-  if (x !== y) {
-    if (x === null) return 1;
-    if (y === null) return -1;
-    return x - y;
-  }
-  return a.spanId < b.spanId ? -1 : a.spanId > b.spanId ? 1 : 0;
+/** The start and end of each span in microseconds, parsed once per span. */
+type Times = Map<string, { start: number | null; end: number | null }>;
+
+/** Comparator: start (nulls last), then id. The order of every "first" in the rules. */
+function byStartOf(times: Times) {
+  return (a: LabelSpan, b: LabelSpan): number => {
+    const x = times.get(a.spanId)!.start;
+    const y = times.get(b.spanId)!.start;
+    if (x !== y) {
+      if (x === null) return 1;
+      if (y === null) return -1;
+      return x - y;
+    }
+    return a.spanId < b.spanId ? -1 : a.spanId > b.spanId ? 1 : 0;
+  };
 }
 
 /**
@@ -176,6 +236,7 @@ function byStart(a: LabelSpan, b: LabelSpan): number {
 function turnMarks(
   spans: LabelSpan[],
   byId: Map<string, LabelSpan>,
+  byStart: (a: LabelSpan, b: LabelSpan) => number,
 ): { marks: LabelSpan[]; traceTurn: boolean } {
   const agents = spans.filter(
     (s) =>
@@ -201,7 +262,7 @@ function turnMarks(
  *
  * Value dimensions (conversation, run) use rules 0-3 over the carriers (spans whose column is
  * not null). Span dimensions (step, turn) use the same rules over the marking spans: a step span
- * has `step_name`; a turn span is an agent span whose direct parent is not an agent or a tool
+ * is `isStep`; a turn span is an agent span whose direct parent is not an agent or a tool
  * (P3), or, in a trace with activity and no such span, the trace itself (fallback turn).
  * P1: with more than one step span, the conversation and turn rules run inside each step (the
  * spans in no step form one more segment); the run rules always run over the whole trace.
@@ -210,11 +271,14 @@ function turnMarks(
  */
 export function labelTrace(spans: LabelSpan[]): TraceLabels {
   const byId = new Map(spans.map((s) => [s.spanId, s]));
-  const node = (s: LabelSpan) => ({
-    id: s.spanId,
-    start: micros(s.startedAt),
-    end: micros(s.endedAt),
-  });
+  const times: Times = new Map(
+    spans.map((s) => [
+      s.spanId,
+      { start: micros(s.startedAt), end: micros(s.endedAt) },
+    ]),
+  );
+  const byStart = byStartOf(times);
+  const node = (s: LabelSpan) => ({ id: s.spanId, ...times.get(s.spanId)! });
   const markOf = (s: LabelSpan, value: string): Mark => ({
     ...node(s),
     value,
@@ -222,21 +286,19 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
   const ordered = [...spans].sort(byStart);
 
   // Step (span dimension, rules 0-3 over the whole trace).
-  const stepMarks = ordered
-    .filter((s) => s.stepName !== null)
-    .map((s) => markOf(s, s.spanId));
-  const step = new Map(
-    spans.map((s) => [s.spanId, resolve(node(s), stepMarks)]),
-  );
+  const stepMarks = ordered.filter(isStep).map((s) => markOf(s, s.spanId));
+  const stepSet = markSet(stepMarks);
+  const step = new Map(spans.map((s) => [s.spanId, resolve(node(s), stepSet)]));
 
   // Run (value dimension, whole trace).
   const runMarks = ordered
     .filter((s) => s.pipelineRef !== null)
     .map((s) => markOf(s, s.pipelineRef!));
-  const run = new Map(spans.map((s) => [s.spanId, resolve(node(s), runMarks)]));
+  const runSet = markSet(runMarks);
+  const run = new Map(spans.map((s) => [s.spanId, resolve(node(s), runSet)]));
 
   // Conversation and turn, per segment under P1.
-  const { marks: turnSpans, traceTurn } = turnMarks(spans, byId);
+  const { marks: turnSpans, traceTurn } = turnMarks(spans, byId, byStart);
   const convAll = ordered
     .filter((s) => s.conversationKey !== null)
     .map((s) => markOf(s, s.conversationKey!));
@@ -246,15 +308,19 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
   const segments = new Map<string | null, LabelSpan[]>();
   for (const s of ordered) {
     const key = segmentOf(s);
-    segments.set(key, [...(segments.get(key) ?? []), s]);
+    const members = segments.get(key);
+    if (members) members.push(s);
+    else segments.set(key, [s]);
   }
   const conversation = new Map<string, Resolved>();
   const turn = new Map<string, Resolved>();
   for (const members of segments.values()) {
     const ids = new Set(members.map((s) => s.spanId));
-    const conv = convAll.filter((m) => ids.has(m.id));
+    const conv = markSet(convAll.filter((m) => ids.has(m.id)));
     // A trace turn covers the whole trace and is never split.
-    const turns = traceTurn ? turnAll : turnAll.filter((m) => ids.has(m.id));
+    const turns = markSet(
+      traceTurn ? turnAll : turnAll.filter((m) => ids.has(m.id)),
+    );
     for (const s of members) {
       conversation.set(s.spanId, resolve(node(s), conv));
       turn.set(s.spanId, resolve(node(s), turns));
@@ -293,19 +359,27 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
   };
 
   const extent = (members: LabelSpan[]) => {
-    const starts = members.filter((s) => micros(s.startedAt) !== null);
-    const ends = members.filter((s) => micros(s.endedAt) !== null);
+    const starts = members.filter((s) => times.get(s.spanId)!.start !== null);
+    const ends = members.filter((s) => times.get(s.spanId)!.end !== null);
     const first = starts.sort(byStart)[0]?.startedAt ?? null;
     const last =
-      ends.sort((a, b) => micros(b.endedAt)! - micros(a.endedAt)!)[0]
-        ?.endedAt ?? null;
+      ends.sort(
+        (a, b) => times.get(b.spanId)!.end! - times.get(a.spanId)!.end!,
+      )[0]?.endedAt ?? null;
     return { first, last };
   };
 
+  const countedByTurn = new Map<string, LabelSpan[]>();
+  for (const s of counted) {
+    const turnId = labels.get(s.spanId)!.turn.value;
+    if (turnId === null) continue;
+    const list = countedByTurn.get(turnId);
+    if (list) list.push(s);
+    else countedByTurn.set(turnId, [s]);
+  }
+
   const turns: TraceTurn[] = turnSpans.map((t) => {
-    const mine = counted.filter(
-      (s) => labels.get(s.spanId)!.turn.value === t.spanId,
-    );
+    const mine = countedByTurn.get(t.spanId) ?? [];
     const reporting = mine.filter(reportsTokens);
     const own = reporting.length === 0;
     const label = labels.get(t.spanId)!;

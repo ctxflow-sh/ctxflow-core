@@ -29,4 +29,4 @@ export function latestVersionOf(source: SQL, columns: SQL): SQL {
  * its id is not among them. A window cannot sit in a WHERE: select it in a subquery and filter
  * `where counted` outside. Run it over the latest versions of the spans of whole traces.
  */
-export const countedLlmColumn: SQL = sql`(llm_operation is not null and span_id <> all(coalesce(array_agg(parent_span_id) filter (where llm_operation is not null and parent_span_id is not null and (llm_tokens_in is not null or llm_tokens_out is not null)) over (partition by trace_id), '{}'::text[]))) as counted`;
+export const countedLlmColumn: SQL = sql`(llm_operation is not null and span_id <> all(coalesce(array_agg(parent_span_id) filter (where llm_operation is not null and parent_span_id is not null and (llm_tokens_in is not null or llm_tokens_out is not null)) over (partition by tenant_id, project_id, environment_id, trace_id), '{}'::text[]))) as counted`;
