@@ -617,6 +617,13 @@
       "when": 1798988300000,
       "tag": "0087_span_rebuild_state",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798988400000,
+      "tag": "0088_span_marks_indexes",
+      "breakpoints": true
     }
   ]
 }

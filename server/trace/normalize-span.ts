@@ -40,6 +40,7 @@ import {
 import { nanoToDate, nanoToTimestamp, nonEmpty } from "../normalize/values";
 import { describeError } from "../utils/db-errors";
 import { requestOf, type RequestFacts } from "./request";
+import { readSpanMarks, type SpanMarks } from "./span-marks";
 
 /**
  * The columns `normalizeSpan` fills: every column of `span` but the identity of the row and what the
@@ -245,9 +246,13 @@ const declaredText = (
   return typeof value === "string" ? value : undefined;
 };
 
-/** The step and pipeline columns of a span that is a step. */
+/**
+ * The step and pipeline columns. A step an adapter selected gives its own values (the step name
+ * falls back to the span name there); the marks of the span fill what it left empty.
+ */
 function stepColumns(
   step: StepDraft | undefined,
+  marks: SpanMarks,
 ): Pick<
   SpanColumns,
   | "stepKind"
@@ -272,13 +277,13 @@ function stepColumns(
   const ignored = declared["ignored"];
   return {
     stepKind: orNull(step?.kind),
-    stepName: orNull(step?.name),
-    stepAttempt: orNull(step?.attempt),
+    stepName: step?.name ?? marks.stepName,
+    stepAttempt: step?.attempt ?? marks.stepAttempt,
     stepDerivation: orNull(step?.derivation),
     stepStatus: orNull(step?.status),
-    pipelineRef: orNull(step?.pipeline?.ref),
-    pipelineName: orNull(step?.pipeline?.name),
-    pipelineParentRef: orNull(step?.pipeline?.parentRef),
+    pipelineRef: step?.pipeline?.ref ?? marks.pipelineRef,
+    pipelineName: step?.pipeline?.name ?? marks.pipelineName,
+    pipelineParentRef: step?.pipeline?.parentRef ?? marks.pipelineParentRef,
     stepVersionLabel: orNull(declaredText(declared, "source_version")),
     stepVersionHash: orNull(declaredText(declared, "source_hash")),
     // As declared (raw, like `step.declared`): a reader bounds it where it joins the event tables.
@@ -492,16 +497,20 @@ export function normalizeSpan(
   const op = operations[0];
   const callId = nonEmpty(spanAttributes.string("gen_ai.tool.call.id"));
 
+  // Marks of the span itself, read from every span; an adapter's value wins, the marks fill the rest.
+  const marks = readSpanMarks(spanAttributes);
+
   const columns: SpanColumns = {
-    conversationKey: orNull(
+    conversationKey:
       first(conversations.map((c) => c.conversationKey)) ??
-        turn?.conversationKey,
-    ),
-    conversationTitle: orNull(first(conversations.map((c) => c.title))),
-    endUserRef: orNull(
+      turn?.conversationKey ??
+      marks.conversationKey,
+    conversationTitle:
+      first(conversations.map((c) => c.title)) ?? marks.conversationTitle,
+    endUserRef:
       first(principals.map((p) => p.userRef)) ??
-        first(conversations.map((c) => c.userRef)),
-    ),
+      first(conversations.map((c) => c.userRef)) ??
+      marks.endUserRef,
     agentKey: orNull(
       first(agents.map((a) => a.serviceName)) ?? turn?.serviceName,
     ),
@@ -537,7 +546,7 @@ export function normalizeSpan(
       tool === undefined ? null : tools.every((t) => t.sideInferred === true),
     pairId: orNull(tool?.pairId ?? op?.pairId),
     ...appColumns(op, request, spanAttributes),
-    ...stepColumns(step),
+    ...stepColumns(step, marks),
     ...observedColumns(
       indexEvent,
       sourceEvent,

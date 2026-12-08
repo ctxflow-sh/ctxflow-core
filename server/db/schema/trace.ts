@@ -11,6 +11,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import type { DeclaredC1 } from "../../semconv";
 import type { JsonValue } from "../../ledger";
 import { chainKey, confidence, environmentFk } from "./agent";
@@ -227,6 +228,37 @@ export const span = pgTable(
       t.status,
       t.receivedAt,
     ),
+    // Partial indexes for the read-time labelling of marks. Drizzle cannot declare INCLUDE: the
+    // columns each index covers are added in migration 0088 and are listed in the comment above it.
+    // Activity spans of a window (turn, LLM or tool); covers trace_id, span_id, parent_span_id,
+    // started_at, turn_kind, tool_kind, llm_operation.
+    index("span_activity_received_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.receivedAt)
+      .where(
+        sql`${t.turnKind} = 'agent' or ${t.llmOperation} is not null or ${t.toolName} is not null or ${t.toolKind} is not null`,
+      ),
+    // The traces of one conversation; covers trace_id.
+    index("span_conversation_idx")
+      .on(
+        t.tenantId,
+        t.projectId,
+        t.environmentId,
+        t.conversationKey,
+        t.startedAt,
+      )
+      .where(sql`${t.conversationKey} is not null`),
+    // The carriers of one pipeline run; covers trace_id, span_id, seq, step_name, status, ended_at.
+    index("span_pipeline_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.pipelineRef, t.startedAt)
+      .where(sql`${t.pipelineRef} is not null`),
+    // The pipeline runs of a window; covers pipeline_ref, started_at.
+    index("span_pipeline_received_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.receivedAt)
+      .where(sql`${t.pipelineRef} is not null`),
+    // The child runs of a run.
+    index("span_pipeline_parent_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.pipelineParentRef)
+      .where(sql`${t.pipelineParentRef} is not null`),
   ],
 );
 /**

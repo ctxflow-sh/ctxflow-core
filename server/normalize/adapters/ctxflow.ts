@@ -738,7 +738,7 @@ const MAX_ATTEMPT = 2_147_483_647;
  * `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number
  * above the column range is not stored and its key is reported in `ignored`.
  */
-function attemptOf(a: AdapterInput["spanAttributes"]): {
+export function attemptOf(a: AdapterInput["spanAttributes"]): {
   attempt?: number;
   ignored: string[];
 } {
