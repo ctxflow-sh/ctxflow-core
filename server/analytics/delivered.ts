@@ -25,7 +25,7 @@ import {
 import type { LedgerContext } from "../ledger";
 import { activityPredicate } from "../trace/sql";
 import type { TenantTx } from "../utils/tenant";
-import { chainFilter, latestSpan } from "./index-events";
+import { chainFilter } from "./index-events";
 import { presentSignals } from "./metrics";
 import { spanWindowFilters } from "./slice";
 
@@ -52,6 +52,7 @@ const documentRow = z.object({
 
 /**
  * The items delivered in the turns of the range, one row per (trace, item, declared source): the
+ * spans of every version (a resent span names the same items, so the distinct rows are the same): the
  * tool and retrieval spans of the window (index I1, latest version), then their `span_document`
  * rows. `title` is the last title a delivery declared for the source.
  */
@@ -64,7 +65,6 @@ function delivered(chain: LedgerContext, query: DataViewQuery): SQL {
     from span
     join span_document d on d.span_id = span.id and ${chainFilter("d", chain)}
     where ${window} and (span.tool_name is not null or span.tool_kind is not null)
-      and ${latestSpan("span", chain)}
     order by span.trace_id, d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', ''),
       span.started_at desc nulls last`;
 }

@@ -76,7 +76,12 @@ export async function pipelineWins(
  */
 export function chunkEvents(
   chain: LedgerContext,
-  options: { upTo?: string | null; chunkIds?: readonly string[] } = {},
+  options: {
+    upTo?: string | null;
+    chunkIds?: readonly string[];
+    /** The environment has pipeline events: they win, so the observer branch is not read. */
+    pipelineOnly?: boolean;
+  } = {},
 ): SQL {
   const upTo = options.upTo ?? null;
   const ids = options.chunkIds;
@@ -112,7 +117,10 @@ export function chunkEvents(
       and (${upTo}::timestamptz is null
            or coalesce(sp.ended_at, sp.started_at, sp.received_at) < ${upTo}::timestamptz)
       and ${latestSpan("sp", chain)}
-    union all
+    ${
+      options.pipelineOnly === true
+        ? sql``
+        : sql`union all
     select o.seq, 0 as pos, 'observer'::text, o.obs_index_name, o.obs_chunk_id, o.obs_op,
            o.obs_observed_at, o.obs_since, o.obs_poll_interval_s, o.obs_level,
            coalesce(o.obs_resync, false), nullif(o.obs_text_hash, ''),
@@ -124,7 +132,8 @@ export function chunkEvents(
             and sp.obs_chunk_id is not null and sp.obs_index_name is not null ${observerIds}
             and (${upTo}::timestamptz is null or sp.obs_observed_at < ${upTo}::timestamptz)
             and ${latestSpan("sp", chain)}
-          order by sp.obs_event_id, sp.seq) o`;
+          order by sp.obs_event_id, sp.seq) o`
+    }`;
 }
 
 /**
@@ -135,7 +144,10 @@ export function chunkEvents(
  * wants changes compares it with the read before it. A document delete is a `delete` step span
  * with no chunk ids. Observer events are `obs_kind = 'source_event'`.
  */
-export function sourceEvents(chain: LedgerContext): SQL {
+export function sourceEvents(
+  chain: LedgerContext,
+  options: { pipelineOnly?: boolean } = {},
+): SQL {
   return sql`
     select sp.seq, 0 as pos, 'pipeline'::text as origin,
            coalesce(nullif(sp.service_name, ''), 'pipeline') as source_name,
@@ -152,7 +164,10 @@ export function sourceEvents(chain: LedgerContext): SQL {
       and (sp.step_kind = 'parse' or not exists (
              select 1 from span_chunk c where c.span_id = sp.id))
       and ${latestSpan("sp", chain)}
-    union all
+    ${
+      options.pipelineOnly === true
+        ? sql``
+        : sql`union all
     select o.seq, 0, 'observer'::text, o.obs_source_name, o.obs_source_id,
            coalesce(o.obs_source_kind, 'document'), o.obs_op, nullif(o.obs_version, ''),
            nullif(o.obs_source_hash, ''), o.obs_level, o.obs_observed_at, o.obs_since,
@@ -162,7 +177,8 @@ export function sourceEvents(chain: LedgerContext): SQL {
           where ${chainFilter("sp", chain)} and sp.obs_kind = 'source_event'
             and sp.obs_source_id is not null and sp.obs_source_name is not null
             and ${latestSpan("sp", chain)}
-          order by sp.obs_event_id, sp.seq) o`;
+          order by sp.obs_event_id, sp.seq) o`
+    }`;
 }
 
 /**
@@ -172,7 +188,14 @@ export function sourceEvents(chain: LedgerContext): SQL {
  * `source_name` (the service that wrote), `data_source`, `source_id`, `record_id`, `version`,
  * `observed_at`.
  */
-export function recordWrites(chain: LedgerContext): SQL {
+export function recordWrites(
+  chain: LedgerContext,
+  options: { sourceId?: string } = {},
+): SQL {
+  const one =
+    options.sourceId === undefined
+      ? sql``
+      : sql`and r.artifact_ref = ${options.sourceId}`;
   return sql`
     select sp.seq, r.position as pos, sp.trace_id, sp.span_id, sp.parent_span_id,
            coalesce(nullif(sp.service_name, ''), 'pipeline') as source_name,
@@ -183,7 +206,7 @@ export function recordWrites(chain: LedgerContext): SQL {
            nullif(r.version_label, '') as version,
            coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at
     from span_artifact_ref r join span sp on sp.id = r.span_id
-    where ${chainFilter("r", chain)} and r.artifact_kind = 'record' and r.direction = 'output'
+    where ${chainFilter("r", chain)} and r.artifact_kind = 'record' and r.direction = 'output' ${one}
       and sp.step_kind = 'data-write' and sp.obs_data_source is not null
       and sp.status <> 'error'
       and ${latestSpan("sp", chain)}`;

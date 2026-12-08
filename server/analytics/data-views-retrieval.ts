@@ -1,8 +1,8 @@
 /**
  * Never retrieved (M13 T3): the live chunks of the index that no agent retrieved in a range, by
- * document or by chunk. Read at query time from the functions `live_chunk_in_range`,
- * `retrieved_chunk_ref` (migration 0035, over `chunk_interval` and `consulted_item`): no table and
- * no cache. Ids, versions and counts only, never content. Pure function of the database: the
+ * document or by chunk. Read at query time from the chunk events (`chunkEvents`, with the
+ * live stretches of a chunk worked out by window functions) and the retrieved items
+ * (`span_document` of the tool spans of the range): no table and no cache. Ids, versions and counts only, never content. Pure function of the database: the
  * caller opens the tenant transaction (`withTenant`, with the project).
  */
 import { and, eq, sql, type SQL } from "drizzle-orm";
@@ -33,6 +33,8 @@ import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { sourceTitles } from "./display-facts";
+import { chainFilter, chunkEvents, pipelineWins } from "./index-events";
+import { spanWindowFilters } from "./slice";
 import { withoutJit } from "./lineage";
 import { presentSignals } from "./metrics";
 
@@ -46,12 +48,6 @@ function ratio(numerator: number, denominator: number): Ratio {
 /** `ratio` for a count over a denominator that may be 0: null then, never a fake 0 or 100 %. */
 function ratioOrNull(numerator: number, denominator: number): Ratio | null {
   return denominator === 0 ? null : ratio(numerator, denominator);
-}
-
-/** The five arguments of the SQL functions of the view. */
-function fnArgs(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
-  return sql`${chain.tenantId}, ${chain.projectId}, ${chain.environmentId},
-    ${query.from ?? null}::timestamptz, ${query.to ?? null}::timestamptz`;
 }
 
 /** Coverage of S4 over the whole environment (the signal row keeps no time series). */
@@ -108,35 +104,64 @@ const isRow = <T extends { key: string | null }>(
  * CTEs shared by both levels, each evaluated once: `live` (live chunks of the range, each with
  * `retrieved`: its chunk id was retrieved, and `doc_retrieved`: a retrieved item declares its
  * `source_id`) and `guard` (retrieved ids and how many are chunk ids of the index).
+ *
+ * `live0` is the live stretches of the chunk events up to `to`: an event starts a stretch when it
+ * is not a delete and the event before it is (or there is none); a stretch counts when it crosses
+ * the range and is not empty. `seen0` is the chunk items the tool spans of the range returned.
+ * An item read by its text hash (the id did not match) is not resolved to a chunk.
  */
-function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
+function liveCtes(
+  chain: LedgerContext,
+  query: NeverRetrievedQuery,
+  pipeline: boolean,
+): SQL {
+  const from = query.from ?? null;
+  const to = query.to ?? null;
+  const window = sql.join(spanWindowFilters(chain, query), sql` and `);
   return sql`
-    live0 as materialized (select * from live_chunk_in_range(${fnArgs(chain, query)})),
-    seen0 as materialized (select * from retrieved_chunk_ref(${fnArgs(chain, query)})),
-    seen as (select distinct item_ref from seen0),
+    ev as materialized (select * from (${chunkEvents(chain, { upTo: to, pipelineOnly: pipeline })}) e
+      where ${pipeline}::boolean = false or e.origin = 'pipeline'),
+    ev0 as (
+      select e.index_name, e.chunk_id, e.observed_at as valid_from, e.seq, e.pos,
+             e.source_id, e.source_version,
+             case when e.op <> 'delete' and coalesce(lag(e.op = 'delete') over w, true)
+                  then e.observed_at end as stretch_mark,
+             (e.op <> 'delete'
+              and (lead(e.observed_at) over w is null or lead(e.observed_at) over w > e.observed_at)
+              and (${to}::timestamptz is null or e.observed_at < ${to}::timestamptz)
+              and (${from}::timestamptz is null or lead(e.observed_at) over w is null
+                   or lead(e.observed_at) over w > ${from}::timestamptz)) as q
+      from ev e
+      window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.seq, e.pos)),
+    ev1 as (
+      select ev0.*, max(ev0.stretch_mark) over w as stretch_start,
+             coalesce(bool_or(ev0.q) over (w rows between 1 following and unbounded following), false) as later_q
+      from ev0
+      window w as (partition by ev0.index_name, ev0.chunk_id order by ev0.valid_from, ev0.seq, ev0.pos)),
+    live0 as materialized (
+      select index_name, chunk_id, source_id, source_version, stretch_start as in_index_since
+      from ev1 where q and not later_q),
+    seen0 as materialized (
+      select distinct d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
+      from span
+      join span_document d on d.span_id = span.id and ${chainFilter("d", chain)}
+      where ${window} and (span.tool_name is not null or span.tool_kind is not null)
+        and d.kind = 'chunk'),
+    seen as materialized (select distinct item_ref from seen0),
     -- A document is retrieved when a retrieved item declares it, or, for chunks the pipeline wrote,
     -- when a retrieved chunk of it carries that source (the read side has ids, not C1).
-    seen_src as (
+    seen_src as materialized (
       select source_id from seen0 where source_id is not null
       union
       select l.source_id from live0 l
-      where l.source_id is not null
-        and exists (select 1 from seen s where s.item_ref = l.chunk_id)
-        and exists (select 1 from index_event p
-                    where p.tenant_id = ${chain.tenantId} and p.project_id = ${chain.projectId}
-                      and p.environment_id = ${chain.environmentId}
-                      and p.chunk_id = l.chunk_id and p.origin = 'pipeline')),
-    idx as (
-      select distinct e.chunk_id from index_event e
-      where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
-        and e.environment_id = ${chain.environmentId}
-        and (e.origin = 'pipeline'
-             or not (select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})))),
+      where ${pipeline}::boolean and l.source_id is not null
+        and l.chunk_id in (select item_ref from seen)),
+    idx as materialized (select distinct chunk_id from ev),
     live as (
       select l.*,
-        exists (select 1 from seen s where s.item_ref = l.chunk_id) as retrieved,
+        (l.chunk_id in (select item_ref from seen)) as retrieved,
         (l.source_id is not null
-          and exists (select 1 from seen_src s where s.source_id = l.source_id)) as doc_retrieved
+          and l.source_id in (select source_id from seen_src)) as doc_retrieved
       from live0 l),
     guard as (
       select count(*)::int as retrieved, (count(i.chunk_id))::int as matched
@@ -170,6 +195,7 @@ async function readDocuments(
   tx: TenantTx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
+  pipeline: boolean,
 ): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
@@ -184,7 +210,7 @@ async function readDocuments(
     after = sql`where (g.never < ${never} or (g.never = ${never} and g.key > ${key}))`;
   }
   const rows = await tx.execute<DocumentSql>(sql`
-    with ${liveCtes(chain, query)},
+    with ${liveCtes(chain, query, pipeline)},
     tot as (
       select count(*)::int as total,
         (count(*) filter (where not retrieved and not doc_retrieved))::int as never_total
@@ -266,6 +292,7 @@ async function readChunks(
   tx: TenantTx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
+  pipeline: boolean,
 ): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
@@ -277,7 +304,7 @@ async function readChunks(
       or (c.in_index_since = ${since}::timestamptz and c.key > ${key}))`;
   }
   const rows = await tx.execute<ChunkSql>(sql`
-    with ${liveCtes(chain, query)},
+    with ${liveCtes(chain, query, pipeline)},
     tot as (
       select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total
       from live),
@@ -354,12 +381,13 @@ export async function readNeverRetrieved(
     };
   }
   await withoutJit(tx);
+  const pipeline = await pipelineWins(tx, chain);
   // The history is sorted once per request: keep it in memory (transaction-local).
   await tx.execute(sql`select set_config('work_mem', '64MB', true)`);
   const read =
     query.level === "documents"
-      ? await readDocuments(tx, chain, query)
-      : await readChunks(tx, chain, query);
+      ? await readDocuments(tx, chain, query, pipeline)
+      : await readChunks(tx, chain, query, pipeline);
   if (read.total === 0) {
     return {
       ...base,
