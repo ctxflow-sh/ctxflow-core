@@ -33,7 +33,7 @@ import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { sourceTitles } from "./display-facts";
-import { chainFilter, chunkEvents, pipelineWins } from "./index-events";
+import { chunkEvents, pipelineWins } from "./index-events";
 import { spanWindowFilters } from "./slice";
 import { withoutJit } from "./lineage";
 import { presentSignals } from "./metrics";
@@ -144,7 +144,7 @@ function liveCtes(
     seen0 as materialized (
       select distinct d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
       from span
-      join span_document d on d.span_id = span.id and ${chainFilter("d", chain)}
+      join span_document d on d.span_id = span.id
       where ${window} and (span.tool_name is not null or span.tool_kind is not null)
         and d.kind = 'chunk'),
     seen as materialized (select distinct item_ref from seen0),

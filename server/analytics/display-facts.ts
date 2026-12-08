@@ -68,7 +68,7 @@ export async function conversationTopics(
       select act.conversation_key,
         nullif(d.declared ->> 'ctxflow.source_id', '') as name,
         count(distinct act.trace_id) as turns, min(act.started_at) as first_at
-      from act join span_document d on d.span_id = act.id and ${chainFilter("d", chain)}
+      from act join span_document d on d.span_id = act.id
       where d.kind = 'chunk' and nullif(d.declared ->> 'ctxflow.source_id', '') is not null
       group by 1, 2),
     ranked_docs as (

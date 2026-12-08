@@ -696,7 +696,7 @@ export async function recordsRead(
         select nullif(d.declared ->> 'ctxflow.data.source', '') as data_source,
                count(distinct d.item_ref)::int as records
         from span
-        join span_document d on d.span_id = span.id and ${chainFilter("d", chain)}
+        join span_document d on d.span_id = span.id
         where ${sql.join(spanWindowFilters(chain, { from, to }), sql` and `)}
           and span.received_at <= ${asOf.toISOString()}::timestamptz
           and (span.tool_name is not null or span.tool_kind is not null)
@@ -768,7 +768,7 @@ export async function recordVersions(
         select d.item_ref as source_id, nullif(d.declared ->> 'ctxflow.data.source', '') as data_source,
                max(span.started_at) as last_read_at, count(*)::int as reads
         from span
-        join span_document d on d.span_id = span.id and ${chainFilter("d", chain)}
+        join span_document d on d.span_id = span.id
         where ${sql.join(spanWindowFilters(chain, { from, to }), sql` and `)}
           and span.received_at <= ${asOf.toISOString()}::timestamptz
           and (span.tool_name is not null or span.tool_kind is not null)

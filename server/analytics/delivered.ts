@@ -25,7 +25,6 @@ import {
 import type { LedgerContext } from "../ledger";
 import { activityPredicate } from "../trace/sql";
 import type { TenantTx } from "../utils/tenant";
-import { chainFilter } from "./index-events";
 import { presentSignals } from "./metrics";
 import { spanWindowFilters } from "./slice";
 
@@ -63,7 +62,7 @@ function delivered(chain: LedgerContext, query: DataViewQuery): SQL {
       span.trace_id, d.item_ref, d.kind, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
       nullif(d.declared ->> 'ctxflow.source_title', '') as title
     from span
-    join span_document d on d.span_id = span.id and ${chainFilter("d", chain)}
+    join span_document d on d.span_id = span.id
     where ${window} and (span.tool_name is not null or span.tool_kind is not null)
     order by span.trace_id, d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', ''),
       span.started_at desc nulls last`;

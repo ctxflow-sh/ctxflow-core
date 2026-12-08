@@ -32,7 +32,7 @@ export const chunkRowSchema = z.object({
   ...rowCounts,
 });
 
-/** Aggregates shared by both catalog queries, over `consulted_item` (first_in_turn marks the row that counts). */
+/** Aggregates shared by both catalog queries, over `ci` (first_in_turn marks the row that counts). */
 export const countsSelect = sql`
   (count(*) filter (where first_in_turn))::int as retrieved,
   count(distinct turn_id)::int as turns,
@@ -40,25 +40,27 @@ export const countsSelect = sql`
   max(max(context_item_id)) over ()::text as as_of`;
 
 /**
- * Wraps the grouped rows `groups` (columns `key_hash` and the counters) into the page query:
- * keyset filter, sort, limit, and the versions of each row of the page (latest 20 by retrieval
- * time and their number). `sameKey` tells which `consulted_item` rows (alias `ci`) belong to the
- * group `g`. `tail` (a predicate over `g`) marks the one group that sorts after all others whatever
- * its count; it is never part of a cursor (it is the last row of the last page), so every page
- * after the first still includes it and the keyset stays strict.
+ * Wraps the grouped rows `groups` (columns `key_hash` and the counters, read from `ci`) into the
+ * page query: keyset filter, sort, limit, and the versions of each row of the page (latest 20 by
+ * retrieval time and their number). `ci` is the consulted items (`consultedItems`), evaluated
+ * once. `sameKey` tells which rows of `ci` belong to the group `p`. `tail` (a predicate over `g`)
+ * marks the one group that sorts after all others whatever its count; it is never part of a cursor
+ * (it is the last row of the last page), so every page after the first still includes it and the
+ * keyset stays strict.
  */
 export function pageSql(
+  items: SQL,
   groups: SQL,
   after: { count: number; key: string } | null,
   limit: number,
-  where: SQL,
   sameKey: SQL,
   tail: SQL | null = null,
 ): SQL {
   const tailFirst = tail === null ? sql`` : sql`(${tail}), `;
   const tailOr = tail === null ? sql`` : sql`${tail} or `;
   return sql`
-    with g as (${groups}),
+    with ci as materialized (${items}),
+    g as (${groups}),
     p as (
       select * from g
       where ${
@@ -76,8 +78,8 @@ export function pageSql(
         count(*)::int as versions_count
       from (
         select source_version as sv, max(retrieved_at) as last_at
-        from consulted_item ci
-        where ${where} and ${sameKey} and source_version is not null
+        from ci
+        where ${sameKey} and source_version is not null
         group by 1
       ) s
     ) v
@@ -86,7 +88,7 @@ export function pageSql(
 
 /**
  * Common start of the catalog endpoints: permission, project param,
- * filters, cursor and the WHERE of `consulted_item`. Throws 404 unless the project (and the
+ * filters, cursor and the consulted items. Throws 404 unless the project (and the
  * environment, when given) belongs to the caller's tenant.
  */
 export async function catalogRequest<
@@ -122,38 +124,57 @@ export async function catalogRequest<
     projectId,
     query,
     after,
-    where: catalogWhere(ctx, projectId, query, after?.asOf ?? null),
+    items: consultedItems(ctx, projectId, query, after?.asOf ?? null),
   };
 }
 
 /**
- * WHERE conditions on `consulted_item` shared by the catalog queries. The catalog lists documents
- * and their chunks: a record (`kind = 'record'`) is no chunk and is listed by the Records view.
+ * The consulted items of the catalog: one row per chunk a tool or retrieval span returned
+ * (`span_document`) in the live environments of the project (or the one asked for), in the window
+ * of the range on the time the span was received. The catalog lists documents and their chunks: a
+ * record is no chunk and is listed by the Records view. `first_in_turn` marks the row that counts
+ * for the counters: a chunk counts once per turn (a trace) however many calls returned it.
+ * Columns: `environment_id`, `turn_id` (the trace), `context_item_id` (the id of the row, for the
+ * `asOf` bound), `kind`, `item_ref`, `source_id`, `source_version`, `retrieved_at`, `first_in_turn`.
  */
-function catalogWhere(
+export function consultedItems(
   ctx: TenantContext,
   projectId: string,
   query: z.infer<typeof catalogQuerySchema>,
   asOf: number | null,
 ): SQL {
   const parts: SQL[] = [
-    sql`tenant_id = ${ctx.tenantId}`,
-    sql`project_id = ${projectId}`,
-    sql`kind = 'chunk'`,
-    // Project-wide reads see live environments only: a deleted one is hidden.
-    sql`environment_id in ${liveEnvironmentIds(ctx.tenantId, projectId)}`,
+    sql`span.tenant_id = ${ctx.tenantId}`,
+    sql`span.project_id = ${projectId}`,
+    sql`d.kind = 'chunk'`,
+    sql`(span.tool_name is not null or span.tool_kind is not null)`,
   ];
-  if (query.environment !== undefined) {
-    parts.push(sql`environment_id = ${query.environment}`);
+  if (query.environment === undefined) {
+    // Project-wide reads see live environments only: a deleted one is hidden.
+    parts.push(
+      sql`span.environment_id in ${liveEnvironmentIds(ctx.tenantId, projectId)}`,
+    );
+  } else {
+    parts.push(sql`span.environment_id = ${query.environment}`);
   }
   if (query.from !== undefined) {
-    parts.push(sql`retrieved_at >= ${query.from.toISOString()}::timestamptz`);
+    parts.push(
+      sql`span.received_at >= ${query.from.toISOString()}::timestamptz`,
+    );
   }
   if (query.to !== undefined) {
-    parts.push(sql`retrieved_at < ${query.to.toISOString()}::timestamptz`);
+    parts.push(sql`span.received_at < ${query.to.toISOString()}::timestamptz`);
   }
-  if (asOf !== null) parts.push(sql`context_item_id <= ${asOf}`);
-  return sql.join(parts, sql` and `);
+  if (asOf !== null) parts.push(sql`d.id <= ${asOf}`);
+  return sql`
+    select span.environment_id, span.trace_id as turn_id, d.id as context_item_id, d.kind,
+      d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
+      nullif(d.declared ->> 'ctxflow.source_version', '') as source_version,
+      coalesce(span.started_at, span.received_at) as retrieved_at,
+      (d.id = min(d.id) over (partition by span.environment_id, span.trace_id, d.item_ref,
+        nullif(d.declared ->> 'ctxflow.source_id', ''))) as first_in_turn
+    from span join span_document d on d.span_id = span.id
+    where ${sql.join(parts, sql` and `)}`;
 }
 
 /** Wire counters (`CatalogCounts`) of a row of the catalog queries. */

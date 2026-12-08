@@ -28,7 +28,7 @@ const coverageRow = z.object({
  * `sourceId: null`, sorted last on the last page whatever its count. Only ids, versions and counts: never content.
  */
 export default defineEventHandler(async (event): Promise<DocumentsPage> => {
-  const { ctx, projectId, query, after, where } = await catalogRequest(
+  const { ctx, projectId, query, after, items } = await catalogRequest(
     event,
     catalogQuerySchema,
   );
@@ -36,8 +36,7 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
     select coalesce(source_id, '') as source_key,
       md5(coalesce(source_id, '')) as key_hash,
       count(distinct item_ref)::int as chunks, ${countsSelect}
-    from consulted_item
-    where ${where}
+    from ci
     group by coalesce(source_id, '')`;
   const [rows, coverage, versions, titles] = await withTenant(
     ctx,
@@ -45,18 +44,18 @@ export default defineEventHandler(async (event): Promise<DocumentsPage> => {
       const [pageRows, coverageRows] = await Promise.all([
         tx.execute(
           pageSql(
+            items,
             groups,
             after,
             query.limit,
-            where,
-            sql`source_md5 = p.key_hash`,
+            sql`md5(coalesce(source_id, '')) = p.key_hash`,
             sql`source_key = ''`,
           ),
         ),
         tx.execute(sql`
           select (count(*) filter (where first_in_turn))::int as retrieved,
             (count(*) filter (where first_in_turn and source_id is null))::int as without_source
-          from consulted_item where ${where}`),
+          from (${items}) i`),
       ]);
       const parsed = pageRows.map((r) => documentRowSchema.parse(r));
       // Display facts: the version numbers and the declared titles of the documents of this page.
