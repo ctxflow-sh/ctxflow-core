@@ -2687,14 +2687,20 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     expect((await chainOf(after.tenant, after.cookie)).chain).toMatchObject({
       state: "current",
     });
-    // A state event of d-1 with no step, 0.5 ms after the read start (written by hand: a span always has its
-    // step edge at the whole ms): only the 1 ms floor counts it before the read.
-    const same = await scenario("pv-uc19-same");
-    await admin`insert into source_event (tenant_id, project_id, environment_id, source_name, source_id,
-        kind, op, level, observed_at, source_hash, event_id, confidence, method, adapter, adapter_version, origin)
-      values (${same.tenant.tenantId}, ${same.tenant.projectId}, ${same.tenant.environmentId}, 'corpus', 'd-1',
-        'document', 'insert', 'N2', '2027-01-15T09:00:00.000500Z', ${hex("d")}, 'it-same-ms',
-        'observed', 'span', 'it', '1', 'pipeline')`;
+    // A write of d-1 0.5 ms after the read start (a span that ends at 09:00:00.0005): only the 1 ms floor
+    // counts it before the read.
+    const same = await scenario("pv-uc19-same", [
+      pipelineBody({
+        name: "ingest.parse",
+        service: "corpus",
+        trace: 9,
+        span: 12,
+        at: "09:00:00",
+        atMicros: 500,
+        sourceId: "d-1",
+        sourceHash: hex("d"),
+      }),
+    ]);
     expect((await chainOf(same.tenant, same.cookie)).chain).toMatchObject({
       state: "stale",
       reason: "newer_version",

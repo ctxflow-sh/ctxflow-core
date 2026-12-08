@@ -49,8 +49,11 @@ export function doubleList(key: string, values: number[]) {
 
 /** Wall clock of the scenarios: `nano("08:10:05")` is 2027-01-15T08:10:05Z. */
 const DAY = "2027-01-15";
-export const nano = (time: string, plusMs = 0) =>
-  String(BigInt(Date.parse(`${DAY}T${time}Z`) + plusMs) * 1_000_000n);
+export const nano = (time: string, plusMs = 0, plusMicros = 0) =>
+  String(
+    BigInt(Date.parse(`${DAY}T${time}Z`) + plusMs) * 1_000_000n +
+      BigInt(plusMicros) * 1_000n,
+  );
 
 /** Trace id of the label `n`: the same label is the same trace in every call. */
 export const traceOf = (n: number) => n.toString(16).padStart(32, "a");
@@ -73,6 +76,8 @@ export interface PipelineSpan {
   span: number;
   /** End of the span (`HH:MM:SS`); it starts one second before. */
   at: string;
+  /** Microseconds added to the end (and the start) of the span. */
+  atMicros?: number;
   failed?: boolean;
   sourceId?: string;
   sourceVersion?: string;
@@ -101,8 +106,8 @@ export function pipelineBody(...spans: PipelineSpan[]) {
               parentSpanId: "",
               name: s.name,
               kind: 1,
-              startTimeUnixNano: nano(s.at, -1000),
-              endTimeUnixNano: nano(s.at),
+              startTimeUnixNano: nano(s.at, -1000, s.atMicros),
+              endTimeUnixNano: nano(s.at, 0, s.atMicros),
               attributes: [
                 ...(s.name.startsWith("ingest.")
                   ? [

@@ -721,7 +721,11 @@ async function labelStepTraces(
   return traces;
 }
 
-/** Most steps of a run detail whose calls are read (one read each); the rest list none. */
+/**
+ * Most steps of a run detail whose calls are read. Each step is one read of the application spans
+ * of its trace, so a run of thousands of steps would run thousands of reads. The steps after the
+ * first `MAX_CALL_STEPS` list no calls and are not marked as truncated.
+ */
 const MAX_CALL_STEPS = 100;
 
 /** HTTP, database and MCP calls of each step that belong to no turn, by `trace/span` of the step. */
