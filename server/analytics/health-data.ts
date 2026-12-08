@@ -1,8 +1,8 @@
 /**
  * The data side of Health (annex B of 7-3): what the ledger received, the pipeline runs, the
  * artifacts and the chunk writes, over `from` (inclusive) and `to` (exclusive). Every figure reads
- * a table or view that already exists (`evidence_event`, `pipeline_run_list`, `step_omission`,
- * `artifact`, `artifact_version`, `index_event`, `api_key`); a figure whose signal is missing is
+ * `span` and its child tables, except the pipeline runs (`pipeline_run_list`, `step_omission`: still
+ * the views, until the pipeline reads move) and the API keys (`api_key`); a figure whose signal is missing is
  * `unavailable` with the reason, never 0. Holds no content. Every query pins the chain key, the
  * subqueries too.
  *
@@ -42,6 +42,7 @@ import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
+import { chainFilter, chunkEvents, pipelineWins } from "./index-events";
 import { withoutJit } from "./lineage";
 import { chainSql, isInstrumented, ISO, stepNamesOf } from "./pipelines";
 
@@ -114,24 +115,24 @@ async function ingestReceived(
   query: HealthQuery,
   days: readonly string[],
 ): Promise<Figure<IngestReceived>> {
+  const win = (column: string) => inRange(column, query);
   const [spans, traces, ever] = await Promise.all([
     tx.execute(sql`
       select to_char(d.day, 'YYYY-MM-DD') as day, d.n from (
         select date_trunc('day', e.received_at at time zone 'UTC') as day, count(*)::int as n
-        from evidence_event e
-        where ${chainSql("e", chain)} and e.kind = 'span' and e.redacted_at is null
-          and ${inRange("e.received_at", query)}
+        from span e
+        where ${chainFilter("e", chain)} and ${win("e.received_at")}
         group by 1) d`),
     tx.execute(sql`
       select to_char(date_trunc('day', t.first_at at time zone 'UTC'), 'YYYY-MM-DD') as day, count(*)::int as n
       from (select min(e.received_at) as first_at
-            from evidence_event e
-            where ${chainSql("e", chain)} and e.kind = 'span' and e.trace_id is not null
-              and ${inRange("e.received_at", query)}
+            from span e
+            where ${chainFilter("e", chain)} and ${win("e.received_at")}
             group by e.trace_id collate "C") t
       group by 1`),
     tx.execute(sql`
-      select exists (select 1 from evidence_event e where ${chainSql("e", chain)} and e.kind = 'span') as found`),
+      select exists (select 1 from span e where ${chainFilter("e", chain)}
+                     order by e.received_at limit 1) as found`),
   ]);
   if (z.array(z.object({ found: z.boolean() })).parse(ever)[0]?.found !== true)
     return unavailable("No span was received in this environment", null);
@@ -310,7 +311,42 @@ async function pipelineFigures(
 
 const kindRows = z.array(z.object({ kind: z.string(), n: count }));
 
-/** Artifacts and versions first seen in the range (`created_at` of the derived rows), per kind and per day. */
+/**
+ * The artifacts (and versions of them) a span named for the first time in the range, as rows
+ * `(kind, ref, version, first_at)`: the first time is the first span (by `received_at`) of the
+ * environment that names it, so an artifact first seen before the range is not new. The range
+ * narrows the spans first (the candidates); the first sighting of each is then one probe of
+ * `span_artifact_ref_artifact_idx`.
+ */
+function newArtifacts(
+  chain: LedgerContext,
+  query: HealthQuery,
+  withVersion: boolean,
+): SQL {
+  const version = (alias: string) =>
+    sql.raw(
+      `coalesce(nullif(${alias}.version_hash, ''), nullif(${alias}.version_label, ''))`,
+    );
+  const sameVersion = withVersion
+    ? sql`and ${version("r2")} is not distinct from c.version`
+    : sql``;
+  return sql`
+    select c.kind, c.ref, c.version, f.first_at
+    from (
+      select distinct r.artifact_kind as kind, r.artifact_ref as ref,
+             ${withVersion ? version("r") : sql`null::text`} as version
+      from span_artifact_ref r join span s on s.id = r.span_id
+      where ${chainFilter("r", chain)} and r.artifact_kind <> '' and ${inRange("s.received_at", query)}
+        ${withVersion ? sql`and ${version("r")} is not null` : sql``}) c
+    cross join lateral (
+      select min(s2.received_at) as first_at
+      from span_artifact_ref r2 join span s2 on s2.id = r2.span_id
+      where ${chainFilter("r2", chain)} and r2.artifact_kind = c.kind and r2.artifact_ref = c.ref
+        ${sameVersion}) f
+    where ${inRange("f.first_at", query)}`;
+}
+
+/** Artifacts and versions first seen in the range, per kind and per day. */
 async function artifactsCreated(
   tx: TenantTx,
   chain: LedgerContext,
@@ -319,22 +355,18 @@ async function artifactsCreated(
 ): Promise<Figure<ArtifactsCreated>> {
   const [any, aKinds, vKinds, aDays, vDays] = await Promise.all([
     tx.execute(sql`
-      select exists (select 1 from artifact a where ${chainSql("a", chain)}) as found`),
+      select exists (select 1 from span_artifact_ref a
+                     where ${chainFilter("a", chain)} and a.artifact_kind <> '') as found`),
     tx.execute(sql`
-      select a.kind, count(*)::int as n from artifact a
-      where ${chainSql("a", chain)} and ${inRange("a.created_at", query)} group by 1`),
+      select n.kind, count(*)::int as n from (${newArtifacts(chain, query, false)}) n group by 1`),
     tx.execute(sql`
-      select a.kind, count(*)::int as n
-      from artifact_version v
-      join artifact a on a.tenant_id = v.tenant_id and a.project_id = v.project_id
-                     and a.environment_id = v.environment_id and a.id = v.artifact_id
-      where ${chainSql("v", chain)} and ${inRange("v.created_at", query)} group by 1`),
+      select n.kind, count(*)::int as n from (${newArtifacts(chain, query, true)}) n group by 1`),
     tx.execute(sql`
-      select ${dayOf("a.created_at")} as day, count(*)::int as n from artifact a
-      where ${chainSql("a", chain)} and ${inRange("a.created_at", query)} group by 1`),
+      select ${dayOf("n.first_at")} as day, count(*)::int as n
+      from (${newArtifacts(chain, query, false)}) n group by 1`),
     tx.execute(sql`
-      select ${dayOf("v.created_at")} as day, count(*)::int as n from artifact_version v
-      where ${chainSql("v", chain)} and ${inRange("v.created_at", query)} group by 1`),
+      select ${dayOf("n.first_at")} as day, count(*)::int as n
+      from (${newArtifacts(chain, query, true)}) n group by 1`),
   ]);
   if (z.array(z.object({ found: z.boolean() })).parse(any)[0]?.found !== true)
     return unavailable(
@@ -370,17 +402,18 @@ async function documentsUpdated(
 ): Promise<Figure<number>> {
   const [any, rows] = await Promise.all([
     tx.execute(sql`
-      select exists (select 1 from artifact a where ${chainSql("a", chain)} and a.kind = 'document') as found`),
+      select exists (select 1 from span_artifact_ref a
+                     where ${chainFilter("a", chain)} and a.artifact_kind = 'document') as found`),
     tx.execute(sql`
-      select count(distinct v.artifact_id)::int as n
-      from artifact_version v
-      join artifact a on a.tenant_id = v.tenant_id and a.project_id = v.project_id
-                     and a.environment_id = v.environment_id and a.id = v.artifact_id
-      where ${chainSql("v", chain)} and a.kind = 'document' and ${inRange("v.created_at", query)}
-        and exists (select 1 from artifact_version p
-                    where p.tenant_id = v.tenant_id and p.project_id = v.project_id
-                      and p.environment_id = v.environment_id
-                      and p.artifact_id = v.artifact_id and p.id < v.id)`),
+      select count(distinct n.ref)::int as n
+      from (${newArtifacts(chain, query, true)}) n
+      where n.kind = 'document'
+        and exists (
+          select 1 from span_artifact_ref p join span sp on sp.id = p.span_id
+          where ${chainFilter("p", chain)} and p.artifact_kind = 'document' and p.artifact_ref = n.ref
+            and coalesce(nullif(p.version_hash, ''), nullif(p.version_label, '')) is not null
+            and coalesce(nullif(p.version_hash, ''), nullif(p.version_label, '')) <> n.version
+            and sp.received_at < n.first_at)`),
   ]);
   if (z.array(z.object({ found: z.boolean() })).parse(any)[0]?.found !== true)
     return unavailable(
@@ -399,22 +432,30 @@ async function chunkWrites(
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<Figure<ChunkWrites>> {
-  const [any, rows] = await Promise.all([
-    tx.execute(sql`
-      select exists (select 1 from index_event i where ${chainSql("i", chain)}) as found`),
-    tx.execute(sql`
-      select (count(*) filter (where i.op in ('insert', 'update')))::int as written,
-             (count(*) filter (where i.op = 'delete'))::int as deleted
-      from index_event i
-      where ${chainSql("i", chain)} and not i.resync and ${inRange("i.observed_at", query)}`),
-  ]);
-  if (z.array(z.object({ found: z.boolean() })).parse(any)[0]?.found !== true)
+  const pipeline = await pipelineWins(tx, chain);
+  const events = chunkEvents(chain, {
+    from: query.from === undefined ? null : new Date(query.from).toISOString(),
+    upTo: query.to === undefined ? null : new Date(query.to).toISOString(),
+    pipelineOnly: pipeline,
+  });
+  const [row] = (
+    await tx.execute(sql`
+      select (count(*) filter (where i.op in ('insert', 'update') and not i.resync))::int as written,
+             (count(*) filter (where i.op = 'delete' and not i.resync))::int as deleted,
+             (count(*) > 0) as found
+      from (${events}) i`)
+  ).map((r) => chunkRow.extend({ found: z.boolean() }).parse(r));
+  if (row === undefined || !row.found) {
+    // No event in the range: tell "nothing in the range" from "nothing ever".
+    const [ever] = await tx.execute<{ found: boolean }>(sql`
+      select exists (select 1 from (${chunkEvents(chain, { pipelineOnly: pipeline })}) i) as found`);
+    if (ever?.found === true) return available({ written: 0, deleted: 0 });
     return unavailable(
       "No index write was seen in this environment",
       `S9 ${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
       signalGuidePath("S9"),
     );
-  const row = chunkRow.parse(rows[0]);
+  }
   return available({ written: row.written, deleted: row.deleted });
 }
 

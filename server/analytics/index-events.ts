@@ -52,12 +52,16 @@ export async function pipelineWins(
 ): Promise<boolean> {
   const [row] = await tx.execute<{ wins: boolean }>(sql`
     select exists (
-             select 1 from span_chunk c join span sp on sp.id = c.span_id
-             where ${chainFilter("c", chain)} and sp.step_kind in ('upsert', 'delete')
+             select 1 from span_chunk c
+             cross join lateral (select 1 from span sp where sp.id = c.span_id
+                                 and sp.step_kind in ('upsert', 'delete') limit 1) x
+             where ${chainFilter("c", chain)}
            ) or exists (
-             select 1 from span_artifact_ref r join span sp on sp.id = r.span_id
+             select 1 from span_artifact_ref r
+             cross join lateral (select 1 from span sp where sp.id = r.span_id
+                                 and sp.step_kind = 'parse' limit 1) x
              where ${chainFilter("r", chain)} and r.artifact_kind = 'document'
-               and r.direction = 'output' and sp.step_kind = 'parse'
+               and r.direction = 'output'
            ) as wins`);
   return z.object({ wins: z.boolean() }).parse(row).wins;
 }
@@ -78,12 +82,15 @@ export function chunkEvents(
   chain: LedgerContext,
   options: {
     upTo?: string | null;
+    /** Bounds the event time from below (inclusive); the history before it is not read. */
+    from?: string | null;
     chunkIds?: readonly string[];
     /** The environment has pipeline events: they win, so the observer branch is not read. */
     pipelineOnly?: boolean;
   } = {},
 ): SQL {
   const upTo = options.upTo ?? null;
+  const from = options.from ?? null;
   const ids = options.chunkIds;
   const pipelineIds =
     ids === undefined
@@ -116,6 +123,8 @@ export function chunkEvents(
       and sp.status <> 'error' ${pipelineIds}
       and (${upTo}::timestamptz is null
            or coalesce(sp.ended_at, sp.started_at, sp.received_at) < ${upTo}::timestamptz)
+      and (${from}::timestamptz is null
+           or coalesce(sp.ended_at, sp.started_at, sp.received_at) >= ${from}::timestamptz)
       and ${latestSpan("sp", chain)}
     ${
       options.pipelineOnly === true
@@ -131,6 +140,7 @@ export function chunkEvents(
           where ${chainFilter("sp", chain)} and sp.obs_kind = 'index_event'
             and sp.obs_chunk_id is not null and sp.obs_index_name is not null ${observerIds}
             and (${upTo}::timestamptz is null or sp.obs_observed_at < ${upTo}::timestamptz)
+            and (${from}::timestamptz is null or sp.obs_observed_at >= ${from}::timestamptz)
             and ${latestSpan("sp", chain)}
           order by sp.obs_event_id, sp.seq) o`
     }`;
