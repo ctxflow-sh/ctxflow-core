@@ -34,16 +34,144 @@ function attribute(key: string, value: Attr) {
     : { key, value: { doubleValue: value } };
 }
 
+let spanCounter = 0;
+/** A unique 16-hex span id. */
+const spanId = () => (++spanCounter).toString(16).padStart(16, "0");
+
 /** Wall clock of the scenario: `nano("08:10:05")` is 2027-01-15T08:10:05Z. */
 const DAY = "2027-01-15";
 const nano = (time: string, plusMs = 0) =>
   String(BigInt(Date.parse(`${DAY}T${time}Z`) + plusMs) * 1_000_000n);
 
-/** The stable ref of a turn row, the id of the turn in the read API. */
-async function turnRefOf(turnId: number): Promise<string> {
-  const [row] = await admin<{ ref: string }[]>`
-    select ref from turn where id = ${turnId}`;
-  if (row === undefined) throw new Error(`no turn ${turnId}`);
+/** An OTLP string-array attribute. */
+function stringList(key: string, values: string[]) {
+  return {
+    key,
+    value: {
+      arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+    },
+  };
+}
+
+/** A `data.write` span of the pipeline: the writer declares the new version of its records (6-1). */
+function recordWriteBody(
+  source: string,
+  ids: string[],
+  versions: string[],
+  endsAt: string,
+  endOffsetNs = 0n,
+) {
+  const id = spanId();
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [attribute("service.name", "orders-pipeline")],
+        },
+        scopeSpans: [
+          {
+            scope: { name: "ctxflow-otel" },
+            spans: [
+              {
+                traceId: id.padStart(32, "c"),
+                spanId: id,
+                parentSpanId: "",
+                name: "data.write",
+                kind: 1,
+                startTimeUnixNano: nano(endsAt, -50),
+                endTimeUnixNano: String(BigInt(nano(endsAt)) + endOffsetNs),
+                attributes: [
+                  attribute("ctxflow.data.source", source),
+                  stringList("ctxflow.data.record_ids", ids),
+                  stringList("ctxflow.data.record_versions", versions),
+                ],
+                status: { code: 0 },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** One turn whose tool call read the records `ids` (at `versions`) from `source`, starting at `t`. */
+function recordReadBody(
+  label: string,
+  t: string,
+  source: string,
+  ids: string[],
+  versions: string[],
+) {
+  const turn = `e${String(++spanCounter).padStart(15, "0")}`;
+  const call = `f${String(++spanCounter).padStart(15, "0")}`;
+  const identity = { "session.id": `s-${label}`, "user.id": "golden-user" };
+  const span = (
+    id: string,
+    name: string,
+    from: number,
+    to: number,
+    attrs: Record<string, Attr>,
+    parent = "",
+    lists: ReturnType<typeof stringList>[] = [],
+  ) => ({
+    traceId: `8${"0".repeat(31)}`,
+    spanId: id,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: nano(t, from),
+    endTimeUnixNano: nano(t, to),
+    attributes: [
+      ...Object.entries(attrs).map(([k, v]) => attribute(k, v)),
+      ...lists,
+    ],
+    status: { code: 0 },
+  });
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [attribute("service.name", "records-agent")] },
+        scopeSpans: [
+          {
+            scope: { name: "ctxflow-otel" },
+            spans: [
+              span(turn, "agent.turn", -1000, 3000, identity),
+              span(
+                call,
+                "agent.tool_call",
+                0,
+                2000,
+                {
+                  ...identity,
+                  "tool.name": "get_customer",
+                  "ctxflow.tool.status": "OK",
+                  "ctxflow.data.kind": "api",
+                  "ctxflow.data.source": source,
+                },
+                turn,
+                [
+                  stringList("ctxflow.data.record_ids", ids),
+                  stringList("ctxflow.data.record_versions", versions),
+                ],
+              ),
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** The ref of the only turn of the environment (`<trace>-<turn span>`): its agent span, else its first root span. */
+async function onlyTurnRef(tenant: Tenant): Promise<string> {
+  const rows = await admin<{ ref: string }[]>`
+    select distinct on (trace_id) trace_id || '-' || span_id as ref from span
+    where environment_id = ${tenant.environmentId}
+    order by trace_id, (turn_kind = 'agent') desc, (parent_span_id is not null), started_at, span_id`;
+  expect(rows).toHaveLength(1);
+  const [row] = rows;
+  if (row === undefined) throw new Error("no turn");
   return row.ref;
 }
 
@@ -88,15 +216,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       ).status,
     ).toBe(200);
     await waitNormalized(admin, tenant);
-    const rows = await admin<{ id: number }[]>`
-      select id::int as id from turn where environment_id = ${tenant.environmentId}`;
-    expect(rows).toHaveLength(1);
-    const [row] = rows;
-    if (row === undefined) throw new Error("no turn");
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/turns/${await turnRefOf(row.id)}`,
+      `/api/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,
     );
     const lineages = Object.fromEntries(
       detail.toolCalls
@@ -139,13 +262,14 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       { item_ref: string; in_graph: boolean; version_key: string | null }[]
     >`
       select i.item_ref,
-        exists (select 1 from artifact a where a.environment_id = i.environment_id
+        exists (select 1 from artifact a where a.environment_id = x.environment_id
           and a.kind = 'record' and a.artifact_ref = i.item_ref) as in_graph,
         (select v.version_key from artifact_version v join artifact a on a.id = v.artifact_id
-          where a.environment_id = i.environment_id and a.kind = 'record'
+          where a.environment_id = x.environment_id and a.kind = 'record'
             and a.artifact_ref = i.item_ref
-            and v.version_key = 'v:' || (i.declared_c1 ->> 'ctxflow.source_version')) as version_key
-      from context_item i where i.environment_id = ${tenant.environmentId} order by 1`;
+            and v.version_key = 'v:' || (i.declared ->> 'ctxflow.source_version')) as version_key
+      from span_document i join span x on x.id = i.span_id
+      where x.environment_id = ${tenant.environmentId} order by 1`;
     expect(resolved).toEqual([
       { item_ref: `${source}/1003`, in_graph: true, version_key: null },
       { item_ref: `${source}/1004`, in_graph: true, version_key: "v:8" },
@@ -187,15 +311,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       ).status,
     ).toBe(200);
     await waitNormalized(admin, tenant);
-    const rows = await admin<{ id: number }[]>`
-      select id::int as id from turn where environment_id = ${tenant.environmentId}`;
-    expect(rows).toHaveLength(1);
-    const [row] = rows;
-    if (row === undefined) throw new Error("no turn");
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/turns/${await turnRefOf(row.id)}`,
+      `/api/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,
     );
     const lineages = Object.fromEntries(
       detail.toolCalls
@@ -316,13 +435,10 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
     });
     expect(res.status).toBe(200);
     await waitNormalized(admin, tenant);
-    const rows = await admin<{ ref: string }[]>`
-      select ref from turn where environment_id = ${tenant.environmentId}`;
-    expect(rows).toHaveLength(1);
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/turns/${rows[0]?.ref}`,
+      `/api/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,
     );
     const tools = Object.fromEntries(
       detail.toolCalls.map((c) => [c.toolName, c]),
