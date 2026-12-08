@@ -1563,9 +1563,10 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
             400,
           ] as const,
       ),
+      // A run ref is free text (the raw pipeline id): "x y" is a valid ref in a cursor.
       [
         `${api(tenant)}/pipelines?cursor=${Buffer.from(JSON.stringify(["2026-11-18 18:24:05.729+00", "x y"])).toString("base64url")}`,
-        400,
+        200,
       ],
     ] as const) {
       expect([path, (await getRaw(server, cookie, path)).status]).toEqual([
@@ -1746,11 +1747,10 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       list.items.map((r) => [r.name ?? r.stepNames.join(","), r]),
     );
     expect([...byName.keys()].sort()).toEqual(
-      ["broken", "ingest.upsert", "mini", "page", "pdf-ingest"].sort(),
+      ["broken", "mini", "page", "pdf-ingest"].sort(),
     );
     // The retried ocr does not fail the run; a failed step nobody retried does.
     expect(byName.get("pdf-ingest")).toMatchObject({
-      kind: "declared",
       status: "ok",
       stepCount: 5,
       failedSteps: 0,
@@ -1761,11 +1761,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       status: "failed",
       failedSteps: 1,
     });
-    expect(byName.get("ingest.upsert")).toMatchObject({
-      kind: "trace",
-      name: null,
-      stepNames: ["ingest.upsert"],
-    });
+    // An `ingest.upsert` with no pipeline id is no run.
+    expect(byName.has("ingest.upsert")).toBe(false);
     const pdfRun = byName.get("pdf-ingest");
     const child = byName.get("page");
     if (pdfRun === undefined || child === undefined) throw new Error("runs");
@@ -1793,9 +1790,10 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         .map(runName)
         .sort();
     const miniRef = byName.get("mini")?.ref ?? "";
-    expect(list.items).toHaveLength(6);
+    expect(list.items).toHaveLength(4);
     // Text on the pipeline name (any case) and the run ref; `%` is a plain character.
-    expect(await names("q=pdf")).toEqual(["pdf-ingest"]);
+    // The run ref is the raw pipeline id (`pdf-page-7`), so it matches too.
+    expect(await names("q=pdf")).toEqual(["page", "pdf-ingest"]);
     expect(await names("q=PDF-ING")).toEqual(["pdf-ingest"]);
     expect(await names(`q=${miniRef.slice(0, 10)}`)).toEqual(["mini"]);
     expect(await names("q=%25")).toEqual([]);
@@ -1810,20 +1808,15 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       "page",
       "pdf-ingest",
     ]);
-    expect(await names("worker=idx-a")).toEqual([
-      "ingest.upsert",
-      "ingest.upsert",
-    ]);
+    // The `ingest.upsert` spans have no pipeline id: they are in no run.
+    expect(await names("worker=idx-a")).toEqual([]);
     expect(await names("step=ocr")).toEqual(["pdf-ingest"]);
     expect(await names("step=ocr-page")).toEqual(["page"]);
     expect(await names("step=oc")).toEqual([]);
     expect(await names("artifactKind=page&artifactRef=pg-1")).toEqual([
       "pdf-ingest",
     ]);
-    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual([
-      "ingest.upsert",
-      "mini",
-    ]);
+    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual(["mini"]);
     expect(await names("artifactKind=document&artifactRef=m-1")).toEqual([]);
     // Combined with each other, with status and with paging.
     expect(await names("worker=svc&status=failed")).toEqual(["broken"]);
@@ -1833,7 +1826,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(await names("worker=svc&step=ingest.upsert")).toEqual([]);
     expect(
       await names("worker=idx-a&artifactKind=chunk&artifactRef=m-1"),
-    ).toEqual(["ingest.upsert"]);
+    ).toEqual([]);
     const svcFirst = await getJson<PipelineRunPage>(
       server,
       cookie,
@@ -1868,7 +1861,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       `${api(tenant)}/pipelines/facets`,
     );
     expect(facets.names).toEqual(["broken", "mini", "page", "pdf-ingest"]);
-    expect(facets.workers).toEqual(["dedup-worker", "idx-a", "svc"]);
+    // `idx-a` only wrote spans with no pipeline id: it is the worker of no run.
+    expect(facets.workers).toEqual(["dedup-worker", "svc"]);
     expect(facets.steps).toEqual(
       expect.arrayContaining(["dedup", "ocr", "ocr-page", "split"]),
     );
@@ -2013,15 +2007,13 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         }),
       ),
     );
-    expect(await names("q=pdf")).toEqual(["pdf-ingest"]);
+    // The run ref is the raw pipeline id (`pdf-page-7`), so it matches too.
+    expect(await names("q=pdf")).toEqual(["page", "pdf-ingest"]);
     expect(await names("q=b-only")).toEqual([]);
     expect(await names("worker=b-worker")).toEqual([]);
     expect(await names("step=b-only-step")).toEqual([]);
     expect(await names("name=b-only")).toEqual([]);
-    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual([
-      "ingest.upsert",
-      "mini",
-    ]);
+    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual(["mini"]);
     expect(await names("worker=svc")).toHaveLength(4);
     expect(await groups("groupBy=worker")).toEqual({
       svc: [4, 1, 0],
@@ -2109,25 +2101,6 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       discarded: 0,
     });
     expect(step("dedup")).toMatchObject({ discarded: 1 });
-    const runOfTrace = byName.get("ingest.upsert");
-    if (runOfTrace === undefined) throw new Error("trace run");
-    const traceDetail = await getJson<PipelineRunDetail>(
-      server,
-      cookie,
-      `${api(tenant)}/pipelines/${runOfTrace.ref}`,
-    );
-    expect(traceDetail.kind).toBe("trace");
-    expect(traceDetail.steps.map((s) => s.name)).toEqual(
-      traceDetail.steps.map(() => "ingest.upsert"),
-    );
-    // Two traces of ingest.upsert with no pipeline: two runs of a trace, of one and of two steps.
-    expect(
-      list.items
-        .filter((r) => r.kind === "trace")
-        .map((r) => r.stepCount)
-        .sort(),
-    ).toEqual([1, 2]);
-
     // The run graph, forward: the split of 50 chunks is one group; `depth=1` stops at its first step.
     const forward = (query: string) =>
       getJson<ProvenanceGraph>(
@@ -2383,23 +2356,31 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         cookie,
         `${api(tenant)}/provenance?${query}`,
       );
-    const wanted = ["make", "use"];
-    for (const graph of [
-      await walk("start=artifact&kind=vector&ref=v-1&direction=backward"),
-      await walk("start=artifact&kind=source&ref=s-1&direction=forward"),
-    ]) {
+    // A plain value names no artifact (no matching by value): each walk stops at the step that holds it.
+    for (const [graph, steps, artifacts] of [
+      [
+        await walk("start=artifact&kind=vector&ref=v-1&direction=backward"),
+        ["use"],
+        [":ref-1", "vector:v-1"],
+      ],
+      [
+        await walk("start=artifact&kind=source&ref=s-1&direction=forward"),
+        ["make"],
+        ["document:ref-1", "source:s-1"],
+      ],
+    ] as const) {
       expect(
         graph.nodes
           .filter((n) => n.type === "step")
           .map((n) => n.name)
           .sort(),
-      ).toEqual(wanted);
+      ).toEqual(steps);
       expect(
         graph.nodes
           .filter((n) => n.type === "artifact")
           .map((n) => `${n.kind}:${n.ref}`)
           .sort(),
-      ).toEqual(["document:ref-1", "source:s-1", "vector:v-1"]);
+      ).toEqual(artifacts);
       expect(graph.bounds).toEqual({
         depth: 6,
         depthReached: false,
@@ -3232,18 +3213,15 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
         (r) => [r.ref, r] as const,
       ),
     );
-    expect(byTrace.get(traceOf(31))?.notThrough).toBe(0);
-    expect(byTrace.get(traceOf(33))).toMatchObject({
-      status: "failed",
-      notThrough: 1,
-    });
+    // A trace with no pipeline id is no run: the gap above is the only place its failed span shows.
+    expect(byTrace.size).toBe(0);
   }, 900_000);
 
-  /** Id of the step with this span in the environment of the tenant. */
-  async function stepIdOf(tenant: Tenant, spanId: string): Promise<number> {
-    const [row] = await admin<{ id: number }[]>`
-      select id from step where environment_id = ${tenant.environmentId} and span_ref = ${spanId}`;
+  /** The id of a step node (a step or an `ingest.*` span): its `span_ref`. */
+  async function stepIdOf(tenant: Tenant, spanId: string): Promise<string> {
+    const [row] = await admin<{ span_ref: string }[]>`
+      select span_ref from span where environment_id = ${tenant.environmentId} and span_id = ${spanId} and (step_name is not null or step_kind is not null)`;
     if (row === undefined) throw new Error("no step");
-    return row.id;
+    return row.span_ref;
   }
 });

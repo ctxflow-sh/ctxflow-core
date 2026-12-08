@@ -68,7 +68,7 @@ const MAX_LIST_ROUNDS = 8;
 /** Most traces whose turns a run detail labels (the rest of its steps list no turns). */
 const MAX_LABELED_TRACES = 500;
 
-/** True when the environment has at least one pipeline run: a client with none is not instrumented (P8). */
+/** True when the environment has a pipeline run or a span that names an artifact (`ingest.*` included): a client with none is not instrumented (P8). */
 export async function isInstrumented(
   tx: TenantTx,
   chain: LedgerContext,
@@ -77,7 +77,7 @@ export async function isInstrumented(
     .array(z.object({ found: z.boolean() }))
     .parse(
       await tx.execute(
-        sql`select exists (select 1 from span where ${chainSql("span", chain)} and pipeline_ref is not null) as found`,
+        sql`select (exists (select 1 from span where ${chainSql("span", chain)} and pipeline_ref is not null) or exists (select 1 from span_artifact_ref r where ${chainSql("r", chain)})) as found`,
       ),
     );
   return rows[0]?.found === true;

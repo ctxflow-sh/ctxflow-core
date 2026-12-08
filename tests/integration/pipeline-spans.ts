@@ -104,6 +104,14 @@ export function pipelineBody(...spans: PipelineSpan[]) {
               startTimeUnixNano: nano(s.at, -1000),
               endTimeUnixNano: nano(s.at),
               attributes: [
+                ...(s.name.startsWith("ingest.")
+                  ? [
+                      attribute(
+                        "ctxflow.ingest.operation",
+                        s.name.slice("ingest.".length),
+                      ),
+                    ]
+                  : []),
                 ...(s.sourceId === undefined
                   ? []
                   : [attribute("ctxflow.source_id", s.sourceId)]),
@@ -122,6 +130,7 @@ export function pipelineBody(...spans: PipelineSpan[]) {
                 ...(s.record === undefined
                   ? []
                   : [
+                      attribute("ctxflow.data.operation", "write"),
                       attribute("ctxflow.data.source", s.record.source),
                       stringList("ctxflow.data.record_ids", s.record.ids),
                       stringList(
@@ -177,6 +186,7 @@ export function chunkReadBody(
             spans: [
               span(`a${label.padStart(15, "0")}`, "agent.turn", -1000, 3000, [
                 ...identity,
+                attribute("ctxflow.agent.operation", "invoke"),
               ]),
               span(
                 `b${label.padStart(15, "0")}`,
@@ -186,6 +196,7 @@ export function chunkReadBody(
                 [
                   ...identity,
                   attribute("tool.name", "search"),
+                  attribute("ctxflow.tool.kind", "retrieval"),
                   attribute("ctxflow.tool.status", "OK"),
                   stringList("ctxflow.retrieval.item_ids", ids),
                   stringList("ctxflow.retrieval.item_hashes", hashes),
