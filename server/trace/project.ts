@@ -18,7 +18,6 @@ import {
   type AppendInfo,
   type LedgerContext,
 } from "../ledger";
-import { defaultRegistry } from "../normalize/runner";
 import {
   Attributes,
   resourcePayloadSchema,
@@ -31,6 +30,7 @@ import {
   timestampOf,
   type NormalizedSpan,
 } from "./normalize-span";
+import { PROJECTION_TAG } from "./projection-tag";
 import { spanLinkOf } from "./refs";
 import type { TenantTx } from "../utils/tenant";
 
@@ -98,7 +98,7 @@ async function projectable(
 /**
  * Projects the span events: one `span` row per event (per `seq`), with its child rows. Every
  * received span is kept (a duplicate has its own row; each reader picks the latest version inside its own query). The same event
- * projected again (a rebuild, an adapter change) overwrites its row and replaces its child rows.
+ * projected again (a rebuild, a change of the projection) overwrites its row and replaces its child rows.
  * Returns the number of `span` rows written.
  */
 export async function projectEvents(
@@ -137,13 +137,7 @@ export async function projectEvents(
       s = payload.span;
     if (!resource || !scope)
       throw new Error("trace projection: missing metadata");
-    const { columns, ...lists } = normalizeSpan(defaultRegistry, {
-      seq: event.seq,
-      span: s,
-      resource,
-      scope,
-      receivedAt: event.receivedAt,
-    });
+    const { columns, ...lists } = normalizeSpan({ span: s, resource, scope });
     const row: typeof span.$inferInsert = {
       ...chain,
       traceId: s.traceId,
@@ -272,8 +266,7 @@ export function projectionHook(chain: LedgerContext): AppendHook {
         ...chain,
         lastSeq: info.previousHeadSeq === 0 ? info.headSeq : 0,
         // A chain that starts here is written whole by this code.
-        projectionTag:
-          info.previousHeadSeq === 0 ? defaultRegistry.versionTag() : null,
+        projectionTag: info.previousHeadSeq === 0 ? PROJECTION_TAG : null,
       })
       .onConflictDoNothing();
     await tx

@@ -106,6 +106,7 @@ const label = (kind: string, ref: string, versionKey: string) =>
 
 interface EdgeRow {
   step: string | null;
+  attempt: number | null;
   trace_ref: string;
   link: string;
   input: string | null;
@@ -117,6 +118,7 @@ async function edgesOf(tenant: Tenant): Promise<EdgeRow[]> {
   const rows = await admin<
     {
       step: string | null;
+      attempt: number | null;
       trace_ref: string;
       link: string;
       ik: string | null;
@@ -127,7 +129,7 @@ async function edgesOf(tenant: Tenant): Promise<EdgeRow[]> {
       ov: string | null;
     }[]
   >`
-    select s.name as step, e.trace_ref, e.link_confidence as link,
+    select s.name as step, s.attempt, e.trace_ref, e.link_confidence as link,
       ia.kind as ik, ia.artifact_ref as ir, iv.version_key as iv,
       oa.kind as ok, oa.artifact_ref as or_, ov.version_key as ov
     from artifact_edge e
@@ -140,6 +142,7 @@ async function edgesOf(tenant: Tenant): Promise<EdgeRow[]> {
     order by s.name, ir nulls first, or_ nulls first, ok nulls first, ik nulls first`;
   return rows.map((r) => ({
     step: r.step,
+    attempt: r.attempt,
     trace_ref: r.trace_ref,
     link: r.link,
     input: r.ir === null ? null : label(r.ik ?? "", r.ir, r.iv ?? ""),
@@ -230,18 +233,21 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
         "merge/null/ok",
         "ocr/1/failed",
         "ocr/2/ok",
+        "only-step/null/ok",
         "outside/null/ok",
         "split/null/ok",
       ].sort(),
     );
-    // The step outside any pipeline has no pipeline; the child run names the outer one as its parent.
-    expect(steps.find((s) => s.name === "outside")?.pipeline_ref).toBeNull();
+    // The step outside the crm-sync run is in its own ad hoc pipeline; the child run names the outer one as its parent.
+    expect(steps.find((s) => s.name === "outside")?.pipeline_ref).toBe(
+      "adhoc-1",
+    );
     const child = steps.find((s) => s.name === "lookup");
     expect(child?.pipeline_ref).toBe("crm-sync-1-enrich");
     expect(child?.parent_pipeline_ref).toBe("crm-sync-1");
     // `fetch` runs inside `lookup`.
     const fetch = steps.find((s) => s.name === "fetch");
-    expect(fetch?.parent_span_ref).toBe(replay.spanId("0000000000000008"));
+    expect(fetch?.parent_span_ref).toBe(replay.spanId("000000000000000b"));
 
     // Canonical assertion of 7-2a: embed derives by pairs, split by default.
     const edges = await edgesOf(tenant);
@@ -269,29 +275,19 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
         .sort(),
     ).toEqual(["chunk:c1>chunk:c1", "chunk:c2>chunk:c2", "chunk:c3>chunk:c3"]);
     // The failed ocr kept its input and the output it declared; its retry worked on the same input.
-    const failed = steps.find((s) => s.name === "ocr" && s.attempt === 1);
-    const kept = edges.filter(
-      (e) => e.trace_ref === failed?.trace_ref && e.step === "ocr",
-    );
+    const kept = edges.filter((e) => e.step === "ocr" && e.attempt === 1);
     expect(kept.map((e) => e.input ?? e.output).sort()).toEqual([
       expect.stringMatching(/^plain:0ccb/),
       "plain:partial text of the first page",
     ]);
 
-    // The agent turn inside `lookup` is a turn of that step, no conversation, not synthetic.
-    const turns = await admin<
-      {
-        step_span_ref: string | null;
-        conversation_id: number | null;
-        method: string;
-      }[]
-    >`select step_span_ref, conversation_id, method from turn where environment_id = ${tenant.environmentId}`;
-    expect(turns).toEqual([
-      {
-        step_span_ref: replay.spanId("0000000000000008"),
-        conversation_id: null,
-        method: expect.not.stringMatching(/^trace-root$/),
-      },
+    // The agent span inside `lookup` is an agent turn of the span projection, a child of that step. (The old
+    // normalizer reads `gen_ai.*` and no longer sees a turn in SDK spans, which carry `ctxflow.agent.*` only.)
+    const agents = await admin<{ parent_span_id: string }[]>`
+      select parent_span_id from span
+      where environment_id = ${tenant.environmentId} and turn_kind = 'agent'`;
+    expect(agents).toEqual([
+      { parent_span_id: replay.spanId("000000000000000b") },
     ]);
 
     // The retried ocr and the child run: the run is ok, `lookup` took `acct-7` from a declared account.

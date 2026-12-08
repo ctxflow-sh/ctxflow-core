@@ -33,32 +33,20 @@ function first(attrs: Attributes, ...keys: string[]): string | undefined {
   return undefined;
 }
 
-/** Tool of an MCP `tools/call` server span: `gen_ai.tool.name`, else the span name `tools/call <tool>`. */
-function toolOf(spanName: string, attrs: Attributes): string | undefined {
-  const named = first(attrs, "gen_ai.tool.name");
-  if (named !== undefined) return named;
-  const mark = `${MCP_TOOLS_CALL} `;
-  return spanName.startsWith(mark)
-    ? nonEmpty(spanName.slice(mark.length).trim())
-    : undefined;
-}
-
 /**
  * What a SERVER span says about the request it serves: the HTTP method, the route template (else
  * the path, query and fragment cut off) and the status code; for an MCP server span the method and,
- * for `tools/call`, the tool. Nothing else is read: no URL with its query, no header, no argument.
+ * for `tools/call`, the tool (`gen_ai.tool.name`; the span name is never read). Nothing else is read: no URL with its query, no header, no argument.
  * Other span kinds give nothing.
  */
-export function requestOf(
-  kind: string,
-  spanName: string,
-  attrs: Attributes,
-): RequestFacts {
+export function requestOf(kind: string, attrs: Attributes): RequestFacts {
   if (kind !== "server") return NONE;
   const mcpMethod = first(attrs, "mcp.method.name");
   if (mcpMethod !== undefined) {
     const tool =
-      mcpMethod === MCP_TOOLS_CALL ? toolOf(spanName, attrs) : undefined;
+      mcpMethod === MCP_TOOLS_CALL
+        ? first(attrs, "gen_ai.tool.name")
+        : undefined;
     return {
       ...NONE,
       appProtocol: "mcp",
