@@ -101,8 +101,28 @@ export const compat: Dialect["compat"] = [
   },
   {
     source: "langfuse.observation.usage_details",
+    target: LLM_TOKENS_INPUT,
+    transform: { kind: "json_int", field: "prompt_tokens" },
+  },
+  {
+    source: "langfuse.observation.usage_details",
+    target: LLM_TOKENS_INPUT,
+    transform: { kind: "json_int", field: "input_tokens" },
+  },
+  {
+    source: "langfuse.observation.usage_details",
     target: LLM_TOKENS_OUTPUT,
     transform: { kind: "json_int", field: "output" },
+  },
+  {
+    source: "langfuse.observation.usage_details",
+    target: LLM_TOKENS_OUTPUT,
+    transform: { kind: "json_int", field: "completion_tokens" },
+  },
+  {
+    source: "langfuse.observation.usage_details",
+    target: LLM_TOKENS_OUTPUT,
+    transform: { kind: "json_int", field: "output_tokens" },
   },
 ];
 

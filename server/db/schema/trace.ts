@@ -237,7 +237,7 @@ export const span = pgTable(
       .where(
         sql`${t.turnKind} = 'agent' or ${t.llmOperation} is not null or ${t.toolName} is not null or ${t.toolKind} is not null`,
       ),
-    // The traces of one conversation; covers trace_id.
+    // The traces of one conversation; covers trace_id and ended_at (migration 0090).
     index("span_conversation_idx")
       .on(
         t.tenantId,
@@ -259,6 +259,14 @@ export const span = pgTable(
     index("span_pipeline_parent_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.pipelineParentRef)
       .where(sql`${t.pipelineParentRef} is not null`),
+    // The spans of one end user in a window (the user filter of the reads).
+    index("span_end_user_received_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.endUserRef, t.receivedAt)
+      .where(sql`${t.endUserRef} is not null`),
+    // Pipeline and lineage spans of a window by kind (parse, delete, upsert, data-write, generic …).
+    index("span_step_kind_received_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.stepKind, t.receivedAt)
+      .where(sql`${t.stepKind} is not null`),
   ],
 );
 /**

@@ -624,6 +624,20 @@
       "when": 1798988400000,
       "tag": "0088_span_marks_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798988500000,
+      "tag": "0089_span_step_kind_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798988600000,
+      "tag": "0090_span_user_and_conversation_idx",
+      "breakpoints": true
     }
   ]
 }

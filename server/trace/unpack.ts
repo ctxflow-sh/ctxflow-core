@@ -18,7 +18,6 @@ import { boundKey } from "../normalize/keys";
 import type { Attributes } from "../normalize/types";
 import {
   boundName,
-  isRemoteCall,
   nonEmpty,
   SHA256_HEX,
   statusOfCode,
@@ -33,6 +32,8 @@ import {
   AGENT_NAME,
   AGENT_OPERATION,
   AgentOperation,
+  CALL_PROTOCOL,
+  CALL_STATUS,
   CONVERSATION_ID,
   CTXFLOW_TOOL_NAME,
   DATA_KIND,
@@ -141,6 +142,7 @@ export interface Unpacked {
 }
 
 const SPAN_KIND_SERVER = 2;
+const SPAN_KIND_CLIENT = 3;
 const orNull = <T>(value: T | undefined): T | null => value ?? null;
 
 /** A bounded key (`boundKey`) of a non-empty text attribute. */
@@ -234,7 +236,11 @@ function itemRefOf(
  * had none) and the records it read (`ctxflow.data.*`, a `record` item per valid id). A record whose rank an item
  * already holds is left out: a rank is one row.
  */
-function documentsOf(a: Attributes, spanId: string): SpanDocumentRow[] {
+function documentsOf(
+  a: Attributes,
+  spanId: string,
+  isRecordWrite: boolean,
+): SpanDocumentRow[] {
   const ids = listOf(a, RETRIEVAL_ITEM_IDS);
   const hashes = listOf(a, RETRIEVAL_ITEM_HASHES);
   const scores = listOf(a, RETRIEVAL_ITEM_SCORES);
@@ -261,7 +267,8 @@ function documentsOf(a: Attributes, spanId: string): SpanDocumentRow[] {
     };
   });
   const taken = new Set(items.map((i) => i.rank));
-  const records = declaredRecords(a);
+  // A write declares the records it changed, not the ones it read: no `record` item.
+  const records = isRecordWrite ? null : declaredRecords(a);
   for (const { id, position, version } of records?.records ?? []) {
     if (taken.has(position)) continue;
     const ref = `${records?.source}/${id}`;
@@ -372,13 +379,15 @@ export function unpack(
         : "client"
       : null,
     toolCallId: isTool ? callId : null,
-    toolRemote: isTool ? isRemoteCall(structure.kind, a.keys()) : null,
+    toolRemote: isTool ? isRemote(structure.kind, a) : null,
     toolServer: isTool ? orNull(mcpToolServer(a, structure)) : null,
     toolDeclaredOp: isTool
       ? orNull(parseDeclaredOperation(nonEmpty(a.string(DATA_OPERATION))))
       : null,
     toolStatus: isTool
-      ? (declaredStatus(a.string(TOOL_STATUS)) ?? status)
+      ? (declaredStatus(a.string(TOOL_STATUS)) ??
+        declaredStatus(a.string(CALL_STATUS)) ??
+        status)
       : null,
     toolConfidence: isTool ? "declared" : null,
     toolAdapter: isTool ? dialectOf(TOOL_KIND) : null,
@@ -391,11 +400,21 @@ export function unpack(
 
   return {
     columns,
-    documents: documentsOf(a, structure.spanId),
+    documents: documentsOf(a, structure.spanId, step.isRecordWrite),
     artifactRefs: step.artifactRefs,
     artifactPairs: step.artifactPairs,
     chunks: chunksOf(a),
   };
+}
+
+/**
+ * A call that crosses a process boundary, so its other side is expected as a span of another service: span kind
+ * CLIENT, or an MCP call (`ctxflow.call.protocol` `mcp`). An INTERNAL in-process tool or retriever is not remote.
+ */
+function isRemote(kind: number, a: Attributes): boolean {
+  return (
+    kind === SPAN_KIND_CLIENT || nonEmpty(a.string(CALL_PROTOCOL)) === "mcp"
+  );
 }
 
 /** A name attribute, bounded like a mark; null when it is absent or empty. */
