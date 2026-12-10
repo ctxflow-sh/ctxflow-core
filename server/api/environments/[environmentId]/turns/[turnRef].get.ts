@@ -7,7 +7,6 @@ import {
   type ContextItemView,
   type ToolCallView,
   type TurnDetail,
-  type TurnStepContext,
 } from "#shared/agent-read";
 import { versionKey } from "#shared/version-key";
 import { OMISSION_KINDS } from "#shared/omissions";
@@ -30,6 +29,7 @@ import {
   omissionCountsOf,
   turnOmissions,
 } from "../../../../analytics/omissions";
+import { stepContextOf } from "../../../../analytics/pipelines";
 import { conversationContext } from "../../../../analytics/turn-context";
 import { readTurnCalls } from "../../../../analytics/turn-operations";
 import {
@@ -38,7 +38,6 @@ import {
   loadTurn,
   parseMicros,
   toTurnSummary,
-  type TurnView,
 } from "../../../../analytics/turns";
 import { spanLinkOf } from "../../../../trace/refs";
 
@@ -61,23 +60,6 @@ function seriesOf(
 ): SourceVersions | undefined {
   if (sourceId === null) return undefined;
   return versions[itemKind === "record" ? "record" : "document"].get(sourceId);
-}
-
-/**
- * The step a turn runs in, from the step span the labels name. The run ref is the pipeline ref the
- * step span carries; the pipelines task replaces this with its own function for the run page.
- */
-function stepOf(view: TurnView): TurnStepContext | null {
-  const id = view.turn.step.value;
-  const s = id === null ? undefined : view.trace.byId.get(id);
-  if (s === undefined || s.stepName === null) return null;
-  return {
-    runRef: s.pipelineRef,
-    runName: s.pipelineName,
-    stepName: s.stepName,
-    stepStatus: s.stepStatus === "ok" ? "ok" : "failed",
-    attempt: s.stepAttempt,
-  };
 }
 
 /** One turn with its tool calls and the retrieved items they returned. */
@@ -159,8 +141,15 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
         ),
         evaluateItems(tx, chain, subjects),
       ]);
+      // The step the turn runs in: R2's reader of the run page, until it reads `span`.
+      const stepSpan = view.turn.step.value;
+      const step =
+        stepSpan === null
+          ? null
+          : await stepContextOf(tx, chain, view.key.traceId, stepSpan);
       return {
         view,
+        step,
         activity,
         calls,
         items,
@@ -182,6 +171,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   }
   const {
     view,
+    step,
     activity,
     flat,
     subjects,
@@ -239,7 +229,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
   return {
     ...toTurnSummary(view, found.context?.position ?? null, counts),
     span,
-    step: stepOf(view),
+    step,
     conversationKey: view.conversationKey,
     conversation: found.context,
     agent: agentRefOfTurn(view),
