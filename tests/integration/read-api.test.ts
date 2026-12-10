@@ -123,19 +123,6 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     }
   });
 
-  it("answers 404 for the catalog of the project of org B", async () => {
-    const base = `/api/projects/${b.projectId}/catalog`;
-    for (const path of [
-      `${base}/documents`,
-      `${base}/chunks?unknownSource=true`,
-      `${base}/chunks?source=anything`,
-      `/api/projects/${a.projectId}/catalog/documents?environment=${b.environmentId}`,
-    ]) {
-      const res = await getRaw(server, cookieA, path);
-      expect([path, res.status]).toEqual([path, 404]);
-    }
-  });
-
   it("returns the data of org A on the same endpoints", async () => {
     const base = `/api/environments/${a.environmentId}`;
     const conversations = await getJson<Page<ConversationSummary>>(
@@ -213,74 +200,106 @@ interface CatalogSeed {
   tenant: Tenant;
 }
 
-const derived = {
-  confidence: "observed",
-  method: "it",
-  adapter: "it",
-  adapter_version: "1",
-};
+/** A chunk a retrieval returns: its id and the source it declares (none: no `ctxflow.source_id`). */
+interface Delivered {
+  id: string;
+  source: string | null;
+}
 
-/** Seeds, as the superuser, canonical rows with known catalog counters (see the table below). */
-async function seedCatalog(): Promise<CatalogSeed> {
-  const tenant = await seedTenant(admin, "catalog");
-  const chain = {
-    tenant_id: tenant.tenantId,
-    project_id: tenant.projectId,
-    environment_id: tenant.environmentId,
+/**
+ * A turn of the OTLP ingest: agent turn, tool call and one `retrieval` span per entry of
+ * `retrievals`, each returning its chunks with their C1 source.
+ */
+function catalogTurn(n: number, retrievals: Delivered[][]) {
+  const trace = `9${n.toString().padStart(31, "0")}`;
+  const now = Date.now();
+  const nano = (plusMs: number) => String(BigInt(now + plusMs) * 1_000_000n);
+  const text = (key: string, value: string) => ({
+    key,
+    value: { stringValue: value },
+  });
+  const list = (key: string, values: string[]) => ({
+    key,
+    value: {
+      arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+    },
+  });
+  const span = (
+    id: string,
+    name: string,
+    plusMs: number,
+    attributes: (ReturnType<typeof text> | ReturnType<typeof list>)[],
+    parent = "",
+  ) => ({
+    traceId: trace,
+    spanId: id,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: nano(plusMs),
+    endTimeUnixNano: nano(plusMs + 100),
+    attributes,
+    status: { code: 0 },
+  });
+  const turn = `a${n.toString().padStart(15, "0")}`;
+  const spans = [
+    span(turn, "agent.turn", 0, [
+      text("ctxflow.agent.operation", "invoke"),
+      text("ctxflow.conversation.id", `s-${n}`),
+    ]),
+    ...retrievals.map((docs, i) =>
+      span(
+        `${i}${n.toString().padStart(15, "0")}`,
+        "agent.tool_call",
+        20 + i,
+        [
+          text("ctxflow.tool.name", "search"),
+          text("ctxflow.tool.kind", "retrieval"),
+          text("ctxflow.tool.status", "OK"),
+          list(
+            "ctxflow.retrieval.item_ids",
+            docs.map((d) => d.id),
+          ),
+          list(
+            "ctxflow.retrieval.item_metadata",
+            docs.map((d) =>
+              d.source === null
+                ? ""
+                : JSON.stringify({ "ctxflow.source_id": d.source }),
+            ),
+          ),
+        ],
+        turn,
+      ),
+    ),
+  ];
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [text("service.name", "catalog-agent")] },
+        scopeSpans: [{ scope: { name: "ctxflow-otel" }, spans }],
+      },
+    ],
   };
-  const startedAt = new Date("2026-01-01T10:00:00Z");
+}
 
-  async function turn(n: number): Promise<number> {
-    const [row] = await admin<{ id: number }[]>`
-      insert into turn ${admin({ ...chain, ...derived, trace_id: `trace-${n}`, root_span_id: `root-${n}`, ref: `trace-${n}-root-${n}`, started_at: startedAt })}
-      returning id`;
-    if (row === undefined) throw new Error("turn");
-    return row.id;
+/** Seeds, through the OTLP ingest, a catalog with known counters (see the table below). */
+async function seedCatalog(label = "catalog"): Promise<CatalogSeed> {
+  const tenant = await seedTenant(admin, label);
+  const a = (id: string): Delivered => ({ id, source: "doc://a" });
+  const b = (id: string): Delivered => ({ id, source: "doc://b" });
+  const bodies = [
+    // T1: one retrieval returns a1, a2, b1; a second one in the same turn returns a1 again.
+    catalogTurn(1, [[a("a1"), a("a2"), b("b1")], [a("a1")]]),
+    // T2: a1 and b1.
+    catalogTurn(2, [[a("a1"), b("b1")]]),
+    // T3: a1 and an item with no source.
+    catalogTurn(3, [[a("a1"), { id: "x1", source: null }]]),
+  ];
+  for (const body of bodies) {
+    expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
   }
-  async function call(turnId: number, span: string, kind: string) {
-    const [row] = await admin<{ id: number }[]>`
-      insert into tool_call ${admin({ ...chain, ...derived, turn_id: turnId, tool_name: "search", side: "server", kind, span_ref: span })}
-      returning id`;
-    if (row === undefined) throw new Error("tool_call");
-    return row.id;
-  }
-  async function item(
-    callId: number,
-    rank: number,
-    itemRef: string,
-    source: string | null,
-  ) {
-    const [row] = await admin<{ id: number }[]>`
-      insert into context_item ${admin({
-        ...chain,
-        ...derived,
-        tool_call_id: callId,
-        rank,
-        kind: "chunk",
-        item_ref: itemRef,
-        declared_c1:
-          source === null ? null : admin.json({ "ctxflow.source_id": source }),
-      })}
-      returning id`;
-    if (row === undefined) throw new Error("context_item");
-    return row.id;
-  }
-  const [t1, t2, t3] = [await turn(1), await turn(2), await turn(3)];
-  // T1: one retrieval returns a1, a2, b1; a rerank in the same turn returns a1 again.
-  const t1Search = await call(t1, "s1", "retrieval");
-  await item(t1Search, 0, "a1", "doc://a");
-  await item(t1Search, 1, "a2", "doc://a");
-  await item(t1Search, 2, "b1", "doc://b");
-  await item(await call(t1, "s2", "rerank"), 0, "a1", "doc://a");
-  // T2: a1 and b1.
-  const t2Search = await call(t2, "s1", "retrieval");
-  await item(t2Search, 0, "a1", "doc://a");
-  await item(t2Search, 1, "b1", "doc://b");
-  // T3: a1 and an item with no source.
-  const t3Search = await call(t3, "s1", "retrieval");
-  await item(t3Search, 0, "a1", "doc://a");
-  await item(t3Search, 1, "x1", null);
-
+  await waitNormalized(admin, tenant);
   return { tenant };
 }
 
@@ -288,9 +307,13 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   let seed: CatalogSeed;
   let cookie: string;
 
+  let other: CatalogSeed;
+
   beforeAll(async () => {
     seed = await seedCatalog();
     cookie = await seedSession(admin, seed.tenant);
+    // A second tenant with a catalog of its own: its project must stay invisible to the first.
+    other = await seedCatalog("catalog-other");
   });
 
   const documentsPath = (query = "") =>
@@ -324,6 +347,22 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   const counts = (c: { retrieved: number; turns: number }) => ({
     retrieved: c.retrieved,
     turns: c.turns,
+  });
+
+  it("answers 404 for the catalog of the project of another org, and never counts its items", async () => {
+    const base = `/api/projects/${other.tenant.projectId}/catalog`;
+    for (const path of [
+      `${base}/documents`,
+      `${base}/chunks?unknownSource=true`,
+      `${base}/chunks?source=anything`,
+      `${documentsPath()}${documentsPath().includes("?") ? "&" : "?"}environment=${other.tenant.environmentId}`,
+    ]) {
+      const res = await getRaw(server, cookie, path);
+      expect([path, res.status]).toEqual([path, 404]);
+    }
+    // The other tenant has the same item ids and sources: the counters of this one do not change.
+    const own = await getJson<DocumentsPage>(server, cookie, documentsPath());
+    expect(own.coverage).toEqual({ retrieved: 7, withoutSource: 1 });
   });
 
   it("counts retrieved per document", async () => {

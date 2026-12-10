@@ -40,6 +40,7 @@ import {
   ISO,
   lineageStepOf,
   loadStepArtifacts,
+  versionKeyOf,
   stepEdges,
   stepRow,
   stepRowsOf,
@@ -1161,7 +1162,7 @@ async function itemStart(
   const [call] = itemSpanRows.parse(
     await tx.execute(
       latestVersionOf(
-        sql`select * from span where ${chainSql("span", chain)} and trace_id = ${turn.key.traceId} and span_id = ${query.call}`,
+        sql`select * from span where ${chainSql("span", chain)} and trace_id = ${turn.key.traceId} and span_ref = ${query.call}`,
         sql`n.id, n.started_at::text as started_text, ${ISO("n.started_at")} as started_iso`,
       ),
     ),
@@ -1227,6 +1228,7 @@ async function artifactStart(
   chain: LedgerContext,
   query: Extract<ProvenanceQuery, { start: "artifact" }>,
 ): Promise<Start> {
+  // The versions the steps name, newest write first.
   const rows = z
     .array(
       z.object({
@@ -1236,24 +1238,25 @@ async function artifactStart(
     )
     .parse(
       await tx.execute(sql`
-        select distinct r.version_label, r.version_hash from span_artifact_ref r
+        select r.version_label, r.version_hash
+        from span_artifact_ref r join span s on s.id = r.span_id
         where ${chainSql("r", chain)} and r.artifact_kind = ${query.kind} and r.artifact_ref = ${query.ref}
+        group by r.version_label, r.version_hash
+        order by max(coalesce(s.ended_at, s.started_at)) desc nulls last, r.version_label nulls last, r.version_hash nulls last
         limit 500`),
     );
   if (rows.length === 0) throw notFound("Artifact");
-  const keys = new Set(
-    rows.map((r) =>
-      r.version_label !== null
-        ? `v:${r.version_label}`
-        : r.version_hash === null
-          ? ""
-          : `h:${r.version_hash}`,
-    ),
-  );
-  if (query.version !== undefined && !keys.has(query.version)) {
+  const keys = rows.map((r) => versionKeyOf(r.version_label, r.version_hash));
+  if (query.version !== undefined && !keys.includes(query.version)) {
     throw notFound("Version");
   }
-  return { kind: query.kind, ref: query.ref, versionKey: query.version ?? "" };
+  // With no version: the newest one the steps name (a plain value has none: `''`).
+  const newest = keys.find((k) => k !== "") ?? "";
+  return {
+    kind: query.kind,
+    ref: query.ref,
+    versionKey: query.version ?? newest,
+  };
 }
 
 /**
@@ -1405,7 +1408,7 @@ export async function readProvenance(
     versionKey: n.versionKey,
     depth: n.depth,
   }));
-  const nowStates = await artifactStatesAt(tx, chain, stateNodes, null);
+  const nowStates = await artifactStatesAt(tx, chain, stateNodes, null, true);
   for (const [id, v] of nowStates) {
     const node = draft.nodes.get(id);
     if (node === undefined || node.type !== "artifact") continue;
