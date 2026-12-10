@@ -44,12 +44,13 @@ import type {
   PipelineRunSummary,
   PipelinesQuery,
 } from "#shared/pipelines";
+import { MAX_STEP_NOT_THROUGH } from "#shared/pipelines";
 import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { chainFilter, chunkEvents } from "./index-events";
-import { isInstrumented, readRuns } from "./pipelines";
+import { isInstrumented, readRun, readRuns } from "./pipelines";
 
 const DAY_MS = 86_400_000;
 
@@ -199,6 +200,8 @@ async function keyRejections(
 /** Newest runs of the range the duration and the inputs not through are read from (the page size is the run list's). */
 const RUN_SAMPLE = 500;
 const RUN_PAGE = 50;
+/** Runs with inputs not through whose detail is read to take the union of their inputs. */
+const RUN_DETAIL_CAP = 50;
 
 /** `percentile` (0..1) of `sorted`, linear between the two nearest values (as `percentile_cont`). */
 function percentile(sorted: readonly number[], p: number): number {
@@ -258,13 +261,15 @@ async function pipelineFigures(
     if (page.nextCursor === null) break;
     cursor = page.nextCursor;
   }
-  const total = byDay.groups.reduce((n, g) => n + g.runs, 0);
-  const failed = byDay.groups.reduce((n, g) => n + g.failedRuns, 0);
+  // The series and the total read the same days, so the series sums to the total.
+  const inSeries = byDay.groups.filter((g) => days.includes(g.key));
+  const total = inSeries.reduce((n, g) => n + g.runs, 0);
+  const failed = inSeries.reduce((n, g) => n + g.failedRuns, 0);
   const runs: Figure<PipelineRunCounts> = available({
     total,
     byDay: days.map((day) => ({
       day,
-      runs: byDay.groups.find((g) => g.key === day)?.runs ?? 0,
+      runs: inSeries.find((g) => g.key === day)?.runs ?? 0,
     })),
   });
   const none = <T>(reason: string): Figure<T> => unavailable(reason, null);
@@ -285,7 +290,20 @@ async function pipelineFigures(
       : sampled
         ? partial(measured, sampleNote)
         : available(measured);
-  const inputs = sample.reduce((n, r) => n + r.notThrough, 0);
+  // The inputs not through are distinct across runs: the union of the keys the run details list.
+  const withInputs = sample.filter((r) => r.notThrough > 0);
+  const inputKeys = new Set<string>();
+  let listCut = withInputs.length > RUN_DETAIL_CAP;
+  for (const r of withInputs.slice(0, RUN_DETAIL_CAP)) {
+    const detail = await readRun(tx, chain, r.ref);
+    for (const step of detail?.steps ?? []) {
+      if (step.notThroughCount > step.notThrough.length) listCut = true;
+      for (const i of step.notThrough) {
+        inputKeys.add(`${i.kind}\u0000${i.ref}\u0000${i.versionLabel ?? ""}`);
+      }
+    }
+  }
+  const inputs = inputKeys.size;
   const named = await groups({
     groupBy: "name",
     from: undefined,
@@ -319,8 +337,13 @@ async function pipelineFigures(
     notThrough:
       total === 0
         ? none("No run started in this range")
-        : sampled
-          ? partial(inputs, sampleNote)
+        : sampled || listCut
+          ? partial(
+              inputs,
+              sampled
+                ? sampleNote
+                : `Read from the runs with inputs not through, at most ${RUN_DETAIL_CAP} of them and ${MAX_STEP_NOT_THROUGH} inputs per step.`,
+            )
           : available(inputs),
     duration,
     lastRuns: available({

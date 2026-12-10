@@ -51,7 +51,6 @@ import {
   chainFilter,
   chunkEvents,
   isoSql,
-  latestSpan,
   pipelineWins,
   recordWrites,
   sourceEvents,
@@ -225,26 +224,16 @@ async function readDaily(
   const win = seriesWindow(query, now);
   const rows = await tx.execute(sql`
     -- A pipeline write is an insert: it is an update when the chunk had an event before it. The
-    -- window's events are read first (by received_at); each then probes the chunk index for an
-    -- earlier event of its chunk.
-    with w as (
-      select * from (${chunkEvents(chain, {
-        // An event is received at or after its time: the lower bound narrows by the step-kind index.
-        received: { from: win.from.toISOString() },
-      })}) e
-      where e.observed_at >= ${win.from.toISOString()}::timestamptz
-        and e.observed_at < ${win.to.toISOString()}::timestamptz),
-    h as (
-      select e.observed_at, e.resync, e.origin, e.op,
-             exists (
-               select 1 from span_chunk c2 join span sp2 on sp2.id = c2.span_id
-               where ${chainFilter("c2", chain)} and c2.chunk_id = e.chunk_id
-                 and sp2.step_kind in ('upsert', 'delete') and sp2.status <> 'error'
-                 and coalesce(nullif(sp2.service_name, ''), 'pipeline') = e.index_name
-                 and (coalesce(sp2.ended_at, sp2.started_at, sp2.received_at), sp2.seq, c2.position)
-                     < (e.observed_at, e.seq, e.pos)
-                 and ${latestSpan("sp2", chain)}) as had_prior
-      from w e),
+    -- history up to the end of the window is read once and each chunk's events go through one
+    -- window pass; only the events inside the window are counted. (A semi-join of the chunks of
+    -- the window against this CTE is planned as a nested loop over CTE scans, quadratic.)
+    with allh as materialized (
+      select e.index_name, e.chunk_id, e.observed_at, e.seq, e.pos, e.op, e.resync, e.origin
+      from (${chunkEvents(chain, { upTo: win.to.toISOString() })}) e),
+    h as materialized (
+      select e.*, (lag(e.op) over (partition by e.index_name, e.chunk_id
+                                   order by e.observed_at, e.seq, e.pos)) is not null as had_prior
+      from allh e),
     d as (
       select e.observed_at,
              case when e.origin = 'pipeline' and e.op = 'insert' and e.had_prior
@@ -415,11 +404,10 @@ function sourcesQuery(
                  null::text as source_version, null::text as source_hash where false`;
   return sql`
     with ev as materialized (
-      -- chg: the event changed something. An observer event always did; a pipeline read does
-      -- when its version or hash differs from the read before it (it reads on every run).
+      -- chg: the event changed something: a pipeline read does when its version or hash differs
+      -- from the read before it (it reads on every run).
       select e.*,
-             (e.origin <> 'pipeline'
-              or (e.version, e.source_hash, e.op = 'delete') is distinct from
+             ((e.version, e.source_hash, e.op = 'delete') is distinct from
                  (lag(e.version) over w, lag(e.source_hash) over w, lag(e.op = 'delete') over w)) as chg
       from (${sourceEvents(chain)}) e
       where e.kind = 'document' and e.observed_at < ${at}::timestamptz

@@ -88,7 +88,7 @@ const spanId = () => (++spanCounter).toString(16).padStart(16, "0");
  * `ingest.delete`) with its chunk id; a source read is `ingest.parse`; a source delete is an
  * `ingest.delete` with no chunk ids. The span ends at the event time.
  */
-function observerBody(events: Observed[]) {
+function ingestionBody(events: Observed[]) {
   const services = [...new Set(events.map((e) => e.name))];
   return {
     resourceSpans: services.map((service) => ({
@@ -166,11 +166,8 @@ function observerBody(events: Observed[]) {
 }
 
 /** Posts the observer `events` of an environment and waits until the normalizer has them. */
-async function ingestObserved(
-  tenant: Tenant,
-  events: Observed[],
-): Promise<void> {
-  const res = await postTraces(server, tenant.secret, observerBody(events));
+async function ingestEvents(tenant: Tenant, events: Observed[]): Promise<void> {
+  const res = await postTraces(server, tenant.secret, ingestionBody(events));
   expect(res.status).toBe(200);
   await waitNormalized(admin, tenant);
 }
@@ -321,8 +318,8 @@ let beforeNoise: { health: IndexHealth; sources: SourceFreshness };
 
 beforeAll(async () => {
   main = await account("dv-main");
-  await ingestObserved(main.tenant, INDEX_EVENTS);
-  await ingestObserved(main.tenant, SOURCE_EVENTS);
+  await ingestEvents(main.tenant, INDEX_EVENTS);
+  await ingestEvents(main.tenant, SOURCE_EVENTS);
   beforeNoise = {
     health: await readIndexHealth(main),
     sources: await readSources(main),
@@ -338,9 +335,9 @@ beforeAll(async () => {
     src("doc/a", "delete", "08:40:00"),
     src("doc/z", "insert", "08:20:00", { hash: h("fe") }),
   ];
-  await ingestObserved(otherEnv.tenant, noise);
+  await ingestEvents(otherEnv.tenant, noise);
   otherTenant = await account("dv-other");
-  await ingestObserved(otherTenant.tenant, noise);
+  await ingestEvents(otherTenant.tenant, noise);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -445,7 +442,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
 
   it("is n/a without the index observer (S9), with the integration that unlocks it", async () => {
     const a = await account("dv-s10-only");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       src("doc/a", "insert", "08:00:00", { hash: HA1 }),
     ]);
     const view = await readIndexHealth(a);
@@ -464,7 +461,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
 
   it("is n/a without the source observer (S10) for the lag only", async () => {
     const a = await account("dv-s9-only");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       idx("c1", "insert", "08:00:00", c1("doc/a", HA1, "t1")),
     ]);
     const view = await readIndexHealth(a);
@@ -578,7 +575,7 @@ describe("GET /api/environments/:id/data/sources", () => {
 
   it("is n/a in the index columns without the index observer (S9)", async () => {
     const a = await account("dv-src-s10");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       src("doc/a", "insert", "08:00:00", { hash: HA1 }),
     ]);
     const view = await readSources(a);
@@ -605,7 +602,7 @@ describe("GET /api/environments/:id/data/sources", () => {
 
   it("is n/a without the source observer (S10)", async () => {
     const a = await account("dv-src-s9");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       idx("c1", "insert", "08:00:00", c1("doc/a", HA1, "t1")),
     ]);
     const view = await readSources(a);
@@ -620,7 +617,7 @@ describe("GET /api/environments/:id/data/sources", () => {
 
   it("is n/a, never behind or pending, when the index declares no source_hash", async () => {
     const a = await account("dv-no-index-hash");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       idx("c1", "insert", "08:00:00", {
         sourceId: "doc/a",
         sourceVersion: "v1",

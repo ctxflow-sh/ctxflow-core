@@ -241,7 +241,7 @@ function catalogTurn(n: number, retrievals: Delivered[][]) {
     id: string,
     name: string,
     plusMs: number,
-    attributes: ReturnType<typeof text>[] | ReturnType<typeof list>[],
+    attributes: (ReturnType<typeof text> | ReturnType<typeof list>)[],
     parent = "",
   ) => ({
     traceId: trace,

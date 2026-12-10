@@ -103,12 +103,19 @@ export async function readDelivered(
   const rows = await tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
     d1 as materialized (${deliveredBySpan(chain, query)}),
-    -- One row per (turn, item, declared source): the call a delivery belongs to gives its turn.
+    -- The turn of each call: the one that started last before it (as the turn SQL assigns calls).
+    sm as materialized (
+      select distinct on (a.trace_id, a.span_id) a.trace_id, a.span_id, t.turn_span
+      from act a join turns t on t.trace_id = a.trace_id
+      where a.tool_name is not null or a.tool_kind is not null
+      order by a.trace_id, a.span_id,
+        (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
+    -- One row per (turn, item, declared source).
     d as materialized (
-      select distinct on (c.trace_id, c.turn_span, d1.item_ref, d1.source_id)
-        c.trace_id, c.turn_span, d1.item_ref, d1.kind, d1.source_id, d1.title
-      from d1 join calls0 c on c.trace_id = d1.trace_id and c.span_id = d1.span_id
-            order by c.trace_id, c.turn_span, d1.item_ref, d1.source_id, d1.started_at desc nulls last),
+      select distinct on (sm.trace_id, sm.turn_span, d1.item_ref, d1.source_id)
+        sm.trace_id, sm.turn_span, d1.item_ref, d1.kind, d1.source_id, d1.title
+      from d1 join sm on sm.trace_id = d1.trace_id and sm.span_id = d1.span_id
+      order by sm.trace_id, sm.turn_span, d1.item_ref, d1.source_id, d1.started_at desc nulls last),
     n_turns as (select count(*)::int as n from turns),
     per_trace as (select trace_id, turn_span, count(*)::int as n from d group by trace_id, turn_span),
     per_turn as (
