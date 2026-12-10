@@ -184,7 +184,8 @@ const runPage = computed(() =>
 );
 const rows = computed(() => runPage.value?.items ?? []);
 const nextCursor = computed(() => runPage.value?.nextCursor ?? null);
-const rowTo = (r: { ref: string }): string => env.pathOf(`pipelines/${r.ref}`);
+const rowTo = (r: { ref: string }): string =>
+  env.pathOf(`pipelines/${encodeURIComponent(r.ref)}`);
 const hasResults = computed(() =>
   groupPage.value === null
     ? rows.value.length > 0
@@ -197,7 +198,7 @@ const hasResults = computed(() =>
     <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
     <ViewHeader
       title="Pipelines"
-      info="Runs of your data pipelines: the steps each ran, what failed, and the turns that received what they produced. A run of a trace groups the steps of a trace that declared no pipeline but ran ingestion steps (parse, chunk, upsert...). A trace of record writes or loose steps only is no run."
+      info="Runs of your data pipelines: the steps each ran, what failed, and the turns that received what they produced. A step with no pipeline id is in no run."
     />
     <EnvironmentGate
       :state="env.state.value"
