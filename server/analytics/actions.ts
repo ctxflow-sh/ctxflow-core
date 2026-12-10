@@ -62,7 +62,7 @@ import {
   spanWindowFilters,
   type SpanSlice,
 } from "./slice";
-import { latestVersionOf } from "../trace/sql";
+import { activityPredicate, latestVersionOf } from "../trace/sql";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
@@ -607,24 +607,37 @@ async function conversationTitles(
   );
 }
 
-/** Turn spans of an agent that make the candidate-trace narrowing of a call page worth it: at most this many. */
-const FEW_AGENT_TURNS = 200;
+/** Newest rows of index I1 that the probe of {@link agentFillsPage} looks at. */
+const AGENT_PROBE_ROWS = 2000;
 
-/** True when the window holds fewer than {@link FEW_AGENT_TURNS} turn spans of `agent` (a capped count). */
-async function fewAgentTurns(
+/**
+ * True when the ordered scan of index I1 will fill a page of `limit` calls of `agent` soon: among
+ * the newest {@link AGENT_PROBE_ROWS} I1 rows of the window (and before the cursor), at least
+ * `limit` are tool calls of that agent. The ordered scan costs as many I1 rows as it discards
+ * before it fills the page, so this is the question that matters (not how many turns the agent
+ * has). When false (a rare agent, one with no tools, or one that stopped), narrow to its traces.
+ */
+async function agentFillsPage(
   tx: TenantTx,
   chain: LedgerContext,
   window: Pick<SpanSlice, "from" | "to">,
+  before: string | null,
   agent: string,
+  limit: number,
 ): Promise<boolean> {
   const [row] = z.array(z.object({ n: z.coerce.number() })).parse(
     await tx.execute(sql`
-        select count(*) as n from (
-          select 1 from ${span}
-          where ${and(...spanWindowFilters(chain, window))} and ${agentTurnSpan("span", agent)}
-          limit ${FEW_AGENT_TURNS}) t`),
+      select count(*) as n from (
+        select 1 from (
+          select * from ${span}
+          where ${and(...spanWindowFilters(chain, window))} and ${activityPredicate}
+            ${before === null ? sql`` : sql`and received_at <= ${before}::timestamptz`}
+          order by received_at desc, span_ref desc
+          limit ${AGENT_PROBE_ROWS}) span
+        where ${IS_TOOL_ROW_SQL} and ${ROW_AGENT_SQL} = ${agent}
+        limit ${limit}) t`),
   );
-  return (row?.n ?? 0) < FEW_AGENT_TURNS;
+  return (row?.n ?? 0) >= limit;
 }
 
 /**
@@ -651,13 +664,20 @@ export async function listActionCalls(
   }
   const after =
     query.cursor === undefined ? null : decodeCallsCursor(query.cursor);
-  // How to narrow by agent. The exact per-row test (`ROW_AGENT_SQL`) always runs. Few turns of the
-  // agent in the window: narrow to the traces that hold them first (a rare agent would otherwise
-  // make the ordered scan discard millions of rows). Many: keep the ordered scan of index I1 that
-  // stops at the limit (a trace-first plan would sort every candidate). One capped probe decides.
+  // How to narrow by agent. The exact per-row test (`ROW_AGENT_SQL`) always runs. If the newest I1
+  // rows already hold a page of the agent's calls, keep the ordered scan that stops at the limit
+  // (a trace-first plan would sort every candidate). Otherwise narrow to the traces that hold the
+  // agent's turns first (the ordered scan would discard millions of rows).
   const byTraces =
     query.agent !== undefined &&
-    (await fewAgentTurns(tx, chain, query, query.agent));
+    !(await agentFillsPage(
+      tx,
+      chain,
+      query,
+      after === null ? null : after.time,
+      query.agent,
+      query.limit + 1,
+    ));
   const filters: SQL[] = [
     ...spanSliceFilters(chain, {
       ...query,
