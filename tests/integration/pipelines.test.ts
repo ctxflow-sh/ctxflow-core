@@ -1311,7 +1311,7 @@ async function readTurnOf(
   );
   const call = detail.toolCalls[0];
   if (call === undefined) throw new Error("no tool call");
-  return { turnRef: first.ref, call: call.id };
+  return { turnRef: first.ref, call: call.spanRef };
 }
 
 describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forward walk, UC17 App calls", () => {

@@ -42,6 +42,8 @@ interface Write {
   seq: number;
   versionKey: string;
   stepSpanRef: string;
+  /** `step_kind` of the span that wrote. */
+  stepKind: string;
   /** `service.name` of the span: who wrote. */
   service: string;
 }
@@ -100,6 +102,7 @@ async function writesOf(
       seq: r.seq,
       versionKey: versionKeyOf(r.version_label, r.version_hash),
       stepSpanRef: r.span_ref,
+      stepKind: r.step_kind,
       service: r.service ?? "",
     });
     out.set(key, list);
@@ -174,15 +177,25 @@ function verdictOf(node: StateNode, all: readonly Write[]): AtRead {
     : none("current", "latest_at_read");
 }
 
+/** The span kinds whose writes make a version live now: the index write, the parse, the data write. */
+const STATE_WRITERS: Readonly<Record<string, string>> = {
+  chunk: "upsert",
+  document: "parse",
+  record: "data-write",
+};
+
 /**
  * The verdict of each node at the time `until` (`timestamptz` text; null: now, every write counts),
  * by node key. The whole millisecond of `until` counts. At most `MAX_JUDGED` nodes, in the order given.
+ * With `liveOnly` only the writes that make a version live count (see `STATE_WRITERS`, and deletes):
+ * a version a step merely names as an output is then `unknown`, not `current`.
  */
 export async function artifactStatesAt(
   tx: TenantTx,
   chain: LedgerContext,
   nodes: readonly StateNode[],
   until: string | null,
+  liveOnly = false,
 ): Promise<Map<string, AtRead>> {
   const judged = nodes.slice(0, MAX_JUDGED);
   const out = new Map<string, AtRead>();
@@ -203,7 +216,10 @@ export async function artifactStatesAt(
     limit = BigInt(row?.micros ?? "0") + 999n;
   }
   for (const n of judged) {
-    const all = writes.get(`${n.kind}\0${n.ref}`) ?? [];
+    const named = writes.get(`${n.kind}\0${n.ref}`) ?? [];
+    const all = liveOnly
+      ? named.filter((w) => w.isDelete || w.stepKind === STATE_WRITERS[n.kind])
+      : named;
     out.set(
       n.key,
       verdictOf(n, limit === null ? all : all.filter((w) => w.at <= limit)),
