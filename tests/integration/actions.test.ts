@@ -107,7 +107,7 @@ function remoteTurn(
       kind: 1,
       from: 0,
       to: 9_000,
-      attrs: identity,
+      attrs: { ...identity, "ctxflow.agent.operation": "invoke" },
     },
   ];
   calls.forEach((c, i) => {

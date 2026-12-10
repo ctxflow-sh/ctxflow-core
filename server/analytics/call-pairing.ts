@@ -76,9 +76,24 @@ export function callTwinsSql(
   return sql`${o} as materialized (
       select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
       from ${src} s
-      join ${src} c on c.trace_id = s.trace_id and ${c(cols.name, "c")} = ${c(cols.name, "s")}
-        and ${c(cols.side, "c")} = 'client' and ${c(cols.pairId, "c")} is null and c.span_id <> s.span_id
-        and ${c(cols.startedAt, "c")} <= ${c(cols.startedAt, "s")} and ${c(cols.endedAt, "c")} >= ${c(cols.endedAt, "s")}
+      join ${src} c on c.trace_id = s.trace_id and ${twinMatchSql("c", "s", cols)}
       where ${c(cols.side, "s")} = 'server' and ${c(cols.pairId, "s")} is null
       order by s.trace_id, s.span_id, ${c(cols.startedAt, "c")} desc, c.span_id)`;
+}
+
+/**
+ * The condition that the row `client` is the twin of the server row `server` (same tool name, a
+ * client row with no pair id that is not the server row and contains it in time). The one place of
+ * the rule in SQL: `callTwinsSql` joins on it and per-row tests (the head row of a call) use it.
+ * Both arguments are aliases of rows that have the columns of `cols`.
+ */
+export function twinMatchSql(
+  client: string,
+  server: string,
+  cols: PairColumns,
+): SQL {
+  const c = (col: string, alias: string) => sql.raw(`${alias}.${col}`);
+  return sql`${c(cols.name, client)} = ${c(cols.name, server)}
+        and ${c(cols.side, client)} = 'client' and ${c(cols.pairId, client)} is null and ${sql.raw(client)}.span_id <> ${sql.raw(server)}.span_id
+        and ${c(cols.startedAt, client)} <= ${c(cols.startedAt, server)} and ${c(cols.endedAt, client)} >= ${c(cols.endedAt, server)}`;
 }

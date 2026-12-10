@@ -213,6 +213,35 @@ function percentile(sorted: readonly number[], p: number): number {
   );
 }
 
+const runDayRows = z.array(z.object({ day: z.string(), runs: count }));
+
+/**
+ * Runs per UTC start day: the runs (distinct `pipeline_ref`) with a span received in the range
+ * whose first start (`min(started_at)` of the run) is in the range too. The range narrows the
+ * spans first (index `span_pipeline_received_idx`); each run's first start is one probe of
+ * `span_pipeline_idx`.
+ */
+async function runCountsByDay(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: HealthQuery,
+): Promise<Map<string, number>> {
+  const rows = await tx.execute(sql`
+    select to_char(m.s at time zone 'UTC', 'YYYY-MM-DD') as day, count(*)::int as runs
+    from (
+      select distinct pipeline_ref from span
+      where ${chainFilter("span", chain)} and pipeline_ref is not null
+        and ${inRange("received_at", query)}
+    ) c
+    cross join lateral (
+      select min(started_at) as s from span
+      where ${chainFilter("span", chain)} and pipeline_ref = c.pipeline_ref
+    ) m
+    where ${inRange("m.s", query)}
+    group by 1`);
+  return new Map(runDayRows.parse(rows).map((r) => [r.day, r.runs]));
+}
+
 /** The pipeline figures of the range, from the run readers of the pipelines page (`span`). */
 async function pipelineFigures(
   tx: TenantTx,
@@ -247,92 +276,51 @@ async function pipelineFigures(
     if (!("groups" in page)) throw new Error("expected the grouped runs");
     return page;
   };
-  const byDay = await groups({ groupBy: "day" });
-  const fetched: PipelineRunSummary[] = [];
-  let cursor: string | undefined;
-  // The sample is cut when it reached the cap and the list has more.
-  let cut = false;
-  while (true) {
-    const page = await readRuns(tx, chain, {
-      ...range,
-      limit: RUN_PAGE,
-      cursor,
-    });
-    if (!("items" in page)) throw new Error("expected a page of runs");
-    fetched.push(...page.items);
-    if (page.nextCursor === null) break;
-    if (fetched.length >= RUN_SAMPLE) {
-      cut = true;
-      break;
+  // The newest runs of the range (optionally of one status), paged up to the sample cap.
+  const pagedRuns = async (
+    extra: Partial<PipelinesQuery>,
+  ): Promise<{ items: PipelineRunSummary[]; cut: boolean }> => {
+    const items: PipelineRunSummary[] = [];
+    let cursor: string | undefined;
+    while (true) {
+      const page = await readRuns(tx, chain, {
+        ...range,
+        ...extra,
+        limit: RUN_PAGE,
+        cursor,
+      });
+      if (!("items" in page)) throw new Error("expected a page of runs");
+      items.push(...page.items);
+      if (page.nextCursor === null) return { items, cut: false };
+      if (items.length >= RUN_SAMPLE) return { items, cut: true };
+      cursor = page.nextCursor;
     }
-    cursor = page.nextCursor;
-  }
-  // The runs of the range: those that started in [from, to), exactly. The days wholly inside the
-  // range come from the day groups; an edge day (the day of a `from` or `to` that is not a
-  // midnight) is read run by run and cut at the bound.
+  };
+  // The runs of the range are those that started in [from, to), exactly.
   const fromMs = query.from === undefined ? null : Date.parse(query.from);
   const toMs = query.to === undefined ? null : Date.parse(query.to);
-  const isoDay = (ms: number): string =>
-    new Date(ms).toISOString().slice(0, 10);
   const startsInRange = (iso: string): boolean => {
     const t = Date.parse(iso);
     return (fromMs === null || t >= fromMs) && (toMs === null || t < toMs);
   };
-  const edgeDays = new Set<string>();
-  if (fromMs !== null && fromMs % DAY_MS !== 0) edgeDays.add(isoDay(fromMs));
-  if (toMs !== null && toMs % DAY_MS !== 0) edgeDays.add(isoDay(toMs));
-  const fromDay = fromMs === null ? null : isoDay(fromMs);
-  const toDay = toMs === null ? null : isoDay(toMs);
-  const wholeDay = (day: string): boolean =>
-    !edgeDays.has(day) &&
-    (fromDay === null || day >= fromDay) &&
-    (toDay === null || day < toDay);
-  const perDayCounts = new Map<string, { runs: number; failed: number }>();
-  for (const g of byDay.groups) {
-    if (wholeDay(g.key)) {
-      perDayCounts.set(g.key, { runs: g.runs, failed: g.failedRuns });
-    }
-  }
-  let edgeCut = false;
-  for (const day of edgeDays) {
-    if (!byDay.groups.some((g) => g.key === day)) continue;
-    const found: PipelineRunSummary[] = [];
-    let at: string | undefined;
-    while (true) {
-      const page = await readRuns(tx, chain, {
-        ...range,
-        groupBy: "day",
-        group: day,
-        limit: RUN_PAGE,
-        cursor: at,
-      });
-      if (!("items" in page)) throw new Error("expected a page of runs");
-      found.push(...page.items);
-      if (page.nextCursor === null) break;
-      if (found.length >= RUN_SAMPLE) {
-        edgeCut = true;
-        break;
-      }
-      at = page.nextCursor;
-    }
-    const inside = found.filter((r) => startsInRange(r.startedAt));
-    perDayCounts.set(day, {
-      runs: inside.length,
-      failed: inside.filter((r) => r.status === "failed").length,
-    });
-  }
-  const sample = fetched.filter((r) => startsInRange(r.startedAt));
-  const total = [...perDayCounts.values()].reduce((n, c) => n + c.runs, 0);
-  const failed = [...perDayCounts.values()].reduce((n, c) => n + c.failed, 0);
+  const perDay = await runCountsByDay(tx, chain, query);
+  const total = [...perDay.values()].reduce((n, c) => n + c, 0);
+  const sample = (await pagedRuns({})).items.filter((r) =>
+    startsInRange(r.startedAt),
+  );
+  const failedList = await pagedRuns({ status: "failed" });
+  const failed = failedList.items.filter((r) =>
+    startsInRange(r.startedAt),
+  ).length;
   const runs: Figure<PipelineRunCounts> = available({
     total,
     byDay: days.map((day) => ({
       day,
-      runs: perDayCounts.get(day)?.runs ?? 0,
+      runs: perDay.get(day) ?? 0,
     })),
   });
   const none = <T>(reason: string): Figure<T> => unavailable(reason, null);
-  const sampled = cut || edgeCut || sample.length < total;
+  const sampled = sample.length < total;
   const sampleNote = `Read from ${sample.length} of the ${total} runs of the range (the newest).`;
   const closed = sample
     .filter((r) => !r.open && r.endedAt !== null)
@@ -390,9 +378,14 @@ async function pipelineFigures(
   return {
     runs,
     failedRuns:
-      total > 0
-        ? available(ratioOf(failed, total))
-        : none("No run started in this range"),
+      total === 0
+        ? none("No run started in this range")
+        : failedList.cut
+          ? partial(
+              ratioOf(failed, total),
+              `Counted from the newest ${RUN_SAMPLE} failed runs of the range.`,
+            )
+          : available(ratioOf(failed, total)),
     notThrough:
       total === 0
         ? none("No run started in this range")

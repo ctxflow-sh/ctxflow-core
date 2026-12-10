@@ -42,10 +42,10 @@ const walkFields = {
 
 /**
  * Query of `GET /api/environments/:environmentId/provenance`. `start=item`: a context item of a turn
- * by `(turn, call, rank)`: the turn ref, the `span_ref` of its tool call (`ToolCallView.spanRef`) and
+ * by `(turn, call, rank)`: the turn ref, the hashed `spanRef` of its tool call (`ToolCallView.spanRef`, the `span_ref` column) and
  * the rank of the item. `start=run`: a run by its ref. `start=artifact`: an artifact by kind and ref
  * (`kind` is empty for a plain value) and, optionally, a version by `versionKey`; with no version,
- * every version of the artifact.
+ * the newest version the steps name.
  */
 export const provenanceQuerySchema = z.discriminatedUnion("start", [
   z.object({

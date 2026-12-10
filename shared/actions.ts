@@ -104,9 +104,13 @@ export type ActionSide = "client" | "server";
 
 /** One logical tool call. */
 export interface ActionCall {
-  /** The span ref of the call's first span: stable, and the keyset tie-break. */
+  /**
+   * The hashed span ref (`span.span_ref`) of the call's head row (the client row of a pair): stable,
+   * and the keyset tie-break. It is also the value of `?call=` on the turn page, and it equals
+   * `span.spanRef` and the `spanRef` of the matching `TurnToolCall`.
+   */
   id: string;
-  /** The received span of the call, for the trace explorer. */
+  /** The head row of the call, for the trace explorer (`spanRef` is the hashed ref, as `id`). */
   span: SpanLink;
   toolName: string;
   /** `error` if either side failed, else `ok` if either succeeded, else the status as derived. */
