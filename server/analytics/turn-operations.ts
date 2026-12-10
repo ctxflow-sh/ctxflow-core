@@ -2,11 +2,14 @@
  * The calls of one turn: the operations (HTTP, database, MCP) under each tool call, the records the
  * tools wrote (`data.write`), the calls outside any tool, the MCP protocol calls and the transport
  * of the model calls. The tool and operation parts read `span` (the latest version of every span of
- * the turn's trace, put in the turn by `labelTrace`); the writes and the steps still come from
- * their own tables. Pure assembly (`assembleTurnCalls`) apart from the reads. Never carries content
+ * the turn's trace, put in the turn by `labelTrace`). So do the steps (spans with a step kind) and
+ * the records written: the `record_write` spans of the turn and the `record` artifacts they
+ * declared as output (`span_artifact_ref`); no derived table is read. An operation or a record
+ * belongs to the innermost call that contains it in time, the one rule of the tool reads of
+ * `actions.ts`; the two sides of a call pair by `call-pairing.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads. Never carries content
  * (AC12): the columns hold none.
  */
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type {
   CallActivity,
   ModelTransport,
@@ -27,7 +30,7 @@ import {
   type DeclaredOperation,
   type OperationAccess,
 } from "#shared/operation-access";
-import { span } from "../db/schema";
+import { span, spanArtifactRef } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
@@ -245,29 +248,46 @@ async function readLatestSpans(
     );
 }
 
-/** The record a `record_write` span reports, with the span id of the tool call it ran in (or null). */
-function recordWriteOf(r: SpanRow, toolSpanId: string | null): RecordWriteRow {
-  return {
-    sourceId: r.obsSourceId ?? r.spanId,
+/**
+ * The records a `record_write` span wrote, one per `output` artifact of kind `record` it declared
+ * (`span_artifact_ref`), with the span id of the tool call it ran in (or null). The record id is
+ * the artifact ref without the `<data source>/` prefix; a failed write is not a record written.
+ */
+function recordWritesOf(
+  r: SpanRow,
+  refs: readonly (typeof spanArtifactRef.$inferSelect)[],
+  toolSpanId: string | null,
+): RecordWriteRow[] {
+  if (r.stepStatus === "failed") return [];
+  const prefix = r.obsDataSource === null ? null : `${r.obsDataSource}/`;
+  const observed =
+    r.endedAt !== null
+      ? parseSpanTime(r.endedAt)
+      : r.startedAt !== null
+        ? parseSpanTime(r.startedAt)
+        : r.receivedAt;
+  return refs.map((a) => ({
+    sourceId: a.artifactRef,
     dataSource: r.obsDataSource,
-    recordId: null,
-    version: r.obsVersion,
-    writer: r.obsSourceName ?? r.serviceName ?? "",
-    observedAt: parseSpanTime(
-      r.obsObservedAt ?? r.startedAt ?? r.receivedAt.toISOString(),
-    ).toISOString(),
+    recordId:
+      prefix !== null && a.artifactRef.startsWith(prefix)
+        ? a.artifactRef.slice(prefix.length)
+        : a.artifactRef,
+    version: a.versionLabel,
+    writer: r.serviceName ?? "",
+    observedAt: observed.toISOString(),
     spanRef: r.spanId,
     toolSpanRef: toolSpanId,
-  };
+  }));
 }
 
 /** The step a span is (a span with a step kind), or null. */
 function stepRowOf(r: SpanRow): TraceStepRow | null {
-  if (r.stepName === null || r.stepKind === null) return null;
+  if (r.stepKind === null) return null;
   return {
     spanRef: r.spanId,
     parentSpanRef: r.parentSpanId,
-    name: r.stepName,
+    name: r.stepName ?? r.stepKind,
     status: r.stepStatus === "failed" ? "failed" : "ok",
     attempt: r.stepAttempt,
     startedAt: r.startedAt === null ? r.receivedAt : parseSpanTime(r.startedAt),
@@ -360,12 +380,39 @@ export async function readTurnCalls(
     if (o.pairId !== null && o.side === "server") continue;
     addChild(o.toolSpanRef, o.access);
   }
+  // The records of the `record_write` spans of the turn: their `output` record artifacts.
+  const writeSpans = rows.filter(
+    (r) => r.obsKind === "record_write" && inTurn(r),
+  );
+  const artifactRows =
+    writeSpans.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(spanArtifactRef)
+          .where(
+            and(
+              ...inChain(spanArtifactRef, chain),
+              inArray(
+                spanArtifactRef.spanId,
+                writeSpans.map((r) => r.id),
+              ),
+              eq(spanArtifactRef.direction, "output"),
+              eq(spanArtifactRef.artifactKind, "record"),
+            ),
+          )
+          .orderBy(spanArtifactRef.spanId, spanArtifactRef.position);
   const writes: RecordWriteRow[] = [];
-  for (const r of rows) {
-    if (r.obsKind !== "record_write" || !inTurn(r)) continue;
+  for (const r of writeSpans) {
     const toolSpanId = innermost(r, tools)?.spanId ?? null;
     addChild(toolSpanId, "write");
-    writes.push(recordWriteOf(r, toolSpanId));
+    writes.push(
+      ...recordWritesOf(
+        r,
+        artifactRows.filter((a) => a.spanId === r.id),
+        toolSpanId,
+      ),
+    );
   }
   writes.sort(
     (x, y) =>
