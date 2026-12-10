@@ -96,21 +96,20 @@ const eventKindsRow = z.object({
 /**
  * The signals of the environment as the document views read them. S10 has no type, but a
  * `record` write gives it too: the sources and the lag are about documents, so S10 counts here
- * only when a document event exists (a pipeline read or delete, or an observer `source.version`),
+ * only when a document event exists (a source read or a document delete of an ingestion),
  * or when S10 is there and no record write is (the same rule as `has_s10` for a document item in
  * SQL, 6-1 T14).
  */
 async function documentSignals(
   tx: TenantTx,
   chain: LedgerContext,
-  pipeline: boolean,
 ): Promise<Set<SignalId>> {
   const present = await presentSignals(tx, chain);
   const [row] = (
     await tx.execute(sql`
-      select ${pipeline}::boolean or exists (
+      select exists (
                select 1 from span s where ${chainFilter("s", chain)}
-                 and s.obs_kind = 'source_event' and s.obs_source_kind = 'document') as has_document,
+                 and s.step_kind in ('parse', 'delete') and nullif(s.step_source_id, '') is not null) as has_document,
              exists (select 1 from span_artifact_ref r
                      where ${chainFilter("r", chain)} and r.artifact_kind = 'record') as has_record`)
   ).map((r) => eventKindsRow.parse(r));
@@ -230,7 +229,8 @@ async function readDaily(
     -- earlier event of its chunk.
     with w as (
       select * from (${chunkEvents(chain, {
-        received: { from: win.from.toISOString(), to: win.to.toISOString() },
+        // An event is received at or after its time: the lower bound narrows by the step-kind index.
+        received: { from: win.from.toISOString() },
       })}) e
       where e.observed_at >= ${win.from.toISOString()}::timestamptz
         and e.observed_at < ${win.to.toISOString()}::timestamptz),
@@ -323,7 +323,7 @@ export async function indexHealth(
 ): Promise<IndexHealth> {
   await withoutJit(tx);
   const pipeline = await pipelineWins(tx, chain);
-  const present = await documentSignals(tx, chain, pipeline);
+  const present = await documentSignals(tx, chain);
   const now = new Date();
   const asOf = query.to === undefined ? now : new Date(query.to);
   const base = {
@@ -542,8 +542,7 @@ export async function sourceFreshness(
   query: SourcesQuery,
 ): Promise<SourceFreshness> {
   await withoutJit(tx);
-  const pipeline = await pipelineWins(tx, chain);
-  const present = await documentSignals(tx, chain, pipeline);
+  const present = await documentSignals(tx, chain);
   const cursor =
     query.cursor === undefined ? null : decodeSourcesCursor(query.cursor);
   const asOf = cursor?.asOf ?? (query.to ? new Date(query.to) : new Date());

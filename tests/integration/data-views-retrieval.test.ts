@@ -14,6 +14,12 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
+import {
+  pipelineBody,
+  stringList,
+  type KeyValue,
+  type PipelineSpan,
+} from "./pipeline-spans.ts";
 import type {
   EnvironmentCapabilities,
   SignalCapability,
@@ -56,64 +62,33 @@ let counter = 0;
 /** A unique 16-hex id. */
 const uniqueId = () => (++counter).toString(16).padStart(16, "0");
 
-/** One `index.change` event of the index observer: the chunk and its C1. */
+/** One chunk write or delete of an ingestion (`ingest.upsert` / `ingest.delete`): the chunk and its C1. */
 interface IndexChange {
   index: string;
   chunk: string;
   op: "insert" | "update" | "delete";
+  /** ISO 8601 of the end of the span (`YYYY-MM-DDTHH:MM:SS.000000Z`, on the fixture day). */
   observedAt: string;
   sourceId?: string;
   sourceVersion?: string;
 }
 
-/** OTLP request with the `index.change` spans of `events` (baseline `resync`, level N2). */
+/** OTLP request with one ingestion span per entry of `events`: an upsert (insert, update) or a delete of one chunk. */
 function indexBody(events: IndexChange[]) {
-  return {
-    resourceSpans: [
-      {
-        resource: {
-          attributes: [attribute("service.name", "ctxflow-edge-worker")],
-        },
-        scopeSpans: [
-          {
-            scope: { name: "ctxflow.edge.observe" },
-            spans: events.map((e) => {
-              const id = uniqueId();
-              const attrs: Record<string, Attr> = {
-                "ctxflow.observe.level": "N2",
-                "ctxflow.observe.op": e.op,
-                "ctxflow.observe.observed_at": e.observedAt,
-                "ctxflow.observe.poll_interval_s": 10,
-                "ctxflow.observe.event_id": `ev-${id}`,
-                "ctxflow.observe.resync": true,
-                "ctxflow.observe.index": e.index,
-                "ctxflow.observe.chunk_id": e.chunk,
-                ...(e.sourceId === undefined
-                  ? {}
-                  : { "ctxflow.source_id": e.sourceId }),
-                ...(e.sourceVersion === undefined
-                  ? {}
-                  : { "ctxflow.source_version": e.sourceVersion }),
-              };
-              return {
-                traceId: id.padStart(32, "b"),
-                spanId: id,
-                parentSpanId: "",
-                name: "index.change",
-                kind: 1,
-                startTimeUnixNano: nano(DAY, "09:00:00"),
-                endTimeUnixNano: nano(DAY, "09:00:00"),
-                attributes: Object.entries(attrs).map(([k, v]) =>
-                  attribute(k, v),
-                ),
-                status: { code: 0 },
-              };
-            }),
-          },
-        ],
-      },
-    ],
-  };
+  return pipelineBody(
+    ...events.map((e): PipelineSpan => ({
+      name: e.op === "delete" ? "ingest.delete" : "ingest.upsert",
+      service: e.index,
+      trace: ++counter,
+      span: counter,
+      at: e.observedAt.slice(11, 19),
+      ids: [e.chunk],
+      ...(e.sourceId === undefined ? {} : { sourceId: e.sourceId }),
+      ...(e.sourceVersion === undefined
+        ? {}
+        : { sourceVersion: e.sourceVersion }),
+    })),
+  );
 }
 
 /** A turn that searches and gets one scored chunk; the turn starts one second before `time`. */
@@ -124,30 +99,30 @@ function retrievalBody(
   sourceId?: string,
 ) {
   const trace = `7${(++counter).toString().padStart(31, "0")}`;
-  const identity = { "session.id": `s-${trace}`, "user.id": "u-1" };
+  const identity = [
+    attribute("ctxflow.conversation.id", `s-${trace}`),
+    attribute("ctxflow.end_user.id", "u-1"),
+  ];
   const span = (
     id: string,
     name: string,
-    kind: number,
     from: number,
     to: number,
-    attrs: Record<string, Attr>,
+    attributes: KeyValue[],
     parent = "",
   ) => ({
     traceId: trace,
     spanId: id,
     parentSpanId: parent,
     name,
-    kind,
+    kind: 1,
     startTimeUnixNano: nano(day, time, from),
     endTimeUnixNano: nano(day, time, to),
-    attributes: Object.entries(attrs).map(([k, v]) => attribute(k, v)),
+    attributes,
     status: { code: 0 },
   });
   const turn = `a${trace.slice(1, 16)}`;
   const call = `b${trace.slice(1, 16)}`;
-  const mcp = `c${trace.slice(1, 16)}`;
-  const retrieval = `d${trace.slice(1, 16)}`;
   return {
     resourceSpans: [
       {
@@ -156,46 +131,30 @@ function retrievalBody(
           {
             scope: { name: "ctxflow-otel" },
             spans: [
-              span(turn, "agent.turn", 1, -1000, 3000, identity),
+              span(turn, "agent.turn", -1000, 3000, [
+                ...identity,
+                attribute("ctxflow.agent.operation", "invoke"),
+              ]),
               span(
                 call,
                 "agent.tool_call",
-                1,
                 0,
                 2000,
-                {
+                [
                   ...identity,
-                  "tool.name": "search",
-                  "ctxflow.tool.status": "OK",
-                },
-                turn,
-              ),
-              span(
-                mcp,
-                "mcp.tool search",
-                2,
-                100,
-                1900,
-                { "tool.name": "search", "ctxflow.action.status": "OK" },
-                call,
-              ),
-              span(
-                retrieval,
-                "retrieval",
-                1,
-                200,
-                1800,
-                {
-                  "retrieval.documents.0.document.id": chunk,
-                  "retrieval.documents.0.document.score": 0.9,
+                  attribute("ctxflow.tool.name", "search"),
+                  attribute("ctxflow.tool.kind", "retrieval"),
+                  attribute("ctxflow.tool.status", "OK"),
+                  stringList("ctxflow.retrieval.item_ids", [chunk]),
                   ...(sourceId === undefined
-                    ? {}
-                    : {
-                        "retrieval.documents.0.document.metadata":
+                    ? []
+                    : [
+                        stringList("ctxflow.retrieval.item_metadata", [
                           JSON.stringify({ "ctxflow.source_id": sourceId }),
-                      }),
-                },
-                mcp,
+                        ]),
+                      ]),
+                ],
+                turn,
               ),
             ],
           },
@@ -224,7 +183,7 @@ function agentOnlyBody(time: string, day = DAY) {
                 kind: 1,
                 startTimeUnixNano: nano(day, time),
                 endTimeUnixNano: nano(day, time, 3000),
-                attributes: [],
+                attributes: [attribute("ctxflow.agent.operation", "invoke")],
                 status: { code: 0 },
               },
             ],

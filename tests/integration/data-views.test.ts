@@ -14,6 +14,7 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
+import { stringList } from "./pipeline-spans.ts";
 import type {
   IndexHealth,
   SourceFreshness,
@@ -82,75 +83,85 @@ let spanCounter = 0;
 /** A unique 16-hex span id. */
 const spanId = () => (++spanCounter).toString(16).padStart(16, "0");
 
-/** OTLP request with the observer spans of `events`, polled every 10 s. */
+/**
+ * OTLP request with the ingestion spans of `events`: an index write is `ingest.upsert` (or
+ * `ingest.delete`) with its chunk id; a source read is `ingest.parse`; a source delete is an
+ * `ingest.delete` with no chunk ids. The span ends at the event time.
+ */
 function observerBody(events: Observed[]) {
+  const services = [...new Set(events.map((e) => e.name))];
   return {
-    resourceSpans: [
-      {
-        resource: {
-          attributes: [attribute("service.name", "ctxflow-edge-worker")],
-        },
-        scopeSpans: [
-          {
-            scope: { name: "ctxflow.edge.observe" },
-            spans: events.map((e) => {
+    resourceSpans: services.map((service) => ({
+      resource: { attributes: [attribute("service.name", service)] },
+      scopeSpans: [
+        {
+          scope: { name: "ctxflow-otel" },
+          spans: events
+            .filter((e) => e.name === service)
+            .map((e) => {
               const id = spanId();
               const when = `${e.day ?? DAY}T${e.at}.000000Z`;
-              const attrs: Record<string, Attr> = {
-                "ctxflow.observe.level": e.level ?? "N2",
-                "ctxflow.observe.op": e.op,
-                "ctxflow.observe.observed_at": when,
-                "ctxflow.observe.poll_interval_s": 10,
-                "ctxflow.observe.config_version": "fixture@1",
-                "ctxflow.observe.event_id": `ev-${id}`,
-                "ctxflow.observe.version": e.version ?? e.hash ?? "v",
-                ...(e.resync === true
-                  ? { "ctxflow.observe.resync": true }
-                  : {}),
-                ...(e.hash === undefined
-                  ? {}
-                  : { "ctxflow.source_hash": e.hash }),
-                ...(e.kind === "index"
-                  ? {
-                      "ctxflow.observe.index": e.name,
-                      "ctxflow.observe.chunk_id": e.key,
-                      ...(e.sourceId === undefined
-                        ? {}
-                        : { "ctxflow.source_id": e.sourceId }),
-                      ...(e.sourceVersion === undefined
-                        ? {}
-                        : { "ctxflow.source_version": e.sourceVersion }),
-                      ...(e.idMode === undefined
-                        ? {}
-                        : { "ctxflow.id_mode": e.idMode }),
-                      ...(e.textHash === undefined
-                        ? {}
-                        : { "ctxflow.observe.text_hash": e.textHash }),
-                    }
-                  : {
-                      "ctxflow.observe.source": e.name,
-                      "ctxflow.source_id": e.key,
-                    }),
-              };
+              const operation =
+                e.op === "delete"
+                  ? "delete"
+                  : e.kind === "index"
+                    ? "upsert"
+                    : "parse";
               const nano = String(BigInt(Date.parse(when)) * 1_000_000n);
               return {
                 traceId: id.padStart(32, "b"),
                 spanId: id,
                 parentSpanId: "",
-                name: e.kind === "index" ? "index.change" : "source.version",
+                name: `ingest.${operation}`,
                 kind: 1,
-                startTimeUnixNano: nano,
+                startTimeUnixNano: String(BigInt(nano) - 1_000_000_000n),
                 endTimeUnixNano: nano,
-                attributes: Object.entries(attrs).map(([k, v]) =>
-                  attribute(k, v),
-                ),
+                attributes: [
+                  attribute("ctxflow.ingest.operation", operation),
+                  ...(e.kind === "index"
+                    ? [
+                        ...(e.sourceId === undefined
+                          ? []
+                          : [attribute("ctxflow.source_id", e.sourceId)]),
+                        ...(e.sourceVersion === undefined
+                          ? []
+                          : [
+                              attribute(
+                                "ctxflow.source_version",
+                                e.sourceVersion,
+                              ),
+                            ]),
+                        ...(e.hash === undefined || e.op === "delete"
+                          ? []
+                          : [attribute("ctxflow.source_hash", e.hash)]),
+                        ...(e.idMode === undefined
+                          ? []
+                          : [attribute("ctxflow.id_mode", e.idMode)]),
+                        stringList("ctxflow.chunks.ids", [e.key]),
+                        ...(e.textHash === undefined
+                          ? []
+                          : [
+                              stringList("ctxflow.chunks.text_hashes", [
+                                e.textHash,
+                              ]),
+                            ]),
+                      ]
+                    : [
+                        attribute("ctxflow.source_id", e.key),
+                        ...(e.hash === undefined
+                          ? []
+                          : [attribute("ctxflow.source_hash", e.hash)]),
+                        ...(e.version === undefined
+                          ? []
+                          : [attribute("ctxflow.source_version", e.version)]),
+                      ]),
+                ],
                 status: { code: 0 },
               };
             }),
-          },
-        ],
-      },
-    ],
+        },
+      ],
+    })),
   };
 }
 
@@ -373,7 +384,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     expect(view.idStability.value).toBeNull();
     expect(view.idStability.reason).toContain("observer");
 
-    // Changes per day: the resync baseline (c10) is apart, not a change.
+    // Changes per day: a pipeline write has no baseline mark, so c10 is an ordinary insert.
     expect(view.daily.status).toBe("available");
     expect(view.daily.value).toEqual({
       range: {
@@ -382,16 +393,16 @@ describe("GET /api/environments/:id/data/index-health", () => {
         defaulted: false,
         label: "2026-10-20 to 2026-10-22",
       },
-      total: 17,
-      peak: 16,
+      total: 18,
+      peak: 17,
       days: [
         {
           day: "2026-10-20",
-          inserts: 12,
+          inserts: 13,
           updates: 1,
           deletes: 3,
-          total: 16,
-          baselines: 1,
+          total: 17,
+          baselines: 0,
         },
         {
           day: "2026-10-21",
@@ -407,7 +418,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     // Lag needs the polls of an observer, which are not read from the spans: unavailable.
     expect(view.lag.status).toBe("unavailable");
     expect(view.lag.value).toBeNull();
-    expect(view.lag.reason).toContain("observer");
+    expect(view.lag.reason).toContain("Not measured from the pipeline");
   });
 
   it("is not changed by another environment or another tenant", async () => {
@@ -501,16 +512,17 @@ describe("GET /api/environments/:id/data/sources", () => {
     expect(view.sort).toBe("deleted_indexed_first");
     expect(view.range.label).toBe("2026-10-20 to 2026-10-22");
     expect(view.totals.observed.value).toBe(8);
-    expect(view.totals.changedInRange.value).toBe(7);
+    expect(view.totals.changedInRange.value).toBe(8);
     expect(view.totals.deletedStillIndexed.value).toBe(1);
     expect(view.totals.indexBehind.value).toBe(1);
     // Deleted with live chunks (g), index behind (c), then the newest change first.
     expect(view.items.map(brief)).toEqual([
-      ["doc/g", "kb-git", "delete", "N2", 1, false, true],
+      ["doc/g", "kb-git", "delete", "N1", 1, false, true],
       ["doc/c", "kb-git", "update", "N2", 2, false, false],
       ["doc/b", "kb-git", "update", "N2", 1, true, false],
-      ["doc/e", "kb-git", "delete", "N2", 0, true, false],
-      ["doc/d", "kb-git", "insert", "N2", 1, true, false],
+      ["doc/e", "kb-git", "delete", "N1", 0, true, false],
+      // A source read of an ingestion is always an update (it reads on every run).
+      ["doc/d", "kb-git", "update", "N2", 1, true, false],
     ]);
     expect(view.nextCursor).not.toBeNull();
     const [g] = view.items;
@@ -523,17 +535,16 @@ describe("GET /api/environments/:id/data/sources", () => {
     );
     expect(page2.items.map(brief)).toEqual([
       // N1: the version has no hash, so "index up to date" is unknown (null), not false.
-      ["doc/f", "wiki", "insert", "N1", 0, null, false],
-      ["doc/a", "kb-git", "insert", "N2", 3, true, false],
-      // Only a baseline was seen: no change time.
-      ["doc/h", "kb-git", "insert", "N2", 1, true, false],
+      ["doc/h", "kb-git", "update", "N2", 1, true, false],
+      ["doc/f", "wiki", "update", "N1", 0, null, false],
+      ["doc/a", "kb-git", "update", "N2", 3, true, false],
     ]);
     expect(page2.nextCursor).toBeNull();
     expect(page2.totals).toEqual(view.totals);
-    const [f, , hRow] = page2.items;
+    const [hRow, f] = page2.items;
     expect(f?.indexUpToDate.status).toBe("unavailable");
     expect(f?.indexUpToDate.unlockedBy).toContain("ctxflow.source_hash");
-    expect(hRow?.lastChangedAt).toBeNull();
+    expect(hRow?.lastChangedAt).toBe(`${DAY}T08:00:00.000000Z`);
     expect(hRow?.firstObservedAt).toBe(`${DAY}T08:00:00.000000Z`);
   });
 
@@ -630,6 +641,6 @@ describe("GET /api/environments/:id/data/sources", () => {
     const health = await readIndexHealth(a);
     expect(health.lag.status).toBe("unavailable");
     expect(health.lag.value).toBeNull();
-    expect(health.lag.unlockedBy).toContain("ctxflow.source_hash");
+    expect(health.lag.reason).toContain("Not measured from the pipeline");
   });
 });

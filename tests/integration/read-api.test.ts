@@ -227,11 +227,21 @@ function catalogTurn(n: number, retrievals: Delivered[][]) {
   const trace = `9${n.toString().padStart(31, "0")}`;
   const now = Date.now();
   const nano = (plusMs: number) => String(BigInt(now + plusMs) * 1_000_000n);
+  const text = (key: string, value: string) => ({
+    key,
+    value: { stringValue: value },
+  });
+  const list = (key: string, values: string[]) => ({
+    key,
+    value: {
+      arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+    },
+  });
   const span = (
     id: string,
     name: string,
     plusMs: number,
-    attrs: Record<string, string | number>,
+    attributes: ReturnType<typeof text>[] | ReturnType<typeof list>[],
     parent = "",
   ) => ({
     traceId: trace,
@@ -241,58 +251,45 @@ function catalogTurn(n: number, retrievals: Delivered[][]) {
     kind: 1,
     startTimeUnixNano: nano(plusMs),
     endTimeUnixNano: nano(plusMs + 100),
-    attributes: Object.entries(attrs).map(([key, value]) => ({
-      key,
-      value:
-        typeof value === "string"
-          ? { stringValue: value }
-          : { doubleValue: value },
-    })),
+    attributes,
     status: { code: 0 },
   });
   const turn = `a${n.toString().padStart(15, "0")}`;
-  const call = `b${n.toString().padStart(15, "0")}`;
-  const identity = { "session.id": `s-${n}`, "user.id": "u-1" };
   const spans = [
-    span(turn, "agent.turn", 0, identity),
-    span(
-      call,
-      "agent.tool_call",
-      10,
-      { ...identity, "tool.name": "search" },
-      turn,
-    ),
+    span(turn, "agent.turn", 0, [
+      text("ctxflow.agent.operation", "invoke"),
+      text("ctxflow.conversation.id", `s-${n}`),
+    ]),
     ...retrievals.map((docs, i) =>
       span(
         `${i}${n.toString().padStart(15, "0")}`,
-        "retrieval",
+        "agent.tool_call",
         20 + i,
-        Object.fromEntries(
-          docs.flatMap((d, j) => [
-            [`retrieval.documents.${j}.document.id`, d.id],
-            [`retrieval.documents.${j}.document.score`, 0.9],
-            ...(d.source === null
-              ? []
-              : [
-                  [
-                    `retrieval.documents.${j}.document.metadata`,
-                    JSON.stringify({ "ctxflow.source_id": d.source }),
-                  ],
-                ]),
-          ]),
-        ),
-        call,
+        [
+          text("ctxflow.tool.name", "search"),
+          text("ctxflow.tool.kind", "retrieval"),
+          text("ctxflow.tool.status", "OK"),
+          list(
+            "ctxflow.retrieval.item_ids",
+            docs.map((d) => d.id),
+          ),
+          list(
+            "ctxflow.retrieval.item_metadata",
+            docs.map((d) =>
+              d.source === null
+                ? ""
+                : JSON.stringify({ "ctxflow.source_id": d.source }),
+            ),
+          ),
+        ],
+        turn,
       ),
     ),
   ];
   return {
     resourceSpans: [
       {
-        resource: {
-          attributes: [
-            { key: "service.name", value: { stringValue: "catalog-agent" } },
-          ],
-        },
+        resource: { attributes: [text("service.name", "catalog-agent")] },
         scopeSpans: [{ scope: { name: "ctxflow-otel" }, spans }],
       },
     ],
