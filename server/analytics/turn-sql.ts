@@ -82,7 +82,7 @@ agent_turn as (
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null),
-turns as (
+turns as materialized (
   select * from agent_turn
   union all
   select a.trace_id, null::text, min(a.started_at), null::text, true,
@@ -106,10 +106,10 @@ calls2 as (
          case when c.pair_id is not null then 'pair:' || c.pair_id
               else 'call:' || coalesce(w.client_span_id, c.span_id) end as lkey
   from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
-calls as (
+calls as materialized (
   select c.*, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
   from calls2 c),
-trace_facts as (
+trace_facts as materialized (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),
 tstat as (

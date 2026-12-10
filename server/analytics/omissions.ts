@@ -34,6 +34,7 @@ import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
 import {
   c6Aggregate,
+  c6Availability,
   evaluateItems,
   withoutJit,
   type C6Scope,
@@ -103,8 +104,7 @@ async function scopeC6(
 ): Promise<Unavailable | null | undefined> {
   const spec = OMISSION_CATALOG.stale_context;
   if (!wanted || spec.requires.some((s) => !present.has(s))) return undefined;
-  const agg = await c6Aggregate(tx, chain, scope);
-  return c6Unavailable(agg.coverage);
+  return c6Availability(tx, chain, scope);
 }
 
 /** The kinds left out, each with its reason. */

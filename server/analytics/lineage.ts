@@ -1371,16 +1371,77 @@ export async function c6Aggregate(
   };
 }
 
+/** Retrieved items the availability probe evaluates before it falls back to the full aggregate. */
+const PROBE_ITEMS = 500;
+
 /**
- * Why C6 cannot be shown in the scope, or null when some retrieved item has a known state. It
- * reads the newest retrieved items of the scope (at most {@link MAX_C6_ITEMS}) and stops at the
- * first known one's batch.
+ * The newest retrieved items of the scope by arrival, no more than `limit`, without resolving
+ * versions: enough to find ONE item with a known state.
+ */
+async function probeItems(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: C6Scope,
+  limit: number,
+): Promise<SliceItem[]> {
+  const from = query.from ?? null;
+  const to = query.to ?? null;
+  const rows = await tx.execute<{
+    trace_id: string;
+    item_ref: string;
+    kind: string;
+    verifiable: boolean;
+    declared: Record<string, string> | null;
+    t: number | null;
+    started_at: string | null;
+  }>(sql`
+    select distinct on (s.trace_id, d.item_ref) s.trace_id, d.item_ref, d.kind, d.verifiable, d.declared,
+           (extract(epoch from s.started_at) * 1000000)::float8 as t, s.started_at::text as started_at
+    from (
+      select s.id, s.trace_id, s.started_at, s.received_at from span s
+      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId}
+        and (${from}::timestamptz is null or s.received_at >= ${from}::timestamptz)
+        and (${to}::timestamptz is null or s.received_at < ${to}::timestamptz)
+        and (s.tool_name is not null or s.tool_kind is not null)
+        ${query.agent === undefined ? sql`` : sql`and ${inTracesWhere(chain, {}, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, query.agent))}`}
+      order by s.received_at desc limit ${limit * 2}) s
+    join span_document d on d.span_id = s.id
+    order by s.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' is null), s.id
+    limit ${limit + 1}`);
+  return rows.slice(0, limit).map((r) => ({
+    kind: r.kind,
+    itemRef: r.item_ref,
+    verifiable: r.verifiable,
+    declared: r.declared,
+    t: r.t,
+    tOrigin: r.t === null ? null : "tool_call",
+    turn: r.trace_id,
+    occurredAt: r.started_at ?? "",
+  }));
+}
+
+/**
+ * Why C6 cannot be shown in the scope, or null when some retrieved item has a known state. It is an
+ * existence probe: it evaluates the newest {@link PROBE_ITEMS} items and answers at the first known
+ * one. Only when none of them is known and the scope holds more does it read the full aggregate.
  */
 export async function c6Availability(
   tx: TenantTx,
   chain: LedgerContext,
   scope: C6Scope,
 ): Promise<Unavailable | null> {
+  const items = await probeItems(tx, chain, scope, PROBE_ITEMS);
+  const evaluated = await evaluateItems(tx, chain, items);
+  if (
+    evaluated.some(
+      (e) =>
+        e.verdict.sourceState === "current" ||
+        e.verdict.sourceState === "stale",
+    )
+  )
+    return null;
+  // Nothing known among the newest: the full aggregate gives the reason (and may find an older one).
   const agg = await c6Aggregate(tx, chain, scope);
   return c6Unavailable(agg.coverage);
 }
