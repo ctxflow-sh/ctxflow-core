@@ -21,12 +21,13 @@ import { withTenant } from "../../../../utils/tenant";
  */
 export default defineEventHandler(
   async (event): Promise<CatalogPage<CatalogChunk>> => {
+    // The source is one of the partition keys of the first-in-turn window, so it narrows the read.
     const { ctx, projectId, query, after, items } = await catalogRequest(
       event,
       chunksQuerySchema,
+      (q) =>
+        sql`coalesce(nullif(d.declared ->> 'ctxflow.source_id', ''), '') = ${q.source ?? ""}`,
     );
-    const source = query.source ?? "";
-    const inSource = sql`coalesce(source_id, '') = ${source}`;
     const groups = sql`
       select item_ref, min(kind) as kind, md5(item_ref) as key_hash, ${countsSelect}
       from ci
@@ -35,13 +36,7 @@ export default defineEventHandler(
       ctx,
       (tx) =>
         tx.execute(
-          pageSql(
-            sql`select * from (${items}) i where ${inSource}`,
-            groups,
-            after,
-            query.limit,
-            sql`md5(item_ref)`,
-          ),
+          pageSql(items, groups, after, query.limit, sql`md5(item_ref)`),
         ),
       { projectId, snapshot: true },
     );

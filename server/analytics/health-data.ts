@@ -330,8 +330,6 @@ async function pipelineFigures(
   };
 }
 
-const kindRows = z.array(z.object({ kind: z.string(), n: count }));
-
 /**
  * The artifacts (and versions of them) a span named for the first time in the range, as rows
  * `(kind, ref, version, first_at)`: the first time is the first span (by `received_at`) of the
@@ -367,82 +365,99 @@ function newArtifacts(
     where ${inRange("f.first_at", query)}`;
 }
 
-/** Artifacts and versions first seen in the range, per kind and per day. */
-async function artifactsCreated(
+const kindDayRows = z.array(
+  z.object({
+    kind: z.string(),
+    day: z.string(),
+    n: count,
+    updated: z.array(z.string()).nullable(),
+  }),
+);
+
+/**
+ * Artifacts and versions first seen in the range, per kind and per day, and the documents that got
+ * a version after their first one. `newArtifacts` is evaluated twice (artifacts, versions): the
+ * versions pass also lists the documents updated.
+ */
+async function artifactFigures(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
   days: readonly string[],
-): Promise<Figure<ArtifactsCreated>> {
-  const [any, aKinds, vKinds, aDays, vDays] = await Promise.all([
+): Promise<{
+  created: Figure<ArtifactsCreated>;
+  documentsUpdated: Figure<number>;
+}> {
+  const [any, artifactRows, versionRows] = await Promise.all([
     tx.execute(sql`
       select exists (select 1 from span_artifact_ref a
-                     where ${chainFilter("a", chain)} and a.artifact_kind <> '') as found`),
+                     where ${chainFilter("a", chain)} and a.artifact_kind <> '') as found,
+             exists (select 1 from span_artifact_ref a
+                     where ${chainFilter("a", chain)} and a.artifact_kind = 'document') as documents`),
     tx.execute(sql`
-      select n.kind, count(*)::int as n from (${newArtifacts(chain, query, false)}) n group by 1`),
+      select n.kind, ${dayOf("n.first_at")} as day, count(*)::int as n, null::text[] as updated
+      from (${newArtifacts(chain, query, false)}) n group by 1, 2`),
     tx.execute(sql`
-      select n.kind, count(*)::int as n from (${newArtifacts(chain, query, true)}) n group by 1`),
-    tx.execute(sql`
-      select ${dayOf("n.first_at")} as day, count(*)::int as n
-      from (${newArtifacts(chain, query, false)}) n group by 1`),
-    tx.execute(sql`
-      select ${dayOf("n.first_at")} as day, count(*)::int as n
-      from (${newArtifacts(chain, query, true)}) n group by 1`),
+      select n.kind, ${dayOf("n.first_at")} as day, count(*)::int as n,
+             array_agg(distinct n.ref) filter (where n.kind = 'document' and exists (
+               select 1 from span_artifact_ref p join span sp on sp.id = p.span_id
+               where ${chainFilter("p", chain)} and p.artifact_kind = 'document' and p.artifact_ref = n.ref
+                 and coalesce(nullif(p.version_hash, ''), nullif(p.version_label, '')) is not null
+                 and coalesce(nullif(p.version_hash, ''), nullif(p.version_label, '')) <> n.version
+                 and sp.received_at < n.first_at)) as updated
+      from (${newArtifacts(chain, query, true)}) n group by 1, 2`),
   ]);
-  if (z.array(z.object({ found: z.boolean() })).parse(any)[0]?.found !== true)
-    return unavailable(
-      "No artifact was declared in this environment",
-      "Pipeline steps or data.write spans that declare documents, chunks or records",
-      DOCS.ingestion,
-    );
-  const artifacts = new Map(kindRows.parse(aKinds).map((r) => [r.kind, r.n]));
-  const versions = new Map(kindRows.parse(vKinds).map((r) => [r.kind, r.n]));
-  const kinds = [...new Set([...artifacts.keys(), ...versions.keys()])].sort();
-  const aByDay = dayRows.parse(aDays);
-  const vByDay = dayRows.parse(vDays);
-  const vDay = new Map(vByDay.map((r) => [r.day, r.n]));
-  return available({
-    byKind: kinds.map((kind) => ({
-      kind,
-      artifacts: artifacts.get(kind) ?? 0,
-      versions: versions.get(kind) ?? 0,
-    })),
-    byDay: perDay(
-      days,
-      aByDay.map((r) => ({ day: r.day, n: r.n })),
-      (day, r) => ({ day, artifacts: r?.n ?? 0, versions: vDay.get(day) ?? 0 }),
-    ),
-  });
-}
-
-/** Documents that got a version after their first one in the range. */
-async function documentsUpdated(
-  tx: TenantTx,
-  chain: LedgerContext,
-  query: HealthQuery,
-): Promise<Figure<number>> {
-  const [any, rows] = await Promise.all([
-    tx.execute(sql`
-      select exists (select 1 from span_artifact_ref a
-                     where ${chainFilter("a", chain)} and a.artifact_kind = 'document') as found`),
-    tx.execute(sql`
-      select count(distinct n.ref)::int as n
-      from (${newArtifacts(chain, query, true)}) n
-      where n.kind = 'document'
-        and exists (
-          select 1 from span_artifact_ref p join span sp on sp.id = p.span_id
-          where ${chainFilter("p", chain)} and p.artifact_kind = 'document' and p.artifact_ref = n.ref
-            and coalesce(nullif(p.version_hash, ''), nullif(p.version_label, '')) is not null
-            and coalesce(nullif(p.version_hash, ''), nullif(p.version_label, '')) <> n.version
-            and sp.received_at < n.first_at)`),
-  ]);
-  if (z.array(z.object({ found: z.boolean() })).parse(any)[0]?.found !== true)
-    return unavailable(
-      "No document was declared in this environment",
-      "Pipeline steps that declare documents (kind document)",
-      DOCS.ingestion,
-    );
-  return available(z.array(z.object({ n: count })).parse(rows)[0]?.n ?? 0);
+  const found = z
+    .array(z.object({ found: z.boolean(), documents: z.boolean() }))
+    .parse(any)[0];
+  const noArtifacts = unavailable<ArtifactsCreated>(
+    "No artifact was declared in this environment",
+    "Pipeline steps or data.write spans that declare documents, chunks or records",
+    DOCS.ingestion,
+  );
+  const noDocuments = unavailable<number>(
+    "No document was declared in this environment",
+    "Pipeline steps that declare documents (kind document)",
+    DOCS.ingestion,
+  );
+  const artifacts = kindDayRows.parse(artifactRows);
+  const versions = kindDayRows.parse(versionRows);
+  const updated = new Set(versions.flatMap((r) => r.updated ?? []));
+  const documentsUpdated =
+    found?.documents === true ? available(updated.size) : noDocuments;
+  if (found?.found !== true) return { created: noArtifacts, documentsUpdated };
+  const sumBy = (
+    rows: typeof artifacts,
+    key: (r: (typeof artifacts)[number]) => string,
+  ) => {
+    const out = new Map<string, number>();
+    for (const r of rows) out.set(key(r), (out.get(key(r)) ?? 0) + r.n);
+    return out;
+  };
+  const aKind = sumBy(artifacts, (r) => r.kind);
+  const vKind = sumBy(versions, (r) => r.kind);
+  const aDay = sumBy(artifacts, (r) => r.day);
+  const vDay = sumBy(versions, (r) => r.day);
+  const kinds = [...new Set([...aKind.keys(), ...vKind.keys()])].sort();
+  return {
+    created: available({
+      byKind: kinds.map((kind) => ({
+        kind,
+        artifacts: aKind.get(kind) ?? 0,
+        versions: vKind.get(kind) ?? 0,
+      })),
+      byDay: perDay(
+        days,
+        [...aDay].map(([day, n]) => ({ day, n })),
+        (day, r) => ({
+          day,
+          artifacts: r?.n ?? 0,
+          versions: vDay.get(day) ?? 0,
+        }),
+      ),
+    }),
+    documentsUpdated,
+  };
 }
 
 const chunkRow = z.object({ written: count, deleted: count });
@@ -498,18 +513,17 @@ export async function healthData(
   }
 > {
   const days = seriesDays(query);
-  const [received, rejections, pipelines, created, documents, chunks] =
+  const [received, rejections, pipelines, artifacts, chunks] =
     await Promise.all([
       ingestReceived(tx, chain, query, days),
       keyRejections(tx, chain, access.canReadKeys),
       pipelineFigures(tx, chain, query, days),
-      artifactsCreated(tx, chain, query, days),
-      documentsUpdated(tx, chain, query),
+      artifactFigures(tx, chain, query, days),
       chunkWrites(tx, chain, query),
     ]);
   return {
     ingest: { received, rejections },
     pipelines,
-    artifacts: { created, documentsUpdated: documents, chunks },
+    artifacts: { ...artifacts, chunks },
   };
 }

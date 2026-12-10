@@ -22,6 +22,9 @@ const rowCounts = {
 export const documentRowSchema = z.object({
   source_key: z.string(),
   chunks: z.number().int(),
+  /** Items retrieved over the whole consulted set, and those with no source: the same on every row. */
+  cov_retrieved: z.number().int(),
+  cov_without_source: z.number().int(),
   ...rowCounts,
 });
 
@@ -94,7 +97,11 @@ export function pageSql(
  */
 export async function catalogRequest<
   Q extends z.ZodType<z.infer<typeof catalogQuerySchema>>,
->(event: Parameters<typeof requirePermission>[0], querySchema: Q) {
+>(
+  event: Parameters<typeof requirePermission>[0],
+  querySchema: Q,
+  itemFilter?: (query: z.infer<Q>) => SQL,
+) {
   const ctx = await requirePermission(event, { project: ["read"] });
   const { projectId } = await getValidatedRouterParams(
     event,
@@ -125,7 +132,13 @@ export async function catalogRequest<
     projectId,
     query,
     after,
-    items: consultedItems(ctx, projectId, query, after?.asOf ?? null),
+    items: consultedItems(
+      ctx,
+      projectId,
+      query,
+      after?.asOf ?? null,
+      itemFilter?.(query),
+    ),
   };
 }
 
@@ -143,6 +156,8 @@ export function consultedItems(
   projectId: string,
   query: z.infer<typeof catalogQuerySchema>,
   asOf: number | null,
+  /** Extra predicate over `span` and `d`, applied before the first-in-turn window (it must keep whole partitions). */
+  extra?: SQL,
 ): SQL {
   const parts: SQL[] = [
     sql`span.tenant_id = ${ctx.tenantId}`,
@@ -167,6 +182,7 @@ export function consultedItems(
     parts.push(sql`span.received_at < ${query.to.toISOString()}::timestamptz`);
   }
   if (asOf !== null) parts.push(sql`d.id <= ${asOf}`);
+  if (extra !== undefined) parts.push(extra);
   return sql`
     select span.environment_id, span.trace_id as turn_id, d.id as context_item_id, d.kind,
       d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,

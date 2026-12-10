@@ -51,6 +51,7 @@ import {
   chainFilter,
   chunkEvents,
   isoSql,
+  latestSpan,
   pipelineWins,
   recordWrites,
   sourceEvents,
@@ -224,13 +225,26 @@ async function readDaily(
 ): Promise<Figure<DailyChanges>> {
   const win = seriesWindow(query, now);
   const rows = await tx.execute(sql`
-    -- A pipeline write is an insert: it is an update when the chunk had an event before it (the
-    -- history up to the end of the window is read, so the event before the window counts).
-    with h as (
+    -- A pipeline write is an insert: it is an update when the chunk had an event before it. The
+    -- window's events are read first (by received_at); each then probes the chunk index for an
+    -- earlier event of its chunk.
+    with w as (
+      select * from (${chunkEvents(chain, {
+        received: { from: win.from.toISOString(), to: win.to.toISOString() },
+      })}) e
+      where e.observed_at >= ${win.from.toISOString()}::timestamptz
+        and e.observed_at < ${win.to.toISOString()}::timestamptz),
+    h as (
       select e.observed_at, e.resync, e.origin, e.op,
-             (lag(e.op) over (partition by e.index_name, e.chunk_id
-                              order by e.observed_at, e.seq, e.pos)) is not null as had_prior
-      from (${chunkEvents(chain, { upTo: win.to.toISOString() })}) e),
+             exists (
+               select 1 from span_chunk c2 join span sp2 on sp2.id = c2.span_id
+               where ${chainFilter("c2", chain)} and c2.chunk_id = e.chunk_id
+                 and sp2.step_kind in ('upsert', 'delete') and sp2.status <> 'error'
+                 and coalesce(nullif(sp2.service_name, ''), 'pipeline') = e.index_name
+                 and (coalesce(sp2.ended_at, sp2.started_at, sp2.received_at), sp2.seq, c2.position)
+                     < (e.observed_at, e.seq, e.pos)
+                 and ${latestSpan("sp2", chain)}) as had_prior
+      from w e),
     d as (
       select e.observed_at,
              case when e.origin = 'pipeline' and e.op = 'insert' and e.had_prior
@@ -670,9 +684,9 @@ const recordSourceRow = z.object({
  *
  * Both counts are windowed (S7, D18): the range, at most the 30 days before its end; no `from` is
  * the oldest day of that window, no `to` the instant of the cursor. The two counts are not on the
- * same clock: `records` is the records read in the turns of the window (the time of the turn,
- * `coalesce(started_at, ended_at, created_at)`), `written` the records written in it (the
- * `observed_at` of the write event, which also covers an ETL job outside any turn).
+ * same clock: `records` is the records the tool spans received in the window returned (their
+ * `received_at`), `written` the records written in it (the end of the `data-write` span, else its
+ * start, else its `received_at`, which also covers an ETL job outside any turn).
  */
 export async function recordsRead(
   tx: TenantTx,
@@ -768,7 +782,8 @@ export async function recordVersions(
     await tx.execute(sql`
       with reads as (
         select d.item_ref as source_id, nullif(d.declared ->> 'ctxflow.data.source', '') as data_source,
-               max(span.started_at) as last_read_at, count(*)::int as reads
+               max(span.started_at) as last_read_at,
+               count(distinct (span.trace_id, span.span_id, d.rank))::int as reads
         from span
         join span_document d on d.span_id = span.id
         where ${sql.join(spanWindowFilters(chain, { from, to }), sql` and `)}
