@@ -307,10 +307,12 @@ async function withoutNestedLoops<T>(
   read: () => Promise<T>,
 ): Promise<T> {
   await tx.execute(sql`set local enable_nestloop = off`);
+  await tx.execute(sql`set local jit = off`);
   try {
     return await read();
   } finally {
-    await tx.execute(sql`set local enable_nestloop = on`);
+    await tx.execute(sql`reset enable_nestloop`);
+    await tx.execute(sql`reset jit`);
   }
 }
 
@@ -486,17 +488,17 @@ function isSide(side: string): side is ActionSide {
   return side === "client" || side === "server";
 }
 
-/** The keyset position `[received_at text, span ref]` of the last call of a page; throws 400 on any other cursor. */
+/** The keyset position `[received_at text, span ref]` of the last call of a page (ref `""`: the end of a scanned range); throws 400 on any other cursor. */
 function decodeCallsCursor(cursor: string): { time: string; ref: string } {
   const [time, ref] = decodeJsonCursor(cursor);
   if (
     typeof time !== "string" ||
     !validCursorTime(time) ||
-    typeof ref !== "string" ||
-    ref === ""
+    typeof ref !== "string"
   ) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
   }
+  // An empty ref is the boundary after a scanned range: every row strictly older than `time`.
   return { time, ref };
 }
 
@@ -616,9 +618,10 @@ async function conversationTitles(
   );
 }
 
-/** Newest I1 rows that step 1 of {@link agentHeads} looks at, and the first batch of step 2. */
+/** Newest I1 rows that step 1 of {@link agentHeads} looks at, and the first and largest batch of step 2. */
 const AGENT_TOP_ROWS = 2000;
 const AGENT_FIRST_BATCH = 500;
+const AGENT_MAX_BATCH = 32000;
 
 type HeadsOf = (
   source: SQL,
@@ -627,15 +630,19 @@ type HeadsOf = (
 ) => Promise<z.infer<typeof headRowsJson>>;
 
 /**
- * The head rows of a page of the calls of one agent (no user), newest first, at most `n`.
+ * The head rows of a page of the calls of one agent (no user), newest first, at most `n`, and
+ * `resume`: when the budget ran out before the page was full, the arrival time of the scanned
+ * boundary (every row from it up to the cursor was looked at); the next page starts strictly below it.
  *
  * 1. Exact ordered read over the newest {@link AGENT_TOP_ROWS} I1 rows of the window (before the
  *    cursor): a page of a common agent is there, in a few ms.
- * 2. Else, in batches that grow by 4: (a) the newest tool rows of the window (index-only scan of I1)
- *    in a trace that holds an agent span of that agent, a superset of the exact test, hash-joined
- *    and with nested loops off; (b) the exact head rows among the traces and time range of the
- *    batch. Stops at `n` rows or when (a) runs out.
- * The exact per-row agent test runs in every step, so the three give the same page as an ordered
+ * 2. Else, in batches that grow by 4 up to {@link AGENT_MAX_BATCH}: (a) the newest tool rows of the
+ *    window in a trace that holds an agent span of that agent that contains them in time (the rule
+ *    of `rowAgentSql`; a superset of the exact test), hash-joined with nested loops off (an
+ *    index-only scan of I1 at 1m, a parallel seq scan at 5m); (b) the exact head rows among the
+ *    traces and time range of the batch. Stops at `n` rows, when (a) runs out, or when the largest
+ *    batch does not fill the page (a short page with `resume`, never a lost one).
+ * The exact per-row agent test runs in every step, so the steps give the same rows as an ordered
  * scan of the whole window.
  */
 async function agentHeads(
@@ -646,7 +653,7 @@ async function agentHeads(
   agent: string,
   n: number,
   headsOf: HeadsOf,
-): Promise<z.infer<typeof headRowsJson>> {
+): Promise<{ rows: z.infer<typeof headRowsJson>; resume: string | null }> {
   const inWindow = (alias: string): SQL[] => [
     ...(window.from === undefined
       ? []
@@ -667,7 +674,7 @@ async function agentHeads(
     [],
     n,
   );
-  if (top.length >= n) return top;
+  if (top.length >= n) return { rows: top, resume: null };
   // Step 2.
   const found: z.infer<typeof headRowsJson> = [];
   let batch = AGENT_FIRST_BATCH;
@@ -684,10 +691,10 @@ async function agentHeads(
           tx.execute(sql`
             select s.trace_id, s.received_at::text as received_at
             from span s
-            join (select distinct m.trace_id from span m
+            join (select distinct m.trace_id, m.started_at, m.ended_at from span m
                   where ${inChainOf("m")} and ${and(...inWindow("m"))}
                     and m.turn_kind = 'agent' and ${agentIdSql("m")} = ${agent}) t
-              on t.trace_id = s.trace_id
+              on t.trace_id = s.trace_id and t.started_at <= s.started_at and t.ended_at >= s.ended_at
             where ${inChainOf("s")} and ${and(...inWindow("s"))} and ${activityPredicate}
               and s.tool_kind is not null ${bound === null ? sql`` : sql`and ${bound}`}
             order by s.received_at desc
@@ -695,13 +702,17 @@ async function agentHeads(
         ),
       );
     const last = candidates.at(-1);
-    if (last === undefined) return found;
-    const traces = [...new Set(candidates.map((c) => c.trace_id))];
+    if (last === undefined) return { rows: found, resume: null };
+    // One parameter for the whole trace list, however long it is.
+    const traces = JSON.stringify([
+      ...new Set(candidates.map((c) => c.trace_id)),
+    ]);
     found.push(
       ...(await headsOf(
         sql`${span}`,
         [
-          tracesNarrow(chain, traces),
+          chainSql(chain),
+          sql`${span.traceId} in (select jsonb_array_elements_text(${traces}::jsonb))`,
           sql`${span.receivedAt} >= ${last.received_at}::timestamptz`,
           ...(below === null
             ? []
@@ -710,10 +721,13 @@ async function agentHeads(
         n - found.length,
       )),
     );
-    if (found.length >= n || candidates.length < batch) return found;
+    if (found.length >= n || candidates.length < batch)
+      return { rows: found, resume: null };
+    if (batch >= AGENT_MAX_BATCH)
+      return { rows: found, resume: last.received_at };
     below = last.received_at;
     bound = sql`s.received_at < ${last.received_at}::timestamptz`;
-    batch *= 4;
+    batch = Math.min(batch * 4, AGENT_MAX_BATCH);
   }
 }
 
@@ -779,14 +793,17 @@ export async function listActionCalls(
         order by ${desc(span.receivedAt)}, ${desc(span.spanRef)}
         limit ${n}`),
     );
-  const heads =
+  const read =
     query.agent === undefined || query.user !== undefined
       ? // No agent, or a user: narrow by the user's traces and test the agent per row.
-        await headsOf(
-          sql`${span}`,
-          spanSliceFilters(chain, { ...query, agent: undefined }),
-          query.limit + 1,
-        )
+        {
+          rows: await headsOf(
+            sql`${span}`,
+            spanSliceFilters(chain, { ...query, agent: undefined }),
+            query.limit + 1,
+          ),
+          resume: null,
+        }
       : await agentHeads(
           tx,
           chain,
@@ -796,14 +813,17 @@ export async function listActionCalls(
           query.limit + 1,
           headsOf,
         );
+  const heads = read.rows;
   const page = heads.slice(0, query.limit);
   const last = page.at(-1);
+  const cursorOf = (time: string, ref: string): string =>
+    Buffer.from(JSON.stringify([time, ref])).toString("base64url");
   const nextCursor =
     heads.length > query.limit && last
-      ? Buffer.from(JSON.stringify([last.received_at, last.span_ref])).toString(
-          "base64url",
-        )
-      : null;
+      ? cursorOf(last.received_at, last.span_ref)
+      : read.resume === null
+        ? null
+        : cursorOf(read.resume, "");
   if (page.length === 0) return { items: [], nextCursor, unavailable: null };
 
   const traceIds = [...new Set(page.map((h) => h.trace_id))];
