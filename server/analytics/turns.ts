@@ -77,6 +77,7 @@ export type DetailSpan = LabelSpan & {
   name: string;
   serviceName: string | null;
   conversationTitle: string | null;
+  toolName: string | null;
   pipelineName: string | null;
   stepAttempt: number | null;
   stepStatus: string | null;
