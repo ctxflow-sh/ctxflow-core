@@ -1232,6 +1232,7 @@ async function sliceItems(
     declared: Record<string, string> | null;
     t: number | null;
     started_at: string | null;
+    calls_cut: boolean;
   }>(sql`
     with calls as materialized (
       select distinct on (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id,
@@ -1245,15 +1246,17 @@ async function sliceItems(
         ${query.agent === undefined ? sql`` : sql`and ${inTracesWhere(chain, {}, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, query.agent))}`}
       order by s.trace_id, s.span_id, s.seq desc),
     newest as materialized (
-      select * from calls c order by c.started_at desc nulls last, c.id desc limit ${CALLS_PER_ITEM_BUDGET * limit}),
+      select * from calls c order by c.started_at desc nulls last, c.id desc limit ${CALLS_PER_ITEM_BUDGET * limit + 1}),
     items as (
       select distinct on (c.trace_id, d.item_ref) c.trace_id, d.item_ref, d.kind, d.verifiable,
              d.declared, (extract(epoch from c.started_at) * 1000000)::float8 as t,
              c.started_at::text as started_at, c.started_at as sort_at, c.id
       from newest c join span_document d on d.span_id = c.id
       order by c.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' is null), c.id)
-    select * from items order by sort_at desc nulls last, id desc limit ${limit + 1}`);
-  const truncated = rows.length > limit;
+    select items.*, (select count(*) from newest) > ${CALLS_PER_ITEM_BUDGET * limit} as calls_cut
+    from items order by sort_at desc nulls last, id desc limit ${limit + 1}`);
+  // Cut either way: more items than the cap, or more tool spans than the read looks at.
+  const truncated = rows.length > limit || rows.some((r) => r.calls_cut);
   return {
     truncated,
     items: rows.slice(0, limit).map((r) => ({

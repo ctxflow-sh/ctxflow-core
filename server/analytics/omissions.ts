@@ -719,17 +719,15 @@ export async function listOmissions(
     slice: SQL,
     keyset: Keyset | null,
   ) =>
-    // The turn set of a slice is a window aggregate over its traces: with nested loops on, the
-    // planner rescans `act` per row (a four-day slice at 1M spans took minutes).
+    // A slice is a page read: nested loops stay on, `act` is narrowed to its traces and carries every
+    // column the CTEs read, so nothing joins back to `span`.
     (
-      await withoutNestedLoops(tx, () =>
-        tx.execute(sql`
+      await tx.execute(sql`
         with ${windowTurnCtes(chain, query, traces)}
         select t.trace_id, t.turn_span, t.started_at::text as at from tstat t
         where (${sql.join(conditions, sql` or `)})${agentFilter("t", query)} and ${slice}${keysetOf(keyset, true)}
         order by t.started_at desc nulls last, t.trace_id desc, coalesce(t.turn_span, '') desc
-        limit 100`),
-      )
+        limit 100`)
     ).map((r) => candidateRow.parse(r));
   const tracesOf = async (slice: SQL): Promise<string[]> =>
     (

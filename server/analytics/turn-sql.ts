@@ -53,7 +53,9 @@ export function windowTurnCtes(
     traces === undefined
       ? sql`select distinct on (s.trace_id, s.span_id)
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
-         s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref
+         s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
+         s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
+         s.pair_id, s.status, s.tool_status
   from span s
   where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
     and s.environment_id = ${chain.environmentId}${sql.join(window)}${candidate}
@@ -61,23 +63,22 @@ export function windowTurnCtes(
   order by s.trace_id, s.span_id, s.seq desc`
       : sql`select distinct on (s.trace_id, s.span_id)
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
-         s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref
+         s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
+         s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
+         s.pair_id, s.status, s.tool_status
   from span s
   where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
     and s.environment_id = ${chain.environmentId}${sql.join(window)}${candidate}
-    and s.trace_id in (${sql.join(
-      traces.map((id) => sql`${id}`),
-      sql`, `,
-    )})
+    and s.trace_id = any(array(select jsonb_array_elements_text(${JSON.stringify(traces)}::jsonb)))
     and ${activityPredicate}
   order by s.trace_id, s.span_id, s.seq desc`;
   return sql`
 act as materialized (
   ${act}),
 agent_turn as (
-  select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(x.agent_name, x.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, x.agent_name, x.service_name as agent_service
-  from act a join span x on x.id = a.id
+  select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
+         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+  from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null),
@@ -90,13 +91,13 @@ turns as (
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 calls0 as (
-  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.started_at, x.ended_at as ended_at,
+  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.started_at, a.ended_at as ended_at,
          coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
-         coalesce(x.tool_side, 'client') as side, coalesce(x.tool_remote, false) as remote, x.pair_id,
-         coalesce(x.tool_status, x.status) as status, t.turn_span, t.agent,
+         coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
+         coalesce(a.tool_status, a.status) as status, t.turn_span, t.agent,
          (coalesce(a.tool_kind, 'tool') = 'tool'
           or (a.tool_kind = 'retrieval' and coalesce(a.tool_name, 'unknown') <> ${RETRIEVAL_SPAN})) as is_tool
-  from act a join span x on x.id = a.id join turns t on t.trace_id = a.trace_id
+  from act a join turns t on t.trace_id = a.trace_id
   where a.tool_name is not null or a.tool_kind is not null
   order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
 ${callTwinsSql("pair_twin", "calls0", { name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
@@ -165,10 +166,10 @@ export async function withoutNestedLoops<T>(
   tx: TenantTx,
   read: () => Promise<T>,
 ): Promise<T> {
+  // `set local` ends with the transaction, and the setting is put back on after a good read; a
+  // failed read leaves the transaction aborted, so no reset runs and the original error is kept.
   await tx.execute(sql`set local enable_nestloop = off`);
-  try {
-    return await read();
-  } finally {
-    await tx.execute(sql`set local enable_nestloop = on`);
-  }
+  const out = await read();
+  await tx.execute(sql`set local enable_nestloop = on`);
+  return out;
 }
