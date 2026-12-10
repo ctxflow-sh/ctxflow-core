@@ -8,15 +8,14 @@
  * - step turns (rule P1: a pipeline step with LLM or tool activity and no agent) are not counted;
  * - a call goes to the agent turn of its trace that started last before it (the one that contains it
  *   when several overlap), not to the one the labels give.
- * - a server call with no pair id joins the client call of the same trace and name that started last
- *   before it (the tool-calls reader also asks that the client contains it in time; here it is not
- *   checked, so a client that ended earlier still pairs).
+ * - the two sides of a call pair by the shared rule of `call-pairing.ts`.
  * The per-turn pages (turn detail, conversation turns) use `labelTrace` itself.
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { MetricsQuery } from "#shared/metrics";
 import { RETRIEVAL_SPAN } from "../semconv/generated";
 import { activityPredicate } from "../trace/sql";
+import { callTwinsSql } from "./call-pairing";
 import type { LedgerContext } from "../ledger";
 import { agentTurnSpan, inTracesWhere } from "./slice";
 
@@ -80,17 +79,12 @@ calls0 as (
   from act a join span x on x.id = a.id join turns t on t.trace_id = a.trace_id
   where a.tool_name is not null or a.tool_kind is not null
   order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
-calls1 as (
-  select c.*, count(*) filter (where c.side = 'client')
-           over (partition by c.trace_id, c.name order by c.started_at, (c.side = 'client') desc, c.id) as grp
-  from calls0 c),
+${callTwinsSql("pair_twin", "calls0", { name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
 calls2 as (
   select c.*,
          case when c.pair_id is not null then 'pair:' || c.pair_id
-              when c.side = 'server' then 'call:' || coalesce(
-                min(c.span_id) filter (where c.side = 'client') over (partition by c.trace_id, c.name, c.grp), c.span_id)
-              else 'call:' || c.span_id end as lkey
-  from calls1 c),
+              else 'call:' || coalesce(w.client_span_id, c.span_id) end as lkey
+  from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
 calls as (
   select c.*, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
   from calls2 c),

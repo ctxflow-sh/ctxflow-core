@@ -1,0 +1,84 @@
+/**
+ * The one rule that pairs the two sides of a tool call (client and server row). Every reader that
+ * counts logical calls uses it: the window counts, the turn page, omissions, health and actions.
+ *
+ * - Rows with the same `pair_id` of a trace are one call (handled by the caller: it is a key).
+ * - A server row with no `pair_id` joins the innermost client row of the same trace and tool name
+ *   that has no `pair_id` and contains it in time (`started_at <= server.started_at` and
+ *   `ended_at >= server.ended_at`). Rows with no times never join.
+ * - A row that pairs with nothing is a call of its own.
+ *
+ * Two forms of the same rule: `callTwinsSql` for the SQL readers and `twinClients` for rows in
+ * memory.
+ */
+import { sql, type SQL } from "drizzle-orm";
+
+/** A tool row as the pairing rule sees it. Times are epoch microseconds or milliseconds. */
+export interface PairRow {
+  spanId: string;
+  name: string;
+  side: "client" | "server";
+  pairId: string | null;
+  startedAt: number | null;
+  endedAt: number | null;
+}
+
+/**
+ * For each server row with no pair id, the span id of the client row it joins. Rows of different
+ * traces must not be mixed: call it once per trace.
+ */
+export function twinClients(rows: readonly PairRow[]): Map<string, string> {
+  const clients = rows.filter((r) => r.side === "client" && r.pairId === null);
+  const out = new Map<string, string>();
+  for (const s of rows) {
+    if (s.side !== "server" || s.pairId !== null) continue;
+    if (s.startedAt === null || s.endedAt === null) continue;
+    let best: PairRow | undefined;
+    for (const c of clients) {
+      if (c.name !== s.name || c.spanId === s.spanId) continue;
+      if (c.startedAt === null || c.endedAt === null) continue;
+      if (c.startedAt > s.startedAt || c.endedAt < s.endedAt) continue;
+      if (
+        best === undefined ||
+        c.startedAt > (best.startedAt ?? 0) ||
+        (c.startedAt === best.startedAt && c.spanId < best.spanId)
+      ) {
+        best = c;
+      }
+    }
+    if (best !== undefined) out.set(s.spanId, best.spanId);
+  }
+  return out;
+}
+
+/** Column names of the source CTE of `callTwinsSql`. */
+export interface PairColumns {
+  name: string;
+  side: string;
+  pairId: string;
+  startedAt: string;
+  endedAt: string;
+}
+
+/**
+ * A CTE `<out>` with one row `(trace_id, span_id, client_span_id)` per server row of `source` that
+ * joins a client row (same rule as `twinClients`). `source` is a CTE with the columns `trace_id`,
+ * `span_id` and the ones named in `cols`. Names are fixed identifiers of the callers, not input.
+ */
+export function callTwinsSql(
+  out: string,
+  source: string,
+  cols: PairColumns,
+): SQL {
+  const o = sql.raw(out);
+  const src = sql.raw(source);
+  const c = (col: string, alias: string) => sql.raw(`${alias}.${col}`);
+  return sql`${o} as materialized (
+      select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
+      from ${src} s
+      join ${src} c on c.trace_id = s.trace_id and ${c(cols.name, "c")} = ${c(cols.name, "s")}
+        and ${c(cols.side, "c")} = 'client' and ${c(cols.pairId, "c")} is null and c.span_id <> s.span_id
+        and ${c(cols.startedAt, "c")} <= ${c(cols.startedAt, "s")} and ${c(cols.endedAt, "c")} >= ${c(cols.endedAt, "s")}
+      where ${c(cols.side, "s")} = 'server' and ${c(cols.pairId, "s")} is null
+      order by s.trace_id, s.span_id, ${c(cols.startedAt, "c")} desc, c.span_id)`;
+}

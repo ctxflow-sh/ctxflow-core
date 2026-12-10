@@ -28,6 +28,7 @@ import {
   type TurnKey,
 } from "./refs";
 import { agentRefOf, inChain } from "./slice";
+import { twinClients } from "./call-pairing";
 import { MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** The columns of `span` the turn readers use: those of `labelTrace` and what a turn page shows. */
@@ -300,35 +301,31 @@ export function isToolCallSpan(s: DetailSpan): boolean {
 }
 
 /**
- * The logical key of each call of a turn (span id -> key): a client and server pair counts once.
- * Rows with the same pair id are one call; a server row with no pair id joins the client row of the
- * same name that started last before it (the same rule as `turn-sql.ts`); any other row is its own.
+ * The logical call of each tool span: rows with the same pair id are one call; a server row with no
+ * pair id joins the client row that contains it (the shared rule of `call-pairing.ts`); any other
+ * row is its own call. Calls of one trace only.
  */
 export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {
-  const out = new Map<string, string>();
-  const ordered = [...calls].sort(
-    (a, b) =>
-      callNameOf(a).localeCompare(callNameOf(b)) ||
-      compareCalls(a, b) ||
-      Number(b.toolSide === "client") - Number(a.toolSide === "client"),
+  const ms = (v: string | null): number | null =>
+    v === null ? null : Date.parse(v);
+  const twins = twinClients(
+    calls.map((c) => ({
+      spanId: c.spanId,
+      name: callNameOf(c),
+      side: c.toolSide === "server" ? "server" : "client",
+      pairId: c.pairId,
+      startedAt: ms(c.startedAt),
+      endedAt: ms(c.endedAt),
+    })),
   );
-  let name: string | null = null;
-  let client: string | null = null;
-  for (const c of ordered) {
-    if (callNameOf(c) !== name) {
-      name = callNameOf(c);
-      client = null;
-    }
-    const side = c.toolSide ?? "client";
-    if (side === "client") client = c.spanId;
-    out.set(
+  return new Map(
+    calls.map((c) => [
       c.spanId,
       c.pairId !== null
         ? `pair:${c.pairId}`
-        : `call:${side === "server" && client !== null ? client : c.spanId}`,
-    );
-  }
-  return out;
+        : `call:${twins.get(c.spanId) ?? c.spanId}`,
+    ]),
+  );
 }
 
 /** Order of the calls of a turn: start (nulls last), arrival, then span id. */
