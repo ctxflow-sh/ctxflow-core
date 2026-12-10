@@ -1,7 +1,7 @@
 /**
  * Context delivered: the chunks given to the model in a range, read from `span_document` (the
- * items a retrieval or tool span of the turn returned). A turn is a trace with activity; an item
- * counts once per turn (`item_ref` and declared `source_id`). It states what the model was handed,
+ * items a retrieval or tool span of the turn returned). A turn is the one `windowTurnCtes` counts
+ * (an agent turn, or a trace with activity and no agent turn); an item counts once per turn (`item_ref` and declared `source_id`). It states what the model was handed,
  * never what it did with it. Pure function of the database: the caller opens the tenant
  * transaction (`withEnvironment`).
  */
@@ -50,22 +50,19 @@ const documentRow = z.object({
 });
 
 /**
- * The items delivered in the turns of the range, one row per (trace, item, declared source): the
- * spans of every version (a resent span names the same items, so the distinct rows are the same): the
- * tool and retrieval spans of the window (index I1, latest version), then their `span_document`
- * rows. `title` is the last title a delivery declared for the source.
+ * The items delivered by the tool and retrieval spans of the window (index I1), one row per span
+ * version and item; `span_id` names the call, which the turn CTEs place in a turn. `title` is the
+ * title the delivery declared for the source.
  */
-function delivered(chain: LedgerContext, query: DataViewQuery): SQL {
+function deliveredBySpan(chain: LedgerContext, query: DataViewQuery): SQL {
   const window = sql.join(spanWindowFilters(chain, query), sql` and `);
   return sql`
-    select distinct on (span.trace_id, d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', ''))
-      span.trace_id, d.item_ref, d.kind, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
+    select span.trace_id, span.span_id, span.started_at, d.item_ref, d.kind,
+      nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
       nullif(d.declared ->> 'ctxflow.source_title', '') as title
     from span
     join span_document d on d.span_id = span.id
-    where ${window} and (span.tool_name is not null or span.tool_kind is not null)
-    order by span.trace_id, d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', ''),
-      span.started_at desc nulls last`;
+    where ${window} and (span.tool_name is not null or span.tool_kind is not null)`;
 }
 
 /**
@@ -105,9 +102,15 @@ export async function readDelivered(
   // One pass: `d` is read once and feeds both aggregates.
   const rows = await tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
-    d as materialized (${delivered(chain, query)}),
+    d1 as materialized (${deliveredBySpan(chain, query)}),
+    -- One row per (turn, item, declared source): the call a delivery belongs to gives its turn.
+    d as materialized (
+      select distinct on (c.trace_id, c.turn_span, d1.item_ref, d1.source_id)
+        c.trace_id, c.turn_span, d1.item_ref, d1.kind, d1.source_id, d1.title
+      from d1 join calls0 c on c.trace_id = d1.trace_id and c.span_id = d1.span_id
+            order by c.trace_id, c.turn_span, d1.item_ref, d1.source_id, d1.started_at desc nulls last),
     n_turns as (select count(*)::int as n from turns),
-    per_trace as (select trace_id, count(*)::int as n from d group by trace_id),
+    per_trace as (select trace_id, turn_span, count(*)::int as n from d group by trace_id, turn_span),
     per_turn as (
       select n from per_trace
       union all
@@ -118,7 +121,7 @@ export async function readDelivered(
       from per_turn),
     docs as (
       select source_id, (array_agg(title) filter (where title is not null))[1] as title,
-        count(*)::int as delivered, count(distinct trace_id)::int as turns
+        count(*)::int as delivered, count(distinct (trace_id, turn_span))::int as turns
       from d where source_id is not null and kind = 'chunk'
       group by source_id
       order by delivered desc, source_id
