@@ -297,9 +297,10 @@ function callsCtes(
  * call tenant took 7 s; 0.1 s without it). A window aggregate has no use for a nested loop: it
  * reads many rows on purpose. The setting is restored for the rest of the transaction.
  *
- * Only for the three window aggregates (users, tool stats, targets): the reason is the row=1
- * estimate the planner gives a CTE of a small tenant. Never wrap a page read in it: a page is an
- * ordered index scan with a limit, and it needs the nested loop.
+ * For the three window aggregates (users, tool stats, targets), whose reason is the row=1 estimate
+ * the planner gives a CTE of a small tenant, and for step 2a of {@link agentHeads} (a window read
+ * of index I1 hash-joined with the traces of the agent, not the page itself). Never wrap a page
+ * read in it: a page is an ordered index scan with a limit, and it needs the nested loop.
  */
 async function withoutNestedLoops<T>(
   tx: TenantTx,
@@ -526,18 +527,26 @@ const ROW_USER_SQL = sql`coalesce(${span.endUserRef}, (
 
 /**
  * The agent of the outer `span` row: the innermost agent turn span of its trace (`agentTurnSpan`,
- * latest version) that contains it in time. The same rule as the `agent_turns` CTE of `callsCtes`.
+ * latest version, received in the window) that contains it in time. The same rule as the
+ * `agent_all` and `agent_turns` CTEs of `callsCtes`.
  */
-const ROW_AGENT_SQL = sql`(
+const rowAgentSql = (window: Pick<SpanSlice, "from" | "to">): SQL => {
+  const bounds: SQL[] = [];
+  if (window.from !== undefined)
+    bounds.push(sql` and a.received_at >= ${window.from}::timestamptz`);
+  if (window.to !== undefined)
+    bounds.push(sql` and a.received_at < ${window.to}::timestamptz`);
+  return sql`(
   select ${agentIdSql("t")}
   from (${latestVersionOf(
     sql`select * from span a where a.tenant_id = ${span.tenantId} and a.project_id = ${span.projectId}
         and a.environment_id = ${span.environmentId} and a.trace_id = ${span.traceId}
-        and a.turn_kind = 'agent'`,
+        and a.turn_kind = 'agent'${sql.join(bounds)}`,
     sql`n.*`,
   )}) t
   where ${agentTurnSpan("t")} and t.started_at <= ${span.startedAt} and t.ended_at >= ${span.endedAt}
   order by t.started_at desc limit 1)`;
+};
 
 /**
  * The head row of a logical call: not the server row that a client row of the same call holds.
@@ -607,37 +616,105 @@ async function conversationTitles(
   );
 }
 
-/** Newest rows of index I1 that the probe of {@link agentFillsPage} looks at. */
-const AGENT_PROBE_ROWS = 2000;
+/** Newest I1 rows that step 1 of {@link agentHeads} looks at, and the first batch of step 2. */
+const AGENT_TOP_ROWS = 2000;
+const AGENT_FIRST_BATCH = 500;
+
+type HeadsOf = (
+  source: SQL,
+  extra: SQL[],
+  n: number,
+) => Promise<z.infer<typeof headRowsJson>>;
 
 /**
- * True when the ordered scan of index I1 will fill a page of `limit` calls of `agent` soon: among
- * the newest {@link AGENT_PROBE_ROWS} I1 rows of the window (and before the cursor), at least
- * `limit` are tool calls of that agent. The ordered scan costs as many I1 rows as it discards
- * before it fills the page, so this is the question that matters (not how many turns the agent
- * has). When false (a rare agent, one with no tools, or one that stopped), narrow to its traces.
+ * The head rows of a page of the calls of one agent (no user), newest first, at most `n`.
+ *
+ * 1. Exact ordered read over the newest {@link AGENT_TOP_ROWS} I1 rows of the window (before the
+ *    cursor): a page of a common agent is there, in a few ms.
+ * 2. Else, in batches that grow by 4: (a) the newest tool rows of the window (index-only scan of I1)
+ *    in a trace that holds an agent span of that agent, a superset of the exact test, hash-joined
+ *    and with nested loops off; (b) the exact head rows among the traces and time range of the
+ *    batch. Stops at `n` rows or when (a) runs out.
+ * The exact per-row agent test runs in every step, so the three give the same page as an ordered
+ * scan of the whole window.
  */
-async function agentFillsPage(
+async function agentHeads(
   tx: TenantTx,
   chain: LedgerContext,
   window: Pick<SpanSlice, "from" | "to">,
-  before: string | null,
+  cursorTime: string | null,
   agent: string,
-  limit: number,
-): Promise<boolean> {
-  const [row] = z.array(z.object({ n: z.coerce.number() })).parse(
-    await tx.execute(sql`
-      select count(*) as n from (
-        select 1 from (
-          select * from ${span}
-          where ${and(...spanWindowFilters(chain, window))} and ${activityPredicate}
-            ${before === null ? sql`` : sql`and received_at <= ${before}::timestamptz`}
-          order by received_at desc, span_ref desc
-          limit ${AGENT_PROBE_ROWS}) span
-        where ${IS_TOOL_ROW_SQL} and ${ROW_AGENT_SQL} = ${agent}
-        limit ${limit}) t`),
+  n: number,
+  headsOf: HeadsOf,
+): Promise<z.infer<typeof headRowsJson>> {
+  const inWindow = (alias: string): SQL[] => [
+    ...(window.from === undefined
+      ? []
+      : [sql`${sql.raw(alias)}.received_at >= ${window.from}::timestamptz`]),
+    ...(window.to === undefined
+      ? []
+      : [sql`${sql.raw(alias)}.received_at < ${window.to}::timestamptz`]),
+  ];
+  const inChainOf = (alias: string): SQL => {
+    const a = sql.raw(alias);
+    return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
+  };
+  // Step 1.
+  const top = await headsOf(
+    sql`(select * from ${span} where ${and(...spanWindowFilters(chain, window))} and ${activityPredicate}
+          ${cursorTime === null ? sql`` : sql`and received_at <= ${cursorTime}::timestamptz`}
+          order by received_at desc, span_ref desc limit ${AGENT_TOP_ROWS}) ${span}`,
+    [],
+    n,
   );
-  return (row?.n ?? 0) >= limit;
+  if (top.length >= n) return top;
+  // Step 2.
+  const found: z.infer<typeof headRowsJson> = [];
+  let batch = AGENT_FIRST_BATCH;
+  let bound: SQL | null =
+    cursorTime === null
+      ? null
+      : sql`s.received_at <= ${cursorTime}::timestamptz`;
+  let below: string | null = null;
+  for (;;) {
+    const candidates = z
+      .array(z.object({ trace_id: z.string(), received_at: z.string() }))
+      .parse(
+        await withoutNestedLoops(tx, () =>
+          tx.execute(sql`
+            select s.trace_id, s.received_at::text as received_at
+            from span s
+            join (select distinct m.trace_id from span m
+                  where ${inChainOf("m")} and ${and(...inWindow("m"))}
+                    and m.turn_kind = 'agent' and ${agentIdSql("m")} = ${agent}) t
+              on t.trace_id = s.trace_id
+            where ${inChainOf("s")} and ${and(...inWindow("s"))} and ${activityPredicate}
+              and s.tool_kind is not null ${bound === null ? sql`` : sql`and ${bound}`}
+            order by s.received_at desc
+            fetch first ${batch} rows with ties`),
+        ),
+      );
+    const last = candidates.at(-1);
+    if (last === undefined) return found;
+    const traces = [...new Set(candidates.map((c) => c.trace_id))];
+    found.push(
+      ...(await headsOf(
+        sql`${span}`,
+        [
+          tracesNarrow(chain, traces),
+          sql`${span.receivedAt} >= ${last.received_at}::timestamptz`,
+          ...(below === null
+            ? []
+            : [sql`${span.receivedAt} < ${below}::timestamptz`]),
+        ],
+        n - found.length,
+      )),
+    );
+    if (found.length >= n || candidates.length < batch) return found;
+    below = last.received_at;
+    bound = sql`s.received_at < ${last.received_at}::timestamptz`;
+    batch *= 4;
+  }
 }
 
 /**
@@ -664,54 +741,61 @@ export async function listActionCalls(
   }
   const after =
     query.cursor === undefined ? null : decodeCallsCursor(query.cursor);
-  // How to narrow by agent. The exact per-row test (`ROW_AGENT_SQL`) always runs. If the newest I1
-  // rows already hold a page of the agent's calls, keep the ordered scan that stops at the limit
-  // (a trace-first plan would sort every candidate). Otherwise narrow to the traces that hold the
-  // agent's turns first (the ordered scan would discard millions of rows).
-  const byTraces =
-    query.agent !== undefined &&
-    !(await agentFillsPage(
-      tx,
-      chain,
-      query,
-      after === null ? null : after.time,
-      query.agent,
-      query.limit + 1,
-    ));
-  const filters: SQL[] = [
-    ...spanSliceFilters(chain, {
-      ...query,
-      agent: byTraces ? query.agent : undefined,
-    }),
+  const window = { from: query.from, to: query.to };
+  /** The filters every head row passes, whatever the path: the exact tests, run per row. */
+  const common: SQL[] = [
     sql`${span.toolKind} is not null`,
     IS_TOOL_ROW_SQL,
     // Latest version of this row. A per-row test, not `latestVersionOf`: that helper sorts the whole
-    // narrowed set, and this page is an ordered index scan that stops at the limit (flat, 50 ms).
+    // narrowed set, and a page is read in order and stops at the limit.
     sql`not exists (select 1 from ${span} n where n.tenant_id = ${span.tenantId} and n.project_id = ${span.projectId} and n.environment_id = ${span.environmentId} and n.trace_id = ${span.traceId} and n.span_id = ${span.spanId} and n.seq > ${span.seq})`,
     IS_HEAD_ROW_SQL,
+    ...(after === null
+      ? []
+      : [
+          sql`(${span.receivedAt} < ${after.time}::timestamptz or (${span.receivedAt} = ${after.time}::timestamptz and ${span.spanRef} < ${after.ref}))`,
+        ]),
+    ...(query.agent === undefined
+      ? []
+      : [sql`${rowAgentSql(window)} = ${query.agent}`]),
+    ...(query.user !== undefined
+      ? [sql`${ROW_USER_SQL} = ${query.user}`]
+      : query.unattributed === true
+        ? [sql`${ROW_USER_SQL} is null`]
+        : []),
   ];
-  if (after !== null) {
-    filters.push(
-      sql`(${span.receivedAt} < ${after.time}::timestamptz or (${span.receivedAt} = ${after.time}::timestamptz and ${span.spanRef} < ${after.ref}))`,
+  /** The head rows of `source` (the table or a derived table named `span`) in page order. */
+  const headsOf = async (
+    source: SQL,
+    extra: SQL[],
+    n: number,
+  ): Promise<z.infer<typeof headRowsJson>> =>
+    headRowsJson.parse(
+      await tx.execute(sql`
+        select ${span.traceId} as trace_id, ${span.spanId} as span_id, ${span.spanRef} as span_ref,
+               ${span.receivedAt}::text as received_at
+        from ${source}
+        where ${and(...extra, ...common)}
+        order by ${desc(span.receivedAt)}, ${desc(span.spanRef)}
+        limit ${n}`),
     );
-  }
-  if (query.agent !== undefined) {
-    filters.push(sql`${ROW_AGENT_SQL} = ${query.agent}`);
-  }
-  if (query.user !== undefined) {
-    filters.push(sql`${ROW_USER_SQL} = ${query.user}`);
-  } else if (query.unattributed === true) {
-    filters.push(sql`${ROW_USER_SQL} is null`);
-  }
-  const heads = headRowsJson.parse(
-    await tx.execute(sql`
-      select ${span.traceId} as trace_id, ${span.spanId} as span_id, ${span.spanRef} as span_ref,
-             ${span.receivedAt}::text as received_at
-      from ${span}
-      where ${and(...filters)}
-      order by ${desc(span.receivedAt)}, ${desc(span.spanRef)}
-      limit ${query.limit + 1}`),
-  );
+  const heads =
+    query.agent === undefined || query.user !== undefined
+      ? // No agent, or a user: narrow by the user's traces and test the agent per row.
+        await headsOf(
+          sql`${span}`,
+          spanSliceFilters(chain, { ...query, agent: undefined }),
+          query.limit + 1,
+        )
+      : await agentHeads(
+          tx,
+          chain,
+          query,
+          after === null ? null : after.time,
+          query.agent,
+          query.limit + 1,
+          headsOf,
+        );
   const page = heads.slice(0, query.limit);
   const last = page.at(-1);
   const nextCursor =
