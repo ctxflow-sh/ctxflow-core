@@ -123,19 +123,6 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     }
   });
 
-  it("answers 404 for the catalog of the project of org B", async () => {
-    const base = `/api/projects/${b.projectId}/catalog`;
-    for (const path of [
-      `${base}/documents`,
-      `${base}/chunks?unknownSource=true`,
-      `${base}/chunks?source=anything`,
-      `/api/projects/${a.projectId}/catalog/documents?environment=${b.environmentId}`,
-    ]) {
-      const res = await getRaw(server, cookieA, path);
-      expect([path, res.status]).toEqual([path, 404]);
-    }
-  });
-
   it("returns the data of org A on the same endpoints", async () => {
     const base = `/api/environments/${a.environmentId}`;
     const conversations = await getJson<Page<ConversationSummary>>(
@@ -297,8 +284,8 @@ function catalogTurn(n: number, retrievals: Delivered[][]) {
 }
 
 /** Seeds, through the OTLP ingest, a catalog with known counters (see the table below). */
-async function seedCatalog(): Promise<CatalogSeed> {
-  const tenant = await seedTenant(admin, "catalog");
+async function seedCatalog(label = "catalog"): Promise<CatalogSeed> {
+  const tenant = await seedTenant(admin, label);
   const a = (id: string): Delivered => ({ id, source: "doc://a" });
   const b = (id: string): Delivered => ({ id, source: "doc://b" });
   const bodies = [
@@ -320,9 +307,13 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   let seed: CatalogSeed;
   let cookie: string;
 
+  let other: CatalogSeed;
+
   beforeAll(async () => {
     seed = await seedCatalog();
     cookie = await seedSession(admin, seed.tenant);
+    // A second tenant with a catalog of its own: its project must stay invisible to the first.
+    other = await seedCatalog("catalog-other");
   });
 
   const documentsPath = (query = "") =>
@@ -356,6 +347,22 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   const counts = (c: { retrieved: number; turns: number }) => ({
     retrieved: c.retrieved,
     turns: c.turns,
+  });
+
+  it("answers 404 for the catalog of the project of another org, and never counts its items", async () => {
+    const base = `/api/projects/${other.tenant.projectId}/catalog`;
+    for (const path of [
+      `${base}/documents`,
+      `${base}/chunks?unknownSource=true`,
+      `${base}/chunks?source=anything`,
+      `${documentsPath()}${documentsPath().includes("?") ? "&" : "?"}environment=${other.tenant.environmentId}`,
+    ]) {
+      const res = await getRaw(server, cookie, path);
+      expect([path, res.status]).toEqual([path, 404]);
+    }
+    // The other tenant has the same item ids and sources: the counters of this one do not change.
+    const own = await getJson<DocumentsPage>(server, cookie, documentsPath());
+    expect(own.coverage).toEqual({ retrieved: 7, withoutSource: 1 });
   });
 
   it("counts retrieved per document", async () => {

@@ -248,23 +248,43 @@ async function pipelineFigures(
     return page;
   };
   const byDay = await groups({ groupBy: "day" });
-  const sample: PipelineRunSummary[] = [];
+  const fetched: PipelineRunSummary[] = [];
   let cursor: string | undefined;
-  while (sample.length < RUN_SAMPLE) {
+  // The sample is cut when it reached the cap and the list has more.
+  let cut = false;
+  while (true) {
     const page = await readRuns(tx, chain, {
       ...range,
       limit: RUN_PAGE,
       cursor,
     });
     if (!("items" in page)) throw new Error("expected a page of runs");
-    sample.push(...page.items);
+    fetched.push(...page.items);
     if (page.nextCursor === null) break;
+    if (fetched.length >= RUN_SAMPLE) {
+      cut = true;
+      break;
+    }
     cursor = page.nextCursor;
   }
-  // The series and the total read the same days, so the series sums to the total.
-  const inSeries = byDay.groups.filter((g) => days.includes(g.key));
-  const total = inSeries.reduce((n, g) => n + g.runs, 0);
-  const failed = inSeries.reduce((n, g) => n + g.failedRuns, 0);
+  // The total, the failed count and the sample cover the same runs: those that started on a day
+  // inside the range (from-day inclusive, to-day exclusive; no bound where the range has none).
+  const fromDay =
+    query.from === undefined
+      ? null
+      : new Date(query.from).toISOString().slice(0, 10);
+  const toDay =
+    query.to === undefined
+      ? null
+      : new Date(query.to).toISOString().slice(0, 10);
+  const inRangeDay = (day: string): boolean =>
+    (fromDay === null || day >= fromDay) && (toDay === null || day < toDay);
+  const sample = fetched.filter((r) => inRangeDay(r.startedAt.slice(0, 10)));
+  const counted = byDay.groups.filter((g) => inRangeDay(g.key));
+  const total = counted.reduce((n, g) => n + g.runs, 0);
+  const failed = counted.reduce((n, g) => n + g.failedRuns, 0);
+  // The series shows the last days only.
+  const inSeries = counted.filter((g) => days.includes(g.key));
   const runs: Figure<PipelineRunCounts> = available({
     total,
     byDay: days.map((day) => ({
@@ -273,8 +293,8 @@ async function pipelineFigures(
     })),
   });
   const none = <T>(reason: string): Figure<T> => unavailable(reason, null);
-  const sampled = total > sample.length;
-  const sampleNote = `Read from the newest ${sample.length} of ${total} runs of the range.`;
+  const sampled = cut || sample.length < total;
+  const sampleNote = `Read from ${sample.length} of the ${total} runs of the range (the newest).`;
   const closed = sample
     .filter((r) => !r.open && r.endedAt !== null)
     .map((r) => Date.parse(r.endedAt ?? "") - Date.parse(r.startedAt))
@@ -299,7 +319,7 @@ async function pipelineFigures(
     for (const step of detail?.steps ?? []) {
       if (step.notThroughCount > step.notThrough.length) listCut = true;
       for (const i of step.notThrough) {
-        inputKeys.add(`${i.kind}\u0000${i.ref}\u0000${i.versionLabel ?? ""}`);
+        inputKeys.add(`${i.kind}\u0000${i.ref}\u0000${i.versionKey}`);
       }
     }
   }

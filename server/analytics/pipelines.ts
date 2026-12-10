@@ -862,6 +862,7 @@ export async function readRun(
             kind: n.kind,
             ref: n.ref,
             versionLabel: n.versionLabel,
+            versionKey: n.versionKey,
           })),
         notThroughCount: notThrough.length,
       };
