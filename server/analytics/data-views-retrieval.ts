@@ -119,8 +119,7 @@ function liveCtes(
   const to = query.to ?? null;
   const window = sql.join(spanWindowFilters(chain, query), sql` and `);
   return sql`
-    ev as materialized (select * from (${chunkEvents(chain, { upTo: to, pipelineOnly: pipeline })}) e
-      where ${pipeline}::boolean = false or e.origin = 'pipeline'),
+    ev as materialized (${chunkEvents(chain, { upTo: to })}),
     ev0 as (
       select e.index_name, e.chunk_id, e.observed_at as valid_from, e.seq, e.pos,
              e.source_id, e.source_version,

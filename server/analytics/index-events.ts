@@ -67,8 +67,7 @@ export async function pipelineWins(
 }
 
 /**
- * The chunk events of the environment, one row per chunk of a write or delete span and per
- * observer event. Columns: `seq`, `pos` (their order inside one time), `origin`, `index_name`,
+ * The chunk events of the environment, one row per chunk of a write or delete span. Columns: `seq`, `pos` (their order inside one time), `origin`, `index_name`,
  * `chunk_id`, `op` (a pipeline write is `insert`; a reader turns it into an update when the chunk
  * had an event before), `observed_at`, `since`, `poll_interval_s`, `level`, `resync`, `text_hash`,
  * `source_id`, `source_version`, `source_hash`, `id_mode`. A pipeline event is exact: no `since`, no
@@ -84,25 +83,20 @@ export function chunkEvents(
     upTo?: string | null;
     /** Bounds the event time from below (inclusive); the history before it is not read. */
     from?: string | null;
+    /** Bounds `received_at` (from inclusive, to exclusive): the read goes by the step-kind index. */
+    received?: { from?: string | null; to?: string | null };
     chunkIds?: readonly string[];
-    /** The environment has pipeline events: they win, so the observer branch is not read. */
-    pipelineOnly?: boolean;
   } = {},
 ): SQL {
   const upTo = options.upTo ?? null;
   const from = options.from ?? null;
   const ids = options.chunkIds;
+  const receivedFrom = options.received?.from ?? null;
+  const receivedTo = options.received?.to ?? null;
   const pipelineIds =
     ids === undefined
       ? sql``
       : sql`and c.chunk_id in (${sql.join(
-          ids.map((i) => sql`${i}`),
-          sql`, `,
-        )})`;
-  const observerIds =
-    ids === undefined
-      ? sql``
-      : sql`and sp.obs_chunk_id in (${sql.join(
           ids.map((i) => sql`${i}`),
           sql`, `,
         )})`;
@@ -121,43 +115,24 @@ export function chunkEvents(
     from span_chunk c join span sp on sp.id = c.span_id
     where ${chainFilter("c", chain)} and sp.step_kind in ('upsert', 'delete')
       and sp.status <> 'error' ${pipelineIds}
+      and (${receivedFrom}::timestamptz is null or sp.received_at >= ${receivedFrom}::timestamptz)
+      and (${receivedTo}::timestamptz is null or sp.received_at < ${receivedTo}::timestamptz)
       and (${upTo}::timestamptz is null
            or coalesce(sp.ended_at, sp.started_at, sp.received_at) < ${upTo}::timestamptz)
       and (${from}::timestamptz is null
            or coalesce(sp.ended_at, sp.started_at, sp.received_at) >= ${from}::timestamptz)
       and ${latestSpan("sp", chain)}
-    ${
-      options.pipelineOnly === true
-        ? sql``
-        : sql`union all
-    select o.seq, 0 as pos, 'observer'::text, o.obs_index_name, o.obs_chunk_id, o.obs_op,
-           o.obs_observed_at, o.obs_since, o.obs_poll_interval_s, o.obs_level,
-           coalesce(o.obs_resync, false), nullif(o.obs_text_hash, ''),
-           nullif(o.obs_source_id, ''), nullif(o.obs_source_version, ''),
-           nullif(o.obs_source_hash, ''), o.obs_id_mode
-    from (select distinct on (sp.obs_event_id) sp.*
-          from span sp
-          where ${chainFilter("sp", chain)} and sp.obs_kind = 'index_event'
-            and sp.obs_chunk_id is not null and sp.obs_index_name is not null ${observerIds}
-            and (${upTo}::timestamptz is null or sp.obs_observed_at < ${upTo}::timestamptz)
-            and (${from}::timestamptz is null or sp.obs_observed_at >= ${from}::timestamptz)
-            and ${latestSpan("sp", chain)}
-          order by sp.obs_event_id, sp.seq) o`
-    }`;
+    `;
 }
 
 /**
- * The source events of the environment, one row per source read or delete of an ingestion and per
- * observer event. Columns: `seq`, `pos`, `origin`, `source_name`, `source_id`, `kind`
+ * The source events of the environment, one row per source read or delete of an ingestion. Columns: `seq`, `pos`, `origin`, `source_name`, `source_id`, `kind`
  * (`document`), `op`, `version`, `source_hash`, `level`, `observed_at`, `since`, `poll_interval_s`,
  * `resync`. A read of the pipeline is a source event on every run (changed or not): a reader that
  * wants changes compares it with the read before it. A document delete is a `delete` step span
- * with no chunk ids. Observer events are `obs_kind = 'source_event'`.
+ * with no chunk ids.
  */
-export function sourceEvents(
-  chain: LedgerContext,
-  options: { pipelineOnly?: boolean } = {},
-): SQL {
+export function sourceEvents(chain: LedgerContext): SQL {
   return sql`
     select sp.seq, 0 as pos, 'pipeline'::text as origin,
            coalesce(nullif(sp.service_name, ''), 'pipeline') as source_name,
@@ -174,21 +149,7 @@ export function sourceEvents(
       and (sp.step_kind = 'parse' or not exists (
              select 1 from span_chunk c where c.span_id = sp.id))
       and ${latestSpan("sp", chain)}
-    ${
-      options.pipelineOnly === true
-        ? sql``
-        : sql`union all
-    select o.seq, 0, 'observer'::text, o.obs_source_name, o.obs_source_id,
-           coalesce(o.obs_source_kind, 'document'), o.obs_op, nullif(o.obs_version, ''),
-           nullif(o.obs_source_hash, ''), o.obs_level, o.obs_observed_at, o.obs_since,
-           o.obs_poll_interval_s, coalesce(o.obs_resync, false)
-    from (select distinct on (sp.obs_event_id) sp.*
-          from span sp
-          where ${chainFilter("sp", chain)} and sp.obs_kind = 'source_event'
-            and sp.obs_source_id is not null and sp.obs_source_name is not null
-            and ${latestSpan("sp", chain)}
-          order by sp.obs_event_id, sp.seq) o`
-    }`;
+    `;
 }
 
 /**

@@ -150,14 +150,13 @@ async function readCoverage(
   tx: TenantTx,
   chain: LedgerContext,
   at: string,
-  pipeline: boolean,
 ): Promise<IndexHealth["coverage"]> {
   // The last event of each chunk before `at`: the chunk is live when it is not a delete.
   const rows = await tx.execute(sql`
     with last as (
       select distinct on (e.index_name, e.chunk_id) e.index_name, e.op, e.level,
              e.source_id, e.source_version
-      from (${chunkEvents(chain, { upTo: at, pipelineOnly: pipeline })}) e
+      from (${chunkEvents(chain, { upTo: at })}) e
       order by e.index_name, e.chunk_id, e.observed_at desc, e.seq desc, e.pos desc)
     select index_name, min(level) as level, count(*)::int as live,
            (count(*) filter (where source_id is not null and source_version is not null))::int as covered
@@ -222,7 +221,6 @@ async function readDaily(
   chain: LedgerContext,
   query: DataViewQuery,
   now: Date,
-  pipeline: boolean,
 ): Promise<Figure<DailyChanges>> {
   const win = seriesWindow(query, now);
   const rows = await tx.execute(sql`
@@ -232,7 +230,7 @@ async function readDaily(
       select e.observed_at, e.resync, e.origin, e.op,
              (lag(e.op) over (partition by e.index_name, e.chunk_id
                               order by e.observed_at, e.seq, e.pos)) is not null as had_prior
-      from (${chunkEvents(chain, { upTo: win.to.toISOString(), pipelineOnly: pipeline })}) e),
+      from (${chunkEvents(chain, { upTo: win.to.toISOString() })}) e),
     d as (
       select e.observed_at,
              case when e.origin = 'pipeline' and e.op = 'insert' and e.had_prior
@@ -333,9 +331,9 @@ export async function indexHealth(
   const to = asOf.toISOString();
   return {
     ...base,
-    coverage: await readCoverage(tx, chain, to, pipeline),
+    coverage: await readCoverage(tx, chain, to),
     idStability: idStability(),
-    daily: await readDaily(tx, chain, query, now, pipeline),
+    daily: await readDaily(tx, chain, query, now),
     lag: noSource === null ? lag(pipeline) : na<LagStats>(noSource),
   };
 }
@@ -395,29 +393,28 @@ function sourcesQuery(
   from: string | null,
   at: string,
   hasIndex: boolean,
-  pipeline: boolean,
 ): SQL {
   const chunks = hasIndex
-    ? chunkEvents(chain, { upTo: at, pipelineOnly: pipeline })
+    ? chunkEvents(chain, { upTo: at })
     : sql`select null::text as index_name, null::text as chunk_id, null::text as op, null::timestamptz as observed_at,
                  null::bigint as seq, null::int as pos, null::text as origin, null::text as source_id,
                  null::text as source_version, null::text as source_hash where false`;
   return sql`
-    with ev as (
+    with ev as materialized (
       -- chg: the event changed something. An observer event always did; a pipeline read does
       -- when its version or hash differs from the read before it (it reads on every run).
       select e.*,
              (e.origin <> 'pipeline'
               or (e.version, e.source_hash, e.op = 'delete') is distinct from
                  (lag(e.version) over w, lag(e.source_hash) over w, lag(e.op = 'delete') over w)) as chg
-      from (${sourceEvents(chain, { pipelineOnly: pipeline })}) e
+      from (${sourceEvents(chain)}) e
       where e.kind = 'document' and e.observed_at < ${at}::timestamptz
       window w as (partition by e.source_name, e.source_id order by e.observed_at, e.seq)),
-    last as (
+    last as materialized (
       select distinct on (source_name, source_id) source_name, source_id, op, version,
              source_hash, level, origin
       from ev order by source_name, source_id, observed_at desc, seq desc),
-    agg as (
+    agg as materialized (
       select source_name, source_id, min(observed_at) as first_obs,
              max(observed_at) filter (where not resync and chg) as last_changed,
              coalesce(bool_or(not resync and chg and (${from}::timestamptz is null
@@ -425,11 +422,11 @@ function sourcesQuery(
                as changed
       from ev group by source_name, source_id),
     -- The chunks live at the instant: the last event of each chunk before it, if not a delete.
-    cl as (
+    cl as materialized (
       select distinct on (c.index_name, c.chunk_id) c.*
       from (${chunks}) c
       order by c.index_name, c.chunk_id, c.observed_at desc, c.seq desc, c.pos desc),
-    live as (
+    live as materialized (
       select ci.source_id, count(*)::int as chunks,
              array_agg(distinct ci.source_hash) filter (where ci.source_hash is not null) as hashes,
              coalesce(bool_or(ci.source_hash is null), false) as any_null,
@@ -476,7 +473,7 @@ function sourcesQuery(
       from last l
       join agg a using (source_name, source_id)
       left join live v on v.source_id = l.source_id),
-    ranked as (
+    ranked as materialized (
       select s.*, row_number() over (
         order by case when s.deleted_indexed then 0 when s.up_to_date is false and s.op <> 'delete'
                       then 1 else 2 end,
@@ -562,23 +559,28 @@ export async function sourceFreshness(
     query.from ?? null,
     asOf.toISOString(),
     hasIndex,
-    pipeline,
   );
-  const [totals] = (
-    await tx.execute(sql`${cte}
+  const offset = cursor?.offset ?? 0;
+  // One statement: the totals and the page read the same materialized `ranked`.
+  const parts = await tx.execute(sql`${cte}
+    select 'totals' as part, to_jsonb(t) as body from (
       select count(*)::int as observed, (count(*) filter (where changed))::int as changed,
              (count(*) filter (where deleted_indexed))::int as deleted_indexed,
              (count(*) filter (where up_to_date is false and op <> 'delete'))::int as behind
-      from ranked`)
-  ).map((r) => totalsRow.parse(r));
-  const offset = cursor?.offset ?? 0;
-  const pageRows = (
-    await tx.execute(sql`${cte}
+      from ranked) t
+    union all
+    select 'row', to_jsonb(r) from (
       select rn, source_name, source_id, version, hash, level, op,
              ${iso("last_changed")} as last_changed_at, ${iso("first_obs")} as first_observed_at,
              chunks, up_to_date, unknown_why, deleted_indexed
-      from ranked where rn > ${offset} order by rn limit ${query.limit + 1}`)
-  ).map((r) => sourceRow.parse(r));
+      from ranked where rn > ${offset} order by rn limit ${query.limit + 1}) r`);
+  const totals = parts
+    .filter((r) => r["part"] === "totals")
+    .map((r) => totalsRow.parse(r["body"]))[0];
+  const pageRows = parts
+    .filter((r) => r["part"] === "row")
+    .map((r) => sourceRow.parse(r["body"]))
+    .sort((x, y) => x.rn - y.rn);
   const page = pageRows.slice(0, query.limit);
   // Display facts: the number of the version the observer last read, in the series the ingestion read.
   const series = await sourceVersions(

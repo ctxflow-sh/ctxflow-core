@@ -1,8 +1,8 @@
 /**
  * The data side of Health (annex B of 7-3): what the ledger received, the pipeline runs, the
  * artifacts and the chunk writes, over `from` (inclusive) and `to` (exclusive). Every figure reads
- * `span` and its child tables, except the pipeline runs (`pipeline_run_list`, `step_omission`: still
- * the views, until the pipeline reads move) and the API keys (`api_key`); a figure whose signal is missing is
+ * `span` and its child tables, except the API keys (`api_key`); the pipeline runs come from the run
+ * readers of the pipelines page; a figure whose signal is missing is
  * `unavailable` with the reason, never 0. Holds no content. Every query pins the chain key, the
  * subqueries too.
  *
@@ -20,6 +20,7 @@ import { z } from "zod";
 import { SIGNAL_CATALOG } from "#shared/capabilities";
 import {
   available,
+  partial,
   ratioOf,
   unavailable,
   type Figure,
@@ -38,13 +39,17 @@ import {
   type PipelineRunCounts,
   type RunDuration,
 } from "#shared/health";
+import type {
+  PipelineGroupPage,
+  PipelineRunSummary,
+  PipelinesQuery,
+} from "#shared/pipelines";
 import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { chainFilter, chunkEvents, pipelineWins } from "./index-events";
-import { withoutJit } from "./lineage";
-import { chainSql, isInstrumented, ISO, stepNamesOf } from "./pipelines";
+import { chainFilter, chunkEvents } from "./index-events";
+import { isInstrumented, readRuns } from "./pipelines";
 
 const DAY_MS = 86_400_000;
 
@@ -191,26 +196,21 @@ async function keyRejections(
   );
 }
 
-const runsRow = z.object({
-  by_day: z.array(z.object({ day: z.string(), runs: count, failed: count })),
-  total: count,
-  failed: count,
-  closed: count,
-  p50_ms: z.coerce.number().nullable(),
-  p95_ms: z.coerce.number().nullable(),
-  not_through: count,
-  last_total: count,
-  last: z.array(
-    z.object({
-      name: z.string().nullable(),
-      run_ref: z.string(),
-      started_at: z.string(),
-      status: z.enum(["ok", "failed", "open"]),
-    }),
-  ),
-});
+/** Newest runs of the range the duration and the inputs not through are read from (the page size is the run list's). */
+const RUN_SAMPLE = 500;
+const RUN_PAGE = 50;
 
-/** The pipeline figures of the range, from one pass over `pipeline_run_list` and `step_omission`. */
+/** `percentile` (0..1) of `sorted`, linear between the two nearest values (as `percentile_cont`). */
+function percentile(sorted: readonly number[], p: number): number {
+  const at = (sorted.length - 1) * p;
+  const low = Math.floor(at);
+  const high = Math.ceil(at);
+  return (
+    (sorted[low] ?? 0) + ((sorted[high] ?? 0) - (sorted[low] ?? 0)) * (at - low)
+  );
+}
+
+/** The pipeline figures of the range, from the run readers of the pipelines page (`span`). */
 async function pipelineFigures(
   tx: TenantTx,
   chain: LedgerContext,
@@ -232,79 +232,100 @@ async function pipelineFigures(
       lastRuns: none(),
     };
   }
-  await withoutJit(tx);
-  const rows = await tx.execute(sql`
-    with r as materialized (
-      select * from pipeline_run_list r where ${chainSql("r", chain)}),
-    w as materialized (select * from r where ${inRange("r.started_at", query)}),
-    nt as (
-      select o.input_artifact_id::text || ':' || coalesce(o.input_version_id::text, '') as k
-      from step_omission o
-      where ${chainSql("o", chain)}
-        and o.pipeline_id in (select pipeline_id from w where failed_steps > 0 and pipeline_id is not null)
-      union
-      select o.input_artifact_id::text || ':' || coalesce(o.input_version_id::text, '')
-      from step_omission o
-      where ${chainSql("o", chain)} and o.pipeline_id is null
-        and o.trace_ref in (select trace_ref from w where failed_steps > 0 and pipeline_id is null)),
-    l as materialized (
-      select distinct on (coalesce(r.name, '')) r.name, r.run_ref, r.started_at,
-             case when r.status = 'failed' then 'failed' when r.open then 'open' else 'ok' end as status
-      from r order by coalesce(r.name, ''), r.started_at desc, r.run_ref desc)
-    select
-      (select coalesce(json_agg(json_build_object('day', d.day, 'runs', d.runs, 'failed', d.failed) order by d.day), '[]'::json)
-       from (select ${dayOf("w.started_at")} as day, count(*)::int as runs,
-                    (count(*) filter (where w.status = 'failed'))::int as failed
-             from w group by 1) d) as by_day,
-      (select count(*)::int from w) as total,
-      (select (count(*) filter (where status = 'failed'))::int from w) as failed,
-      (select (count(*) filter (where not open and ended_at is not null))::int from w) as closed,
-      (select percentile_cont(0.5) within group (order by extract(epoch from ended_at - started_at) * 1000)
-         from w where not open and ended_at is not null) as p50_ms,
-      (select percentile_cont(0.95) within group (order by extract(epoch from ended_at - started_at) * 1000)
-         from w where not open and ended_at is not null) as p95_ms,
-      (select count(*)::int from nt) as not_through,
-      (select count(*)::int from l) as last_total,
-      (select coalesce(json_agg(json_build_object('name', x.name, 'run_ref', x.run_ref,
-                'started_at', ${ISO("x.started_at")}, 'status', x.status) order by x.started_at desc, x.run_ref desc), '[]'::json)
-       from (select * from l order by started_at desc, run_ref desc limit ${MAX_LAST_RUNS}) x) as last`);
-  const row = runsRow.parse(rows[0]);
-  const none = <T>(reason: string): Figure<T> => unavailable(reason, null);
+  const range = { from: query.from, to: query.to };
+  const groups = async (
+    q: Partial<PipelinesQuery>,
+  ): Promise<PipelineGroupPage> => {
+    const page = await readRuns(tx, chain, {
+      ...range,
+      limit: 1,
+      ...q,
+    });
+    if (!("groups" in page)) throw new Error("expected the grouped runs");
+    return page;
+  };
+  const byDay = await groups({ groupBy: "day" });
+  const sample: PipelineRunSummary[] = [];
+  let cursor: string | undefined;
+  while (sample.length < RUN_SAMPLE) {
+    const page = await readRuns(tx, chain, {
+      ...range,
+      limit: RUN_PAGE,
+      cursor,
+    });
+    if (!("items" in page)) throw new Error("expected a page of runs");
+    sample.push(...page.items);
+    if (page.nextCursor === null) break;
+    cursor = page.nextCursor;
+  }
+  const total = byDay.groups.reduce((n, g) => n + g.runs, 0);
+  const failed = byDay.groups.reduce((n, g) => n + g.failedRuns, 0);
   const runs: Figure<PipelineRunCounts> = available({
-    total: row.total,
-    byDay: perDay(days, row.by_day, (day, r) => ({ day, runs: r?.runs ?? 0 })),
+    total,
+    byDay: days.map((day) => ({
+      day,
+      runs: byDay.groups.find((g) => g.key === day)?.runs ?? 0,
+    })),
   });
-  const stepNames = await stepNamesOf(
-    tx,
-    chain,
-    row.last.map((r) => r.run_ref),
-  );
-  const lastRuns: PipelineLastRun[] = row.last.map((r) => ({
-    name: r.name,
-    runRef: r.run_ref,
-    stepNames: stepNames.get(r.run_ref)?.names ?? [],
-    stepNameCount: stepNames.get(r.run_ref)?.count ?? 0,
-    startedAt: r.started_at,
-    status: r.status,
-  }));
+  const none = <T>(reason: string): Figure<T> => unavailable(reason, null);
+  const sampled = total > sample.length;
+  const sampleNote = `Read from the newest ${sample.length} of ${total} runs of the range.`;
+  const closed = sample
+    .filter((r) => !r.open && r.endedAt !== null)
+    .map((r) => Date.parse(r.endedAt ?? "") - Date.parse(r.startedAt))
+    .sort((x, y) => x - y);
+  const measured: RunDuration = {
+    p50Ms: percentile(closed, 0.5),
+    p95Ms: percentile(closed, 0.95),
+    runs: closed.length,
+  };
   const duration: Figure<RunDuration> =
-    row.closed > 0 && row.p50_ms !== null && row.p95_ms !== null
-      ? available({ p50Ms: row.p50_ms, p95Ms: row.p95_ms, runs: row.closed })
-      : none("No finished run started in this range");
+    closed.length === 0
+      ? none("No finished run started in this range")
+      : sampled
+        ? partial(measured, sampleNote)
+        : available(measured);
+  const inputs = sample.reduce((n, r) => n + r.notThrough, 0);
+  const named = await groups({
+    groupBy: "name",
+    from: undefined,
+    to: undefined,
+  });
+  const shown = named.groups.slice(0, MAX_LAST_RUNS);
+  const lastRuns: PipelineLastRun[] = [];
+  for (const g of shown) {
+    const page = await readRuns(tx, chain, {
+      limit: 1,
+      groupBy: "name",
+      group: g.key,
+    });
+    const run = "items" in page ? page.items[0] : undefined;
+    if (run === undefined) continue;
+    lastRuns.push({
+      name: run.name,
+      runRef: run.ref,
+      stepNames: run.stepNames,
+      stepNameCount: run.stepNameCount,
+      startedAt: run.startedAt,
+      status: run.status === "failed" ? "failed" : run.open ? "open" : "ok",
+    });
+  }
   return {
     runs,
     failedRuns:
-      row.total > 0
-        ? available(ratioOf(row.failed, row.total))
+      total > 0
+        ? available(ratioOf(failed, total))
         : none("No run started in this range"),
     notThrough:
-      row.total > 0
-        ? available(row.not_through)
-        : none("No run started in this range"),
+      total === 0
+        ? none("No run started in this range")
+        : sampled
+          ? partial(inputs, sampleNote)
+          : available(inputs),
     duration,
     lastRuns: available({
       runs: lastRuns,
-      more: Math.max(0, row.last_total - lastRuns.length),
+      more: Math.max(0, named.groups.length - lastRuns.length),
     }),
   };
 }
@@ -426,17 +447,18 @@ async function documentsUpdated(
 
 const chunkRow = z.object({ written: count, deleted: count });
 
-/** Chunk writes and deletes of the index events in the range; a baseline (`resync`) is no change. */
+/** Chunk writes and deletes of the index events received in the range; a baseline (`resync`) is no change. */
 async function chunkWrites(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<Figure<ChunkWrites>> {
-  const pipeline = await pipelineWins(tx, chain);
   const events = chunkEvents(chain, {
-    from: query.from === undefined ? null : new Date(query.from).toISOString(),
-    upTo: query.to === undefined ? null : new Date(query.to).toISOString(),
-    pipelineOnly: pipeline,
+    received: {
+      from:
+        query.from === undefined ? null : new Date(query.from).toISOString(),
+      to: query.to === undefined ? null : new Date(query.to).toISOString(),
+    },
   });
   const [row] = (
     await tx.execute(sql`
@@ -448,7 +470,7 @@ async function chunkWrites(
   if (row === undefined || !row.found) {
     // No event in the range: tell "nothing in the range" from "nothing ever".
     const [ever] = await tx.execute<{ found: boolean }>(sql`
-      select exists (select 1 from (${chunkEvents(chain, { pipelineOnly: pipeline })}) i) as found`);
+      select exists (select 1 from (${chunkEvents(chain)}) i) as found`);
     if (ever?.found === true) return available({ written: 0, deleted: 0 });
     return unavailable(
       "No index write was seen in this environment",
