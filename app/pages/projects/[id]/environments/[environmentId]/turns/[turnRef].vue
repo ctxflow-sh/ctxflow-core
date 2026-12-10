@@ -112,7 +112,7 @@ const summary = computed(() =>
         noRetrievalLow: lowNoRetrieval(turn.value) !== null,
       }),
 );
-/** Deep links: `?chunk=<ref>` opens a chunk row, `?call=<id>` a tool row. */
+/** Deep links: `?chunk=<ref>` opens a chunk row, `?call=<spanRef>` (the hashed span ref of the call) a tool row. */
 const openChunk = computed(() => queryString(route.query.chunk));
 const openCall = computed(() => queryString(route.query.call));
 function queryString(v: unknown): string | null {

@@ -41,14 +41,14 @@ const open = ref(new Set<string>());
 const uid = useId();
 const detailId = (id: string): string => `call-detail-${uid}-${id}`;
 
-/** Opens the row of a call id; either span of a client and server pair matches. */
+/** Opens the row of a call by its hashed `spanRef` (`?call=`); either span of a client and server pair matches. */
 watch(
   () => props.defaultOpen,
   async (id) => {
     const row =
       id === null || id === undefined
         ? undefined
-        : props.rows.find((r) => r.spans.some((s) => s.id === id));
+        : props.rows.find((r) => r.spans.some((s) => s.spanRef === id));
     if (row === undefined) return;
     open.value = new Set(open.value).add(row.id);
     if (!import.meta.client) return;
