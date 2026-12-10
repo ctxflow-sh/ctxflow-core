@@ -143,6 +143,8 @@ export interface NotThroughInput {
   kind: string;
   ref: string;
   versionLabel: string | null;
+  /** The version the step read, by the same key the lineage compares (the label, else the hash); `""` when none. */
+  versionKey: string;
 }
 
 /** A number of artifacts of one kind on one side of a step; `kind` is `""` for plain values. */
