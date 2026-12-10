@@ -2258,7 +2258,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       health.data.pipelines.lastRuns.value?.runs
         .map((r) => r.name ?? "(no name)")
         .sort(),
-    ).toEqual(["(no name)", "broken", "mini", "page", "pdf-ingest"]);
+    ).toEqual(["broken", "mini", "page", "pdf-ingest"]);
     // Artifacts: one artifact per declared id, by kind; no document was declared; the three index writes.
     const kinds = Object.fromEntries(
       (health.data.artifacts.created.value?.byKind ?? []).map((k) => [
@@ -3024,7 +3024,7 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     const failed = detail.steps.find((s) => s.status === "failed");
     expect(failed?.notThroughCount).toBe(1);
     expect(failed?.notThrough).toEqual([
-      { kind: "page", ref: "p-3", versionLabel: null },
+      { kind: "page", ref: "p-3", versionLabel: null, versionKey: "h:P3" },
     ]);
     expect(
       detail.steps
@@ -3116,7 +3116,10 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
         .filter((s) => s.notThroughCount > 0)
         .map((s) => [s.name, s.notThrough]),
     ).toEqual([
-      ["ocr-batch", [{ kind: "page", ref: "p-3", versionLabel: null }]],
+      [
+        "ocr-batch",
+        [{ kind: "page", ref: "p-3", versionLabel: null, versionKey: "h:P3" }],
+      ],
     ]);
 
     // A failed step with pair rows that passed p-1 on to t-8: only p-2 is not through.
@@ -3144,7 +3147,9 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     );
     expect(
       pairedDetail.steps.find((s) => s.name === "ocr-pair")?.notThrough,
-    ).toEqual([{ kind: "page", ref: "p-2", versionLabel: null }]);
+    ).toEqual([
+      { kind: "page", ref: "p-2", versionLabel: null, versionKey: "h:P2" },
+    ]);
 
     // An upsert that failed with no pipeline and was done again in another trace: no omission; with no retry: one.
     const loose = await seedTenant(admin, "pv-uc21-loose");
