@@ -86,26 +86,31 @@ function candidatesSql(
       where c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId} and c.environment_id = ${chain.environmentId}
         and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = ${query.document})`);
   }
-  // The last activity: the latest start (index only) or, to say whether a conversation overlaps a
-  // range (`active`), the latest end, which needs the heap row of each span of the key.
-  const lastSeen =
-    query.dateMode === "active"
-      ? sql`max(coalesce(s.ended_at, s.started_at))`
-      : sql`max(s.started_at)`;
+  const active = query.dateMode === "active";
   const having: SQL[] = [];
-  if (query.dateMode === "active") {
+  if (active) {
     if (query.from !== undefined)
-      having.push(sql`max(s.started_at) >= ${query.from}::timestamptz`);
+      having.push(sql`max(k.last_seen) >= ${query.from}::timestamptz`);
   } else if (query.from !== undefined) {
-    having.push(sql`min(s.started_at) >= ${query.from}::timestamptz`);
+    having.push(sql`min(k.first_seen) >= ${query.from}::timestamptz`);
   }
   if (query.to !== undefined)
-    having.push(sql`min(s.started_at) < ${query.to}::timestamptz`);
-  return sql`select s.conversation_key, min(s.started_at) as first_seen, ${lastSeen} as last_seen
-    from span s
-    where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-      and s.environment_id = ${chain.environmentId} and s.conversation_key is not null${sql.join(filters)}
-    group by s.conversation_key
+    having.push(sql`min(k.first_seen) < ${query.to}::timestamptz`);
+  // The last activity: the latest start of the carriers of the key (index only on
+  // `span_conversation_idx`) or, to say whether a conversation overlaps a range (`active`), the latest
+  // end of those carriers, which reads their heap rows (an `ended_at` column in the index would
+  // keep it index only).
+  const last = active
+    ? sql`max(coalesce(s.ended_at, s.started_at))`
+    : sql`max(s.started_at)`;
+  return sql`select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
+    from (
+      select s.conversation_key, min(s.started_at) as first_seen, ${last} as last_seen
+      from span s
+      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId} and s.conversation_key is not null${sql.join(filters)}
+      group by s.conversation_key) k
+    group by k.conversation_key
     ${having.length === 0 ? sql`` : sql`having ${sql.join(having, sql` and `)}`}`;
 }
 
