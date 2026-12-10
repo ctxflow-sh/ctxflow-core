@@ -6,7 +6,7 @@
  * their own tables. Pure assembly (`assembleTurnCalls`) apart from the reads. Never carries content
  * (AC12): the columns hold none.
  */
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type {
   CallActivity,
   ModelTransport,
@@ -26,11 +26,12 @@ import {
   type DeclaredOperation,
   type OperationAccess,
 } from "#shared/operation-access";
-import { span, sourceEvent, step } from "../db/schema";
+import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { RETRIEVAL_SPAN } from "../semconv/generated";
+import { latestVersionOf } from "../trace/sql";
 import { inChain } from "./slice";
 import type { LabeledTrace } from "./trace-labels";
 
@@ -165,6 +166,7 @@ export interface RecordWriteRow {
 export interface TurnToolCall {
   /** The span id of the call. */
   id: string;
+  /** The hashed span ref (`span.span_ref`) of the row, the one `ActionCall.span.spanRef` and `?call=` carry. */
   spanRef: string;
   span: SpanLink;
   toolName: string;
@@ -219,6 +221,59 @@ function contains(outer: SpanRow, inner: SpanRow): boolean {
 }
 
 /**
+ * The latest version of every span of one trace (R0 `latestVersionOf` over the rows of the trace),
+ * narrowed further by `extra` (a predicate on unqualified `span` columns).
+ */
+async function readLatestSpans(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceId: string,
+  extra: SQL,
+): Promise<SpanRow[]> {
+  const narrowed = sql`select * from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId} and trace_id = ${traceId} and ${extra}`;
+  return tx
+    .select()
+    .from(span)
+    .where(
+      and(
+        ...inChain(span, chain),
+        eq(span.traceId, traceId),
+        sql`${span.id} in (${latestVersionOf(narrowed, sql`n.id`)})`,
+      ),
+    );
+}
+
+/** The record a `record_write` span reports, with the span id of the tool call it ran in (or null). */
+function recordWriteOf(r: SpanRow, toolSpanId: string | null): RecordWriteRow {
+  return {
+    sourceId: r.obsSourceId ?? r.spanId,
+    dataSource: r.obsDataSource,
+    recordId: null,
+    version: r.obsVersion,
+    writer: r.obsSourceName ?? r.serviceName ?? "",
+    observedAt: parseSpanTime(
+      r.obsObservedAt ?? r.startedAt ?? r.receivedAt.toISOString(),
+    ).toISOString(),
+    spanRef: r.spanId,
+    toolSpanRef: toolSpanId,
+  };
+}
+
+/** The step a span is (a span with a step kind), or null. */
+function stepRowOf(r: SpanRow): TraceStepRow | null {
+  if (r.stepName === null || r.stepKind === null) return null;
+  return {
+    spanRef: r.spanId,
+    parentSpanRef: r.parentSpanId,
+    name: r.stepName,
+    status: r.stepStatus === "failed" ? "failed" : "ok",
+    attempt: r.stepAttempt,
+    startedAt: r.startedAt === null ? r.receivedAt : parseSpanTime(r.startedAt),
+    endedAt: r.endedAt === null ? null : parseSpanTime(r.endedAt),
+  };
+}
+
+/**
  * The tool calls of one turn and what ran in them, from the spans of its trace.
  *
  * `trace` is the labelled trace (`labelTraces`) and `turnSpanId` the turn span: a span is in the
@@ -236,76 +291,24 @@ export async function readTurnCalls(
   stepSpanRef: string | null,
 ): Promise<TurnCallsRead> {
   const traceId = trace.traceId;
-  const [rows, writes, steps] = await Promise.all([
-    tx
-      .select()
-      .from(span)
-      .where(
-        and(
-          ...inChain(span, chain),
-          eq(span.traceId, traceId),
-          sql`not exists (select 1 from span n where n.tenant_id = ${span.tenantId} and n.project_id = ${span.projectId} and n.environment_id = ${span.environmentId} and n.trace_id = ${span.traceId} and n.span_id = ${span.spanId} and n.seq > ${span.seq})`,
-        ),
-      ),
-    // `data.write` events of the trace: the turn is the trace's, so every write shows in it.
-    tx
-      .select({
-        sourceId: sourceEvent.sourceId,
-        dataSource: sourceEvent.dataSource,
-        recordId: sourceEvent.recordId,
-        version: sourceEvent.version,
-        writer: sourceEvent.sourceName,
-        observedAt: sql<string>`${sourceEvent.observedAt}::timestamptz::text`,
-        spanRef: sourceEvent.spanRef,
-        toolSpanRef: sourceEvent.toolSpanRef,
-      })
-      .from(sourceEvent)
-      .where(
-        and(
-          ...inChain(sourceEvent, chain),
-          eq(sourceEvent.traceRef, traceId),
-          eq(sourceEvent.kind, "record"),
-        ),
-      )
-      .orderBy(asc(sourceEvent.observedAt), asc(sourceEvent.id)),
-    // The steps of the same trace, in one read for every write of the turn (no query per write).
-    tx
-      .select({
-        spanRef: step.spanRef,
-        parentSpanRef: step.parentSpanRef,
-        name: step.name,
-        status: step.status,
-        attempt: step.attempt,
-        startedAt: step.startedAt,
-        endedAt: step.endedAt,
-      })
-      .from(step)
-      .where(and(...inChain(step, chain), eq(step.traceRef, traceId)))
-      .orderBy(asc(step.startedAt), asc(step.id)),
-  ]);
-  const byId = new Map(rows.map((r) => [r.spanId, r]));
+  const rows = await readLatestSpans(tx, chain, traceId, sql`true`);
   const inTurn = (r: SpanRow): boolean =>
     trace.labels.spans.get(r.spanId)?.turn.value === turnSpanId;
-  /** The first ancestor of `r` (itself excluded) for which `pick` holds. */
-  const ancestor = (
+  /** The innermost of `candidates` that contains `r` in time (`r` itself excluded). */
+  const innermost = (
     r: SpanRow,
-    pick: (a: SpanRow) => boolean,
-  ): SpanRow | undefined => {
-    const seen = new Set<string>([r.spanId]);
-    let cursor = r.parentSpanId === null ? undefined : byId.get(r.parentSpanId);
-    while (cursor !== undefined && !seen.has(cursor.spanId)) {
-      if (pick(cursor)) return cursor;
-      seen.add(cursor.spanId);
-      cursor =
-        cursor.parentSpanId === null
-          ? undefined
-          : byId.get(cursor.parentSpanId);
-    }
-    return undefined;
-  };
+    candidates: readonly SpanRow[],
+  ): SpanRow | undefined =>
+    candidates
+      .filter((c) => c.spanId !== r.spanId && contains(c, r))
+      .sort(
+        (x, y) => (microsOf(y.startedAt) ?? 0) - (microsOf(x.startedAt) ?? 0),
+      )[0];
 
   const tools = rows.filter((r) => r.toolKind !== null && inTurn(r));
-  const toolIds = new Set(tools.map((t) => t.spanId));
+  const carriers = rows.filter(
+    (r) => r.transportDialect === "model" || r.transportDialect === "mcp",
+  );
   // The call of each tool row: its pair id, else the client row that holds a server row.
   const clients = tools.filter(
     (t) => t.toolSide === "client" && t.pairId === null,
@@ -328,15 +331,9 @@ export async function readTurnCalls(
     if (!inTurn(r) || r.appProtocol === null) return [];
     const base = operationRowOf(chain.environmentId, r);
     if (base === null) return [];
-    const toolSpan = ancestor(r, (a) => toolIds.has(a.spanId));
+    const toolSpan = innermost(r, tools);
     const carrier =
-      base.protocol === "http"
-        ? ancestor(
-            r,
-            (a) =>
-              a.transportDialect === "model" || a.transportDialect === "mcp",
-          )
-        : undefined;
+      base.protocol === "http" ? innermost(r, carriers) : undefined;
     return [
       {
         ...base,
@@ -361,13 +358,20 @@ export async function readTurnCalls(
     if (o.pairId !== null && o.side === "server") continue;
     addChild(o.toolSpanRef, o.access);
   }
+  const writes: RecordWriteRow[] = [];
   for (const r of rows) {
     if (r.obsKind !== "record_write" || !inTurn(r)) continue;
-    addChild(
-      ancestor(r, (a) => toolIds.has(a.spanId))?.spanId ?? null,
-      "write",
-    );
+    const toolSpanId = innermost(r, tools)?.spanId ?? null;
+    addChild(toolSpanId, "write");
+    writes.push(recordWriteOf(r, toolSpanId));
   }
+  writes.sort(
+    (x, y) =>
+      new Date(x.observedAt).getTime() - new Date(y.observedAt).getTime(),
+  );
+  const steps = rows
+    .flatMap((r) => stepRowOf(r) ?? [])
+    .sort((x, y) => x.startedAt.getTime() - y.startedAt.getTime());
   const declaredOf = new Map<string, DeclaredOperation>();
   for (const t of tools) {
     const declared = parseDeclaredOperation(t.toolDeclaredOp ?? undefined);
@@ -405,7 +409,7 @@ export async function readTurnCalls(
     );
     return {
       id: t.spanId,
-      spanRef: t.spanId,
+      spanRef: t.spanRef,
       span: spanLinkOf(chain.environmentId, traceId, t.spanId),
       toolName: t.toolName ?? "unknown",
       side: t.toolSide ?? "client",
@@ -777,17 +781,12 @@ export async function readOperationViews(
   scope: OperationScope,
   limit: number,
 ): Promise<{ operations: OperationView[]; truncated: boolean }> {
-  const rows = await tx
-    .select()
-    .from(span)
-    .where(
-      and(
-        ...inChain(span, chain),
-        eq(span.traceId, traceId),
-        sql`${span.appProtocol} is not null`,
-        sql`not exists (select 1 from span n where n.tenant_id = ${span.tenantId} and n.project_id = ${span.projectId} and n.environment_id = ${span.environmentId} and n.trace_id = ${span.traceId} and n.span_id = ${span.spanId} and n.seq > ${span.seq})`,
-      ),
-    );
+  const rows = await readLatestSpans(
+    tx,
+    chain,
+    traceId,
+    sql`app_protocol is not null`,
+  );
   const wanted =
     "spanIds" in scope
       ? new Set(scope.spanIds)
