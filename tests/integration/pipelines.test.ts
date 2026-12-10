@@ -1311,7 +1311,7 @@ async function readTurnOf(
   );
   const call = detail.toolCalls[0];
   if (call === undefined) throw new Error("no tool call");
-  return { turnRef: first.ref, call: call.spanRef };
+  return { turnRef: first.ref, call: call.id };
 }
 
 describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forward walk, UC17 App calls", () => {
@@ -2492,7 +2492,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       stepStatus: "ok",
       attempt: null,
     });
-    expect(turn.toolCalls.map((c) => c.spanRef)).toEqual([spanOf(3)]);
+    expect(turn.toolCalls.map((c) => c.id)).toEqual([spanOf(3)]);
     // A turn outside any step has none.
     const outside = await seedTenant(admin, "pv-turn-outside");
     const outsideCookie = await seedSession(admin, outside);

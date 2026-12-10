@@ -58,22 +58,23 @@ export const omissionsQuerySchema = metricsQuerySchema.and(
 );
 export type OmissionsQuery = z.infer<typeof omissionsQuerySchema>;
 
-/** The ids that prove an omission: derived rows and the ledger events behind them. */
+/** What proves an omission: the spans of the calls, the items and the ledger events behind them. */
 interface OmissionEvidence {
-  toolCallIds: number[];
-  contextItemIds: number[];
-  /** `evidence_event.seq` of those rows and of the turn, sorted, without repeats. */
+  /** Span ids of the tool calls the omission is about. */
+  toolCallIds: string[];
+  /** Refs of the retrieved items the omission is about (`stale_context`). */
+  contextItemRefs: string[];
+  /** Ledger `seq` of the spans of the turn and of those calls, sorted, without repeats. */
   evidenceIds: number[];
 }
 
 export interface Omission {
-  turnId: number;
-  /** Stable id of the turn for links (`turn.ref`). */
+  /** Stable id of the turn for links (`<trace id>-<turn span id>`). */
   turnRef: string;
-  conversationId: number | null;
-  /** Stable id of the conversation for links (`conversation.ref`); null with no conversation. */
+  /** Stable id of the conversation for links; null with no conversation. */
   conversationRef: string | null;
-  agentId: number | null;
+  /** The agent id of the turn (`AgentRef.id`); null when it names none. */
+  agentId: string | null;
   /** ISO 8601, event time of the turn. */
   occurredAt: string;
   kind: OmissionKind;

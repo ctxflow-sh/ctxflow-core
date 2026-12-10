@@ -1,7 +1,7 @@
 import { turnParamsSchema } from "#shared/agent-read";
 import type { TurnText } from "#shared/turn-text";
 import { turnText } from "../../../../../text/read";
-import { withTurnId } from "../../../../../analytics/refs";
+import { loadTurn } from "../../../../../analytics/turns";
 
 /** The text of one turn (ADR-014): prompt, answer, tool calls and retrieved items, with states. */
 export default defineEventHandler(async (event): Promise<TurnText> => {
@@ -13,8 +13,10 @@ export default defineEventHandler(async (event): Promise<TurnText> => {
   const found = await withEnvironment(
     ctx,
     environmentId,
-    (tx, chain) =>
-      withTurnId(tx, chain, turnRef, (turnId) => turnText(tx, chain, turnId)),
+    async (tx, chain) => {
+      const view = await loadTurn(tx, chain, turnRef);
+      return view === null ? null : turnText(tx, chain, view);
+    },
     { snapshot: true },
   );
   if (found === null) {

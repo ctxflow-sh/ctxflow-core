@@ -13,6 +13,15 @@
  * (read, write) and where (targets) come from the operation spans that run inside the call in time.
  * Calls whose user is unknown are the "unattributed" bucket. Pure function of the database: the
  * caller opens the tenant transaction.
+ *
+ * The agent of a call is the innermost agent turn span (`agentTurnSpan`, rule P3) of its trace that
+ * contains it in time; the agent filter of every read here uses it, before any limit.
+ *
+ * Accepted simplifications of the rewrite on `span` (each one is a known loss, not a bug):
+ * - K2, K3, K4 and the merge of same-name tool rows of the old `tool_call` reads are not rebuilt: a
+ *   duplicated tool call can count twice;
+ * - the call has no `turnSeq` (the turn is named by `turnRef`);
+ * - the user of a call is read from the marks of the same window (aggregates) or trace (a page).
  */
 import { z } from "zod";
 import { and, desc, sql, type SQL } from "drizzle-orm";
@@ -43,9 +52,17 @@ import {
   validCursorTime,
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
+import { callTwinsSql, twinMatchSql, type PairColumns } from "./call-pairing";
 import { conversationRefOf, turnRefOf } from "./refs";
 import { presentSignals, unavailableReason } from "./metrics";
-import { spanSliceFilters, type SpanSlice } from "./slice";
+import {
+  agentIdSql,
+  agentTurnSpan,
+  spanSliceFilters,
+  spanWindowFilters,
+  type SpanSlice,
+} from "./slice";
+import { latestVersionOf } from "../trace/sql";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
@@ -91,6 +108,18 @@ const chainSql = (chain: LedgerContext): SQL =>
  */
 const IS_TOOL_SQL = sql`(tool_kind = 'tool' or (tool_kind = 'retrieval' and tool_name <> ${RETRIEVAL_SPAN}))`;
 
+/** {@link IS_TOOL_SQL} on the qualified columns of the outer `span`. */
+const IS_TOOL_ROW_SQL = sql`(${span.toolKind} = 'tool' or (${span.toolKind} = 'retrieval' and ${span.toolName} <> ${RETRIEVAL_SPAN}))`;
+
+/** The columns of a tool row that the pairing rule (`call-pairing.ts`) reads. */
+const TWIN_COLUMNS: PairColumns = {
+  name: "tool_name",
+  side: "tool_side",
+  pairId: "pair_id",
+  startedAt: "started_at",
+  endedAt: "ended_at",
+};
+
 /** The dialects of a span that carries a model or an MCP call: the HTTP calls inside it are its transport. */
 const OPERATION_TRANSPORT_DIALECTS = sql`('model', 'mcp')`;
 
@@ -100,15 +129,24 @@ interface CallParts {
   operations: boolean;
   /** The end user of each call (`user_ref`). */
   user: boolean;
+  /** Only the columns the tool reads use (`tool_name`, `failed`, `duration_ms`, `access`, the call key). */
+  slim?: boolean;
+  /** Keep only the calls whose agent (innermost containing agent turn) is this one. */
+  agent?: string | undefined;
 }
 
 /**
  * The CTEs that build the logical calls of the spans `narrow` selects (a SQL predicate on `span`:
  * the chain, a window or a set of traces). Narrow first: only the latest version of the tool rows
- * `narrow` selects are read; the operation and user spans are read only for the traces of those
- * calls. The last CTE is `calls`: one row per logical call.
+ * `narrow` selects are read; the operation spans and the user marks come from `siblingsNarrow` (the same window, or
+ * the traces of a page), the user marks are read only when some call names no user, with one scan of the same range (no probe per trace). The last CTE is `calls`: one row per logical call.
  */
-function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
+function callsCtes(
+  chain: LedgerContext,
+  narrow: SQL,
+  parts: CallParts,
+  siblingsNarrow: SQL,
+): SQL {
   const ctes: SQL[] = [
     sql`tool_rows as (
       select distinct on (trace_id, span_id)
@@ -119,14 +157,7 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
       where ${narrow} and tool_kind is not null
       order by trace_id, span_id, seq desc)`,
     // A server row with no pair id joins the innermost client row of the same name that contains it.
-    sql`twin as materialized (
-      select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
-      from tool_rows s
-      join tool_rows c on c.trace_id = s.trace_id and c.tool_name = s.tool_name
-        and c.tool_side = 'client' and c.pair_id is null and c.span_id <> s.span_id
-        and c.started_at <= s.started_at and c.ended_at >= s.ended_at
-      where s.tool_side = 'server' and s.pair_id is null
-      order by s.trace_id, s.span_id, c.started_at desc, c.span_id)`,
+    callTwinsSql("twin", "tool_rows", TWIN_COLUMNS),
     sql`keyed as (
       select r.*, (case when r.pair_id is not null then 'pair:' || r.pair_id
                         else 'span:' || coalesce(t.client_span_id, r.span_id) end) as call_key
@@ -139,12 +170,12 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
              min(k.trace_ref) as trace_ref,
              coalesce(min(k.started_at), min(k.received_at)) as started_at,
              max(k.ended_at) as ended_at,
-             (array_agg(k.tool_name order by (k.tool_name = ${UNNAMED_TOOL}), (not k.is_tool), (k.tool_side = 'server') desc, k.span_id))[1] as tool_name,
+             coalesce((array_agg(k.tool_name order by (k.tool_name = ${UNNAMED_TOOL}), (not k.is_tool), (k.tool_side = 'server') desc, k.span_id))[1], ${UNNAMED_TOOL}) as tool_name,
              string_agg(distinct k.tool_side, ',' order by k.tool_side) as sides,
              (coalesce(bool_or(k.tool_remote), false) or bool_or(k.tool_side = 'server')) as remote,
              coalesce(bool_or(k.tool_status = 'error'), false) as failed,
              (case when bool_or(k.tool_status = 'error') then 'error' when bool_or(k.tool_status = 'ok') then 'ok' else max(k.tool_status) end) as status,
-             (array_agg(k.end_user_ref) filter (where k.end_user_ref is not null))[1] as own_user,
+             (array_agg(k.end_user_ref order by (k.tool_side = 'server'), k.span_id) filter (where k.end_user_ref is not null))[1] as own_user,
              (array_agg(k.tool_declared_op) filter (where k.tool_declared_op is not null))[1] as declared_op,
              -- never negative (a clock that ran backwards must not skew the percentiles); null with no end
              (greatest(0, extract(epoch from (max(k.ended_at) - min(k.started_at))) * 1000))::float8 as duration_ms
@@ -154,15 +185,17 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
   ];
   if (parts.operations) {
     ctes.push(
-      // The operations of the traces of the calls, and the spans that carry a model or MCP call
-      // (an HTTP span inside one of them is transport, never an operation of the tool).
+      // The operation spans in `siblingsNarrow` (the window of the read, or the traces of a page), and the
+      // spans that carry a model or MCP call (an HTTP span inside one of them is transport, never an
+      // operation of the tool). They are joined to the calls by trace id; a span outside the window
+      // is not seen, the same edge as the tool rows have.
       sql`ops as (
         select distinct on (trace_id, span_id)
                trace_id, span_id, started_at, ended_at, app_protocol, app_operation, app_host,
                app_server, app_system, app_target, app_target_template, app_template_derived,
                app_access, app_side, pair_id, app_protocol_call, transport_dialect, obs_kind
         from ${span}
-        where ${chainSql(chain)} and trace_id in (select trace_id from calls_base)
+        where ${siblingsNarrow}
           and (app_protocol is not null or obs_kind = 'record_write'
                or transport_dialect in ${OPERATION_TRANSPORT_DIALECTS})
         order by trace_id, span_id, seq desc)`,
@@ -195,6 +228,25 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
         from op_call group by trace_id, call_key)`,
     );
   }
+  if (parts.agent !== undefined) {
+    ctes.push(
+      // The agent turn spans of the range (latest version, rule P3), to give each call its agent.
+      sql`agent_all as (${latestVersionOf(
+        sql`select * from span where ${siblingsNarrow} and turn_kind = 'agent'`,
+        sql`n.*`,
+      )})`,
+      sql`agent_turns as materialized (
+        select ${agentIdSql("t")} as agent, t.trace_id, t.started_at, t.ended_at
+        from agent_all t where ${agentTurnSpan("t")})`,
+      // The agent of each call: the innermost agent turn that contains it in time.
+      sql`call_agent as materialized (
+        select distinct on (b.trace_id, b.call_key) b.trace_id, b.call_key, t.agent
+        from calls_base b
+        join agent_turns t on t.trace_id = b.trace_id and t.started_at <= b.started_at
+          and t.ended_at >= coalesce(b.ended_at, b.started_at)
+        order by b.trace_id, b.call_key, t.started_at desc)`,
+    );
+  }
   const access = parts.operations
     ? sql`(case when a.writes then 'write'
                 when a.writes is null then (case when b.declared_op is null then 'unknown' when b.declared_op = 'read' then 'read' else 'write' end)
@@ -203,13 +255,13 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
   if (parts.user) {
     // Users of the traces whose calls name none themselves.
     ctes.push(
-      sql`carriers as (
+      sql`carriers as materialized (
         select distinct on (trace_id, span_id) trace_id, started_at, ended_at, end_user_ref
         from ${span}
-        where ${chainSql(chain)} and end_user_ref is not null
-          and trace_id in (select trace_id from calls_base where own_user is null)
+        where ${siblingsNarrow} and end_user_ref is not null
+          and exists (select 1 from calls_base where own_user is null)
         order by trace_id, span_id, seq desc)`,
-      sql`trace_users as (
+      sql`trace_users as materialized (
         select trace_id, count(distinct end_user_ref)::int as n, min(end_user_ref) as one
         from carriers group by trace_id)`,
     );
@@ -220,14 +272,45 @@ function callsCtes(chain: LedgerContext, narrow: SQL, parts: CallParts): SQL {
           where k.trace_id = b.trace_id and k.started_at <= b.started_at and k.ended_at >= b.ended_at
           order by k.started_at desc limit 1) end))`
     : sql`null::text`;
-  ctes.push(sql`calls as (
-      select b.trace_id, b.call_key, b.span_ref, b.span_ids, b.trace_ref, b.started_at,
+  const agentJoin =
+    parts.agent === undefined
+      ? sql``
+      : sql`join call_agent ag on ag.trace_id = b.trace_id and ag.call_key = b.call_key
+          and ag.agent = ${parts.agent}`;
+  const columns = parts.slim
+    ? sql`b.trace_id, b.call_key, b.tool_name, b.failed, b.duration_ms, ${access} as access`
+    : sql`b.trace_id, b.call_key, b.span_ref, b.span_ids, b.trace_ref, b.started_at,
              b.started_at::text as started_at_text, b.tool_name, b.sides, b.remote, b.failed,
-             b.status, b.duration_ms, ${access} as access, ${user} as user_ref
+             b.status, b.duration_ms, ${access} as access, ${user} as user_ref`;
+  ctes.push(sql`calls as (
+      select ${columns}
       from calls_base b
+      ${agentJoin}
       ${parts.operations ? sql`left join call_access a on a.trace_id = b.trace_id and a.call_key = b.call_key` : sql``}
       ${parts.user ? sql`left join trace_users u on u.trace_id = b.trace_id` : sql``})`);
   return sql.join(ctes, sql`, `);
+}
+
+/**
+ * Runs a whole-window read with nested loops off. These reads join CTEs the planner cannot count,
+ * so on a small tenant of a large table it picks a nested loop that rescans a CTE per row (a 4 000
+ * call tenant took 7 s; 0.1 s without it). A window aggregate has no use for a nested loop: it
+ * reads many rows on purpose. The setting is restored for the rest of the transaction.
+ *
+ * Only for the three window aggregates (users, tool stats, targets): the reason is the row=1
+ * estimate the planner gives a CTE of a small tenant. Never wrap a page read in it: a page is an
+ * ordered index scan with a limit, and it needs the nested loop.
+ */
+async function withoutNestedLoops<T>(
+  tx: TenantTx,
+  read: () => Promise<T>,
+): Promise<T> {
+  await tx.execute(sql`set local enable_nestloop = off`);
+  try {
+    return await read();
+  } finally {
+    await tx.execute(sql`set local enable_nestloop = on`);
+  }
 }
 
 /** The narrowing of a window read: chain, window, agent and user, on `received_at` and the partial index of tool spans. */
@@ -356,9 +439,16 @@ export async function listActionUsers(
   const byToolSql = first
     ? sql`(select coalesce(json_agg(t), '[]'::json) from (select c.tool_name as "toolName", count(*)::int as "calls", (count(*) filter (where c.failed))::int as "failures" from ${cte} c group by c.tool_name order by count(*) desc, c.tool_name limit ${TOP_TOOLS}) t)`
     : sql`null::json`;
-  const [row] = await tx.execute(sql`
-    with ${callsCtes(chain, narrow, { operations: false, user: true })}
-    select ${rowsSql} as rows, ${unattributedSql} as unattributed, ${allSql} as "all", ${byToolSql} as "byTool"`);
+  const [row] = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
+    with ${callsCtes(
+      chain,
+      narrow,
+      { operations: false, user: true, agent: query.agent },
+      and(...spanWindowFilters(chain, query)) ?? sql`true`,
+    )}
+    select ${rowsSql} as rows, ${unattributedSql} as unattributed, ${allSql} as "all", ${byToolSql} as "byTool"`),
+  );
   const data = usersJson.parse(row);
   const page = data.rows.slice(0, query.limit);
   const last = page.at(-1);
@@ -410,37 +500,62 @@ function decodeCallsCursor(cursor: string): { time: string; ref: string } {
 }
 
 /**
- * SQL of the end user of a tool row, as `labelTrace` would give it: the row's own mark, else the
- * only user of its trace, else the innermost user mark that contains it in time. A correlated
- * expression on the outer `span` row, run only for the rows that survive the other filters.
+ * The user marks (`end_user_ref`, latest version) of the trace of the outer `span` row, with their
+ * time range. Narrowed to one trace first, then deduplicated by version.
+ */
+const TRACE_USER_MARKS = latestVersionOf(
+  sql`select * from span u where u.tenant_id = ${span.tenantId} and u.project_id = ${span.projectId}
+      and u.environment_id = ${span.environmentId} and u.trace_id = ${span.traceId}
+      and u.end_user_ref is not null`,
+  sql`n.end_user_ref, n.started_at, n.ended_at`,
+);
+
+/**
+ * SQL of the end user of a tool row, the rule of `callsCtes` (and of `labelTrace`): the row's own
+ * mark, else the only user of its trace, else the innermost user mark that contains it in time.
+ * A correlated expression on the outer `span` row, run only for the rows that survive the other
+ * filters; versions of a mark are deduplicated before they are counted.
  */
 const ROW_USER_SQL = sql`coalesce(${span.endUserRef}, (
-  select (case when count(distinct k.end_user_ref) = 1 then min(k.end_user_ref) else (
-    select k2.end_user_ref from ${span} k2
-    where k2.tenant_id = ${span.tenantId} and k2.project_id = ${span.projectId}
-      and k2.environment_id = ${span.environmentId} and k2.trace_id = ${span.traceId}
-      and k2.end_user_ref is not null and k2.started_at <= ${span.startedAt} and k2.ended_at >= ${span.endedAt}
-    order by k2.started_at desc limit 1) end)
-  from ${span} k
-  where k.tenant_id = ${span.tenantId} and k.project_id = ${span.projectId}
-    and k.environment_id = ${span.environmentId} and k.trace_id = ${span.traceId}
-    and k.end_user_ref is not null
+  select (case when count(distinct m.end_user_ref) = 1 then min(m.end_user_ref) else (
+    select m2.end_user_ref from (${TRACE_USER_MARKS}) m2
+    where m2.started_at <= ${span.startedAt} and m2.ended_at >= ${span.endedAt}
+    order by m2.started_at desc limit 1) end)
+  from (${TRACE_USER_MARKS}) m
   having count(*) > 0))`;
 
 /**
+ * The agent of the outer `span` row: the innermost agent turn span of its trace (`agentTurnSpan`,
+ * latest version) that contains it in time. The same rule as the `agent_turns` CTE of `callsCtes`.
+ */
+const ROW_AGENT_SQL = sql`(
+  select ${agentIdSql("t")}
+  from (${latestVersionOf(
+    sql`select * from span a where a.tenant_id = ${span.tenantId} and a.project_id = ${span.projectId}
+        and a.environment_id = ${span.environmentId} and a.trace_id = ${span.traceId}
+        and a.turn_kind = 'agent'`,
+    sql`n.*`,
+  )}) t
+  where ${agentTurnSpan("t")} and t.started_at <= ${span.startedAt} and t.ended_at >= ${span.endedAt}
+  order by t.started_at desc limit 1)`;
+
+/**
  * The head row of a logical call: not the server row that a client row of the same call holds.
- * Same pairing rule as `callsCtes`, as a per-row test, so a page of calls can be taken from the
- * rows in order without building every call of the window first.
+ * Same pairing rule as `callsCtes` (the same `pair_id`; with no pair id, the client row of the same
+ * name that contains it in time), as a per-row test over the latest versions of the trace's tool
+ * rows, so a page of calls can be taken from the rows in order without building every call of the
+ * window first.
  */
 const IS_HEAD_ROW_SQL = sql`not (${span.toolSide} = 'server' and exists (
-  select 1 from ${span} c
-  where c.tenant_id = ${span.tenantId} and c.project_id = ${span.projectId}
-    and c.environment_id = ${span.environmentId} and c.trace_id = ${span.traceId}
-    and c.tool_side = 'client' and c.span_id <> ${span.spanId}
-    and c.tool_name = ${span.toolName}
+  select 1 from (${latestVersionOf(
+    sql`select * from span c where c.tenant_id = ${span.tenantId} and c.project_id = ${span.projectId}
+        and c.environment_id = ${span.environmentId} and c.trace_id = ${span.traceId}
+        and c.tool_kind is not null`,
+    sql`n.span_id, n.tool_side, n.tool_name, n.pair_id, n.started_at, n.ended_at`,
+  )}) c
+  where c.tool_side = 'client' and c.span_id <> ${span.spanId}
     and ((${span.pairId} is not null and c.pair_id = ${span.pairId})
-      or (${span.pairId} is null and c.pair_id is null
-          and c.started_at <= ${span.startedAt} and c.ended_at >= ${span.endedAt}))))`;
+      or (${span.pairId} is null and ${twinMatchSql("c", "span", TWIN_COLUMNS)}))))`;
 
 const headRowsJson = z.array(
   z.object({
@@ -492,6 +607,26 @@ async function conversationTitles(
   );
 }
 
+/** Turn spans of an agent that make the candidate-trace narrowing of a call page worth it: at most this many. */
+const FEW_AGENT_TURNS = 200;
+
+/** True when the window holds fewer than {@link FEW_AGENT_TURNS} turn spans of `agent` (a capped count). */
+async function fewAgentTurns(
+  tx: TenantTx,
+  chain: LedgerContext,
+  window: Pick<SpanSlice, "from" | "to">,
+  agent: string,
+): Promise<boolean> {
+  const [row] = z.array(z.object({ n: z.coerce.number() })).parse(
+    await tx.execute(sql`
+        select count(*) as n from (
+          select 1 from ${span}
+          where ${and(...spanWindowFilters(chain, window))} and ${agentTurnSpan("span", agent)}
+          limit ${FEW_AGENT_TURNS}) t`),
+  );
+  return (row?.n ?? 0) < FEW_AGENT_TURNS;
+}
+
 /**
  * Logical calls of the environment `chain`, newest first (keyset on the arrival of the call's
  * head row, then its span ref), for a user (`user`), the unattributed bucket (`unattributed`) or
@@ -516,10 +651,22 @@ export async function listActionCalls(
   }
   const after =
     query.cursor === undefined ? null : decodeCallsCursor(query.cursor);
+  // How to narrow by agent. The exact per-row test (`ROW_AGENT_SQL`) always runs. Few turns of the
+  // agent in the window: narrow to the traces that hold them first (a rare agent would otherwise
+  // make the ordered scan discard millions of rows). Many: keep the ordered scan of index I1 that
+  // stops at the limit (a trace-first plan would sort every candidate). One capped probe decides.
+  const byTraces =
+    query.agent !== undefined &&
+    (await fewAgentTurns(tx, chain, query, query.agent));
   const filters: SQL[] = [
-    ...spanSliceFilters(chain, query),
+    ...spanSliceFilters(chain, {
+      ...query,
+      agent: byTraces ? query.agent : undefined,
+    }),
     sql`${span.toolKind} is not null`,
-    sql`(${span.toolKind} = 'tool' or (${span.toolKind} = 'retrieval' and ${span.toolName} <> ${RETRIEVAL_SPAN}))`,
+    IS_TOOL_ROW_SQL,
+    // Latest version of this row. A per-row test, not `latestVersionOf`: that helper sorts the whole
+    // narrowed set, and this page is an ordered index scan that stops at the limit (flat, 50 ms).
     sql`not exists (select 1 from ${span} n where n.tenant_id = ${span.tenantId} and n.project_id = ${span.projectId} and n.environment_id = ${span.environmentId} and n.trace_id = ${span.traceId} and n.span_id = ${span.spanId} and n.seq > ${span.seq})`,
     IS_HEAD_ROW_SQL,
   ];
@@ -527,6 +674,9 @@ export async function listActionCalls(
     filters.push(
       sql`(${span.receivedAt} < ${after.time}::timestamptz or (${span.receivedAt} = ${after.time}::timestamptz and ${span.spanRef} < ${after.ref}))`,
     );
+  }
+  if (query.agent !== undefined) {
+    filters.push(sql`${ROW_AGENT_SQL} = ${query.agent}`);
   }
   if (query.user !== undefined) {
     filters.push(sql`${ROW_USER_SQL} = ${query.user}`);
@@ -555,7 +705,7 @@ export async function listActionCalls(
   const traceIds = [...new Set(page.map((h) => h.trace_id))];
   const calls = callRowsJson.parse(
     await tx.execute(sql`
-      with ${callsCtes(chain, tracesNarrow(chain, traceIds), { operations: true, user: true })}
+      with ${callsCtes(chain, tracesNarrow(chain, traceIds), { operations: true, user: true }, tracesNarrow(chain, traceIds))}
       select trace_id, span_ref, span_ids, trace_ref, started_at_text, tool_name, sides, remote,
              status, duration_ms, access, user_ref
       from calls`),
@@ -594,11 +744,9 @@ export async function listActionCalls(
       labeled
         .get(h.trace_id)
         ?.labels.turns.find((t) => t.turnSpanId === turnSpanId)?.agent ?? null;
-    // The slice narrowed to candidate traces: keep the calls of the turns of the agent asked for.
-    if (query.agent !== undefined && agentId !== query.agent) continue;
     items.push({
       id: h.span_ref,
-      span: { traceRef: call.trace_ref, spanRef: call.span_ref },
+      span: { traceRef: call.trace_ref, spanRef: h.span_ref },
       toolName: call.tool_name,
       status: call.status,
       remote: call.remote,
@@ -663,25 +811,39 @@ function windowOfQuery(query: { from: string; to: string }) {
   };
 }
 
-/**
- * Destinations of tools: one line per distinct (protocol, method, host, system, template) of a
- * tool, most calls first, positions `offset + 1` to `offset + limit` (of one tool when `toolName`
- * is given, of each tool otherwise). An operation belongs to the innermost call that contains it
- * in time, whichever row of the pair it ran under. An MCP pair is one call: its server row is left
- * out. Protocol calls and the model transport are not destinations of the tool.
- */
-async function toolTargetRows(
-  tx: TenantTx,
+/** The CTEs of the per-tool reads: the calls of the window of `agent`, with their operations. */
+function toolCallsCtes(
   chain: LedgerContext,
   window: { from: string; to: string },
   agent: string | undefined,
-  page: { toolName?: string; offset: number; limit: number },
-) {
+): SQL {
+  // The agent is not in the narrowing: `call_agent` filters it, and a candidate-trace probe would
+  // run the turn-span test twice over the window.
+  const narrow = sliceNarrow(chain, window);
+  return callsCtes(
+    chain,
+    narrow,
+    { operations: true, user: false, agent, slim: true },
+    narrow,
+  );
+}
+
+/**
+ * SELECT of the destinations of tools over the CTEs of {@link toolCallsCtes}: one line per distinct
+ * (protocol, method, host, system, template) of a tool, most calls first, positions `offset + 1` to
+ * `offset + limit` (of one tool when `toolName` is given, of each tool otherwise). An operation
+ * belongs to the innermost call that contains it in time, whichever row of the pair it ran under.
+ * An MCP pair is one call: its server row is left out. Protocol calls and the model transport are
+ * not destinations of the tool.
+ */
+function targetsSelect(page: {
+  toolName?: string;
+  offset: number;
+  limit: number;
+}): SQL {
   const host = sql`(case when o.app_protocol = 'mcp' then o.app_server else o.app_host end)`;
-  return targetRowsJson.parse(
-    await tx.execute(sql`
-      with ${callsCtes(chain, sliceNarrow(chain, { ...window, agent }), { operations: true, user: false })}
-      select tool_name, protocol, method, host, system, target, template_derived, calls, access, target_count
+  return sql`
+      select tool_name, protocol, method, host, system, target, template_derived, calls, access, target_count, pos
       from (
         select c.tool_name as tool_name, o.app_protocol as protocol, o.app_operation as method, ${host} as host,
                o.app_system as system, o.target as target,
@@ -697,9 +859,7 @@ async function toolTargetRows(
           ${page.toolName === undefined ? sql`` : sql`and c.tool_name = ${page.toolName}`}
         group by c.tool_name, o.app_protocol, o.app_operation, ${host}, o.app_system, o.target
       ) x
-      where pos > ${page.offset} and pos <= ${page.offset + page.limit}
-      order by tool_name, pos`),
-  );
+      where pos > ${page.offset} and pos <= ${page.offset + page.limit}`;
 }
 
 const toTarget = (t: z.infer<typeof targetRowsJson>[number]): ToolTarget => ({
@@ -730,27 +890,32 @@ export async function listToolStats(
   if (unavailable !== null) {
     return { window, items: [], toolCount: 0, nextOffset: null, unavailable };
   }
-  const tools = toolRowsJson.parse(
-    await tx.execute(sql`
-      with ${callsCtes(chain, sliceNarrow(chain, { ...window, agent: query.agent }), { operations: true, user: false })}
-      select tool_name,
-             count(*)::int as calls,
-             (count(*) filter (where failed))::int as failures,
-             (count(*) filter (where access = 'read'))::int as reads,
-             (count(*) filter (where access = 'write'))::int as writes,
-             (count(*) filter (where access = 'unknown'))::int as unknown,
-             percentile_cont(0.5) within group (order by duration_ms) as median_ms,
-             percentile_cont(0.95) within group (order by duration_ms) as p95_ms,
-             (count(*) over ())::int as tool_count
-      from calls
-      group by tool_name
-      order by calls desc, tool_name
-      limit ${MAX_TOOLS} offset ${query.offset}`),
+  // One statement: the calls are built once and feed the stats and the first targets of each tool.
+  const [row] = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
+    with ${toolCallsCtes(chain, window, query.agent)}
+    select
+      (select coalesce(json_agg(t order by t.calls desc, t.tool_name), '[]'::json) from (
+        select tool_name,
+               count(*)::int as calls,
+               (count(*) filter (where failed))::int as failures,
+               (count(*) filter (where access = 'read'))::int as reads,
+               (count(*) filter (where access = 'write'))::int as writes,
+               (count(*) filter (where access = 'unknown'))::int as unknown,
+               percentile_cont(0.5) within group (order by duration_ms) as median_ms,
+               percentile_cont(0.95) within group (order by duration_ms) as p95_ms,
+               (count(*) over ())::int as tool_count
+        from calls
+        group by tool_name
+        order by calls desc, tool_name
+        limit ${MAX_TOOLS} offset ${query.offset}) t) as tools,
+      (select coalesce(json_agg(x order by x.tool_name, x.pos), '[]'::json)
+       from (${targetsSelect({ offset: 0, limit: MAX_TARGETS_PER_TOOL })}) x) as targets`),
   );
-  const targets = await toolTargetRows(tx, chain, window, query.agent, {
-    offset: 0,
-    limit: MAX_TARGETS_PER_TOOL,
-  });
+  const parsed = z
+    .object({ tools: toolRowsJson, targets: targetRowsJson })
+    .parse(row);
+  const { tools, targets } = parsed;
   const byTool = new Map<string, { list: ToolTarget[]; total: number }>();
   for (const t of targets) {
     const entry = byTool.get(t.tool_name) ?? {
@@ -796,11 +961,14 @@ export async function listToolTargets(
   query: ToolTargetsQuery,
 ): Promise<ToolTargetsPage> {
   const window = windowOfQuery(query);
-  const rows = await toolTargetRows(tx, chain, window, query.agent, {
-    toolName: query.toolName,
-    offset: query.offset,
-    limit: query.limit,
-  });
+  const rows = targetRowsJson.parse(
+    await withoutNestedLoops(tx, () =>
+      tx.execute(sql`
+      with ${toolCallsCtes(chain, window, query.agent)}
+      ${targetsSelect({ toolName: query.toolName, offset: query.offset, limit: query.limit })}
+      order by tool_name, pos`),
+    ),
+  );
   const total = rows[0]?.target_count ?? 0;
   const next = query.offset + query.limit;
   return {
