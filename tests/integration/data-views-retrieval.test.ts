@@ -14,6 +14,12 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
+import {
+  pipelineBody,
+  stringList,
+  type KeyValue,
+  type PipelineSpan,
+} from "./pipeline-spans.ts";
 import type {
   EnvironmentCapabilities,
   SignalCapability,
@@ -56,64 +62,33 @@ let counter = 0;
 /** A unique 16-hex id. */
 const uniqueId = () => (++counter).toString(16).padStart(16, "0");
 
-/** One `index.change` event of the index observer: the chunk and its C1. */
+/** One chunk write or delete of an ingestion (`ingest.upsert` / `ingest.delete`): the chunk and its C1. */
 interface IndexChange {
   index: string;
   chunk: string;
   op: "insert" | "update" | "delete";
+  /** ISO 8601 of the end of the span (`YYYY-MM-DDTHH:MM:SS.000000Z`, on the fixture day). */
   observedAt: string;
   sourceId?: string;
   sourceVersion?: string;
 }
 
-/** OTLP request with the `index.change` spans of `events` (baseline `resync`, level N2). */
+/** OTLP request with one ingestion span per entry of `events`: an upsert (insert, update) or a delete of one chunk. */
 function indexBody(events: IndexChange[]) {
-  return {
-    resourceSpans: [
-      {
-        resource: {
-          attributes: [attribute("service.name", "ctxflow-edge-worker")],
-        },
-        scopeSpans: [
-          {
-            scope: { name: "ctxflow.edge.observe" },
-            spans: events.map((e) => {
-              const id = uniqueId();
-              const attrs: Record<string, Attr> = {
-                "ctxflow.observe.level": "N2",
-                "ctxflow.observe.op": e.op,
-                "ctxflow.observe.observed_at": e.observedAt,
-                "ctxflow.observe.poll_interval_s": 10,
-                "ctxflow.observe.event_id": `ev-${id}`,
-                "ctxflow.observe.resync": true,
-                "ctxflow.observe.index": e.index,
-                "ctxflow.observe.chunk_id": e.chunk,
-                ...(e.sourceId === undefined
-                  ? {}
-                  : { "ctxflow.source_id": e.sourceId }),
-                ...(e.sourceVersion === undefined
-                  ? {}
-                  : { "ctxflow.source_version": e.sourceVersion }),
-              };
-              return {
-                traceId: id.padStart(32, "b"),
-                spanId: id,
-                parentSpanId: "",
-                name: "index.change",
-                kind: 1,
-                startTimeUnixNano: nano(DAY, "09:00:00"),
-                endTimeUnixNano: nano(DAY, "09:00:00"),
-                attributes: Object.entries(attrs).map(([k, v]) =>
-                  attribute(k, v),
-                ),
-                status: { code: 0 },
-              };
-            }),
-          },
-        ],
-      },
-    ],
-  };
+  return pipelineBody(
+    ...events.map((e): PipelineSpan => ({
+      name: e.op === "delete" ? "ingest.delete" : "ingest.upsert",
+      service: e.index,
+      trace: ++counter,
+      span: counter,
+      at: e.observedAt.slice(11, 19),
+      ids: [e.chunk],
+      ...(e.sourceId === undefined ? {} : { sourceId: e.sourceId }),
+      ...(e.sourceVersion === undefined
+        ? {}
+        : { sourceVersion: e.sourceVersion }),
+    })),
+  );
 }
 
 /** A turn that searches and gets one scored chunk; the turn starts one second before `time`. */
@@ -124,30 +99,30 @@ function retrievalBody(
   sourceId?: string,
 ) {
   const trace = `7${(++counter).toString().padStart(31, "0")}`;
-  const identity = { "session.id": `s-${trace}`, "user.id": "u-1" };
+  const identity = [
+    attribute("ctxflow.conversation.id", `s-${trace}`),
+    attribute("ctxflow.end_user.id", "u-1"),
+  ];
   const span = (
     id: string,
     name: string,
-    kind: number,
     from: number,
     to: number,
-    attrs: Record<string, Attr>,
+    attributes: KeyValue[],
     parent = "",
   ) => ({
     traceId: trace,
     spanId: id,
     parentSpanId: parent,
     name,
-    kind,
+    kind: 1,
     startTimeUnixNano: nano(day, time, from),
     endTimeUnixNano: nano(day, time, to),
-    attributes: Object.entries(attrs).map(([k, v]) => attribute(k, v)),
+    attributes,
     status: { code: 0 },
   });
   const turn = `a${trace.slice(1, 16)}`;
   const call = `b${trace.slice(1, 16)}`;
-  const mcp = `c${trace.slice(1, 16)}`;
-  const retrieval = `d${trace.slice(1, 16)}`;
   return {
     resourceSpans: [
       {
@@ -156,46 +131,30 @@ function retrievalBody(
           {
             scope: { name: "ctxflow-otel" },
             spans: [
-              span(turn, "agent.turn", 1, -1000, 3000, identity),
+              span(turn, "agent.turn", -1000, 3000, [
+                ...identity,
+                attribute("ctxflow.agent.operation", "invoke"),
+              ]),
               span(
                 call,
                 "agent.tool_call",
-                1,
                 0,
                 2000,
-                {
+                [
                   ...identity,
-                  "tool.name": "search",
-                  "ctxflow.tool.status": "OK",
-                },
-                turn,
-              ),
-              span(
-                mcp,
-                "mcp.tool search",
-                2,
-                100,
-                1900,
-                { "tool.name": "search", "ctxflow.action.status": "OK" },
-                call,
-              ),
-              span(
-                retrieval,
-                "retrieval",
-                1,
-                200,
-                1800,
-                {
-                  "retrieval.documents.0.document.id": chunk,
-                  "retrieval.documents.0.document.score": 0.9,
+                  attribute("ctxflow.tool.name", "search"),
+                  attribute("ctxflow.tool.kind", "retrieval"),
+                  attribute("ctxflow.tool.status", "OK"),
+                  stringList("ctxflow.retrieval.item_ids", [chunk]),
                   ...(sourceId === undefined
-                    ? {}
-                    : {
-                        "retrieval.documents.0.document.metadata":
+                    ? []
+                    : [
+                        stringList("ctxflow.retrieval.item_metadata", [
                           JSON.stringify({ "ctxflow.source_id": sourceId }),
-                      }),
-                },
-                mcp,
+                        ]),
+                      ]),
+                ],
+                turn,
               ),
             ],
           },
@@ -224,7 +183,7 @@ function agentOnlyBody(time: string, day = DAY) {
                 kind: 1,
                 startTimeUnixNano: nano(day, time),
                 endTimeUnixNano: nano(day, time, 3000),
-                attributes: [],
+                attributes: [attribute("ctxflow.agent.operation", "invoke")],
                 status: { code: 0 },
               },
             ],
@@ -339,7 +298,6 @@ const bySource = (a: NeverDocumentRow, b: NeverDocumentRow) =>
 describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () => {
   let a: Tenant;
   let cookieA: string;
-
   beforeAll(async () => {
     a = await seedTenant(admin, "never-a");
     cookieA = await seedSession(admin, a);
@@ -465,45 +423,6 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
         inIndexSince: since,
       },
     ]);
-  });
-
-  it("applies the range: a chunk deleted before `from` is not live in it, and retrievals outside it do not count", async () => {
-    // From 09:00: c5 was deleted at 08:30, so live = c1 c2 c3 c4 f1 (5). Retrieved in range: c1, c3,
-    // ghost. Never: c2 c4 f1 (3).
-    const from = await neverRetrieved(a, cookieA, `?from=${at("09:00:00")}`);
-    expect(from.range.from).toBe("2027-01-15T09:00:00.000Z");
-    expect(from.range.to).toBeNull();
-    expect(from.range.label).toBe("2027-01-15 09:00 UTC to now");
-    expect(from.result.value?.total).toEqual({
-      numerator: 3,
-      denominator: 5,
-      ratio: 3 / 5,
-    });
-
-    // To 10:30 (exclusive): only c1 was retrieved, and its id is in the index (1 of 1), so the
-    // figure is available. Live before 10:30: c1 c2 c3 c4 c5 f1 (6); never: c2 c3 c4 c5 f1 (5).
-    const to = await neverRetrieved(a, cookieA, `?to=${at("10:30:00")}`);
-    expect(to.result.status).toBe("available");
-    expect(to.result.reason).toBeNull();
-    expect(to.result.value?.guard.complete).toBe(true);
-    expect(to.result.value?.guard.matchRate).toEqual({
-      numerator: 1,
-      denominator: 1,
-      ratio: 1,
-    });
-    expect(to.result.value?.total).toEqual({
-      numerator: 5,
-      denominator: 6,
-      ratio: 5 / 6,
-    });
-  });
-
-  it("is unavailable, with no figure, when no chunk is live in the range", async () => {
-    const res = await neverRetrieved(a, cookieA, `?to=${at("07:00:00")}`);
-    expect(res.result.status).toBe("unavailable");
-    expect(res.result.value).toBeNull();
-    expect(res.result.reason).toContain("No live chunks");
-    expect(res.result.unlockedBy).toBeNull();
   });
 
   it("pages with a cursor and rejects a cursor it did not issue", async () => {
@@ -899,5 +818,84 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     const s9 = signalOf(await capabilities(t, cookie), "S9");
     // Its last event is 36 days before the last turn.
     expect(s9).toMatchObject({ state: "active", stoppedDaysAgo: null });
+  });
+});
+
+describe("never-retrieved range (POST /v1/traces, GET .../data/never-retrieved?from&to)", () => {
+  let t: Tenant;
+  let cookie: string;
+  /** The ledger stamps `received_at` on its own clock: the fixture is built on it, not on `DAY`. */
+  let tStart: string;
+  let tMid: string;
+  let beforeIndex: string;
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  beforeAll(async () => {
+    t = await seedTenant(admin, "never-range");
+    cookie = await seedSession(admin, t);
+    const base = Date.now();
+    // The events of `INDEX_EVENTS` moved to the hours before now: 08:00 -> base - 3 h, 08:30 -> base - 2.5 h.
+    const shift = (iso: string) =>
+      new Date(
+        base - 3 * 3_600_000 + (Date.parse(iso) - Date.parse(at("08:00:00"))),
+      ).toISOString();
+    beforeIndex = new Date(base - 4 * 3_600_000).toISOString();
+    await ingest(t, [
+      indexBody(
+        INDEX_EVENTS.map((e) => ({ ...e, observedAt: shift(e.observedAt) })),
+      ),
+    ]);
+    await pause();
+    tStart = new Date().toISOString();
+    await pause();
+    await ingest(t, [retrievalBody("c1", "10:00:00")]);
+    await pause();
+    tMid = new Date().toISOString();
+    await pause();
+    await ingest(t, [
+      retrievalBody("c3", "11:00:00"),
+      retrievalBody("ghost", "11:30:00"),
+    ]);
+  });
+
+  it("applies the range: a chunk deleted before `from` is not live in it, and retrievals received outside it do not count", async () => {
+    // From `tStart` (after the index events and before every retrieval): c5 was deleted before it,
+    // so live = c1 c2 c3 c4 f1 (5). Retrieved in range: c1, c3, ghost. Never: c2 c4 f1 (3).
+    const from = await neverRetrieved(t, cookie, `?from=${tStart}`);
+    expect(from.range.from).toBe(tStart);
+    expect(from.range.to).toBeNull();
+    expect(from.range.label).toBe(
+      `${tStart.slice(0, 10)} ${tStart.slice(11, 16)} UTC to now`,
+    );
+    expect(from.result.value?.total).toEqual({
+      numerator: 3,
+      denominator: 5,
+      ratio: 3 / 5,
+    });
+
+    // To `tMid` (exclusive): only c1 was retrieved, and its id is in the index (1 of 1), so the
+    // figure is available. Live before it: c1 c2 c3 c4 c5 f1 (6); never: c2 c3 c4 c5 f1 (5).
+    const to = await neverRetrieved(t, cookie, `?to=${tMid}`);
+    expect(to.result.status).toBe("available");
+    expect(to.result.reason).toBeNull();
+    expect(to.result.value?.guard.complete).toBe(true);
+    expect(to.result.value?.guard.matchRate).toEqual({
+      numerator: 1,
+      denominator: 1,
+      ratio: 1,
+    });
+    expect(to.result.value?.total).toEqual({
+      numerator: 5,
+      denominator: 6,
+      ratio: 5 / 6,
+    });
+  });
+
+  it("is unavailable, with no figure, when no chunk is live in the range", async () => {
+    const res = await neverRetrieved(t, cookie, `?to=${beforeIndex}`);
+    expect(res.result.status).toBe("unavailable");
+    expect(res.result.value).toBeNull();
+    expect(res.result.reason).toContain("No live chunks");
+    expect(res.result.unlockedBy).toBeNull();
   });
 });

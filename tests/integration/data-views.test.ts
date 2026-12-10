@@ -14,6 +14,7 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
+import { stringList } from "./pipeline-spans.ts";
 import type {
   IndexHealth,
   SourceFreshness,
@@ -82,84 +83,91 @@ let spanCounter = 0;
 /** A unique 16-hex span id. */
 const spanId = () => (++spanCounter).toString(16).padStart(16, "0");
 
-/** OTLP request with the observer spans of `events`, polled every 10 s. */
-function observerBody(events: Observed[]) {
+/**
+ * OTLP request with the ingestion spans of `events`: an index write is `ingest.upsert` (or
+ * `ingest.delete`) with its chunk id; a source read is `ingest.parse`; a source delete is an
+ * `ingest.delete` with no chunk ids. The span ends at the event time.
+ */
+function ingestionBody(events: Observed[]) {
+  const services = [...new Set(events.map((e) => e.name))];
   return {
-    resourceSpans: [
-      {
-        resource: {
-          attributes: [attribute("service.name", "ctxflow-edge-worker")],
-        },
-        scopeSpans: [
-          {
-            scope: { name: "ctxflow.edge.observe" },
-            spans: events.map((e) => {
+    resourceSpans: services.map((service) => ({
+      resource: { attributes: [attribute("service.name", service)] },
+      scopeSpans: [
+        {
+          scope: { name: "ctxflow-otel" },
+          spans: events
+            .filter((e) => e.name === service)
+            .map((e) => {
               const id = spanId();
               const when = `${e.day ?? DAY}T${e.at}.000000Z`;
-              const attrs: Record<string, Attr> = {
-                "ctxflow.observe.level": e.level ?? "N2",
-                "ctxflow.observe.op": e.op,
-                "ctxflow.observe.observed_at": when,
-                "ctxflow.observe.poll_interval_s": 10,
-                "ctxflow.observe.config_version": "fixture@1",
-                "ctxflow.observe.event_id": `ev-${id}`,
-                "ctxflow.observe.version": e.version ?? e.hash ?? "v",
-                ...(e.resync === true
-                  ? { "ctxflow.observe.resync": true }
-                  : {}),
-                ...(e.hash === undefined
-                  ? {}
-                  : { "ctxflow.source_hash": e.hash }),
-                ...(e.kind === "index"
-                  ? {
-                      "ctxflow.observe.index": e.name,
-                      "ctxflow.observe.chunk_id": e.key,
-                      ...(e.sourceId === undefined
-                        ? {}
-                        : { "ctxflow.source_id": e.sourceId }),
-                      ...(e.sourceVersion === undefined
-                        ? {}
-                        : { "ctxflow.source_version": e.sourceVersion }),
-                      ...(e.idMode === undefined
-                        ? {}
-                        : { "ctxflow.id_mode": e.idMode }),
-                      ...(e.textHash === undefined
-                        ? {}
-                        : { "ctxflow.observe.text_hash": e.textHash }),
-                    }
-                  : {
-                      "ctxflow.observe.source": e.name,
-                      "ctxflow.source_id": e.key,
-                    }),
-              };
+              const operation =
+                e.op === "delete"
+                  ? "delete"
+                  : e.kind === "index"
+                    ? "upsert"
+                    : "parse";
               const nano = String(BigInt(Date.parse(when)) * 1_000_000n);
               return {
                 traceId: id.padStart(32, "b"),
                 spanId: id,
                 parentSpanId: "",
-                name: e.kind === "index" ? "index.change" : "source.version",
+                name: `ingest.${operation}`,
                 kind: 1,
-                startTimeUnixNano: nano,
+                startTimeUnixNano: String(BigInt(nano) - 1_000_000_000n),
                 endTimeUnixNano: nano,
-                attributes: Object.entries(attrs).map(([k, v]) =>
-                  attribute(k, v),
-                ),
+                attributes: [
+                  attribute("ctxflow.ingest.operation", operation),
+                  ...(e.kind === "index"
+                    ? [
+                        ...(e.sourceId === undefined
+                          ? []
+                          : [attribute("ctxflow.source_id", e.sourceId)]),
+                        ...(e.sourceVersion === undefined
+                          ? []
+                          : [
+                              attribute(
+                                "ctxflow.source_version",
+                                e.sourceVersion,
+                              ),
+                            ]),
+                        ...(e.hash === undefined || e.op === "delete"
+                          ? []
+                          : [attribute("ctxflow.source_hash", e.hash)]),
+                        ...(e.idMode === undefined
+                          ? []
+                          : [attribute("ctxflow.id_mode", e.idMode)]),
+                        stringList("ctxflow.chunks.ids", [e.key]),
+                        ...(e.textHash === undefined
+                          ? []
+                          : [
+                              stringList("ctxflow.chunks.text_hashes", [
+                                e.textHash,
+                              ]),
+                            ]),
+                      ]
+                    : [
+                        attribute("ctxflow.source_id", e.key),
+                        ...(e.hash === undefined
+                          ? []
+                          : [attribute("ctxflow.source_hash", e.hash)]),
+                        ...(e.version === undefined
+                          ? []
+                          : [attribute("ctxflow.source_version", e.version)]),
+                      ]),
+                ],
                 status: { code: 0 },
               };
             }),
-          },
-        ],
-      },
-    ],
+        },
+      ],
+    })),
   };
 }
 
 /** Posts the observer `events` of an environment and waits until the normalizer has them. */
-async function ingestObserved(
-  tenant: Tenant,
-  events: Observed[],
-): Promise<void> {
-  const res = await postTraces(server, tenant.secret, observerBody(events));
+async function ingestEvents(tenant: Tenant, events: Observed[]): Promise<void> {
+  const res = await postTraces(server, tenant.secret, ingestionBody(events));
   expect(res.status).toBe(200);
   await waitNormalized(admin, tenant);
 }
@@ -310,8 +318,8 @@ let beforeNoise: { health: IndexHealth; sources: SourceFreshness };
 
 beforeAll(async () => {
   main = await account("dv-main");
-  await ingestObserved(main.tenant, INDEX_EVENTS);
-  await ingestObserved(main.tenant, SOURCE_EVENTS);
+  await ingestEvents(main.tenant, INDEX_EVENTS);
+  await ingestEvents(main.tenant, SOURCE_EVENTS);
   beforeNoise = {
     health: await readIndexHealth(main),
     sources: await readSources(main),
@@ -327,9 +335,9 @@ beforeAll(async () => {
     src("doc/a", "delete", "08:40:00"),
     src("doc/z", "insert", "08:20:00", { hash: h("fe") }),
   ];
-  await ingestObserved(otherEnv.tenant, noise);
+  await ingestEvents(otherEnv.tenant, noise);
   otherTenant = await account("dv-other");
-  await ingestObserved(otherTenant.tenant, noise);
+  await ingestEvents(otherTenant.tenant, noise);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -368,25 +376,12 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ["kb-main", "N2", 9, { numerator: 8, denominator: 9, ratio: 8 / 9 }],
     ]);
 
-    // M2: doc/a was re-ingested (c1 became c1x; c2 and c14 kept their ids and emitted nothing):
-    // 2 of its 3 chunks kept their id. doc/c (deterministic): c5 became c5b, c11 kept: 1 of 2.
-    expect(view.idStability.status).toBe("available");
-    expect(
-      view.idStability.value?.map((r) => [
-        r.idMode,
-        r.stability.status,
-        r.stability.value,
-      ]),
-    ).toEqual([
-      ["default", "available", { numerator: 2, denominator: 3, ratio: 2 / 3 }],
-      [
-        "deterministic",
-        "available",
-        { numerator: 1, denominator: 2, ratio: 0.5 },
-      ],
-    ]);
+    // M2 needs the history of an observer, which is not read from the spans: unavailable, never 0 %.
+    expect(view.idStability.status).toBe("unavailable");
+    expect(view.idStability.value).toBeNull();
+    expect(view.idStability.reason).toContain("observer");
 
-    // Changes per day: the resync baseline (c10) is apart, not a change.
+    // Changes per day: a pipeline write has no baseline mark, so c10 is an ordinary insert.
     expect(view.daily.status).toBe("available");
     expect(view.daily.value).toEqual({
       range: {
@@ -395,16 +390,16 @@ describe("GET /api/environments/:id/data/index-health", () => {
         defaulted: false,
         label: "2026-10-20 to 2026-10-22",
       },
-      total: 17,
-      peak: 16,
+      total: 18,
+      peak: 17,
       days: [
         {
           day: "2026-10-20",
-          inserts: 12,
+          inserts: 13,
           updates: 1,
           deletes: 3,
-          total: 16,
-          baselines: 1,
+          total: 17,
+          baselines: 0,
         },
         {
           day: "2026-10-21",
@@ -417,17 +412,10 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ],
     });
 
-    // Lag: measured 0, 10, 30, 40, 60, 60, 60, 120 s; pending: the update of doc/c (never in the
-    // index) and the delete of doc/g (c9 is still live); the N1 change is not measured.
-    expect(view.lag.status).toBe("partial");
-    expect(view.lag.unlockedBy).toContain("ctxflow.source_hash");
-    const lag = view.lag.value;
-    expect(lag?.medianS).toBe(50);
-    expect(lag?.p95S).toBeCloseTo(99, 6);
-    expect(lag?.maxS).toBe(120);
-    expect(lag?.measured).toBe(8);
-    expect(lag?.pending).toEqual({ count: 2, oldestAgeS: 138_600 });
-    expect(lag?.uncertaintyS).toBe(20);
+    // Lag needs the polls of an observer, which are not read from the spans: unavailable.
+    expect(view.lag.status).toBe("unavailable");
+    expect(view.lag.value).toBeNull();
+    expect(view.lag.reason).toContain("Not measured from the pipeline");
   });
 
   it("is not changed by another environment or another tenant", async () => {
@@ -454,7 +442,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
 
   it("is n/a without the index observer (S9), with the integration that unlocks it", async () => {
     const a = await account("dv-s10-only");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       src("doc/a", "insert", "08:00:00", { hash: HA1 }),
     ]);
     const view = await readIndexHealth(a);
@@ -473,7 +461,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
 
   it("is n/a without the source observer (S10) for the lag only", async () => {
     const a = await account("dv-s9-only");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       idx("c1", "insert", "08:00:00", c1("doc/a", HA1, "t1")),
     ]);
     const view = await readIndexHealth(a);
@@ -486,11 +474,9 @@ describe("GET /api/environments/:id/data/index-health", () => {
     expect(view.lag.status).toBe("unavailable");
     expect(view.lag.value).toBeNull();
     expect(view.lag.unlockedBy).toContain("S10");
-    // Nothing was re-ingested: the stability is n/a, never 0 % or 100 %.
-    expect(view.idStability.value?.map((r) => r.stability.value)).toEqual([
-      null,
-      null,
-    ]);
+    // The stability is not read from the spans: unavailable, never 0 % or 100 %.
+    expect(view.idStability.status).toBe("unavailable");
+    expect(view.idStability.value).toBeNull();
   });
 
   it("is n/a in an environment with no observer at all", async () => {
@@ -523,16 +509,17 @@ describe("GET /api/environments/:id/data/sources", () => {
     expect(view.sort).toBe("deleted_indexed_first");
     expect(view.range.label).toBe("2026-10-20 to 2026-10-22");
     expect(view.totals.observed.value).toBe(8);
-    expect(view.totals.changedInRange.value).toBe(7);
+    expect(view.totals.changedInRange.value).toBe(8);
     expect(view.totals.deletedStillIndexed.value).toBe(1);
     expect(view.totals.indexBehind.value).toBe(1);
     // Deleted with live chunks (g), index behind (c), then the newest change first.
     expect(view.items.map(brief)).toEqual([
-      ["doc/g", "kb-git", "delete", "N2", 1, false, true],
+      ["doc/g", "kb-git", "delete", "N1", 1, false, true],
       ["doc/c", "kb-git", "update", "N2", 2, false, false],
       ["doc/b", "kb-git", "update", "N2", 1, true, false],
-      ["doc/e", "kb-git", "delete", "N2", 0, true, false],
-      ["doc/d", "kb-git", "insert", "N2", 1, true, false],
+      ["doc/e", "kb-git", "delete", "N1", 0, true, false],
+      // A source read of an ingestion is always an update (it reads on every run).
+      ["doc/d", "kb-git", "update", "N2", 1, true, false],
     ]);
     expect(view.nextCursor).not.toBeNull();
     const [g] = view.items;
@@ -545,17 +532,16 @@ describe("GET /api/environments/:id/data/sources", () => {
     );
     expect(page2.items.map(brief)).toEqual([
       // N1: the version has no hash, so "index up to date" is unknown (null), not false.
-      ["doc/f", "wiki", "insert", "N1", 0, null, false],
-      ["doc/a", "kb-git", "insert", "N2", 3, true, false],
-      // Only a baseline was seen: no change time.
-      ["doc/h", "kb-git", "insert", "N2", 1, true, false],
+      ["doc/h", "kb-git", "update", "N2", 1, true, false],
+      ["doc/f", "wiki", "update", "N1", 0, null, false],
+      ["doc/a", "kb-git", "update", "N2", 3, true, false],
     ]);
     expect(page2.nextCursor).toBeNull();
     expect(page2.totals).toEqual(view.totals);
-    const [f, , hRow] = page2.items;
+    const [hRow, f] = page2.items;
     expect(f?.indexUpToDate.status).toBe("unavailable");
     expect(f?.indexUpToDate.unlockedBy).toContain("ctxflow.source_hash");
-    expect(hRow?.lastChangedAt).toBeNull();
+    expect(hRow?.lastChangedAt).toBe(`${DAY}T08:00:00.000000Z`);
     expect(hRow?.firstObservedAt).toBe(`${DAY}T08:00:00.000000Z`);
   });
 
@@ -589,7 +575,7 @@ describe("GET /api/environments/:id/data/sources", () => {
 
   it("is n/a in the index columns without the index observer (S9)", async () => {
     const a = await account("dv-src-s10");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       src("doc/a", "insert", "08:00:00", { hash: HA1 }),
     ]);
     const view = await readSources(a);
@@ -616,7 +602,7 @@ describe("GET /api/environments/:id/data/sources", () => {
 
   it("is n/a without the source observer (S10)", async () => {
     const a = await account("dv-src-s9");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       idx("c1", "insert", "08:00:00", c1("doc/a", HA1, "t1")),
     ]);
     const view = await readSources(a);
@@ -631,7 +617,7 @@ describe("GET /api/environments/:id/data/sources", () => {
 
   it("is n/a, never behind or pending, when the index declares no source_hash", async () => {
     const a = await account("dv-no-index-hash");
-    await ingestObserved(a.tenant, [
+    await ingestEvents(a.tenant, [
       idx("c1", "insert", "08:00:00", {
         sourceId: "doc/a",
         sourceVersion: "v1",
@@ -652,6 +638,6 @@ describe("GET /api/environments/:id/data/sources", () => {
     const health = await readIndexHealth(a);
     expect(health.lag.status).toBe("unavailable");
     expect(health.lag.value).toBeNull();
-    expect(health.lag.unlockedBy).toContain("ctxflow.source_hash");
+    expect(health.lag.reason).toContain("Not measured from the pipeline");
   });
 });
