@@ -11,12 +11,7 @@ const MAX_DOC_INDEX = 10_000;
 
 const DOC_INDEX = /^(0|[1-9]\d{0,8})$/;
 
-/**
- * Prefix of the derived attributes the ingest adds to a span: `{prefix}{content key}` holds the
- * plain sha256 (64 lowercase hex) of the text of that content attribute, made before the text is
- * taken off the span (ADR-016). Not a `ctxflow.*` key: those belong to the registry.
- */
-export const DERIVED_HASH_PREFIX = "ctxflow_core.hash.";
+export { DERIVED_HASH_PREFIX } from "./derived-keys";
 
 /** Hex sha256 of a text (the derived hashes, and `ctxflow.retrieval.item_hashes`). */
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -141,12 +136,7 @@ export function isRemoteCall(
   return false;
 }
 
-/**
- * Key of the derived attribute that marks which content attribute the ingest took URL parts from
- * (`url.full` or `http.url`): the parts it added (`url.scheme`, `server.address`, `server.port`,
- * `url.path`) are the core's, not the producer's (ADR-016). Not a `ctxflow.*` key.
- */
-export const DERIVED_URL_SOURCE_KEY = "ctxflow_core.derived.url_source";
+export { DERIVED_URL_SOURCE_KEY } from "./derived-keys";
 
 /** Name of an MCP server that tells nothing about itself (D19). */
 export const UNKNOWN_MCP_SERVER = "Unknown server";

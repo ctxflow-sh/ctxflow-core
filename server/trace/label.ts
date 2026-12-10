@@ -12,9 +12,7 @@ export type LabelSpan = Pick<
   | "endUserRef"
   | "pipelineRef"
   | "stepName"
-  | "stepKind"
   | "turnKind"
-  | "toolName"
   | "toolKind"
   | "agentName"
   | "agentKey"
@@ -137,15 +135,13 @@ function micros(value: string | null): number | null {
 }
 
 /**
- * A pipeline step span: `step_name` set and the kind a user step. The ingest adapters also fill
- * `step_name` (with the span name) on `ingest.*` and `data.write` spans, with `step_kind` `parse`,
- * `chunk`, `embed`, `upsert`, `delete`, `run`, `document` or `data-write`: those are lineage
- * records inside a step, never a step of their own. A user step is `generic` (`ctxflow.step.name`).
+ * A pipeline step span: `step_name` is set. It comes only from `ctxflow.step.name`; an ingest or a record write
+ * span (lineage, `step_kind` `parse`, `upsert`, `data-write`, ...) is a step only if it also carries a step name.
  */
-const isStep = (s: LabelSpan) =>
-  s.stepName !== null && (s.stepKind === null || s.stepKind === "generic");
+const isStep = (s: LabelSpan) => s.stepName !== null;
 const isAgent = (s: LabelSpan) => s.turnKind === "agent";
-const isTool = (s: LabelSpan) => s.toolName !== null || s.toolKind !== null;
+/** A tool call is a span with `ctxflow.tool.kind`; a tool can have no name. */
+const isTool = (s: LabelSpan) => s.toolKind !== null;
 const isLlm = (s: LabelSpan) => s.llmOperation !== null;
 const reportsTokens = (s: LabelSpan) =>
   s.llmTokensIn !== null || s.llmTokensOut !== null;

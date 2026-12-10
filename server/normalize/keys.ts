@@ -46,7 +46,7 @@ export function sourceKeyOf(
  * `artifact.artifact_ref` stores it), the kind (a client declares it) and the hash and label of the
  * version. A hash of a plain value that is a sha256 stays as it is.
  */
-function boundRef(r: ArtifactRefDraft): ArtifactRefDraft {
+export function boundRef(r: ArtifactRefDraft): ArtifactRefDraft {
   return {
     ...r,
     kind: boundKey(r.kind),

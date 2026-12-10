@@ -1,5 +1,5 @@
 // Rebuilds the `span` table (and its child tables) from the ledger, batch by batch. Run it when a release
-// changes an adapter, or for chains that were written before `span` existed. Reads never do this work.
+// changes the projection (`PROJECTION_TAG`), or for chains that were written before `span` existed. Reads never do this work.
 // Usage: pnpm span:rebuild [--environment <id>] [--project <id>] [--all] [--dry-run] [--batch-size <n>]
 // Connects as the app role (CTXFLOW_DATABASE_URL), so row-level security applies to every query.
 import { sql } from "drizzle-orm";
@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import postgres from "postgres";
 import * as schema from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { defaultRegistry } from "../normalize/runner";
+import { PROJECTION_TAG } from "../trace/projection-tag";
 import {
   ensureCursor,
   markProjected,
@@ -25,7 +25,7 @@ const USAGE = `usage: pnpm span:rebuild [options]
   --environment <id>  only this environment
   --project <id>      only this project
   --all               project every chain again from its first event (default: chains behind their ledger head,
-                      or written by other adapter versions, or with an unfinished run)
+                      or written by another projection version, or with an unfinished run)
   --dry-run           list what would be rebuilt and write nothing
   --batch-size <n>    ledger events per transaction (default 1000)`;
 
@@ -222,7 +222,7 @@ async function main(): Promise<number> {
         );
         return fn(tx);
       }),
-    tag: defaultRegistry.versionTag(),
+    tag: PROJECTION_TAG,
     batchSize: options.batchSize,
     all: options.all,
     dry: options.dry,
