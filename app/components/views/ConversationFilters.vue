@@ -30,7 +30,7 @@ import {
 const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */
   issueCounts: IssueCounts | null;
-  agents: { id: number; name: string | null; serviceName: string }[];
+  agents: { id: string; name: string | null; serviceName: string }[];
   /** Filters that cannot be applied because their signal is absent (e.g. end user without S2). */
   disabled?: { user?: boolean };
 }>();

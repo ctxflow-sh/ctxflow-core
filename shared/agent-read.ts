@@ -72,11 +72,12 @@ export interface IssueCounts {
 }
 
 /**
- * A ref in a path: the opaque id of a conversation or a turn (`conversation.ref`, `turn.ref`), the
- * same after a replay. A numeric row id is not a ref: it matches nothing here (404). The web
- * redirects an old numeric URL to its ref (`server/middleware/legacy-id-routes.ts`).
+ * A ref in a path: the id of a conversation or a turn, computed from the spans with no table
+ * behind it (`server/analytics/refs.ts`). A turn ref is `<trace id>-<turn span id>`; a conversation
+ * ref is its key as base64url, which is at most 1368 characters for a 1024-byte key. A numeric row
+ * id is not a ref: it matches nothing here (404).
  */
-const ref = z.string().min(1).max(200);
+const ref = z.string().min(1).max(1400);
 
 /** Params of `GET /api/environments/:environmentId/conversations`. */
 export const environmentParamsSchema = z.object({
@@ -99,9 +100,13 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-/** An agent as the read API names it. */
+/**
+ * An agent as the read API names it. It has no row of its own: `id` is the agent name of
+ * its turn spans, else their agent key (the value of the `agent` filter), `serviceName` the
+ * service of one of them.
+ */
 export interface AgentRef {
-  id: number;
+  id: string;
   serviceName: string;
   name: string | null;
 }
