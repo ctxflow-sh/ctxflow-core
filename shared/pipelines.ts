@@ -1,7 +1,7 @@
 /**
- * Contract of the pipeline runs (7-3): the list, and the detail of one run with its steps. A run is a
- * `pipeline` the application declared (`declared`) or the steps of a trace that declared none (`trace`).
- * Nothing here carries content: names, ids, counts and states.
+ * Contract of the pipeline runs: the list, and the detail of one run with its steps. A run is a
+ * pipeline id the application declared on its spans. Nothing here carries content: names, ids,
+ * counts and states.
  */
 import { z } from "zod";
 import { metricsQuerySchema } from "./metrics";
@@ -12,7 +12,7 @@ import type { SpanLink } from "./trace-read";
 
 /** Largest page of runs. */
 const MAX_RUN_PAGE_SIZE = 50;
-/** Steps names a summary lists, and children and calls a detail lists. */
+/** Steps names a summary lists, and children a detail lists. */
 export const RUN_STEP_NAMES_SHOWN = 3;
 export const MAX_RUN_CHILDREN = 50;
 export const MAX_STEP_CALLS = 50;
@@ -22,7 +22,7 @@ export const MAX_RUN_STEPS = 2000;
 /** Params of `GET .../pipelines/:runRef`. */
 export const runParamsSchema = z.object({
   environmentId: z.string().min(1),
-  runRef: z.string().min(1).max(200),
+  runRef: z.string().min(1).max(256),
 });
 
 /** Largest text of a filter value (a name, a worker, a step name, an artifact id). */
@@ -106,11 +106,8 @@ export interface PipelineFacets {
 }
 
 export interface PipelineRunSummary {
-  /** Ref for the URL: a stable id of the pipeline, or the trace id for a run of a trace. */
+  /** Ref for the URL: the pipeline id the application declared (`ctxflow.pipeline.id`). */
   ref: string;
-  kind: "declared" | "trace";
-  /** Hashed ref of the trace of a run of kind `trace`; null for a declared run (it can cover several traces). */
-  traceRef: string | null;
   /** Name the application declared; null when none (the view composes one from `stepNames`). */
   name: string | null;
   /** The run that started this one, when it is in the environment. */

@@ -45,7 +45,7 @@ const props = defineProps<{
   /** Ref of a chunk open on load (deep link). */
   openChunk?: string | null;
   /** Id of a call open on load (deep link). */
-  openCall?: number | null;
+  openCall?: string | null;
   /** The texts of the turn (ADR-014): undefined while loading, null when they failed; absent: not shown. */
   text?: { value: TurnText | null | undefined };
 }>();

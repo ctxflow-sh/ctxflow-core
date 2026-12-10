@@ -16,6 +16,7 @@ import type {
   StepSummary,
   WriteStepView,
 } from "#shared/call-operations";
+import { UNNAMED_TOOL } from "#shared/agent-read";
 import type { SpanLink } from "#shared/trace-read";
 import {
   ACCESS_BASIS_VALUES,
@@ -32,6 +33,7 @@ import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { RETRIEVAL_SPAN } from "../semconv/generated";
 import { latestVersionOf } from "../trace/sql";
+import { twinClients } from "./call-pairing";
 import { inChain } from "./slice";
 import type { LabeledTrace } from "./trace-labels";
 
@@ -309,22 +311,22 @@ export async function readTurnCalls(
   const carriers = rows.filter(
     (r) => r.transportDialect === "model" || r.transportDialect === "mcp",
   );
-  // The call of each tool row: its pair id, else the client row that holds a server row.
-  const clients = tools.filter(
-    (t) => t.toolSide === "client" && t.pairId === null,
+  // The call of each tool row: its pair id, else the client row that holds a server row (the
+  // shared rule of `call-pairing.ts`).
+  const twins = twinClients(
+    tools.map((t) => ({
+      spanId: t.spanId,
+      name: t.toolName ?? UNNAMED_TOOL,
+      side: t.toolSide === "server" ? "server" : "client",
+      pairId: t.pairId,
+      startedAt: microsOf(t.startedAt),
+      endedAt: microsOf(t.endedAt),
+    })),
   );
-  const groupOf = (t: SpanRow): string => {
-    if (t.pairId !== null) return `pair:${t.pairId}`;
-    if (t.toolSide === "server") {
-      const holder = clients
-        .filter((c) => c.toolName === t.toolName && c !== t && contains(c, t))
-        .sort(
-          (x, y) => (microsOf(y.startedAt) ?? 0) - (microsOf(x.startedAt) ?? 0),
-        )[0];
-      if (holder !== undefined) return `span:${holder.spanId}`;
-    }
-    return `span:${t.spanId}`;
-  };
+  const groupOf = (t: SpanRow): string =>
+    t.pairId !== null
+      ? `pair:${t.pairId}`
+      : `span:${twins.get(t.spanId) ?? t.spanId}`;
   const groupByTool = new Map(tools.map((t) => [t.spanId, groupOf(t)]));
 
   const operations: TurnOperationRow[] = rows.flatMap((r) => {

@@ -122,7 +122,8 @@ function remoteTurn(
         to: 1_000 * (i + 1) + 800,
         attrs: {
           ...identity,
-          "tool.name": c.tool,
+          "ctxflow.tool.name": c.tool,
+          "ctxflow.tool.kind": "tool",
           "ctxflow.tool.status": c.status,
         },
       },
@@ -133,7 +134,11 @@ function remoteTurn(
         kind: 2,
         from: 1_000 * (i + 1) + 100,
         to: 1_000 * (i + 1) + 700,
-        attrs: { "tool.name": c.tool, "ctxflow.action.status": c.status },
+        attrs: {
+          "ctxflow.tool.name": c.tool,
+          "ctxflow.tool.kind": "tool",
+          "ctxflow.action.status": c.status,
+        },
       },
     );
   });
@@ -173,7 +178,11 @@ function localTurn(n: number, hour: number, userId: string, session: string) {
         kind: 1,
         from: 1_000,
         to: 2_000,
-        attrs: { "openinference.span.kind": "TOOL", "tool.name": "lookup" },
+        attrs: {
+          "openinference.span.kind": "TOOL",
+          "ctxflow.tool.name": "lookup",
+          "ctxflow.tool.kind": "tool",
+        },
       },
     ],
   );

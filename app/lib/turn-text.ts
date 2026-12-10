@@ -51,8 +51,8 @@ const NOT_SHOWN: TextValue = { ...NOT_RECEIVED, state: "not_shown" };
 export function callTexts(
   text: TurnText,
   rows: readonly CallRow[],
-): Map<number, CallTexts> {
-  const byCall = new Map<number, ToolCallText>(
+): Map<string, CallTexts> {
+  const byCall = new Map<string, ToolCallText>(
     text.toolCalls.map((c) => [c.toolCallId, c]),
   );
   // A call past the cap of the response is "not shown", never "not received".

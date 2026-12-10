@@ -52,6 +52,7 @@ import {
   validCursorTime,
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
+import { callTwinsSql } from "./call-pairing";
 import { conversationRefOf, turnRefOf } from "./refs";
 import { presentSignals, unavailableReason } from "./metrics";
 import {
@@ -145,14 +146,13 @@ function callsCtes(
       where ${narrow} and tool_kind is not null
       order by trace_id, span_id, seq desc)`,
     // A server row with no pair id joins the innermost client row of the same name that contains it.
-    sql`twin as materialized (
-      select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
-      from tool_rows s
-      join tool_rows c on c.trace_id = s.trace_id and c.tool_name = s.tool_name
-        and c.tool_side = 'client' and c.pair_id is null and c.span_id <> s.span_id
-        and c.started_at <= s.started_at and c.ended_at >= s.ended_at
-      where s.tool_side = 'server' and s.pair_id is null
-      order by s.trace_id, s.span_id, c.started_at desc, c.span_id)`,
+    callTwinsSql("twin", "tool_rows", {
+      name: "tool_name",
+      side: "tool_side",
+      pairId: "pair_id",
+      startedAt: "started_at",
+      endedAt: "ended_at",
+    }),
     sql`keyed as materialized (
       select r.*, (case when r.pair_id is not null then 'pair:' || r.pair_id
                         else 'span:' || coalesce(t.client_span_id, r.span_id) end) as call_key

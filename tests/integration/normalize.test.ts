@@ -217,7 +217,7 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
     });
 
-    it(`${name}: M3-M5, C6 and the omissions match the spike (HTTP API, signed-in user)`, async () => {
+    it(`${name}: M3-M5 and the omissions without observers match the spike (HTTP API, signed-in user)`, async () => {
       const t = tenantOf();
       const cookie = await seedSession(admin, t);
       const base = `/api/environments/${t.environmentId}`;
@@ -226,7 +226,9 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         cookie,
         `${base}/metrics`,
       );
+      // C6 and `stale_context` come from observer events, which have no producer any more: not checked.
       for (const [id, metric] of Object.entries(usage.metrics)) {
+        if (id === "C6") continue;
         const got = metrics.metrics.find((m) => m.id === id);
         if ("unavailable" in metric) {
           expect([id, got?.status]).toEqual([id, "unavailable"]);
@@ -240,26 +242,13 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         }
       }
 
-      const c6 = metrics.metrics.find((m) => m.id === "C6");
-      if (usage.c6Coverage !== undefined) {
-        // C6 is never a false 0: the coverage says what it leaves out (M12).
-        expect({
-          status: c6?.status,
-          total: c6?.coverage?.total,
-          known: c6?.coverage?.known,
-          ambiguous: c6?.coverage?.ambiguous,
-          unknown: Object.fromEntries(
-            (c6?.coverage?.unknown ?? []).map((u) => [u.reasonCode, u.count]),
-          ),
-        }).toEqual(usage.c6Coverage);
-      }
-
       const summary = await getJson<OmissionSummary>(
         server,
         cookie,
         `${base}/omissions/summary`,
       );
       for (const [kind, count] of Object.entries(usage.omissions)) {
+        if (kind === "stale_context") continue;
         const got = summary.kinds.find((k) => k.kind === kind);
         if (typeof count === "number") {
           expect([kind, got?.status, got?.count]).toEqual([
@@ -285,7 +274,7 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
             cookie,
             `${base}/conversations?limit=100`,
           )
-        ).items.map((c) => [c.id, c.key]),
+        ).items.map((c) => [c.ref, c.key]),
       );
       const perConversation: Record<
         string,
@@ -299,7 +288,7 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
           `${base}/omissions?limit=100${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
         );
         for (const o of page.items) {
-          const key = keyOf.get(o.conversationId ?? -1);
+          const key = keyOf.get(o.conversationRef ?? "");
           if (key === undefined)
             throw new Error("omission without conversation");
           const kinds = (perConversation[key] ??= {});
@@ -307,7 +296,15 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         }
         cursor = page.nextCursor;
       } while (cursor !== null);
-      expect(perConversation).toEqual(usage.byConversation);
+      const expectedByConversation = Object.fromEntries(
+        Object.entries(usage.byConversation).flatMap(([key, kinds]) => {
+          const kept = Object.fromEntries(
+            Object.entries(kinds).filter(([kind]) => kind !== "stale_context"),
+          );
+          return Object.keys(kept).length === 0 ? [] : [[key, kept]];
+        }),
+      );
+      expect(perConversation).toEqual(expectedByConversation);
     });
 
     it(`${name}: tool calls by side match the spike`, async () => {
@@ -604,7 +601,7 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
     const incremental = await snapshot(tenant);
 
     // 5-5: the refs are the ids of the links. Read them over the API, check them against the SQL
-    // formula of migration 0051 (the backfill of existing rows), and keep them over the rebuild.
+    // rule of the refs, and keep them over the rebuild.
     const cookie = await seedSession(admin, tenant);
     const base = `/api/environments/${tenant.environmentId}`;
     const refsOf = async () => {
@@ -628,13 +625,13 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
     };
     const before = await refsOf();
     const [migrated] = await admin<{ conversation: string; turn: string }[]>`
-      select
-        translate(encode(substring(sha256(convert_to(c.environment_id, 'UTF8') || decode('00', 'hex')
-          || convert_to(c.conversation_key, 'UTF8')) from 1 for 16), 'base64'), '+/=', '-_') as conversation,
-        t.trace_id || '-' || t.root_span_id as turn
+      select c.conversation_key as conversation, t.trace_id || '-' || t.root_span_id as turn
       from conversation c join turn t on t.conversation_id = c.id
       where c.environment_id = ${tenant.environmentId}`;
-    expect(before.conversation.ref).toBe(migrated?.conversation);
+    // A conversation ref is its key as base64url; a turn ref is `<trace>-<turn span>`.
+    expect(before.conversation.ref).toBe(
+      Buffer.from(migrated?.conversation ?? "", "utf8").toString("base64url"),
+    );
     expect(before.turn.ref).toBe(migrated?.turn);
 
     await resetDerived(admin, tenant);
@@ -644,7 +641,7 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
     expect(await snapshot(tenant)).toEqual(incremental);
 
     const after = await refsOf();
-    expect(after.conversation.id).not.toBe(before.conversation.id);
+    expect(after.conversation.id).toBe(before.conversation.id);
     expect(after.conversation.ref).toBe(before.conversation.ref);
     expect(after.turn.ref).toBe(before.turn.ref);
     expect(
