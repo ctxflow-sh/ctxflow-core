@@ -6,7 +6,8 @@
  * function of the database: the caller opens the tenant transaction (`withEnvironment`).
  */
 import { sourceTitles } from "./display-facts";
-import { and, count, eq, inArray, max, sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
+import { z } from "zod";
 import { UNNAMED_TOOL, type AgentRef } from "#shared/agent-read";
 import {
   SIGNAL_CATALOG,
@@ -48,8 +49,8 @@ import {
 import { lastEventBySide } from "#shared/environment-status";
 import { OMISSION_CATALOG } from "#shared/omissions";
 import { buildCapabilities } from "#shared/signal-capabilities";
-import { agent, toolCall, turn } from "../db/schema";
-import { requireTurnRef, turnRefs } from "./refs";
+import { turnRefOf } from "./refs";
+import { activityPredicate } from "../trace/sql";
 import type { LedgerContext } from "../ledger";
 import { canReadKeys } from "../utils/environment-status";
 import type { TenantContext } from "../utils/require-permission";
@@ -66,15 +67,8 @@ import {
   signalRows,
   unavailableWhy,
 } from "./metrics";
-import {
-  inChain,
-  logicalCallKey,
-  logicalToolCall,
-  RETRIEVAL_SPAN_SQL,
-  sliceFilters,
-} from "./slice";
-import { countedOmission } from "./omissions";
-import { omission } from "./views";
+import { agentRefOf } from "./slice";
+import { NO_RETRIEVAL_ROW, windowTurnCtes } from "./turn-sql";
 
 const DAY_MS = 86_400_000;
 
@@ -96,25 +90,6 @@ const FIGURE_IDS: readonly HealthFigureId[] = [
   "context-delivered",
   "index-lag",
 ];
-
-/** Event time of a turn, the expression of the index `turn_occurred_idx`. */
-const occurredAt = sql`coalesce(${turn.startedAt}, ${turn.endedAt}, ${turn.createdAt})`;
-
-/** Turns at or after `at` (`op` `>=`) or before it (`<`); the time is sent as text, cast in SQL. */
-function occurredBound(op: ">=" | "<", at: Date | string): SQL {
-  const iso = new Date(at).toISOString();
-  return op === ">="
-    ? sql`${occurredAt} >= ${iso}::timestamptz`
-    : sql`${occurredAt} < ${iso}::timestamptz`;
-}
-
-/** `from` inclusive and `to` exclusive on the event time of the turn. */
-function turnRange(query: HealthQuery): SQL[] {
-  return [
-    ...(query.from === undefined ? [] : [occurredBound(">=", query.from)]),
-    ...(query.to === undefined ? [] : [occurredBound("<", query.to)]),
-  ];
-}
 
 /** A ratio figure from a numerator and a denominator; nothing to count is `unavailable`, not 0 %. */
 function ratioFigure(
@@ -150,7 +125,17 @@ function metricFigure(
     : available(value);
 }
 
-/** Turns in the range, and per UTC day for the sparkline (ending at `to`, else at the newest turn). */
+const turnsRow = z.object({
+  n: z.coerce.number(),
+});
+const dayRow = z.object({ day: z.string(), n: z.coerce.number() });
+const lastRow = z.object({ at: z.string().nullable() });
+
+/**
+ * Turns in the range, and per UTC day for the sparkline (ending at `to`, else at the newest turn).
+ * Turns are those of `windowTurnCtes` (step turns are not counted); the range bounds the time the
+ * spans were received, the days are the start of the turn.
+ */
 async function turnsOf(
   tx: TenantTx,
   chain: LedgerContext,
@@ -160,23 +145,20 @@ async function turnsOf(
   byDay: HealthSummary["turnsByDay"];
   lastTurnAt: Date | null;
 }> {
-  const range = turnRange(query);
-  const where = [...inChain(turn, chain), ...range];
-  const inRange = range.length === 0 ? sql`true` : and(...range);
-  // One scan of the environment's turns: the count in the range and the newest of all time.
-  const [row] = await tx
-    .select({
-      n: sql`count(*) filter (where ${inRange})`.mapWith(Number),
-      newest: sql`max(${occurredAt}) filter (where ${inRange})`.mapWith(
-        turn.startedAt,
-      ),
-      last: sql`max(${occurredAt})`.mapWith(turn.startedAt),
-    })
-    .from(turn)
-    .where(and(...inChain(turn, chain)));
-  const total = row?.n ?? 0;
+  const [totalRow] = await tx.execute(
+    sql`with ${windowTurnCtes(chain, query)} select count(*) as n from turns`,
+  );
+  const total = turnsRow.parse(totalRow).n;
+  // The newest activity span of the environment: one probe of index I1 in descending order.
+  const [lastSpan] = await tx.execute(sql`
+    select s.started_at::text as at from span s
+    where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+      and s.environment_id = ${chain.environmentId} and ${activityPredicate}
+    order by s.received_at desc limit 1`);
+  const last = lastRow.parse(lastSpan ?? { at: null }).at;
+  const lastTurnAt = last === null ? null : new Date(last);
   // The sparkline ends at `to`; with only `from` (a preset), today; with no range, the newest turn.
-  let end = row?.newest ?? new Date();
+  let end = lastTurnAt ?? new Date();
   if (query.to !== undefined) end = new Date(Date.parse(query.to) - 1);
   else if (query.from !== undefined) end = new Date();
   const lastDay = Date.UTC(
@@ -185,32 +167,32 @@ async function turnsOf(
     end.getUTCDate(),
   );
   const firstDay = lastDay - (TURNS_SPARK_DAYS - 1) * DAY_MS;
-  const day = sql<string>`to_char(${occurredAt} at time zone 'UTC', 'YYYY-MM-DD')`;
   const rows =
     total === 0
       ? []
-      : await tx
-          .select({ day, n: count() })
-          .from(turn)
-          .where(
-            and(
-              ...where,
-              occurredBound(">=", new Date(firstDay)),
-              occurredBound("<", new Date(lastDay + DAY_MS)),
-            ),
-          )
-          .groupBy(day);
-  const counts = new Map(rows.map((r) => [r.day, r.n]));
+      : await tx.execute(sql`
+          with ${windowTurnCtes(chain, {
+            from: new Date(firstDay).toISOString(),
+            to: new Date(lastDay + DAY_MS).toISOString(),
+          })}
+          select to_char(t.started_at at time zone 'UTC', 'YYYY-MM-DD') as day, count(*) as n
+          from turns t
+          where t.started_at >= ${new Date(firstDay).toISOString()}::timestamptz
+            and t.started_at < ${new Date(lastDay + DAY_MS).toISOString()}::timestamptz
+          group by 1`);
+  const counts = new Map(
+    rows.map((r) => dayRow.parse(r)).map((r) => [r.day, r.n]),
+  );
   const byDay = Array.from({ length: TURNS_SPARK_DAYS }, (_, i) => {
     const key = new Date(firstDay + i * DAY_MS).toISOString().slice(0, 10);
     return { day: key, turns: counts.get(key) ?? 0 };
   });
-  return { total, byDay, lastTurnAt: row?.last ?? null };
+  return { total, byDay, lastTurnAt };
 }
 
 /**
  * Logical calls in the range, a client and server pair counting once: the tool calls (see
- * `isToolCall`) or, with `tool` false, the others (generic retrieval, rerank). Every call is in
+ * `isToolCallSpan`) or, with `tool` false, the others (generic retrieval, rerank). Every call is in
  * one of the two.
  */
 async function logicalCalls(
@@ -219,17 +201,19 @@ async function logicalCalls(
   query: HealthQuery,
   tool: boolean,
 ): Promise<number> {
-  const calls = tx
-    .select({ one: sql`1`.as("one") })
-    .from(toolCall)
-    .innerJoin(turn, eq(turn.id, toolCall.turnId))
-    .where(and(...inChain(toolCall, chain), ...turnRange(query)))
-    .groupBy(toolCall.turnId, logicalCallKey)
-    .having(tool ? logicalToolCall : sql`not ${logicalToolCall}`)
-    .as("calls");
-  const [row] = await tx.select({ n: count() }).from(calls);
-  return row?.n ?? 0;
+  const [row] = await tx.execute(sql`
+    with ${windowTurnCtes(chain, query)},
+    g as (select bool_or(c.is_tool) as tool from calls c group by c.trace_id, c.turn_span, c.lkey)
+    select count(*) as n from g where tool = ${tool}`);
+  return turnsRow.parse(row).n;
 }
+
+const agentCountRow = z.object({
+  agent: z.string().nullable(),
+  agent_name: z.string().nullable(),
+  agent_service: z.string().nullable(),
+  n: z.coerce.number(),
+});
 
 /** Turns without retrieval per agent (`no_retrieval` omissions), most first. */
 async function noRetrievalByAgent(
@@ -237,80 +221,73 @@ async function noRetrievalByAgent(
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<{ agent: AgentRef | null; turns: number }[]> {
-  const rows = await tx
-    .select({ agentId: omission.agentId, n: count() })
-    .from(omission)
-    .where(
-      and(
-        ...sliceFilters(omission, chain, query),
-        eq(omission.kind, "no_retrieval"),
-        countedOmission,
-      ),
-    )
-    .groupBy(omission.agentId);
-  const ids = rows.flatMap((r) => (r.agentId === null ? [] : [r.agentId]));
-  const agents =
-    ids.length === 0
-      ? []
-      : await tx
-          .select({
-            id: agent.id,
-            serviceName: agent.serviceName,
-            name: agent.name,
-          })
-          .from(agent)
-          .where(and(...inChain(agent, chain), inArray(agent.id, ids)));
-  const byId = new Map(agents.map((a) => [a.id, a]));
+  const rows = await tx.execute(sql`
+    with ${windowTurnCtes(chain, query)}
+    select t.agent, min(t.agent_name) as agent_name, min(t.agent_service) as agent_service, count(*) as n
+    from tstat t where ${NO_RETRIEVAL_ROW} and not t.has_action group by t.agent`);
   return rows
+    .map((r) => agentCountRow.parse(r))
     .map((r) => ({
-      agent: r.agentId === null ? null : (byId.get(r.agentId) ?? null),
+      agent:
+        r.agent === null
+          ? null
+          : agentRefOf(r.agent, r.agent_service, r.agent_name),
       turns: r.n,
     }))
     .sort((a, b) => b.turns - a.turns);
 }
+
+const failedRow = z.object({
+  tool: z.string(),
+  calls: z.coerce.number(),
+  trace_id: z.string(),
+  span: z.string(),
+  trace_turn: z.boolean(),
+});
 
 /** Failed logical calls per tool (`tool_failed` omissions), with the newest turn, most first. */
 async function failedByTool(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
-): Promise<{ tool: string; calls: number; turnId: number; turnRef: string }[]> {
+): Promise<{ tool: string; calls: number; turnRef: string }[]> {
   // The name of a logical call: its tool-call row first, then its server row, as in the Tools view (`actions.ts`).
-  const tool = sql<string>`(select c.tool_name from ${toolCall} c where c.id = any(${omission.toolCallIds}) order by (c.tool_name = ${UNNAMED_TOOL}), (coalesce(c.kind, 'tool') = 'tool' or (c.kind = 'retrieval' and c.tool_name <> ${RETRIEVAL_SPAN_SQL})) desc, (c.side = 'server') desc, c.id limit 1)`;
-  const rows = await tx
-    .select({
-      tool,
-      calls: count(),
-      turnId: max(omission.turnId),
-    })
-    .from(omission)
-    .where(
-      and(
-        ...sliceFilters(omission, chain, query),
-        eq(omission.kind, "tool_failed"),
-        sql`${tool} is not null`,
-      ),
-    )
-    // Group by the first select column: repeating the parametrized sub-select makes Postgres reject the grouping (42803).
-    .groupBy(sql`1`);
-  const refs = await turnRefs(
-    tx,
-    chain,
-    rows.flatMap((r) => (r.turnId === null ? [] : [r.turnId])),
-  );
+  const rows = await tx.execute(sql`
+    with ${windowTurnCtes(chain, query)},
+    failed as (
+      select c.trace_id, t.ref_span, t.trace_turn, t.started_at,
+             (array_agg(c.name order by (c.name = ${UNNAMED_TOOL}), c.is_tool desc, (c.side = 'server') desc, c.id))[1] as tool
+      from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
+      group by c.trace_id, c.turn_span, t.ref_span, t.trace_turn, t.started_at, c.lkey
+      having bool_or(c.status = 'error') and bool_or(c.is_tool))
+    select f.tool, count(*) as calls,
+           (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1] as trace_id,
+           (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1] as span,
+           (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1] as trace_turn
+    from failed f group by f.tool`);
+  // The turn span of a trace turn is the trace's earliest parentless span, which need not be an
+  // activity span: it is looked up for the one row of each tool, after the narrowing.
+  const roots = new Map<string, string>();
+  for (const r of rows.map((x) => failedRow.parse(x))) {
+    if (!r.trace_turn) continue;
+    const [root] = await tx.execute(sql`
+      select s.span_id from span s
+      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId} and s.trace_id = ${r.trace_id}
+      order by (s.parent_span_id is not null), s.started_at nulls last, s.span_id limit 1`);
+    const id = z.object({ span_id: z.string() }).safeParse(root);
+    if (id.success) roots.set(r.trace_id, id.data.span_id);
+  }
   return rows
-    .flatMap((r) =>
-      r.turnId === null
-        ? []
-        : [
-            {
-              tool: r.tool,
-              calls: r.calls,
-              turnId: r.turnId,
-              turnRef: requireTurnRef(refs, r.turnId),
-            },
-          ],
-    )
+    .map((r) => failedRow.parse(r))
+    .map((r) => ({
+      tool: r.tool,
+      calls: r.calls,
+      turnRef: turnRefOf({
+        traceId: r.trace_id,
+        spanId: roots.get(r.trace_id) ?? r.span,
+      }),
+    }))
     .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
 }
 
@@ -320,16 +297,12 @@ async function failedRetrievals(
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<number> {
-  const [row] = await tx
-    .select({ n: count() })
-    .from(omission)
-    .where(
-      and(
-        ...sliceFilters(omission, chain, query),
-        eq(omission.kind, "retrieval_failed"),
-      ),
-    );
-  return row?.n ?? 0;
+  const [row] = await tx.execute(sql`
+    with ${windowTurnCtes(chain, query)},
+    g as (select bool_or(c.is_tool) as tool from calls c group by c.trace_id, c.turn_span, c.lkey
+          having bool_or(c.status = 'error'))
+    select count(*) as n from g where not tool`);
+  return turnsRow.parse(row).n;
 }
 
 /** Signals active over the signals this version collects, and the stopped ones. */

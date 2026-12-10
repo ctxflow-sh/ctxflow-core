@@ -203,8 +203,8 @@ function clearFilter(): void {
   setFilter({});
 }
 
-/** The turn page opens the call (`?call=`): the id of an action is a tool call id. */
-const turnTo = (row: { turnRef: string; id: number }) => ({
+/** The turn page opens the call (`?call=`): the id of an action is the hashed span ref of its head row (`TurnToolCall.spanRef`). */
+const turnTo = (row: { turnRef: string; id: string }) => ({
   path: env.pathOf(`turns/${row.turnRef}`),
   query: { call: String(row.id) },
 });

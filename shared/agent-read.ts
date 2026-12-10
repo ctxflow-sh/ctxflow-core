@@ -130,8 +130,9 @@ export interface ConversationTopics {
 export const TOPICS_SHOWN = 2;
 
 export interface ConversationSummary {
-  id: number;
-  /** Stable id for URLs and the read API paths: the same after a replay, unlike `id`. */
+  /** The conversation ref (the same as `ref`): a key for lists. */
+  id: string;
+  /** Stable id for URLs and the read API paths: the conversation key as base64url. */
   ref: string;
   /** The conversation id as emitted by the instrumentation. */
   key: string;
@@ -168,11 +169,13 @@ export interface ConversationPage extends Page<ConversationSummary> {
 }
 
 export interface TurnSummary {
-  id: number;
-  /** Stable id for URLs and the read API paths: `<trace_id>-<root_span_id>`, the same after a replay. */
+  /** The turn ref (the same as `ref`): a key for lists. */
+  id: string;
+  /** Stable id for URLs and the read API paths: `<trace_id>-<turn_span_id>`. */
   ref: string;
-  conversationId: number | null;
-  /** Order inside the conversation. */
+  /** Ref of the conversation the turn belongs to; null when it names none. */
+  conversationRef: string | null;
+  /** 1-based order inside the conversation; null for a turn with no conversation. */
   seq: number | null;
   traceId: string;
   startedAt: string | null;
@@ -224,8 +227,9 @@ export interface ContextItemView {
 }
 
 export interface ToolCallView {
-  id: number;
-  /** Span id of the call: with the turn ref and the item rank it names an item in the same way after a replay (`id` does not). */
+  /** The span id of the call: unique inside the turn. */
+  id: string;
+  /** Span id of the call: with the turn ref and the item rank it names an item. */
   spanRef: string;
   /** The received span of the call, for the trace explorer. */
   span: SpanLink;

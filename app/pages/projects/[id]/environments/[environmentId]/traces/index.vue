@@ -24,7 +24,7 @@ import PaginationBar from "@/components/views/PaginationBar.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { formatDateTime } from "@/lib/format";
-import { errorStatus } from "@/lib/errors";
+import { errorCode, errorStatus } from "@/lib/errors";
 
 const view = await useEnvironmentView();
 useHead({ title: () => `Traces · ${view.environment.name} · ctxflow` });
@@ -467,7 +467,18 @@ const order = computed(
         class="h-16 w-full"
     /></template>
     <template v-else-if="error"
-      ><p v-if="errorStatus(error) === 503" class="text-sm text-destructive">
+      ><p
+        v-if="errorCode(error) === 'sort_window_too_long'"
+        class="text-sm text-destructive"
+        data-testid="trace-sort-window-error"
+      >
+        This sort needs a received window of at most 1 day. Narrow the window or
+        sort by newest.
+      </p>
+      <p
+        v-else-if="errorStatus(error) === 503"
+        class="text-sm text-destructive"
+      >
         This view took too long. Narrow the received window and retry.
       </p>
       <ViewError what="the telemetry" @retry="refresh()"
