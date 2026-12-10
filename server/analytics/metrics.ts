@@ -71,7 +71,7 @@ async function sums(
       select (not t.has_unlinked and not exists (
                select 1 from calls c join span_document d on d.span_id = c.id
                where c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span and not d.verifiable)) as ok
-      from tstat t where (not t.trace_turn or t.has_client)${agentFilter("t", query)})
+      from tstat t where not t.trace_turn${agentFilter("t", query)})
     select (select count(*) filter (where has_items) from m3) as m3_n, (select count(*) from m3) as m3_d,
            (select count(*) filter (where linked) from m4) as m4_n, (select count(*) from m4) as m4_d,
            (select count(*) filter (where ok) from m5) as m5_n, (select count(*) from m5) as m5_d`);

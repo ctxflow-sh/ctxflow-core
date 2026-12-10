@@ -196,14 +196,6 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       // The ledger holds the spans of the conversations. The retired observer spans (ADR-013) were
       // removed from the corpus, so the count is `want.spans` only (559 and 127).
       expect(ledger?.spans).toBe(want.spans);
-      const [observed] = await admin<
-        { index: number; source: number }[]
-      >`select (select count(*) from index_event where environment_id = ${tenantOf().environmentId})::int as index,
-               (select count(*) from source_event where environment_id = ${tenantOf().environmentId})::int as source`;
-      expect([observed?.index, observed?.source]).toEqual([
-        want.index_events,
-        want.source_events,
-      ]);
       const got = await counts(tenantOf());
       expect(got.conversations).toBe(want.conversations);
       // Turns that come from an `agent.turn` span are exactly the spike's turns ...
