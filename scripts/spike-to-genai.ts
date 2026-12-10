@@ -8,7 +8,8 @@
  * Mapping, by span name:
  * - `agent.turn`: `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name` = the `service.name` of
  *   the resource (the spike has no other agent identity).
- * - `agent.tool_call`: `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` from `tool.name`.
+ * - `agent.tool_call` (a remote MCP client call): span kind CLIENT, `mcp.method.name=tools/call`,
+ *   `gen_ai.tool.name` from `tool.name`. The spike has no pair id, so no `mcp.session.id`.
  * - `mcp.tool <name>`: `mcp.method.name=tools/call`, `gen_ai.tool.name` from `tool.name`.
  * - `ingest.<op>`: `ctxflow.ingest.operation=<op>` (OpenTelemetry has no ingestion convention).
  * - Retrieval spans (OpenInference), conversation (`session.id`, `gen_ai.conversation.id`), user
@@ -27,6 +28,7 @@ interface KeyValue {
 }
 interface Span {
   name: string;
+  kind?: number;
   attributes: KeyValue[];
 }
 interface Request {
@@ -56,7 +58,9 @@ function stringOf(attrs: KeyValue[], key: string): string | undefined {
 
 /** The standard keys a span gets, by its (spike) name. */
 function added(span: Span, service: string | undefined): KeyValue[] {
-  const tool = stringOf(span.attributes, "tool.name");
+  const tool =
+    stringOf(span.attributes, "tool.name") ??
+    stringOf(span.attributes, "gen_ai.tool.name");
   if (span.name === "agent.turn") {
     return [
       str("gen_ai.operation.name", "invoke_agent"),
@@ -65,7 +69,7 @@ function added(span: Span, service: string | undefined): KeyValue[] {
   }
   if (span.name === "agent.tool_call") {
     return [
-      str("gen_ai.operation.name", "execute_tool"),
+      str("mcp.method.name", "tools/call"),
       ...(tool === undefined ? [] : [str("gen_ai.tool.name", tool)]),
     ];
   }
@@ -88,6 +92,12 @@ function translate(requests: Request[]): Request[] {
       const service = stringOf(rs.resource.attributes, "service.name");
       for (const ss of rs.scopeSpans) {
         for (const span of ss.spans) {
+          if (span.name === "agent.tool_call") {
+            span.kind = 3;
+            span.attributes = span.attributes.filter(
+              (a) => a.key !== "gen_ai.operation.name",
+            );
+          }
           const have = new Set(span.attributes.map((a) => a.key));
           const extra = added(span, service).filter((a) => !have.has(a.key));
           span.attributes = [

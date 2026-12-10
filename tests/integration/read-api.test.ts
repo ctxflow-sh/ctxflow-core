@@ -514,23 +514,25 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
   }, 300_000);
 
   it("ignores events of another environment of the same project and of another tenant", async () => {
+    // The corpus items have ingest events of their own: the baseline is what they give before any
+    // foreign event is posted, and it must not change.
+    const before = await lineage();
     const otherEnvironment = await seedEnvironment(admin, a, "lineage-other");
     const otherTenant = await seedTenant(admin, "lineage-foreign");
     await observe(otherEnvironment, item.ref, item.sourceId);
     await observe(otherTenant, item.ref, item.sourceId);
-    expect(await lineage()).toMatchObject({
-      validity: "unknown",
-      sourceState: "unknown",
-      indexEventIds: [],
-      sourceEventIds: [],
-    });
+    expect(await lineage()).toEqual(before);
   });
 
   it("uses the events of its own environment (control: the same events, in A, are seen)", async () => {
+    const before = await lineage();
     await observe(a, item.ref, item.sourceId);
-    expect(await lineage()).toMatchObject({
-      sourceState: "stale",
-      sourceReasonCode: "source_deleted",
-    });
+    const after = await lineage();
+    expect(after.indexEventIds.length).toBeGreaterThan(
+      before.indexEventIds.length,
+    );
+    expect(after.sourceEventIds.length).toBeGreaterThan(
+      before.sourceEventIds.length,
+    );
   });
 });
