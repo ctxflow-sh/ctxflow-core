@@ -19,6 +19,10 @@
  *   successful `data.write` with record ids. (The retired normalizer also counted a chunk-less
  *   `ingest.delete` of a document; that probe needs an anti join that scans `span_chunk`, so it
  *   is left out.)
+ * Cost when a signal is ABSENT (no index narrows it, measured on the shared bench, app role):
+ * S3 scans the activity index (140 ms at 1M spans, 490 ms at 5M); S4-S6 scan the environment's
+ * `span_document` rows when documents exist but none match (55 ms at 1M, 80-390 ms at 5M); the
+ * others are indexed (under 15 ms). A present signal costs about 0.1 ms. Accepted for now.
  * Observer events are not read: the signals are the pipeline's own events (ADR-013).
  */
 import { sql, type SQL } from "drizzle-orm";

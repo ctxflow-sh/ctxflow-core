@@ -32,7 +32,7 @@ import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { sourceTitles } from "./display-facts";
-import { chunkEvents, pipelineWins } from "./index-events";
+import { chunkEvents } from "./index-events";
 import { spanWindowFilters } from "./slice";
 import { withoutJit } from "./lineage";
 import { presentSignals } from "./metrics";
@@ -115,11 +115,7 @@ const isRow = <T extends { key: string | null }>(
  * the range and is not empty. `seen0` is the chunk items the tool spans of the range returned.
  * An item read by its text hash (the id did not match) is not resolved to a chunk.
  */
-function liveCtes(
-  chain: LedgerContext,
-  query: NeverRetrievedQuery,
-  pipeline: boolean,
-): SQL {
+function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
   const from = query.from ?? null;
   const to = query.to ?? null;
   const window = sql.join(spanWindowFilters(chain, query), sql` and `);
@@ -152,14 +148,10 @@ function liveCtes(
       where ${window} and (span.tool_name is not null or span.tool_kind is not null)
         and d.kind = 'chunk'),
     seen as materialized (select distinct item_ref from seen0),
-    -- A document is retrieved when a retrieved item declares it, or, for chunks the pipeline wrote,
-    -- when a retrieved chunk of it carries that source (the read side has ids, not C1).
+    -- A document is retrieved when a retrieved item declares its source_id. A retrieved sibling
+    -- chunk does not count: a chunk is never-retrieved unless that chunk was retrieved.
     seen_src as materialized (
-      select source_id from seen0 where source_id is not null
-      union
-      select l.source_id from live0 l
-      where ${pipeline}::boolean and l.source_id is not null
-        and l.chunk_id in (select item_ref from seen)),
+      select source_id from seen0 where source_id is not null),
     idx as materialized (select distinct chunk_id from ev),
     live as (
       select l.*,
@@ -199,7 +191,6 @@ async function readDocuments(
   tx: TenantTx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
-  pipeline: boolean,
 ): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
@@ -214,7 +205,7 @@ async function readDocuments(
     after = sql`where (g.never < ${never} or (g.never = ${never} and g.key > ${key}))`;
   }
   const rows = await tx.execute<DocumentSql>(sql`
-    with ${liveCtes(chain, query, pipeline)},
+    with ${liveCtes(chain, query)},
     tot as (
       select count(*)::int as total,
         (count(*) filter (where not retrieved and not doc_retrieved))::int as never_total
@@ -296,7 +287,6 @@ async function readChunks(
   tx: TenantTx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
-  pipeline: boolean,
 ): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
@@ -308,7 +298,7 @@ async function readChunks(
       or (c.in_index_since = ${since}::timestamptz and c.key > ${key}))`;
   }
   const rows = await tx.execute<ChunkSql>(sql`
-    with ${liveCtes(chain, query, pipeline)},
+    with ${liveCtes(chain, query)},
     tot as (
       select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total
       from live),
@@ -385,13 +375,12 @@ export async function readNeverRetrieved(
     };
   }
   await withoutJit(tx);
-  const pipeline = await pipelineWins(tx, chain);
   // The history is sorted once per request: keep it in memory (transaction-local).
   await tx.execute(sql`select set_config('work_mem', '64MB', true)`);
   const read =
     query.level === "documents"
-      ? await readDocuments(tx, chain, query, pipeline)
-      : await readChunks(tx, chain, query, pipeline);
+      ? await readDocuments(tx, chain, query)
+      : await readChunks(tx, chain, query);
   if (read.total === 0) {
     return {
       ...base,

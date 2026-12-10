@@ -81,7 +81,7 @@ function indexBody(events: IndexChange[]) {
       service: e.index,
       trace: ++counter,
       span: counter,
-      at: e.observedAt.slice(11, 19),
+      at: e.observedAt,
       ids: [e.chunk],
       ...(e.sourceId === undefined ? {} : { sourceId: e.sourceId }),
       ...(e.sourceVersion === undefined

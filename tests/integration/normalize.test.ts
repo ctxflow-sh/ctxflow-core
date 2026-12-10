@@ -217,10 +217,21 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         cookie,
         `${base}/metrics`,
       );
-      // The spike pinned C6 from observer events, which have no producer any more (ADR-013). These
-      // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it: never a false 0.
+      // The spike pinned C6 from observer events, which have no producer any more (ADR-013). C6 is
+      // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (S10), and
+      // its 71 retrieved items all have a known source state (current, N2) with none stale. The other
+      // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it.
       for (const [id, metric] of Object.entries(usage.metrics)) {
         const got = metrics.metrics.find((m) => m.id === id);
+        if (id === "C6" && name === "ctxobs") {
+          expect([id, got?.status, got?.numerator, got?.denominator]).toEqual([
+            id,
+            "available",
+            0,
+            71,
+          ]);
+          continue;
+        }
         if (id === "C6") {
           expect([id, got?.status, got?.numerator]).toEqual([
             id,
@@ -249,8 +260,17 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       );
       for (const [kind, count] of Object.entries(usage.omissions)) {
         if (kind === "stale_context") {
-          // The same reason as C6: no source reads, so the kind is unavailable and counts nothing.
+          // The same as C6: `ctxobs` has source reads, so the kind is available and finds none
+          // stale; the other fixtures have none, so it is unavailable and counts nothing.
           const stale = summary.kinds.find((k) => k.kind === kind);
+          if (name === "ctxobs") {
+            expect([kind, stale?.status, stale?.count]).toEqual([
+              kind,
+              "available",
+              0,
+            ]);
+            continue;
+          }
           expect([kind, stale?.status, stale?.count]).toEqual([
             kind,
             "unavailable",
