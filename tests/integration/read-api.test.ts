@@ -443,14 +443,19 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
   let a: Tenant;
   let cookieA: string;
   let turnRef: string;
-  let item: { ref: string; sourceId: string };
+  let item: { ref: string; sourceId: string; retrievedAt: number };
 
   /**
    * Posts the pipeline events of a deleted source and of its deleted chunk to the environment of `t`,
-   * dated in the year 2000 (before any retrieval of the fixture): an `ingest.delete` of the chunk and
+   * dated one millisecond before the retrieval of `item` (after the ingest events of its source): an `ingest.delete` of the chunk and
    * one of the source.
    */
-  async function observe(t: Tenant, chunk: string, sourceId: string) {
+  async function observe(
+    t: Tenant,
+    chunk: string,
+    sourceId: string,
+    retrievedAt: number,
+  ) {
     const body = pipelineBody(
       {
         name: "ingest.delete",
@@ -470,12 +475,12 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
         sourceId,
       },
     );
-    const year2000 = String(Date.parse("2000-01-01T00:00:00Z") * 1_000_000);
+    const deletedAt = String((retrievedAt - 1) * 1_000_000);
     for (const rs of body.resourceSpans) {
       for (const ss of rs.scopeSpans) {
         for (const sp of ss.spans) {
-          sp.startTimeUnixNano = year2000;
-          sp.endTimeUnixNano = year2000;
+          sp.startTimeUnixNano = deletedAt;
+          sp.endTimeUnixNano = deletedAt;
         }
       }
     }
@@ -500,8 +505,9 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
     a = await ingestFixture(admin, server, "ctxobs");
     cookieA = await seedSession(admin, a);
     const rows = await admin<
-      { turn_ref: string; item_ref: string; source_id: string }[]
-    >`select t.trace_id || '-' || t.span_id as turn_ref, d.item_ref, d.declared ->> 'ctxflow.source_id' as source_id
+      { turn_ref: string; item_ref: string; source_id: string; at_ms: string }[]
+    >`select t.trace_id || '-' || t.span_id as turn_ref, d.item_ref, d.declared ->> 'ctxflow.source_id' as source_id,
+        floor(extract(epoch from c.started_at) * 1000)::text as at_ms
       from span_document d join span c on c.id = d.span_id
         join span t on t.trace_id = c.trace_id and t.environment_id = c.environment_id and t.turn_kind = 'agent'
       where c.environment_id = ${a.environmentId} and d.kind = 'chunk'
@@ -510,25 +516,31 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
     const row = rows[0];
     if (row === undefined) throw new Error("no chunk with a source id");
     turnRef = row.turn_ref;
-    item = { ref: row.item_ref, sourceId: row.source_id };
+    item = {
+      ref: row.item_ref,
+      sourceId: row.source_id,
+      retrievedAt: Number(row.at_ms),
+    };
   }, 300_000);
 
   it("ignores events of another environment of the same project and of another tenant", async () => {
+    // The corpus items have ingest events of their own: the baseline is what they give before any
+    // foreign event is posted, and it must not change.
+    const before = await lineage();
     const otherEnvironment = await seedEnvironment(admin, a, "lineage-other");
     const otherTenant = await seedTenant(admin, "lineage-foreign");
-    await observe(otherEnvironment, item.ref, item.sourceId);
-    await observe(otherTenant, item.ref, item.sourceId);
-    expect(await lineage()).toMatchObject({
-      validity: "unknown",
-      sourceState: "unknown",
-      indexEventIds: [],
-      sourceEventIds: [],
-    });
+    await observe(otherEnvironment, item.ref, item.sourceId, item.retrievedAt);
+    await observe(otherTenant, item.ref, item.sourceId, item.retrievedAt);
+    expect(await lineage()).toEqual(before);
   });
 
   it("uses the events of its own environment (control: the same events, in A, are seen)", async () => {
-    await observe(a, item.ref, item.sourceId);
-    expect(await lineage()).toMatchObject({
+    const before = await lineage();
+    await observe(a, item.ref, item.sourceId, item.retrievedAt);
+    const after = await lineage();
+    // A deletion between the last ingest event and the retrieval makes the item stale.
+    expect(before.sourceState).toBe("current");
+    expect(after).toMatchObject({
       sourceState: "stale",
       sourceReasonCode: "source_deleted",
     });

@@ -1,6 +1,7 @@
 /**
  * Environment analytics (M07 T6): M3, M4 and M5 of an environment, as numerator and denominator
- * (P8), from the SQL views of migration 0021 (derived tables only). A metric whose signals
+ * (P8), from `span` and its child tables (SQL over the window turn set of `turn-sql.ts`; C6 from
+ * `lineage.ts`). A metric whose signals
  * (S1-S11, `environment_signal`) are missing is `unavailable`, never 0. Pure function of the
  * database: no state, the caller opens the tenant transaction (`withTenant`, with the project).
  */
@@ -23,7 +24,7 @@ import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
 import { c6Aggregate, type C6Aggregate } from "./lineage";
 import { environmentSignal } from "../db/schema";
 import { inChain } from "./slice";
-import { agentFilter, windowTurnCtes } from "./turn-sql";
+import { agentFilter, windowTurnCtes, withoutNestedLoops } from "./turn-sql";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
@@ -56,7 +57,8 @@ async function sums(
   query: MetricsQuery,
 ): Promise<Map<string, Sum>> {
   const result = new Map<string, Sum>();
-  const rows = await tx.execute(sql`
+  const rows = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
     m3 as (
       select bool_or(exists (select 1 from span_document d where d.span_id = c.id and d.identified)) as has_items
@@ -67,14 +69,19 @@ async function sums(
       from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
       where true${agentFilter("c", query)}
       group by c.trace_id, c.turn_span, c.lkey having bool_or(c.side = 'server') and bool_or(c.is_tool)),
+    -- Turns with an item that cannot be verified: found once from the calls, then joined.
+    unverified as (
+      select distinct c.trace_id, c.turn_span
+      from calls c join span_document d on d.span_id = c.id
+      where c.turn_span is not null and not d.verifiable),
     m5 as (
-      select (not t.has_unlinked and not exists (
-               select 1 from calls c join span_document d on d.span_id = c.id
-               where c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span and not d.verifiable)) as ok
-      from tstat t where (not t.trace_turn or t.has_client)${agentFilter("t", query)})
+      select (not t.has_unlinked and u.trace_id is null) as ok
+      from tstat t left join unverified u on u.trace_id = t.trace_id and u.turn_span = t.turn_span
+      where not t.trace_turn${agentFilter("t", query)})
     select (select count(*) filter (where has_items) from m3) as m3_n, (select count(*) from m3) as m3_d,
            (select count(*) filter (where linked) from m4) as m4_n, (select count(*) from m4) as m4_d,
-           (select count(*) filter (where ok) from m5) as m5_n, (select count(*) from m5) as m5_d`);
+           (select count(*) filter (where ok) from m5) as m5_n, (select count(*) from m5) as m5_d`),
+  );
   const row = sumsRow.parse(rows[0]);
   result.set("M3", { numerator: row.m3_n, denominator: row.m3_d });
   result.set("M4", { numerator: row.m4_n, denominator: row.m4_d });
@@ -135,14 +142,21 @@ async function c6Result(
   const top = coverage.unknown[0];
   return {
     ...base,
-    status: left === 0 ? "available" : "partial",
+    status: left === 0 && !coverage.truncated ? "available" : "partial",
     numerator: stale,
     denominator,
     ratio: stale / denominator,
     reason:
-      left === 0
-        ? null
-        : `C6 is known for ${coverage.known} of ${coverage.total} items (${coverage.unknown.reduce((n, u) => n + u.count, 0)} unknown, ${coverage.ambiguous} ambiguous)`,
+      [
+        left === 0
+          ? null
+          : `C6 is known for ${coverage.known} of ${coverage.total} items (${coverage.unknown.reduce((n, u) => n + u.count, 0)} unknown, ${coverage.ambiguous} ambiguous)`,
+        coverage.truncated
+          ? `The range holds more retrieved items than C6 evaluates: only the newest ${coverage.total} are counted`
+          : null,
+      ]
+        .filter((x) => x !== null)
+        .join(". ") || null,
     unlockedBy: top?.unlockedBy ?? null,
     coverage,
   };

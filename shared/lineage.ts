@@ -265,6 +265,8 @@ export interface C6Coverage {
   knownByLevel: Record<ObserverLevel, number>;
   /** Sources with at least one known item, over the sources the retrieved items name. */
   sources: { known: number; retrieved: number };
+  /** True when the slice held more items than the read evaluates: the newest ones are counted, the older ones are not. */
+  truncated: boolean;
 }
 
 /** Why C6 cannot be shown (no known item) and what unlocks it; null when it can. */

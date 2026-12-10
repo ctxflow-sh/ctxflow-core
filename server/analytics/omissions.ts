@@ -34,6 +34,7 @@ import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
 import {
   c6Aggregate,
+  c6Availability,
   evaluateItems,
   withoutJit,
   type C6Scope,
@@ -41,7 +42,14 @@ import {
 } from "./lineage";
 import { anyRetrievalCall, presentSignals, unavailableWhy } from "./metrics";
 import { agentTurnSpan } from "./slice";
-import { agentFilter, NO_RETRIEVAL_ROW, windowTurnCtes } from "./turn-sql";
+import { activityPredicate } from "../trace/sql";
+import {
+  agentFilter,
+  NO_RETRIEVAL_CANDIDATE,
+  NO_RETRIEVAL_ROW,
+  windowTurnCtes,
+  withoutNestedLoops,
+} from "./turn-sql";
 import {
   callFailed,
   callKindOf,
@@ -96,8 +104,7 @@ async function scopeC6(
 ): Promise<Unavailable | null | undefined> {
   const spec = OMISSION_CATALOG.stale_context;
   if (!wanted || spec.requires.some((s) => !present.has(s))) return undefined;
-  const agg = await c6Aggregate(tx, chain, scope);
-  return c6Unavailable(agg.coverage);
+  return c6Availability(tx, chain, scope);
 }
 
 /** The kinds left out, each with its reason. */
@@ -150,7 +157,7 @@ async function agentRetrieves(
 interface StaleItem {
   itemRef: string;
   callSpanId: string;
-  reasonCode: string;
+  reasonCode: keyof typeof LINEAGE_REASON_TEXT;
   seqs: number[];
 }
 
@@ -327,9 +334,7 @@ function omissionsOfTurn(
       kind: "stale_context",
       subject: s.itemRef,
       reasonCode: s.reasonCode,
-      reason:
-        LINEAGE_REASON_TEXT[s.reasonCode as keyof typeof LINEAGE_REASON_TEXT] ??
-        s.reasonCode,
+      reason: LINEAGE_REASON_TEXT[s.reasonCode],
       confidence: "high",
       evidence: {
         toolCallIds: [s.callSpanId],
@@ -472,7 +477,8 @@ async function sliceCounts(
   const out = new Map<OmissionKind, number>();
   const wanted = kinds.filter((k) => k !== "stale_context");
   if (wanted.length === 0) return out;
-  const rows = await tx.execute(sql`
+  const rows = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
     failed as (
       select bool_or(c.is_tool) as tool from calls c where true${agentFilter("c", query)}
@@ -480,7 +486,8 @@ async function sliceCounts(
     select 'no_retrieval' as kind, count(*) as n from tstat t
       where ${NO_RETRIEVAL_ROW} and not t.has_action${agentFilter("t", query)}
     union all select 'tool_failed', count(*) from failed where tool
-    union all select 'retrieval_failed', count(*) from failed where not tool`);
+    union all select 'retrieval_failed', count(*) from failed where not tool`),
+  );
   for (const r of rows.map((x) => countRow.parse(x))) {
     const kind = wanted.find((k) => k === r.kind);
     if (kind !== undefined) out.set(kind, r.n);
@@ -560,6 +567,17 @@ function decodePosition(cursor: string): Position {
   return { at, trace, turn, kind, subject };
 }
 
+/** Slices of the list: the first one is a day wide and doubles, up to four days, while it finds nothing. */
+const SLICE_START_SECONDS = 86_400;
+const SLICE_MAX_SECONDS = 4 * 86_400;
+/** Candidate reads one page may make before it returns a short page with the cursor of where it stopped. */
+const MAX_SCANS = 6;
+
+const boundsRow = z.object({
+  lo: z.string().nullable(),
+  hi: z.string().nullable(),
+});
+
 const candidateRow = z.object({
   trace_id: z.string(),
   turn_span: z.string().nullable(),
@@ -574,7 +592,8 @@ const afterInTurn = (o: Omission, p: Position): boolean =>
  * Omissions of the environment `chain`, newest turn first (turn time, trace, turn span, then kind and
  * subject), filtered by kind, window and agent. Unavailable kinds are left out and listed apart. The
  * candidate turns come from SQL (`tstat`); each is then read from its labelled trace, so the rows
- * are exact; a turn with nothing to list costs one read, bounded by 20 batches.
+ * are exact. One call reads at most {@link MAX_SCANS} candidate batches; when they run out it returns the
+ * items found with the cursor of where it stopped (a short page, never a lost one).
  */
 export async function listOmissions(
   tx: TenantTx,
@@ -602,7 +621,7 @@ export async function listOmissions(
     return { items: [], nextCursor: null, unavailable };
   const conditions: SQL[] = [];
   if (available.includes("no_retrieval"))
-    conditions.push(sql`${NO_RETRIEVAL_ROW}`);
+    conditions.push(sql`${NO_RETRIEVAL_CANDIDATE}`);
   if (
     available.includes("tool_failed") ||
     available.includes("retrieval_failed")
@@ -614,23 +633,12 @@ export async function listOmissions(
     query.cursor === undefined ? null : decodePosition(query.cursor);
   const items: Omission[] = [];
   const positions: Position[] = [];
-  let cursorAt: { at: string | null; trace: string; turn: string } | null =
-    after;
-  for (let batch = 0; batch < 20 && items.length <= query.limit; batch++) {
-    const keyset =
-      cursorAt === null
-        ? sql``
-        : cursorAt.at === null
-          ? sql` and (t.started_at is null and (t.trace_id, coalesce(t.turn_span, '')) <= (${cursorAt.trace}, ${cursorAt.turn}))`
-          : sql` and (t.started_at is null or (t.started_at, t.trace_id, coalesce(t.turn_span, '')) <= (${cursorAt.at}::timestamptz, ${cursorAt.trace}, ${cursorAt.turn}))`;
-    const rows = await tx.execute(sql`
-      with ${windowTurnCtes(chain, query)}
-      select t.trace_id, t.turn_span, t.started_at::text as at from tstat t
-      where (${sql.join(conditions, sql` or `)})${agentFilter("t", query)}${keyset}
-      order by t.started_at desc nulls last, t.trace_id desc, coalesce(t.turn_span, '') desc
-      limit 100`);
-    const cands = rows.map((r) => candidateRow.parse(r));
-    if (cands.length === 0) break;
+
+  /**
+   * Reads the turns of `cands` and adds their omissions to the page. The turns arrive newest first,
+   * so the page is in order; the turn of the cursor keeps only the rows after it.
+   */
+  async function take(cands: z.infer<typeof candidateRow>[]): Promise<void> {
     const traces = await loadDetailTraces(
       tx,
       chain,
@@ -678,22 +686,153 @@ export async function listOmissions(
         positions.push({ ...key, kind: o.kind, subject: md5(o.subject) });
       }
     }
-    const tail = cands.at(-1)!;
-    cursorAt = {
-      at: tail.at,
-      trace: tail.trace_id,
-      turn: tail.turn_span ?? "",
-    };
-    if (cands.length < 100) break;
+  }
+
+  // Narrow first: the list walks the window by SLICES of turn start time, newest first. A slice
+  // reads the traces that have an activity span in it, completes them (the whole trace inside the
+  // window) and keeps the turns that start in the slice, so no turn is read twice and the cost of
+  // one slice does not depend on the size of the window. The slice doubles while it finds nothing.
+  const chainWhere = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}${query.from === undefined ? sql`` : sql` and s.received_at >= ${query.from}::timestamptz`}${query.to === undefined ? sql`` : sql` and s.received_at < ${query.to}::timestamptz`}`;
+  const [bounds] = await tx.execute(sql`
+    select min(s.started_at)::text as lo, max(s.started_at)::text as hi from span s
+    where ${chainWhere} and ${activityPredicate}`);
+  const range = boundsRow.parse(bounds ?? { lo: null, hi: null });
+  /** `strict` leaves out the cursor turn itself; the first read of a page keeps it. */
+  type Keyset = {
+    at: string | null;
+    trace: string;
+    turn: string;
+    strict: boolean;
+  };
+  const keysetOf = (k: Keyset | null, inSlice: boolean): SQL => {
+    if (k === null) return sql``;
+    const op = k.strict ? sql`<` : sql`<=`;
+    if (k.at === null)
+      return sql` and (t.trace_id, coalesce(t.turn_span, '')) ${op} (${k.trace}, ${k.turn})`;
+    // In a dated slice every row has a start time: the tuple compares the whole position.
+    return inSlice
+      ? sql` and (t.started_at, t.trace_id, coalesce(t.turn_span, '')) ${op} (${k.at}::timestamptz, ${k.trace}, ${k.turn})`
+      : sql``;
+  };
+  const candidates = async (
+    traces: readonly string[],
+    slice: SQL,
+    keyset: Keyset | null,
+  ) =>
+    // A slice is a page read: nested loops stay on, `act` is narrowed to its traces and carries every
+    // column the CTEs read, so nothing joins back to `span`.
+    (
+      await tx.execute(sql`
+        with ${windowTurnCtes(chain, query, traces)}
+        select t.trace_id, t.turn_span, t.started_at::text as at from tstat t
+        where (${sql.join(conditions, sql` or `)})${agentFilter("t", query)} and ${slice}${keysetOf(keyset, true)}
+        order by t.started_at desc nulls last, t.trace_id desc, coalesce(t.turn_span, '') desc
+        limit 100`)
+    ).map((r) => candidateRow.parse(r));
+  const tracesOf = async (slice: SQL): Promise<string[]> =>
+    (
+      await tx.execute(sql`
+        select distinct s.trace_id from span s
+        where ${chainWhere} and ${activityPredicate} and ${slice}`)
+    ).map((r) => z.object({ trace_id: z.string() }).parse(r).trace_id);
+
+  /** The position that says "everything from here down is still to read". */
+  let resume: Position | null = null;
+  let scans = 0;
+  const inDatedStage = after === null || after.at !== null;
+  if (inDatedStage && range.hi !== null && range.lo !== null) {
+    // The first slice ends just after the cursor (the cursor turn is read again for its later rows).
+    const [start] = await tx.execute(
+      after?.at == null
+        ? sql`select (${range.hi}::timestamptz + interval '1 microsecond')::text as hi`
+        : sql`select (${after.at}::timestamptz + interval '1 microsecond')::text as hi`,
+    );
+    let hi = z.object({ hi: z.string() }).parse(start).hi;
+    let width = SLICE_START_SECONDS;
+    let keyset: Keyset | null =
+      after === null || after.at === null
+        ? null
+        : { at: after.at, trace: after.trace, turn: after.turn, strict: false };
+    while (items.length <= query.limit) {
+      const [floor] = await tx.execute(
+        sql`select (${hi}::timestamptz <= ${range.lo}::timestamptz) as done`,
+      );
+      if (z.object({ done: z.boolean() }).parse(floor).done) break;
+      if (scans >= MAX_SCANS) {
+        resume = { at: hi, trace: "", turn: "", kind: "", subject: "" };
+        break;
+      }
+      const [lowRow] = await tx.execute(
+        sql`select (${hi}::timestamptz - ${width}::float8 * interval '1 second')::text as lo`,
+      );
+      const lo = z.object({ lo: z.string() }).parse(lowRow).lo;
+      const slice = sql`t.started_at >= ${lo}::timestamptz and t.started_at < ${hi}::timestamptz`;
+      const traces = await tracesOf(
+        sql`s.started_at >= ${lo}::timestamptz and s.started_at < ${hi}::timestamptz`,
+      );
+      while (traces.length > 0) {
+        const cands = await candidates(traces, slice, keyset);
+        scans++;
+        if (cands.length > 0) await take(cands);
+        if (cands.length < 100 || items.length > query.limit) break;
+        const tail = cands[cands.length - 1]!;
+        if (scans >= MAX_SCANS) {
+          // Budget spent inside a slice: the cursor is the last turn read, with no row after it.
+          resume = {
+            at: tail.at,
+            trace: tail.trace_id,
+            turn: tail.turn_span ?? "",
+            kind: "\uffff",
+            subject: "",
+          };
+          break;
+        }
+        keyset = {
+          at: tail.at,
+          trace: tail.trace_id,
+          turn: tail.turn_span ?? "",
+          strict: true,
+        };
+      }
+      if (items.length > query.limit || resume !== null) break;
+      hi = lo;
+      keyset = null;
+      width = Math.min(width * 2, SLICE_MAX_SECONDS);
+    }
+  }
+  // Turns with no start time come last.
+  const reachedEnd = resume === null && items.length <= query.limit;
+  if (reachedEnd) {
+    let keyset: Keyset | null =
+      after !== null && after.at === null
+        ? { at: null, trace: after.trace, turn: after.turn, strict: false }
+        : null;
+    const slice = sql`t.started_at is null`;
+    const traces = await tracesOf(sql`s.started_at is null`);
+    while (traces.length > 0 && items.length <= query.limit) {
+      const cands = await candidates(traces, slice, keyset);
+      if (cands.length > 0) await take(cands);
+      if (cands.length < 100) break;
+      const tail = cands[cands.length - 1]!;
+      keyset = {
+        at: null,
+        trace: tail.trace_id,
+        turn: tail.turn_span ?? "",
+        strict: true,
+      };
+    }
   }
   const page = items.slice(0, query.limit);
   const lastOnPage = positions[page.length - 1];
+  // A full page continues after its last row. A page cut short by the slice budget continues at
+  // the slice where the read stopped: a short page is fine, a lost page is not.
+  const nextPosition =
+    items.length > query.limit && lastOnPage !== undefined
+      ? lastOnPage
+      : resume;
   return {
     items: page,
-    nextCursor:
-      items.length > query.limit && lastOnPage !== undefined
-        ? encodePosition(lastOnPage)
-        : null,
+    nextCursor: nextPosition === null ? null : encodePosition(nextPosition),
     unavailable,
   };
 }

@@ -193,18 +193,9 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       const [ledger] = await admin<
         { spans: number }[]
       >`select count(*)::int as spans from evidence_event where environment_id = ${tenantOf().environmentId} and kind = 'span'`;
-      // The ledger holds the spans of the conversations and the observer spans (M12 T8).
-      expect(ledger?.spans).toBe(
-        want.spans + want.index_events + want.source_events,
-      );
-      const [observed] = await admin<
-        { index: number; source: number }[]
-      >`select (select count(*) from index_event where environment_id = ${tenantOf().environmentId})::int as index,
-               (select count(*) from source_event where environment_id = ${tenantOf().environmentId})::int as source`;
-      expect([observed?.index, observed?.source]).toEqual([
-        want.index_events,
-        want.source_events,
-      ]);
+      // The ledger holds the spans of the conversations. The retired observer spans (ADR-013) were
+      // removed from the corpus, so the count is `want.spans` only (559 and 127).
+      expect(ledger?.spans).toBe(want.spans);
       const got = await counts(tenantOf());
       expect(got.conversations).toBe(want.conversations);
       // Turns that come from an `agent.turn` span are exactly the spike's turns ...
@@ -226,10 +217,19 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         cookie,
         `${base}/metrics`,
       );
-      // C6 and `stale_context` come from observer events, which have no producer any more: not checked.
+      // The spike pinned C6 from observer events, which have no producer any more (ADR-013). These
+      // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it: never a false 0.
       for (const [id, metric] of Object.entries(usage.metrics)) {
-        if (id === "C6") continue;
         const got = metrics.metrics.find((m) => m.id === id);
+        if (id === "C6") {
+          expect([id, got?.status, got?.numerator]).toEqual([
+            id,
+            "unavailable",
+            null,
+          ]);
+          expect(got?.reason).toContain("S10 Source reads");
+          continue;
+        }
         if ("unavailable" in metric) {
           expect([id, got?.status]).toEqual([id, "unavailable"]);
           expect(got?.reason).toContain(metric.unavailable);
@@ -248,7 +248,17 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         `${base}/omissions/summary`,
       );
       for (const [kind, count] of Object.entries(usage.omissions)) {
-        if (kind === "stale_context") continue;
+        if (kind === "stale_context") {
+          // The same reason as C6: no source reads, so the kind is unavailable and counts nothing.
+          const stale = summary.kinds.find((k) => k.kind === kind);
+          expect([kind, stale?.status, stale?.count]).toEqual([
+            kind,
+            "unavailable",
+            null,
+          ]);
+          expect(stale?.reason).toContain("S10 Source reads");
+          continue;
+        }
         const got = summary.kinds.find((k) => k.kind === kind);
         if (typeof count === "number") {
           expect([kind, got?.status, got?.count]).toEqual([
@@ -401,6 +411,8 @@ const ctxflowSpans: SpanSpec[] = [
     to: 10_000,
     attrs: {
       ...IDENTITY,
+      "gen_ai.operation.name": "invoke_agent",
+      "gen_ai.agent.name": "ctxflow-agent",
       "gen_ai.usage.input_tokens": 100,
       "gen_ai.usage.output_tokens": 20,
     },
@@ -414,7 +426,8 @@ const ctxflowSpans: SpanSpec[] = [
     to: 4_000,
     attrs: {
       ...IDENTITY,
-      "tool.name": "search_docs",
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "search_docs",
       "ctxflow.tool.status": "OK",
     },
   },
@@ -425,7 +438,10 @@ const ctxflowSpans: SpanSpec[] = [
     kind: 2,
     from: 1_200,
     to: 3_800,
-    attrs: { "tool.name": "search_docs", "ctxflow.action.status": "OK" },
+    attrs: {
+      "mcp.method.name": "tools/call",
+      "gen_ai.tool.name": "search_docs",
+    },
   },
   {
     id: "c000000000000006",
@@ -450,7 +466,8 @@ const ctxflowSpans: SpanSpec[] = [
     to: 7_000,
     attrs: {
       ...IDENTITY,
-      "tool.name": "send_email",
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "send_email",
       "ctxflow.tool.status": "OK",
     },
   },
@@ -461,7 +478,10 @@ const ctxflowSpans: SpanSpec[] = [
     kind: 2,
     from: 5_200,
     to: 6_800,
-    attrs: { "tool.name": "send_email", "ctxflow.action.status": "OK" },
+    attrs: {
+      "mcp.method.name": "tools/call",
+      "gen_ai.tool.name": "send_email",
+    },
   },
 ];
 
