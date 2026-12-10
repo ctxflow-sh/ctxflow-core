@@ -1907,8 +1907,9 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(await groups("groupBy=day")).toEqual({ "2027-01-15": [4, 1, 0] });
     expect(await names("groupBy=day&group=2027-01-15")).toHaveLength(4);
     expect(await names("groupBy=day&group=2027-01-16")).toEqual([]);
+    // `q=pdf` also matches the run ref `pdf-page-7` of the child run.
     expect(await groups("groupBy=worker&q=pdf")).toEqual({
-      svc: [1, 0, 0],
+      svc: [2, 0, 0],
       "dedup-worker": [1, 0, 0],
     });
     const groupPaged = await getJson<PipelineRunPage>(
@@ -1947,7 +1948,9 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         `${api(other)}/pipelines?${query}`,
       );
       expect(theirs.items).toHaveLength(1);
-      expect(theirs.items[0]?.ref).not.toBe(pdfRun.ref);
+      // The run ref is the raw pipeline id, so both environments have a run `pdf`: this one is its own
+      // run of one step, not the five steps of the first environment.
+      expect(theirs.items[0]).toMatchObject({ ref: pdfRun.ref, stepCount: 1 });
     }
     expect(
       await getJson<PipelineGroupPage>(
@@ -2029,7 +2032,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       `${api(tenant)}/pipelines/facets`,
     );
     expect(factsA.names).toEqual(["broken", "mini", "page", "pdf-ingest"]);
-    expect(factsA.workers).toEqual(["dedup-worker", "idx-a", "svc"]);
+    // `idx-a` only wrote spans with no pipeline id: it is the worker of no run.
+    expect(factsA.workers).toEqual(["dedup-worker", "svc"]);
     expect(factsA.steps).not.toContain("b-only-step");
     expect(factsA.steps).not.toContain("b-only-run");
     // And the other way: B sees only its own rows.
