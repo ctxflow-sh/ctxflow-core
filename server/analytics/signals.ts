@@ -1,0 +1,177 @@
+/**
+ * The signals S1-S10 of an environment, computed at read time from `span` and its child tables
+ * (no derived table). A signal is present when the environment has at least one span of its kind
+ * (any time, any agent): each one is a narrowed existence probe (`exists ... limit 1`) on the
+ * chain key, never an aggregate over the window. S7, S8 and S11 are not collected by this version.
+ *
+ * What supports each signal (the definitions of the retired normalizer, now over `span`):
+ * - S1 turn: an activity span (agent turn, LLM call or tool call; index `span_activity_received_idx`).
+ * - S2 identity: a span that names a conversation or an end user (partial indexes
+ *   `span_conversation_idx`, `span_end_user_received_idx`).
+ * - S3 tools: a tool call: kind `tool`, or kind `retrieval` with a name of its own (`isToolCall`).
+ *   A tool name is only ever set together with a tool kind, so kind `tool` covers the null kind.
+ * - S4 retrieval with ids: an identified document item (the span declared its id; a score or a
+ *   record kind always come with one). `identified` is the rule M3 uses.
+ * - S5 item metadata: a document item with declared C1 keys.
+ * - S6 content hash: a document item with a content hash.
+ * - S9 index writes: a successful `ingest.upsert` / `ingest.delete` span that names chunk ids.
+ * - S10 source reads: a successful `ingest.parse` with a source id and a version or hash, or a
+ *   successful `data.write` with record ids. (The retired normalizer also counted a chunk-less
+ *   `ingest.delete` of a document; that probe needs an anti join that scans `span_chunk`, so it
+ *   is left out.)
+ * Observer events are not read: the signals are the pipeline's own events (ADR-013).
+ */
+import { sql, type SQL } from "drizzle-orm";
+import type { SignalId } from "#shared/capabilities";
+import type { LedgerContext } from "../ledger";
+import { RETRIEVAL_SPAN } from "../semconv/generated";
+import { activityPredicate } from "../trace/sql";
+import type { TenantTx } from "../utils/tenant";
+
+/** Signals this version computes; S7, S8 and S11 are never recorded. */
+const PROBED: readonly SignalId[] = [
+  "S1",
+  "S2",
+  "S3",
+  "S4",
+  "S5",
+  "S6",
+  "S9",
+  "S10",
+];
+
+/** The chain-key filter of `alias`. */
+function inChainSql(alias: string, chain: LedgerContext): SQL {
+  const a = sql.raw(alias);
+  return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId}
+    and ${a}.environment_id = ${chain.environmentId}`;
+}
+
+/**
+ * The probes of each signal: a `select s.received_at, s.trace_id, s.started_at from ...` that
+ * returns the spans supporting it. A signal holds when any of its probes returns a row. A
+ * document probe has two shapes: `present` starts from the documents (the first row ends it) and
+ * `timed` starts from the tool spans in receipt order (the order of the activity index), so the
+ * newest or oldest one is found with no sort of every document.
+ */
+interface Probe {
+  present: SQL;
+  timed: SQL;
+}
+
+function probesOf(chain: LedgerContext): Partial<Record<SignalId, Probe[]>> {
+  const cols = sql`s.received_at, s.trace_id, s.started_at`;
+  const onSpan = (where: SQL): Probe => {
+    const probe = sql`select ${cols} from span s where ${inChainSql("s", chain)} and ${where}`;
+    return { present: probe, timed: probe };
+  };
+  const onDocument = (where: SQL): Probe => ({
+    present: sql`select ${cols} from span_document d join span s on s.id = d.span_id
+      where ${inChainSql("d", chain)} and ${where}`,
+    timed: sql`select ${cols} from span s
+      where ${inChainSql("s", chain)} and (s.tool_name is not null or s.tool_kind is not null)
+        and exists (select 1 from span_document d where d.span_id = s.id and ${where})`,
+  });
+  const onStep = (where: SQL): Probe =>
+    onSpan(sql`s.status <> 'error' and ${where}`);
+  const hasChunk = sql`exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')`;
+  return {
+    S1: [onSpan(sql`${activityPredicate}`)],
+    S2: [
+      onSpan(sql`s.conversation_key is not null`),
+      onSpan(sql`s.end_user_ref is not null`),
+    ],
+    S3: [
+      onSpan(sql`s.tool_kind = 'tool'`),
+      onSpan(
+        sql`s.tool_kind = 'retrieval' and s.tool_name <> ${RETRIEVAL_SPAN}`,
+      ),
+    ],
+    S4: [onDocument(sql`d.identified`)],
+    S5: [onDocument(sql`d.declared is not null and d.declared <> '{}'::jsonb`)],
+    S6: [onDocument(sql`d.content_hash is not null`)],
+    S9: [
+      onStep(sql`s.step_kind = 'upsert' and ${hasChunk}`),
+      onStep(sql`s.step_kind = 'delete' and ${hasChunk}`),
+    ],
+    S10: [
+      onStep(
+        sql`s.step_kind = 'parse' and s.step_source_id <> ''
+          and (s.step_version_label <> '' or s.step_version_hash <> '')`,
+      ),
+      onStep(
+        sql`s.step_kind = 'data-write' and exists (
+          select 1 from span_artifact_ref r where r.span_id = s.id
+            and r.artifact_kind = 'record' and r.direction = 'output')`,
+      ),
+    ],
+  };
+}
+
+/** The signals of S1-S10 present in the environment: one statement, one `exists` per probe. */
+export async function probeSignals(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<SignalId[]> {
+  const probes = probesOf(chain);
+  const columns = PROBED.map((signal) => {
+    const any = sql.join(
+      (probes[signal] ?? []).map((p) => sql`exists (${p.present} limit 1)`),
+      sql` or `,
+    );
+    return sql`(${any}) as ${sql.raw(`"${signal}"`)}`;
+  });
+  const [row] = await tx.execute<Record<string, boolean>>(
+    sql`select ${sql.join(columns, sql`, `)}`,
+  );
+  return PROBED.filter((signal) => row?.[signal] === true);
+}
+
+/** First and last time (event time of the turn) a present signal was seen. */
+export interface SignalSeenAt {
+  signal: SignalId;
+  firstSeen: Date | null;
+  lastSeen: Date | null;
+}
+
+/**
+ * First and last time of each signal in `present`: the oldest and newest span (by receipt, the
+ * order of the indexes) that supports it, one `limit 1` probe per probe and direction. The time
+ * is the start of the earliest agent span of that span's trace (the turn), else the span's own
+ * start. The receipt order stands for the event order: out-of-order arrival can shift it.
+ */
+export async function signalTimes(
+  tx: TenantTx,
+  chain: LedgerContext,
+  present: readonly SignalId[],
+): Promise<SignalSeenAt[]> {
+  const probes = probesOf(chain);
+  const wanted = PROBED.filter((s) => present.includes(s));
+  if (wanted.length === 0) return [];
+  const edge = (signal: SignalId, dir: "asc" | "desc"): SQL => {
+    const order = sql.raw(dir);
+    const parts = (probes[signal] ?? []).map(
+      (p) =>
+        sql`(select * from (${p.timed}) q order by q.received_at ${order} limit 1)`,
+    );
+    return sql`(select coalesce(
+        (select min(a.started_at) from span a where ${inChainSql("a", chain)}
+          and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at)
+      from (${sql.join(parts, sql` union all `)}) p
+      order by p.received_at ${order} limit 1)`;
+  };
+  const columns = wanted.flatMap((signal) => [
+    sql`${edge(signal, "asc")} as ${sql.raw(`"${signal}_first"`)}`,
+    sql`${edge(signal, "desc")} as ${sql.raw(`"${signal}_last"`)}`,
+  ]);
+  const [row] = await tx.execute<Record<string, string | Date | null>>(
+    sql`select ${sql.join(columns, sql`, `)}`,
+  );
+  const at = (v: string | Date | null | undefined): Date | null =>
+    v === null || v === undefined ? null : new Date(v);
+  return wanted.map((signal) => ({
+    signal,
+    firstSeen: at(row?.[`${signal}_first`]),
+    lastSeen: at(row?.[`${signal}_last`]),
+  }));
+}
