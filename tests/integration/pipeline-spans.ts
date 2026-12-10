@@ -200,7 +200,7 @@ export function chunkReadBody(
                 2000,
                 [
                   ...identity,
-                  attribute("tool.name", "search"),
+                  attribute("ctxflow.tool.name", "search"),
                   attribute("ctxflow.tool.kind", "retrieval"),
                   attribute("ctxflow.tool.status", "OK"),
                   stringList("ctxflow.retrieval.item_ids", ids),
@@ -438,7 +438,11 @@ export const toolSpan = (
     ...o,
     name: "agent.tool_call",
     attributes: [
-      attribute("tool.name", o.tool),
+      attribute("ctxflow.tool.name", o.tool),
+      attribute(
+        "ctxflow.tool.kind",
+        o.items === undefined ? "tool" : "retrieval",
+      ),
       attribute("ctxflow.tool.status", "OK"),
       ...(o.items === undefined
         ? []

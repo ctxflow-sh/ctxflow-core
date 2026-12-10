@@ -82,6 +82,7 @@ function recordWriteBody(
                 endTimeUnixNano: String(BigInt(nano(endsAt)) + endOffsetNs),
                 attributes: [
                   attribute("ctxflow.data.source", source),
+                  attribute("ctxflow.data.operation", "write"),
                   stringList("ctxflow.data.record_ids", ids),
                   stringList("ctxflow.data.record_versions", versions),
                 ],
@@ -144,7 +145,8 @@ function recordReadBody(
                 2000,
                 {
                   ...identity,
-                  "tool.name": "get_customer",
+                  "ctxflow.tool.name": "get_customer",
+                  "ctxflow.tool.kind": "tool",
                   "ctxflow.tool.status": "OK",
                   "ctxflow.data.kind": "api",
                   "ctxflow.data.source": source,
@@ -172,9 +174,9 @@ async function onlyTurnRef(tenant: Tenant): Promise<string> {
     select distinct on (s.trace_id) s.trace_id || '-' || s.span_id as ref from span s
     where s.environment_id = ${tenant.environmentId}
       and (not exists (select 1 from span_document d join span x on x.id = d.span_id
-                       where x.environment_id = s.environment_id)
+                       where x.environment_id = s.environment_id and x.tool_kind = 'retrieval')
         or s.trace_id in (select x.trace_id from span_document d join span x on x.id = d.span_id
-                          where x.environment_id = s.environment_id))
+                          where x.environment_id = s.environment_id and x.tool_kind = 'retrieval'))
     order by s.trace_id, (s.parent_span_id is not null), s.started_at, s.span_id`;
   expect(rows).toHaveLength(1);
   const [row] = rows;
@@ -385,7 +387,8 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
                 opSpan(trace, turn, "", "agent.turn", 1, -1000, 3000, identity),
                 opSpan(trace, tool, turn, "agent.tool_call", 1, 0, 1000, {
                   ...identity,
-                  "tool.name": "update_order",
+                  "ctxflow.tool.name": "update_order",
+                  "ctxflow.tool.kind": "tool",
                 }),
                 // C-B: an HTTP POST client call of the tool.
                 opSpan(trace, post, tool, "POST", 3, 100, 220, {
@@ -410,16 +413,10 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
                   },
                 ),
                 // The tool with no name.
-                opSpan(
-                  trace,
-                  unnamed,
-                  turn,
-                  "agent.tool_call",
-                  1,
-                  1500,
-                  1600,
-                  identity,
-                ),
+                opSpan(trace, unnamed, turn, "agent.tool_call", 1, 1500, 1600, {
+                  ...identity,
+                  "ctxflow.tool.kind": "tool",
+                }),
               ],
             },
           ],
