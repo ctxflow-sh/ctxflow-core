@@ -96,10 +96,9 @@ function candidatesSql(
   }
   if (query.to !== undefined)
     having.push(sql`min(k.first_seen) < ${query.to}::timestamptz`);
-  // The last activity: the latest start of the carriers of the key (index only on
-  // `span_conversation_idx`) or, to say whether a conversation overlaps a range (`active`), the latest
-  // end of those carriers, which reads their heap rows (an `ended_at` column in the index would
-  // keep it index only).
+  // The last activity: the latest start of the carriers of the key or, to say whether a conversation
+  // overlaps a range (`active`), the latest end of those carriers. Both are index only on
+  // `span_conversation_idx` (it holds `ended_at`).
   const last = active
     ? sql`max(coalesce(s.ended_at, s.started_at))`
     : sql`max(s.started_at)`;

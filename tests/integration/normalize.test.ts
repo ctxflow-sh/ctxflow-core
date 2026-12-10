@@ -401,6 +401,8 @@ const ctxflowSpans: SpanSpec[] = [
     to: 10_000,
     attrs: {
       ...IDENTITY,
+      "gen_ai.operation.name": "invoke_agent",
+      "gen_ai.agent.name": "ctxflow-agent",
       "gen_ai.usage.input_tokens": 100,
       "gen_ai.usage.output_tokens": 20,
     },
@@ -414,7 +416,8 @@ const ctxflowSpans: SpanSpec[] = [
     to: 4_000,
     attrs: {
       ...IDENTITY,
-      "tool.name": "search_docs",
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "search_docs",
       "ctxflow.tool.status": "OK",
     },
   },
@@ -425,7 +428,10 @@ const ctxflowSpans: SpanSpec[] = [
     kind: 2,
     from: 1_200,
     to: 3_800,
-    attrs: { "tool.name": "search_docs", "ctxflow.action.status": "OK" },
+    attrs: {
+      "mcp.method.name": "tools/call",
+      "gen_ai.tool.name": "search_docs",
+    },
   },
   {
     id: "c000000000000006",
@@ -450,7 +456,8 @@ const ctxflowSpans: SpanSpec[] = [
     to: 7_000,
     attrs: {
       ...IDENTITY,
-      "tool.name": "send_email",
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "send_email",
       "ctxflow.tool.status": "OK",
     },
   },
@@ -461,7 +468,10 @@ const ctxflowSpans: SpanSpec[] = [
     kind: 2,
     from: 5_200,
     to: 6_800,
-    attrs: { "tool.name": "send_email", "ctxflow.action.status": "OK" },
+    attrs: {
+      "mcp.method.name": "tools/call",
+      "gen_ai.tool.name": "send_email",
+    },
   },
 ];
 
