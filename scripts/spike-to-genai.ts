@@ -21,22 +21,34 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { z } from "zod";
 
-interface KeyValue {
-  key: string;
-  value: Record<string, unknown>;
-}
-interface Span {
-  name: string;
-  kind?: number;
-  attributes: KeyValue[];
-}
-interface Request {
-  resourceSpans: {
-    resource: { attributes: KeyValue[] };
-    scopeSpans: { spans: Span[] }[];
-  }[];
-}
+const keyValue = z.object({
+  key: z.string(),
+  value: z.record(z.string(), z.unknown()),
+});
+type KeyValue = z.infer<typeof keyValue>;
+const span = z
+  .object({
+    name: z.string(),
+    kind: z.number().optional(),
+    attributes: z.array(keyValue),
+  })
+  .passthrough();
+type Span = z.infer<typeof span>;
+const request = z
+  .object({
+    resourceSpans: z.array(
+      z
+        .object({
+          resource: z.object({ attributes: z.array(keyValue) }).passthrough(),
+          scopeSpans: z.array(z.object({ spans: z.array(span) }).passthrough()),
+        })
+        .passthrough(),
+    ),
+  })
+  .passthrough();
+type Request = z.infer<typeof request>;
 
 const NAMES = ["ctxobs", "ctxobs_sql", "ctxobs_unst"];
 const REMOVED = [
@@ -118,9 +130,9 @@ for (const name of NAMES) {
     `../tests/fixtures/spike/${name}.otlp.json.gz`,
     import.meta.url,
   );
-  const requests = JSON.parse(
-    gunzipSync(readFileSync(url)).toString("utf8"),
-  ) as Request[];
+  const requests = z
+    .array(request)
+    .parse(JSON.parse(gunzipSync(readFileSync(url)).toString("utf8")));
   writeFileSync(
     url,
     gzipSync(JSON.stringify(translate(requests)), { level: 9 }),

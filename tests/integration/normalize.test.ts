@@ -217,10 +217,19 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         cookie,
         `${base}/metrics`,
       );
-      // C6 and `stale_context` come from observer events, which have no producer any more: not checked.
+      // The spike pinned C6 from observer events, which have no producer any more (ADR-013). These
+      // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it: never a false 0.
       for (const [id, metric] of Object.entries(usage.metrics)) {
-        if (id === "C6") continue;
         const got = metrics.metrics.find((m) => m.id === id);
+        if (id === "C6") {
+          expect([id, got?.status, got?.numerator]).toEqual([
+            id,
+            "unavailable",
+            null,
+          ]);
+          expect(got?.reason).toContain("S10 Source reads");
+          continue;
+        }
         if ("unavailable" in metric) {
           expect([id, got?.status]).toEqual([id, "unavailable"]);
           expect(got?.reason).toContain(metric.unavailable);
@@ -239,7 +248,17 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         `${base}/omissions/summary`,
       );
       for (const [kind, count] of Object.entries(usage.omissions)) {
-        if (kind === "stale_context") continue;
+        if (kind === "stale_context") {
+          // The same reason as C6: no source reads, so the kind is unavailable and counts nothing.
+          const stale = summary.kinds.find((k) => k.kind === kind);
+          expect([kind, stale?.status, stale?.count]).toEqual([
+            kind,
+            "unavailable",
+            null,
+          ]);
+          expect(stale?.reason).toContain("S10 Source reads");
+          continue;
+        }
         const got = summary.kinds.find((k) => k.kind === kind);
         if (typeof count === "number") {
           expect([kind, got?.status, got?.count]).toEqual([

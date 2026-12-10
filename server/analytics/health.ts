@@ -68,7 +68,11 @@ import {
   unavailableWhy,
 } from "./metrics";
 import { agentRefOf } from "./slice";
-import { NO_RETRIEVAL_ROW, windowTurnCtes } from "./turn-sql";
+import {
+  NO_RETRIEVAL_ROW,
+  windowTurnCtes,
+  withoutNestedLoops,
+} from "./turn-sql";
 
 const DAY_MS = 86_400_000;
 
@@ -145,8 +149,10 @@ async function turnsOf(
   byDay: HealthSummary["turnsByDay"];
   lastTurnAt: Date | null;
 }> {
-  const [totalRow] = await tx.execute(
-    sql`with ${windowTurnCtes(chain, query)} select count(*) as n from turns`,
+  const [totalRow] = await withoutNestedLoops(tx, () =>
+    tx.execute(
+      sql`with ${windowTurnCtes(chain, query)} select count(*) as n from turns`,
+    ),
   );
   const total = turnsRow.parse(totalRow).n;
   // The newest activity span of the environment: one probe of index I1 in descending order.
@@ -170,7 +176,8 @@ async function turnsOf(
   const rows =
     total === 0
       ? []
-      : await tx.execute(sql`
+      : await withoutNestedLoops(tx, () =>
+          tx.execute(sql`
           with ${windowTurnCtes(chain, {
             from: new Date(firstDay).toISOString(),
             to: new Date(lastDay + DAY_MS).toISOString(),
@@ -179,7 +186,8 @@ async function turnsOf(
           from turns t
           where t.started_at >= ${new Date(firstDay).toISOString()}::timestamptz
             and t.started_at < ${new Date(lastDay + DAY_MS).toISOString()}::timestamptz
-          group by 1`);
+          group by 1`),
+        );
   const counts = new Map(
     rows.map((r) => dayRow.parse(r)).map((r) => [r.day, r.n]),
   );
@@ -201,10 +209,12 @@ async function logicalCalls(
   query: HealthQuery,
   tool: boolean,
 ): Promise<number> {
-  const [row] = await tx.execute(sql`
+  const [row] = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
     g as (select bool_or(c.is_tool) as tool from calls c group by c.trace_id, c.turn_span, c.lkey)
-    select count(*) as n from g where tool = ${tool}`);
+    select count(*) as n from g where tool = ${tool}`),
+  );
   return turnsRow.parse(row).n;
 }
 
@@ -221,10 +231,12 @@ async function noRetrievalByAgent(
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<{ agent: AgentRef | null; turns: number }[]> {
-  const rows = await tx.execute(sql`
+  const rows = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
     with ${windowTurnCtes(chain, query)}
     select t.agent, min(t.agent_name) as agent_name, min(t.agent_service) as agent_service, count(*) as n
-    from tstat t where ${NO_RETRIEVAL_ROW} and not t.has_action group by t.agent`);
+    from tstat t where ${NO_RETRIEVAL_ROW} and not t.has_action group by t.agent`),
+  );
   return rows
     .map((r) => agentCountRow.parse(r))
     .map((r) => ({
@@ -252,7 +264,8 @@ async function failedByTool(
   query: HealthQuery,
 ): Promise<{ tool: string; calls: number; turnRef: string }[]> {
   // The name of a logical call: its tool-call row first, then its server row, as in the Tools view (`actions.ts`).
-  const rows = await tx.execute(sql`
+  const rows = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
     failed as (
       select c.trace_id, t.ref_span, t.trace_turn, t.started_at,
@@ -264,7 +277,8 @@ async function failedByTool(
            (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1] as trace_id,
            (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1] as span,
            (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1] as trace_turn
-    from failed f group by f.tool`);
+    from failed f group by f.tool`),
+  );
   // The turn span of a trace turn is the trace's earliest parentless span, which need not be an
   // activity span: it is looked up for the one row of each tool, after the narrowing.
   const roots = new Map<string, string>();
@@ -297,11 +311,13 @@ async function failedRetrievals(
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<number> {
-  const [row] = await tx.execute(sql`
+  const [row] = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
     g as (select bool_or(c.is_tool) as tool from calls c group by c.trace_id, c.turn_span, c.lkey
           having bool_or(c.status = 'error'))
-    select count(*) as n from g where not tool`);
+    select count(*) as n from g where not tool`),
+  );
   return turnsRow.parse(row).n;
 }
 

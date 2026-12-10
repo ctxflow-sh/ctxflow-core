@@ -1213,14 +1213,15 @@ export const MAX_C6_ITEMS = 20_000;
 /**
  * The retrieved items of the slice: one per (turn, chunk), read from `span_document` of the tool
  * spans of the window, narrowed first by window and agent through the activity index. The turn of an
- * item is its trace (the turn is the trace in a slice read), the time its call's start.
+ * item is its trace (the turn is the trace in a slice read), the time its call's start. The read
+ * keeps the NEWEST items: when the slice has more than `limit`, `truncated` is true.
  */
 async function sliceItems(
   tx: TenantTx,
   chain: LedgerContext,
   query: C6Scope,
   limit: number,
-): Promise<SliceItem[]> {
+): Promise<{ items: SliceItem[]; truncated: boolean }> {
   const from = query.from ?? null;
   const to = query.to ?? null;
   const rows = await tx.execute<{
@@ -1242,25 +1243,34 @@ async function sliceItems(
         and (${to}::timestamptz is null or s.received_at < ${to}::timestamptz)
         and (s.tool_name is not null or s.tool_kind is not null)
         ${query.agent === undefined ? sql`` : sql`and ${inTracesWhere(chain, {}, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, query.agent))}`}
-      order by s.trace_id, s.span_id, s.seq desc
-      limit ${limit * 4})
-    select distinct on (c.trace_id, d.item_ref) c.trace_id, d.item_ref, d.kind, d.verifiable,
-           d.declared, (extract(epoch from c.started_at) * 1000000)::float8 as t,
-           c.started_at::text as started_at
-    from calls c join span_document d on d.span_id = c.id
-    order by c.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' is null), c.id
-    limit ${limit}`);
-  return rows.map((r) => ({
-    kind: r.kind,
-    itemRef: r.item_ref,
-    verifiable: r.verifiable,
-    declared: r.declared,
-    t: r.t,
-    tOrigin: r.t === null ? null : "tool_call",
-    turn: r.trace_id,
-    occurredAt: r.started_at ?? "",
-  }));
+      order by s.trace_id, s.span_id, s.seq desc),
+    newest as materialized (
+      select * from calls c order by c.started_at desc nulls last, c.id desc limit ${CALLS_PER_ITEM_BUDGET * limit}),
+    items as (
+      select distinct on (c.trace_id, d.item_ref) c.trace_id, d.item_ref, d.kind, d.verifiable,
+             d.declared, (extract(epoch from c.started_at) * 1000000)::float8 as t,
+             c.started_at::text as started_at, c.started_at as sort_at, c.id
+      from newest c join span_document d on d.span_id = c.id
+      order by c.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' is null), c.id)
+    select * from items order by sort_at desc nulls last, id desc limit ${limit + 1}`);
+  const truncated = rows.length > limit;
+  return {
+    truncated,
+    items: rows.slice(0, limit).map((r) => ({
+      kind: r.kind,
+      itemRef: r.item_ref,
+      verifiable: r.verifiable,
+      declared: r.declared,
+      t: r.t,
+      tOrigin: r.t === null ? null : "tool_call",
+      turn: r.trace_id,
+      occurredAt: r.started_at ?? "",
+    })),
+  };
 }
+
+/** Tool spans one evaluated item may cost: the read looks at this many times the item cap, newest first. */
+const CALLS_PER_ITEM_BUDGET = 4;
 
 /**
  * C6 of the retrieved items of the environment in the slice (`from` inclusive, `to` exclusive on
@@ -1272,7 +1282,7 @@ export async function c6Aggregate(
   query: C6Scope,
   options: { staleSources?: number; turnCounts?: boolean } = {},
 ): Promise<C6Aggregate> {
-  const items = await sliceItems(tx, chain, query, MAX_C6_ITEMS);
+  const { items, truncated } = await sliceItems(tx, chain, query, MAX_C6_ITEMS);
   const evaluated = await evaluateItems(tx, chain, items);
   const t = emptyTally();
   const sources = new Set<string>();
@@ -1333,6 +1343,7 @@ export async function c6Aggregate(
       unknown: toUnknown(t.unknown),
       knownByLevel: t.knownByLevel,
       sources: { known: knownSources.size, retrieved: sources.size },
+      truncated,
     },
     staleSources:
       options.staleSources === undefined

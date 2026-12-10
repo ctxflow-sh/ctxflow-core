@@ -306,16 +306,14 @@ export function isToolCallSpan(s: DetailSpan): boolean {
  * row is its own call. Calls of one trace only.
  */
 export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {
-  const ms = (v: string | null): number | null =>
-    v === null ? null : Date.parse(v);
   const twins = twinClients(
     calls.map((c) => ({
       spanId: c.spanId,
       name: callNameOf(c),
       side: c.toolSide === "server" ? "server" : "client",
       pairId: c.pairId,
-      startedAt: ms(c.startedAt),
-      endedAt: ms(c.endedAt),
+      startedAt: parseMicros(c.startedAt),
+      endedAt: parseMicros(c.endedAt),
     })),
   );
   return new Map(

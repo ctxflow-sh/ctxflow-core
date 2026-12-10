@@ -34,7 +34,12 @@ import {
   omissionsOfTurns,
 } from "./omissions";
 import { endUserSpan, agentTurnSpan, inTracesWhere } from "./slice";
-import { agentFilter, windowTurnCtes } from "./turn-sql";
+import {
+  agentFilter,
+  NO_RETRIEVAL_ROW,
+  windowTurnCtes,
+  withoutNestedLoops,
+} from "./turn-sql";
 import {
   agentRefOfTurn,
   callKindOf,
@@ -45,7 +50,9 @@ import {
   loadItems,
   logicalKeys,
   turnViewsOf,
+  type DetailSpan,
   type DetailTrace,
+  type ItemRow,
   type TurnView,
 } from "./turns";
 
@@ -112,6 +119,8 @@ function candidatesSql(
     group by k.conversation_key
     ${having.length === 0 ? sql`` : sql`having ${sql.join(having, sql` and `)}`}`;
 }
+
+const totalRow = z.object({ n: z.coerce.number() });
 
 const candidate = z.object({
   conversation_key: z.string(),
@@ -199,17 +208,37 @@ async function tracesOfKeys(
  */
 async function topicsOf(
   tx: TenantTx,
-  turns: readonly TurnView[],
-): Promise<ConversationTopics> {
-  if (turns.length === 0) return NO_TOPICS;
-  const perTurn = turns.map((t) => ({
-    t,
-    calls: callsOfTurn(t.trace, t.key.spanId),
-  }));
-  const retrievalCalls = perTurn.flatMap((p) =>
-    p.calls.filter((c) => callKindOf(c) === "retrieval"),
+  turnsByKey: ReadonlyMap<string, readonly TurnView[]>,
+): Promise<Map<string, ConversationTopics>> {
+  const perKey = new Map(
+    [...turnsByKey].map(([key, turns]) => [
+      key,
+      turns.map((t) => ({ t, calls: callsOfTurn(t.trace, t.key.spanId) })),
+    ]),
   );
-  const items = await loadItems(tx, retrievalCalls, MAX_ITEMS_PER_CALL);
+  // One read of the items for every retrieval call of the page.
+  const items = await loadItems(
+    tx,
+    [...perKey.values()].flatMap((perTurn) =>
+      perTurn.flatMap((p) =>
+        p.calls.filter((c) => callKindOf(c) === "retrieval"),
+      ),
+    ),
+    MAX_ITEMS_PER_CALL,
+  );
+  const out = new Map<string, ConversationTopics>();
+  for (const [key, perTurn] of perKey) {
+    out.set(key, topicsOfTurns(perTurn, items));
+  }
+  return out;
+}
+
+/** The topics of one conversation from its turns, their calls and the items of the retrieval calls. */
+function topicsOfTurns(
+  perTurn: readonly { t: TurnView; calls: DetailSpan[] }[],
+  items: ReadonlyMap<string, readonly ItemRow[]>,
+): ConversationTopics {
+  if (perTurn.length === 0) return NO_TOPICS;
   const docs = new Map<string, { turns: Set<string>; first: number }>();
   perTurn.forEach(({ t, calls }, order) => {
     for (const c of calls) {
@@ -290,6 +319,7 @@ export async function conversationFacts(
     [...turnsOf.values()].flat(),
     kinds,
   );
+  const topics = await topicsOf(tx, turnsOf);
   const out = new Map<string, ConversationFacts>();
   for (const key of keys) {
     const turns = turnsOf.get(key) ?? [];
@@ -305,7 +335,7 @@ export async function conversationFacts(
       turns,
       traces,
       title,
-      topics: await topicsOf(tx, turns),
+      topics: topics.get(key) ?? NO_TOPICS,
       omissions,
     });
   }
@@ -341,6 +371,8 @@ export async function listConversations(
   const available = new Set(kinds);
   let after = query.cursor === undefined ? null : decodePosition(query.cursor);
   const items: ConversationSummary[] = [];
+  // The first start of each item as the database prints it: a cursor keeps its microseconds.
+  const firstText = new Map<string, string>();
   let exhausted = false;
   for (
     let batch = 0;
@@ -384,6 +416,7 @@ export async function listConversations(
       if (query.kind !== undefined && (counts.get(query.kind) ?? 0) === 0)
         continue;
       const first = f.turns[0]!;
+      if (c.first_seen !== null) firstText.set(f.key, c.first_seen);
       items.push({
         id: conversationRefOf(f.key),
         ref: conversationRefOf(f.key),
@@ -408,24 +441,25 @@ export async function listConversations(
   }
   const page = items.slice(0, query.limit);
   const lastItem = page.at(-1);
+  const cursorOf = (p: { first: string; key: string }): string =>
+    Buffer.from(JSON.stringify([p.first, p.key])).toString("base64url");
+  // A full page continues after its last item. A read that spent its batches before it found a full
+  // page continues after the last candidate it scanned: a short page is fine, a lost page is not.
+  const lastText =
+    lastItem === undefined ? undefined : firstText.get(lastItem.key);
+  const nextCursor =
+    items.length > query.limit && lastItem !== undefined
+      ? lastText === undefined
+        ? null
+        : cursorOf({ first: lastText, key: lastItem.key })
+      : !exhausted && after !== null
+        ? cursorOf(after)
+        : null;
   return {
     items: page,
-    nextCursor:
-      items.length > query.limit && lastItem !== undefined
-        ? Buffer.from(
-            JSON.stringify([
-              firstSeenText(lastItem.firstSeen, after),
-              lastItem.key,
-            ]),
-          ).toString("base64url")
-        : null,
+    nextCursor,
     omissionKindsUnavailable: unavailable,
   };
-}
-
-/** The first-start text of a cursor: the database form of the item's `firstSeen`. */
-function firstSeenText(iso: string, _after: unknown): string {
-  return iso.replace("T", " ").replace("Z", "+00");
 }
 
 const countRow = z.object({ kind: z.string(), n: z.coerce.number() });
@@ -456,14 +490,16 @@ export async function conversationIssueCounts(
   const [total] = await tx.execute(
     sql`select count(*)::int as n from (${candidatesSql(chain, query)}) c`,
   );
+  const conversations = totalRow.parse(total ?? { n: 0 }).n;
   const counts = new Map<OmissionKind, number>();
   if (countable.length > 0) {
-    const rows = await tx.execute(sql`
+    const rows = await withoutNestedLoops(tx, () =>
+      tx.execute(sql`
       with ${windowTurnCtes(chain, query)},
       conv as (select conversation_key from (${candidatesSql(chain, query)}) c)
       select 'no_retrieval' as kind, count(distinct t.conv) as n from tstat t
-        where ${sql.raw("true")} and t.conv in (select conversation_key from conv)
-          and not t.has_action and ${await noRetrievalRow()}${agentFilter("t", query)}
+        where t.conv in (select conversation_key from conv)
+          and not t.has_action and ${NO_RETRIEVAL_ROW}${agentFilter("t", query)}
       union all select 'tool_failed', count(distinct f.conv) from (
         select t.conv from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
         where t.conv in (select conversation_key from conv)${agentFilter("c", query)}
@@ -471,7 +507,8 @@ export async function conversationIssueCounts(
       union all select 'retrieval_failed', count(distinct f.conv) from (
         select t.conv from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
         where t.conv in (select conversation_key from conv)${agentFilter("c", query)}
-        group by t.conv, c.trace_id, c.turn_span, c.lkey having bool_or(c.status = 'error') and not bool_or(c.is_tool)) f`);
+        group by t.conv, c.trace_id, c.turn_span, c.lkey having bool_or(c.status = 'error') and not bool_or(c.is_tool)) f`),
+    );
     for (const r of rows.map((x) => countRow.parse(x))) {
       const kind = OMISSION_KINDS.find((k) => k === r.kind);
       if (kind !== undefined && countable.includes(kind)) counts.set(kind, r.n);
@@ -479,16 +516,11 @@ export async function conversationIssueCounts(
   }
   const have = new Set(countable);
   return {
-    conversations: Number((total as { n?: number } | undefined)?.n ?? 0),
+    conversations,
     byKind: omissionCountsOf(have, counts),
     unavailable: [
       ...unavailable.filter((u) => u.kind !== "stale_context"),
       stale,
     ],
   };
-}
-
-async function noRetrievalRow(): Promise<SQL> {
-  const { NO_RETRIEVAL_ROW } = await import("./turn-sql");
-  return NO_RETRIEVAL_ROW;
 }
