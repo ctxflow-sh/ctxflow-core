@@ -40,7 +40,9 @@ export type Condition =
  * - `json_text`: an object value (a JSON string, or a key-value list) as JSON text;
  * - `json_int`: the integer member `field` of a JSON object value (Langfuse `usage_details`);
  * - `strip_prefix`: the text after `prefix`, for a value that starts with it (the OpenInference runtime in the scope name);
- * - `const`: always `value`, whatever the source holds (the row says "this attribute is present").
+ * - `const`: always `value`, whatever the source holds (the row says "this attribute is present");
+ * - `join`: the source value, `separator`, and the value of the attribute `with` of the same span (text or integer);
+ *   nothing when `with` is missing (the MCP pair id, `<session id>:<json-rpc id>`).
  */
 export type Transform =
   | { readonly kind: "copy" }
@@ -49,7 +51,12 @@ export type Transform =
   | { readonly kind: "json_text" }
   | { readonly kind: "json_int"; readonly field: string }
   | { readonly kind: "strip_prefix"; readonly prefix: string }
-  | { readonly kind: "const"; readonly value: string };
+  | { readonly kind: "const"; readonly value: string }
+  | {
+      readonly kind: "join";
+      readonly with: string;
+      readonly separator: string;
+    };
 
 /** Where a row reads its source from: the span attributes (default), the resource attributes or the scope name. */
 export type CompatFrom = "span" | "resource" | "scope";

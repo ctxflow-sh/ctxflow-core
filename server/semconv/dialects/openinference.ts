@@ -16,6 +16,7 @@ import {
   RETRIEVAL_ITEM_SCORES,
   TOOL_KIND,
 } from "../generated.ts";
+import { DERIVED_HASH_PREFIX } from "../../normalize/derived-keys.ts";
 import type { CompatRow, Dialect, Transform } from "./types.ts";
 import { when } from "./types.ts";
 
@@ -290,8 +291,6 @@ export const content: Dialect["content"] = [
 
 const KIND = "openinference.span.kind";
 const toInt: Transform = { kind: "to_int" };
-/** The ingest derives `ctxflow_core.hash.<content key>` (the plain text hash) before it drops a document text. */
-const DERIVED_HASH = "ctxflow_core.hash.";
 
 /** The documents of a RETRIEVER (`retrieval.documents.{i}`) or a RERANKER (`reranker.output_documents.{i}`), as item lists. */
 function documents(kind: string, prefix: string): CompatRow[] {
@@ -303,7 +302,7 @@ function documents(kind: string, prefix: string): CompatRow[] {
       target: RETRIEVAL_ITEM_IDS,
     },
     {
-      source: `${DERIVED_HASH}${prefix}.{i}.document.content`,
+      source: `${DERIVED_HASH_PREFIX}${prefix}.{i}.document.content`,
       when: at,
       target: RETRIEVAL_ITEM_HASHES,
     },
