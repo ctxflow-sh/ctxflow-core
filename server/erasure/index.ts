@@ -1,13 +1,14 @@
 /**
- * Erasure of an end user's data by `user.id` (ADR-021). The user is matched by TRACE:
- * every trace where any span carries the id (`user.id` or `enduser.id`, on any span of the trace)
+ * Erasure of an end user's data by user id. The user is matched by TRACE: every trace
+ * where any span carries the id (`ctxflow.end_user.id` or a compat source, the key set
+ * `endUserKeys`, on any span of the trace)
  * is erased whole, so the spans of third parties inside it go too.
  *
  * Finding the traces: one indexed lookup, `end_user_trace`, which `appendSpans` writes in the
  * append transaction for every span that names a user (`ctxflow_end_user_traces`, migration 0079).
  * Search, request and sweep all use it. A span of the user appended while the request is pending
- * adds its trace to the request's list in the same transaction (a trigger), so the readers hide
- * the trace from then on. The trigger does not delete `span` rows that exist already: when the
+ * adds its trace to the request's list in the same transaction (a trigger), so the projection
+ * skips the later spans of that trace. The trigger does not delete `span` rows that exist already: when the
  * user's mark arrives after spans of other services of the trace were projected, those rows stay
  * visible until the sweep, which still deletes them.
  *

@@ -263,7 +263,7 @@ function callsCtes(
     // Users of the traces whose calls name none themselves.
     ctes.push(
       sql`carriers as materialized (
-        select distinct on (trace_id, span_id) trace_id, started_at, ended_at, end_user_ref
+        select distinct on (trace_id, span_id) trace_id, span_id, started_at, ended_at, end_user_ref
         from ${span}
         where ${siblingsNarrow} and end_user_ref is not null
           and exists (select 1 from calls_base where own_user is null)
@@ -274,10 +274,10 @@ function callsCtes(
     );
   }
   const user = parts.user
-    ? sql`coalesce(b.own_user, (case when u.n = 1 then u.one when u.n > 1 then (
-          select k.end_user_ref from carriers k
-          where k.trace_id = b.trace_id and k.started_at <= b.started_at and k.ended_at >= b.ended_at
-          order by k.started_at desc limit 1) end))`
+    ? sql`coalesce(b.own_user, (case when u.n = 1 then u.one when u.n > 1 then ${innermostUserSql(
+        sql`select k.span_id, k.end_user_ref, k.started_at, k.ended_at from carriers k
+            where k.trace_id = b.trace_id and k.started_at <= b.started_at and k.ended_at >= b.ended_at`,
+      )} end))`
     : sql`null::text`;
   const agentJoin =
     parts.agent === undefined
@@ -517,20 +517,33 @@ const TRACE_USER_MARKS = latestVersionOf(
   sql`select * from span u where u.tenant_id = ${span.tenantId} and u.project_id = ${span.projectId}
       and u.environment_id = ${span.environmentId} and u.trace_id = ${span.traceId}
       and u.end_user_ref is not null`,
-  sql`n.end_user_ref, n.started_at, n.ended_at`,
+  sql`n.span_id, n.end_user_ref, n.started_at, n.ended_at`,
 );
 
 /**
+ * Rule 2 of `labelTrace` (`innermost`) in SQL over the user marks `containers`: latest start, then
+ * earliest end, then lowest span id; null when they overlap without nesting and hold several users.
+ */
+const innermostUserSql = (
+  containers: SQL,
+): SQL => sql`(with uc as materialized (${containers})
+  select best.end_user_ref
+  from (select * from uc order by started_at desc, ended_at, span_id limit 1) best
+  where not exists (select 1 from uc where not (uc.ended_at >= best.ended_at or uc.ended_at = best.started_at))
+     or (select count(distinct end_user_ref) from uc) = 1)`;
+
+/**
  * SQL of the end user of a tool row, the rule of `callsCtes` (and of `labelTrace`): the row's own
- * mark, else the only user of its trace, else the innermost user mark that contains it in time.
- * A correlated expression on the outer `span` row, run only for the rows that survive the other
- * filters; versions of a mark are deduplicated before they are counted.
+ * mark (rule 0), else the only user of its trace (rule 1), else the innermost user mark that
+ * contains it in time (rule 2, `innermostUserSql`). A correlated expression on the outer `span`
+ * row, run only for the rows that survive the other filters; versions of a mark are deduplicated
+ * before they are counted.
  */
 const ROW_USER_SQL = sql`coalesce(${span.endUserRef}, (
-  select (case when count(distinct m.end_user_ref) = 1 then min(m.end_user_ref) else (
-    select m2.end_user_ref from (${TRACE_USER_MARKS}) m2
-    where m2.started_at <= ${span.startedAt} and m2.ended_at >= ${span.endedAt}
-    order by m2.started_at desc limit 1) end)
+  select (case when count(distinct m.end_user_ref) = 1 then min(m.end_user_ref) else ${innermostUserSql(
+    sql`select m2.span_id, m2.end_user_ref, m2.started_at, m2.ended_at from (${TRACE_USER_MARKS}) m2
+        where m2.started_at <= ${span.startedAt} and m2.ended_at >= ${span.endedAt}`,
+  )} end)
   from (${TRACE_USER_MARKS}) m
   having count(*) > 0))`;
 

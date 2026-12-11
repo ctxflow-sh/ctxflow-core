@@ -338,9 +338,6 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     .filter((s) => s.endUserRef !== null)
     .map((s) => markOf(s, s.endUserRef!));
   const userSet = markSet(userMarks);
-  const endUser = new Map(
-    spans.map((s) => [s.spanId, resolve(node(s), userSet)]),
-  );
 
   // Conversation and turn, per segment under P1.
   const { marks: turnSpans, traceTurn } = turnMarks(spans, byId, byStart);
@@ -398,7 +395,8 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     byStart,
     labels,
     counted,
-    endUser,
+    userSet,
+    node,
     turnSpans,
     stepTurns,
     traceTurn,
@@ -518,7 +516,12 @@ interface TurnsInput {
   byStart: (a: LabelSpan, b: LabelSpan) => number;
   labels: Map<string, SpanLabel>;
   counted: LabelSpan[];
-  endUser: Map<string, Resolved>;
+  userSet: MarkSet;
+  node: (s: LabelSpan) => {
+    id: string;
+    start: number | null;
+    end: number | null;
+  };
   turnSpans: LabelSpan[];
   stepTurns: LabelSpan[];
   traceTurn: boolean;
@@ -542,8 +545,17 @@ function extentOf(
 
 /** The turns of a trace, in the order of their spans. */
 function turnsOf(input: TurnsInput): TraceTurn[] {
-  const { spans, byId, times, byStart, labels, counted, endUser, traceTurn } =
-    input;
+  const {
+    spans,
+    byId,
+    times,
+    byStart,
+    labels,
+    counted,
+    userSet,
+    node,
+    traceTurn,
+  } = input;
   const countedByTurn = new Map<string, LabelSpan[]>();
   for (const s of counted) {
     const turnId = labels.get(s.spanId)!.turn.value;
@@ -572,7 +584,7 @@ function turnsOf(input: TurnsInput): TraceTurn[] {
       endedAt: span.last,
       status: t.status,
       conversation: label.conversation,
-      endUser: endUser.get(t.spanId)!.mark?.value ?? null,
+      endUser: resolve(node(t), userSet).mark?.value ?? null,
       agent: t.agentName ?? t.agentKey,
       step: label.step,
       tokensIn: own ? t.llmTokensIn : sum(reporting.map((s) => s.llmTokensIn)),
