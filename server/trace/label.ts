@@ -291,16 +291,15 @@ function turnMarks(
 /**
  * Labels one trace (`spans`: the latest versions of its spans). Pure: no I/O, no clock.
  *
- * Value dimensions (conversation, run) use rules 0-3 over the carriers (spans whose column is
- * not null). Span dimensions (step, turn) use the same rules over the marking spans: a step span
+ * Value dimensions (conversation, run) use rules 0-3 over the carriers (spans with the column
+ * set). Span dimensions (step, turn) use the same rules over the marking spans: a step span
  * is `isStep`; a turn span is an agent span whose direct parent is not an agent or a tool
  * (P3), or, with activity and no such span, the trace itself (fallback turn).
  * Steps split the trace: with more than one step span, the conversation and turn rules run
  * inside each step (the spans in no step form one "outside" segment); the run rules run over the
  * whole trace. Per step and per dimension (conversation, turn), in this order:
  * (a) the step has marks of its own: rules 0-3 inside it;
- * (b) else the marks outside every step that contain the step span in time give their value to
- *     every span of the step (`inherit`);
+ * (b) else the outer marks that contain the step span in time give it their value (`inherit`);
  * (c) else, for the turn only, a step with LLM or tool activity is a turn itself (`stepTurn`).
  * A mark inside step A is never seen from step B.
  */
