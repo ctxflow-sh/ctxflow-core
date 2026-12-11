@@ -293,7 +293,9 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(
       page.getByTestId("card-m3").getByTestId("card-value"),
     ).toBeVisible();
-    await expect(page.getByTestId("card-m3")).toContainText(/\d+ of \d+ calls/);
+    await expect(page.getByTestId("card-m3")).toContainText(
+      /\d+ of \d+ retrieval calls/,
+    );
     await expect(page.getByTestId("card-delivered")).toHaveAttribute(
       "data-status",
       "available",

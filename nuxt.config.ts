@@ -29,9 +29,9 @@ export default defineNuxtConfig({
   css: ["~/assets/css/main.css"],
   vite: { plugins: [tailwindcss()] },
   typescript: { strict: true, typeCheck: false },
-  // Dark is the brand-primary theme; the class goes on <html>.
+  // Follow the OS theme; dark is the brand-primary theme and the fallback. The class goes on <html>.
   colorMode: {
-    preference: "dark",
+    preference: "system",
     fallback: "dark",
     classSuffix: "",
     storageKey: "ctxflow-color-mode",

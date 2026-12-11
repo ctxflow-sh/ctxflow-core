@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * Text that says what unlocks something ("S10 Source reads: ...") with the mentions of S9 and
- * S10 linked to the guide. When the text names no such signal, `code` (a signal id or a lineage
- * reason code) adds a "guide" link if one exists. The text itself is never altered.
+ * Text that says what unlocks something ("Source reads: ...") with the mentions of index writes and
+ * source reads linked to the guide. When the text names no such signal, `code` (a signal id or a lineage
+ * reason code) adds a "guide" link if one exists.
  */
 import { guideHref, linkSignals } from "@/lib/docs-links";
 

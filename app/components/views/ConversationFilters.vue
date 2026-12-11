@@ -60,7 +60,7 @@ const agentName = computed(() => {
 const rangeLabel = computed(() =>
   rangeText(filters.value.from, filters.value.to),
 );
-/** A bound is a full time (a link from Usage): the inputs then take times (UTC), never a day mixed with a time. */
+/** A bound is a full time (a link from Usage): the inputs then take times (in the viewer's zone), never a day mixed with a time. */
 const timed = computed(
   () => isTimeBound(filters.value.from) || isTimeBound(filters.value.to),
 );
@@ -195,7 +195,9 @@ const BUTTON =
                 placeholder="usr_4821"
                 class="h-9 font-mono text-[13px]"
                 :disabled="disabled?.user"
-                :title="disabled?.user ? 'Needs S2 Identity' : undefined"
+                :title="
+                  disabled?.user ? 'Needs the session and user ids' : undefined
+                "
                 data-testid="filter-user"
                 @blur="applyUser"
                 @keydown.enter.prevent="applyUser"
@@ -261,7 +263,9 @@ const BUTTON =
               type="button"
               :class="BUTTON"
               :disabled="disabled?.user"
-              :title="disabled?.user ? 'Needs S2 Identity' : undefined"
+              :title="
+                disabled?.user ? 'Needs the session and user ids' : undefined
+              "
               data-testid="filter-user-button"
             >
               User<ChevronDown class="size-3.5" aria-hidden="true" />

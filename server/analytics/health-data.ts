@@ -602,7 +602,7 @@ async function chunkWrites(
     if (ever?.found === true) return available({ written: 0, deleted: 0 });
     return unavailable(
       "No index write was seen in this environment",
-      `S9 ${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
+      `${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
       signalGuidePath("S9"),
     );
   }

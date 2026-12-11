@@ -18,6 +18,16 @@ const props = withDefaults(defineProps<SidebarProps>(), {
 });
 
 const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+
+/** The sheet is opened by a trigger outside it, so hand the focus back to that trigger when it closes. */
+function focusTrigger(event: Event): void {
+  const trigger = document.querySelector<HTMLElement>(
+    '[data-sidebar="trigger"]',
+  );
+  if (trigger === null) return;
+  event.preventDefault();
+  trigger.focus();
+}
 </script>
 
 <template>
@@ -46,10 +56,11 @@ const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
       data-slot="sidebar"
       data-mobile="true"
       :side="side"
-      class="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
+      class="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0"
       :style="{
         '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
       }"
+      @close-auto-focus="focusTrigger"
     >
       <SheetHeader class="sr-only">
         <SheetTitle>Sidebar</SheetTitle>

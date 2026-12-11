@@ -453,7 +453,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     ]) {
       expect(figure.status).toBe("unavailable");
       expect(figure.value).toBeNull();
-      expect(figure.unlockedBy).toContain("S9");
+      expect(figure.unlockedBy).toContain("Index writes");
     }
   });
 
@@ -471,7 +471,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     });
     expect(view.lag.status).toBe("unavailable");
     expect(view.lag.value).toBeNull();
-    expect(view.lag.unlockedBy).toContain("S10");
+    expect(view.lag.unlockedBy).toContain("Source reads");
     // The stability is not read from the spans: unavailable, never 0 % or 100 %.
     expect(view.idStability.status).toBe("unavailable");
     expect(view.idStability.value).toBeNull();
@@ -481,8 +481,8 @@ describe("GET /api/environments/:id/data/index-health", () => {
     const a = await account("dv-none");
     const view = await readIndexHealth(a);
     expect(view.coverage.total.status).toBe("unavailable");
-    expect(view.lag.unlockedBy).toContain("S9");
-    expect(view.lag.unlockedBy).toContain("S10");
+    expect(view.lag.unlockedBy).toContain("Index writes");
+    expect(view.lag.unlockedBy).toContain("Source reads");
   });
 });
 
@@ -584,7 +584,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     ]) {
       expect(total.status).toBe("unavailable");
       expect(total.value).toBeNull();
-      expect(total.unlockedBy).toContain("S9");
+      expect(total.unlockedBy).toContain("Index writes");
     }
     const [row] = view.items;
     for (const figure of [
@@ -594,7 +594,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     ]) {
       expect(figure?.status).toBe("unavailable");
       expect(figure?.value).toBeNull();
-      expect(figure?.unlockedBy).toContain("S9");
+      expect(figure?.unlockedBy).toContain("Index writes");
     }
   });
 
@@ -609,7 +609,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     for (const total of Object.values(view.totals)) {
       expect(total.status).toBe("unavailable");
       expect(total.value).toBeNull();
-      expect(total.unlockedBy).toContain("S10");
+      expect(total.unlockedBy).toContain("Source reads");
     }
   });
 

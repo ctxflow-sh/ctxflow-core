@@ -60,24 +60,31 @@ function secondary(r: PipelineRunSummary): string {
 <template>
   <div
     class="overflow-hidden rounded-lg border border-border bg-card"
+    role="table"
+    aria-label="Pipeline runs"
     data-testid="pipeline-list"
   >
     <div
-      class="hidden grid-cols-[minmax(0,1fr)_9rem_6rem_4rem_8rem] gap-4 border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid"
+      role="row"
+      class="hidden grid-cols-[minmax(0,1fr)_9rem_6rem_4rem_8rem] gap-4 border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground lg:grid"
     >
-      <span>Run</span><span>Started</span><span>Duration</span
-      ><span class="text-right">Steps</span><span>Status</span>
+      <span role="columnheader">Run</span
+      ><span role="columnheader">Started</span
+      ><span role="columnheader">Duration</span
+      ><span role="columnheader" class="text-right">Steps</span
+      ><span role="columnheader">Status</span>
     </div>
-    <ul class="divide-y divide-border">
-      <li
+    <div role="rowgroup" class="divide-y divide-border">
+      <div
         v-for="r in rows"
         :key="r.ref"
-        class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_9rem_6rem_4rem_8rem] md:items-center md:gap-4 md:py-2"
+        role="row"
+        class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors hover:bg-accent/30 lg:grid-cols-[minmax(0,1fr)_9rem_6rem_4rem_8rem] lg:items-center lg:gap-4 lg:py-2"
         data-testid="pipeline-row"
         :data-run-ref="r.ref"
         :data-status="statusOf(r).key"
       >
-        <div class="flex min-w-0 flex-col">
+        <div role="cell" class="flex min-w-0 flex-col">
           <NuxtLink
             :to="rowTo(r)"
             class="line-clamp-2 font-medium break-words outline-none after:absolute after:inset-0 focus-visible:underline"
@@ -98,17 +105,22 @@ function secondary(r: PipelineRunSummary): string {
           >
         </div>
         <span
-          class="text-right text-sm text-muted-foreground tabular-nums md:text-left"
+          role="cell"
+          class="text-right text-sm text-muted-foreground tabular-nums lg:text-left"
           >{{ formatDateTime(r.startedAt) }}</span
         >
         <span
-          class="hidden text-sm text-muted-foreground tabular-nums md:block"
+          role="cell"
+          class="hidden text-sm text-muted-foreground tabular-nums lg:block"
           >{{ duration(r) }}</span
         >
-        <span class="hidden text-right text-sm tabular-nums md:block">{{
-          r.stepCount
-        }}</span>
         <span
+          role="cell"
+          class="hidden text-right text-sm tabular-nums lg:block"
+          >{{ r.stepCount }}</span
+        >
+        <span
+          role="cell"
           :class="[
             'inline-flex flex-wrap items-center gap-x-1 text-sm',
             statusOf(r).tone,
@@ -123,17 +135,17 @@ function secondary(r: PipelineRunSummary): string {
           {{ statusOf(r).word }}
           <span
             v-if="r.notThrough > 0"
-            class="whitespace-nowrap text-muted-foreground md:basis-full md:text-xs"
+            class="whitespace-nowrap text-muted-foreground lg:basis-full lg:text-xs"
             data-testid="pipeline-not-through"
-            ><span class="md:hidden" aria-hidden="true">·&nbsp;</span
+            ><span class="lg:hidden" aria-hidden="true">·&nbsp;</span
             >{{ r.notThrough }} not through</span
           >
-          <span class="text-muted-foreground md:hidden"
+          <span class="text-muted-foreground lg:hidden"
             >· {{ r.stepCount }} {{ r.stepCount === 1 ? "step" : "steps" }} ·
             {{ duration(r) }}</span
           >
         </span>
-      </li>
-    </ul>
+      </div>
+    </div>
   </div>
 </template>

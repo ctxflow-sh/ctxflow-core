@@ -29,7 +29,7 @@ export const HEALTH_FIGURE_LABEL: Record<HealthFigureId, string> = {
   "missing-retrieval": "Missing retrieval",
   "never-retrieved": "Never retrieved",
   "failed-tools": "Failed tools",
-  "failed-retrievals": "Failed retrievals",
+  "failed-retrievals": "Failed retrieval calls",
   "context-delivered": "Items per turn",
   "index-lag": "Index lag",
 };

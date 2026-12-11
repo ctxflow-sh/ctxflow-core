@@ -150,9 +150,9 @@ async function c6Result(
       [
         left === 0
           ? null
-          : `C6 is known for ${coverage.known} of ${coverage.total} items (${coverage.unknown.reduce((n, u) => n + u.count, 0)} unknown, ${coverage.ambiguous} ambiguous)`,
+          : `The source state is known for ${coverage.known} of ${coverage.total} items (${coverage.unknown.reduce((n, u) => n + u.count, 0)} unknown, ${coverage.ambiguous} ambiguous)`,
         coverage.truncated
-          ? `The range holds more retrieved items than C6 evaluates: only the newest ${coverage.total} are counted`
+          ? `The range holds more retrieved items than the stale-context check evaluates: only the newest ${coverage.total} are counted`
           : null,
       ]
         .filter((x) => x !== null)

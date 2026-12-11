@@ -38,7 +38,6 @@ const label = computed(() =>
     :class="active ? 'font-medium text-foreground' : ''"
     :data-testid="`sort-header-${type}-${field}`"
     :aria-label="label"
-    :aria-pressed="Boolean(active)"
     @click="next && emit('sort', next.value)"
   >
     <span>{{ entries[0]?.header }}</span>

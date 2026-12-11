@@ -456,7 +456,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     );
     expect(users.items).toEqual([]);
     expect(users.unattributed).toBeNull();
-    expect(users.unavailable).toContain("S2");
+    expect(users.unavailable).toContain("Identity");
     expect(users.unavailable).toContain("session.id");
     for (const q of ["user=x", "unattributed=true"]) {
       const calls = await getJson<ActionCallPage>(
@@ -464,7 +464,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
         cookieA,
         `${base(anonymous)}/calls?${q}`,
       );
-      expect(calls.unavailable).toContain("S2");
+      expect(calls.unavailable).toContain("Identity");
     }
     // Without a user filter the calls only need S3.
     const all = await getJson<ActionCallPage>(
