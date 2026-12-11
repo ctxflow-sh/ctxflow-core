@@ -418,8 +418,8 @@ export async function listConversations(
       const first = f.turns[0]!;
       if (c.first_seen !== null) firstText.set(f.key, c.first_seen);
       items.push({
-        id: conversationRefOf(f.key),
-        ref: conversationRefOf(f.key),
+        id: conversationRefOf(chain.environmentId, f.key),
+        ref: conversationRefOf(chain.environmentId, f.key),
         key: f.key,
         agent: agentRefOfTurn(first),
         principalRef:

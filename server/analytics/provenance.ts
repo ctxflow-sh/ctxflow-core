@@ -972,6 +972,7 @@ const docRows = z.array(
 
 /** The turn node of a turn `labelTrace` found: nothing but ids, rank unknown (it is not a fact of one trace). */
 function turnNodeOf(
+  environmentId: string,
   traceId: string,
   t: {
     turnSpanId: string;
@@ -988,7 +989,7 @@ function turnNodeOf(
     conversationRef:
       t.conversation.value === null
         ? null
-        : conversationRefOf(t.conversation.value),
+        : conversationRefOf(environmentId, t.conversation.value),
     conversationTitle: null,
     conversationStartedAt: null,
     startedAt:
@@ -1056,7 +1057,7 @@ async function readConsumers(
       )
       .sort((a, b) => a[1].depth - b[1].depth)[0];
     if (hit === undefined) continue;
-    const node = turnNodeOf(r.trace_id, turn);
+    const node = turnNodeOf(chain.environmentId, r.trace_id, turn);
     const key = `${hit[0]}|${node.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -1180,7 +1181,7 @@ async function itemStart(
     call.started_iso === null || call.started_text === null
       ? null
       : { iso: call.started_iso, exact: call.started_text };
-  const itemTurn = turnNodeOf(turn.key.traceId, turn.turn);
+  const itemTurn = turnNodeOf(chain.environmentId, turn.key.traceId, turn.turn);
   const inGraph =
     (item.kind === "chunk" || item.kind === "record") &&
     (await isNamed(tx, chain, item.kind, item.item_ref));

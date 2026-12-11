@@ -31,6 +31,7 @@ import type { LedgerContext } from "../ledger";
 import { boundKey } from "../normalize/keys";
 import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
+import { presentSignals } from "./metrics";
 import { agentTurnSpan, inTracesWhere } from "./slice";
 
 const jitMemo = new MemoKey<void>();
@@ -657,26 +658,6 @@ export function lineageVerdict(
 // Loading the events from `span`
 // ---------------------------------------------------------------------------------------------
 
-const envMemo = new MemoKey<{ pipe: boolean }>();
-
-/** Whether the environment records pipeline events: an `ingest.upsert` or `ingest.delete` with chunk ids, or a record write. */
-async function hasPipeline(
-  tx: TenantTx,
-  chain: LedgerContext,
-): Promise<boolean> {
-  const { pipe } = await envMemo.run(tx, chain.environmentId, async () => {
-    const rows = await tx.execute<{ one: number }>(sql`
-      select 1 as one from span s
-      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId}
-        and (s.obs_kind = 'record_write'
-          or (s.step_kind in ('upsert', 'delete') and exists (select 1 from span_chunk c where c.span_id = s.id)))
-      limit 1`);
-    return { pipe: rows.length > 0 };
-  });
-  return pipe;
-}
-
 /**
  * The index events of these chunks: the pipeline writes (observer events are not read) and deletes (`span_chunk` of an `ingest.upsert`
  * or `ingest.delete` span, completed with the C1 keys of the `ingest.chunk` span that named the
@@ -687,7 +668,7 @@ export async function loadIndexEvents(
   tx: TenantTx,
   chain: LedgerContext,
   chunkIds: readonly string[],
-  pipe: boolean,
+  hasS9: boolean,
 ): Promise<Map<string, IndexEvt[]>> {
   const out = new Map<string, IndexEvt[]>();
   if (chunkIds.length === 0) return out;
@@ -697,7 +678,7 @@ export async function loadIndexEvents(
     if (list) list.push(e);
     else out.set(e.chunkId, [e]);
   };
-  if (!pipe) return out;
+  if (!hasS9) return out;
   const rows = await tx.execute<{
     seq: number;
     trace_id: string;
@@ -753,7 +734,7 @@ export async function loadIndexEvents(
       r.step_kind === "delete" ? "delete" : seen.has(key) ? "update" : "insert";
     if (op !== "delete") seen.add(key);
     push({
-      seq: r.seq,
+      seq: Number(r.seq),
       extraSeqs: known === undefined ? [] : [known.seq],
       indexName: r.service_name ?? "",
       chunkId: r.chunk_id,
@@ -775,7 +756,7 @@ export async function loadFirstObserved(
   tx: TenantTx,
   chain: LedgerContext,
   indexNames: readonly string[],
-  pipe: boolean,
+  hasS9: boolean,
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (indexNames.length === 0) return out;
@@ -784,7 +765,7 @@ export async function loadFirstObserved(
     names.map((n) => sql`${n}`),
     sql`, `,
   );
-  if (!pipe) return out;
+  if (!hasS9) return out;
   const rows = await tx.execute<{ name: string; first: number }>(sql`
     select s.service_name as name, min(extract(epoch from s.ended_at) * 1000000)::float8 as first
     from span s
@@ -806,7 +787,7 @@ export async function loadSourceEvents(
   chain: LedgerContext,
   sourceKeys: readonly string[],
   kind: "document" | "record",
-  pipe: boolean,
+  hasS10: boolean,
 ): Promise<Map<string, Map<string, SourceEvt[]>>> {
   const out = new Map<string, Map<string, SourceEvt[]>>();
   if (sourceKeys.length === 0) return out;
@@ -824,7 +805,7 @@ export async function loadSourceEvents(
     out.set(e.sourceId, bySource);
   };
   const base = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}`;
-  if (!pipe) return out;
+  if (!hasS10) return out;
   if (kind === "document") {
     const rows = await tx.execute<{
       seq: number;
@@ -840,14 +821,15 @@ export async function loadSourceEvents(
              (extract(epoch from s.ended_at) * 1000000)::float8 as at,
              s.step_version_hash as hash, s.step_version_label as version
       from span s
-      where ${base} and s.step_kind in ('parse', 'delete') and s.step_source_id in (${list})
+      where ${base} and s.step_kind in ('parse', 'delete') and s.status <> 'error'
+        and s.step_source_id in (${list})
         and (s.step_kind = 'parse' or not exists (select 1 from span_chunk c where c.span_id = s.id))
       order by s.trace_id, s.span_id, s.seq desc`);
     for (const r of rows) {
       const del = r.step_kind === "delete";
       if (!del && r.hash === null && r.version === null) continue;
       push({
-        seq: r.seq,
+        seq: Number(r.seq),
         sourceName: r.service_name ?? "",
         sourceId: boundKey(r.source_id),
         kind,
@@ -881,7 +863,7 @@ export async function loadSourceEvents(
     order by s.trace_id, s.span_id, r.artifact_ref, s.seq desc`);
   for (const r of rows) {
     push({
-      seq: r.seq,
+      seq: Number(r.seq),
       sourceName: r.service_name ?? "",
       sourceId: r.ref,
       kind,
@@ -935,17 +917,16 @@ async function lineageEnv(
   tx: TenantTx,
   chain: LedgerContext,
   chunkEvents: ReadonlyMap<string, readonly IndexEvt[]>,
-  pipe: boolean,
+  signals: { hasS9: boolean; hasS10: boolean },
 ): Promise<LineageEnv> {
   // Observer events are not read: the signals are the pipeline's own events.
   const names = [...chunkEvents.values()].flatMap((l) =>
     l.map((e) => e.indexName),
   );
   return {
-    hasS9: pipe,
-    hasS10: pipe,
-    pipe,
-    firstObs: await loadFirstObserved(tx, chain, names, pipe),
+    ...signals,
+    pipe: signals.hasS9 || signals.hasS10,
+    firstObs: await loadFirstObserved(tx, chain, names, signals.hasS9),
   };
 }
 
@@ -968,12 +949,17 @@ export async function evaluateItems(
 ): Promise<EvaluatedItem[]> {
   if (items.length === 0) return [];
   await withoutJit(tx);
-  const pipe = await hasPipeline(tx, chain);
+  // S9 (index writes) and S10 (source reads) are read from `span`, each on its own.
+  const present = await presentSignals(tx, chain);
+  const signals = {
+    hasS9: present.has("S9"),
+    hasS10: present.has("S10"),
+  };
   const chunkIds = items
     .filter((i) => i.kind === "chunk")
     .map((i) => i.itemRef);
-  const chunkEvents = await loadIndexEvents(tx, chain, chunkIds, pipe);
-  const env = await lineageEnv(tx, chain, chunkEvents, pipe);
+  const chunkEvents = await loadIndexEvents(tx, chain, chunkIds, signals.hasS9);
+  const env = await lineageEnv(tx, chain, chunkEvents, signals);
   // Source key: the declared id, else the one an index event of the chunk gave before t.
   const subjects: LineageSubject[] = items.map((i) => {
     const declaredId = declaredOf(i.declared, DECLARED_ID);
@@ -1006,12 +992,16 @@ export async function evaluateItems(
     Map<string, Map<string, SourceEvt[]>>
   >();
   for (const kind of ["document", "record"] as const) {
+    // The spans keep the source id as declared; the verdict looks it up by its bounded key.
     const keys = subjects.flatMap((s, n) =>
       s.sourceKey !== null && eventKindOf(items[n]!.kind) === kind
-        ? [s.sourceKey]
+        ? [s.sourceKey, ...(s.sourceId === null ? [] : [s.sourceId])]
         : [],
     );
-    sourcesOf.set(kind, await loadSourceEvents(tx, chain, keys, kind, pipe));
+    sourcesOf.set(
+      kind,
+      await loadSourceEvents(tx, chain, keys, kind, signals.hasS10),
+    );
   }
   return subjects.map((subject, n) => {
     const kind = eventKindOf(items[n]!.kind);

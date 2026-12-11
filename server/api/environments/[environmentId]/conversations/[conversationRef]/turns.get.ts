@@ -10,7 +10,7 @@ import {
   countsByKind,
   omissionCountsOf,
 } from "../../../../../analytics/omissions";
-import { parseConversationRef } from "../../../../../analytics/refs";
+import { resolveConversationRef } from "../../../../../analytics/refs";
 import { toTurnSummary } from "../../../../../analytics/turns";
 
 /** Turns of a conversation in time order. The cursor is the ref of the last turn of the previous page. */
@@ -25,7 +25,7 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
     pageQuerySchema.parse,
   );
   const found = await withEnvironment(ctx, environmentId, async (tx, chain) => {
-    const key = parseConversationRef(conversationRef);
+    const key = await resolveConversationRef(tx, chain, conversationRef);
     if (key === null) return null;
     const { available } = await conversationOmissionKinds(tx, chain);
     const facts = (await conversationFacts(tx, chain, [key], available)).get(

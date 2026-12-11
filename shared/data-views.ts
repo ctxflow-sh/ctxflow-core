@@ -426,7 +426,7 @@ export interface MatchGuard {
   /** Distinct retrieved `item_ref`s in the range that are chunk ids of the index, over all of them. Null when nothing was retrieved. */
   matchRate: Ratio | null;
   /**
-   * S4 coverage of the whole environment, NOT of the range: retrievals with ids, over retrievals.
+   * S4 coverage of the newest retrieval calls of the environment, NOT of the range: retrievals with ids, over retrievals.
    * Null when it has no denominator.
    */
   s4Coverage: Ratio | null;

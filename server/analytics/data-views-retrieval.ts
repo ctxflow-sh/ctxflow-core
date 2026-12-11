@@ -5,7 +5,7 @@
  * (`span_document` of the tool spans of the range): no table and no cache. Ids, versions and counts only, never content. Pure function of the database: the
  * caller opens the tenant transaction (`withTenant`, with the project).
  */
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import {
   S4_UNLOCK,
@@ -28,12 +28,11 @@ import {
   missingSignalsReason,
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
-import { environmentSignal } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { sourceTitles } from "./display-facts";
-import { chunkEvents, pipelineWins } from "./index-events";
+import { chunkEvents } from "./index-events";
 import { spanWindowFilters } from "./slice";
 import { withoutJit } from "./lineage";
 import { presentSignals } from "./metrics";
@@ -50,28 +49,34 @@ function ratioOrNull(numerator: number, denominator: number): Ratio | null {
   return denominator === 0 ? null : ratio(numerator, denominator);
 }
 
-/** Coverage of S4 over the whole environment (the signal row keeps no time series). */
+/** Retrieval calls the S4 coverage looks at: the newest ones, so the read never scans the environment. */
+const S4_COVERAGE_CALLS = 1000;
+
+/**
+ * Coverage of S4 over the newest {@link S4_COVERAGE_CALLS} retrieval or rerank calls of the
+ * environment (a client and server pair once): calls with an identified item,
+ * over calls. Narrowed to the newest spans of those kinds, then counted.
+ */
 async function readS4Coverage(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<Ratio | null> {
-  const [row] = await tx
-    .select({
-      num: environmentSignal.coverageNum,
-      den: environmentSignal.coverageDen,
-    })
-    .from(environmentSignal)
-    .where(
-      and(
-        eq(environmentSignal.tenantId, chain.tenantId),
-        eq(environmentSignal.projectId, chain.projectId),
-        eq(environmentSignal.environmentId, chain.environmentId),
-        eq(environmentSignal.signal, "S4"),
-      ),
-    );
-  return row === undefined || row.num === null || row.den === null
+  const [row] = await tx.execute<{ num: string; den: string }>(sql`
+    with recent as (
+      select s.id, coalesce(s.pair_id, s.trace_id || '/' || s.span_id) as call_key
+      from span s
+      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId} and s.tool_kind in ('retrieval', 'rerank')
+      order by s.received_at desc limit ${S4_COVERAGE_CALLS}),
+    calls as (
+      select r.call_key, bool_or(exists (
+        select 1 from span_document d where d.span_id = r.id
+          and d.identified)) as identified
+      from recent r group by r.call_key)
+    select (count(*) filter (where identified))::text as num, count(*)::text as den from calls`);
+  return row === undefined
     ? null
-    : ratioOrNull(row.num, row.den);
+    : ratioOrNull(Number(row.num), Number(row.den));
 }
 
 const iso = (value: string | Date): string => new Date(value).toISOString();
@@ -110,11 +115,7 @@ const isRow = <T extends { key: string | null }>(
  * the range and is not empty. `seen0` is the chunk items the tool spans of the range returned.
  * An item read by its text hash (the id did not match) is not resolved to a chunk.
  */
-function liveCtes(
-  chain: LedgerContext,
-  query: NeverRetrievedQuery,
-  pipeline: boolean,
-): SQL {
+function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
   const from = query.from ?? null;
   const to = query.to ?? null;
   const window = sql.join(spanWindowFilters(chain, query), sql` and `);
@@ -147,14 +148,11 @@ function liveCtes(
       where ${window} and (span.tool_name is not null or span.tool_kind is not null)
         and d.kind = 'chunk'),
     seen as materialized (select distinct item_ref from seen0),
-    -- A document is retrieved when a retrieved item declares it, or, for chunks the pipeline wrote,
-    -- when a retrieved chunk of it carries that source (the read side has ids, not C1).
+    -- A document is retrieved when a retrieved item declares its source_id: it counts as retrieved in
+    -- full, so all its chunks leave the never-retrieved list. A retrieved chunk that declares no
+    -- source_id retrieves only itself.
     seen_src as materialized (
-      select source_id from seen0 where source_id is not null
-      union
-      select l.source_id from live0 l
-      where ${pipeline}::boolean and l.source_id is not null
-        and l.chunk_id in (select item_ref from seen)),
+      select source_id from seen0 where source_id is not null),
     idx as materialized (select distinct chunk_id from ev),
     live as (
       select l.*,
@@ -194,7 +192,6 @@ async function readDocuments(
   tx: TenantTx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
-  pipeline: boolean,
 ): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
@@ -209,7 +206,7 @@ async function readDocuments(
     after = sql`where (g.never < ${never} or (g.never = ${never} and g.key > ${key}))`;
   }
   const rows = await tx.execute<DocumentSql>(sql`
-    with ${liveCtes(chain, query, pipeline)},
+    with ${liveCtes(chain, query)},
     tot as (
       select count(*)::int as total,
         (count(*) filter (where not retrieved and not doc_retrieved))::int as never_total
@@ -291,7 +288,6 @@ async function readChunks(
   tx: TenantTx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
-  pipeline: boolean,
 ): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
@@ -303,7 +299,7 @@ async function readChunks(
       or (c.in_index_since = ${since}::timestamptz and c.key > ${key}))`;
   }
   const rows = await tx.execute<ChunkSql>(sql`
-    with ${liveCtes(chain, query, pipeline)},
+    with ${liveCtes(chain, query)},
     tot as (
       select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total
       from live),
@@ -380,13 +376,12 @@ export async function readNeverRetrieved(
     };
   }
   await withoutJit(tx);
-  const pipeline = await pipelineWins(tx, chain);
   // The history is sorted once per request: keep it in memory (transaction-local).
   await tx.execute(sql`select set_config('work_mem', '64MB', true)`);
   const read =
     query.level === "documents"
-      ? await readDocuments(tx, chain, query, pipeline)
-      : await readChunks(tx, chain, query, pipeline);
+      ? await readDocuments(tx, chain, query)
+      : await readChunks(tx, chain, query);
   if (read.total === 0) {
     return {
       ...base,

@@ -2,10 +2,10 @@
  * Environment analytics (M07 T6): M3, M4 and M5 of an environment, as numerator and denominator
  * (P8), from `span` and its child tables (SQL over the window turn set of `turn-sql.ts`; C6 from
  * `lineage.ts`). A metric whose signals
- * (S1-S11, `environment_signal`) are missing is `unavailable`, never 0. Pure function of the
+ * (S1-S11, computed at read time by `signals.ts`) are missing is `unavailable`, never 0. Pure function of the
  * database: no state, the caller opens the tenant transaction (`withTenant`, with the project).
  */
-import { and, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   METRIC_CATALOG,
@@ -21,9 +21,9 @@ import {
 } from "#shared/metrics";
 import { c6Unavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
+import type { SignalSeen } from "#shared/signal-capabilities";
 import { c6Aggregate, type C6Aggregate } from "./lineage";
-import { environmentSignal } from "../db/schema";
-import { inChain } from "./slice";
+import { probeArms, signalsOf, signalTimes, type SignalArms } from "./signals";
 import { agentFilter, windowTurnCtes, withoutNestedLoops } from "./turn-sql";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
@@ -223,27 +223,8 @@ export async function environmentMetrics(
   };
 }
 
-const signalsMemo = new MemoKey<SignalId[]>();
+const signalsMemo = new MemoKey<SignalArms>();
 const retrievalMemo = new MemoKey<boolean>();
-
-/**
- * The one place where the analytics read the derived `environment_signal` table: every signal row
- * of the environment (first and last seen, coverage). The signals and capabilities task replaces
- * this function with a read of `span`; nothing else in this file or in the readers of omissions,
- * health and lineage touches that table.
- */
-function readSignalRows(tx: TenantTx, chain: LedgerContext) {
-  return tx
-    .select({
-      signal: environmentSignal.signal,
-      firstSeen: environmentSignal.firstSeen,
-      lastSeen: environmentSignal.lastSeen,
-      num: environmentSignal.coverageNum,
-      den: environmentSignal.coverageDen,
-    })
-    .from(environmentSignal)
-    .where(and(...inChain(environmentSignal, chain)));
-}
 
 /**
  * The signals (S1-S11) present in the environment. Read once per transaction (the many helpers
@@ -253,15 +234,26 @@ export async function presentSignals(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<Set<SignalId>> {
-  const signals = await signalsMemo.run(tx, chain.environmentId, async () =>
-    (await readSignalRows(tx, chain)).map((r) => r.signal),
-  );
-  return new Set(signals);
+  return new Set(signalsOf(await signalArms(tx, chain)));
 }
 
-/** Every signal row of the environment `chain`, the input of `buildCapabilities`. */
-export function signalRows(tx: TenantTx, chain: LedgerContext) {
-  return readSignalRows(tx, chain);
+/** The probes of each signal that hold, read once per transaction like {@link presentSignals}. */
+export const signalArms = (
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<SignalArms> =>
+  signalsMemo.run(tx, chain.environmentId, () => probeArms(tx, chain));
+
+/**
+ * Every present signal of the environment `chain` with its first and last time seen, the input of
+ * `buildCapabilities`. Coverage is null: a ratio over the environment is an aggregate, not a probe.
+ */
+export async function signalRows(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<SignalSeen[]> {
+  const times = await signalTimes(tx, chain, await signalArms(tx, chain));
+  return times.map((t) => ({ ...t, num: null, den: null }));
 }
 
 /** True when the environment has at least one retrieval call (any time, any agent): a probe of index I1. */

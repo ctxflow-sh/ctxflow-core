@@ -55,7 +55,6 @@ import {
   callKindOf,
   callNameOf,
   callsOfTurn,
-  conversationRefOfTurn,
   isToolCallSpan,
   loadDetailTraces,
   loadItems,
@@ -226,7 +225,7 @@ async function staleItemsOf(
       itemRef: subjects[n]!.itemRef,
       callSpanId: o.callSpanId,
       reasonCode: ev.verdict.sourceReasonCode,
-      seqs: ev.verdict.sourceEvidenceSeqs,
+      seqs: [...ev.verdict.indexEvidenceSeqs, ...ev.verdict.sourceEvidenceSeqs],
     });
     out.set(o.ref, list);
   });
@@ -246,7 +245,7 @@ function omissionsOfTurn(
   const turnSpan = v.trace.byId.get(v.key.spanId);
   const base = {
     turnRef: v.ref,
-    conversationRef: conversationRefOfTurn(v),
+    conversationRef: v.conversationRef,
     agentId: v.agentId,
     occurredAt: new Date(
       v.turn.startedAt ?? v.turn.endedAt ?? turnSpan?.receivedAt ?? 0,
@@ -444,13 +443,9 @@ export function conversationOmissionKinds(
       presentSignals(tx, chain),
       anyRetrievalCall(tx, chain),
     ]);
-    const reasons = await kindReasons(
-      tx,
-      chain,
-      present,
-      undefined,
-      hasRetrieval,
-    );
+    // `stale_context` needs a known C6 item somewhere in the environment, not only its signals.
+    const c6 = await scopeC6(tx, chain, {}, present);
+    const reasons = await kindReasons(tx, chain, present, c6, hasRetrieval);
     return {
       available: availableKinds(reasons),
       unavailable: unavailableKinds(reasons),

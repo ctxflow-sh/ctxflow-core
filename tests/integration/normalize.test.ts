@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import postgres from "postgres";
+import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   getJson,
@@ -22,11 +23,13 @@ import {
   httpSpan,
   llmSpan,
   otlpSpan,
+  pipelineBody,
   requestBody,
   spanOf,
   stepSpan,
   toolSpan,
   type OtlpSpan,
+  type PipelineSpan,
 } from "./pipeline-spans.ts";
 import {
   seedEnvironment,
@@ -217,10 +220,21 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
         cookie,
         `${base}/metrics`,
       );
-      // The spike pinned C6 from observer events, which have no producer any more (ADR-013). These
-      // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it: never a false 0.
+      // The spike pinned C6 from observer events, which have no producer any more (ADR-013). C6 is
+      // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (S10), and
+      // its 71 retrieved items all have a known source state (current, N2) with none stale. The other
+      // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it.
       for (const [id, metric] of Object.entries(usage.metrics)) {
         const got = metrics.metrics.find((m) => m.id === id);
+        if (id === "C6" && name === "ctxobs") {
+          expect([id, got?.status, got?.numerator, got?.denominator]).toEqual([
+            id,
+            "available",
+            0,
+            71,
+          ]);
+          continue;
+        }
         if (id === "C6") {
           expect([id, got?.status, got?.numerator]).toEqual([
             id,
@@ -249,8 +263,17 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       );
       for (const [kind, count] of Object.entries(usage.omissions)) {
         if (kind === "stale_context") {
-          // The same reason as C6: no source reads, so the kind is unavailable and counts nothing.
+          // The same as C6: `ctxobs` has source reads, so the kind is available and finds none
+          // stale; the other fixtures have none, so it is unavailable and counts nothing.
           const stale = summary.kinds.find((k) => k.kind === kind);
+          if (name === "ctxobs") {
+            expect([kind, stale?.status, stale?.count]).toEqual([
+              kind,
+              "available",
+              0,
+            ]);
+            continue;
+          }
           expect([kind, stale?.status, stale?.count]).toEqual([
             kind,
             "unavailable",
@@ -648,9 +671,9 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
       select c.conversation_key as conversation, t.trace_id || '-' || t.root_span_id as turn
       from conversation c join turn t on t.conversation_id = c.id
       where c.environment_id = ${tenant.environmentId}`;
-    // A conversation ref is its key as base64url; a turn ref is `<trace>-<turn span>`.
+    // A conversation ref is a hash of the environment and its key; a turn ref is `<trace>-<turn span>`.
     expect(before.conversation.ref).toBe(
-      Buffer.from(migrated?.conversation ?? "", "utf8").toString("base64url"),
+      stableRef(tenant.environmentId, migrated?.conversation ?? ""),
     );
     expect(before.turn.ref).toBe(migrated?.turn);
 
@@ -790,206 +813,117 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
   });
 });
 
-/** One observer span (`index.change` or `source.version`), a root span of the worker's own trace. */
-interface ObserverSpan {
-  name: string;
-  id: string;
-  attrs: Record<string, Attr>;
-}
-function observerBody(spans: ObserverSpan[]) {
-  return {
-    resourceSpans: [
-      {
-        resource: {
-          attributes: [attribute("service.name", "ctxflow-edge-worker")],
-        },
-        scopeSpans: [
-          {
-            scope: { name: "ctxflow.edge.observe" },
-            spans: spans.map((s, i) => ({
-              traceId: `0b5e${String(i).padStart(2, "0")}`.padEnd(32, "0"),
-              spanId: s.id,
-              parentSpanId: "",
-              name: s.name,
-              kind: 1,
-              startTimeUnixNano: String(T0 + BigInt(i) * 1_000_000n),
-              endTimeUnixNano: String(T0 + BigInt(i) * 1_000_000n),
-              attributes: Object.entries(s.attrs).map(([k, v]) =>
-                attribute(k, v),
-              ),
-              status: { code: 0 },
-            })),
-          },
-        ],
-      },
-    ],
-  };
-}
-
-const INDEX_ATTRS = {
-  "ctxflow.observe.index": "spike",
-  "ctxflow.observe.level": "N2",
-  "ctxflow.observe.observed_at": "2027-01-15T08:00:00.123456Z",
-  "ctxflow.observe.since": "2027-01-15T07:59:00.000000Z",
-  "ctxflow.observe.poll_interval_s": 60,
-  "ctxflow.observe.config_version": "spike@1+0123456789abcdef",
-};
-const observerSpans: ObserverSpan[] = [
+/**
+ * The ingestion spans that make S9 (index writes) and S10 (source reads): a chunk written and
+ * deleted, and a document read. They replace the observer spans (`index.change`, `source.version`,
+ * ADR-013), which have no producer any more.
+ */
+const ingestSpans: PipelineSpan[] = [
   {
-    name: "index.change",
-    id: "e000000000000001",
-    attrs: {
-      ...INDEX_ATTRS,
-      "ctxflow.observe.chunk_id": "chunk-1",
-      "ctxflow.observe.op": "insert",
-      "ctxflow.observe.version": "v1",
-      "ctxflow.observe.text_hash": "ab".repeat(32),
-      "ctxflow.observe.event_id": "ev-index-1",
-      "ctxflow.observe.resync": true,
-      "ctxflow.source_id": "doc-1",
-      "ctxflow.source_version": "v1",
-    },
+    name: "ingest.upsert",
+    service: "spike",
+    trace: 1,
+    span: 1,
+    at: "2027-01-15T08:00:00.123Z",
+    ids: ["chunk-1"],
+    sourceId: "doc-1",
+    sourceVersion: "v1",
   },
   {
-    name: "index.change",
-    id: "e000000000000002",
-    attrs: {
-      ...INDEX_ATTRS,
-      "ctxflow.observe.chunk_id": "chunk-1",
-      "ctxflow.observe.op": "delete",
-      "ctxflow.observe.version": "v1",
-      "ctxflow.observe.event_id": "ev-index-2",
-    },
+    name: "ingest.delete",
+    service: "spike",
+    trace: 2,
+    span: 2,
+    at: "2027-01-15T08:05:00.000Z",
+    ids: ["chunk-1"],
   },
   {
-    name: "source.version",
-    id: "e000000000000003",
-    attrs: {
-      "ctxflow.observe.source": "corpus",
-      "ctxflow.source_id": "doc-1",
-      "ctxflow.observe.op": "update",
-      "ctxflow.observe.version": "v2",
-      "ctxflow.observe.level": "N1",
-      "ctxflow.observe.observed_at": "2027-01-15T08:00:00.000000Z",
-      "ctxflow.observe.poll_interval_s": 30,
-      "ctxflow.observe.etag": "etag-2",
-      "ctxflow.observe.last_modified": "2027-01-15T07:30:00.000000Z",
-      "ctxflow.observe.size": 2048,
-      "ctxflow.observe.event_id": "ev-source-1",
-    },
+    name: "ingest.parse",
+    service: "corpus",
+    trace: 3,
+    span: 3,
+    at: "2027-01-15T08:10:00.000Z",
+    sourceId: "doc-1",
+    sourceVersion: "v2",
   },
 ];
-/** Malformed: no `chunk_id` (it must be flagged and written nowhere, the chain goes on). */
-const malformedSpan: ObserverSpan = {
-  name: "index.change",
-  id: "e000000000000004",
-  attrs: {
-    ...INDEX_ATTRS,
-    "ctxflow.observe.op": "insert",
-    "ctxflow.observe.event_id": "ev-index-bad",
-  },
-};
 
-describe("observer events: index.change and source.version (POST /v1/traces)", () => {
-  it("writes index_event and source_event once, shows S9 and S10 and isolates tenants", async () => {
-    const a = await seedTenant(admin, "observe");
-    const b = await seedEnvironment(admin, a, "observe-other");
+describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST /v1/traces)", () => {
+  it("shows S9 and S10 with first and last seen, once per span, and isolates tenants", async () => {
+    const a = await seedTenant(admin, "ingest-events");
+    const b = await seedEnvironment(admin, a, "ingest-events-other");
     const cookie = await seedSession(admin, a);
 
     expect(
-      (await postTraces(server, a.secret, observerBody(observerSpans))).status,
-    ).toBe(200);
-    expect(
-      (await postTraces(server, a.secret, observerBody([malformedSpan])))
-        .status,
+      (await postTraces(server, a.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
     await waitNormalized(admin, a);
 
-    const indexRows = () => admin<
-      Record<string, string | number | boolean | null>[]
-    >`select event_id, index_name, chunk_id, op, version, text_hash, level, resync,
-        poll_interval_s, config_version, source_id, source_version, evidence_ids::text[] as evidence,
-        since is not null as has_since,
-        to_char(observed_at at time zone 'UTC', 'HH24:MI:SS.US') as observed_time
-      from index_event where environment_id = ${a.environmentId} order by event_id`;
-    const sourceRows = () => admin<
-      Record<string, string | number | boolean | null>[]
-    >`select event_id, source_name, source_id, op, version, level, etag, size::int as size,
-        poll_interval_s, last_modified is not null as has_last_modified, evidence_ids::text[] as evidence
-      from source_event where environment_id = ${a.environmentId} order by event_id`;
-
-    const index = await indexRows();
-    expect(index.map((r) => [r["event_id"], r["op"]])).toEqual([
-      ["ev-index-1", "insert"],
-      ["ev-index-2", "delete"],
+    const spansOf = (environmentId: string) =>
+      admin<
+        { step_kind: string; source_id: string | null; chunks: string[] }[]
+      >`
+        select s.step_kind, s.step_source_id as source_id,
+          coalesce(array_agg(c.chunk_id) filter (where c.chunk_id is not null), '{}') as chunks
+        from span s left join span_chunk c on c.span_id = s.id
+        where s.environment_id = ${environmentId} and s.step_kind is not null
+        group by s.id order by s.seq`;
+    expect(await spansOf(a.environmentId)).toEqual([
+      { step_kind: "upsert", source_id: "doc-1", chunks: ["chunk-1"] },
+      { step_kind: "delete", source_id: null, chunks: ["chunk-1"] },
+      { step_kind: "parse", source_id: "doc-1", chunks: [] },
     ]);
-    expect(index[0]).toMatchObject({
-      index_name: "spike",
-      chunk_id: "chunk-1",
-      version: "v1",
-      text_hash: "ab".repeat(32),
-      level: "N2",
-      resync: true,
-      poll_interval_s: 60,
-      config_version: "spike@1+0123456789abcdef",
-      source_id: "doc-1",
-      source_version: "v1",
-      has_since: true,
-      observed_time: "08:00:00.123456",
-    });
-    // A delete keeps the last version seen.
-    expect(index[1]).toMatchObject({
-      resync: false,
-      text_hash: null,
-      version: "v1",
-    });
-    const source = await sourceRows();
-    expect(source).toHaveLength(1);
-    expect(source[0]).toMatchObject({
-      source_name: "corpus",
-      source_id: "doc-1",
-      op: "update",
-      version: "v2",
-      level: "N1",
-      etag: "etag-2",
-      size: 2048,
-      poll_interval_s: 30,
-      has_last_modified: true,
-    });
-    // Each row cites the ledger span it came from.
-    expect(index[0]?.["evidence"]).toHaveLength(1);
-    expect(source[0]?.["evidence"]).toHaveLength(1);
 
-    // The edge re-sends a poll by design: the same event ids add no row, and keep the evidence.
-    const before = [index, source];
+    // S9 and S10 are present in the capabilities, with first and last seen (the spans start one
+    // second before they end).
+    const capabilitiesOf = (environmentId: string) =>
+      getJson<EnvironmentCapabilities>(
+        server,
+        cookie,
+        `/api/environments/${environmentId}/capabilities`,
+      );
+    const seen = async (environmentId: string, id: string) => {
+      const signal = (await capabilitiesOf(environmentId)).signals.find(
+        (s) => s.signal === id,
+      );
+      return [signal?.present, signal?.firstSeen, signal?.lastSeen];
+    };
+    expect(await seen(a.environmentId, "S9")).toEqual([
+      true,
+      "2027-01-15T07:59:59.123Z",
+      "2027-01-15T08:04:59.000Z",
+    ]);
+    expect(await seen(a.environmentId, "S10")).toEqual([
+      true,
+      "2027-01-15T08:09:59.000Z",
+      "2027-01-15T08:09:59.000Z",
+    ]);
+
+    // A pipeline re-sends a span by design: the same span ids add no event, the times do not move.
     expect(
-      (await postTraces(server, a.secret, observerBody(observerSpans))).status,
+      (await postTraces(server, a.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
     await waitNormalized(admin, a);
-    expect([await indexRows(), await sourceRows()]).toEqual(before);
+    expect(await seen(a.environmentId, "S9")).toEqual([
+      true,
+      "2027-01-15T07:59:59.123Z",
+      "2027-01-15T08:04:59.000Z",
+    ]);
+    const distinct = (environmentId: string) =>
+      admin<{ n: number }[]>`
+        select count(distinct (trace_id, span_id))::int as n from span
+        where environment_id = ${environmentId} and step_kind is not null`;
+    expect((await distinct(a.environmentId))[0]?.n).toBe(3);
 
-    // The same event ids in another environment of the project are rows of that environment.
+    // The same spans in another environment of the project are events of that environment, and the
+    // first one is not signalled by them.
+    expect(await seen(b.environmentId, "S9")).toEqual([false, null, null]);
     expect(
-      (await postTraces(server, b.secret, observerBody(observerSpans))).status,
+      (await postTraces(server, b.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
     await waitNormalized(admin, b);
-    const perEnvironment = await admin<{ environment_id: string; n: number }[]>`
-      select environment_id, count(*)::int as n from index_event
-      where project_id = ${a.projectId} group by environment_id order by environment_id`;
-    expect(perEnvironment.map((r) => r.n)).toEqual([2, 2]);
-
-    // S9 and S10 are present in the capabilities, with first and last seen.
-    const capabilities = await getJson<EnvironmentCapabilities>(
-      server,
-      cookie,
-      `/api/environments/${a.environmentId}/capabilities`,
-    );
-    for (const id of ["S9", "S10"]) {
-      const signal = capabilities.signals.find((s) => s.signal === id);
-      expect(signal?.present, id).toBe(true);
-      expect(signal?.firstSeen, id).not.toBeNull();
-      expect(signal?.lastSeen, id).not.toBeNull();
-    }
+    expect((await distinct(b.environmentId))[0]?.n).toBe(3);
+    expect((await seen(b.environmentId, "S10"))[0]).toBe(true);
 
     // Another tenant sees none of it (RLS, as the app role): not its own context's rows only,
     // and nothing without a context.
@@ -1006,19 +940,20 @@ describe("observer events: index.change and source.version (POST /v1/traces)", (
           if (projectId !== null) {
             await tx`select set_config('app.project_id', ${projectId}, true)`;
           }
-          const [i] = await tx<
-            { n: number }[]
-          >`select count(*)::int as n from index_event`;
           const [s] = await tx<
             { n: number }[]
-          >`select count(*)::int as n from source_event`;
-          return [i?.n, s?.n];
+          >`select count(distinct (environment_id, trace_id, span_id))::int as n from span where step_kind is not null`;
+          const [c] = await tx<
+            { n: number }[]
+          >`select count(distinct (c.environment_id, s.trace_id, s.span_id, c.chunk_id))::int as n
+            from span_chunk c join span s on s.id = c.span_id`;
+          return [s?.n, c?.n];
         });
-      const other = await seedTenant(admin, "observe-foreign");
+      const other = await seedTenant(admin, "ingest-events-foreign");
       expect(await visible(other.tenantId, other.projectId)).toEqual([0, 0]);
       expect(await visible(a.tenantId, other.projectId)).toEqual([0, 0]);
       expect(await visible(null, null)).toEqual([0, 0]);
-      expect(await visible(a.tenantId, a.projectId)).toEqual([4, 2]);
+      expect(await visible(a.tenantId, a.projectId)).toEqual([6, 4]);
     } finally {
       await app.end();
     }

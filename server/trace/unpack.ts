@@ -85,6 +85,7 @@ export type SpanColumns = Required<
     | "traceId"
     | "spanId"
     | "traceRef"
+    | "conversationRef"
     | "spanRef"
     | "parentSpanId"
     | "name"

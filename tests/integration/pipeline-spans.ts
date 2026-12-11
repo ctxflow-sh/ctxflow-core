@@ -51,7 +51,9 @@ export function doubleList(key: string, values: number[]) {
 const DAY = "2027-01-15";
 export const nano = (time: string, plusMs = 0, plusMicros = 0) =>
   String(
-    BigInt(Date.parse(`${DAY}T${time}Z`) + plusMs) * 1_000_000n +
+    // A full ISO date-time keeps its own date; a bare time is on `DAY`.
+    BigInt(Date.parse(time.includes("T") ? time : `${DAY}T${time}Z`) + plusMs) *
+      1_000_000n +
       BigInt(plusMicros) * 1_000n,
   );
 

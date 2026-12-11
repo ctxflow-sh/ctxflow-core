@@ -1,15 +1,17 @@
 /**
- * Refs of conversations and turns, the id in every URL. They are computed from the spans, with no
- * table behind them, so they are the same after any rebuild:
+ * Refs of conversations and turns, the id in every URL. They are computed from the spans (no table
+ * behind them; the conversation ref is also a column of `span`, written at projection), so they are
+ * the same after any rebuild:
  * - a turn ref is `<trace id>-<turn span id>` (`turnRef`): the natural key of the turn;
- * - a conversation ref is the conversation key as base64url.
+ * - a conversation ref is `stableRef(environment id, conversation key)`, a hash (the key is never in a URL).
  * Reads resolve a ref inside the caller's tenant transaction, scoped to the environment, so a ref
  * of another environment or tenant finds nothing (404), same as one that is not there.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { conversation, span, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TraceTurn } from "../trace/label";
+import { conversationRefOf } from "../trace/refs";
 import { turnRef } from "../utils/ref";
 import type { TenantTx } from "../utils/tenant";
 import { inChain } from "./slice";
@@ -33,33 +35,23 @@ export function parseTurnRef(ref: string): TurnKey | null {
   return m === null ? null : { traceId: m[1]!, spanId: m[2]! };
 }
 
-/** The ref of a conversation: its key as base64url (reversible, URL-safe, no table). */
-export const conversationRefOf = (key: string): string =>
-  Buffer.from(key, "utf8").toString("base64url");
-
-/** The conversation key a ref names, or null when the text is not a ref made by `conversationRefOf`. */
-export function parseConversationRef(ref: string): string | null {
-  const key = Buffer.from(ref, "base64url").toString("utf8");
-  return key !== "" && conversationRefOf(key) === ref ? key : null;
-}
+export { conversationRefOf };
 
 /**
- * The conversation key of a ref, when the environment has a span with that key; null otherwise.
- * One probe of index `span_conversation_idx`.
+ * The conversation key of a ref, when the environment has a span with that ref; null otherwise.
+ * One probe of index `span_conversation_ref_idx` (the ref is a hash, stored in `span.conversation_ref`).
  */
 export async function resolveConversationRef(
   tx: TenantTx,
   chain: LedgerContext,
   ref: string,
 ): Promise<string | null> {
-  const key = parseConversationRef(ref);
-  if (key === null) return null;
   const [found] = await tx
-    .select({ one: sql<number>`1` })
+    .select({ key: span.conversationKey })
     .from(span)
-    .where(and(...inChain(span, chain), eq(span.conversationKey, key)))
+    .where(and(...inChain(span, chain), eq(span.conversationRef, ref)))
     .limit(1);
-  return found === undefined ? null : key;
+  return found?.key ?? null;
 }
 
 /** A resolved turn: its key and ref, the turn `labelTrace` found, and the trace it came from. */

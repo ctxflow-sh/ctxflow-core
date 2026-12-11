@@ -93,6 +93,8 @@ export type DetailSpan = LabelSpan & {
 /** A trace of latest span versions with the labels the per-trace rules give them. */
 export interface DetailTrace {
   traceId: string;
+  /** The environment of the trace: the scope of its conversation refs. */
+  environmentId: string;
   spans: DetailSpan[];
   byId: Map<string, DetailSpan>;
   labels: TraceLabels;
@@ -127,6 +129,7 @@ export async function loadDetailTraces(
       const byId = new Map(spans.map((s) => [s.spanId, s]));
       out.set(traceId, {
         traceId,
+        environmentId: chain.environmentId,
         spans,
         byId,
         labels: labelTrace(spans),
@@ -144,6 +147,8 @@ export interface TurnView {
   turn: TraceTurn;
   /** The conversation key (`labelTrace` label); null when the turn names none. */
   conversationKey: string | null;
+  /** The conversation ref (a hash of the environment and the key); null when it names none. */
+  conversationRef: string | null;
   /** The agent id of the turn span; null when it names none. */
   agentId: string | null;
 }
@@ -158,14 +163,14 @@ export function turnViewsOf(trace: DetailTrace): TurnView[] {
       trace,
       turn,
       conversationKey: turn.conversation.value,
+      conversationRef:
+        turn.conversation.value === null
+          ? null
+          : conversationRefOf(trace.environmentId, turn.conversation.value),
       agentId: turn.agent,
     };
   });
 }
-
-/** The ref of the conversation of a turn; null when it names none. */
-export const conversationRefOfTurn = (t: Pick<TurnView, "conversationKey">) =>
-  t.conversationKey === null ? null : conversationRefOf(t.conversationKey);
 
 /** Turn time as the lists order it: its start, else its end; null sorts first. */
 export function turnTimeOf(t: Pick<TurnView, "turn">): string | null {
@@ -198,7 +203,7 @@ export function toTurnSummary(
   return {
     id: t.ref,
     ref: t.ref,
-    conversationRef: conversationRefOfTurn(t),
+    conversationRef: t.conversationRef,
     seq,
     traceId: t.key.traceId,
     startedAt: iso(t.turn.startedAt),
