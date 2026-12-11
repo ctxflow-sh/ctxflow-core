@@ -35,6 +35,11 @@ import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { latestVersionOf } from "../trace/sql";
 import { isToolRowOf, twinClients } from "./call-pairing";
+import {
+  isMcpClientRow,
+  isModelCallRow,
+  transportCarrierOf,
+} from "./transport";
 import { inChain } from "./slice";
 import type { LabeledTrace } from "./trace-labels";
 
@@ -283,7 +288,7 @@ function stepRowOf(r: SpanRow): TraceStepRow | null {
  * trace, so no window). The client and server rows of one call share their `access`: rows with the
  * same `pair_id` are one call, and a server row with no pair id joins the innermost client row of
  * the same name that contains it in time (the rule of the tool reads of `actions.ts`). An operation
- * runs in its nearest tool ancestor; an HTTP call under a model or MCP call span is its transport.
+ * runs in its nearest tool ancestor; an HTTP call that is a child of a model call is its transport (`transport.ts`).
  */
 export async function readTurnCalls(
   tx: TenantTx,
@@ -308,14 +313,13 @@ export async function readTurnCalls(
       )[0];
 
   const tools = rows.filter((r) => r.toolKind !== null && inTurn(r));
-  const carriers = rows.filter(
-    (r) => r.transportDialect === "model" || r.transportDialect === "mcp",
-  );
+  const carriers = rows.filter((r) => isModelCallRow(r) || isMcpClientRow(r));
   // The call of each tool row: its pair id, else the client row that holds a server row (the
   // shared rule of `call-pairing.ts`).
   const twins = twinClients(
     tools.map((t) => ({
       spanId: t.spanId,
+      parentSpanId: t.parentSpanId,
       name: t.toolName ?? UNNAMED_TOOL,
       side: t.toolSide === "server" ? "server" : "client",
       pairId: t.pairId,
@@ -336,18 +340,20 @@ export async function readTurnCalls(
   const groupByTool = new Map(tools.map((t) => [t.spanId, groupOf(t)]));
 
   const operations: TurnOperationRow[] = rows.flatMap((r) => {
-    if (!inTurn(r) || r.appProtocol === null) return [];
+    // The server row of a tool call is the call itself, not an operation of it.
+    if (!inTurn(r) || r.appProtocol === null || r.toolSide === "server")
+      return [];
     const base = operationRowOf(chain.environmentId, r);
     if (base === null) return [];
     const toolSpan = innermost(r, tools);
     const carrier =
-      base.protocol === "http" ? innermost(r, carriers) : undefined;
+      base.protocol === "http" ? transportCarrierOf(r, carriers) : undefined;
     return [
       {
         ...base,
         toolSpanRef: toolSpan?.spanId ?? null,
-        modelTransport: carrier?.transportDialect === "model",
-        mcpTransport: carrier?.transportDialect === "mcp",
+        modelTransport: carrier !== undefined && isModelCallRow(carrier),
+        mcpTransport: carrier !== undefined && !isModelCallRow(carrier),
         llmCallRef: carrier?.spanId ?? null,
       },
     ];

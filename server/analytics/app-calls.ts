@@ -30,6 +30,7 @@ import { decodeCursor, encodeCursor } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { activityPredicate, latestVersionOf } from "../trace/sql";
 import { inChain, spanWindowFilters } from "./slice";
+import { isTransportCarrierSql } from "./transport";
 import {
   operationRowOf,
   operationViews,
@@ -65,8 +66,7 @@ function appTraffic(
     and (${a}.pair_id is null or ${a}.app_side is distinct from 'server')
     and not exists (select 1 from span x where ${same} and (${activity}))
     and not (${a}.app_protocol = 'http' and exists (select 1 from span x where ${same}
-      and x.transport_dialect = 'mcp' and x.span_id <> ${a}.span_id
-      and x.started_at <= ${a}.started_at and x.ended_at >= ${a}.ended_at)))`;
+      and x.span_id = ${a}.parent_span_id and ${isTransportCarrierSql("x")})))`;
 }
 
 /** Traces with an agent, LLM or tool span in the window: index I1 only, no heap. */
@@ -120,7 +120,7 @@ export async function listAppCalls(
       with busy as materialized (${busyTraces(chain, window)}),
       a as (
         select distinct on (trace_id, span_id)
-               trace_id, span_id, service_name, app_protocol, app_host, app_server,
+               trace_id, span_id, parent_span_id, service_name, app_protocol, app_host, app_server,
                app_target_template, app_template_derived, app_access, app_status, app_side,
                pair_id, started_at, ended_at
         from ${span}
@@ -218,7 +218,7 @@ export async function listAppCallRows(
         with busy as materialized (${busyTraces(chain, window)}),
         g as (${latestVersionOf(
           sql`select * from span where ${narrowed}`,
-          sql`n.id, n.received_at, n.trace_id, n.span_id, n.app_protocol, n.pair_id, n.app_side, n.started_at, n.ended_at`,
+          sql`n.id, n.received_at, n.trace_id, n.span_id, n.parent_span_id, n.app_protocol, n.pair_id, n.app_side, n.started_at, n.ended_at`,
         )})
         select g.id from g
         where ${keyset} and ${appTraffic(chain, "g", true)}
