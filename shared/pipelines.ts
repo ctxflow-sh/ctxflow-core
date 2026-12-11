@@ -118,7 +118,7 @@ export interface PipelineRunSummary {
   endedAt: string | null;
   /** Some step has no end. */
   open: boolean;
-  /** `failed` while a failed step has no later attempt that took over. */
+  /** `failed` while a failed step or lineage span (`ingest.*`, `data.write`) has no later attempt that took over. */
   status: "ok" | "failed";
   stepCount: number;
   failedSteps: number;

@@ -33,6 +33,7 @@ import { spanLinkOf } from "../trace/refs";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { turnRefOf } from "./refs";
+import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces";
 import { readOperationViews } from "./turn-operations";
 import {
   candidatesOf,
@@ -43,6 +44,7 @@ import {
   lineageStepOf,
   loadStepArtifacts,
   notThroughOf,
+  LATEST_ONLY,
   STEP_SQL,
   stepRow,
   stepRowsOf,
@@ -100,6 +102,8 @@ interface RunFacts {
   open: boolean;
   traceCount: number;
   steps: StepRow[];
+  /** Steps and lineage spans (`ingest.*`, `data.write`): what decides the status of the run. */
+  units: StepRow[];
 }
 
 /** The run `ref` of each carrier row: the carriers grouped by `pipeline_ref`. */
@@ -139,7 +143,41 @@ function factsOf(rows: readonly StepRow[]): Map<string, RunFacts> {
       open: steps.some((s) => s.ended_text === null),
       traceCount: new Set(carriers.map((c) => c.trace_id)).size,
       steps,
+      units: carriers.filter((c) => c.is_step || c.step_kind !== null),
     });
+  }
+  return out;
+}
+
+/**
+ * The lineage spans (`ingest.*`, `data.write`) of the traces of the runs `refs` that carry no run
+ * mark (a worker's spans), by the run each belongs to. They decide the status of the run like the
+ * marked ones do. Narrow first (the traces of the runs, `span_pipeline_idx`), then label.
+ */
+async function unmarkedUnitsOf(
+  tx: TenantTx,
+  chain: LedgerContext,
+  refs: readonly string[],
+): Promise<Map<string, StepRow[]>> {
+  const out = new Map<string, StepRow[]>();
+  const rows = z.array(stepRow).parse(
+    await tx.execute(
+      stepRowsOf(
+        chain,
+        sql`trace_id in (${tracesOfRunsSql(chain, refs)})
+          and pipeline_ref is null and step_kind is not null and ${LATEST_ONLY}`,
+      ),
+    ),
+  );
+  if (rows.length === 0) return out;
+  const ofRun = await runOfSpans(tx, chain, [
+    ...new Set(rows.map((r) => r.trace_id)),
+  ]);
+  for (const r of withRun(rows, ofRun)) {
+    // The run is the row's own, so that the retry rule (same run, same step) can take it over.
+    if (r.pipeline_ref !== null) {
+      out.set(r.pipeline_ref, [...(out.get(r.pipeline_ref) ?? []), r]);
+    }
   }
   return out;
 }
@@ -178,18 +216,28 @@ async function readRunRows(
       .array(stepRow)
       .parse(
         await tx.execute(
-          stepRowsOf(chain, sql`pipeline_ref in ${inList(chunk)}`),
+          stepRowsOf(
+            chain,
+            sql`pipeline_ref in ${inList(chunk)} and ${LATEST_ONLY}`,
+          ),
         ),
       );
-    for (const [ref, f] of factsOf(rows)) facts.set(ref, f);
+    const chunkFacts = factsOf(rows);
+    for (const [ref, units] of await unmarkedUnitsOf(tx, chain, chunk)) {
+      chunkFacts.get(ref)?.units.push(...units);
+    }
+    for (const [ref, f] of chunkFacts) facts.set(ref, f);
   }
   const allSteps = [...facts.values()].flatMap((f) =>
     f.steps.map(lineageStepOf),
   );
-  const need = candidatesOf(allSteps);
+  const allUnits = [...facts.values()].flatMap((f) =>
+    f.units.map(lineageStepOf),
+  );
+  const need = candidatesOf(allUnits);
   const artifacts =
     need.length === 0 ? new Map() : await loadStepArtifacts(tx, chain, need);
-  const superseded = supersededSteps(allSteps, artifacts);
+  const superseded = supersededSteps(allUnits, artifacts);
   const notThrough = notThroughOf(allSteps, artifacts, superseded);
   const parentNames = await runNames(
     tx,
@@ -200,9 +248,9 @@ async function readRunRows(
   );
   for (const f of facts.values()) {
     const lineage = f.steps.map(lineageStepOf);
-    const failed = lineage.filter(
-      (s) => s.status === "failed" && !superseded.has(s.rowId),
-    );
+    const failed = f.units
+      .map(lineageStepOf)
+      .filter((s) => s.status === "failed" && !superseded.has(s.rowId));
     const names = [...new Set(f.steps.map((s) => s.step_name))];
     out.set(f.ref, {
       ...f,
@@ -317,8 +365,8 @@ interface ExactFilter {
   notThrough: boolean;
 }
 
-/** SQL failed-step count of a run's carriers, ignoring the retry rule (an upper bound of the failures: it counts a failed attempt that a later retry took over, and old versions of a span). */
-const RAW_FAILED = sql`count(*) filter (where ${STEP_SQL} and status = 'error')`;
+/** SQL count of the failed steps and lineage spans of a run, ignoring the retry and attempt rules (an upper bound of the failures: it counts a failed attempt that a later one took over, and old versions of a span). */
+const RAW_FAILED = sql`count(*) filter (where (${STEP_SQL} or step_kind is not null) and status = 'error')`;
 
 /** Adds the condition of one group (`groupBy` = `key`) to `having`, or to the exact filter for a status group. */
 function groupCondition(
@@ -354,6 +402,49 @@ function groupCondition(
   }
 }
 
+const workerFailedCache = new WeakMap<object, Map<string, string[]>>();
+
+/**
+ * The runs that have a trace with a failed lineage span that carries no run mark (a worker's span)
+ * in the window: an upper bound for the `failed` filter, since the exact status is read after. One
+ * read per transaction and window, one statement and no cap: the failed spans of the window
+ * (`span_status_idx`), then the runs marked in their traces, joined on the trace (the planner picks
+ * a hash or a nested loop join by size). The window is not on the marked spans: the span that holds
+ * the mark can arrive outside it.
+ */
+async function workerFailedRuns(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: PipelinesQuery,
+): Promise<string[]> {
+  const wantsFailed =
+    query.status === "failed" ||
+    (query.groupBy === "status" && query.group === "failed");
+  if (!wantsFailed) return [];
+  const key = `${query.from ?? ""}|${query.to ?? ""}`;
+  const cache = workerFailedCache.get(tx) ?? new Map<string, string[]>();
+  workerFailedCache.set(tx, cache);
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const refs = z
+    .array(z.object({ pipeline_ref: z.string() }))
+    .parse(
+      await tx.execute(sql`
+        select distinct s.pipeline_ref
+        from (
+          select distinct f.trace_id from span f
+          where ${chainSql("f", chain)}
+            and f.status = 'error' and f.step_kind is not null and f.pipeline_ref is null
+            ${andOf(windowWhere(query))}
+        ) t
+        join span s on s.trace_id = t.trace_id
+        where ${chainSql("s", chain)} and s.pipeline_ref is not null`),
+    )
+    .map((r) => r.pipeline_ref);
+  cache.set(key, refs);
+  return refs;
+}
+
 /**
  * The conditions of the query on the aggregates of one run (`having`), the conditions on its rows
  * (`where`) and what is left to check once the run is read (`exact`). Status is exact only after the
@@ -363,6 +454,7 @@ function groupCondition(
 function runConditions(
   chain: LedgerContext,
   query: PipelinesQuery,
+  workerFailed: readonly string[],
 ): { where: SQL[]; having: SQL[]; exact: ExactFilter } {
   const where: SQL[] = [];
   const having: SQL[] = [];
@@ -392,7 +484,12 @@ function runConditions(
     groupCondition(query.groupBy, query.group, having, exact);
   }
   if (exact.status === "failed" || exact.notThrough) {
-    having.push(sql`${RAW_FAILED} > 0`);
+    // A failed lineage span of a worker carries no run mark: the runs of its trace may be failed too.
+    having.push(
+      workerFailed.length === 0
+        ? sql`${RAW_FAILED} > 0`
+        : sql`(${RAW_FAILED} > 0 or pipeline_ref in (select u from unnest(${sql.param([...workerFailed])}::text[]) as u))`,
+    );
   }
   return { where, having, exact };
 }
@@ -483,7 +580,11 @@ async function listRuns(
   query: PipelinesQuery,
 ): Promise<PipelineRunPage> {
   let after = query.cursor === undefined ? null : decodeRunCursor(query.cursor);
-  const conditions = runConditions(chain, query);
+  const conditions = runConditions(
+    chain,
+    query,
+    await workerFailedRuns(tx, chain, query),
+  );
   const needsRows =
     conditions.exact.status !== undefined || conditions.exact.notThrough;
   const take = query.limit + 1;
@@ -567,7 +668,11 @@ async function listRunGroups(
   query: PipelinesQuery,
   groupBy: PipelineGroupBy,
 ): Promise<PipelineGroupPage> {
-  const conditions = runConditions(chain, query);
+  const conditions = runConditions(
+    chain,
+    query,
+    await workerFailedRuns(tx, chain, query),
+  );
   const refs = await pageOfRuns(
     tx,
     chain,

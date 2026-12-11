@@ -17,6 +17,7 @@ import {
 } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
+import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces";
 import { artifactStatesAt, type StateNode } from "./artifact-state";
 import {
   candidatesOf,
@@ -63,29 +64,29 @@ async function gapsOf(
       ),
     ),
   ];
-  // A step with no run joins the others of its trace.
-  const traces = [
-    ...new Set(
-      input.steps.flatMap((s) =>
-        s.row.pipeline_ref === null ? [s.row.trace_id] : [],
-      ),
-    ),
-  ];
+  // A run is its traces (a worker's spans carry no mark); a step with no run joins the others of its trace.
+  const traces = [...new Set(input.steps.map((s) => s.row.trace_id))];
   if (runs.length === 0 && traces.length === 0) return [];
   const scope = [
-    ...(runs.length === 0 ? [] : [sql`pipeline_ref in ${inList(runs)}`]),
-    ...(traces.length === 0
+    ...(runs.length === 0
       ? []
-      : [sql`(pipeline_ref is null and trace_id in ${inList(traces)})`]),
+      : [sql`trace_id in (${tracesOfRunsSql(chain, runs)})`]),
+    ...(traces.length === 0 ? [] : [sql`trace_id in ${inList(traces)}`]),
   ];
   const either = sql.join(scope, sql` or `);
-  const scopeSql = sql`(${either})`;
+  const scopeSql = sql`((${either}) and (step_name is not null or step_kind is not null))`;
   const rows = z
     .array(stepRow)
     .parse(await tx.execute(stepRowsOf(chain, scopeSql)));
-  const steps = rows
-    .filter((r) => r.is_step || r.step_kind !== null)
-    .map(lineageStepOf);
+  // A worker's span carries no mark: its run is the one its trace gives it, so a later attempt can take it over.
+  const unmarked = rows.filter((r) => r.pipeline_ref === null);
+  const ofRun = await runOfSpans(tx, chain, [
+    ...new Set(unmarked.map((r) => r.trace_id)),
+  ]);
+  const steps = withRun(
+    rows.filter((r) => r.is_step || r.step_kind !== null),
+    ofRun,
+  ).map(lineageStepOf);
   const artifacts = await loadStepArtifacts(tx, chain, candidatesOf(steps));
   const superseded = supersededSteps(steps, artifacts);
   const missing = notThroughOf(steps, artifacts, superseded);

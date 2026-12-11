@@ -332,6 +332,7 @@ export function notThroughOf(
       (s) =>
         s.status === "ok" &&
         s.stepName === f.stepName &&
+        f.pipelineRef !== null &&
         s.pipelineRef === f.pipelineRef &&
         s.startedAt !== null &&
         f.startedAt !== null &&
@@ -426,6 +427,10 @@ const STEP_COLUMNS = sql`n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n
   ${ISO("n.started_at")} as started_iso, ${ISO("n.ended_at")} as ended_iso,
   n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
   n.step_name is not null as is_step`;
+
+/** A condition on `span` (unaliased): the row is the latest version of its span. Use it to filter by a column of the latest version, before `latestVersionOf` keeps one row per span. */
+export const LATEST_ONLY = sql`not exists (select 1 from span n where n.tenant_id = span.tenant_id and n.project_id = span.project_id
+  and n.environment_id = span.environment_id and n.trace_id = span.trace_id and n.span_id = span.span_id and n.seq > span.seq)`;
 
 /** The latest versions of the spans of `where` (a condition on `span`), as step rows. Narrow first: `where` must use an index. */
 export function stepRowsOf(chain: LedgerContext, where: SQL): SQL {
