@@ -119,6 +119,16 @@ export function chunkEvents(
         and (${upTo}::timestamptz is null or ${at} < ${upTo}::timestamptz)
         and (${from}::timestamptz is null or ${at} >= ${from}::timestamptz)
         and ${latestSpan("sp", chain)}`;
+  // A read of the whole history reads the chunk spans in one pass (no probe per chunk id); any
+  // other bound reads them by the chunk ids of the writes left.
+  const wholeHistory =
+    ids === undefined &&
+    receivedFrom === null &&
+    receivedTo === null &&
+    from === null;
+  const chunkScope = wholeHistory
+    ? sql`and (${upTo}::timestamptz is null or ${at} < ${upTo}::timestamptz)`
+    : sql`and c.chunk_id in (select chunk_id from need)`;
   if (!withKeys) {
     return sql`
     select e.seq, e.pos, 'pipeline'::text as origin, e.index_name, e.chunk_id,
@@ -143,7 +153,7 @@ export function chunkEvents(
       -- The chunk spans of those chunk ids, in any trace, by the chunk index.
       ${columns}
       from span_chunk c join span sp on sp.id = c.span_id and sp.step_kind = 'chunk'
-      where ${chainFilter("c", chain)} and c.chunk_id in (select chunk_id from need)
+      where ${chainFilter("c", chain)} ${chunkScope}
         and sp.status <> 'error' and ${latestSpan("sp", chain)}),
     raw as (select * from w union all select * from ch),
     keyed as (
