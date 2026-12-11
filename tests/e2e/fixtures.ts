@@ -23,7 +23,7 @@ export interface Seeder {
   /** A second, empty environment in the project of `tenant`. */
   emptyEnvironment(tenant: Tenant, label: string): Promise<Tenant>;
   /**
-   * Org with the spike fixture `name` (e.g. `ctxobs`) ingested and normalized. `observe` also
+   * Org with the spike fixture `name` (e.g. `ctxobs`) ingested. `observe` also
    * ingests the observer events, which the source state (stale, current) needs.
    */
   ingestedTenant(

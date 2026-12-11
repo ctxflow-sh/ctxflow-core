@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { postTraces, waitNormalized } from "../integration/harness.ts";
+import { postTraces } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 async function choose(
@@ -649,7 +649,6 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     GANTT_TRACE,
   );
   expect(posted.status).toBe(200);
-  await waitNormalized(admin, tenant);
   const ganttRows = await admin<
     {
       name: string;
@@ -871,18 +870,13 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       ]),
     );
     expect(posted.status).toBe(200);
-    await waitNormalized(admin, tenant);
     const [step] = await admin<
       { trace_ref: string; span_ref: string; run_ref: string }[]
     >`
-      select sp.trace_ref, sp.span_ref, p.ref as run_ref
-      from step s
-      join pipeline p on p.id = s.pipeline_id
-      join span sp
-        on sp.tenant_id = s.tenant_id and sp.project_id = s.project_id
-       and sp.environment_id = s.environment_id
-       and sp.trace_id = s.trace_ref and sp.span_id = s.span_ref
-      where s.environment_id = ${tenant.environmentId} and s.trace_ref = ${stepTrace}`;
+      select trace_ref, span_ref, pipeline_ref as run_ref
+      from span
+      where environment_id = ${tenant.environmentId} and trace_id = ${stepTrace}
+        and step_kind is not null order by seq desc limit 1`;
     expect(step?.run_ref).toBeTruthy();
     // The API says the same before the browser does.
     const detail = (await (
@@ -940,7 +934,6 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       otlp(bigTrace, spans),
     );
     expect(posted.status).toBe(200);
-    await waitNormalized(admin, tenant);
     const [last] = await admin<
       { trace_ref: string; span_ref: string; name: string; n: number }[]
     >`
@@ -987,17 +980,13 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     const turnHref =
       (await row.getByTestId("action-turn-link").getAttribute("href")) ?? "";
     const callId = new URL(turnHref, "http://x").searchParams.get("call") ?? "";
-    expect(callId).toMatch(/^\d+$/);
+    expect(callId).toMatch(/^[A-Za-z0-9_-]{22}$/);
     const [call] = await admin<
       { trace_ref: string; span_ref: string; name: string }[]
     >`
-      select sp.trace_ref, sp.span_ref, sp.name
-      from tool_call c join turn t on t.id = c.turn_id
-      join span sp
-        on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
-       and sp.environment_id = t.environment_id
-       and sp.trace_id = t.trace_id and sp.span_id = c.span_ref
-      where c.id = ${callId} and t.environment_id = ${tenant.environmentId}`;
+      select trace_ref, span_ref, name from span
+      where environment_id = ${tenant.environmentId} and span_ref = ${callId}
+      order by seq desc limit 1`;
     expect(call?.span_ref).toBeTruthy();
     await expect(row.getByTestId("action-span-link")).toHaveAttribute(
       "href",
