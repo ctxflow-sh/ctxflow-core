@@ -7,8 +7,8 @@
  *
  * The rules, per trace: a span with a mark is that run (rule 0); an unmarked span of a trace with one
  * run value is that run (rule 1); in a trace with several run values it takes the innermost marked
- * span that contains it in time (rule 2); one that no marked span contains, for example an unmarked
- * span that starts after every marked span has ended, has no run (rule 3).
+ * span that contains it in time (rule 2); one that no marked span contains has no run (rule 3): an unmarked span that starts after
+ * every marked span has ended, or whose containers overlap without nesting and have different values.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -23,14 +23,6 @@ export function tracesOfRunsSql(
   runs: readonly string[],
 ): SQL {
   return sql`select t.trace_id from span t where ${chainSql("t", chain)} and t.pipeline_ref in ${inList(runs)}`;
-}
-
-/** `array['a', 'b']::text[]` of bound values (drizzle expands a JS array into a tuple). */
-function textArray(values: readonly string[]): SQL {
-  return sql`array[${sql.join(
-    values.map((v) => sql`${v}`),
-    sql`, `,
-  )}]::text[]`;
 }
 
 /** The run of a span of one trace: its own mark, else the one the labeller gives it; null when none. */
@@ -58,12 +50,12 @@ export async function runOfSpans(
   const rows = refRows.parse(
     await tx.execute(sql`
       select u.trace_id, array_agg(distinct v.pipeline_ref) as refs
-      from unnest(${textArray(unique)}) as u(trace_id)
+      from unnest(${sql.param(unique)}::text[]) as u(trace_id)
       cross join lateral (
         select latest.pipeline_ref from (
           select distinct on (s.span_id) s.pipeline_ref from span s
           where ${chainSql("s", chain)} and s.trace_id = u.trace_id
-          order by s.span_id, s.seq desc) latest
+          order by s.span_id, s.seq desc nulls last) latest
         where latest.pipeline_ref is not null) v
       group by u.trace_id`),
   );
@@ -85,4 +77,14 @@ export async function runOfSpans(
     }
   }
   return out;
+}
+
+/** The rows with the run their trace gives to each span that carries no mark (`pipeline_ref` set), so that the retry rule can match them across spans of one run. */
+export function withRun<
+  T extends { trace_id: string; span_id: string; pipeline_ref: string | null },
+>(rows: readonly T[], ofRun: ReadonlyMap<string, RunOfSpan>): T[] {
+  return rows.map((r) => ({
+    ...r,
+    pipeline_ref: r.pipeline_ref ?? ofRun.get(r.trace_id)?.(r.span_id) ?? null,
+  }));
 }

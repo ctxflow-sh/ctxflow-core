@@ -33,7 +33,7 @@ import { spanLinkOf } from "../trace/refs";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { turnRefOf } from "./refs";
-import { runOfSpans, tracesOfRunsSql } from "./run-traces";
+import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces";
 import { readOperationViews } from "./turn-operations";
 import {
   candidatesOf,
@@ -44,6 +44,7 @@ import {
   lineageStepOf,
   loadStepArtifacts,
   notThroughOf,
+  LATEST_ONLY,
   STEP_SQL,
   stepRow,
   stepRowsOf,
@@ -164,7 +165,7 @@ async function unmarkedUnitsOf(
       stepRowsOf(
         chain,
         sql`trace_id in (${tracesOfRunsSql(chain, refs)})
-          and pipeline_ref is null and step_kind is not null`,
+          and pipeline_ref is null and step_kind is not null and ${LATEST_ONLY}`,
       ),
     ),
   );
@@ -172,11 +173,10 @@ async function unmarkedUnitsOf(
   const ofRun = await runOfSpans(tx, chain, [
     ...new Set(rows.map((r) => r.trace_id)),
   ]);
-  for (const r of rows) {
-    const run = ofRun.get(r.trace_id)?.(r.span_id) ?? null;
+  for (const r of withRun(rows, ofRun)) {
     // The run is the row's own, so that the retry rule (same run, same step) can take it over.
-    if (run !== null) {
-      out.set(run, [...(out.get(run) ?? []), { ...r, pipeline_ref: run }]);
+    if (r.pipeline_ref !== null) {
+      out.set(r.pipeline_ref, [...(out.get(r.pipeline_ref) ?? []), r]);
     }
   }
   return out;
@@ -216,7 +216,10 @@ async function readRunRows(
       .array(stepRow)
       .parse(
         await tx.execute(
-          stepRowsOf(chain, sql`pipeline_ref in ${inList(chunk)}`),
+          stepRowsOf(
+            chain,
+            sql`pipeline_ref in ${inList(chunk)} and ${LATEST_ONLY}`,
+          ),
         ),
       );
     const chunkFacts = factsOf(rows);

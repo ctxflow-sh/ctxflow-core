@@ -53,7 +53,12 @@ import {
   type StepArtifacts,
   type StepRow,
 } from "./step-lineage";
-import { runOfSpans, tracesOfRunsSql, type RunOfSpan } from "./run-traces";
+import {
+  runOfSpans,
+  tracesOfRunsSql,
+  withRun,
+  type RunOfSpan,
+} from "./run-traces";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** Edges the walk may return (the extra one only tells the cut). */
@@ -143,17 +148,20 @@ async function stepsNaming(
     ),
   );
   const wantedPairs = new Set(spans.map((s) => `${s.trace_id}/${s.span_id}`));
-  const ofRun =
-    runs === null
-      ? null
-      : await runOfSpans(tx, chain, [...new Set(rows.map((r) => r.trace_id))]);
+  const ofRun = await runOfSpans(tx, chain, [
+    ...new Set(rows.map((r) => r.trace_id)),
+  ]);
   const inRun = (r: StepRow): boolean => {
-    if (ofRun === null || runs === null) return true;
+    if (runs === null) return true;
     const run = ofRun.get(r.trace_id)?.(r.span_id) ?? null;
     return run !== null && runs.includes(run);
   };
-  const latest = rows.filter(
-    (r) => wantedPairs.has(`${r.trace_id}/${r.span_id}`) && inRun(r),
+  // A worker's span has no mark: it takes the run of its trace, so the retry rule sees it.
+  const latest = withRun(
+    rows.filter(
+      (r) => wantedPairs.has(`${r.trace_id}/${r.span_id}`) && inRun(r),
+    ),
+    ofRun,
   );
   const artifacts = await loadStepArtifacts(
     tx,
@@ -1505,25 +1513,28 @@ async function runFamily(
   const family = new Set([runRef]);
   let level = [runRef];
   let cut = false;
+  // The child runs of `parents` that are not in the family yet (a run that names itself as parent takes no slot).
+  const childrenOf = (parents: readonly string[], limit: number) =>
+    tx.execute(sql`
+      select pipeline_ref from span
+      where ${chainSql("span", chain)} and pipeline_parent_ref in ${inList(parents)}
+        and pipeline_ref is not null and pipeline_ref not in ${inList([...family])}
+      group by pipeline_ref
+      order by min(started_at) nulls last, pipeline_ref
+      limit ${limit}`);
   for (let d = 0; d < MAX_RUN_DEPTH && level.length > 0; d++) {
-    const rows = z.array(z.object({ pipeline_ref: z.string() })).parse(
-      await tx.execute(sql`
-        select pipeline_ref from span
-        where ${chainSql("span", chain)} and pipeline_parent_ref in ${inList(level)}
-          and pipeline_ref is not null
-        group by pipeline_ref
-        order by min(started_at) nulls last, pipeline_ref
-        limit ${MAX_RUN_CHILDREN + 1}`),
-    );
+    const rows = z
+      .array(z.object({ pipeline_ref: z.string() }))
+      .parse(await childrenOf(level, MAX_RUN_CHILDREN + 1));
     cut ||= rows.length > MAX_RUN_CHILDREN;
-    level = rows
-      .slice(0, MAX_RUN_CHILDREN)
-      .map((r) => r.pipeline_ref)
-      .filter((r) => !family.has(r));
+    level = rows.slice(0, MAX_RUN_CHILDREN).map((r) => r.pipeline_ref);
     for (const r of level) family.add(r);
   }
-  // Child runs are left when the last level still has a child run below it.
-  return { runs: [...family], cut: cut || level.length > 0 };
+  // The last level may still have child runs below it: one probe says so.
+  if (level.length > 0 && !cut) {
+    cut = (await childrenOf(level, 1)).length > 0;
+  }
+  return { runs: [...family], cut };
 }
 
 /** The start nodes of a query by its kind: a read item, an artifact or a run. */
