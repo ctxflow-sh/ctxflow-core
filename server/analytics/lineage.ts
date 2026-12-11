@@ -527,43 +527,19 @@ function sourceCodeOf(
   return e.sourceHash === h ? "hash_match" : "hash_mismatch";
 }
 
-/** The index of the latest event after `tq`, or -1. */
-function latestAfter(
-  events: readonly { observedAt: number; seq: number }[],
-  tq: number,
-): number {
-  let best = -1;
-  events.forEach((e, i) => {
-    if (e.observedAt <= tq) return;
-    const b = best < 0 ? null : events[best]!;
-    if (
-      b === null ||
-      e.observedAt > b.observedAt ||
-      (e.observedAt === b.observedAt && e.seq > b.seq)
-    ) {
-      best = i;
-    }
-  });
-  return best;
-}
-
 /**
- * The row of one source at `cur` and `nxt` around the instant `tq`. A record has only writes, and
- * a write after the read is what changed it: the read is compared with the latest write after it,
- * else with the latest write before it (`cur`).
+ * The row of one source at `cur` and `nxt` around the instant `tq`: a read is compared only with
+ * what was already there when it was read (`cur`); a later event is `nxt` and never makes it stale.
  */
 function sourceRowOf(
   name: string,
   list: readonly SourceEvt[],
   tq: number,
   codeOf: (e: SourceEvt) => SourceCode,
-  writesOnly: boolean,
 ): SourceRow {
   const { cur: ci, nxt: ni } = around(list, tq);
-  const laterIndex = writesOnly ? latestAfter(list, tq) : -1;
-  const curIndex = laterIndex >= 0 ? laterIndex : ci;
-  const cur = curIndex < 0 ? null : list[curIndex]!;
-  const nxt = laterIndex >= 0 || ni < 0 ? null : list[ni]!;
+  const cur = ci < 0 ? null : list[ci]!;
+  const nxt = ni < 0 ? null : list[ni]!;
   return {
     name,
     writer: (cur ?? nxt)?.sourceName ?? name,
@@ -594,9 +570,7 @@ function c6OfHash(
     );
   const codeOf = (e: SourceEvt): SourceCode => sourceCodeOf(e, h, effVersion);
   const rows: SourceRow[] = active
-    ? [...sources].map(([name, list]) =>
-        sourceRowOf(name, list, tq, codeOf, subject.kind === "record"),
-      )
+    ? [...sources].map(([name, list]) => sourceRowOf(name, list, tq, codeOf))
     : [];
   const base = combine(subject, env, rows, null, tq);
   const flips = rows
@@ -895,7 +869,6 @@ async function loadDocumentSourceEvents(
     from span s
     where ${base} and s.step_kind in ('parse', 'delete') and s.status <> 'error'
       and s.step_source_id in (${list})
-      and (s.step_kind = 'parse' or not exists (select 1 from span_chunk c where c.span_id = s.id))
     order by s.trace_id, s.span_id, s.seq desc`);
   const events: SourceEvt[] = [];
   for (const r of rows) {
