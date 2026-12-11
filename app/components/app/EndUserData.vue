@@ -309,6 +309,14 @@ const hasShared = computed(() => {
           </TableFooter>
         </Table>
       </div>
+      <p
+        v-if="result.shared.partial"
+        class="text-sm text-muted-foreground"
+        data-testid="end-user-counts-partial"
+      >
+        Spans, conversations and turns are at least these numbers: only the
+        first {{ MAX_LABELED_TRACES }} traces per environment were checked.
+      </p>
       <div class="flex justify-end">
         <Button
           variant="destructive"
@@ -337,7 +345,7 @@ const hasShared = computed(() => {
             Whole traces where this user appears:
             {{ plural(totals.traces, "trace") }}, including spans of other
             parties in the same traces. The counts above are this user's own
-            turns and spans.
+            turns and spans{{ result.shared.partial ? " (at least)" : "" }}.
           </li>
           <li>
             The evidence ledger keeps a tombstone per row, so the chain still
@@ -345,8 +353,8 @@ const hasShared = computed(() => {
           </li>
           <li>
             Their traces, turns and conversations disappear from every view at
-            once. A trace is erased whole: anything else it holds is listed in
-            the warning below, when there is one.
+            once. A trace is erased whole: the turns and marks of other users in
+            these traces are listed below, when there are any.
           </li>
           <li>An audit record of this erasure is kept.</li>
         </ul>
@@ -371,7 +379,7 @@ const hasShared = computed(() => {
               {{
                 g.turns > 0
                   ? plural(g.turns, "turn")
-                  : "marked on spans outside a turn"
+                  : "marked on spans; no turn resolves to them"
               }}<template v-if="g.conversations.length > 0"
                 >, conversations
                 <span class="font-mono">{{

@@ -18,7 +18,7 @@ const CONVERSATIONS_SHOWN = 5;
 /** Another end-user id marked in the traces, with the turns that resolve to it. */
 interface OtherUser {
   userRef: string;
-  /** Turns of the traces that resolve to this user (0 when it is marked only outside a turn). */
+  /** Turns of the traces that resolve to this user (0 when no turn resolves to it). */
   turns: number;
   conversations: string[];
 }

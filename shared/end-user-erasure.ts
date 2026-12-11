@@ -30,7 +30,7 @@ export const SHARED_USERS_SHOWN = 20;
 const sharedUserSchema = z.object({
   environment: z.string(),
   userRef: z.string(),
-  /** Turns that resolve to this user; 0 when it is marked only outside a turn. */
+  /** Turns that resolve to this user; 0 when no turn resolves to it (it is marked on spans only). */
   turns: z.number().int().nonnegative(),
   /** Conversation refs of those turns (the first few). */
   conversations: z.array(z.string()),
