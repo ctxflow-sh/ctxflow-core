@@ -134,10 +134,7 @@ function micros(value: string | null): number | null {
   return seconds * 1e6 + fraction;
 }
 
-/**
- * A pipeline step span: `step_name` is set. It comes only from `ctxflow.step.name`; an ingest or a record write
- * span (lineage, `step_kind` `parse`, `upsert`, `data-write`, ...) is a step only if it also carries a step name.
- */
+/** A pipeline step span: it carries `ctxflow.step.name`. */
 const isStep = (s: LabelSpan) => s.stepName !== null;
 const isAgent = (s: LabelSpan) => s.turnKind === "agent";
 /** A tool call is a span with `ctxflow.tool.kind`; a tool can have no name. */
@@ -233,9 +230,8 @@ function resolve(
 }
 
 /**
- * Inheritance into a step (owner decision): a step with no mark of a dimension of its own takes
- * the mark from the outer marks that contain the step span in time. Rules 1-2 over those
- * containers, labelled rule 2 and `inherited`.
+ * Inheritance into a step: a step with no mark of a dimension of its own takes the mark from the
+ * outer marks that contain it in time (rules 1-2, labelled rule 2 and `inherited`).
  */
 function inherit(step: Mark, outer: MarkSet): Resolved | null {
   const mark = innermost(containersOf(step, outer.marks));
@@ -293,25 +289,20 @@ function turnMarks(
 }
 
 /**
- * Labels one trace. `spans` are the latest versions of the spans of ONE trace. Pure: no I/O, no
- * clock, no other state.
+ * Labels one trace (`spans`: the latest versions of its spans). Pure: no I/O, no clock.
  *
  * Value dimensions (conversation, run) use rules 0-3 over the carriers (spans whose column is
  * not null). Span dimensions (step, turn) use the same rules over the marking spans: a step span
  * is `isStep`; a turn span is an agent span whose direct parent is not an agent or a tool
- * (P3), or, in a trace with activity and no such span, the trace itself (fallback turn).
+ * (P3), or, with activity and no such span, the trace itself (fallback turn).
  * Steps split the trace: with more than one step span, the conversation and turn rules run
- * inside each step (the spans in no step form one more segment, "outside"); the run rules always
- * run over the whole trace. Per step and per dimension (conversation, turn), in this order:
+ * inside each step (the spans in no step form one "outside" segment); the run rules run over the
+ * whole trace. Per step and per dimension (conversation, turn), in this order:
  * (a) the step has marks of its own: rules 0-3 inside it;
  * (b) else the marks outside every step that contain the step span in time give their value to
- *     every span of the step (rules 1-2, labelled rule 2 with `inherited`), so an agent or a
- *     conversation that wraps several steps keeps the tokens of the LLM spans inside them;
+ *     every span of the step (`inherit`);
  * (c) else, for the turn only, a step with LLM or tool activity is a turn itself (`stepTurn`).
- * A mark inside step A is never seen from step B. Rule 2 also accepts two containers that only
- * touch at one instant (the latest start wins) and containers that all hold the same value.
- * Tokens of a turn: the counted LLM spans of the turn, or the turn span's own usage when none
- * of them reports tokens; the model is the first counted LLM span's that has one.
+ * A mark inside step A is never seen from step B.
  */
 export function labelTrace(spans: LabelSpan[]): TraceLabels {
   const byId = new Map(spans.map((s) => [s.spanId, s]));

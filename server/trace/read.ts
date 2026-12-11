@@ -240,12 +240,7 @@ async function resolveAnchor(
 
 /** The columns of a span that the trace and span lists read. */
 const READ_COLUMNS = sql`n.trace_ref, n.span_ref, n.trace_id, n.span_id, n.parent_span_id, n.name, n.kind, n.service_name, n.scope_name, n.scope_version, n.started_at, n.ended_at, n.received_at, n.duration_ms, n.status`;
-/**
- * The latest version of each span of `scope` as a derived table: `span` holds one row per received
- * span event, so the rows `scope` narrows to (chain key, window, ids) are reduced to the highest
- * `seq` of each span (`latestVersionOf`). Filters on attributes (service, status, text) go outside,
- * on the result, so they judge the latest version only.
- */
+/** The latest version of each span of `scope` (`latestVersionOf`) as a derived table. */
 const latestOf = (scope: SQL): SQL =>
   sql`(${latestVersionOf(sql`select * from span where ${scope}`, READ_COLUMNS)}) t`;
 /** Title of a trace over its spans (an aggregate): see `aggregate`. The sort and the cursor use it. */

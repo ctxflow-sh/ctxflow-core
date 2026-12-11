@@ -8,14 +8,7 @@ import { sql, type SQL } from "drizzle-orm";
  */
 export const activityPredicate: SQL = sql`(turn_kind = 'agent' or llm_operation is not null or tool_name is not null or tool_kind is not null)`;
 
-/**
- * The latest version of each span of an already narrowed set: highest `seq` per
- * `(tenant, project, environment, trace_id, span_id)`.
- *
- * It must run AFTER the narrowing (`source` is the narrowed query, for example the spans of a
- * window or of a set of traces), never over the whole table: it sorts the rows it is given.
- * `source` must expose the identity columns, `seq` and every column named in `columns`.
- */
+/** The latest version (highest `seq`) of each span of an already narrowed `source`; never the whole table. */
 export function latestVersionOf(source: SQL, columns: SQL): SQL {
   return sql`select distinct on (n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id) ${columns} from (${source}) n order by n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id, n.seq desc`;
 }

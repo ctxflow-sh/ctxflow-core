@@ -299,15 +299,9 @@ function callsCtes(
 }
 
 /**
- * Runs a whole-window read with nested loops off. These reads join CTEs the planner cannot count,
- * so on a small tenant of a large table it picks a nested loop that rescans a CTE per row (a 4 000
- * call tenant took 7 s; 0.1 s without it). A window aggregate has no use for a nested loop: it
- * reads many rows on purpose. The setting is restored for the rest of the transaction.
- *
- * For the three window aggregates (users, tool stats, targets), whose reason is the row=1 estimate
- * the planner gives a CTE of a small tenant, and for step 2a of {@link agentHeads} (a window read
- * of index I1 hash-joined with the traces of the agent, not the page itself). Never wrap a page
- * read in it: a page is an ordered index scan with a limit, and it needs the nested loop.
+ * Runs a whole-window read with nested loops off: the planner cannot count the CTEs these reads
+ * join and picks a nested loop that rescans a CTE per row. For window aggregates and step 2a of
+ * {@link agentHeads} only; never wrap a page read in it (a page needs the nested loop).
  */
 async function withoutNestedLoops<T>(
   tx: TenantTx,
@@ -639,18 +633,16 @@ type HeadsOf = (
 /**
  * The head rows of a page of the calls of one agent (no user), newest first, at most `n`, and
  * `resume`: when the budget ran out before the page was full, the arrival time of the scanned
- * boundary (every row from it up to the cursor was looked at); the next page starts strictly below it.
+ * boundary; the next page starts strictly below it.
  *
  * 1. Exact ordered read over the newest {@link AGENT_TOP_ROWS} I1 rows of the window (before the
  *    cursor): a page of a common agent is there, in a few ms.
  * 2. Else, in batches that grow by 4 up to {@link AGENT_MAX_BATCH}: (a) the newest tool rows of the
- *    window in a trace that holds an agent span of that agent that contains them in time (the rule
- *    of `rowAgentSql`; a superset of the exact test), hash-joined with nested loops off (an
- *    index-only scan of I1 at 1m, a parallel seq scan at 5m); (b) the exact head rows among the
+ *    window in a trace with an agent span of that agent that contains them in time (a superset of
+ *    the exact test, `rowAgentSql`), with nested loops off; (b) the exact head rows among the
  *    traces and time range of the batch. Stops at `n` rows, when (a) runs out, or when the largest
  *    batch does not fill the page (a short page with `resume`, never a lost one).
- * The exact per-row agent test runs in every step, so the steps give the same rows as an ordered
- * scan of the whole window.
+ * The exact per-row agent test runs in every step.
  */
 async function agentHeads(
   tx: TenantTx,

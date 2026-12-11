@@ -32,11 +32,7 @@ export type SpanSlice = Pick<MetricsQuery, "from" | "to" | "agent"> & {
 const col = (alias: string, column: string): SQL =>
   sql.raw(`${alias}.${column}`);
 
-/**
- * The id of the agent of a turn span: its `agent_name`, else its `agent_key` (the service that ran
- * it). An agent has no row; this text is its id. It is the same value as `TraceTurn.agent`
- * (`labelTrace`).
- */
+/** The id of the agent of a turn span: its `agent_name`, else its `agent_key`. */
 export function agentIdSql(alias: string): SQL {
   return sql`coalesce(${col(alias, "agent_name")}, ${col(alias, "agent_key")})`;
 }
@@ -79,12 +75,9 @@ export function spanWindowFilters(
 /**
  * Predicate "the trace of this span has a span matching `matches`". The inner query narrows first
  * (chain and window, on the window index) and the outer one reads only the traces it found.
- * `traceId` is the trace id column of the outer query (qualified when the outer query joins other
- * tables); `matches` gets the alias of the inner `span` row.
- *
- * It finds CANDIDATE traces: a trace with several turns (agents, users) can hold a match for one
- * turn and be read for another. Refine per turn with {@link turnInSlice} on the turns `labelTrace`
- * returns.
+ * `traceId` is the trace id column of the outer query; `matches` gets the alias of the inner row.
+ * It finds CANDIDATE traces: a trace with several turns can match through one and be read for
+ * another. Refine per turn on the turns `labelTrace` returns.
  */
 export function inTracesWhere(
   chain: LedgerContext,
@@ -107,7 +100,7 @@ export function inTracesWhere(
  * THESE ARE CANDIDATE TRACES, not the turns of the slice. A trace with several turns can match
  * through one and be read for another, and `end_user_ref` can sit on a non-turn span. A reader
  * that returns turns, or counts per turn, must run `labelTrace` on what it reads and keep only the
- * turns for which {@link turnInSlice} is true.
+ * turns of the slice.
  */
 export function spanSliceFilters(
   chain: LedgerContext,

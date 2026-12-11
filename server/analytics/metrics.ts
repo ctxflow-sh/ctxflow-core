@@ -226,10 +226,7 @@ export async function environmentMetrics(
 const signalsMemo = new MemoKey<SignalArms>();
 const retrievalMemo = new MemoKey<boolean>();
 
-/**
- * The signals (S1-S11) present in the environment. Read once per transaction (the many helpers
- * of a request ask for it); each call gets its own set.
- */
+/** The signals (S1-S11) present in the environment, read once per transaction. */
 export async function presentSignals(
   tx: TenantTx,
   chain: LedgerContext,
