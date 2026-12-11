@@ -239,6 +239,10 @@ export interface DerivedCapability {
   name: string;
   /** The group of the Data received page it belongs to. */
   side: "agent" | "ingestion";
+  /**
+   * Calls and record reads look only at the newest 5000 spans (or activity spans) of the
+   * environment: `false` means "not seen in the newest 5000", not "never seen".
+   */
   present: boolean;
   /** ISO 8601, event time of the latest row; null while absent or when the rows carry no time. */
   lastSeen: string | null;

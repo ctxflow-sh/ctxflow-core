@@ -148,8 +148,9 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
       where ${window} and (span.tool_name is not null or span.tool_kind is not null)
         and d.kind = 'chunk'),
     seen as materialized (select distinct item_ref from seen0),
-    -- A document is retrieved when a retrieved item declares its source_id. A retrieved sibling
-    -- chunk does not count: a chunk is never-retrieved unless that chunk was retrieved.
+    -- A document is retrieved when a retrieved item declares its source_id: it counts as retrieved in
+    -- full, so all its chunks leave the never-retrieved list. A retrieved chunk that declares no
+    -- source_id retrieves only itself.
     seen_src as materialized (
       select source_id from seen0 where source_id is not null),
     idx as materialized (select distinct chunk_id from ev),

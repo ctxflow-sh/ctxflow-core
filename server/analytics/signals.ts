@@ -15,12 +15,11 @@
  * - S5 item metadata: a document item with declared C1 keys.
  * - S6 content hash: a document item with a content hash.
  * - S9 index writes: a successful `ingest.upsert` / `ingest.delete` span that names chunk ids.
- * - S10 source reads: a successful `ingest.parse` with a source id and a version or hash, or a
- *   successful `data.write` with record ids. (The retired normalizer also counted a chunk-less
- *   `ingest.delete` of a document; that probe needs an anti join that scans `span_chunk`, so it
- *   is left out.)
+ * - S10 source reads: a successful `ingest.parse` with a source id and a version or hash, a
+ *   successful chunk-less `ingest.delete` with a source id, or a successful `data.write` with
+ *   record ids.
  * Cost when a signal is ABSENT (no index narrows it, measured on the shared bench, app role):
- * S3 scans the activity index (140 ms at 1M spans, 490 ms at 5M); S4-S6 scan the environment's
+ * S3 scans `span` (a seq scan of the environment: 140 ms at 1M spans, 490 ms at 5M); S4-S6 scan the environment's
  * `span_document` rows when documents exist but none match (55 ms at 1M, 80-390 ms at 5M); the
  * others are indexed (under 15 ms). A present signal costs about 0.1 ms. Accepted for now.
  * Observer events are not read: the signals are the pipeline's own events (ADR-013).
@@ -104,6 +103,10 @@ function probesOf(chain: LedgerContext): Partial<Record<SignalId, Probe[]>> {
           and (s.step_version_label <> '' or s.step_version_hash <> '')`,
       ),
       onStep(
+        sql`s.step_kind = 'delete' and s.step_source_id <> ''
+          and not exists (select 1 from span_chunk c where c.span_id = s.id)`,
+      ),
+      onStep(
         sql`s.step_kind = 'data-write' and exists (
           select 1 from span_artifact_ref r where r.span_id = s.id
             and r.artifact_kind = 'record' and r.direction = 'output')`,
@@ -112,24 +115,35 @@ function probesOf(chain: LedgerContext): Partial<Record<SignalId, Probe[]>> {
   };
 }
 
-/** The signals of S1-S10 present in the environment: one statement, one `exists` per probe. */
-export async function probeSignals(
+/** Which probes of each signal hold: one flag per probe, in the order of {@link probesOf}. */
+export type SignalArms = ReadonlyMap<SignalId, readonly boolean[]>;
+
+/** The probes of S1-S10 that hold: one statement, one `exists` per probe. */
+export async function probeArms(
   tx: TenantTx,
   chain: LedgerContext,
-): Promise<SignalId[]> {
+): Promise<SignalArms> {
   const probes = probesOf(chain);
-  const columns = PROBED.map((signal) => {
-    const any = sql.join(
-      (probes[signal] ?? []).map((p) => sql`exists (${p.present} limit 1)`),
-      sql` or `,
-    );
-    return sql`(${any}) as ${sql.raw(`"${signal}"`)}`;
-  });
+  const columns = PROBED.flatMap((signal) =>
+    (probes[signal] ?? []).map(
+      (p, i) =>
+        sql`exists (${p.present} limit 1) as ${sql.raw(`"${signal}_${i}"`)}`,
+    ),
+  );
   const [row] = await tx.execute<Record<string, boolean>>(
     sql`select ${sql.join(columns, sql`, `)}`,
   );
-  return PROBED.filter((signal) => row?.[signal] === true);
+  return new Map(
+    PROBED.map((signal) => [
+      signal,
+      (probes[signal] ?? []).map((_, i) => row?.[`${signal}_${i}`] === true),
+    ]),
+  );
 }
+
+/** The signals of S1-S10 present: those with at least one probe that holds. */
+export const signalsOf = (arms: SignalArms): SignalId[] =>
+  PROBED.filter((s) => arms.get(s)?.some(Boolean) === true);
 
 /** First and last time (event time of the turn) a present signal was seen. */
 export interface SignalSeenAt {
@@ -139,7 +153,7 @@ export interface SignalSeenAt {
 }
 
 /**
- * First and last time of each signal in `present`: the oldest and newest span (by receipt, the
+ * First and last time of each present signal (`arms`, from {@link probeArms}): the oldest and newest span (by receipt, the
  * order of the indexes) that supports it, one `limit 1` probe per probe and direction. The time
  * is the start of the earliest agent span of that span's trace (the turn), else the span's own
  * start. The receipt order stands for the event order: out-of-order arrival can shift it.
@@ -147,17 +161,20 @@ export interface SignalSeenAt {
 export async function signalTimes(
   tx: TenantTx,
   chain: LedgerContext,
-  present: readonly SignalId[],
+  arms: SignalArms,
 ): Promise<SignalSeenAt[]> {
   const probes = probesOf(chain);
-  const wanted = PROBED.filter((s) => present.includes(s));
+  const wanted = signalsOf(arms);
   if (wanted.length === 0) return [];
   const edge = (signal: SignalId, dir: "asc" | "desc"): SQL => {
     const order = sql.raw(dir);
-    const parts = (probes[signal] ?? []).map(
-      (p) =>
-        sql`(select * from (${p.timed}) q order by q.received_at ${order}, q.started_at ${order} limit 1)`,
-    );
+    // A probe known absent is not read again (an absent probe can cost a scan).
+    const parts = (probes[signal] ?? [])
+      .filter((_, i) => arms.get(signal)?.[i] === true)
+      .map(
+        (p) =>
+          sql`(select * from (${p.timed}) q order by q.received_at ${order}, q.started_at ${order} limit 1)`,
+      );
     return sql`(select coalesce(
         (select min(a.started_at) from span a where ${inChainSql("a", chain)}
           and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at)

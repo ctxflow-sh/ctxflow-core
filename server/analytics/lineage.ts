@@ -31,7 +31,7 @@ import type { LedgerContext } from "../ledger";
 import { boundKey } from "../normalize/keys";
 import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
-import { probeSignals } from "./signals";
+import { presentSignals } from "./metrics";
 import { agentTurnSpan, inTracesWhere } from "./slice";
 
 const jitMemo = new MemoKey<void>();
@@ -821,7 +821,8 @@ export async function loadSourceEvents(
              (extract(epoch from s.ended_at) * 1000000)::float8 as at,
              s.step_version_hash as hash, s.step_version_label as version
       from span s
-      where ${base} and s.step_kind in ('parse', 'delete') and s.step_source_id in (${list})
+      where ${base} and s.step_kind in ('parse', 'delete') and s.status <> 'error'
+        and s.step_source_id in (${list})
         and (s.step_kind = 'parse' or not exists (select 1 from span_chunk c where c.span_id = s.id))
       order by s.trace_id, s.span_id, s.seq desc`);
     for (const r of rows) {
@@ -949,10 +950,10 @@ export async function evaluateItems(
   if (items.length === 0) return [];
   await withoutJit(tx);
   // S9 (index writes) and S10 (source reads) are read from `span`, each on its own.
-  const present = await probeSignals(tx, chain);
+  const present = await presentSignals(tx, chain);
   const signals = {
-    hasS9: present.includes("S9"),
-    hasS10: present.includes("S10"),
+    hasS9: present.has("S9"),
+    hasS10: present.has("S10"),
   };
   const chunkIds = items
     .filter((i) => i.kind === "chunk")

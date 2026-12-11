@@ -23,7 +23,7 @@ import { c6Unavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
 import type { SignalSeen } from "#shared/signal-capabilities";
 import { c6Aggregate, type C6Aggregate } from "./lineage";
-import { probeSignals, signalTimes } from "./signals";
+import { probeArms, signalsOf, signalTimes, type SignalArms } from "./signals";
 import { agentFilter, windowTurnCtes, withoutNestedLoops } from "./turn-sql";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
@@ -223,7 +223,7 @@ export async function environmentMetrics(
   };
 }
 
-const signalsMemo = new MemoKey<SignalId[]>();
+const signalsMemo = new MemoKey<SignalArms>();
 const retrievalMemo = new MemoKey<boolean>();
 
 /**
@@ -234,11 +234,15 @@ export async function presentSignals(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<Set<SignalId>> {
-  const signals = await signalsMemo.run(tx, chain.environmentId, async () =>
-    probeSignals(tx, chain),
-  );
-  return new Set(signals);
+  return new Set(signalsOf(await signalArms(tx, chain)));
 }
+
+/** The probes of each signal that hold, read once per transaction like {@link presentSignals}. */
+export const signalArms = (
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<SignalArms> =>
+  signalsMemo.run(tx, chain.environmentId, () => probeArms(tx, chain));
 
 /**
  * Every present signal of the environment `chain` with its first and last time seen, the input of
@@ -248,9 +252,7 @@ export async function signalRows(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<SignalSeen[]> {
-  const times = await signalTimes(tx, chain, [
-    ...(await presentSignals(tx, chain)),
-  ]);
+  const times = await signalTimes(tx, chain, await signalArms(tx, chain));
   return times.map((t) => ({ ...t, num: null, den: null }));
 }
 
