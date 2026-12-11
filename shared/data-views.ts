@@ -238,7 +238,7 @@ export interface IndexCoverage {
 }
 
 /** `id_mode` of an index event; any other value is `unknown`. */
-export type IdMode = "default" | "deterministic" | "unknown";
+type IdMode = "default" | "deterministic" | "unknown";
 
 /** M2 for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
 export interface IdStabilityRow {

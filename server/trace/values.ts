@@ -53,10 +53,6 @@ export function stringifyScalars(
   return out;
 }
 
-/** `Date` of an OTLP nanosecond timestamp (a decimal string). */
-export const nanoToDate = (nano: string): Date =>
-  new Date(Number(BigInt(nano) / 1_000_000n));
-
 /** A nanosecond epoch as RFC 3339 UTC with microseconds, shifted by `plusMicros` (see the README). */
 export function nanoToTimestamp(nano: string, plusMicros = 0): string {
   const micros = BigInt(nano) / 1_000n + BigInt(plusMicros);

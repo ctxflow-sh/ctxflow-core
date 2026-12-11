@@ -238,10 +238,7 @@ export async function presentSignals(
 }
 
 /** The probes of each signal that hold, read once per transaction like {@link presentSignals}. */
-export const signalArms = (
-  tx: TenantTx,
-  chain: LedgerContext,
-): Promise<SignalArms> =>
+const signalArms = (tx: TenantTx, chain: LedgerContext): Promise<SignalArms> =>
   signalsMemo.run(tx, chain.environmentId, () => probeArms(tx, chain));
 
 /**

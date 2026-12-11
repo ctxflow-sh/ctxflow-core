@@ -68,7 +68,7 @@ export interface VersionRef {
 }
 
 /** A named artifact of a step: its place in the list the span declared and its version. */
-export interface StepArtifact extends VersionRef {
+interface StepArtifact extends VersionRef {
   position: number;
 }
 
@@ -383,9 +383,6 @@ export function edgeFacts(
   return { inputs: count(a.inputs), outputs: count(outputs), discarded };
 }
 
-/** The version identity of a node: `(kind, ref)` is the artifact, `versionKey` the version. */
-export const versionIdentity = identity;
-
 /** The declared keys of a step that its columns keep, as text (the contract carries text only). */
 export function declaredOfStep(row: {
   step_source_id: string | null;
@@ -409,7 +406,7 @@ export function declaredOfStep(row: {
 }
 
 /** Columns every read of step rows selects from a `latestVersionOf` source (alias `n`). */
-export const STEP_COLUMNS = sql`n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
+const STEP_COLUMNS = sql`n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
   n.status, coalesce(n.step_name, n.name) as step_name, n.step_attempt, n.step_kind, n.step_derivation,
   n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref, n.started_at::text as started_text, n.ended_at::text as ended_text,
   ${ISO("n.started_at")} as started_iso, ${ISO("n.ended_at")} as ended_iso,

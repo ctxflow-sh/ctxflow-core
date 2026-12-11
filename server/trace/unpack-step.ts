@@ -37,7 +37,7 @@ import {
 const STATUS_ERROR = 2;
 
 /** The step and pipeline columns of `span`. */
-export type StepColumns = Required<
+type StepColumns = Required<
   Pick<
     typeof span.$inferInsert,
     | "stepKind"

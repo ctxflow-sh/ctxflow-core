@@ -4,7 +4,6 @@ import type { AgentRef } from "#shared/agent-read";
 import type { MetricsQuery } from "#shared/metrics";
 import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import type { TraceTurn } from "../trace/label";
 import type { TenantTx } from "../utils/tenant";
 
 /** Filters that pin a table with the chain-key columns to the environment `chain`. */
@@ -126,21 +125,6 @@ export function spanSliceFilters(
       inTracesWhere(chain, query, traceId, (m) => endUserSpan(m, user)),
     );
   return filters;
-}
-
-/**
- * True when the turn is in the slice: its agent (`TraceTurn.agent`, the agent id) and its end user
- * are the ones asked for. The exact test that follows the candidate narrowing of
- * {@link spanSliceFilters}.
- */
-export function turnInSlice(
-  turn: Pick<TraceTurn, "agent" | "endUser">,
-  query: Pick<SpanSlice, "agent" | "user">,
-): boolean {
-  return (
-    (query.agent === undefined || turn.agent === query.agent) &&
-    (query.user === undefined || turn.endUser === query.user)
-  );
 }
 
 /** The `AgentRef` of an agent id; `serviceName` falls back to the id when no service is known. */

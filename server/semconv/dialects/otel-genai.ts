@@ -27,7 +27,7 @@ import { when } from "./types.ts";
  *
  * 2026-11-21. Version is the latest release of open-telemetry/semantic-conventions-genai (v0.1.0, released 2026-11-21). The GenAI conventions moved there; in open-telemetry/semantic-conventions v1.45.0 (latest) the `gen_ai.*` registry entries only point to the new repository. Read all of docs/registry/attributes/gen-ai.md, mcp.md, a2a.md, openai.md and aws.md at v0.1.0, and the deprecated `gen_ai.prompt` and `gen_ai.completion` in semantic-conventions v1.45.0 model/gen-ai/deprecated. Left out on purpose: `gen_ai.tool.definitions`, `gen_ai.tool.description`, `gen_ai.*_ref` (URIs of external storage, not content), `gen_ai.conversation.id`, ids, counters and settings.
  */
-export const content: Dialect["content"] = [
+const content: Dialect["content"] = [
   {
     pattern: "gen_ai.input.messages",
     brief: "Chat history given to the model (structured, any type).",
@@ -96,7 +96,7 @@ const toInt: Transform = { kind: "to_int" };
  * (`prompt_tokens`, `completion_tokens`) and `gen_ai.system` come after the current ones.
  * `gen_ai.agent.*` is read only on an invocation span: Traceloop stamps `gen_ai.agent.name` on every span of a context.
  */
-export const compat: Dialect["compat"] = [
+const compat: Dialect["compat"] = [
   { source: "gen_ai.conversation.id", target: CONVERSATION_ID },
   {
     source: "gen_ai.operation.name",

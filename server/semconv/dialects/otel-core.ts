@@ -22,7 +22,7 @@ import { when } from "./types.ts";
  *
  * 2026-11-21. OpenTelemetry semantic conventions v1.45.0 (core, not GenAI). Read the `exception.*` registry (`exception.md`). `exception.message` and `exception.stacktrace` are dropped: they are written by `record_exception` and can quote prompts, user data or secrets. They are event attributes of the `exception` event, so the core stores them apart there. Left out on purpose: `exception.type` and `exception.escaped` (class name and flag). The span name and `status.description` are not attributes and are out of scope. 2026-11-25: also `db.query.text` (database registry) and the deprecated `db.statement`: the query text can hold literal values (user data). They are the source of `ctxflow.data.query_hash`. 2026-12-02: also the URL keys `url.full` and `url.query` (and the deprecated `http.url` and `http.target`), which can carry ids, tokens or personal data in the path or the query, and `graphql.document`, which holds the text of a GraphQL operation with its literal values. `url.path` is not content.
  */
-export const content: Dialect["content"] = [
+const content: Dialect["content"] = [
   {
     pattern: "exception.message",
     brief: "Exception message, may quote user data.",
@@ -97,7 +97,7 @@ const constant = (value: string): CompatRow["transform"] => ({
  * never takes its operation or target from HTTP keys. A response status code alone (the ASGI `http send` spans) is
  * not a call: no row gives a protocol for it. Nothing is content: no query text, URL query, header or argument.
  */
-export const compat: Dialect["compat"] = [
+const compat: Dialect["compat"] = [
   { source: "session.id", target: CONVERSATION_ID },
   { source: "user.id", target: END_USER_ID },
   { source: "enduser.id", target: END_USER_ID },

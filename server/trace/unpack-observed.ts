@@ -88,7 +88,7 @@ const orNull = <T>(value: T | undefined): T | null => value ?? null;
 const text = (a: Attributes, key: string): string | null =>
   orNull(nonEmpty(a.string(key)));
 
-export const NO_OBSERVED: ObservedColumns = {
+const NO_OBSERVED: ObservedColumns = {
   obsKind: null,
   obsOp: null,
   obsLevel: null,

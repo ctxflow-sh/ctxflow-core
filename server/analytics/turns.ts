@@ -4,7 +4,7 @@
  * `labelTrace` returns; it has no row. Every read here starts from a narrowed set of trace ids
  * (a page, one conversation), never from a window.
  */
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, inArray, sql } from "drizzle-orm";
 import {
   UNNAMED_TOOL,
   type AgentRef,
@@ -172,7 +172,7 @@ export function turnViewsOf(trace: DetailTrace): TurnView[] {
 }
 
 /** Turn time as the lists order it: its start, else its end; null sorts first. */
-export function turnTimeOf(t: Pick<TurnView, "turn">): string | null {
+function turnTimeOf(t: Pick<TurnView, "turn">): string | null {
   return t.turn.startedAt ?? t.turn.endedAt;
 }
 
@@ -190,7 +190,7 @@ export function compareTurns(a: TurnView, b: TurnView): number {
   return a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0;
 }
 
-export const iso = (t: string | null): string | null =>
+const iso = (t: string | null): string | null =>
   t === null ? null : new Date(t).toISOString();
 
 /** Wire form of a turn. `seq` is its 1-based place in its conversation. */
@@ -213,50 +213,6 @@ export function toTurnSummary(
     status: t.turn.status,
     omissionsByKind,
   };
-}
-
-/**
- * The trace ids of a conversation, ordered by the first start of the spans that carry its key.
- * Index-only read of `span_conversation_idx`.
- */
-export async function conversationTraceIds(
-  tx: TenantTx,
-  chain: LedgerContext,
-  conversationKey: string,
-): Promise<string[]> {
-  const rows = await tx
-    .select({
-      traceId: span.traceId,
-      first: sql<string | null>`min(${span.startedAt})`,
-    })
-    .from(span)
-    .where(
-      and(...inChain(span, chain), eq(span.conversationKey, conversationKey)),
-    )
-    .groupBy(span.traceId)
-    .orderBy(sql`2 asc nulls first`, asc(span.traceId));
-  return rows.map((r) => r.traceId);
-}
-
-/**
- * Every turn of a conversation in order, with its 1-based `seq`. It labels all the traces of the
- * conversation, so it grows with the size of one conversation, not of the environment.
- */
-export async function conversationTurns(
-  tx: TenantTx,
-  chain: LedgerContext,
-  conversationKey: string,
-): Promise<{ turns: TurnView[]; traces: Map<string, DetailTrace> }> {
-  const traces = await loadDetailTraces(
-    tx,
-    chain,
-    await conversationTraceIds(tx, chain, conversationKey),
-  );
-  const turns = [...traces.values()]
-    .flatMap(turnViewsOf)
-    .filter((t) => t.conversationKey === conversationKey)
-    .sort(compareTurns);
-  return { turns, traces };
 }
 
 /** The turn of a ref and its trace, labelled; null when the ref is no turn of the environment. */
@@ -286,7 +242,7 @@ export function agentRefOfTurn(t: TurnView): AgentRef | null {
 // ---------------------------------------------------------------------------------------------
 
 /** A span that is a tool call row: it names a tool or a tool kind. */
-export const isToolSpan = (s: DetailSpan): boolean =>
+const isToolSpan = (s: DetailSpan): boolean =>
   s.toolName !== null || s.toolKind !== null;
 
 /** The kind of a call, `tool` when the span says none. */
@@ -327,7 +283,7 @@ export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {
 }
 
 /** Order of the calls of a turn: start (nulls last), arrival, then span id. */
-export function compareCalls(a: DetailSpan, b: DetailSpan): number {
+function compareCalls(a: DetailSpan, b: DetailSpan): number {
   const x = a.startedAt === null ? Infinity : Date.parse(a.startedAt);
   const y = b.startedAt === null ? Infinity : Date.parse(b.startedAt);
   if (x !== y) return x < y ? -1 : 1;
@@ -352,9 +308,6 @@ export function callsOfTurn(
 /** Whether the call span failed (the span status, as the tool call row had it). */
 export const callFailed = (s: DetailSpan): boolean =>
   (s.toolStatus ?? s.status) === "error";
-
-/** The status text of a call: the tool's own, else the span's. */
-export const callStatusOf = (s: DetailSpan): string => s.toolStatus ?? s.status;
 
 // ---------------------------------------------------------------------------------------------
 // Retrieved items of the calls of a turn

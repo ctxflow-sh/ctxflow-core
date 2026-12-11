@@ -63,7 +63,7 @@ interface Cut {
 }
 
 /** Raw SQL filter of one chain, for statements written by hand. */
-export function chainSql(alias: string, chain: LedgerContext): SQL {
+function chainSql(alias: string, chain: LedgerContext): SQL {
   const a = sql.raw(alias);
   return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
 }

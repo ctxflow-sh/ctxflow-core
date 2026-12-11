@@ -25,7 +25,7 @@ import { when } from "./types.ts";
  *
  * 2026-11-21. Version is the openinference-semantic-conventions Python package (tag python-openinference-semantic-conventions-v0.1.46). Read every attribute of python/.../semconv/trace/__init__.py and of spec/attributes/semantic-conventions.md at that same tag (checked again against main, which adds only attributes outside content) and spec/attributes/conventions.md for the flattening rules (`<list>.<i>.<item namespace>.<leaf>`). Entries with `kind: filter` are user-defined JSON that can carry full text but also C1 keys: only an allow-list of keys survives. Left out on purpose: `annotation.metadata`, `llm.invocation_parameters`, `llm.tools.*` and `tool.*` (tool definitions, not content), `*.signature`, `session.id`, `user.id`, ids and counters.
  */
-export const content: Dialect["content"] = [
+const content: Dialect["content"] = [
   {
     pattern: "input.value",
     brief: "Input of any span, usually the user question or tool arguments.",
@@ -325,7 +325,7 @@ function documents(kind: string, prefix: string): CompatRow[] {
  * model call of unknown shape. CHAIN says nothing the product reads. A tool name is `tool.name` only (never the span
  * name). The runtime is the part of the scope name after `openinference.instrumentation.`.
  */
-export const compat: Dialect["compat"] = [
+const compat: Dialect["compat"] = [
   {
     source: KIND,
     target: AGENT_OPERATION,

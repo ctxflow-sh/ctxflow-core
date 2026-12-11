@@ -17,7 +17,7 @@ export type ContentKind = "drop" | "filter";
  * A content key pattern: dot separated segments, `*` is one segment. The key, or any sub-key of it, matches
  * (`input.value` also matches `input.value.mime_type`).
  */
-export interface ContentPattern {
+interface ContentPattern {
   readonly pattern: string;
   /** `drop` when omitted. */
   readonly kind?: ContentKind;
@@ -59,7 +59,7 @@ export type Transform =
     };
 
 /** Where a row reads its source from: the span attributes (default), the resource attributes or the scope name. */
-export type CompatFrom = "span" | "resource" | "scope";
+type CompatFrom = "span" | "resource" | "scope";
 
 /**
  * One row of the compatibility table: a public attribute, optionally under conditions on the same span,

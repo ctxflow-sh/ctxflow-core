@@ -36,11 +36,6 @@ export function latestSpan(alias: string, chain: LedgerContext): SQL {
     and l.trace_id = ${a}.trace_id and l.span_id = ${a}.span_id and l.seq > ${a}.seq)`;
 }
 
-/** Which origin the readers keep: the pipeline's events, or any origin while there are none. */
-export function winningOrigin(alias: string, pipelineWins: boolean): SQL {
-  return pipelineWins ? sql`${sql.raw(alias)}.origin = 'pipeline'` : sql`true`;
-}
-
 /**
  * True when the environment has events of the pipeline (a chunk write or delete, or a source
  * read). They win over the observer's events (ADR-013). The chunk side probes `span_chunk`, which

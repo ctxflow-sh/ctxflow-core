@@ -9,58 +9,48 @@ import { SIGNAL_CATALOG } from "./capabilities";
  */
 
 /** C4: validity of the chunk in the index at t. */
-export const C4_VALIDITIES = [
-  "valid",
-  "not_valid",
-  "unknown",
-  "ambiguous",
-] as const;
+type C4Validity = "valid" | "not_valid" | "unknown" | "ambiguous";
 
 /** C6: state of the source of the item at t (`SourceState` of the semconv registry). */
-export const C6_STATES = ["current", "stale", "unknown", "ambiguous"] as const;
-export type C6State = (typeof C6_STATES)[number];
+export type C6State = "current" | "stale" | "unknown" | "ambiguous";
 
 /** Why the validity of C4 is what it is (`validityReasonCode`). */
-export const C4_REASON_CODES = [
-  "in_interval",
-  "deleted_before_t",
-  "not_indexed_yet",
-  "never_observed",
-  "no_index_signal",
-  "not_a_chunk",
-  "no_retrieval_time",
-  "within_poll_window",
-  "resync_gap",
-  "multiple_indexes",
-  "not_verifiable",
-  "content_mismatch",
-  "hash_ambiguous",
-] as const;
-export type C4ReasonCode = (typeof C4_REASON_CODES)[number];
+export type C4ReasonCode =
+  | "in_interval"
+  | "deleted_before_t"
+  | "not_indexed_yet"
+  | "never_observed"
+  | "no_index_signal"
+  | "not_a_chunk"
+  | "no_retrieval_time"
+  | "within_poll_window"
+  | "resync_gap"
+  | "multiple_indexes"
+  | "not_verifiable"
+  | "content_mismatch"
+  | "hash_ambiguous";
 
 /** Why the state of C6 is what it is (`sourceReasonCode`). */
-export const C6_REASON_CODES = [
-  "source_deleted",
-  "hash_mismatch",
-  "hash_match",
-  "version_mismatch",
-  "version_match",
-  "not_verifiable",
-  "content_mismatch",
-  "hash_ambiguous",
-  "within_poll_window",
-  "resync_gap",
-  "multiple_sources",
-  "multiple_indexes",
-  "no_source_id",
-  "no_item_hash",
-  "source_not_observed",
-  "source_level_n1",
-  "no_published_hash",
-  "no_source_signal",
-  "no_retrieval_time",
-] as const;
-export type C6ReasonCode = (typeof C6_REASON_CODES)[number];
+export type C6ReasonCode =
+  | "source_deleted"
+  | "hash_mismatch"
+  | "hash_match"
+  | "version_mismatch"
+  | "version_match"
+  | "not_verifiable"
+  | "content_mismatch"
+  | "hash_ambiguous"
+  | "within_poll_window"
+  | "resync_gap"
+  | "multiple_sources"
+  | "multiple_indexes"
+  | "no_source_id"
+  | "no_item_hash"
+  | "source_not_observed"
+  | "source_level_n1"
+  | "no_published_hash"
+  | "no_source_signal"
+  | "no_retrieval_time";
 
 /** The state each C6 reason implies; a pair outside this table is a bug. */
 export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
@@ -150,14 +140,10 @@ export const LINEAGE_UNLOCKED_BY: Partial<
 };
 
 /** Who decided: `span` = the hash the agent saw, `index-c1` = the C1 of the index interval. */
-export const HASH_ORIGINS = ["span", "index-c1"] as const;
+type HashOrigin = "span" | "index-c1";
 
 /** `verified`: the C1 of the span equals the C1 of the index interval; `unresolved`: unknown. */
-export const LINEAGE_CONFIDENCES = [
-  "verified",
-  "observed",
-  "unresolved",
-] as const;
+type LineageConfidence = "verified" | "observed" | "unresolved";
 
 /** Level of an observer event: N1 (no hash of the original) or N2. */
 export const OBSERVER_LEVELS = ["N1", "N2"] as const;
@@ -207,7 +193,7 @@ export interface ItemLineage {
   /** Instant of the retrieval: the tool call start, else the turn start; null when neither exists. */
   t: string | null;
   tOrigin: "tool_call" | "turn" | null;
-  validity: (typeof C4_VALIDITIES)[number];
+  validity: C4Validity;
   validityReasonCode: C4ReasonCode;
   validityReason: string;
   /** Set when `validity` is `unknown` and an integration unlocks it. */
@@ -226,7 +212,7 @@ export interface ItemLineage {
     versionFacts: VersionFacts | null;
     level: ObserverLevel | null;
   };
-  hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  hashOrigin: HashOrigin | null;
   /**
    * The server looked the versions of this item up in the series of its source (it knew the
    * source). False: no lookup happened, so a null `versionFacts` (here, on `published`, on `latest`
@@ -235,7 +221,7 @@ export interface ItemLineage {
   versionsLookedUp: boolean;
   /** Source state now, read at query time; null = the source was never observed or has no id. */
   latest: LatestSource | null;
-  confidence: (typeof LINEAGE_CONFIDENCES)[number];
+  confidence: LineageConfidence;
   /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
   indexNames: string[];
   indexEventIds: number[];

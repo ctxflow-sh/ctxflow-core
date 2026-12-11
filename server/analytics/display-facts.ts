@@ -13,7 +13,6 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { TOPICS_SHOWN, type ConversationTopics } from "#shared/agent-read";
 import type { VersionFacts } from "#shared/lineage";
 import { NO_VERSION } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
@@ -26,90 +25,6 @@ export function inList(values: readonly (string | number)[]): SQL {
     values.map((v) => sql`${v}`),
     sql`, `,
   )})`;
-}
-
-const topicRow = z.object({
-  kind: z.enum(["document", "tool"]),
-  conversation_key: z.string(),
-  name: z.string(),
-  total: z.number().int(),
-});
-
-/**
- * What each conversation of `keys` (conversation keys) was about, by key: the documents it
- * retrieved (chunks only, never records; traces that retrieved them desc, first retrieval,
- * `source_id`) and the non-retrieval tools it called (logical calls desc, name). A conversation is
- * the traces that hold a span marked with its key (`span_conversation_idx`); a turn is a trace.
- * One aggregate statement for the whole page.
- */
-export async function conversationTopics(
-  tx: TenantTx,
-  chain: LedgerContext,
-  keys: readonly string[],
-): Promise<Map<string, ConversationTopics>> {
-  const result = new Map<string, ConversationTopics>(
-    keys.map((key) => [
-      key,
-      { documents: [], documentCount: 0, tools: [], toolCount: 0 },
-    ]),
-  );
-  if (keys.length === 0) return result;
-  const rows = await tx.execute(sql`
-    with tr as (
-      select distinct s.conversation_key, s.trace_id
-      from span s
-      where ${chainFilter("s", chain)} and s.conversation_key in ${inList(keys)}),
-    act as (
-      select tr.conversation_key, a.id, a.trace_id, a.tool_name, a.tool_kind, a.pair_id, a.started_at
-      from tr join span a on ${chainFilter("a", chain)} and a.trace_id = tr.trace_id
-        and (a.tool_name is not null or a.tool_kind is not null)
-        and ${latestSpan("a", chain)}),
-    docs as (
-      select act.conversation_key,
-        nullif(d.declared ->> 'ctxflow.source_id', '') as name,
-        count(distinct act.trace_id) as turns, min(act.started_at) as first_at
-      from act join span_document d on d.span_id = act.id
-      where d.kind = 'chunk' and nullif(d.declared ->> 'ctxflow.source_id', '') is not null
-      group by 1, 2),
-    ranked_docs as (
-      select conversation_key, name,
-        row_number() over (partition by conversation_key
-          order by turns desc, first_at nulls last, name) as rn,
-        count(*) over (partition by conversation_key)::int as total
-      from docs),
-    calls as (
-      select conversation_key,
-        min(tool_name) filter (where coalesce(tool_kind, 'tool') = 'tool') as name
-      from act
-      group by conversation_key, trace_id,
-        case when pair_id is null then 'call:' || id::text else 'pair:' || pair_id end
-      -- A logical call with a retrieval row (a named retrieval tool, or the client side of one) is no topic tool.
-      having bool_or(coalesce(tool_kind, 'tool') = 'tool') and not bool_or(tool_kind = 'retrieval')),
-    tools as (
-      select conversation_key, name, count(*) as n from calls group by 1, 2),
-    ranked_tools as (
-      select conversation_key, name,
-        row_number() over (partition by conversation_key order by n desc, name) as rn,
-        count(*) over (partition by conversation_key)::int as total
-      from tools)
-    select 'document' as kind, conversation_key, name, total, rn from ranked_docs
-      where rn <= ${TOPICS_SHOWN}
-    union all
-    select 'tool', conversation_key, name, total, rn from ranked_tools
-      where rn <= ${TOPICS_SHOWN}
-    order by 1, 2, 5`);
-  for (const row of rows.map((r) => topicRow.parse(r))) {
-    const topics = result.get(row.conversation_key);
-    if (topics === undefined) continue;
-    if (row.kind === "document") {
-      topics.documents.push(row.name);
-      topics.documentCount = row.total;
-    } else {
-      topics.tools.push(row.name);
-      topics.toolCount = row.total;
-    }
-  }
-  return result;
 }
 
 /** Key of a chunk in the maps of `chunkOrdinals`: its document (`''` when none) and its `item_ref`. */

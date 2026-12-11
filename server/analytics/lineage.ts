@@ -9,9 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
-  C6_REASON_CODES,
   C6_REASON_STATE,
-  C6_STATES,
   c6Unavailable,
   LINEAGE_REASON_TEXT,
   LINEAGE_UNLOCKED_BY,
@@ -48,7 +46,7 @@ export async function withoutJit(tx: TenantTx): Promise<void> {
 // ---------------------------------------------------------------------------------------------
 
 /** A change of one chunk in an index: an observer poll or a pipeline write. Times in microseconds. */
-export interface IndexEvt {
+interface IndexEvt {
   /** Ledger `seq` of the span that reported it. */
   seq: number;
   /** Ledger `seq` of the spans that completed it (the chunk span of a pipeline write). */
@@ -67,7 +65,7 @@ export interface IndexEvt {
 }
 
 /** A publication of one source seen by an observer or read by the pipeline. */
-export interface SourceEvt {
+interface SourceEvt {
   seq: number;
   /** Writer or observer name; empty for a record. */
   sourceName: string;
@@ -84,7 +82,7 @@ export interface SourceEvt {
 }
 
 /** What a verdict reads about the item. */
-export interface LineageSubject {
+interface LineageSubject {
   /** `chunk`, `record`, `resource`, `unverifiable`, `content_mismatch` or `hash_ambiguous`. */
   kind: string;
   /** The chunk id the item stands for. */
@@ -100,7 +98,7 @@ export interface LineageSubject {
 }
 
 /** What the environment has: whether it records index events (S9) and source reads (S10), and a pipeline. */
-export interface LineageEnv {
+interface LineageEnv {
   hasS9: boolean;
   hasS10: boolean;
   /** The environment has pipeline-origin index events: they win over the observer's. */
@@ -110,7 +108,7 @@ export interface LineageEnv {
 }
 
 /** The result of `lineageVerdict`, before the facts the caller adds (versions, latest). */
-export interface Verdict {
+interface Verdict {
   validity: ItemLineage["validity"];
   validityReasonCode: C4ReasonCode;
   sourceState: C6State;
@@ -539,7 +537,7 @@ function c6OfHash(
  * chunk and `sources` those of its source grouped by source name (a record has the single group
  * `""`), both already restricted to the origins that count in the environment.
  */
-export function lineageVerdict(
+function lineageVerdict(
   subject: LineageSubject,
   env: LineageEnv,
   index: readonly IndexEvt[],
@@ -664,7 +662,7 @@ export function lineageVerdict(
  * chunk). In a pipeline environment only the pipeline events count. The latest version of each
  * span only. By chunk id.
  */
-export async function loadIndexEvents(
+async function loadIndexEvents(
   tx: TenantTx,
   chain: LedgerContext,
   chunkIds: readonly string[],
@@ -752,7 +750,7 @@ export async function loadIndexEvents(
 }
 
 /** First event time of each of these index names (any chunk), in microseconds. */
-export async function loadFirstObserved(
+async function loadFirstObserved(
   tx: TenantTx,
   chain: LedgerContext,
   indexNames: readonly string[],
@@ -782,7 +780,7 @@ export async function loadFirstObserved(
  * the reads and deletes of the ingest steps (`step_source_id`) and the
  * writes of records (`data.write`). Grouped by source id, then by source name (`""` for a record).
  */
-export async function loadSourceEvents(
+async function loadSourceEvents(
   tx: TenantTx,
   chain: LedgerContext,
   sourceKeys: readonly string[],
@@ -1168,7 +1166,7 @@ function toUnknown(
 }
 
 /** A source served stale in the slice: the turns it was served in and whether it was deleted. */
-export interface StaleSource {
+interface StaleSource {
   sourceId: string;
   turns: number;
   deleted: boolean;
@@ -1198,7 +1196,7 @@ interface SliceItem extends LineageItem {
 }
 
 /** The most items of a slice a C6 aggregate evaluates; the coverage says when the slice has more. */
-export const MAX_C6_ITEMS = 20_000;
+const MAX_C6_ITEMS = 20_000;
 
 /**
  * The retrieved items of the slice: one per (turn, chunk), read from `span_document` of the tool
@@ -1435,10 +1433,3 @@ export async function c6Availability(
   const agg = await c6Aggregate(tx, chain, scope);
   return c6Unavailable(agg.coverage);
 }
-
-/** Narrows a string from the database to one of `all`; null when it is none. */
-export function guardState(value: string | null): C6State | null {
-  return C6_STATES.find((s) => s === value) ?? null;
-}
-
-export { C6_REASON_CODES };

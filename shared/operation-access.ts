@@ -11,7 +11,7 @@
 export const ACCESS_VALUES = ["read", "write", "unknown"] as const;
 export type OperationAccess = (typeof ACCESS_VALUES)[number];
 /** What the app can declare with `ctxflow.data.operation`. */
-export const DECLARED_OPERATION_VALUES = [
+const DECLARED_OPERATION_VALUES = [
   "read",
   "write",
   "update",

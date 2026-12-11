@@ -17,9 +17,6 @@ export const SIGNALS = [
 ] as const;
 export type SignalId = (typeof SIGNALS)[number];
 
-/** Signals the normalizer derives from the canonical rows. */
-export const DERIVED_SIGNALS = ["S1", "S2", "S3", "S4", "S5", "S6"] as const;
-
 /** What each signal is and the integration that unlocks it (core-architecture §2.5). */
 export const SIGNAL_CATALOG: Record<
   SignalId,

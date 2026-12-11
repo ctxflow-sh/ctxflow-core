@@ -40,7 +40,6 @@ import {
   declaredOfStep,
   edgeFacts,
   inList,
-  ISO,
   lineageStepOf,
   loadStepArtifacts,
   notThroughOf,
@@ -59,8 +58,6 @@ import {
   type LabeledTrace,
 } from "./trace-labels";
 import { withoutJit } from "./lineage";
-
-export { chainSql, ISO };
 
 /** Most runs a grouped list reads (newest first); a longer window is cut and `groupsTruncated` says so. */
 const MAX_GROUP_RUNS = 2000;
@@ -270,33 +267,6 @@ function summaryOf(r: RunRow): PipelineRunSummary {
     stepNameCount: r.stepNameCount,
     notThrough: r.notThrough,
   };
-}
-
-/** Distinct step names of each run by first start, at most `RUN_STEP_NAMES_SHOWN`, and how many there are. */
-export async function stepNamesOf(
-  tx: TenantTx,
-  chain: LedgerContext,
-  refs: readonly string[],
-): Promise<Map<string, { names: string[]; count: number }>> {
-  const out = new Map<string, { names: string[]; count: number }>();
-  if (refs.length === 0) return out;
-  const rows = z
-    .array(z.object({ run_ref: z.string(), name: z.string() }))
-    .parse(
-      await tx.execute(sql`
-        select pipeline_ref as run_ref, step_name as name
-        from span
-        where ${chainSql("span", chain)} and pipeline_ref in ${inList(refs)} and ${STEP_SQL}
-        group by 1, 2
-        order by min(started_at), step_name`),
-    );
-  for (const r of rows) {
-    const known = out.get(r.run_ref) ?? { names: [], count: 0 };
-    if (known.names.length < RUN_STEP_NAMES_SHOWN) known.names.push(r.name);
-    known.count += 1;
-    out.set(r.run_ref, known);
-  }
-  return out;
 }
 
 /** Keyset position of a page of runs: the order time (text, microseconds) and the ref of the last one. */

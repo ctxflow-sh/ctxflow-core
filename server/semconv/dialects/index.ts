@@ -7,9 +7,9 @@ import { openinference } from "./openinference.ts";
 import { openllmetry } from "./openllmetry.ts";
 import { otel_core } from "./otel-core.ts";
 import { otel_genai } from "./otel-genai.ts";
-import type { CompatRow, ContentKind, Dialect } from "./types.ts";
+import type { ContentKind, Dialect } from "./types.ts";
 
-export type { CompatRow, ContentKind, Dialect } from "./types.ts";
+export type { ContentKind, Dialect } from "./types.ts";
 
 /**
  * Dialects in precedence order: when two rows of different dialects give the same `ctxflow.*` attribute to one
@@ -53,8 +53,3 @@ export function contentKind(key: string): ContentKind | null {
 export function isContentKey(key: string): boolean {
   return contentKind(key) !== null;
 }
-
-/** The rows of every dialect, in dialect order and then row order. */
-export const COMPAT_ROWS: readonly CompatRow[] = DIALECTS.flatMap(
-  (d) => d.compat,
-);

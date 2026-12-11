@@ -17,7 +17,7 @@ import { when } from "./types.ts";
  *
  * 2026-11-21. Version is opentelemetry-semantic-conventions-ai 0.5.2 (the package is not tagged; the spec URL pins commit 009f13f, the last change of its `version.py`). Read SpanAttributes and EventAttributes of opentelemetry/semconv_ai/__init__.py and MIGRATION.md. The package defines only the prefix `gen_ai.prompt` and `gen_ai.completion`; the per-message keys (`.<i>.content`, `.<i>.tool_calls.<j>.arguments`, ...) are read from the instrumentation code at traceloop/openllmetry tag 0.47.5 (openai, anthropic, bedrock, google-generativeai). Instrumentations on main already emit the OTel `gen_ai.input.messages`, `gen_ai.output.messages` and `gen_ai.system_instructions`, so this map repeats them to be complete on its own. Filters (`where`, `where_document`, `filter`) are dropped because they can hold literal text. Left out on purpose: `traceloop.prompt.managed`/`key`/`version*`, `llm.request.functions.*` (tool definitions), `gen_ai.request.structured_output_schema`, `mcp.session.init_options`.
  */
-export const content: Dialect["content"] = [
+const content: Dialect["content"] = [
   {
     pattern: "traceloop.entity.input",
     brief: "Input of a workflow, task, agent or tool span (JSON).",
@@ -158,7 +158,7 @@ const toInt: Transform = { kind: "to_int" };
  * `gen_ai.usage.prompt_tokens`, ...) and are read by the otel-genai rows; only the keys that are Traceloop's own are here.
  * The association properties (`session_id`, `user_id`) are written on every span of the context.
  */
-export const compat: Dialect["compat"] = [
+const compat: Dialect["compat"] = [
   {
     source: "traceloop.association.properties.session_id",
     target: CONVERSATION_ID,

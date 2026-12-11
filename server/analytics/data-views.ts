@@ -64,8 +64,6 @@ const DEFAULT_SERIES_DAYS = 30;
 /** Longest series the page draws (one bar per day). */
 const MAX_SERIES_DAYS = 366;
 
-export { chainFilter };
-
 /** `timestamptz` column as an ISO 8601 UTC string (microseconds kept). */
 const iso = isoSql;
 

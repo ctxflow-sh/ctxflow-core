@@ -74,20 +74,17 @@ export type ProvenanceQuery = z.infer<typeof provenanceQuerySchema>;
 export type VersionState = "current" | "replaced" | "deleted" | "unknown";
 
 /** Freshness of a link or of a whole chain at the time the item was read (7-4); never `current` from `unknown`. */
-export const CHAIN_STATES = ["current", "stale", "unknown"] as const;
-type ChainState = (typeof CHAIN_STATES)[number];
+type ChainState = "current" | "stale" | "unknown";
 
 /** Why one version was judged as it was at the read (`artifact_state_at`). */
-export const LINK_REASONS = [
-  "latest_at_read",
-  "newer_version",
-  "deleted",
-  "no_version",
-  "not_written_before_read",
-  "unclear_later_write",
-  "no_retrieval_time",
-] as const;
-export type LinkReason = (typeof LINK_REASONS)[number];
+export type LinkReason =
+  | "latest_at_read"
+  | "newer_version"
+  | "deleted"
+  | "no_version"
+  | "not_written_before_read"
+  | "unclear_later_write"
+  | "no_retrieval_time";
 
 /** Why the whole chain of an item was judged as it was. */
 export type ChainReason =

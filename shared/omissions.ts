@@ -84,7 +84,7 @@ export interface Omission {
   reasonCode: string;
   /** The same reason for people. */
   reason: string;
-  /** `low`: listed here but not counted anywhere (see `OMISSION_CONFIDENCES`). */
+  /** `low`: listed here but not counted anywhere (see `OmissionConfidence`). */
   confidence: OmissionConfidence;
   evidence: OmissionEvidence;
 }

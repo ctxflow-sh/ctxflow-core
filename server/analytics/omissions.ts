@@ -120,7 +120,7 @@ function availableKinds(reasons: KindReasons): OmissionKind[] {
 }
 
 /** Rows that count: low-confidence omissions are listed (list, turn detail) but never counted. */
-export const countedOmission = (o: Pick<Omission, "confidence">): boolean =>
+const countedOmission = (o: Pick<Omission, "confidence">): boolean =>
   o.confidence === "high";
 
 // ---------------------------------------------------------------------------------------------

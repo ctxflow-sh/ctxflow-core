@@ -75,7 +75,7 @@ export interface OperationRow {
 }
 
 /** An operation of a turn, with where it ran: under a tool call, as the transport of a model or MCP call. */
-export interface TurnOperationRow extends OperationRow {
+interface TurnOperationRow extends OperationRow {
   /** Span id of the tool call it ran in; null outside a tool. */
   toolSpanRef: string | null;
   modelTransport: boolean;
@@ -133,7 +133,7 @@ export function operationRowOf(
 }
 
 /** The step spans of the turn's trace that place a record write: its ancestors and its children. */
-export interface TraceStepRow {
+interface TraceStepRow {
   spanRef: string;
   parentSpanRef: string | null;
   name: string;
@@ -144,7 +144,7 @@ export interface TraceStepRow {
 }
 
 /** Where the turn sits, for the steps around a write: its trace and the step it runs in. */
-export interface TurnPlace {
+interface TurnPlace {
   environmentId: string;
   traceId: string;
   /** The step the turn runs in: steps at or above it are above the turn, not around its writes. */
@@ -152,7 +152,7 @@ export interface TurnPlace {
 }
 
 /** A record a `data.write` of the turn's trace reported, with the span of the tool it ran in. */
-export interface RecordWriteRow {
+interface RecordWriteRow {
   sourceId: string;
   /** The declared data source and the record id, as the event stored them (either may hold a `/`). */
   dataSource: string | null;
@@ -167,7 +167,7 @@ export interface RecordWriteRow {
 }
 
 /** One tool span of a turn, as the turn page lists it. A client and a server row of one call are two. */
-export interface TurnToolCall {
+interface TurnToolCall {
   /** The span id of the call. */
   id: string;
   /** The hashed span ref (`span.span_ref`) of the row, the one `ActionCall.span.spanRef` and `?call=` carry. */
@@ -721,7 +721,7 @@ function writeView(
 }
 
 /** Everything a turn did besides its tool calls' own rows. */
-export interface TurnCalls {
+interface TurnCalls {
   /** Activity by tool span id. */
   byTool: Map<string, CallActivity>;
   outsideTool: CallActivity;
@@ -735,7 +735,7 @@ export interface TurnCalls {
  * call that ran them or "Outside a tool". A write whose tool is not in the turn goes outside:
  * nothing is hidden (S1). `calls` are the tool call rows of the turn (id and span).
  */
-export function assembleTurnCalls(
+function assembleTurnCalls(
   operations: readonly TurnOperationRow[],
   writes: readonly RecordWriteRow[],
   calls: readonly { id: string; spanRef: string; startedAt: Date | null }[],

@@ -15,7 +15,7 @@ import type { Dialect } from "./types.ts";
  *
  * 2026-12-08. Read the attribute constants and the helpers that build the values in the Python SDK 5.3.0 and in @langfuse/core 6.2.0. All the keys below are written as JSON text. Metadata is flattened one key per attribute (`langfuse.observation.metadata.<key>`), each value JSON-encoded, so it is `drop`, not `filter`: a `filter` entry accepts only a JSON object and would refuse a flattened value. Left out on purpose: names, ids, levels, flags and counters (`langfuse.trace.name`, `langfuse.trace.tags`, `langfuse.trace.public`, `langfuse.observation.type`, `langfuse.observation.level`, `langfuse.observation.prompt.name`, `langfuse.observation.prompt.version`, `langfuse.observation.usage_details`, `langfuse.observation.cost_details`, `langfuse.observation.completion_start_time`, `langfuse.environment`, `langfuse.release`, `langfuse.version`, `langfuse.internal.*`, `langfuse.experiment.id`, `langfuse.experiment.name`, `langfuse.experiment.dataset.id`, `langfuse.experiment.item.id`, `langfuse.experiment.item.version`, `langfuse.experiment.item.root_observation_id`, `langfuse.observation.skills_available`).
  */
-export const content: Dialect["content"] = [
+const content: Dialect["content"] = [
   {
     pattern: "langfuse.observation.input",
     brief: "Input of an observation (JSON or text).",
@@ -72,7 +72,7 @@ export const content: Dialect["content"] = [
  * trace are the OTel `session.id` and `user.id` (read by the otel-core rows); the JS SDK also writes `langfuse.session.id`
  * and `langfuse.user.id`.
  */
-export const compat: Dialect["compat"] = [
+const compat: Dialect["compat"] = [
   { source: "langfuse.session.id", target: CONVERSATION_ID },
   { source: "langfuse.user.id", target: END_USER_ID },
   {

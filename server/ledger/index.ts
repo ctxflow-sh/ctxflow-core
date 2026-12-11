@@ -8,7 +8,7 @@
  * per UTC day (see `knownContent`), so a prefix cut at a day boundary keeps every remaining span
  * next to its resource and scope.
  */
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   endUserTrace,
@@ -373,56 +373,6 @@ export function appendSpans(
       return { appended: rows.length, headSeq: seq };
     },
     { projectId: ctx.projectId },
-  );
-}
-
-/** Most spans {@link traceSpanTree} reads of one trace. */
-const MAX_TRACE_SPANS = 50_000;
-
-/** A span of a trace: its parent (`""` for a root) and whether it carries one of the marks. */
-export interface TraceSpanNode {
-  parent: string;
-  marked: boolean;
-}
-
-/**
- * Every span of a trace with its parent, read on `tx` (inside the caller's `withTenant` /
- * `withEnvironment`), by the chain-trace index. A span is `marked` when one of its attributes is
- * a string `key` with one of the `values` of a mark. At most {@link MAX_TRACE_SPANS}.
- */
-export async function traceSpanTree(
-  tx: TenantTx,
-  ctx: LedgerContext,
-  traceId: string,
-  marks: readonly { key: string; values: readonly string[] }[],
-): Promise<Map<string, TraceSpanNode>> {
-  const pairs = marks.flatMap((m) => m.values.map((v) => `${m.key}=${v}`));
-  const rows = await tx
-    .select({
-      spanId: evidenceEvent.spanId,
-      parent: sql<string>`coalesce(${evidenceEvent.payload} -> 'span' ->> 'parentSpanId', '')`,
-      marked: sql<boolean>`exists (select 1
-        from jsonb_array_elements(${evidenceEvent.payload} -> 'span' -> 'attributes') a
-        where (a ->> 'key') || '=' || (a -> 'value' ->> 'stringValue')
-              = any (${sql.param(pairs)}::text[]))`,
-    })
-    .from(evidenceEvent)
-    .where(
-      and(
-        chainFilterEvent(ctx),
-        eq(evidenceEvent.traceId, traceId),
-        eq(evidenceEvent.kind, "span"),
-        isNull(evidenceEvent.redactedAt),
-      ),
-    )
-    .orderBy(asc(evidenceEvent.seq))
-    .limit(MAX_TRACE_SPANS);
-  return new Map(
-    rows.flatMap((r) =>
-      r.spanId === null
-        ? []
-        : [[r.spanId, { parent: r.parent, marked: r.marked }]],
-    ),
   );
 }
 

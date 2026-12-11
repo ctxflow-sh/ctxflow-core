@@ -23,21 +23,21 @@ export type LabelSpan = Pick<
 >;
 
 /** The rule that decided a label: 0 own value, 1 one mark in the trace, 2 time containment, 3 none. */
-export type LabelRule = 0 | 1 | 2 | 3;
+type LabelRule = 0 | 1 | 2 | 3;
 
 /**
  * A label and the rule that decided it. `value` is null only under rule 3. `inherited` is true
  * when the span sits in a step with no mark of its own and took the value from a mark outside
  * the step that contains it in time (always with rule 2).
  */
-export interface Labeled {
+interface Labeled {
   value: string | null;
   rule: LabelRule;
   inherited: boolean;
 }
 
 /** The four labels of one span. `step` and `turn` hold span ids. */
-export interface SpanLabel {
+interface SpanLabel {
   spanId: string;
   conversation: Labeled;
   run: Labeled;

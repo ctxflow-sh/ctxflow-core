@@ -48,7 +48,7 @@ export interface LabeledTrace {
  * narrowed (a few traces by id), never on a window: it reads all the spans of each trace, through
  * `span_identity_idx`. A trace with no span is absent from the map.
  */
-export async function loadTraceSpans(
+async function loadTraceSpans(
   tx: TenantTx,
   chain: LedgerContext,
   traceIds: readonly string[],

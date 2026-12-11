@@ -151,7 +151,7 @@ export async function catalogRequest<
  * Columns: `environment_id`, `turn_id` (the trace), `context_item_id` (the id of the row, for the
  * `asOf` bound), `kind`, `item_ref`, `source_id`, `source_version`, `retrieved_at`, `first_in_turn`.
  */
-export function consultedItems(
+function consultedItems(
   ctx: TenantContext,
   projectId: string,
   query: z.infer<typeof catalogQuerySchema>,
