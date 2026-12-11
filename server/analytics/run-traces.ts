@@ -16,6 +16,7 @@ import type { PipelineRunError } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { PIPELINE_ID } from "../semconv/generated";
+import { spanLinkOf } from "../trace/refs";
 import { chainFilter, latestSpan } from "../trace/sql";
 import { inList } from "./step-lineage";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
@@ -108,13 +109,17 @@ const RUN_ERROR_SPAN = sql`f.status = 'error'`;
  * span: a lateral join with a limit (a span has a handful of events), so that the planner never
  * scans `span_event`, which has no index on the chain key or the event attributes.
  */
-const ERROR_EVENTS_OF_SPAN = (chain: LedgerContext): SQL => sql`
+const ERROR_EVENTS_OF_SPAN = (chain: LedgerContext, runs?: SQL): SQL => sql`
   cross join lateral (
     select e.attributes ->> ${PIPELINE_ID} as run, e.exception_type, e.exception_message, e.time, e.position
     from span_event e
     where e.span_id = f.id and ${chainFilter("e", chain)}
       and e.name = 'exception' and e.attributes ->> ${PIPELINE_ID} is not null
+      ${runs === undefined ? sql`` : sql`and e.attributes ->> ${PIPELINE_ID} in ${runs}`}
     limit ${MAX_EVENTS_PER_SPAN}) e`;
+
+/** Most spans in error of one trace the run-error read looks at. */
+const MAX_ERROR_SPANS_PER_TRACE = 1000;
 
 /** Most events of one span the run-error reads look at. */
 const MAX_EVENTS_PER_SPAN = 100;
@@ -129,9 +134,11 @@ const runErrorRow = z.object({
 });
 
 /**
- * The run-level errors of the runs `refs`, by run. Narrow first: the traces of the runs
- * (`span_pipeline_idx`), the spans of those traces in error (latest version), then their events
- * (`span_event_position_uq`). An error recorded outside every trace of its run is not found here.
+ * The run-level errors of the runs `refs`, by run. Narrow first, per trace (the shape of
+ * `runOfSpans`): the traces of the runs (`span_pipeline_idx`), then for each trace its spans in
+ * error, latest version (`span_identity_idx`), then their events (`span_event_position_uq`), the
+ * run filter inside the event probe. The cost follows the traces of the runs, never the error
+ * spans of the environment. An error recorded outside every trace of its run is not found here.
  */
 export async function runErrorsOf(
   tx: TenantTx,
@@ -140,14 +147,26 @@ export async function runErrorsOf(
 ): Promise<Map<string, PipelineRunError[]>> {
   const out = new Map<string, PipelineRunError[]>();
   if (refs.length === 0) return out;
+  const traces = z
+    .array(z.object({ trace_id: z.string() }))
+    .parse(
+      await tx.execute(
+        sql`select distinct t.trace_id from span t where ${chainFilter("t", chain)} and t.pipeline_ref in ${inList(refs)}`,
+      ),
+    )
+    .map((r) => r.trace_id);
+  if (traces.length === 0) return out;
   const rows = z.array(runErrorRow).parse(
     await tx.execute(sql`
       select e.run, e.exception_type as type, e.exception_message as message,
         e.time::text as time, f.trace_id, f.span_id
-      from span f ${ERROR_EVENTS_OF_SPAN(chain)}
-      where ${chainFilter("f", chain)} and ${RUN_ERROR_SPAN}
-        and f.trace_id in (${tracesOfRunsSql(chain, refs)})
-        and ${latestSpan("f", chain)} and e.run in ${inList(refs)}
+      from unnest(${sql.param(traces)}::text[]) as u(trace_id)
+      cross join lateral (
+        select f.id, f.trace_id, f.span_id from span f
+        where ${chainFilter("f", chain)} and f.trace_id = u.trace_id and ${RUN_ERROR_SPAN}
+          and ${latestSpan("f", chain)}
+        limit ${MAX_ERROR_SPANS_PER_TRACE}) f
+      ${ERROR_EVENTS_OF_SPAN(chain, inList(refs))}
       order by e.time nulls last, f.span_id, e.position`),
   );
   for (const r of rows) {
@@ -157,8 +176,7 @@ export async function runErrorsOf(
         type: r.type,
         message: r.message,
         time: r.time,
-        traceId: r.trace_id,
-        spanId: r.span_id,
+        span: spanLinkOf(chain.environmentId, r.trace_id, r.span_id),
       },
     ]);
   }

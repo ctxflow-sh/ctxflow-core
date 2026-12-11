@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { isAbort, isNotFound } from "@/lib/errors";
 import { formatDateTime, formatSpan } from "@/lib/format";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
+import { spanTo } from "@/lib/trace-links";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",
@@ -213,6 +214,13 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
           ><template v-if="run.runErrors.length > 1">
             (and {{ run.runErrors.length - 1 }} more)</template
           >.
+          <NuxtLink
+            v-if="run.runErrors[0]"
+            :to="spanTo(view.pathOf, run.runErrors[0].span)"
+            class="underline underline-offset-2"
+            data-testid="run-error-span"
+            >View the span</NuxtLink
+          >
         </AlertLine>
         <section class="flex flex-col gap-2" data-testid="run-graph">
           <h2 class="text-sm font-medium">Graph</h2>
@@ -281,7 +289,9 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
               >
               <span class="ml-2 text-muted-foreground">{{
                 c.status === "failed"
-                  ? `${c.failedSteps} failed`
+                  ? c.failedSteps > 0
+                    ? `${c.failedSteps} failed`
+                    : "failed"
                   : c.open
                     ? "open"
                     : "ok"

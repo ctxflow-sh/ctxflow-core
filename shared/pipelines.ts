@@ -180,8 +180,8 @@ export interface PipelineRunError {
   message: string | null;
   /** The time of the event, as stored. */
   time: string | null;
-  traceId: string;
-  spanId: string;
+  /** The span that holds the event, for the trace explorer. */
+  span: SpanLink;
 }
 
 export interface PipelineRunDetail extends PipelineRunSummary {
