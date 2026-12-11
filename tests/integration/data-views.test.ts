@@ -222,7 +222,7 @@ const HH1 = h("81");
 
 /**
  * The main scenario, every time at 2026-10-20 (UTC) unless a `day` is set, polls every 10 s. The
- * writer diffs snapshots: a chunk that keeps its id through a re-ingestion emits no event, only
+ * snapshot poller (observer) diffs snapshots: a chunk that keeps its id through a re-ingestion emits no event, only
  * a chunk whose id changes shows up (a delete and an insert).
  *
  * Index (S9), `kb-main` and `faq`:
@@ -374,7 +374,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ["kb-main", "N2", 9, { numerator: 8, denominator: 9, ratio: 8 / 9 }],
     ]);
 
-    // M2 needs the history of the writer, which is not read from the spans: unavailable, never 0 %.
+    // M2 needs the history of an observer, which is not read from the spans: unavailable, never 0 %.
     expect(view.idStability.status).toBe("unavailable");
     expect(view.idStability.value).toBeNull();
     expect(view.idStability.reason).toContain("observer");
@@ -410,7 +410,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ],
     });
 
-    // Lag needs the polls of the writer, which are not read from the spans: unavailable.
+    // Lag needs the polls of an observer, which are not read from the spans: unavailable.
     expect(view.lag.status).toBe("unavailable");
     expect(view.lag.value).toBeNull();
     expect(view.lag.reason).toContain("Not measured from the pipeline");

@@ -151,8 +151,8 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       const [ledger] = await admin<
         { spans: number }[]
       >`select count(*)::int as spans from evidence_event where environment_id = ${tenantOf().environmentId} and kind = 'span'`;
-      // The ledger holds the spans of the conversations. The corpus holds no index or
-      // source event spans, so the count is `want.spans` only (559 and 127).
+      // The ledger holds the spans of the conversations. The corpus holds no `index.change` or
+      // `source.version` spans, so the count is `want.spans` only (559 and 127).
       expect(ledger?.spans).toBe(want.spans);
       const got = await counts(tenantOf());
       expect(got.conversations).toBe(want.conversations);
@@ -718,7 +718,7 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
   }, 180_000);
 });
 
-describe("traces without a step keep the turns of today (7-2b)", () => {
+describe("traces without a step keep the turns of today", () => {
   /** Posts the spans of one trace as a request. */
   async function send(tenant: Tenant, ...spans: OtlpSpan[]): Promise<void> {
     const res = await postTraces(

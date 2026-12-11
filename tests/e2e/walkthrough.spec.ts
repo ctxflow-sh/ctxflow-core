@@ -547,7 +547,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       where environment_id = ${tenant.environmentId}
         and declared ->> 'ctxflow.source_id' in ${admin(sources)}`;
 
-    // The lineage graph step signed in to the observed tenant: come back to the one the SQL changed.
+    // The "stale chunks in the graph" step signed in to the observed tenant: come back to the one the SQL changed.
     await seed.signIn(context, tenant);
     const env = `/projects/${tenant.projectId}/environments/${tenant.environmentId}`;
     await page.goto(`${env}/conversations`);
