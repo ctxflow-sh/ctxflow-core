@@ -581,6 +581,7 @@ async function chunkWrites(
   query: HealthQuery,
 ): Promise<Figure<ChunkWrites>> {
   const events = chunkEvents(chain, {
+    keys: false,
     received: {
       from:
         query.from === undefined ? null : new Date(query.from).toISOString(),
@@ -597,7 +598,7 @@ async function chunkWrites(
   if (row === undefined || !row.found) {
     // No event in the range: tell "nothing in the range" from "nothing ever".
     const [ever] = await tx.execute<{ found: boolean }>(sql`
-      select exists (select 1 from (${chunkEvents(chain)}) i) as found`);
+      select exists (select 1 from (${chunkEvents(chain, { keys: false })}) i) as found`);
     if (ever?.found === true) return available({ written: 0, deleted: 0 });
     return unavailable(
       "No index write was seen in this environment",

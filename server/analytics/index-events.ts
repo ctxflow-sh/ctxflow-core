@@ -64,17 +64,14 @@ export async function pipelineWins(
 /**
  * The chunk events of the environment, one row per chunk of a write or delete span that did not
  * fail. Columns: `seq`, `pos`, `origin`, `index_name`, `chunk_id`, `op` (a pipeline write is
- * `insert`; a reader turns it into an update when the chunk had an event before), `observed_at`,
- * `since`, `poll_interval_s`, `level`, `resync`, `text_hash`, `source_id`, `source_version`,
- * `source_hash`, `id_mode`, and `trace_id`, `span_id`, `step_kind`, `service_name`, `key_seq`.
+ * `insert`), `observed_at`, `since`, `poll_interval_s`, `level`, `resync`, `text_hash`,
+ * `source_id`, `source_version`, `source_hash`, `id_mode`, `chunker_version`, `key_origin`,
+ * `trace_id`, `span_id`, `step_kind`, `service_name`, `key_seq`.
  *
- * An upsert names chunk ids only, so a C1 key it lacks comes from the latest `chunk` step span
- * (`key_seq`) of the same trace and chunk with a lower `seq`: every key when the upsert names no
- * source, the missing ones when it names that span's source. One pass, no probe per chunk.
- *
- * `upTo` and `from` bound the event time, `received` the receipt time, `chunkIds` the chunks. The
- * writes are read first with every bound; the chunk spans only for the (trace, chunk) of the writes
- * that lack a key.
+ * The keys of an upsert come from the latest `chunk` span that declares the chunk id at or before
+ * it, in any trace (`key_origin` `chunk`, `key_seq` that span); only when none does, from the
+ * upsert (`write`). The writes are narrowed first; the chunk spans are read by the distinct chunk
+ * ids left. `keys: false` reads none of this (no `key_origin`, no `key_seq`).
  */
 export function chunkEvents(
   chain: LedgerContext,
@@ -85,8 +82,14 @@ export function chunkEvents(
     /** Bounds `received_at` (from inclusive, to exclusive): the read goes by the step-kind index. */
     received?: { from?: string | null; to?: string | null };
     chunkIds?: readonly string[];
+    /**
+     * Resolve the keys from the chunk spans (default). `false` is for a reader that never reads
+     * `source_*`, `id_mode`, `chunker_version`, `key_origin` or `key_seq`.
+     */
+    keys?: boolean;
   } = {},
 ): SQL {
+  const withKeys = options.keys ?? true;
   const upTo = options.upTo ?? null;
   const from = options.from ?? null;
   const ids = options.chunkIds;
@@ -100,28 +103,14 @@ export function chunkEvents(
           sql`, `,
         )})`;
   const at = sql`coalesce(sp.ended_at, sp.started_at, sp.received_at)`;
-  // A read of the whole history reads the chunk spans in one pass; any other bound reads them by trace.
-  const wholeHistory =
-    ids === undefined &&
-    receivedFrom === null &&
-    receivedTo === null &&
-    from === null;
-  const chunkSpans = wholeHistory
-    ? sql`span_chunk c join span sp on sp.id = c.span_id
-        and sp.step_kind = 'chunk' and (${upTo}::timestamptz is null or ${at} < ${upTo}::timestamptz)
-        where ${chainFilter("c", chain)}`
-    : sql`need t
-        join span sp on sp.trace_id = t.trace_id and ${chainFilter("sp", chain)} and sp.step_kind = 'chunk'
-        join span_chunk c on c.span_id = sp.id
-        where ${chainFilter("c", chain)}`;
-  return sql`
-    with w as materialized (
-      -- The writes and deletes of the read, narrowed by every bound.
+  const columns = sql`
       select sp.seq, c.position as pos, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
              coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
              ${at} as observed_at, nullif(c.text_hash, '') as text_hash,
              nullif(sp.step_source_id, '') as own_source, nullif(sp.step_version_label, '') as own_version,
-             nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode
+             nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode,
+             nullif(sp.step_chunker_version, '') as own_chunker`;
+  const writes = sql`${columns}
       from span_chunk c join span sp on sp.id = c.span_id
       where ${chainFilter("c", chain)} and sp.step_kind in ('upsert', 'delete')
         and sp.status <> 'error' ${pipelineIds}
@@ -129,60 +118,79 @@ export function chunkEvents(
         and (${receivedFrom}::timestamptz is null or sp.received_at >= ${receivedFrom}::timestamptz)
         and (${upTo}::timestamptz is null or ${at} < ${upTo}::timestamptz)
         and (${from}::timestamptz is null or ${at} >= ${from}::timestamptz)
-        and ${latestSpan("sp", chain)}),
-    need as materialized (
-      select distinct trace_id from w
-      where step_kind = 'upsert'
-        and (own_source is null or own_version is null or own_hash is null or id_mode is null)),
+        and ${latestSpan("sp", chain)}`;
+  if (!withKeys) {
+    return sql`
+    select e.seq, e.pos, 'pipeline'::text as origin, e.index_name, e.chunk_id,
+           case when e.step_kind = 'delete' then 'delete' else 'insert' end as op,
+           e.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
+           case when e.text_hash is null then 'N1' else 'N2' end as level,
+           false as resync, e.text_hash,
+           case when e.step_kind = 'delete' then null else e.own_source end as source_id,
+           case when e.step_kind = 'delete' then null else e.own_version end as source_version,
+           case when e.step_kind = 'delete' then null else e.own_hash end as source_hash,
+           case when e.step_kind = 'delete' then null else e.id_mode end as id_mode,
+           case when e.step_kind = 'delete' then null else e.own_chunker end as chunker_version,
+           null::text as key_origin,
+           e.trace_id, e.span_id, e.step_kind, e.service_name, null::bigint as key_seq
+    from (${writes}) e`;
+  }
+  return sql`
+    with w as materialized (
+      -- The writes and deletes of the read, narrowed by every bound.${writes}),
+    need as materialized (select distinct chunk_id from w where step_kind = 'upsert'),
     ch as (
-      -- The chunk spans the keys come from: those of the traces of the writes that lack a key (a
-      -- trace is one ingestion run), or, for a read of the whole history, all of them in one pass.
-      select sp.seq, c.position as pos, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
-             coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
-             ${at} as observed_at, nullif(c.text_hash, '') as text_hash,
-             nullif(sp.step_source_id, '') as own_source, nullif(sp.step_version_label, '') as own_version,
-             nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode
-      from ${chunkSpans}
-      and sp.status <> 'error' and ${latestSpan("sp", chain)}),
+      -- The chunk spans of those chunk ids, in any trace, by the chunk index.
+      ${columns}
+      from span_chunk c join span sp on sp.id = c.span_id and sp.step_kind = 'chunk'
+      where ${chainFilter("c", chain)} and c.chunk_id in (select chunk_id from need)
+        and sp.status <> 'error' and ${latestSpan("sp", chain)}),
     raw as (select * from w union all select * from ch),
     keyed as (
-      -- The keys of the latest chunk span at or before each row of the same trace and chunk. One
-      -- text per chunk row: its seq, the length of each key, then the keys (safe for any text).
+      -- The keys of the latest chunk span at or before each row of the same chunk. One text per
+      -- chunk row: its time (microseconds) and seq, the length of each key, then the keys (safe
+      -- for any text). The order is the event time, then the receipt order.
       select r.*, max(case when r.step_kind = 'chunk'
-                           then lpad(r.seq::text, 20, '0')
+                           then lpad((extract(epoch from r.observed_at) * 1000000)::bigint::text, 20, '0')
+                                || lpad(r.seq::text, 20, '0')
                                 || lpad(length(coalesce(r.own_source, ''))::text, 8, '0')
                                 || lpad(length(coalesce(r.own_version, ''))::text, 8, '0')
                                 || lpad(length(coalesce(r.own_hash, ''))::text, 8, '0')
+                                || lpad(length(coalesce(r.id_mode, ''))::text, 8, '0')
                                 || coalesce(r.own_source, '') || coalesce(r.own_version, '')
-                                || coalesce(r.own_hash, '') || coalesce(r.id_mode, '') end collate "C")
-                     over (partition by r.trace_id, r.chunk_id order by r.seq) as kv
+                                || coalesce(r.own_hash, '') || coalesce(r.id_mode, '')
+                                || coalesce(r.own_chunker, '') end collate "C")
+                     over (partition by r.chunk_id order by r.observed_at, r.seq, r.pos) as kv
       from raw r),
     sized as (
-      select k.*, substr(k.kv, 21, 8)::int as ls, substr(k.kv, 29, 8)::int as lv,
-             substr(k.kv, 37, 8)::int as lh
+      select k.*, substr(k.kv, 41, 8)::int as ls, substr(k.kv, 49, 8)::int as lv,
+             substr(k.kv, 57, 8)::int as lh, substr(k.kv, 65, 8)::int as lm
       from keyed k),
     keys as (
-      select z.*, nullif(substr(z.kv, 45, z.ls), '') as k_source,
-             nullif(substr(z.kv, 45 + z.ls, z.lv), '') as k_version,
-             nullif(substr(z.kv, 45 + z.ls + z.lv, z.lh), '') as k_hash,
-             nullif(substr(z.kv, 45 + z.ls + z.lv + z.lh), '') as k_mode,
-             substr(z.kv, 1, 20)::bigint as k_seq
+      select z.*, nullif(substr(z.kv, 73, z.ls), '') as k_source,
+             nullif(substr(z.kv, 73 + z.ls, z.lv), '') as k_version,
+             nullif(substr(z.kv, 73 + z.ls + z.lv, z.lh), '') as k_hash,
+             nullif(substr(z.kv, 73 + z.ls + z.lv + z.lh, z.lm), '') as k_mode,
+             nullif(substr(z.kv, 73 + z.ls + z.lv + z.lh + z.lm), '') as k_chunker,
+             substr(z.kv, 21, 20)::bigint as k_seq
       from sized z)
     select e.seq, e.pos, 'pipeline'::text as origin, e.index_name, e.chunk_id,
            case when e.step_kind = 'delete' then 'delete' else 'insert' end as op,
            e.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
            case when e.text_hash is null then 'N1' else 'N2' end as level,
            false as resync, e.text_hash,
-           case when e.step_kind = 'delete' then null else coalesce(e.own_source, e.k_source) end as source_id,
            case when e.step_kind = 'delete' then null
-                when e.own_version is not null then e.own_version
-                when e.own_source is null or e.own_source = e.k_source then e.k_version end as source_version,
+                when e.kv is not null then e.k_source else e.own_source end as source_id,
            case when e.step_kind = 'delete' then null
-                when e.own_hash is not null then e.own_hash
-                when e.own_source is null or e.own_source = e.k_source then e.k_hash end as source_hash,
-           case when e.id_mode is not null then e.id_mode
-                when e.step_kind <> 'delete' and (e.own_source is null or e.own_source = e.k_source)
-                then e.k_mode end as id_mode,
+                when e.kv is not null then e.k_version else e.own_version end as source_version,
+           case when e.step_kind = 'delete' then null
+                when e.kv is not null then e.k_hash else e.own_hash end as source_hash,
+           case when e.step_kind = 'delete' then null
+                when e.kv is not null then e.k_mode else e.id_mode end as id_mode,
+           case when e.step_kind = 'delete' then null
+                when e.kv is not null then e.k_chunker else e.own_chunker end as chunker_version,
+           case when e.step_kind = 'delete' then null
+                when e.kv is not null then 'chunk' else 'write' end as key_origin,
            e.trace_id, e.span_id, e.step_kind, e.service_name,
            case when e.step_kind = 'upsert' and e.kv is not null then e.k_seq end as key_seq
     from keys e
