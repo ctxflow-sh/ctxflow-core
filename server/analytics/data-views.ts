@@ -402,10 +402,14 @@ function sourcesQuery(
                  null::bigint as seq, null::int as pos, null::text as origin, null::text as source_id,
                  null::text as source_version, null::text as source_hash where false`;
   return sql`
-    with chunk_ev as materialized (${chunks}),
-    src as materialized (
+    with src as materialized (
       select e.* from (${sourceEvents(chain)}) e
       where e.kind = 'document' and e.observed_at < ${at}::timestamptz),
+    -- The chunks live at the instant: the last event of each chunk before it, if not a delete.
+    cl as materialized (
+      select distinct on (c.index_name, c.chunk_id) c.*
+      from (${chunks}) c
+      order by c.index_name, c.chunk_id, c.observed_at desc, c.seq desc, c.pos desc),
     -- Sources only the index knows: chunks written directly, with no read of their source. The
     -- keys are those of the index coverage (the chunk span, else the write). One event per
     -- (index, source, version, hash), at the first write of that version.
@@ -417,7 +421,7 @@ function sourcesQuery(
              c.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
              false as resync
       from (select distinct on (c.index_name, c.source_id, c.source_version, c.source_hash) c.*
-            from chunk_ev c
+            from cl c
             where c.op <> 'delete' and c.source_id is not null
               and not exists (select 1 from src x where x.source_id = c.source_id)
             order by c.index_name, c.source_id, c.source_version, c.source_hash,
@@ -441,11 +445,6 @@ function sourcesQuery(
                                               or observed_at >= ${from}::timestamptz)), false)
                as changed
       from ev group by source_name, source_id),
-    -- The chunks live at the instant: the last event of each chunk before it, if not a delete.
-    cl as materialized (
-      select distinct on (c.index_name, c.chunk_id) c.*
-      from chunk_ev c
-      order by c.index_name, c.chunk_id, c.observed_at desc, c.seq desc, c.pos desc),
     live as materialized (
       select ci.source_id, count(*)::int as chunks,
              array_agg(distinct ci.source_hash) filter (where ci.source_hash is not null) as hashes,

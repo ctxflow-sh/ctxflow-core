@@ -715,7 +715,14 @@ function lineageVerdict(
   }));
   const multiState = new Set(outs.map((o) => o.out.state)).size > 1;
   const first = [...outs].sort((a, b) => a.cand.ord - b.cand.ord)[0]!;
-  const { state, reason } = mergeCandidateOutcomes(outs);
+  const merged = mergeCandidateOutcomes(outs);
+  // A chunk deleted from the index at or before the read is stale whatever its source says.
+  const chunkDeleted =
+    c4.validity === "not_valid" &&
+    c4.reason === "deleted_before_t" &&
+    merged.state !== "stale";
+  const state: C6State = chunkDeleted ? "stale" : merged.state;
+  const reason: C6ReasonCode = chunkDeleted ? "chunk_deleted" : merged.reason;
   const indexSeqs = uniqSorted(
     c4.perIndex.flatMap((p) => [
       ...(p.cur ? [p.cur.seq, ...p.cur.extraSeqs] : []),
@@ -869,6 +876,7 @@ async function loadDocumentSourceEvents(
     from span s
     where ${base} and s.step_kind in ('parse', 'delete') and s.status <> 'error'
       and s.step_source_id in (${list})
+      and (s.step_kind = 'parse' or not exists (select 1 from span_chunk c where c.span_id = s.id))
     order by s.trace_id, s.span_id, s.seq desc`);
   const events: SourceEvt[] = [];
   for (const r of rows) {
@@ -1416,7 +1424,9 @@ export async function c6Aggregate(
         };
         cur.turns.add(item.turn);
         cur.deleted =
-          cur.deleted || ev.verdict.sourceReasonCode === "source_deleted";
+          cur.deleted ||
+          ev.verdict.sourceReasonCode === "source_deleted" ||
+          ev.verdict.sourceReasonCode === "chunk_deleted";
         staleBy.set(id, cur);
       }
     }

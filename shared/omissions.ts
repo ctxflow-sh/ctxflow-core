@@ -46,7 +46,7 @@ export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
   stale_context: {
     label: "Retrieved context from a stale source",
     definition:
-      "A retrieved item whose source was deleted, or had another hash than the item, when it was retrieved (stale). One per turn and item. The reason says which: `source_deleted` or `hash_mismatch`. Items whose source state is unknown or ambiguous are not counted. Needs at least one item with a known state in the slice, else it is unavailable, never 0.",
+      "A retrieved item whose source was deleted, or had another hash than the item, when it was retrieved (stale). One per turn and item. The reason says which: `source_deleted`, `chunk_deleted` or `hash_mismatch`. Items whose source state is unknown or ambiguous are not counted. Needs at least one item with a known state in the slice, else it is unavailable, never 0.",
     requires: ["S4", "S10"],
     needsKnownC6: true,
   },
