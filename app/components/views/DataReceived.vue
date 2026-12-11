@@ -105,7 +105,7 @@ const DOT: Record<StateTone, string> = {
   failed: "bg-destructive",
   neutral: "border-2 border-muted-foreground/60",
 };
-/** Attributes the ingest left out in the period (ADR-015): one line, the why behind the (i). */
+/** Attributes the ingest left out in the period: one line, the why behind the (i). */
 const ignored = computed(() => props.caps.ignoredAttributes);
 const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items, or a URL attribute (url.full and the like) whose value is not a string.`;
 const IGNORED_REASON: Record<IgnoredAttributeReason, string> = {

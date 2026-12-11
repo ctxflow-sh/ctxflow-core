@@ -142,12 +142,12 @@ export interface PipelineRunSummary {
   /** Distinct step names by start, at most `RUN_STEP_NAMES_SHOWN`, and how many there are. */
   stepNames: string[];
   stepNameCount: number;
-  /** Inputs of its failed steps that did not get through (7-4): distinct, no retry took them. */
+  /** Inputs of its failed steps that did not get through: distinct, no retry took them. */
   notThrough: number;
 }
 
 export type PipelineRunPage = Page<PipelineRunSummary> & {
-  /** The environment has at least one step: false says the pipelines are not instrumented (P8). */
+  /** The environment has at least one step: false says the pipelines are not instrumented. */
   instrumented: boolean;
 };
 
@@ -183,7 +183,7 @@ export interface StepView extends Omit<StepNode, "id" | "type" | "depth"> {
   /** HTTP, database and MCP calls of the step that belong to no turn, oldest first, at most `MAX_STEP_CALLS`. */
   calls: OperationView[];
   callsTruncated: boolean;
-  /** Inputs that did not get through, at most `MAX_STEP_NOT_THROUGH` (7-4). */
+  /** Inputs that did not get through, at most `MAX_STEP_NOT_THROUGH`. */
   notThrough: NotThroughInput[];
   notThroughCount: number;
 }

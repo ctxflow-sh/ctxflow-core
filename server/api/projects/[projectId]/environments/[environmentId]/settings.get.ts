@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { EnvironmentSettings } from "#shared/tenancy";
 import { environment } from "../../../../../db/schema";
 
-/** Settings of an environment (ADR-021): the days its ledger is kept, or null for forever. */
+/** Settings of an environment: the days its ledger is kept, or null for forever. */
 export default defineEventHandler(
   async (event): Promise<EnvironmentSettings> => {
     const ctx = await requirePermission(event, { environment: ["read"] });

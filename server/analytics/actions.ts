@@ -18,7 +18,7 @@
  * contains it in time; the agent filter of every read here uses it, before any limit.
  *
  * Accepted simplifications of the rewrite on `span` (each one is a known loss, not a bug):
- * - K2, K3, K4 and the merge of same-name tool rows of the old `tool_call` reads are not rebuilt: a
+ * - the merge of duplicated calls and of same-name tool rows of the former per-tool reads is not rebuilt: a
  *   duplicated tool call can count twice;
  * - the call has no `turnSeq` (the turn is named by `turnRef`);
  * - the user of a call is read from the marks of the same window (aggregates) or trace (a page).

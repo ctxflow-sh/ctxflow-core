@@ -28,7 +28,7 @@ export type EnvironmentState = "empty" | "waiting" | "ready";
 
 /**
  * Context of an environment-scoped data view (`/projects/:id/environments/:environmentId/...`):
- * route ids, the environment, its signals (P8: views say what is missing instead of showing zeros),
+ * route ids, the environment, its signals (views say what is missing instead of showing zeros),
  * the empty / waiting state and the optional `?from=&to=` range. Throws a 404 for an environment
  * that is not in the caller's project.
  */
@@ -212,7 +212,7 @@ export async function useEnvironmentView(
   }
 
   /**
-   * The range as the `from` and `to` the call views require (D18): both bounds, at most 30 days
+   * The range as the `from` and `to` the call views require: both bounds, at most 30 days
    * apart. A preset ends now; all time, and a custom range that is longer, keep the last 30 days
    * before their end.
    */
@@ -233,7 +233,7 @@ export async function useEnvironmentView(
   });
 
   /**
-   * Says it when `callWindow` cut the range the user asked for (D18): all time, or a custom range
+   * Says it when `callWindow` cut the range the user asked for: all time, or a custom range
    * longer than 30 days (an open end counts as longer). Null when the window is the range.
    */
   const callWindowNote = computed<string | null>(() => {

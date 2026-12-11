@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Stable names of the limits (ADR-022 point 10). The code carries names, never figures: the value
+ * Stable names of the limits. The code carries names, never figures: the value
  * of each comes from runtime configuration and no value means no limit.
  */
 export type LimitName =

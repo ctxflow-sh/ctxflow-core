@@ -1,5 +1,5 @@
 /**
- * Freshness of the chain of an item at the time it was read (7-4): one verdict per version the walk
+ * Freshness of the chain of an item at the time it was read: one verdict per version the walk
  * met (`artifactStatesAt`, from the writes the spans declare) and one for the chain, plus the failed
  * steps of the runs of the chain whose inputs did not get through. Computed only for the graph of an
  * item, never on the hot path. Every read pins the chain key. Holds no content.

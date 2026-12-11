@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * App traffic grouped by service, protocol, host and template (6-2, D11, R4): calls, reads,
+ * App traffic grouped by service, protocol, host and template: calls, reads,
  * writes, unknown, errors, median and p95. A group opens into its calls, with the transport of each folded under it; transport that no call carries is a group of its own. The template shows
- * "derived" when it was guessed from the path (D16). A table from `md`; a card per group below.
+ * "derived" when it was guessed from the path. A table from `md`; a card per group below.
  */
 import { ChevronRight } from "@lucide/vue";
 import type { AppCallGroup, AppCallsPage } from "#shared/data-views";

@@ -1,5 +1,5 @@
 /**
- * The data side of Health (annex B of 7-3): what the ledger received, the pipeline runs, the
+ * The data side of Health: what the ledger received, the pipeline runs, the
  * artifacts and the chunk writes, over `from` (inclusive) and `to` (exclusive). Every figure reads
  * `span` and its child tables, except the API keys (`api_key`); the pipeline runs come from the run
  * readers of the pipelines page; a figure whose signal is missing is

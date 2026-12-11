@@ -1,5 +1,5 @@
 /**
- * Retention of the text (ADR-014): deletes the text of `span_text` older than the retention of
+ * Retention of the text: deletes the text of `span_text` older than the retention of
  * its project (`project.text_retention_days`, from its arrival). The row stays with its key and
  * size, `value` null and `expired_at` set, so a reader says "expired". Nothing else is touched:
  * the ledger, the metrics, the hashes, the ids and the lineage do not depend on the text.

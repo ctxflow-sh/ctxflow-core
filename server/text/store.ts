@@ -1,5 +1,5 @@
 /**
- * Writes the text of a request (ADR-014) in the transaction of its ledger append: the rows of
+ * Writes the text of a request in the transaction of its ledger append: the rows of
  * `span_text`. «Store text» is read before the request is split ({@link projectStoresText}), so a
  * project with it off drops the content and keeps the span; the append reads it again, so a
  * switch between the two reads writes no text.

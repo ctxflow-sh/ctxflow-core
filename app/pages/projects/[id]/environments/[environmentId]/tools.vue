@@ -40,7 +40,7 @@ const unattributed = computed(
 const userInput = ref(user.value ?? "");
 watch(user, (v) => (userInput.value = v ?? ""));
 
-/** The range of the lists: the one of the call window, so the figures of the page agree (D18). */
+/** The range of the lists: the one of the call window, so the figures of the page agree. */
 const listRange = computed(() => ({
   ...env.range.value,
   from: env.callWindow.value.from,

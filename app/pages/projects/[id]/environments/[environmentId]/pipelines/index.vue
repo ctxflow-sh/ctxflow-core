@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Pipeline runs of an environment, declared and of a trace, newest first (7-3): search, filters, a status
+ * Pipeline runs of an environment, declared and of a trace, newest first: search, filters, a status
  * filter and keyset paging, or the same runs grouped by pipeline, worker, status or day with each group
  * opening to its runs. The state is in the URL.
  */

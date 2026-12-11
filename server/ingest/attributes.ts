@@ -10,7 +10,7 @@ import type { JsonValue } from "../ledger";
 
 /**
  * Structural checks of OTLP attributes (keys, nesting, counts, storable values) and the content
- * split (ADR-014): content attributes are taken off the span (`splitContent`) to be stored apart
+ * split: content attributes are taken off the span (`splitContent`) to be stored apart
  * or dropped; in a resource or scope the core rejects them (`assertNoContent`). Pure functions, no state.
  */
 
@@ -320,7 +320,7 @@ export interface ContentSplit {
 }
 
 /**
- * Splits content off an attribute list (the project stores text, ADR-014). The same walk as
+ * Splits content off an attribute list (the project stores text). The same walk as
  * {@link assertNoContent}: a top-level attribute with content at any depth (or a `filter` value
  * that is not allowed) goes to `content` whole. A top-level `filter` key keeps its allowed
  * members in the ledger. Every other check (duplicates, keys, depth, counts) still rejects.

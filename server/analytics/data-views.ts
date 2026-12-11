@@ -1,5 +1,5 @@
 /**
- * Data views of an environment (M13 T2): index health and source freshness, computed at read time
+ * Data views of an environment: index health and source freshness, computed at read time
  * from the chunk and source events of `span` (`index-events.ts`: the ingestion's write, delete and
  * parse spans, and the observer's `obs_*` rows), signals S9 and S10. A figure whose signal is
  * missing is `unavailable` with the signal that unlocks it, never 0. Pure functions of the
@@ -95,7 +95,7 @@ const eventKindsRow = z.object({
  * `record` write gives it too: the sources and the lag are about documents, so S10 counts here
  * only when a document event exists (a source read or a document delete of an ingestion),
  * or when S10 is there and no record write is (the same rule as `has_s10` for a document item in
- * SQL, 6-1 T14).
+ * SQL).
  */
 async function documentSignals(
   tx: TenantTx,
@@ -704,10 +704,10 @@ const recordSourceRow = z.object({
 
 /**
  * The records read in the turns of the range, grouped by the declared `ctxflow.data.source`, with
- * the distinct records of each (6-1, D13). Only `record` items count. Ids and counts, never rows.
+ * the distinct records of each. Only `record` items count. Ids and counts, never rows.
  * Paged by offset in the order `records desc, data_source`; the cursor carries the instant, so the pages of a list agree.
  *
- * Both counts are windowed (S7, D18): the range, at most the 30 days before its end; no `from` is
+ * Both counts are windowed: the range, at most the 30 days before its end; no `from` is
  * the oldest day of that window, no `to` the instant of the cursor. The two counts are not on the
  * same clock: `records` is the records the tool spans received in the window returned (their
  * `received_at`), `written` the records written in it (the end of the `data-write` span, else its
@@ -784,7 +784,7 @@ const recordVersionSql = z.object({
 });
 
 /**
- * The records of a window one by one (6-2, AC8): the latest read, the latest written version, its
+ * The records of a window one by one: the latest read, the latest written version, its
  * writer and time, also for the writes outside any turn (an ETL job) and for a record written and
  * never read. Reads are `record` context items of the turns of the window; writes are the
  * `record` source events observed in it. Latest activity first, paged by offset at one instant.

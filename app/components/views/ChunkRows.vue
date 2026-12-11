@@ -2,7 +2,7 @@
 /**
  * One row per chunk delivered to the model (M2): `# · document · chunk N · version · score · source mark`.
  * A record a tool read is a row of the same shape named `<source> · <id>`, with no chunk number
- * and no index row (D9, D17: a record has no index).
+ * and no index row (a record has no index).
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
  * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
  */
@@ -27,9 +27,9 @@ const props = defineProps<{
   rows: ChunkRow[];
   /** Ref of a row open on load (deep link from an issue). */
   defaultOpen?: string | null;
-  /** Text of each chunk by rank (ADR-014), shown in the detail; absent where text is not shown. */
+  /** Text of each chunk by rank, shown in the detail; absent where text is not shown. */
   texts?: TextsOf<Map<number, TextValue>>;
-  /** The call this list belongs to can be walked back (7-3): rows offer "Show chain". */
+  /** The call this list belongs to can be walked back: rows offer "Show chain". */
   chainable?: boolean;
 }>();
 const emit = defineEmits<{ chain: [rank: number] }>();

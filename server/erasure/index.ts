@@ -13,13 +13,12 @@
  * services of the trace were projected, those rows stay visible until the sweep, which still
  * deletes them.
  *
- * Request: one transaction records the request, lists the traces, deletes their `span`
- * rows and the derived rows of those traces only (`derived.ts`), and settles the aggregates they
- * touched. The data of other users is never touched: it stays visible with no rebuild. The
- * normalizer and the projection skip a pending erasure's traces. `span_text` and the ledger payloads
- * stay, so a cancel brings everything back: the derived data of the environment is rebuilt from the
- * ledger (the same reset the sweep uses) and the projection re-projects the traces. The tombstone,
- * the text delete and `done` come after the grace period (`sweep.ts`).
+ * Request: one transaction records the request, lists the traces and deletes their `span` rows
+ * (the span child tables go with them). Every read is computed from `span` at read time, so there
+ * is nothing else to settle. The data of other users is never touched: it stays visible. The
+ * projection skips a pending erasure's traces. `span_text` and the ledger payloads stay, so a
+ * cancel brings everything back: the projection writes the `span` rows of the traces again from
+ * the ledger. The tombstone, the text delete and `done` come after the grace period (`sweep.ts`).
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { graceEnd } from "#shared/purge";

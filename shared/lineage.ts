@@ -1,11 +1,11 @@
 import { SIGNAL_CATALOG } from "./capabilities";
 
 /**
- * Lineage of a retrieved context item (M12, core-architecture §4.3): was the chunk in the index
+ * Lineage of a retrieved context item: was the chunk in the index
  * at the time of the retrieval (C4) and was its source still the published one (C6). Computed at
  * read time from the observer events; every verdict that is not certain says so with a reason,
- * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the SQL view
- * `context_item_lineage` returns these codes and the API returns this shape.
+ * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the reader
+ * (`server/analytics/lineage.ts`) returns these codes and the API returns this shape.
  */
 
 /** C4: validity of the chunk in the index at t. */
@@ -172,7 +172,7 @@ export interface VersionFacts {
  * is context, not a verdict: C6 stays decided at t (`ItemLineage.sourceState`). The newest event
  * is taken across every source observer that names the source id (the verdict combines them too);
  * when two observers disagree, `latest` is simply the most recent observation, not a reconciliation.
- * Null without a source observer (S10) in the environment.
+ * Null without a source observer in the environment.
  */
 export interface LatestSource {
   /** Version of the source now; null when the observer sees none, or when it was deleted. */
@@ -226,7 +226,7 @@ export interface ItemLineage {
   /** Source state now, read at query time; null = the source was never observed or has no id. */
   latest: LatestSource | null;
   confidence: LineageConfidence;
-  /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
+  /** Observer events and ledger evidence that decide (the `evidence_event.seq` of each span event). */
   indexNames: string[];
   indexEventIds: number[];
   sourceEventIds: number[];
@@ -234,7 +234,7 @@ export interface ItemLineage {
 }
 
 /**
- * How much of C6 is known in a slice, apart from the rate (core-architecture P8): the rate counts
+ * How much of C6 is known in a slice, apart from the rate: the rate counts
  * `current` and `stale` only, so the reader needs this to know what it leaves out.
  */
 export interface C6Coverage {

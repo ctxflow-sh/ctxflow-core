@@ -77,7 +77,7 @@ const MAX_LIST_ROUNDS = 8;
 /** Most traces whose turns a run detail labels (the rest of its steps list no turns). */
 const MAX_LABELED_TRACES = 500;
 
-/** True when the environment has a pipeline run or a span that names an artifact (`ingest.*` included): a client with none is not instrumented (P8). */
+/** True when the environment has a pipeline run or a span that names an artifact (`ingest.*` included): a client with none is not instrumented. */
 export async function isInstrumented(
   tx: TenantTx,
   chain: LedgerContext,

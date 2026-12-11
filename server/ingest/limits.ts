@@ -4,7 +4,7 @@ import { addIgnored, type IgnoredTally } from "./ignored";
 import type { AnyValue, KeyValue } from "./otlp-schema";
 
 /**
- * Flexible spec (ADR-015): an attribute the core does not know or that is over a limit is left out
+ * Flexible spec: an attribute the core does not know or that is over a limit is left out
  * and counted, never a reason to refuse the request. Limits follow the OTel SDK defaults where
  * there is one (128 attributes per span, event and link); the body size cap stays a 413.
  */
@@ -41,7 +41,7 @@ function isUnknownKey(key: string): boolean {
 }
 
 /**
- * Keys a resource never keeps (ADR-021): a resource is stored once and shared by many spans, so
+ * Keys a resource never keeps: a resource is stored once and shared by many spans, so
  * it cannot be erased for one user. `user.id` and `enduser.id` belong on the span.
  */
 export const RESOURCE_IGNORED_KEYS: ReadonlySet<string> = new Set([

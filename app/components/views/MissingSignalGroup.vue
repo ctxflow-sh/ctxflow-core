@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One quiet line for every not-available item that shares the same missing signal (R4 H10).
+ * One quiet line for every not-available item that shares the same missing signal.
  * It always says the items are not available and why, lists them when opened, and never shows a
  * 0. When the signal was seen before and stopped, it is a regression: shown open and in warning.
  */

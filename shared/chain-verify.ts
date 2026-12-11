@@ -1,7 +1,7 @@
 /**
  * Contract of `GET /api/environments/:environmentId/chain/verify`: the result of verifying the
  * evidence chain of an environment (hashes, links, resources and scopes, head), from the floor
- * a retention cut stored (ADR-021) to the head.
+ * a retention cut stored to the head.
  */
 import { z } from "zod";
 

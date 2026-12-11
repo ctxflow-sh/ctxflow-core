@@ -1,5 +1,5 @@
 /**
- * Never retrieved (M13 T3): the live chunks of the index that no agent retrieved in a range, by
+ * Never retrieved: the live chunks of the index that no agent retrieved in a range, by
  * document or by chunk. Read at query time from the chunk events (`chunkEvents`, with the
  * live stretches of a chunk worked out by window functions) and the retrieved items
  * (`span_document` of the tool spans of the range): no table and no cache. Ids, versions and counts only, never content. Pure function of the database: the

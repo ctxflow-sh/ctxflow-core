@@ -1,10 +1,10 @@
 /**
  * The signals S1-S10 of an environment, computed at read time from `span` and its child tables
- * (no derived table). A signal is present when the environment has at least one span of its kind
+ * (nothing is stored per signal). A signal is present when the environment has at least one span of its kind
  * (any time, any agent): each one is a narrowed existence probe (`exists ... limit 1`) on the
  * chain key, never an aggregate over the window. S7, S8 and S11 are not collected by this version.
  *
- * What supports each signal (the definitions of the retired normalizer, now over `span`):
+ * What supports each signal (the rule each one applies to `span`):
  * - S1 turn: an activity span (agent turn, LLM call or tool call; index `span_activity_received_idx`).
  * - S2 identity: a span that names a conversation or an end user (partial indexes
  *   `span_conversation_idx`, `span_end_user_received_idx`).
@@ -22,7 +22,7 @@
  * S3 scans `span` (a seq scan of the environment: 140 ms at 1M spans, 490 ms at 5M); S4-S6 scan the environment's
  * `span_document` rows when documents exist but none match (55 ms at 1M, 80-390 ms at 5M); the
  * others are indexed (under 15 ms). A present signal costs about 0.1 ms. Accepted for now.
- * Observer events are not read: the signals are the pipeline's own events (ADR-013).
+ * Observer events are not read: the signals are the pipeline's own events.
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";

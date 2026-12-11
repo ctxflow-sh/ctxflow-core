@@ -1,5 +1,5 @@
 /**
- * Which stored text plays which part of a turn (ADR-014), for display only. Every key here must
+ * Which stored text plays which part of a turn, for display only. Every key here must
  * be a content key of the semantic conventions (`contentKind` is `drop`): a key the registry no
  * longer lists fails at load instead of silently showing nothing.
  */

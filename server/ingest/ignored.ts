@@ -10,7 +10,7 @@ import {
 } from "../../shared/capabilities";
 
 /**
- * Count of the attributes the ingest left out (ADR-015): per request, pending in the process, and
+ * Count of the attributes the ingest left out: per request, pending in the process, and
  * as stored in `environment.ignored_attributes` (one bucket per UTC day, the last
  * {@link IGNORED_ATTRIBUTES_DAYS} days). Pure functions, no state.
  */

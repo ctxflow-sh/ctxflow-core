@@ -30,11 +30,11 @@ export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 
-/** Default and bounds of `textRetentionDays` (ADR-014). */
+/** Default and bounds of `textRetentionDays`. */
 export const DEFAULT_TEXT_RETENTION_DAYS = 30;
 export const MAX_TEXT_RETENTION_DAYS = 3650;
 
-/** Text settings of a project (ADR-014): «Store text» and how many days the text is kept. */
+/** Text settings of a project: «Store text» and how many days the text is kept. */
 export interface ProjectSettings {
   storeText: boolean;
   textRetentionDays: number;
@@ -56,10 +56,10 @@ export const projectSettingsPatchSchema = z
     "Nothing to change",
   );
 
-/** Bounds of `ledgerRetentionDays` (ADR-021). */
+/** Bounds of `ledgerRetentionDays`. */
 export const MAX_LEDGER_RETENTION_DAYS = 3650;
 
-/** Settings of an environment: how many days its evidence is kept (null = forever; ADR-021). */
+/** Settings of an environment: how many days its evidence is kept (null = forever). */
 export interface EnvironmentSettings {
   ledgerRetentionDays: number | null;
 }

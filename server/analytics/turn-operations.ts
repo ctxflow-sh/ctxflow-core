@@ -7,7 +7,7 @@
  * declared as output (`span_artifact_ref`); no derived table is read. An operation or a record
  * belongs to the innermost call that contains it in time, the one rule of the tool reads of
  * `actions.ts`; the two sides of a call pair by `call-pairing.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads. Never carries content
- * (AC12): the columns hold none.
+ *: the columns hold none.
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type {
@@ -214,7 +214,7 @@ function contains(outer: SpanRow, inner: SpanRow): boolean {
 }
 
 /**
- * The latest version of every span of one trace (R0 `latestVersionOf` over the rows of the trace),
+ * The latest version of every span of one trace (`latestVersionOf` over the rows of the trace),
  * narrowed further by `extra` (a predicate on unqualified `span` columns).
  */
 async function readLatestSpans(
@@ -515,7 +515,7 @@ function viewOf(
     scheme: row.scheme,
     host: row.host,
     port: row.port,
-    // The server span names the server and the resource when the client does not (D19, D20).
+    // The server span names the server and the resource when the client does not.
     target: first((r) => r.target),
     targetTemplate: first((r) => r.targetTemplate),
     templateDerived: row.templateDerived,
@@ -537,7 +537,7 @@ function viewOf(
 }
 
 /**
- * One view per operation, the two rows of an MCP pair as one (R3): the client row speaks for the
+ * One view per operation, the two rows of an MCP pair as one: the client row speaks for the
  * call (its times, its tool call) and the server row adds what only it knows. A row with no
  * `pair_id` is a call seen from one side. Order: start of the speaking row.
  */
@@ -718,9 +718,9 @@ interface TurnCalls {
 
 /**
  * Sorts the operations and writes of a turn into their places: the model transport under its
- * model call (R2), the protocol calls of every tool in one group (D12), the rest under the tool
+ * model call, the protocol calls of every tool in one group, the rest under the tool
  * call that ran them or "Outside a tool". A write whose tool is not in the turn goes outside:
- * nothing is hidden (S1). `calls` are the tool call rows of the turn (id and span).
+ * nothing is hidden. `calls` are the tool call rows of the turn (id and span).
  */
 function assembleTurnCalls(
   operations: readonly TurnOperationRow[],

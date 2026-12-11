@@ -98,7 +98,7 @@ interface LineageSubject {
   t: number | null;
 }
 
-/** What the environment has: whether it records index events (S9) and source reads (S10), and a pipeline. */
+/** What the environment has: whether it records index events and source reads, and a pipeline. */
 interface LineageEnv {
   hasS9: boolean;
   hasS10: boolean;
@@ -271,7 +271,7 @@ function c1ConflictOf(subject: LineageSubject, cur: IndexEvt): boolean {
   );
 }
 
-/** C4 of one index (the rules of the per-index step of the old SQL function, unchanged). */
+/** C4 of one index (the rules of one index, over the events of that index). */
 function indexVerdict(
   subject: LineageSubject,
   env: LineageEnv,

@@ -13,7 +13,7 @@ import { background } from "./request-scope";
 import { withTenant } from "./tenant";
 
 /**
- * Records the attributes the ingest left out (ADR-015) in `environment.ignored_attributes`. Each
+ * Records the attributes the ingest left out in `environment.ignored_attributes`. Each
  * process writes an environment at most once a minute: counts wait in the process until then
  * (lost if it stops, so the figure is a lower bound). The first request with drops of an
  * environment in a process writes at once. Writes of several processes are merged, never skipped.

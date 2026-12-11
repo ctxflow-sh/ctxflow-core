@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Freshness of the chain of an item when it was read (spec 7-4, design 06): one line with a state icon and
+ * Freshness of the chain of an item when it was read: one line with a state icon and
  * a word (never colour alone), the reason, and how many links have no version; and the failed steps of the
  * runs of the chain whose inputs did not get through. Shows the chain it is given.
  */
