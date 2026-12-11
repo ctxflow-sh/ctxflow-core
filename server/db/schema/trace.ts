@@ -52,6 +52,8 @@ export const span = pgTable(
     status: text("status").notNull(),
     seq: bigint("seq", { mode: "number" }).notNull(),
     conversationKey: text("conversation_key"),
+    // `stableRef(environment_id, conversation_key)`, written at projection (`conversationRefOf`).
+    conversationRef: text("conversation_ref"),
     conversationTitle: text("conversation_title"),
     endUserRef: text("end_user_ref"),
     agentKey: text("agent_key"),
@@ -247,6 +249,10 @@ export const span = pgTable(
         t.startedAt,
       )
       .where(sql`${t.conversationKey} is not null`),
+    // Resolves a conversation ref (a hash, not invertible) to its key with one probe (migration 0091).
+    index("span_conversation_ref_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.conversationRef)
+      .where(sql`${t.conversationRef} is not null`),
     // The carriers of one pipeline run; covers trace_id, span_id, seq, step_name, status, ended_at.
     index("span_pipeline_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.pipelineRef, t.startedAt)

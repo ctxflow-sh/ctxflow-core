@@ -31,7 +31,7 @@ import {
   type NormalizedSpan,
 } from "./normalize-span";
 import { PROJECTION_TAG } from "./projection-tag";
-import { spanLinkOf } from "./refs";
+import { conversationRefOf, spanLinkOf } from "./refs";
 import type { TenantTx } from "../utils/tenant";
 
 type Event = typeof evidenceEvent.$inferSelect;
@@ -157,6 +157,10 @@ export async function projectEvents(
       status: ["unset", "ok", "error"][s.status.code] ?? "unset",
       seq: event.seq,
       ...columns,
+      conversationRef:
+        columns.conversationKey === null
+          ? null
+          : conversationRefOf(chain.environmentId, columns.conversationKey),
     };
     return { row, ...lists };
   });
