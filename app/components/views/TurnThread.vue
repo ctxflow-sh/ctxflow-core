@@ -21,7 +21,7 @@ import TurnThreadRow, {
 const props = defineProps<{
   /** A window of turns around the open one, for the rows; empty when it could not be loaded. */
   turns: TurnSummary[];
-  currentId: number;
+  currentId: string;
   /** Previous and next turn, from the server: the thread never decides them. */
   prevRef: string | null;
   nextRef: string | null;

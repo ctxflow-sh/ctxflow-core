@@ -129,7 +129,7 @@ export const OBSERVER_DOCS = {
 } as const;
 
 const unlock = (id: SignalId): string =>
-  `${id} ${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
+  `${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
 export const S4_UNLOCK = unlock("S4");
 export const N2_UNLOCK =
   "ctxflow.source_hash on the source reads and on the chunks the ingestion writes (the ctxflow SDK sends both)";
@@ -238,7 +238,7 @@ export interface IndexCoverage {
 }
 
 /** `id_mode` of an index event; any other value is `unknown`. */
-export type IdMode = "default" | "deterministic" | "unknown";
+type IdMode = "default" | "deterministic" | "unknown";
 
 /** M2 for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
 export interface IdStabilityRow {
@@ -426,7 +426,7 @@ export interface MatchGuard {
   /** Distinct retrieved `item_ref`s in the range that are chunk ids of the index, over all of them. Null when nothing was retrieved. */
   matchRate: Ratio | null;
   /**
-   * S4 coverage of the whole environment, NOT of the range: retrievals with ids, over retrievals.
+   * S4 coverage of the newest retrieval calls of the environment, NOT of the range: retrievals with ids, over retrievals.
    * Null when it has no denominator.
    */
   s4Coverage: Ratio | null;

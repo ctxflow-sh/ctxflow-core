@@ -1,13 +1,18 @@
 import postgres from "postgres";
+import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   getJson,
   getRaw,
   postTraces,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
+import {
+  edgesOf as edgesOfIn,
+  shapeOf,
+  stepsOf as stepsOfIn,
+} from "./span-steps.ts";
 import { readGolden, replayGolden } from "./golden.ts";
 import {
   agentSpan,
@@ -50,6 +55,7 @@ import type {
   PipelineRunSummary,
 } from "../../shared/pipelines";
 import type { HealthSummary } from "../../shared/health";
+import type { TraceDetail } from "../../shared/trace-read";
 import type { ProvenanceGraph, ProvenanceNode } from "../../shared/provenance";
 
 let admin: postgres.Sql;
@@ -67,134 +73,39 @@ afterAll(async () => {
 
 const hex = (c: string) => c.repeat(64);
 
-/** Posts one OTLP request, expects it accepted and waits for the normalizer to reach it. */
+/** Posts one OTLP request, expects it accepted. */
 async function send(tenant: Tenant, body: unknown): Promise<void> {
   expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
-  await waitNormalized(admin, tenant);
 }
 
 /** Posts the spans as one request of the service `svc`. */
 const sendSpans = (tenant: Tenant, ...spans: OtlpSpan[]) =>
   send(tenant, requestBody("svc", ...spans));
 
-/** Steps with their pipeline, by trace and span. */
-async function stepsOf(tenant: Tenant) {
-  return admin<
-    {
-      trace_ref: string;
-      span_ref: string;
-      name: string;
-      status: string;
-      attempt: number | null;
-      parent_span_ref: string | null;
-      pipeline_ref: string | null;
-      pipeline_name: string | null;
-      parent_pipeline_ref: string | null;
-      declared: Record<string, unknown> | null;
-    }[]
-  >`
-    select s.trace_ref, s.span_ref, s.name, s.status, s.attempt, s.parent_span_ref,
-      p.pipeline_ref, p.name as pipeline_name, p.parent_ref as parent_pipeline_ref, s.declared
-    from step s left join pipeline p on p.id = s.pipeline_id
-    where s.tenant_id = ${tenant.tenantId} and s.project_id = ${tenant.projectId} and s.environment_id = ${tenant.environmentId}
-    order by s.trace_ref, s.started_at, s.span_ref`;
-}
+const stepsOf = (tenant: Tenant) => stepsOfIn(admin, tenant);
+const edgesOf = (tenant: Tenant) => edgesOfIn(admin, tenant);
 
-/** Label of an artifact version: `kind:ref@version_key`; a plain value has no kind and an unknown version shows no `@`. */
-const label = (kind: string, ref: string, versionKey: string) =>
-  `${kind === "" ? "plain" : kind}:${ref}${versionKey === "" ? "" : `@${versionKey}`}`;
-
-interface EdgeRow {
-  step: string | null;
-  trace_ref: string;
-  link: string;
-  input: string | null;
-  output: string | null;
-}
-
-/** Edges with the artifacts at their ends, by step name and ends. */
-async function edgesOf(tenant: Tenant): Promise<EdgeRow[]> {
-  const rows = await admin<
-    {
-      step: string | null;
-      trace_ref: string;
-      link: string;
-      ik: string | null;
-      ir: string | null;
-      iv: string | null;
-      ok: string | null;
-      or_: string | null;
-      ov: string | null;
-    }[]
-  >`
-    select s.name as step, e.trace_ref, e.link_confidence as link,
-      ia.kind as ik, ia.artifact_ref as ir, iv.version_key as iv,
-      oa.kind as ok, oa.artifact_ref as or_, ov.version_key as ov
-    from artifact_edge e
-    left join step s on s.id = e.step_id
-    left join artifact_version iv on iv.id = e.input_version_id
-    left join artifact ia on ia.id = iv.artifact_id
-    left join artifact_version ov on ov.id = e.output_version_id
-    left join artifact oa on oa.id = ov.artifact_id
-    where e.tenant_id = ${tenant.tenantId} and e.project_id = ${tenant.projectId} and e.environment_id = ${tenant.environmentId}
-    order by s.name, ir nulls first, or_ nulls first, ok nulls first, ik nulls first`;
-  return rows.map((r) => ({
-    step: r.step,
-    trace_ref: r.trace_ref,
-    link: r.link,
-    input: r.ir === null ? null : label(r.ik ?? "", r.ir, r.iv ?? ""),
-    output: r.or_ === null ? null : label(r.ok ?? "", r.or_, r.ov ?? ""),
-  }));
-}
-
-/** The edges of one step as `{in, out, pair}` counts. */
-function shapeOf(edges: EdgeRow[], step: string) {
-  const mine = edges.filter((e) => e.step === step);
-  return {
-    inputs: mine.filter((e) => e.input !== null && e.output === null).length,
-    outputs: mine.filter((e) => e.input === null && e.output !== null).length,
-    pairs: mine.filter((e) => e.input !== null && e.output !== null).length,
-  };
-}
-
-/** Plain-value matches, by plain ref and basis. */
-async function plainMatches(tenant: Tenant) {
-  return admin<
-    {
-      artifact_ref: string;
-      basis: string;
-      match: string;
-      candidates: number;
-      matched_kind: string | null;
-      matched_artifact_id: number | null;
-      matched_version_id: number | null;
-    }[]
-  >`
-    select artifact_ref, basis, match, candidates, matched_kind, matched_artifact_id, matched_version_id
-    from artifact_plain_match
-    where tenant_id = ${tenant.tenantId} and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}
-    order by artifact_ref, basis`;
-}
-
-/** Runs of the environment with the pipeline that started them. */
+/** Runs of the environment as the API lists them (`GET .../pipelines`), by ref. */
 async function runsOf(tenant: Tenant) {
-  return admin<
-    {
-      pipeline_ref: string;
-      parent_ref: string | null;
-      parent_pipeline_id: number | null;
-      status: string;
-      open: boolean;
-      step_count: number;
-      trace_count: number;
-      started_at: Date;
-      ended_at: Date | null;
-    }[]
-  >`
-    select pipeline_ref, parent_ref, parent_pipeline_id, status, open, step_count::int, trace_count::int, started_at, ended_at
-    from pipeline_run
-    where tenant_id = ${tenant.tenantId} and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}
-    order by pipeline_ref`;
+  const cookie = await seedSession(admin, tenant);
+  const page = await getJson<PipelineRunPage>(
+    server,
+    cookie,
+    `/api/environments/${tenant.environmentId}/pipelines?limit=50`,
+  );
+  return page.items
+    .map((r) => ({
+      pipeline_ref: r.ref,
+      /** The run that started it, when it is in the environment. */
+      parent_ref: r.parentRef,
+      status: r.status,
+      open: r.open,
+      step_count: r.stepCount,
+      trace_count: r.traceCount,
+      started_at: new Date(r.startedAt),
+      ended_at: r.endedAt === null ? null : new Date(r.endedAt),
+    }))
+    .sort((x, y) => x.pipeline_ref.localeCompare(y.pipeline_ref));
 }
 
 /** Keys the ingest left out, as the environment counts them. */
@@ -224,24 +135,28 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       steps.map((s) => `${s.name}/${s.attempt}/${s.status}`).sort(),
     ).toEqual(
       [
+        "data.write/null/ok",
         "embed/null/ok",
         "fetch/null/ok",
         "lookup/null/ok",
         "merge/null/ok",
         "ocr/1/failed",
         "ocr/2/ok",
+        "only-step/null/ok",
         "outside/null/ok",
         "split/null/ok",
       ].sort(),
     );
-    // The step outside any pipeline has no pipeline; the child run names the outer one as its parent.
-    expect(steps.find((s) => s.name === "outside")?.pipeline_ref).toBeNull();
+    // The step outside the crm-sync run names no pipeline; the child run names the outer one as its parent.
+    expect(steps.find((s) => s.name === "outside")?.pipeline_ref).toBe(
+      "adhoc-1",
+    );
     const child = steps.find((s) => s.name === "lookup");
     expect(child?.pipeline_ref).toBe("crm-sync-1-enrich");
     expect(child?.parent_pipeline_ref).toBe("crm-sync-1");
     // `fetch` runs inside `lookup`.
     const fetch = steps.find((s) => s.name === "fetch");
-    expect(fetch?.parent_span_ref).toBe(replay.spanId("0000000000000008"));
+    expect(fetch?.parent_span_ref).toBe(replay.spanId("000000000000000d"));
 
     // Canonical assertion of 7-2a: embed derives by pairs, split by default.
     const edges = await edgesOf(tenant);
@@ -269,47 +184,28 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
         .sort(),
     ).toEqual(["chunk:c1>chunk:c1", "chunk:c2>chunk:c2", "chunk:c3>chunk:c3"]);
     // The failed ocr kept its input and the output it declared; its retry worked on the same input.
-    const failed = steps.find((s) => s.name === "ocr" && s.attempt === 1);
-    const kept = edges.filter(
-      (e) => e.trace_ref === failed?.trace_ref && e.step === "ocr",
-    );
+    const kept = edges.filter((e) => e.step === "ocr" && e.attempt === 1);
     expect(kept.map((e) => e.input ?? e.output).sort()).toEqual([
       expect.stringMatching(/^plain:0ccb/),
       "plain:partial text of the first page",
     ]);
 
-    // The agent turn inside `lookup` is a turn of that step, no conversation, not synthetic.
-    const turns = await admin<
-      {
-        step_span_ref: string | null;
-        conversation_id: number | null;
-        method: string;
-      }[]
-    >`select step_span_ref, conversation_id, method from turn where environment_id = ${tenant.environmentId}`;
-    expect(turns).toEqual([
-      {
-        step_span_ref: replay.spanId("0000000000000008"),
-        conversation_id: null,
-        method: expect.not.stringMatching(/^trace-root$/),
-      },
+    // The agent span inside `lookup` is an agent turn of the span projection, a child of that step. (The old
+    // normalizer reads `gen_ai.*` and no longer sees a turn in SDK spans, which carry `ctxflow.agent.*` only.)
+    const agents = await admin<{ parent_span_id: string }[]>`
+      select parent_span_id from span
+      where environment_id = ${tenant.environmentId} and turn_kind = 'agent'`;
+    expect(agents).toEqual([
+      { parent_span_id: replay.spanId("000000000000000d") },
     ]);
 
-    // The retried ocr and the child run: the run is ok, `lookup` took `acct-7` from a declared account.
+    // The retried ocr and the child run: the run is ok.
     const runs = await runsOf(tenant);
     expect(runs.find((r) => r.pipeline_ref === "crm-sync-1")?.status).toBe(
       "ok",
     );
     const child2 = runs.find((r) => r.pipeline_ref === "crm-sync-1-enrich");
     expect(child2?.parent_ref).toBe("crm-sync-1");
-    expect(child2?.parent_pipeline_id).not.toBeNull();
-    const match = (await plainMatches(tenant)).find(
-      (m) => m.artifact_ref === "acct-7",
-    );
-    expect(match).toMatchObject({
-      basis: "value",
-      match: "kind",
-      matched_kind: "account",
-    });
   });
 
   it("UC8: own spans: extract 1 to 3, merge 3 to 1, embed by pairs, an ocr that fails after declaring an output and is retried", async () => {
@@ -385,9 +281,6 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       outputs: 3,
       pairs: 3,
     });
-    // Every row of declared artifacts is `declared`.
-    expect(new Set(edges.map((e) => e.link))).toEqual(new Set(["declared"]));
-
     // AC6: the failed attempt keeps its input and its declared output; two attempts, two steps.
     const ocr = (await stepsOf(tenant)).filter((s) => s.name === "ocr");
     expect(ocr.map((s) => [s.attempt, s.status])).toEqual([
@@ -496,34 +389,25 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     );
 
     // AC7: the inputs of dedup that no pair names, when every output derives explicitly.
-    const dropped = await admin<{ ref: string }[]>`
-      select a.artifact_ref as ref
-      from artifact_edge e
-      join step s on s.id = e.step_id and s.name = 'dedup'
-      join artifact_version v on v.id = e.input_version_id
-      join artifact a on a.id = v.artifact_id
-      where e.environment_id = ${tenant.environmentId} and e.output_version_id is null
-        and e.input_version_id not in (
-          select p.input_version_id from artifact_edge p
-          where p.step_id = s.id and p.input_version_id is not null and p.output_version_id is not null)
-        and not exists (
-          select 1 from artifact_edge o
-          where o.step_id = s.id and o.input_version_id is null
-            and o.output_version_id not in (
-              select p.output_version_id from artifact_edge p
-              where p.step_id = s.id and p.input_version_id is not null and p.output_version_id is not null))`;
-    expect(dropped).toEqual([{ ref: "crm/1003" }]);
+    const dedup = (await edgesOf(tenant)).filter((e) => e.step === "dedup");
+    const paired = new Set(
+      dedup.filter((e) => e.output !== null).map((e) => e.input),
+    );
+    expect(
+      dedup
+        .filter((e) => e.output === null && e.input !== null)
+        .map((e) => e.input)
+        .filter((input) => !paired.has(input)),
+    ).toEqual(["record:crm/1003"]);
 
-    // AC8: one artifact row, two versions of it (the one the step declared has no version).
+    // AC8: two versions of one record (the one the step declared has no version).
     const versions = await admin<{ version_key: string }[]>`
-      select v.version_key from artifact a join artifact_version v on v.artifact_id = a.id
-      where a.environment_id = ${tenant.environmentId} and a.kind = 'record' and a.artifact_ref = 'crm/1003'
-      order by v.version_key`;
+      select distinct case when r.version_label is not null then 'v:' || r.version_label
+          when r.version_hash is not null then 'h:' || r.version_hash else '' end as version_key
+      from span_artifact_ref r
+      where r.environment_id = ${tenant.environmentId} and r.artifact_kind = 'record' and r.artifact_ref = 'crm/1003'
+      order by 1`;
     expect(versions.map((v) => v.version_key)).toEqual(["", "v:8", "v:9"]);
-    const rows = await admin<{ n: number }[]>`
-      select count(*)::int as n from artifact
-      where environment_id = ${tenant.environmentId} and kind = 'record' and artifact_ref = 'crm/1003'`;
-    expect(rows[0]?.n).toBe(1);
 
     // AC18: times from the steps, failed when a step failed and nothing retried it.
     const [run] = await runsOf(tenant);
@@ -593,23 +477,16 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     expect(edges.filter((e) => e.output === "transcript:t-1@h:tt")).toEqual([]);
     expect((await stepsOf(tenant)).map((s) => s.name)).toEqual(["summarize"]);
     // The step has no agent: the trace goes through the rules of today, synthesized turn included.
-    const turns = await admin<
-      { root_span_id: string; method: string; tokens_in: number | null }[]
-    >`select root_span_id, method, tokens_in::int from turn where environment_id = ${tenant.environmentId}`;
-    expect(turns).toEqual([
-      { root_span_id: spanOf(1), method: "trace-root", tokens_in: 5 },
-    ]);
-    const ops = await admin<
-      {
-        span_ref: string;
-        root: string | null;
-        step_span_ref: string | null;
-      }[]
-    >`select o.span_ref, t.root_span_id as root, o.step_span_ref
-      from call_operation o left join turn t on t.id = o.turn_id
-      where o.environment_id = ${tenant.environmentId}`;
-    expect(ops).toEqual([
-      { span_ref: spanOf(3), root: spanOf(1), step_span_ref: spanOf(1) },
+    const cookie = await seedSession(admin, tenant);
+    const turn = await getJson<TurnDetail>(
+      server,
+      cookie,
+      `${api(tenant)}/turns/${traceOf(1)}-${spanOf(1)}`,
+    );
+    expect(turn.ref).toBe(`${traceOf(1)}-${spanOf(1)}`);
+    expect(turn.tokensIn).toBe(5);
+    expect(turn.outsideTool.operations.map((o) => o.protocol)).toEqual([
+      "http",
     ]);
   });
 
@@ -681,9 +558,6 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       ["c-3", "o-3"],
     ] as const) {
       expect(id(child)?.parent_ref).toBe(parent);
-      expect(id(child)?.parent_pipeline_id).toBe(
-        await pipelineIdOf(tenant, parent),
-      );
     }
     expect(id("o-1")?.parent_ref).toBeNull();
 
@@ -691,7 +565,14 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     const hash = hex("e");
     await sendSpans(
       tenant,
-      otlpSpan({ name: "ingest.run", trace: 6, span: 10, from: 0, to: 9000 }),
+      otlpSpan({
+        name: "ingest.run",
+        trace: 6,
+        span: 10,
+        from: 0,
+        to: 9000,
+        attributes: [attribute("ctxflow.ingest.operation", "run")],
+      }),
       otlpSpan({
         name: "ingest.document",
         trace: 6,
@@ -699,7 +580,10 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
         parent: 10,
         from: 100,
         to: 8000,
-        attributes: [attribute("ctxflow.source_id", "doc-7")],
+        attributes: [
+          attribute("ctxflow.ingest.operation", "document"),
+          attribute("ctxflow.source_id", "doc-7"),
+        ],
       }),
       otlpSpan({
         name: "ingest.chunk",
@@ -709,6 +593,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
         from: 200,
         to: 900,
         attributes: [
+          attribute("ctxflow.ingest.operation", "chunk"),
           attribute("ctxflow.source_id", "doc-7"),
           stringList("ctxflow.chunks.ids", ["k-1"]),
           stringList("ctxflow.chunks.text_hashes", [hash]),
@@ -734,86 +619,78 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     });
   });
 
-  it("UC12: a turn per agent inside each step, with its step; tool calls, items, tokens and operations on their own turn; no trace-root; no conversation", async () => {
+  it("UC12: a turn per agent inside each step, with its step; tool calls, items, tokens and operations on their own turn", async () => {
     const tenant = await seedTenant(admin, "pl-uc12");
     await sendSpans(tenant, ...agentsInSteps(1, true));
-    const turns = await admin<
-      {
-        root_span_id: string;
-        step_span_ref: string | null;
-        conversation_id: number | null;
-        method: string;
-        tokens_in: number | null;
-        tokens_out: number | null;
-      }[]
-    >`select root_span_id, step_span_ref, conversation_id, method, tokens_in::int, tokens_out::int
-      from turn where environment_id = ${tenant.environmentId} order by started_at`;
-    expect(turns).toEqual([
-      expect.objectContaining({
-        root_span_id: spanOf(2),
-        step_span_ref: spanOf(1),
-        tokens_in: 10,
-        tokens_out: 20,
-      }),
-      expect.objectContaining({
-        root_span_id: spanOf(6),
-        step_span_ref: spanOf(1),
-        tokens_in: 3,
-        tokens_out: 4,
-      }),
-      expect.objectContaining({
-        root_span_id: spanOf(11),
-        step_span_ref: spanOf(10),
-        tokens_in: null,
-        tokens_out: null,
-      }),
+    const cookie = await seedSession(admin, tenant);
+    const turnOf = (span: number) =>
+      getJson<TurnDetail>(
+        server,
+        cookie,
+        `${api(tenant)}/turns/${traceOf(1)}-${spanOf(span)}`,
+      );
+    const [researcher, writer, checker] = [
+      await turnOf(2),
+      await turnOf(6),
+      await turnOf(11),
+    ];
+    // Each agent turn runs in its step, with its own tokens.
+    expect(
+      [researcher, writer, checker].map((t) => [
+        t.step?.stepName,
+        t.tokensIn,
+        t.tokensOut,
+      ]),
+    ).toEqual([
+      ["extract", 10, 20],
+      ["extract", 3, 4],
+      ["answer", null, null],
     ]);
-    for (const t of turns) {
-      expect(t.conversation_id).toBeNull();
-      expect(t.method).not.toBe("trace-root");
-    }
-    const tools = await admin<{ span_ref: string; root: string }[]>`
-      select c.span_ref, t.root_span_id as root from tool_call c join turn t on t.id = c.turn_id
-      where c.environment_id = ${tenant.environmentId} order by c.span_ref`;
-    expect(tools).toEqual([
-      { span_ref: spanOf(3), root: spanOf(2) },
-      { span_ref: spanOf(7), root: spanOf(6) },
-      { span_ref: spanOf(12), root: spanOf(11) },
-    ]);
-    const items = await admin<{ item_ref: string; root: string }[]>`
-      select i.item_ref, t.root_span_id as root from context_item i
-      join tool_call c on c.id = i.tool_call_id join turn t on t.id = c.turn_id
-      where i.environment_id = ${tenant.environmentId} order by i.item_ref`;
-    expect(items).toEqual([
-      { item_ref: "c-1", root: spanOf(2) },
-      { item_ref: "c-2", root: spanOf(2) },
-      { item_ref: "c-3", root: spanOf(11) },
+    // Tool calls and items are on their own turn.
+    expect(
+      [researcher, writer, checker].map((t) =>
+        t.toolCalls.map((c) => [c.toolName, c.contextItems.map((i) => i.ref)]),
+      ),
+    ).toEqual([
+      [["search", ["c-1", "c-2"]]],
+      [["lookup", []]],
+      [["search", ["c-3"]]],
     ]);
     // AC21: an HTTP call under a tool is the tool's and its turn's; one in the step outside the agents has no turn.
-    const ops = await admin<
-      {
-        span_ref: string;
-        step_span_ref: string | null;
-        tool_span: string | null;
-        root: string | null;
-      }[]
-    >`select o.span_ref, o.step_span_ref, c.span_ref as tool_span, t.root_span_id as root
-      from call_operation o left join tool_call c on c.id = o.tool_call_id left join turn t on t.id = o.turn_id
-      where o.environment_id = ${tenant.environmentId} order by o.span_ref`;
-    expect(ops).toEqual([
-      {
-        span_ref: spanOf(4),
-        step_span_ref: spanOf(1),
-        tool_span: spanOf(3),
-        root: spanOf(2),
-      },
-      {
-        span_ref: spanOf(9),
-        step_span_ref: spanOf(1),
-        tool_span: null,
-        root: null,
-      },
-    ]);
+    expect(researcher.toolCalls[0]?.activity.operations).toHaveLength(1);
+    expect(
+      [researcher, writer, checker].flatMap((t) => t.outsideTool.operations),
+    ).toEqual([]);
+    const run = await getJson<PipelineRunDetail>(
+      server,
+      cookie,
+      `${api(tenant)}/pipelines/p-1`,
+    );
+    // The step lists the HTTP calls that belong to no turn: the one outside the agents (span 9).
+    // The one under the tool of the researcher (span 4) is that turn's.
+    expect(
+      run.steps
+        .find((st) => st.name === "extract")
+        ?.calls.map((c) => c.span.spanRef)
+        .sort(),
+    ).toEqual(
+      [9]
+        .map((n) => stableRef(tenant.environmentId, traceOf(1), spanOf(n)))
+        .sort(),
+    );
+    // The trace has exactly the three agent turns: no trace-root turn.
+    const detail = await getJson<TraceDetail>(
+      server,
+      cookie,
+      `${api(tenant)}/traces/${stableRef(tenant.environmentId, traceOf(1))}`,
+    );
+    expect(detail.links.turns.map((t) => t.ref).sort()).toEqual(
+      [2, 6, 11].map((n) => `${traceOf(1)}-${spanOf(n)}`).sort(),
+    );
+    // The three agents name the same conversation (`gen_ai.conversation.id`).
+    expect(detail.links.turns.map((t) => t.conversationRef)).toEqual(
+      Array(3).fill(stableRef(tenant.environmentId, "conv-1")),
+    );
   });
 
   it("UC12: an outer agent that contains a step turn sums only its own LLM calls: neither a CHAIN's aggregate nor its own aggregate includes the step's tokens", async () => {
@@ -883,201 +760,26 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     // Trace 1: a CHAIN above the outer agent donates 100. Trace 2: the outer agent reports 17 itself.
     await sendSpans(tenant, ...shape(1, { chain: true }));
     await sendSpans(tenant, ...shape(2, { chain: false, agentTokens: 17 }));
-    const turns = await admin<
-      {
-        trace_id: string;
-        root_span_id: string;
-        tokens_in: number | null;
-        tokens_out: number | null;
-      }[]
-    >`select trace_id, root_span_id, tokens_in::int, tokens_out::int
-      from turn where environment_id = ${tenant.environmentId}
-      order by trace_id, root_span_id`;
-    expect(
-      turns.map((t) => [t.trace_id, t.root_span_id, t.tokens_in, t.tokens_out]),
-    ).toEqual([
-      [traceOf(1), spanOf(2), 10, 10],
-      [traceOf(1), spanOf(5), 7, 7],
-      [traceOf(2), spanOf(2), 10, 10],
-      [traceOf(2), spanOf(5), 7, 7],
+    const cookie = await seedSession(admin, tenant);
+    const turnOf = (trace: number, span: number) =>
+      getJson<TurnDetail>(
+        server,
+        cookie,
+        `${api(tenant)}/turns/${traceOf(trace)}-${spanOf(span)}`,
+      );
+    const turns = [
+      await turnOf(1, 2),
+      await turnOf(1, 5),
+      await turnOf(2, 2),
+      await turnOf(2, 5),
+    ];
+    expect(turns.map((t) => [t.ref, t.tokensIn, t.tokensOut])).toEqual([
+      [`${traceOf(1)}-${spanOf(2)}`, 10, 10],
+      [`${traceOf(1)}-${spanOf(5)}`, 7, 7],
+      [`${traceOf(2)}-${spanOf(2)}`, 10, 10],
+      [`${traceOf(2)}-${spanOf(5)}`, 7, 7],
     ]);
   }, 120_000);
-
-  it("UC13: plain values match at read time: one candidate, ambiguous, none, plain bridge, by hash; same result in the reverse order; malformed lists; a list over the limit", async () => {
-    const sha = hex("d");
-    const dup = hex("f");
-    const requests = (): OtlpSpan[][] => [
-      [
-        stepSpan({
-          name: "make",
-          trace: 1,
-          span: 1,
-          pipeline: { id: "pv", name: "plain" },
-          outputs: [
-            { kind: "doc", id: "ref-1", hash: "r1" },
-            { kind: "page", id: "p-7", hash: "pg" },
-            { kind: "image", id: "p-7", hash: "im" },
-          ],
-        }),
-      ],
-      [
-        stepSpan({
-          name: "use",
-          trace: 2,
-          span: 2,
-          pipeline: { id: "pv" },
-          inputs: [
-            { id: "ref-1" },
-            { id: "p-7" },
-            { id: "bucket" },
-            { id: "tmp" },
-          ],
-        }),
-      ],
-      [
-        stepSpan({
-          name: "use2",
-          trace: 3,
-          span: 3,
-          pipeline: { id: "pv" },
-          inputs: [{ id: "bucket" }],
-          outputs: [{ id: "tmp" }],
-        }),
-        stepSpan({
-          name: "use3",
-          trace: 3,
-          span: 4,
-          from: 2000,
-          to: 3000,
-          pipeline: { id: "pv" },
-          inputs: [{ id: "tmp" }],
-        }),
-      ],
-      [
-        otlpSpan({
-          name: "ingest.parse",
-          trace: 4,
-          span: 5,
-          attributes: [
-            attribute("ctxflow.source_id", "doc-9"),
-            attribute("ctxflow.source_version", "v1"),
-            attribute("ctxflow.source_hash", sha),
-          ],
-        }),
-        otlpSpan({
-          name: "ingest.chunk",
-          trace: 4,
-          span: 6,
-          from: 2000,
-          to: 3000,
-          attributes: [
-            attribute("ctxflow.source_id", "doc-9"),
-            stringList("ctxflow.chunks.ids", ["c-a", "c-b"]),
-            stringList("ctxflow.chunks.text_hashes", [dup, dup]),
-          ],
-        }),
-      ],
-      [
-        stepSpan({
-          name: "bytes",
-          trace: 5,
-          span: 7,
-          pipeline: { id: "pv" },
-          inputs: [
-            { id: sha, basis: "value_hash" },
-            { id: dup, basis: "value_hash" },
-          ],
-        }),
-      ],
-    ];
-    const forward = await seedTenant(admin, "pl-uc13a");
-    const reverse = await seedTenant(admin, "pl-uc13b");
-    for (const spans of requests()) await sendSpans(forward, ...spans);
-    for (const spans of requests().reverse())
-      await sendSpans(reverse, ...spans);
-
-    const rows = await plainMatches(forward);
-    const by = (ref: string) => rows.find((r) => r.artifact_ref === ref);
-    // AC13: one artifact with the ref; the version stays unknown for a value (the artifact declared a hash).
-    expect(by("ref-1")).toMatchObject({
-      basis: "value",
-      match: "kind",
-      candidates: 1,
-      matched_kind: "doc",
-      matched_version_id: null,
-    });
-    expect(by("ref-1")?.matched_artifact_id).not.toBeNull();
-    // AC14 and the canonical assertion: `p-7` as a page and an image is one ambiguous row of two candidates.
-    expect(rows.filter((r) => r.artifact_ref === "p-7")).toEqual([
-      expect.objectContaining({
-        match: "ambiguous",
-        candidates: 2,
-        matched_artifact_id: null,
-      }),
-    ]);
-    // AC15: only an input in every step is none; an output of one step and input of another bridges them.
-    expect(by("bucket")).toMatchObject({ match: "none", candidates: 0 });
-    expect(by("tmp")).toMatchObject({ match: "plain", candidates: 0 });
-    // AC16: the hash of an ingest.parse is the document with its version; the hash of two chunks is ambiguous.
-    expect(by(sha)).toMatchObject({
-      basis: "value_hash",
-      match: "kind",
-      matched_kind: "document",
-    });
-    expect(by(sha)?.matched_version_id).not.toBeNull();
-    expect(by(dup)).toMatchObject({
-      basis: "value_hash",
-      match: "ambiguous",
-      candidates: 2,
-    });
-
-    // AC17: a row with a plain side is `matched`, the others `declared`; and the arrival order changes nothing.
-    const edges = await edgesOf(forward);
-    for (const e of edges.filter((x) => x.step === "make"))
-      expect(e.link).toBe("declared");
-    for (const e of edges.filter((x) => x.step === "use"))
-      expect(e.link).toBe("matched");
-    const resolved = async (t: Tenant) =>
-      (
-        await admin<
-          {
-            input_match: string | null;
-            output_match: string | null;
-            link: string;
-          }[]
-        >`
-          select input_match, output_match, link_confidence as link from artifact_edge_resolved
-          where tenant_id = ${t.tenantId} and project_id = ${t.projectId} and environment_id = ${t.environmentId}
-          order by 1 nulls first, 2 nulls first, 3`
-      ).map((r) => JSON.stringify(r));
-    const view = (t: Tenant) =>
-      plainMatches(t).then((r) =>
-        r.map((x) => [
-          x.artifact_ref,
-          x.basis,
-          x.match,
-          x.candidates,
-          x.matched_kind,
-        ]),
-      );
-    expect(await view(reverse)).toEqual(await view(forward));
-    expect(await resolved(reverse)).toEqual(await resolved(forward));
-    expect(await edgesOf(reverse)).toEqual(await edgesOf(forward));
-    const shape = async (t: Tenant) =>
-      (await runsOf(t)).map((r) => [
-        r.pipeline_ref,
-        r.status,
-        r.parent_ref,
-        r.step_count,
-      ]);
-    expect(await shape(reverse)).toEqual(await shape(forward));
-    // The edge the view resolves points at the artifact that matched.
-    const [resolvedUse] = await admin<{ kind: string }[]>`
-      select a.kind from artifact_edge_resolved r join artifact a on a.id = r.input_artifact_id
-      join step s on s.id = r.step_id and s.name = 'use'
-      where r.tenant_id = ${forward.tenantId} and r.environment_id = ${forward.environmentId} and r.input_match = 'kind'`;
-    expect(resolvedUse?.kind).toBe("doc");
-  });
 
   it("UC13: malformed lists are left out and listed, attempt 0 is no attempt, a list over the limit is dropped and the truncation is kept", async () => {
     const tenant = await seedTenant(admin, "pl-uc13c");
@@ -1192,36 +894,35 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     for (const spans of requests().reverse())
       await sendSpans(reverse, ...spans);
     const shape = async (t: Tenant) => ({
-      runs: await admin`
-        select r.pipeline_ref, r.parent_ref, pp.pipeline_ref as resolved_parent, r.status, r.step_count::int
-        from pipeline_run r
-        left join pipeline pp on pp.id = r.parent_pipeline_id
-        where r.tenant_id = ${t.tenantId} and r.environment_id = ${t.environmentId}
-        order by r.pipeline_ref`,
-      superseded: await admin`
-        select s.name, s.attempt, s.status from step_superseded u join step s on s.id = u.step_id
-        where u.tenant_id = ${t.tenantId} and u.environment_id = ${t.environmentId}
-        order by s.name, s.attempt`,
+      runs: (await runsOf(t)).map((r) => ({
+        pipeline_ref: r.pipeline_ref,
+        resolved_parent: r.parent_ref,
+        status: r.status,
+        step_count: r.step_count,
+      })),
+      // The failed attempt a retry took over: the run is ok and lists no step as failed.
+      attempts: (await stepsOf(t))
+        .filter((s) => s.name === "ocr")
+        .map((s) => [s.attempt, s.status]),
     });
     const expected = await shape(forward);
     expect(expected.runs).toEqual([
       {
         pipeline_ref: "child-run",
-        parent_ref: "parent-run",
         resolved_parent: "parent-run",
         status: "ok",
         step_count: 3,
       },
       {
         pipeline_ref: "parent-run",
-        parent_ref: null,
         resolved_parent: null,
         status: "ok",
         step_count: 1,
       },
     ]);
-    expect(expected.superseded).toEqual([
-      { name: "ocr", attempt: 1, status: "failed" },
+    expect(expected.attempts).toEqual([
+      [1, "failed"],
+      [2, "ok"],
     ]);
     expect(await shape(reverse)).toEqual(expected);
   });
@@ -1240,14 +941,6 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     expect(by("max")?.attempt).toBe(2_147_483_647);
   });
 });
-
-/** Id of a pipeline row by its ref. */
-async function pipelineIdOf(tenant: Tenant, ref: string): Promise<number> {
-  const [row] = await admin<{ id: number }[]>`
-    select id from pipeline where environment_id = ${tenant.environmentId} and pipeline_ref = ${ref}`;
-  if (row === undefined) throw new Error(`no pipeline ${ref}`);
-  return row.id;
-}
 
 // ---------------------------------------------------------------------------------------------
 // 7-3: the reads of the provenance graph and of the runs, over the HTTP API (POST /v1/traces, then GET)
@@ -1525,12 +1218,6 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         n.type === "artifact" && n.start ? [n.ambiguous] : [],
       ),
     ).toEqual([{ candidates: 2 }, { candidates: 2 }]);
-    expect(
-      await admin<{ namespace_a: string; namespace_b: string }[]>`
-        select namespace_a, namespace_b from artifact_collision
-        where environment_id = ${tenant.environmentId}`,
-    ).toEqual([{ namespace_a: "idx-a", namespace_b: "idx-b" }]);
-
     // An item with no id and no hash is in no chain; one with a hash nobody wrote is in none either.
     for (const label of ["4", "5"]) {
       const none = await chain(label);
@@ -1567,9 +1254,10 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
             400,
           ] as const,
       ),
+      // A run ref is free text (the raw pipeline id): "x y" is a valid ref in a cursor.
       [
         `${api(tenant)}/pipelines?cursor=${Buffer.from(JSON.stringify(["2026-11-18 18:24:05.729+00", "x y"])).toString("base64url")}`,
-        400,
+        200,
       ],
     ] as const) {
       expect([path, (await getRaw(server, cookie, path)).status]).toEqual([
@@ -1750,11 +1438,10 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       list.items.map((r) => [r.name ?? r.stepNames.join(","), r]),
     );
     expect([...byName.keys()].sort()).toEqual(
-      ["broken", "ingest.upsert", "mini", "page", "pdf-ingest"].sort(),
+      ["broken", "mini", "page", "pdf-ingest"].sort(),
     );
     // The retried ocr does not fail the run; a failed step nobody retried does.
     expect(byName.get("pdf-ingest")).toMatchObject({
-      kind: "declared",
       status: "ok",
       stepCount: 5,
       failedSteps: 0,
@@ -1765,11 +1452,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       status: "failed",
       failedSteps: 1,
     });
-    expect(byName.get("ingest.upsert")).toMatchObject({
-      kind: "trace",
-      name: null,
-      stepNames: ["ingest.upsert"],
-    });
+    // An `ingest.upsert` with no pipeline id is no run.
+    expect(byName.has("ingest.upsert")).toBe(false);
     const pdfRun = byName.get("pdf-ingest");
     const child = byName.get("page");
     if (pdfRun === undefined || child === undefined) throw new Error("runs");
@@ -1797,9 +1481,10 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         .map(runName)
         .sort();
     const miniRef = byName.get("mini")?.ref ?? "";
-    expect(list.items).toHaveLength(6);
+    expect(list.items).toHaveLength(4);
     // Text on the pipeline name (any case) and the run ref; `%` is a plain character.
-    expect(await names("q=pdf")).toEqual(["pdf-ingest"]);
+    // The run ref is the raw pipeline id (`pdf-page-7`), so it matches too.
+    expect(await names("q=pdf")).toEqual(["page", "pdf-ingest"]);
     expect(await names("q=PDF-ING")).toEqual(["pdf-ingest"]);
     expect(await names(`q=${miniRef.slice(0, 10)}`)).toEqual(["mini"]);
     expect(await names("q=%25")).toEqual([]);
@@ -1814,20 +1499,15 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       "page",
       "pdf-ingest",
     ]);
-    expect(await names("worker=idx-a")).toEqual([
-      "ingest.upsert",
-      "ingest.upsert",
-    ]);
+    // The `ingest.upsert` spans have no pipeline id: they are in no run.
+    expect(await names("worker=idx-a")).toEqual([]);
     expect(await names("step=ocr")).toEqual(["pdf-ingest"]);
     expect(await names("step=ocr-page")).toEqual(["page"]);
     expect(await names("step=oc")).toEqual([]);
     expect(await names("artifactKind=page&artifactRef=pg-1")).toEqual([
       "pdf-ingest",
     ]);
-    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual([
-      "ingest.upsert",
-      "mini",
-    ]);
+    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual(["mini"]);
     expect(await names("artifactKind=document&artifactRef=m-1")).toEqual([]);
     // Combined with each other, with status and with paging.
     expect(await names("worker=svc&status=failed")).toEqual(["broken"]);
@@ -1837,7 +1517,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(await names("worker=svc&step=ingest.upsert")).toEqual([]);
     expect(
       await names("worker=idx-a&artifactKind=chunk&artifactRef=m-1"),
-    ).toEqual(["ingest.upsert"]);
+    ).toEqual([]);
     const svcFirst = await getJson<PipelineRunPage>(
       server,
       cookie,
@@ -1872,7 +1552,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       `${api(tenant)}/pipelines/facets`,
     );
     expect(facets.names).toEqual(["broken", "mini", "page", "pdf-ingest"]);
-    expect(facets.workers).toEqual(["dedup-worker", "idx-a", "svc"]);
+    // `idx-a` only wrote spans with no pipeline id: it is the worker of no run.
+    expect(facets.workers).toEqual(["dedup-worker", "svc"]);
     expect(facets.steps).toEqual(
       expect.arrayContaining(["dedup", "ocr", "ocr-page", "split"]),
     );
@@ -1891,8 +1572,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
           )
         ).groups.map((g) => [g.key, [g.runs, g.failedRuns, g.notThroughRuns]]),
       );
+    // No run without a pipeline id: the two `ingest.upsert` traces are in no group.
     expect(await groups("groupBy=name")).toEqual({
-      "": [2, 0, 0],
       broken: [1, 1, 0],
       mini: [1, 0, 0],
       page: [1, 0, 0],
@@ -1902,7 +1583,6 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(await groups("groupBy=worker")).toEqual({
       svc: [4, 1, 0],
       "dedup-worker": [1, 0, 0],
-      "idx-a": [2, 0, 0],
     });
     expect(await names("groupBy=worker&group=dedup-worker")).toEqual([
       "pdf-ingest",
@@ -1910,16 +1590,17 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(await names("groupBy=worker&group=svc")).toContain("pdf-ingest");
     expect(await groups("groupBy=status")).toEqual({
       failed: [1, 1, 0],
-      ok: [5, 0, 0],
+      ok: [3, 0, 0],
     });
     expect(await names("groupBy=status&group=failed")).toEqual(["broken"]);
-    expect(await names("groupBy=status&group=ok")).toHaveLength(5);
+    expect(await names("groupBy=status&group=ok")).toHaveLength(3);
     expect(await names("groupBy=status&group=notThrough")).toEqual([]);
-    expect(await groups("groupBy=day")).toEqual({ "2027-01-15": [6, 1, 0] });
-    expect(await names("groupBy=day&group=2027-01-15")).toHaveLength(6);
+    expect(await groups("groupBy=day")).toEqual({ "2027-01-15": [4, 1, 0] });
+    expect(await names("groupBy=day&group=2027-01-15")).toHaveLength(4);
     expect(await names("groupBy=day&group=2027-01-16")).toEqual([]);
+    // `q=pdf` also matches the run ref `pdf-page-7` of the child run.
     expect(await groups("groupBy=worker&q=pdf")).toEqual({
-      svc: [1, 0, 0],
+      svc: [2, 0, 0],
       "dedup-worker": [1, 0, 0],
     });
     const groupPaged = await getJson<PipelineRunPage>(
@@ -1958,7 +1639,9 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         `${api(other)}/pipelines?${query}`,
       );
       expect(theirs.items).toHaveLength(1);
-      expect(theirs.items[0]?.ref).not.toBe(pdfRun.ref);
+      // The run ref is the raw pipeline id, so both environments have a run `pdf`: this one is its own
+      // run of one step, not the five steps of the first environment.
+      expect(theirs.items[0]).toMatchObject({ ref: pdfRun.ref, stepCount: 1 });
     }
     expect(
       await getJson<PipelineGroupPage>(
@@ -2017,25 +1700,22 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         }),
       ),
     );
-    expect(await names("q=pdf")).toEqual(["pdf-ingest"]);
+    // The run ref is the raw pipeline id (`pdf-page-7`), so it matches too.
+    expect(await names("q=pdf")).toEqual(["page", "pdf-ingest"]);
     expect(await names("q=b-only")).toEqual([]);
     expect(await names("worker=b-worker")).toEqual([]);
     expect(await names("step=b-only-step")).toEqual([]);
     expect(await names("name=b-only")).toEqual([]);
-    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual([
-      "ingest.upsert",
-      "mini",
-    ]);
+    expect(await names("artifactKind=chunk&artifactRef=m-1")).toEqual(["mini"]);
     expect(await names("worker=svc")).toHaveLength(4);
     expect(await groups("groupBy=worker")).toEqual({
       svc: [4, 1, 0],
       "dedup-worker": [1, 0, 0],
-      "idx-a": [2, 0, 0],
     });
     expect(await groups("groupBy=name")).not.toHaveProperty("b-only");
     expect(await groups("groupBy=status")).toEqual({
       failed: [1, 1, 0],
-      ok: [5, 0, 0],
+      ok: [3, 0, 0],
     });
     const factsA = await getJson<PipelineFacets>(
       server,
@@ -2043,7 +1723,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       `${api(tenant)}/pipelines/facets`,
     );
     expect(factsA.names).toEqual(["broken", "mini", "page", "pdf-ingest"]);
-    expect(factsA.workers).toEqual(["dedup-worker", "idx-a", "svc"]);
+    // `idx-a` only wrote spans with no pipeline id: it is the worker of no run.
+    expect(factsA.workers).toEqual(["dedup-worker", "svc"]);
     expect(factsA.steps).not.toContain("b-only-step");
     expect(factsA.steps).not.toContain("b-only-run");
     // And the other way: B sees only its own rows.
@@ -2113,25 +1794,6 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       discarded: 0,
     });
     expect(step("dedup")).toMatchObject({ discarded: 1 });
-    const runOfTrace = byName.get("ingest.upsert");
-    if (runOfTrace === undefined) throw new Error("trace run");
-    const traceDetail = await getJson<PipelineRunDetail>(
-      server,
-      cookie,
-      `${api(tenant)}/pipelines/${runOfTrace.ref}`,
-    );
-    expect(traceDetail.kind).toBe("trace");
-    expect(traceDetail.steps.map((s) => s.name)).toEqual(
-      traceDetail.steps.map(() => "ingest.upsert"),
-    );
-    // Two traces of ingest.upsert with no pipeline: two runs of a trace, of one and of two steps.
-    expect(
-      list.items
-        .filter((r) => r.kind === "trace")
-        .map((r) => r.stepCount)
-        .sort(),
-    ).toEqual([1, 2]);
-
     // The run graph, forward: the split of 50 chunks is one group; `depth=1` stops at its first step.
     const forward = (query: string) =>
       getJson<ProvenanceGraph>(
@@ -2286,7 +1948,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       health.data.pipelines.lastRuns.value?.runs
         .map((r) => r.name ?? "(no name)")
         .sort(),
-    ).toEqual(["(no name)", "broken", "mini", "page", "pdf-ingest"]);
+    ).toEqual(["broken", "mini", "page", "pdf-ingest"]);
     // Artifacts: one artifact per declared id, by kind; no document was declared; the three index writes.
     const kinds = Object.fromEntries(
       (health.data.artifacts.created.value?.byKind ?? []).map((k) => [
@@ -2387,23 +2049,31 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         cookie,
         `${api(tenant)}/provenance?${query}`,
       );
-    const wanted = ["make", "use"];
-    for (const graph of [
-      await walk("start=artifact&kind=vector&ref=v-1&direction=backward"),
-      await walk("start=artifact&kind=source&ref=s-1&direction=forward"),
-    ]) {
+    // A plain value names no artifact (no matching by value): each walk stops at the step that holds it.
+    for (const [graph, steps, artifacts] of [
+      [
+        await walk("start=artifact&kind=vector&ref=v-1&direction=backward"),
+        ["use"],
+        [":ref-1", "vector:v-1"],
+      ],
+      [
+        await walk("start=artifact&kind=source&ref=s-1&direction=forward"),
+        ["make"],
+        ["document:ref-1", "source:s-1"],
+      ],
+    ] as const) {
       expect(
         graph.nodes
           .filter((n) => n.type === "step")
           .map((n) => n.name)
           .sort(),
-      ).toEqual(wanted);
+      ).toEqual(steps);
       expect(
         graph.nodes
           .filter((n) => n.type === "artifact")
           .map((n) => `${n.kind}:${n.ref}`)
           .sort(),
-      ).toEqual(["document:ref-1", "source:s-1", "vector:v-1"]);
+      ).toEqual(artifacts);
       expect(graph.bounds).toEqual({
         depth: 6,
         depthReached: false,
@@ -2439,6 +2109,8 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       tenant,
       httpSpan({ trace: 2, span: 3, from: 100, to: 300, url: "/v1/loose" }),
     );
+    // Windows read the arrival of a span: make it the event time, as for spans that arrive as they end.
+    await admin`update span set received_at = coalesce(started_at, received_at) where environment_id = ${tenant.environmentId}`;
     const window = "from=2027-01-15T00:00:00.000Z&to=2027-01-16T00:00:00.000Z";
     const groups = await getJson<AppCallsPage>(
       server,
@@ -2510,7 +2182,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
       stepStatus: "ok",
       attempt: null,
     });
-    expect(turn.toolCalls.map((c) => c.spanRef)).toEqual([spanOf(3)]);
+    expect(turn.toolCalls.map((c) => c.id)).toEqual([spanOf(3)]);
     // A turn outside any step has none.
     const outside = await seedTenant(admin, "pv-turn-outside");
     const outsideCookie = await seedSession(admin, outside);
@@ -2708,14 +2380,20 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     expect((await chainOf(after.tenant, after.cookie)).chain).toMatchObject({
       state: "current",
     });
-    // A state event of d-1 with no step, 0.5 ms after the read start (written by hand: a span always has its
-    // step edge at the whole ms): only the 1 ms floor counts it before the read.
-    const same = await scenario("pv-uc19-same");
-    await admin`insert into source_event (tenant_id, project_id, environment_id, source_name, source_id,
-        kind, op, level, observed_at, source_hash, event_id, confidence, method, adapter, adapter_version, origin)
-      values (${same.tenant.tenantId}, ${same.tenant.projectId}, ${same.tenant.environmentId}, 'corpus', 'd-1',
-        'document', 'insert', 'N2', '2027-01-15T09:00:00.000500Z', ${hex("d")}, 'it-same-ms',
-        'observed', 'span', 'it', '1', 'pipeline')`;
+    // A write of d-1 0.5 ms after the read start (a span that ends at 09:00:00.0005): only the 1 ms floor
+    // counts it before the read.
+    const same = await scenario("pv-uc19-same", [
+      pipelineBody({
+        name: "ingest.parse",
+        service: "corpus",
+        trace: 9,
+        span: 12,
+        at: "09:00:00",
+        atMicros: 500,
+        sourceId: "d-1",
+        sourceHash: hex("d"),
+      }),
+    ]);
     expect((await chainOf(same.tenant, same.cookie)).chain).toMatchObject({
       state: "stale",
       reason: "newer_version",
@@ -3036,7 +2714,7 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     const failed = detail.steps.find((s) => s.status === "failed");
     expect(failed?.notThroughCount).toBe(1);
     expect(failed?.notThrough).toEqual([
-      { kind: "page", ref: "p-3", versionLabel: null },
+      { kind: "page", ref: "p-3", versionLabel: null, versionKey: "h:P3" },
     ]);
     expect(
       detail.steps
@@ -3128,7 +2806,10 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
         .filter((s) => s.notThroughCount > 0)
         .map((s) => [s.name, s.notThrough]),
     ).toEqual([
-      ["ocr-batch", [{ kind: "page", ref: "p-3", versionLabel: null }]],
+      [
+        "ocr-batch",
+        [{ kind: "page", ref: "p-3", versionLabel: null, versionKey: "h:P3" }],
+      ],
     ]);
 
     // A failed step with pair rows that passed p-1 on to t-8: only p-2 is not through.
@@ -3156,7 +2837,9 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     );
     expect(
       pairedDetail.steps.find((s) => s.name === "ocr-pair")?.notThrough,
-    ).toEqual([{ kind: "page", ref: "p-2", versionLabel: null }]);
+    ).toEqual([
+      { kind: "page", ref: "p-2", versionLabel: null, versionKey: "h:P2" },
+    ]);
 
     // An upsert that failed with no pipeline and was done again in another trace: no omission; with no retry: one.
     const loose = await seedTenant(admin, "pv-uc21-loose");
@@ -3236,18 +2919,15 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
         (r) => [r.ref, r] as const,
       ),
     );
-    expect(byTrace.get(traceOf(31))?.notThrough).toBe(0);
-    expect(byTrace.get(traceOf(33))).toMatchObject({
-      status: "failed",
-      notThrough: 1,
-    });
+    // A trace with no pipeline id is no run: the gap above is the only place its failed span shows.
+    expect(byTrace.size).toBe(0);
   }, 900_000);
 
-  /** Id of the step with this span in the environment of the tenant. */
-  async function stepIdOf(tenant: Tenant, spanId: string): Promise<number> {
-    const [row] = await admin<{ id: number }[]>`
-      select id from step where environment_id = ${tenant.environmentId} and span_ref = ${spanId}`;
+  /** The id of a step node (a step or an `ingest.*` span): its `span_ref`. */
+  async function stepIdOf(tenant: Tenant, spanId: string): Promise<string> {
+    const [row] = await admin<{ span_ref: string }[]>`
+      select span_ref from span where environment_id = ${tenant.environmentId} and span_id = ${spanId} and (step_name is not null or step_kind is not null)`;
     if (row === undefined) throw new Error("no step");
-    return row.id;
+    return row.span_ref;
   }
 });

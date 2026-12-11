@@ -1,0 +1,140 @@
+/**
+ * Value helpers shared by the adapters: untrusted attribute values are checked here, so every
+ * dialect applies the same bounds.
+ */
+
+import { STEP_ATTEMPT } from "../semconv/generated";
+import type { Attributes } from "./types";
+
+/** Documents read per span; a document index at or above this is ignored. */
+const MAX_DOC_INDEX = 10_000;
+
+const DOC_INDEX = /^(0|[1-9]\d{0,8})$/;
+
+export { DERIVED_HASH_PREFIX } from "./derived-keys";
+
+/** Hex sha256 of a text (the derived hashes, and `ctxflow.retrieval.item_hashes`). */
+export const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** Document index from a key segment: canonical decimal below `MAX_DOC_INDEX`, else undefined. */
+export function docIndex(text: string): number | undefined {
+  if (!DOC_INDEX.test(text)) return undefined;
+  const n = Number(text);
+  return n < MAX_DOC_INDEX ? n : undefined;
+}
+
+/** A count (tokens): a safe integer of 0 or more, else undefined. */
+export function tokenCount(n: number | undefined): number | undefined {
+  return n !== undefined && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+}
+
+/** The string, or undefined when it is absent or empty. */
+export function nonEmpty(text: string | undefined): string | undefined {
+  return text === undefined || text === "" ? undefined : text;
+}
+
+/**
+ * The scalar members of a JSON object as strings (string, number, boolean); undefined when the
+ * value is not an object. Feeds `pickC1`, so the JSON-string and key-value-list forms of
+ * metadata give the same result.
+ */
+export function stringifyScalars(
+  value: unknown,
+): Record<string, string> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (typeof v === "string") out[k] = v;
+    else if (typeof v === "number" || typeof v === "boolean")
+      out[k] = String(v);
+  }
+  return out;
+}
+
+/** A nanosecond epoch as RFC 3339 UTC with microseconds, shifted by `plusMicros` (see the README). */
+export function nanoToTimestamp(nano: string, plusMicros = 0): string {
+  const micros = BigInt(nano) / 1_000n + BigInt(plusMicros);
+  const seconds = new Date(Number(micros / 1_000_000n) * 1000).toISOString();
+  const fraction = (micros % 1_000_000n).toString().padStart(6, "0");
+  return `${seconds.slice(0, 19)}.${fraction}Z`;
+}
+
+/** `ok`, `error` or `unset` from an OTLP status code (1 OK, 2 ERROR). */
+export function statusOfCode(code: number): "ok" | "error" | "unset" {
+  if (code === 1) return "ok";
+  return code === 2 ? "error" : "unset";
+}
+
+export { DERIVED_URL_SOURCE_KEY } from "./derived-keys";
+
+/** Name of an MCP server that tells nothing about itself (D19). */
+export const UNKNOWN_MCP_SERVER = "Unknown server";
+
+/**
+ * Server of an MCP call by side (6-2, D19): a server span names itself by its `service.name`, a
+ * client span by the address it called (`host[:port]`). Undefined for a client span with no
+ * address: the paired server span, if any, decides.
+ */
+export function mcpServerName(
+  side: "client" | "server",
+  service: string | undefined,
+  address: string | undefined,
+  port: number | undefined,
+): string | undefined {
+  if (side === "server") {
+    return service === undefined || service.startsWith("unknown_service")
+      ? UNKNOWN_MCP_SERVER
+      : service;
+  }
+  if (address === undefined) return undefined;
+  return port === undefined ? address : `${address}:${port}`;
+}
+
+const ENCODER = new TextEncoder();
+const ELLIPSIS = "\u2026";
+
+/**
+ * `text` cut to at most `maxBytes` UTF-8 bytes at a code point boundary (a surrogate pair is never
+ * split), with a trailing `…` when it was cut. Text that fits is returned as is.
+ */
+function clipUtf8(text: string, maxBytes: number): string {
+  if (ENCODER.encode(text).length <= maxBytes) return text;
+  const budget = maxBytes - ENCODER.encode(ELLIPSIS).length;
+  let used = 0;
+  let out = "";
+  for (const ch of text) {
+    const size = ENCODER.encode(ch).length;
+    if (used + size > budget) break;
+    used += size;
+    out += ch;
+  }
+  return out + ELLIPSIS;
+}
+
+/** Longest display name (step, pipeline) stored, in UTF-8 bytes: far below the btree row limit. */
+const MAX_NAME_BYTES = 512;
+
+/** A step or pipeline name cut to `MAX_NAME_BYTES`, so an index that holds it never fails on a long value. */
+export const boundName = (name: string): string =>
+  clipUtf8(name, MAX_NAME_BYTES);
+
+/** Largest `step.attempt` the integer column stores. */
+const MAX_ATTEMPT = 2_147_483_647;
+
+/**
+ * `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number
+ * above the column range is not stored and its key is reported in `ignored`.
+ */
+export function attemptOf(a: Attributes): {
+  attempt?: number;
+  ignored: string[];
+} {
+  const n = a.number(STEP_ATTEMPT);
+  if (n === undefined || !Number.isSafeInteger(n) || n < 1)
+    return { ignored: [] };
+  return n > MAX_ATTEMPT
+    ? { ignored: [STEP_ATTEMPT] }
+    : { attempt: n, ignored: [] };
+}

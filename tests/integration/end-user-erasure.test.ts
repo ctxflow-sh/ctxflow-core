@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { ConversationPage } from "../../shared/agent-read";
+import type { EnvironmentCapabilities } from "../../shared/capabilities";
 import type { ChainVerifyResponse } from "../../shared/chain-verify";
 import type {
   EndUserErasureResult,
@@ -14,7 +15,6 @@ import {
   sendJson,
   runTaskUntil,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import { AUTH_SECRET, seedSession, seedTenant, type Tenant } from "./seed.ts";
@@ -144,7 +144,6 @@ async function ingest(t: Tenant, bodies: unknown[]): Promise<void> {
   for (const body of bodies) {
     expect((await postTraces(server, t.secret, body)).status).toBe(200);
   }
-  await waitNormalized(admin, t);
 }
 
 const base = (t: Tenant) => `/api/projects/${t.projectId}/end-users`;
@@ -210,14 +209,22 @@ async function tablesMentioning(needle: string): Promise<string[]> {
   return hits;
 }
 
-/** The derived signals S1-S6 of an environment, in a form that can be compared across tenants. */
-async function signalsOf(t: Tenant): Promise<object[]> {
-  const rows =
-    await admin`select signal, coverage_num, coverage_den, evidence_count, first_seen, last_seen
-    from environment_signal
-    where environment_id = ${t.environmentId} and signal in ('S1', 'S2', 'S3', 'S4', 'S5', 'S6')
-    order by signal`;
-  return [...rows];
+/** The signals S1-S6 of an environment (capabilities API), in a form that can be compared across tenants. */
+async function signalsOf(cookie: string, t: Tenant): Promise<object[]> {
+  const res = await getRaw(
+    server,
+    cookie,
+    `/api/environments/${t.environmentId}/capabilities`,
+  );
+  expect(res.status).toBe(200);
+  return ((await res.json()) as EnvironmentCapabilities).signals
+    .filter((s) => ["S1", "S2", "S3", "S4", "S5", "S6"].includes(s.signal))
+    .map(({ signal, present, firstSeen, lastSeen }) => ({
+      signal,
+      present,
+      firstSeen,
+      lastSeen,
+    }));
 }
 
 const count = async (query: Promise<{ n: number }[]>): Promise<number> =>
@@ -263,40 +270,41 @@ describe("end-user erasure by user.id (ADR-021)", () => {
     expect(Date.parse(erased.body.eraseAt ?? "")).toBeGreaterThan(
       Date.now() + 6 * 86_400_000,
     );
-    // B is untouched and visible at once, without waiting for the normalizer: only the traces
-    // of A lost their derived rows (no rebuild of the environment).
+    // B is untouched and visible at once: only the spans of the traces of A are gone.
     expect(
       await count(
-        admin`select count(*)::int as n from turn where environment_id = ${t.environmentId} and trace_id = ${traceId(3)}`,
+        admin`select count(distinct trace_id)::int as n from span where environment_id = ${t.environmentId} and trace_id = ${traceId(3)}`,
       ),
     ).toBe(1);
     expect(
       await count(
-        admin`select count(*)::int as n from principal where environment_id = ${t.environmentId} and user_ref = ${USER_B}`,
+        admin`select count(distinct trace_id)::int as n from span where environment_id = ${t.environmentId} and end_user_ref = ${USER_B}`,
       ),
     ).toBe(1);
     expect(await conversations(cookie, t)).toContain(USER_B);
     expect(
       await count(
-        admin`select count(*)::int as n from turn where environment_id = ${t.environmentId} and trace_id = any(${traceA})`,
+        admin`select count(distinct trace_id)::int as n from span where environment_id = ${t.environmentId} and trace_id = any(${traceA})`,
       ),
     ).toBe(0);
     expect(
       await count(
-        admin`select count(*)::int as n from conversation c where environment_id = ${t.environmentId} and not exists (select 1 from turn u where u.conversation_id = c.id)`,
+        admin`select count(*)::int as n from span where environment_id = ${t.environmentId} and conversation_key = 'conv-a'`,
       ),
     ).toBe(0);
     // The signals equal a fresh computation over what is left: a control environment that only
     // ever saw B's trace (the same spans, so the same coverage, counts and times).
     const control = await seedTenant(admin, "erase-control");
     await ingest(control, [turnRequest(3, USER_B, "conv-b", false)]);
-    const expectedSignals = await signalsOf(control);
+    const expectedSignals = await signalsOf(
+      await seedSession(admin, control),
+      control,
+    );
     expect(expectedSignals.length).toBeGreaterThan(0);
-    expect(await signalsOf(t)).toEqual(expectedSignals);
-    await waitNormalized(admin, t);
+    expect(await signalsOf(cookie, t)).toEqual(expectedSignals);
     expect(
       await count(
-        admin`select count(*)::int as n from principal where environment_id = ${t.environmentId} and user_ref = ${USER_A}`,
+        admin`select count(*)::int as n from span where environment_id = ${t.environmentId} and end_user_ref = ${USER_A}`,
       ),
     ).toBe(0);
     const hiddenConversations = await conversations(cookie, t);
@@ -329,7 +337,7 @@ describe("end-user erasure by user.id (ADR-021)", () => {
     await ingest(t, [turnRequest(1, USER_A, "conv-a", false)]);
     expect(
       await count(
-        admin`select count(*)::int as n from turn where environment_id = ${t.environmentId} and trace_id = ${traceId(1)}`,
+        admin`select count(distinct trace_id)::int as n from span where environment_id = ${t.environmentId} and trace_id = ${traceId(1)}`,
       ),
     ).toBe(0);
     expect(await listedTraces(cookie, t)).not.toContain(traceId(1));
@@ -343,7 +351,7 @@ describe("end-user erasure by user.id (ADR-021)", () => {
     ).toBe(1);
     expect(
       await count(
-        admin`select count(*)::int as n from turn where environment_id = ${t.environmentId} and trace_id = ${traceId(4)}`,
+        admin`select count(distinct trace_id)::int as n from span where environment_id = ${t.environmentId} and trace_id = ${traceId(4)}`,
       ),
     ).toBe(0);
     expect(await listedTraces(cookie, t)).not.toContain(traceId(4));
@@ -357,7 +365,6 @@ describe("end-user erasure by user.id (ADR-021)", () => {
     );
     expect(cancelled.status).toBe(200);
     expect(cancelled.body.status).toBe("cancelled");
-    await waitNormalized(admin, t);
     expect(await conversations(cookie, t)).toEqual(
       expect.arrayContaining([USER_A, USER_B]),
     );
@@ -402,7 +409,6 @@ describe("end-user erasure by user.id (ADR-021)", () => {
         where tenant_id = ${t.tenantId} and status = 'done'`;
       return row?.n === 1;
     });
-    await waitNormalized(admin, t);
 
     // No table links to A any more; the tombstones keep the chain rows.
     expect(await tablesMentioning(USER_A)).toEqual([]);
@@ -434,7 +440,7 @@ describe("end-user erasure by user.id (ADR-021)", () => {
     ).toBe(0);
     expect(
       await count(
-        admin`select count(*)::int as n from span_projection where environment_id = ${t.environmentId} and trace_id = any(${traceA})`,
+        admin`select count(*)::int as n from span where environment_id = ${t.environmentId} and trace_id = any(${traceA})`,
       ),
     ).toBe(0);
     expect(
@@ -502,7 +508,7 @@ describe("end-user erasure finds a user wherever the span names it", () => {
     const t = await seedTenant(admin, "erase-keys");
     const cookie = await seedSession(admin, t);
     await ingest(t, [
-      // E: `enduser.id` only (no OpenInference `user.id`: the normalizer sets no principal).
+      // E: `enduser.id` only (no OpenInference `user.id`).
       spansRequest(11, [
         { i: 1, attrs: [str("openinference.span.kind", "AGENT")] },
         {
@@ -543,7 +549,7 @@ describe("end-user erasure finds a user wherever the span names it", () => {
       expect(await listedTraces(cookie, t)).not.toContain(traceId(n));
       expect(
         await count(
-          admin`select count(*)::int as n from turn where environment_id = ${t.environmentId} and trace_id = ${traceId(n)}`,
+          admin`select count(distinct trace_id)::int as n from span where environment_id = ${t.environmentId} and trace_id = ${traceId(n)}`,
         ),
       ).toBe(0);
     }
@@ -551,7 +557,7 @@ describe("end-user erasure finds a user wherever the span names it", () => {
     expect(await listedTraces(cookie, t)).toContain(traceId(13));
     expect(
       await count(
-        admin`select count(*)::int as n from turn where environment_id = ${t.environmentId} and trace_id = ${traceId(13)}`,
+        admin`select count(distinct trace_id)::int as n from span where environment_id = ${t.environmentId} and trace_id = ${traceId(13)}`,
       ),
     ).toBe(1);
 
@@ -579,6 +585,78 @@ describe("end-user erasure finds a user wherever the span names it", () => {
   }, 400_000);
 });
 
+describe("end-user erasure preview counts turns like the conversation pages", () => {
+  it("counts an agent under a tool under an agent as no turn of its own, and one conversation per trace", async () => {
+    const t = await seedTenant(admin, "erase-nested");
+    const cookie = await seedSession(admin, t);
+    const user = `erase-user-nest-${suffix}`;
+    // agent -> tool -> sub-agent in one trace, and a plain agent in a second trace.
+    await ingest(t, [
+      spansRequest(31, [
+        {
+          i: 1,
+          attrs: [
+            str("openinference.span.kind", "AGENT"),
+            str("user.id", user),
+            str("session.id", "conv-nest"),
+          ],
+        },
+        {
+          i: 2,
+          parent: 1,
+          attrs: [
+            str("openinference.span.kind", "TOOL"),
+            str("tool.name", "delegate"),
+          ],
+        },
+        {
+          i: 3,
+          parent: 2,
+          attrs: [
+            str("openinference.span.kind", "AGENT"),
+            str("session.id", "conv-nest"),
+          ],
+        },
+      ]),
+      spansRequest(32, [
+        {
+          i: 1,
+          attrs: [
+            str("openinference.span.kind", "AGENT"),
+            str("user.id", user),
+            str("session.id", "conv-nest"),
+          ],
+        },
+      ]),
+    ]);
+    const found = await post<EndUserSearchResult>(cookie, t, "search", user);
+    const [row] = found.body.rows;
+    // What the conversation API shows for the conversation of the user.
+    const list = (await (
+      await getRaw(
+        server,
+        cookie,
+        `/api/environments/${t.environmentId}/conversations?limit=100`,
+      )
+    ).json()) as { items: { ref: string }[] };
+    expect(list.items).toHaveLength(1);
+    const turns = (await (
+      await getRaw(
+        server,
+        cookie,
+        `/api/environments/${t.environmentId}/conversations/${list.items[0]?.ref}/turns`,
+      )
+    ).json()) as { items: unknown[] };
+    expect(row).toMatchObject({
+      traces: 2,
+      conversations: list.items.length,
+      turns: turns.items.length,
+    });
+    // The sub-agent under the tool is no turn: one turn per trace.
+    expect(turns.items).toHaveLength(2);
+  });
+});
+
 describe("end-user erasure and the label of a shared conversation", () => {
   it("shows a remaining user, never the erased one, and brings the label back on cancel", async () => {
     const t = await seedTenant(admin, "erase-shared");
@@ -596,7 +674,7 @@ describe("end-user erasure and the label of a shared conversation", () => {
     expect(await conversations(cookie, t)).toEqual([carol]);
     expect(
       await count(
-        admin`select count(*)::int as n from principal where environment_id = ${t.environmentId} and user_ref = ${alice}`,
+        admin`select count(*)::int as n from span where environment_id = ${t.environmentId} and end_user_ref = ${alice}`,
       ),
     ).toBe(0);
     // The user filter does not list the erased id either.
@@ -610,7 +688,6 @@ describe("end-user erasure and the label of a shared conversation", () => {
     expect((await post<unknown>(cookie, t, "erase/cancel", alice)).status).toBe(
       200,
     );
-    await waitNormalized(admin, t);
     expect(await conversations(cookie, t)).toEqual([alice]);
   }, 120_000);
 });

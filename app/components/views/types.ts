@@ -8,7 +8,8 @@ import type { IssueSlug } from "@/lib/issues";
 /** Filters of the conversations list (the query of `GET .../conversations`, as the inputs hold them). */
 export interface ConversationFilters {
   principalRef: string;
-  agentId: number | null;
+  /** `AgentRef.id` of the agent; null for all. */
+  agentId: string | null;
   /** `YYYY-MM-DD`, inclusive; empty for no bound. */
   from: string;
   /** `YYYY-MM-DD`, inclusive; empty for no bound. */

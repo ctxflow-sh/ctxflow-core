@@ -10,7 +10,7 @@
  *    `tests/fixtures/spike/<name>.otlp.json.gz` (an array of `ExportTraceServiceRequest`). The
  *    spike prefix `ctxobs.` becomes `ctxflow.` in keys and span names, and `ctxflow.turn` is cast
  *    to an integer (the spike sometimes wrote a string). Any attribute that the content registry
- *    (`server/semconv/content-keys.json`) names is dropped, so the fixtures never hold content,
+ *    (`server/semconv/dialects`) names is dropped, so the fixtures never hold content,
  *    except `document.metadata`, which is reduced to its C1 keys (source identity and version;
  *    same rule as `pickC1`). Nanosecond timestamps are kept exact.
  *
@@ -87,6 +87,7 @@ import {
   SOURCE_VERSION,
   SOURCE_VERSION_SPAN,
 } from "../server/semconv/generated.ts";
+import { isContentKey } from "../server/semconv/dialects/index.ts";
 
 /** Databases of the spike in scope for M06 (the n8n one is a separate dialect, out of scope). */
 const DATABASES = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
@@ -165,19 +166,6 @@ function c1Metadata(raw: Value): string | undefined {
 /** Numbers that are doubles even when the value is whole (1.0). */
 const DOUBLE_KEY = /(?:\.score|\.scores|\.threshold)$/;
 
-interface ContentRegistry {
-  dialects: Record<string, { content: { regex: string }[] }>;
-}
-
-function contentPatterns(): RegExp[] {
-  const registry = JSON.parse(
-    readFileSync(join(root, "server", "semconv", "content-keys.json"), "utf8"),
-  ) as ContentRegistry;
-  return Object.values(registry.dialects).flatMap((d) =>
-    d.content.map((c) => new RegExp(c.regex)),
-  );
-}
-
 function scalar(key: string, value: Scalar): AnyValue {
   if (typeof value === "string") return { stringValue: value };
   if (typeof value === "boolean") return { boolValue: value };
@@ -198,7 +186,7 @@ const translate = (text: string): string =>
 
 function toAttributes(
   attributes: Record<string, Value>,
-  content: RegExp[],
+  isContent: (key: string) => boolean,
   dropped: Set<string>,
 ): KeyValue[] {
   const out: KeyValue[] = [];
@@ -210,7 +198,7 @@ function toAttributes(
         out.push({ key, value: anyValue(key, metadata) });
       continue;
     }
-    if (content.some((re) => re.test(key))) {
+    if (isContent(key)) {
       dropped.add(key);
       continue;
     }
@@ -226,7 +214,7 @@ function toAttributes(
 
 function toRequests(
   rows: ExportRow[],
-  content: RegExp[],
+  isContent: (key: string) => boolean,
   dropped: Set<string>,
 ) {
   const requests: unknown[] = [];
@@ -247,7 +235,7 @@ function toRequests(
         kind: KINDS[row.kind] ?? 0,
         startTimeUnixNano: String(row.start_ns),
         endTimeUnixNano: String(row.end_ns),
-        attributes: toAttributes(row.attributes, content, dropped),
+        attributes: toAttributes(row.attributes, isContentKey, dropped),
         status: { code: STATUS[row.status] ?? 0 },
       });
     }
@@ -443,7 +431,6 @@ const source = process.argv[2];
 if (source === undefined) {
   throw new Error("usage: node scripts/build-spike-fixture.ts <export-dir>");
 }
-const content = contentPatterns();
 for (const name of DATABASES) {
   if (!existsSync(join(source, `${name}.spans.jsonl.gz`))) {
     console.log(`${name}: no spans export, spans fixture left as it is`);
@@ -463,7 +450,7 @@ for (const name of DATABASES) {
         ) as ExportRow,
     );
   const dropped = new Set<string>();
-  const requests = toRequests(rows, content, dropped);
+  const requests = toRequests(rows, isContentKey, dropped);
   writeFileSync(
     join(outDir, `${name}.otlp.json.gz`),
     gzipSync(JSON.stringify(requests), { level: 9 }),

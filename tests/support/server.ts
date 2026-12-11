@@ -24,7 +24,7 @@ export interface RunningServer {
 /**
  * Environment of the built server as the app role (`appUrl`) on `port`, signing sessions with
  * `authSecret`. Allowlisted: a test runner may set `TEST`, which Nitro reads as "test mode" and so
- * never starts its scheduled tasks (the normalize sweep); the server under test must run as in
+ * never starts its scheduled tasks (the sweeps); the server under test must run as in
  * production.
  */
 export function builtServerEnv(

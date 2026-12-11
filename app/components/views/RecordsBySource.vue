@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Records view: renders one `RecordsRead` response (the records read and written, by data source). */
 import { Database } from "@lucide/vue";
+import { appliedRangeText } from "@/lib/range";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -35,7 +36,7 @@ defineEmits<{ newer: []; older: [] }>();
       class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
     >
       <Badge variant="outline" data-testid="range-badge">{{
-        data.range.label
+        appliedRangeText(data.range)
       }}</Badge>
     </div>
 

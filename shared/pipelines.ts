@@ -1,7 +1,7 @@
 /**
- * Contract of the pipeline runs (7-3): the list, and the detail of one run with its steps. A run is a
- * `pipeline` the application declared (`declared`) or the steps of a trace that declared none (`trace`).
- * Nothing here carries content: names, ids, counts and states.
+ * Contract of the pipeline runs: the list, and the detail of one run with its steps. A run is a
+ * pipeline id the application declared on its spans. Nothing here carries content: names, ids,
+ * counts and states.
  */
 import { z } from "zod";
 import { metricsQuerySchema } from "./metrics";
@@ -12,7 +12,7 @@ import type { SpanLink } from "./trace-read";
 
 /** Largest page of runs. */
 const MAX_RUN_PAGE_SIZE = 50;
-/** Steps names a summary lists, and children and calls a detail lists. */
+/** Steps names a summary lists, and children a detail lists. */
 export const RUN_STEP_NAMES_SHOWN = 3;
 export const MAX_RUN_CHILDREN = 50;
 export const MAX_STEP_CALLS = 50;
@@ -22,7 +22,7 @@ export const MAX_RUN_STEPS = 2000;
 /** Params of `GET .../pipelines/:runRef`. */
 export const runParamsSchema = z.object({
   environmentId: z.string().min(1),
-  runRef: z.string().min(1).max(200),
+  runRef: z.string().min(1).max(256),
 });
 
 /** Largest text of a filter value (a name, a worker, a step name, an artifact id). */
@@ -35,6 +35,20 @@ export const MAX_FACET_VALUES = 300;
 export const PIPELINE_GROUP_BYS = ["name", "worker", "status", "day"] as const;
 export type PipelineGroupBy = (typeof PIPELINE_GROUP_BYS)[number];
 
+/**
+ * True for an IANA time zone name the runtime knows (`Europe/Madrid`, `UTC`). A UTC offset such as
+ * `+01:00` is refused: the server reads zones with `Intl` only, and an offset is not a zone name.
+ */
+function isTimeZone(name: string): boolean {
+  if (/^[+-]/.test(name)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const filterText = z.string().trim().min(1).max(MAX_FILTER_TEXT);
 
 /**
@@ -42,6 +56,7 @@ const filterText = z.string().trim().min(1).max(MAX_FILTER_TEXT);
  * page, and the filters, all combinable. `q` is text on the pipeline name and the run ref; `name` is the
  * exact pipeline name; `worker` is the `service.name` of any step of the run; `step` a step name the run
  * contains; `artifactKind` with `artifactRef` an artifact the run touched as input or output.
+ * `tz` is the viewer's IANA zone: the `day` groups are the days of that zone (UTC when absent).
  * `groupBy` alone returns the groups (`PipelineGroupPage`); with `group` (a group `key`) it returns the runs of that group.
  */
 export const pipelinesQuerySchema = metricsQuerySchema
@@ -56,6 +71,7 @@ export const pipelinesQuerySchema = metricsQuerySchema
       artifactRef: filterText.optional(),
       groupBy: z.enum(PIPELINE_GROUP_BYS).optional(),
       group: z.string().max(MAX_FILTER_TEXT).optional(),
+      tz: z.string().max(64).refine(isTimeZone, "Unknown time zone").optional(),
       cursor: z.string().min(1).max(400).optional(),
       limit: z.coerce.number().int().min(1).max(MAX_RUN_PAGE_SIZE).default(20),
     }),
@@ -72,7 +88,7 @@ export const pipelinesQuerySchema = metricsQuerySchema
 export type PipelinesQuery = z.infer<typeof pipelinesQuerySchema>;
 
 /**
- * One group of the grouped list. For `day` the key is the UTC day `YYYY-MM-DD`; `""` is no name / no worker.
+ * One group of the grouped list. For `day` the key is the day `YYYY-MM-DD` in the viewer's zone (`tz`, UTC when absent); `""` is no name / no worker.
  * The `status` keys are `failed` or `ok` by the status of the run, and `notThrough` for the runs with inputs
  * that did not get through (so a run can be in two).
  */
@@ -106,11 +122,8 @@ export interface PipelineFacets {
 }
 
 export interface PipelineRunSummary {
-  /** Ref for the URL: a stable id of the pipeline, or the trace id for a run of a trace. */
+  /** Ref for the URL: the pipeline id the application declared (`ctxflow.pipeline.id`). */
   ref: string;
-  kind: "declared" | "trace";
-  /** Hashed ref of the trace of a run of kind `trace`; null for a declared run (it can cover several traces). */
-  traceRef: string | null;
   /** Name the application declared; null when none (the view composes one from `stepNames`). */
   name: string | null;
   /** The run that started this one, when it is in the environment. */
@@ -121,7 +134,7 @@ export interface PipelineRunSummary {
   endedAt: string | null;
   /** Some step has no end. */
   open: boolean;
-  /** `failed` while a failed step has no later attempt that took over. */
+  /** `failed` while a failed step or lineage span (`ingest.*`, `data.write`) has no later attempt that took over. */
   status: "ok" | "failed";
   stepCount: number;
   failedSteps: number;
@@ -146,6 +159,8 @@ export interface NotThroughInput {
   kind: string;
   ref: string;
   versionLabel: string | null;
+  /** The version the step read, by the same key the lineage compares (the label, else the hash); `""` when none. */
+  versionKey: string;
 }
 
 /** A number of artifacts of one kind on one side of a step; `kind` is `""` for plain values. */
@@ -173,7 +188,21 @@ export interface StepView extends Omit<StepNode, "id" | "type" | "depth"> {
   notThroughCount: number;
 }
 
+/** An error raised in a run outside any step (the exception event carries the run id). It fails the run; no later attempt takes it over. */
+export interface PipelineRunError {
+  /** Class name of the exception, when the SDK sent it. */
+  type: string | null;
+  /** The message, when the content policy kept it (it is not stored by default). */
+  message: string | null;
+  /** The time of the event, as stored. */
+  time: string | null;
+  /** The span that holds the event, for the trace explorer. */
+  span: SpanLink;
+}
+
 export interface PipelineRunDetail extends PipelineRunSummary {
+  /** Errors raised in the run outside a step. */
+  runErrors: PipelineRunError[];
   /** Runs whose parent is this one, at most `MAX_RUN_CHILDREN`. */
   children: PipelineRunSummary[];
   /** By start time, then span, at most `MAX_RUN_STEPS`. */

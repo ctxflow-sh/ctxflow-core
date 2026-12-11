@@ -28,14 +28,18 @@ export interface TextPart {
   href: string | null;
 }
 
-const SIGNAL_TOKEN = /\b(S(?:9|10))\b/g;
+const SIGNAL_TOKEN = /\b(index writes|source reads)\b/gi;
+const SIGNAL_OF_NAME: Record<string, string> = {
+  "index writes": "S9",
+  "source reads": "S10",
+};
 
 /** Splits `text` so every mention of a signal that has a guide section is a linked piece. */
 export function linkSignals(text: string): TextPart[] {
   const parts: TextPart[] = [];
   let last = 0;
   for (const m of text.matchAll(SIGNAL_TOKEN)) {
-    const href = guideHref(m[1] ?? "");
+    const href = guideHref(SIGNAL_OF_NAME[(m[1] ?? "").toLowerCase()] ?? "");
     if (href === null) continue;
     if (m.index > last)
       parts.push({ text: text.slice(last, m.index), href: null });

@@ -1,9 +1,11 @@
 import postgres from "postgres";
+import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   getJson,
   getRaw,
   ingestFixture,
+  postTraces,
   startServer,
   type RunningServer,
 } from "./harness.ts";
@@ -13,6 +15,7 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
+import { pipelineBody } from "./pipeline-spans.ts";
 import type {
   ConversationSummary,
   Page,
@@ -27,9 +30,9 @@ import type {
   DocumentsPage,
 } from "../../shared/catalog";
 
-/** A conversation or turn row as the tests read it: the id and the stable ref. */
+/** A conversation or turn as the tests read it: the id and the stable ref (the same string). */
 interface Row {
-  id: number;
+  id: string;
   ref: string;
 }
 
@@ -55,16 +58,26 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
   let convA: Row;
   let turnA: Row;
 
-  /** First row (id and ref) of `table` in the environment of the tenant (seeded by the real ingest). */
+  /** First conversation or turn of the environment of the tenant (seeded by the real ingest), read from `span`. */
   async function firstId(
-    table: "conversation" | "turn",
+    kind: "conversation" | "turn",
     t: Tenant,
   ): Promise<Row> {
-    const rows = await admin<Row[]>`
-      select id::int as id, ref from ${admin(table)} where environment_id = ${t.environmentId} order by id limit 1`;
+    const rows =
+      kind === "conversation"
+        ? await admin<{ ref: string }[]>`
+            select conversation_key as ref from span
+            where environment_id = ${t.environmentId} and conversation_key is not null
+            order by started_at, seq limit 1`
+        : await admin<{ ref: string }[]>`
+            select trace_id || '-' || span_id as ref from span
+            where environment_id = ${t.environmentId} and turn_kind = 'agent'
+            order by started_at, seq limit 1`;
     const row = rows[0];
-    if (row === undefined) throw new Error(`no ${table} for ${t.tenantId}`);
-    return row;
+    if (row === undefined) throw new Error(`no ${kind} for ${t.tenantId}`);
+    const ref =
+      kind === "conversation" ? stableRef(t.environmentId, row.ref) : row.ref;
+    return { id: ref, ref };
   }
 
   beforeAll(async () => {
@@ -108,19 +121,6 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     }
   });
 
-  it("answers 404 for the catalog of the project of org B", async () => {
-    const base = `/api/projects/${b.projectId}/catalog`;
-    for (const path of [
-      `${base}/documents`,
-      `${base}/chunks?unknownSource=true`,
-      `${base}/chunks?source=anything`,
-      `/api/projects/${a.projectId}/catalog/documents?environment=${b.environmentId}`,
-    ]) {
-      const res = await getRaw(server, cookieA, path);
-      expect([path, res.status]).toEqual([path, 404]);
-    }
-  });
-
   it("returns the data of org A on the same endpoints", async () => {
     const base = `/api/environments/${a.environmentId}`;
     const conversations = await getJson<Page<ConversationSummary>>(
@@ -138,7 +138,9 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
       `${base}/conversations/${convA.ref}/turns`,
     );
     expect(turns.items.length).toBeGreaterThan(0);
-    expect(turns.items.every((t) => t.conversationId === convA.id)).toBe(true);
+    expect(turns.items.every((t) => t.conversationRef === convA.ref)).toBe(
+      true,
+    );
 
     const detail = await getJson<TurnDetail>(
       server,
@@ -196,74 +198,105 @@ interface CatalogSeed {
   tenant: Tenant;
 }
 
-const derived = {
-  confidence: "observed",
-  method: "it",
-  adapter: "it",
-  adapter_version: "1",
-};
+/** A chunk a retrieval returns: its id and the source it declares (none: no `ctxflow.source_id`). */
+interface Delivered {
+  id: string;
+  source: string | null;
+}
 
-/** Seeds, as the superuser, canonical rows with known catalog counters (see the table below). */
-async function seedCatalog(): Promise<CatalogSeed> {
-  const tenant = await seedTenant(admin, "catalog");
-  const chain = {
-    tenant_id: tenant.tenantId,
-    project_id: tenant.projectId,
-    environment_id: tenant.environmentId,
+/**
+ * A turn of the OTLP ingest: agent turn, tool call and one `retrieval` span per entry of
+ * `retrievals`, each returning its chunks with their C1 source.
+ */
+function catalogTurn(n: number, retrievals: Delivered[][]) {
+  const trace = `9${n.toString().padStart(31, "0")}`;
+  const now = Date.now();
+  const nano = (plusMs: number) => String(BigInt(now + plusMs) * 1_000_000n);
+  const text = (key: string, value: string) => ({
+    key,
+    value: { stringValue: value },
+  });
+  const list = (key: string, values: string[]) => ({
+    key,
+    value: {
+      arrayValue: { values: values.map((stringValue) => ({ stringValue })) },
+    },
+  });
+  const span = (
+    id: string,
+    name: string,
+    plusMs: number,
+    attributes: (ReturnType<typeof text> | ReturnType<typeof list>)[],
+    parent = "",
+  ) => ({
+    traceId: trace,
+    spanId: id,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: nano(plusMs),
+    endTimeUnixNano: nano(plusMs + 100),
+    attributes,
+    status: { code: 0 },
+  });
+  const turn = `a${n.toString().padStart(15, "0")}`;
+  const spans = [
+    span(turn, "agent.turn", 0, [
+      text("ctxflow.agent.operation", "invoke"),
+      text("ctxflow.conversation.id", `s-${n}`),
+    ]),
+    ...retrievals.map((docs, i) =>
+      span(
+        `${i}${n.toString().padStart(15, "0")}`,
+        "agent.tool_call",
+        20 + i,
+        [
+          text("ctxflow.tool.name", "search"),
+          text("ctxflow.tool.kind", "retrieval"),
+          text("ctxflow.tool.status", "OK"),
+          list(
+            "ctxflow.retrieval.item_ids",
+            docs.map((d) => d.id),
+          ),
+          list(
+            "ctxflow.retrieval.item_metadata",
+            docs.map((d) =>
+              d.source === null
+                ? ""
+                : JSON.stringify({ "ctxflow.source_id": d.source }),
+            ),
+          ),
+        ],
+        turn,
+      ),
+    ),
+  ];
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [text("service.name", "catalog-agent")] },
+        scopeSpans: [{ scope: { name: "ctxflow-otel" }, spans }],
+      },
+    ],
   };
-  const startedAt = new Date("2026-01-01T10:00:00Z");
+}
 
-  async function turn(n: number): Promise<number> {
-    const [row] = await admin<{ id: number }[]>`
-      insert into turn ${admin({ ...chain, ...derived, trace_id: `trace-${n}`, root_span_id: `root-${n}`, ref: `trace-${n}-root-${n}`, started_at: startedAt })}
-      returning id`;
-    if (row === undefined) throw new Error("turn");
-    return row.id;
+/** Seeds, through the OTLP ingest, a catalog with known counters (see the table below). */
+async function seedCatalog(label = "catalog"): Promise<CatalogSeed> {
+  const tenant = await seedTenant(admin, label);
+  const a = (id: string): Delivered => ({ id, source: "doc://a" });
+  const b = (id: string): Delivered => ({ id, source: "doc://b" });
+  const bodies = [
+    // T1: one retrieval returns a1, a2, b1; a second one in the same turn returns a1 again.
+    catalogTurn(1, [[a("a1"), a("a2"), b("b1")], [a("a1")]]),
+    // T2: a1 and b1.
+    catalogTurn(2, [[a("a1"), b("b1")]]),
+    // T3: a1 and an item with no source.
+    catalogTurn(3, [[a("a1"), { id: "x1", source: null }]]),
+  ];
+  for (const body of bodies) {
+    expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
   }
-  async function call(turnId: number, span: string, kind: string) {
-    const [row] = await admin<{ id: number }[]>`
-      insert into tool_call ${admin({ ...chain, ...derived, turn_id: turnId, tool_name: "search", side: "server", kind, span_ref: span })}
-      returning id`;
-    if (row === undefined) throw new Error("tool_call");
-    return row.id;
-  }
-  async function item(
-    callId: number,
-    rank: number,
-    itemRef: string,
-    source: string | null,
-  ) {
-    const [row] = await admin<{ id: number }[]>`
-      insert into context_item ${admin({
-        ...chain,
-        ...derived,
-        tool_call_id: callId,
-        rank,
-        kind: "chunk",
-        item_ref: itemRef,
-        declared_c1:
-          source === null ? null : admin.json({ "ctxflow.source_id": source }),
-      })}
-      returning id`;
-    if (row === undefined) throw new Error("context_item");
-    return row.id;
-  }
-  const [t1, t2, t3] = [await turn(1), await turn(2), await turn(3)];
-  // T1: one retrieval returns a1, a2, b1; a rerank in the same turn returns a1 again.
-  const t1Search = await call(t1, "s1", "retrieval");
-  await item(t1Search, 0, "a1", "doc://a");
-  await item(t1Search, 1, "a2", "doc://a");
-  await item(t1Search, 2, "b1", "doc://b");
-  await item(await call(t1, "s2", "rerank"), 0, "a1", "doc://a");
-  // T2: a1 and b1.
-  const t2Search = await call(t2, "s1", "retrieval");
-  await item(t2Search, 0, "a1", "doc://a");
-  await item(t2Search, 1, "b1", "doc://b");
-  // T3: a1 and an item with no source.
-  const t3Search = await call(t3, "s1", "retrieval");
-  await item(t3Search, 0, "a1", "doc://a");
-  await item(t3Search, 1, "x1", null);
-
   return { tenant };
 }
 
@@ -271,9 +304,13 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   let seed: CatalogSeed;
   let cookie: string;
 
+  let other: CatalogSeed;
+
   beforeAll(async () => {
     seed = await seedCatalog();
     cookie = await seedSession(admin, seed.tenant);
+    // A second tenant with a catalog of its own: its project must stay invisible to the first.
+    other = await seedCatalog("catalog-other");
   });
 
   const documentsPath = (query = "") =>
@@ -307,6 +344,22 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   const counts = (c: { retrieved: number; turns: number }) => ({
     retrieved: c.retrieved,
     turns: c.turns,
+  });
+
+  it("answers 404 for the catalog of the project of another org, and never counts its items", async () => {
+    const base = `/api/projects/${other.tenant.projectId}/catalog`;
+    for (const path of [
+      `${base}/documents`,
+      `${base}/chunks?unknownSource=true`,
+      `${base}/chunks?source=anything`,
+      `${documentsPath()}${documentsPath().includes("?") ? "&" : "?"}environment=${other.tenant.environmentId}`,
+    ]) {
+      const res = await getRaw(server, cookie, path);
+      expect([path, res.status]).toEqual([path, 404]);
+    }
+    // The other tenant has the same item ids and sources: the counters of this one do not change.
+    const own = await getJson<DocumentsPage>(server, cookie, documentsPath());
+    expect(own.coverage).toEqual({ retrieved: 7, withoutSource: 1 });
   });
 
   it("counts retrieved per document", async () => {
@@ -387,25 +440,48 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
   let a: Tenant;
   let cookieA: string;
   let turnRef: string;
-  let item: { ref: string; sourceId: string };
+  let item: { ref: string; sourceId: string; retrievedAt: number };
 
-  /** Inserts an index event and a source event of the given environment (as the superuser). */
+  /**
+   * Posts the pipeline events of a deleted source and of its deleted chunk to the environment of `t`,
+   * dated one millisecond before the retrieval of `item` (after the ingest events of its source): an `ingest.delete` of the chunk and
+   * one of the source.
+   */
   async function observe(
     t: Tenant,
-    sourceOp: "insert" | "delete",
     chunk: string,
     sourceId: string,
+    retrievedAt: number,
   ) {
-    const key = `${t.tenantId}/${t.environmentId}/${sourceOp}`;
-    await admin`insert into index_event (tenant_id, project_id, environment_id, index_name, chunk_id,
-        op, level, observed_at, event_id, confidence, method, adapter, adapter_version)
-      values (${t.tenantId}, ${t.projectId}, ${t.environmentId}, 'idx', ${chunk}, 'insert', 'N2',
-        '2000-01-01T00:00:00Z', ${`i-${key}`}, 'observed', 'span', 'it', '1')`;
-    await admin`insert into source_event (tenant_id, project_id, environment_id, source_name, source_id,
-        op, level, observed_at, source_hash, event_id, confidence, method, adapter, adapter_version)
-      values (${t.tenantId}, ${t.projectId}, ${t.environmentId}, 'corpus', ${sourceId}, ${sourceOp}, 'N2',
-        '2000-01-01T00:00:00Z', ${sourceOp === "delete" ? null : "ab".repeat(32)}, ${`s-${key}`},
-        'observed', 'span', 'it', '1')`;
+    const body = pipelineBody(
+      {
+        name: "ingest.delete",
+        service: "corpus",
+        trace: 901,
+        span: 1,
+        at: "08:00:00",
+        sourceId,
+      },
+      {
+        name: "ingest.delete",
+        service: "idx",
+        trace: 902,
+        span: 2,
+        at: "08:00:00",
+        ids: [chunk],
+        sourceId,
+      },
+    );
+    const deletedAt = String((retrievedAt - 1) * 1_000_000);
+    for (const rs of body.resourceSpans) {
+      for (const ss of rs.scopeSpans) {
+        for (const sp of ss.spans) {
+          sp.startTimeUnixNano = deletedAt;
+          sp.endTimeUnixNano = deletedAt;
+        }
+      }
+    }
+    expect((await postTraces(server, t.secret, body)).status).toBe(200);
   }
 
   async function lineage() {
@@ -425,46 +501,42 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
     a = await ingestFixture(admin, server, "ctxobs");
     cookieA = await seedSession(admin, a);
     const rows = await admin<
-      { turn_ref: string; item_ref: string; source_id: string }[]
-    >`select t.ref as turn_ref, ci.item_ref, ci.declared_c1 ->> 'ctxflow.source_id' as source_id
-      from context_item ci join tool_call tc on tc.id = ci.tool_call_id
-        join turn t on t.id = tc.turn_id
-      where ci.environment_id = ${a.environmentId} and ci.kind = 'chunk'
-        and nullif(ci.declared_c1 ->> 'ctxflow.source_id', '') is not null
-      order by ci.id limit 1`;
+      { turn_ref: string; item_ref: string; source_id: string; at_ms: string }[]
+    >`select t.trace_id || '-' || t.span_id as turn_ref, d.item_ref, d.declared ->> 'ctxflow.source_id' as source_id,
+        floor(extract(epoch from c.started_at) * 1000)::text as at_ms
+      from span_document d join span c on c.id = d.span_id
+        join span t on t.trace_id = c.trace_id and t.environment_id = c.environment_id and t.turn_kind = 'agent'
+      where c.environment_id = ${a.environmentId} and d.kind = 'chunk'
+        and nullif(d.declared ->> 'ctxflow.source_id', '') is not null
+      order by d.id limit 1`;
     const row = rows[0];
     if (row === undefined) throw new Error("no chunk with a source id");
     turnRef = row.turn_ref;
-    item = { ref: row.item_ref, sourceId: row.source_id };
-    // S9 and S10 present in A: without them the answer would be "no signal", which proves nothing.
-    for (const signal of ["S9", "S10"]) {
-      await admin`insert into environment_signal (tenant_id, project_id, environment_id, signal,
-          confidence, method, adapter, adapter_version, first_seq, last_seq, evidence_count)
-        values (${a.tenantId}, ${a.projectId}, ${a.environmentId}, ${signal}, 'observed', 'span',
-          'it', '1', 1, 1, 1)`;
-    }
+    item = {
+      ref: row.item_ref,
+      sourceId: row.source_id,
+      retrievedAt: Number(row.at_ms),
+    };
   }, 300_000);
 
   it("ignores events of another environment of the same project and of another tenant", async () => {
+    // The corpus items have ingest events of their own: the baseline is what they give before any
+    // foreign event is posted, and it must not change.
+    const before = await lineage();
     const otherEnvironment = await seedEnvironment(admin, a, "lineage-other");
     const otherTenant = await seedTenant(admin, "lineage-foreign");
-    await observe(otherEnvironment, "delete", item.ref, item.sourceId);
-    await observe(otherTenant, "delete", item.ref, item.sourceId);
-    expect(await lineage()).toMatchObject({
-      validity: "unknown",
-      validityReasonCode: "never_observed",
-      sourceState: "unknown",
-      sourceReasonCode: "source_not_observed",
-      indexEventIds: [],
-      sourceEventIds: [],
-    });
+    await observe(otherEnvironment, item.ref, item.sourceId, item.retrievedAt);
+    await observe(otherTenant, item.ref, item.sourceId, item.retrievedAt);
+    expect(await lineage()).toEqual(before);
   });
 
   it("uses the events of its own environment (control: the same events, in A, are seen)", async () => {
-    await observe(a, "delete", item.ref, item.sourceId);
-    expect(await lineage()).toMatchObject({
-      validity: "valid",
-      validityReasonCode: "in_interval",
+    const before = await lineage();
+    await observe(a, item.ref, item.sourceId, item.retrievedAt);
+    const after = await lineage();
+    // A deletion between the last ingest event and the retrieval makes the item stale.
+    expect(before.sourceState).toBe("current");
+    expect(after).toMatchObject({
       sourceState: "stale",
       sourceReasonCode: "source_deleted",
     });

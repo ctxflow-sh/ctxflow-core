@@ -1,6 +1,6 @@
 import { NO_VERSION } from "../../shared/version-key.ts";
-import { postTraces, waitNormalized } from "../integration/harness.ts";
-import { expect, test } from "./fixtures.ts";
+import { postTraces } from "../integration/harness.ts";
+import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
 const NOT_A_VERSION_LABEL = /\d{4}-\d{2}-\d{2}|\.\d{6}|[0-9a-f]{8}/;
@@ -23,18 +23,27 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // gives the rows new ids): the SQL reads the refs, and the ids only find the chunks.
   const { conversation, first, second, refs } =
     await test.step("5-5 refs of the conversation and its turns", async () => {
-      const [conversation] = await admin<{ id: string; ref: string }[]>`
-      select id::text, ref from conversation
-      where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
-      const turns = await admin<{ id: string; ref: string; seq: number }[]>`
-      select t.id::text, t.ref, t.seq from turn t
-      where t.conversation_id = ${conversation?.id ?? "0"} order by t.seq`;
+      const [conversation] = await admin<{ ref: string }[]>`
+      select conversation_ref as ref from span
+      where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY} limit 1`;
+      // A turn is the agent span of a trace of the conversation; its ref is `<trace>-<span>`.
+      const turns = await admin<{ trace: string; ref: string }[]>`
+      select trace, ref from (
+        select distinct on (a.trace_id, a.span_id) a.trace_id as trace,
+          a.trace_id || '-' || a.span_id as ref, a.started_at
+        from span a
+        where a.environment_id = ${tenant.environmentId} and a.turn_kind = 'agent'
+          and a.trace_id in (select trace_id from span
+            where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY})
+        order by a.trace_id, a.span_id, a.seq desc) x
+      order by started_at, ref`;
       const [first, second] = turns;
       expect(turns).toHaveLength(2);
       const refs = (
         await admin<{ item_ref: string }[]>`
-        select i.item_ref from context_item i join tool_call c on c.id = i.tool_call_id
-        where c.turn_id = ${first?.id ?? "0"} order by i.rank`
+        select distinct d.item_ref, d.rank from span_document d join span s on s.id = d.span_id
+        where s.environment_id = ${tenant.environmentId} and s.trace_id = ${first?.trace ?? ""}
+        order by d.rank`
       ).map((r) => r.item_ref);
       expect(refs).toHaveLength(3);
       return { conversation, first, second, refs };
@@ -65,14 +74,15 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // retrieval, `source_id`), never by the conversation key.
   await test.step("5-1 derived name of the conversation", async () => {
     const [firstDocument] = await admin<{ source_id: string }[]>`
-      select nullif(i.declared_c1 ->> 'ctxflow.source_id', '') as source_id
-      from context_item i
-      join tool_call c on c.id = i.tool_call_id
-      join turn t on t.id = c.turn_id
-      where t.conversation_id = ${conversation?.id ?? "0"}
-        and nullif(i.declared_c1 ->> 'ctxflow.source_id', '') is not null
+      select nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
+      from span_document d
+      join span s on s.id = d.span_id
+      where s.environment_id = ${tenant.environmentId}
+        and s.trace_id in (select trace_id from span
+          where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY})
+        and nullif(d.declared ->> 'ctxflow.source_id', '') is not null
       group by 1
-      order by count(distinct t.id) desc, min(coalesce(c.started_at, t.started_at)) asc nulls last, 1 asc
+      order by count(distinct s.trace_id) desc, min(s.started_at) asc nulls last, 1 asc
       limit 1`;
     expect(firstDocument?.source_id).toBeTruthy();
     const name = row.getByTestId("conversation-name");
@@ -170,10 +180,10 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // the rows whose span declared a version.
   await test.step("5-1 readable version", async () => {
     const [{ versioned }] = await admin<{ versioned: number }[]>`
-      select count(*)::int as versioned
-      from context_item i join tool_call c on c.id = i.tool_call_id
-      where c.turn_id = ${first?.id ?? "0"}
-        and nullif(nullif(i.declared_c1 ->> 'ctxflow.source_version', ''), ${NO_VERSION}) is not null`;
+      select count(distinct d.item_ref)::int as versioned
+      from span_document d join span s on s.id = d.span_id
+      where s.environment_id = ${tenant.environmentId} and s.trace_id = ${first?.trace ?? ""}
+        and nullif(nullif(d.declared ->> 'ctxflow.source_version', ''), ${NO_VERSION}) is not null`;
     expect(versioned).toBeGreaterThan(0);
     const labels = context_.getByTestId("chunk-version");
     await expect(labels).toHaveCount(versioned);
@@ -199,29 +209,23 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await expect(page.getByTestId("lineage-graph")).toHaveCount(0);
 
   // Cross-view links: turn -> root span in the trace explorer -> turn, and call -> its span. The
-  // expected refs are read from SQL (`span_projection` holds the hashed refs; `turn` and
-  // `tool_call` hold the raw ids).
+  // expected refs are read from SQL (`span` holds the hashed refs).
   await test.step("turn and tool call link to their spans in the trace explorer", async () => {
     const [rootSpan] = await admin<
       { trace_ref: string; span_ref: string; name: string }[]
     >`
-      select sp.trace_ref, sp.span_ref, sp.name
-      from turn t join span_projection sp
-        on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
-       and sp.environment_id = t.environment_id
-       and sp.trace_id = t.trace_id and sp.span_id = t.root_span_id
-      where t.id = ${second?.id ?? "0"}`;
+      select trace_ref, span_ref, name from span
+      where environment_id = ${tenant.environmentId} and trace_id = ${second?.trace ?? ""}
+        and span_id = ${second?.ref.slice((second?.trace.length ?? 0) + 1) ?? ""}
+      order by seq desc limit 1`;
     expect(rootSpan?.span_ref).toBeTruthy();
-    // The call is a client and server pair: one tool_call row, so one span, per side.
+    // The call is a client and server pair: one span per side.
     const toolSpans = await admin<{ span_ref: string; name: string }[]>`
-      select sp.span_ref, sp.name
-      from turn t
-      join tool_call c on c.turn_id = t.id
-      join span_projection sp
-        on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
-       and sp.environment_id = t.environment_id
-       and sp.trace_id = t.trace_id and sp.span_id = c.span_ref
-      where t.id = ${second?.id ?? "0"} order by sp.span_ref`;
+      select span_ref, name from (
+        select distinct on (span_id) span_ref, name from span
+        where environment_id = ${tenant.environmentId} and trace_id = ${second?.trace ?? ""}
+          and tool_name = 'write_note'
+        order by span_id, seq desc) x order by span_ref`;
     expect(toolSpans.length).toBeGreaterThan(0);
     const turnUrl = new RegExp(`/turns/${second?.ref}$`);
     const selectedRow = page.locator(
@@ -305,13 +309,15 @@ test("a user walks from the app entry to the timeline of a turn", async ({
         select d.source_id,
           (array_agg(v.version order by v.last_at desc, v.version) filter (where v.version is not null))[1] as top
         from (
-          select distinct coalesce(nullif(i.declared_c1 ->> 'ctxflow.source_id', ''), '') as source_id
-          from context_item i where i.environment_id = ${tenant.environmentId}) d
+          select distinct coalesce(nullif(i.declared ->> 'ctxflow.source_id', ''), '') as source_id
+          from span_document i where i.environment_id = ${tenant.environmentId}) d
         left join (
-          select coalesce(source_id, '') as source_id, source_version as version,
-            max(retrieved_at) as last_at
-          from consulted_item
-          where environment_id = ${tenant.environmentId} and source_version is not null
+          select coalesce(nullif(x.declared ->> 'ctxflow.source_id', ''), '') as source_id,
+            x.declared ->> 'ctxflow.source_version' as version,
+            max(s.started_at) as last_at
+          from span_document x join span s on s.id = x.span_id
+          where x.environment_id = ${tenant.environmentId}
+            and nullif(x.declared ->> 'ctxflow.source_version', '') is not null
           group by 1, 2) v using (source_id)
         group by d.source_id) docs`;
     expect(documents).toBeGreaterThan(0);
@@ -332,16 +338,90 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   });
 
   // A turn with stale chunks: the graph counts them like the list and opens one from the keyboard.
-  // It needs observer events (the source state), so it runs on its own tenant and signs in last.
+  // It needs a source that changed after it was retrieved, so it runs on its own tenant (the
+  // fixture has no such change) and signs in last.
   let observedEnvironmentId = "";
   await test.step("5-4 stale chunks in the graph", async () => {
-    const observed = await seed.ingestedTenant("ctxobs", { observe: true });
+    const observed = await seed.ingestedTenant("ctxobs", { pipeline: true });
     observedEnvironmentId = observed.environmentId;
+    // The pipeline that ingested the source deletes it one second before the latest retrieval
+    // from it: the state of a source is read at the time of the retrieval, so the chunks that
+    // turn retrieved from it are stale (source deleted).
+    const [retrieved] = await admin<
+      { source_id: string; service: string; at: string; after_parse: boolean }[]
+    >`
+      select d.declared ->> 'ctxflow.source_id' as source_id, p.service_name as service,
+        to_char(s.started_at - interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,
+        s.started_at - interval '1 second' > p.ended_at as after_parse
+      from span_document d
+      join span s on s.id = d.span_id
+      join span p on p.environment_id = s.environment_id and p.step_kind = 'parse'
+        and p.step_source_id = d.declared ->> 'ctxflow.source_id'
+        and p.ended_at < s.started_at - interval '2 seconds'
+      where s.environment_id = ${observed.environmentId}
+      order by s.started_at desc, 1 limit 1`;
+    expect(retrieved?.source_id).toBeTruthy();
+    // The second is truncated, so the delete is strictly between the parse and the retrieval.
+    expect(retrieved?.after_parse).toBe(true);
+    const deletedAt = String(
+      BigInt(Date.parse(retrieved?.at ?? "")) * 1_000_000n,
+    );
+    const deleted = await postTraces({ baseUrl: baseURL! }, observed.secret, {
+      resourceSpans: [
+        {
+          resource: {
+            attributes: [
+              {
+                key: "service.name",
+                value: { stringValue: retrieved?.service ?? "" },
+              },
+            ],
+          },
+          scopeSpans: [
+            {
+              spans: [
+                {
+                  traceId: "5d".repeat(16),
+                  spanId: "5d".repeat(8),
+                  name: "ingest.delete",
+                  kind: 1,
+                  startTimeUnixNano: deletedAt,
+                  endTimeUnixNano: deletedAt,
+                  attributes: [
+                    {
+                      key: "ctxflow.ingest.operation",
+                      value: { stringValue: "delete" },
+                    },
+                    {
+                      key: "ctxflow.source_id",
+                      value: { stringValue: retrieved?.source_id ?? "" },
+                    },
+                  ],
+                  status: { code: 0 },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(deleted.status).toBe(200);
     await seed.signIn(context, observed);
-    const [stale] = await admin<{ ref: string }[]>`
-      select t.ref from omission o join turn t on t.id = o.turn_id
-      where o.environment_id = ${observed.environmentId} and o.kind = 'stale_context'
-      group by t.ref, t.started_at order by t.started_at, t.ref limit 1`;
+    const omissions = (await (
+      await page.request.get(
+        `/api/environments/${observed.environmentId}/omissions?limit=100`,
+      )
+    ).json()) as {
+      items: { turnRef: string; kind: string; occurredAt: string }[];
+    };
+    const [stale] = omissions.items
+      .filter((o) => o.kind === "stale_context")
+      .sort(
+        (x, y) =>
+          x.occurredAt.localeCompare(y.occurredAt) ||
+          x.turnRef.localeCompare(y.turnRef),
+      )
+      .map((o) => ({ ref: o.turnRef }));
     expect(stale?.ref).toBeTruthy();
     await page.goto(
       `/projects/${observed.projectId}/environments/${observed.environmentId}/turns/${stale?.ref}`,
@@ -373,21 +453,17 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   await test.step("5-1 sources without level", async () => {
     // A source shows `vN` when the value of its latest read (the version, else the hash) is in
     // the series the ingestion read (the `source_event` rows of the lineage rule).
-    const [{ sources, versioned }] = await admin<
-      { sources: number; versioned: number }[]
-    >`
-      with ev as (
-        select source_name, source_id, origin, observed_at, id,
-          coalesce(nullif(nullif(version, ''), ${NO_VERSION}), nullif(source_hash, '')) as val
-        from source_event where environment_id = ${observedEnvironmentId}),
-      latest as (
-        select distinct on (source_name, source_id) source_name, source_id, val
-        from ev order by source_name, source_id, observed_at desc, id desc)
-      select count(*)::int as sources,
-        count(*) filter (where val is not null and exists (
-          select 1 from ev e where e.source_id = latest.source_id and e.val = latest.val
-            and (e.origin = 'pipeline' or not exists (select 1 from ev p where p.origin = 'pipeline'))))::int as versioned
-      from latest`;
+    const freshness = (await (
+      await page.request.get(
+        `/api/environments/${observedEnvironmentId}/data/sources?limit=100`,
+      )
+    ).json()) as {
+      items: { versionFacts: unknown; version: string | null }[];
+    };
+    const sources = freshness.items.length;
+    const versioned = freshness.items.filter(
+      (i) => i.versionFacts !== null,
+    ).length;
     expect(versioned).toBeGreaterThan(0);
     // Knowledge is closed by default when none of its views is active.
     await expect(page.getByTestId("nav-group-knowledge")).toHaveAttribute(
@@ -415,9 +491,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       { path: "", rows: null },
       { path: "/conversations", rows: "conversation-row" },
       { path: `/turns/${first?.ref}`, rows: "chunk-row" },
-      // The fixture is from 18 Nov 2026 and Tools opens at 24 h (D18): the day of the fixture is the range.
+      // Windows are on the time of receipt: the range is the hour around the ingest of the fixture.
       {
-        path: "/tools?from=2026-11-18T00:00:00Z&to=2026-11-19T00:00:00Z",
+        path: `/tools?${await receivedWindowQuery(admin, tenant)}`,
         rows: "action-row",
       },
       { path: "/documents", rows: "catalog-doc-row" },
@@ -454,21 +530,22 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     const conversationTitle = "Declared conversation title";
     const documentTitle = "Declared document title";
     await admin`
-      update conversation set title = ${conversationTitle}
+      update span set conversation_title = ${conversationTitle}
       where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY}`;
     const items = await admin<{ item_ref: string; source_id: string | null }[]>`
-      select i.item_ref, nullif(i.declared_c1 ->> 'ctxflow.source_id', '') as source_id
-      from context_item i join tool_call c on c.id = i.tool_call_id
-      where c.turn_id = ${first?.id ?? "0"} order by i.rank`;
+      select distinct d.item_ref, d.rank, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
+      from span_document d join span s on s.id = d.span_id
+      where s.environment_id = ${tenant.environmentId} and s.trace_id = ${first?.trace ?? ""}
+      order by d.rank`;
     const sources = items.flatMap((i) =>
       i.source_id === null ? [] : [i.source_id],
     );
     expect(sources.length).toBeGreaterThan(0);
     await admin`
-      update context_item
-      set declared_c1 = declared_c1 || jsonb_build_object('ctxflow.source_title', ${documentTitle}::text)
+      update span_document
+      set declared = declared || jsonb_build_object('ctxflow.source_title', ${documentTitle}::text)
       where environment_id = ${tenant.environmentId}
-        and declared_c1 ->> 'ctxflow.source_id' in ${admin(sources)}`;
+        and declared ->> 'ctxflow.source_id' in ${admin(sources)}`;
 
     // The 5-4 step signed in to the observed tenant: come back to the one the SQL changed.
     await seed.signIn(context, tenant);
@@ -516,6 +593,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       str("user.id", "carol"),
       str("session.id", conversation),
     ];
+    // Standard OpenTelemetry GenAI keys: the core maps them with its compatibility table.
+    const agent = [
+      str("gen_ai.operation.name", "invoke_agent"),
+      str("gen_ai.agent.name", "records-agent"),
+    ];
     const nano = (ms: number) =>
       String((1_800_000_000_000n + BigInt(ms)) * 1_000_000n);
     const span = (
@@ -545,14 +627,10 @@ test("a user walks from the app entry to the timeline of a turn", async ({
             {
               scope: { name: "ctxflow-otel" },
               spans: [
-                span(
-                  "6a00000000000001",
-                  "",
-                  "agent.turn",
-                  0,
-                  9_000,
-                  identity("conv-rec"),
-                ),
+                span("6a00000000000001", "", "agent.turn", 0, 9_000, [
+                  ...identity("conv-rec"),
+                  ...agent,
+                ]),
                 span(
                   "6a00000000000002",
                   "6a00000000000001",
@@ -561,7 +639,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   2_000,
                   [
                     ...identity("conv-rec"),
-                    str("tool.name", "lookup_orders"),
+                    str("gen_ai.operation.name", "execute_tool"),
+                    str("gen_ai.tool.name", "lookup_orders"),
                     str("ctxflow.data.kind", "sql"),
                     str("ctxflow.data.source", source),
                     list("ctxflow.data.record_ids", ids),
@@ -590,7 +669,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   "agent.turn",
                   20_000,
                   29_000,
-                  identity("conv-none"),
+                  [...identity("conv-none"), ...agent],
                   "6b",
                 ),
               ],
@@ -600,30 +679,36 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       ],
     });
     expect(none.status).toBe(200);
-    await waitNormalized(admin, records);
 
-    const [recordTurn] = await admin<{ ref: string; id: string }[]>`
-      select t.ref, t.id::text from turn t
-      join conversation c on c.id = t.conversation_id
-      where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-rec'`;
-    expect(recordTurn?.ref).toBeTruthy();
-    const [bareTurn] = await admin<{ id: string }[]>`
-      select t.id::text from turn t
-      join conversation c on c.id = t.conversation_id
-      where t.environment_id = ${records.environmentId} and c.conversation_key = 'conv-none'`;
-    expect(bareTurn?.id).toBeTruthy();
-    const noRetrievalOf = async (turnId: string | undefined) => {
-      const [row] = await admin<{ n: number }[]>`
-        select count(*)::int as n from omission
-        where turn_id = ${turnId ?? "0"} and kind = 'no_retrieval'`;
-      return row?.n;
+    const turnOfConversation = async (key: string) => {
+      const [turn] = await admin<{ ref: string }[]>`
+        select distinct a.trace_id || '-' || a.span_id as ref from span a
+        where a.environment_id = ${records.environmentId} and a.turn_kind = 'agent'
+          and a.trace_id in (select trace_id from span
+            where environment_id = ${records.environmentId} and conversation_key = ${key})`;
+      return turn;
     };
-    expect(await noRetrievalOf(recordTurn?.id)).toBe(0);
-    expect(await noRetrievalOf(bareTurn?.id)).toBe(1);
+    const recordTurn = await turnOfConversation("conv-rec");
+    expect(recordTurn?.ref).toBeTruthy();
+    const bareTurn = await turnOfConversation("conv-none");
+    expect(bareTurn?.ref).toBeTruthy();
+    // The omission of a turn comes from the API: a read of records is a retrieval, a bare turn is not.
+    await seed.signIn(context, records);
+    const noRetrievalOf = async (turnRef: string | undefined) => {
+      const page_ = (await (
+        await page.request.get(
+          `/api/environments/${records.environmentId}/omissions?limit=100`,
+        )
+      ).json()) as { items: { turnRef: string; kind: string }[] };
+      return page_.items.filter(
+        (o) => o.turnRef === turnRef && o.kind === "no_retrieval",
+      ).length;
+    };
+    expect(await noRetrievalOf(recordTurn?.ref)).toBe(0);
+    expect(await noRetrievalOf(bareTurn?.ref)).toBe(1);
 
     // The phone step above left the page narrow, where the graph groups a source's items.
     await page.setViewportSize({ width: 1280, height: 720 });
-    await seed.signIn(context, records);
     await page.goto(
       `/projects/${records.projectId}/environments/${records.environmentId}/turns/${recordTurn?.ref}`,
     );
@@ -721,15 +806,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
             {
               scope: { name: "ctxflow-otel" },
               spans: [
-                span(
-                  "7c00000000000001",
-                  "",
-                  "agent.turn",
-                  1,
-                  0,
-                  9_000,
-                  identity,
-                ),
+                span("7c00000000000001", "", "agent.turn", 1, 0, 9_000, [
+                  ...identity,
+                  str("gen_ai.operation.name", "invoke_agent"),
+                  str("gen_ai.agent.name", "orders-pipeline"),
+                ]),
                 span(
                   "7c00000000000002",
                   "7c00000000000001",
@@ -737,7 +818,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   1,
                   1_000,
                   3_000,
-                  [...identity, str("tool.name", "update_customer")],
+                  [
+                    ...identity,
+                    str("gen_ai.operation.name", "execute_tool"),
+                    str("gen_ai.tool.name", "update_customer"),
+                  ],
                 ),
                 span(
                   "7c00000000000003",
@@ -761,6 +846,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   2_050,
                   [
                     str("ctxflow.data.source", "customers"),
+                    str("ctxflow.data.operation", "write"),
                     list("ctxflow.data.record_ids", ["1003"]),
                     list("ctxflow.data.record_versions", ["8"]),
                   ],
@@ -772,9 +858,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       ],
     });
     expect(res.status).toBe(200);
-    await waitNormalized(admin, calls);
     const [callTurn] = await admin<{ ref: string }[]>`
-      select ref from turn where environment_id = ${calls.environmentId}`;
+      select distinct trace_id || '-' || span_id as ref from span
+      where environment_id = ${calls.environmentId} and turn_kind = 'agent'`;
     expect(callTurn?.ref).toBeTruthy();
 
     await seed.signIn(context, calls);

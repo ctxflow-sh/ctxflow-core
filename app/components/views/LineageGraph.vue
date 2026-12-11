@@ -183,8 +183,7 @@ onBeforeUnmount(() => clearTimeout(timer));
       </button>
       <InfoPopover
         label="the lineage graph"
-        text="Each line goes from a document to the version the agent was served, to the chunk it received. Whether the model used a chunk in its answer is not collected in this version (S7)."
-        code="S7"
+        text="Each line goes from a document to the version the agent was served, to the chunk it received. Whether the model used a chunk in its answer is not collected in this version."
         testid="lineage-graph-info"
       />
     </div>

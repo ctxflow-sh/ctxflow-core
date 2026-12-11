@@ -11,7 +11,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { chainKey, environmentFk } from "./agent";
+import { chainKey, environmentFk } from "./chain";
 import { organization } from "./auth";
 import { environment } from "./tenancy";
 
@@ -38,9 +38,7 @@ export const evidenceEvent = pgTable(
     id: bigint("id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     seq: bigint("seq", { mode: "number" }).notNull(),
     kind: text("kind").notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true })
@@ -121,9 +119,7 @@ export const evidenceEvent = pgTable(
 export const evidenceChainHead = pgTable(
   "evidence_chain_head",
   {
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     seq: bigint("seq", { mode: "number" }).notNull(),
     hash: text("hash"),
   },

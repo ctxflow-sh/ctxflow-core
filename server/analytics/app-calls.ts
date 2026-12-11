@@ -1,13 +1,19 @@
 /**
- * App calls (6-2 T13, D11): the HTTP, database and MCP calls that run in no turn and in no step
- * (a step's own calls are in its run, 7-3), which never create a turn. Grouped by (service, protocol, host, route template) with counts and the median and
- * p95 duration over the raw rows of the window (R4, D22). An MCP client and server span that
- * paired are one call. Model and MCP transport (R2) are folded under the call they carry, as in
- * the turn view; one whose call is no row of these lists is a group of its own, marked as
- * transport, so nothing disappears (D1); its reads, writes and unknown are null (not applicable:
- * transport is no call of the app, so it is in no read or write count). Reads `call_operation` only; holds no content (AC12).
+ * App calls (D11): the HTTP, database and MCP calls of traces that run no turn and no step (a
+ * step's own calls are in its run), which never create a turn. Grouped by (service, protocol, host,
+ * route template) with counts and the median and p95 duration over the raw rows of the window. An
+ * MCP client and server span that paired are one call. The JSON-RPC HTTP calls under an MCP call
+ * are folded under it in the call list and are no call of their own. Reads `span` only (the
+ * operation columns `app_*`); holds no content (AC12).
+ *
+ * "In no turn and no step" is read per trace: the trace has no agent, LLM, tool or step span. The
+ * window is on the arrival of the span (`received_at`), like every window read of `span`.
+ *
+ * Accepted simplifications of the rewrite on `span`: the `transport` of a group is always null (the
+ * groups of HTTP calls folded under a model or MCP call are no longer listed apart: they are the
+ * transport of the call in the rows); a duplicated call (K2, K3, K4) is not merged.
  */
-import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {
   AppCallGroup,
@@ -18,60 +24,57 @@ import type {
   AppCallsQuery,
 } from "#shared/data-views";
 import { MAX_APP_CALL_GROUPS } from "#shared/data-views";
-import { callOperation } from "../db/schema";
+import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { decodeCursor, encodeCursor } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
-import { inChain } from "./slice";
-import type { OperationView } from "#shared/call-operations";
-import { operationViews } from "./turn-operations";
-
-type CallOperationRow = typeof callOperation.$inferSelect;
+import { activityPredicate, latestVersionOf } from "../trace/sql";
+import { inChain, spanWindowFilters } from "./slice";
+import { isTransportCarrierSql } from "./transport";
+import {
+  operationRowOf,
+  operationViews,
+  parseSpanTime,
+  type OperationRow,
+} from "./turn-operations";
 
 /** The host of a group: the MCP server by name (D19), else the address the span reported. */
-const HOST = sql`(case when ${callOperation.protocol} = 'mcp' then coalesce(${callOperation.serverName}, ${callOperation.host}) else ${callOperation.host} end)`;
-
-/** Which transport a row is: `model` (R2), `mcp` (the JSON-RPC of an MCP call) or null for a call. */
-const TRANSPORT = sql`(case when ${callOperation.modelTransport} then 'model' when ${callOperation.mcpTransport} then 'mcp' end)`;
-
-/**
- * The row is a transport row with no call row of the window to fold under: it is listed as a group of
- * its own. A parent that started before `from` (or from `to` on) is not listed, so it carries nothing.
- */
-const orphanTransport = (window: {
-  from: string;
-  to: string;
-}): SQL => sql`not exists (
-  select 1 from call_operation p
-  where p.tenant_id = ${callOperation.tenantId} and p.project_id = ${callOperation.projectId}
-    and p.environment_id = ${callOperation.environmentId} and p.trace_ref = ${callOperation.traceRef}
-    and p.span_ref = ${callOperation.llmCallRef} and not p.model_transport and not p.mcp_transport
-    and p.turn_id is null and p.step_span_ref is null
-    and p.started_at >= ${window.from}::timestamptz and p.started_at < ${window.to}::timestamptz)`;
-
-/** App traffic runs in no turn and in no step (7-3, `call_operation_app_idx` has the same predicate). */
-const OUTSIDE_TURNS_AND_STEPS: SQL[] = [
-  isNull(callOperation.turnId),
-  isNull(callOperation.stepSpanRef),
-];
+const hostOf = (alias: string): SQL => {
+  const a = sql.raw(alias);
+  return sql`(case when ${a}.app_protocol = 'mcp' then coalesce(${a}.app_server, ${a}.app_host) else ${a}.app_host end)`;
+};
 
 /**
- * Calls of app traffic in a window: no turn, a paired MCP call once, and a transport row only when
- * no call of the lists carries it (else it is folded under that call).
+ * The span is app traffic: an operation that is not the server half of a pair, in a trace with no
+ * agent, LLM, tool or step span, and (for an HTTP call) not under an MCP call span (its transport).
+ * `alias` is the alias of the span row it tests; the chain is bound once. With `activityDone` the
+ * caller has already left out the traces that have agent, LLM or tool spans (one window read of
+ * index I1), so only the step and transport tests, which run per remaining row, are left.
  */
-function appCallFilters(
+function appTraffic(
+  chain: LedgerContext,
+  alias: string,
+  activityDone = false,
+): SQL {
+  const a = sql.raw(alias);
+  const same = sql`x.tenant_id = ${chain.tenantId} and x.project_id = ${chain.projectId} and x.environment_id = ${chain.environmentId} and x.trace_id = ${a}.trace_id`;
+  const activity = activityDone
+    ? sql`x.step_name is not null and (x.step_kind is null or x.step_kind = 'generic')`
+    : sql`x.turn_kind = 'agent' or x.llm_operation is not null or x.tool_name is not null or x.tool_kind is not null
+           or (x.step_name is not null and (x.step_kind is null or x.step_kind = 'generic'))`;
+  return sql`(${a}.app_protocol is not null
+    and (${a}.pair_id is null or ${a}.app_side is distinct from 'server')
+    and not exists (select 1 from span x where ${same} and (${activity}))
+    and not (${a}.app_protocol = 'http' and exists (select 1 from span x where ${same}
+      and x.span_id = ${a}.parent_span_id and ${isTransportCarrierSql("x")})))`;
+}
+
+/** Traces with an agent, LLM or tool span in the window: index I1 only, no heap. */
+const busyTraces = (
   chain: LedgerContext,
   window: { from: string; to: string },
-): SQL[] {
-  return [
-    ...inChain(callOperation, chain),
-    ...OUTSIDE_TURNS_AND_STEPS,
-    sql`(${TRANSPORT} is null or ${orphanTransport(window)})`,
-    sql`(${callOperation.pairId} is null or ${callOperation.side} = 'client')`,
-    sql`${callOperation.startedAt} >= ${window.from}::timestamptz`,
-    sql`${callOperation.startedAt} < ${window.to}::timestamptz`,
-  ];
-}
+): SQL =>
+  sql`select distinct trace_id from ${span} where ${and(...spanWindowFilters(chain, window))} and ${activityPredicate}`;
 
 const windowOf = (q: { from: string; to: string }) => ({
   from: new Date(q.from).toISOString(),
@@ -84,12 +87,11 @@ const groupRows = z.array(
     protocol: z.enum(["http", "db", "mcp"]),
     host: z.string().nullable(),
     target_template: z.string().nullable(),
-    transport: z.enum(["model", "mcp"]).nullable(),
     template_derived: z.boolean(),
     calls: z.number(),
-    reads: z.number().nullable(),
-    writes: z.number().nullable(),
-    unknown: z.number().nullable(),
+    reads: z.number(),
+    writes: z.number(),
+    unknown: z.number(),
     errors: z.number(),
     median_ms: z.number().nullable(),
     p95_ms: z.number().nullable(),
@@ -98,34 +100,50 @@ const groupRows = z.array(
   }),
 );
 
-/** The groups of app traffic in the window, most calls first: a page of at most `MAX_APP_CALL_GROUPS` from `offset`. */
+/**
+ * The groups of app traffic in the window, most calls first: a page of at most
+ * `MAX_APP_CALL_GROUPS` from `offset`. Narrow first: the operation spans of the window, then their
+ * latest version, then the per-trace test of app traffic, then the groups.
+ */
 export async function listAppCalls(
   tx: TenantTx,
   chain: LedgerContext,
   query: AppCallsQuery,
 ): Promise<AppCallsPage> {
   const window = windowOf(query);
-  // Never negative (a clock that ran backwards must not skew the percentiles); null with no end.
-  const duration = sql`(case when ${callOperation.endedAt} is null then null else greatest(0, extract(epoch from (${callOperation.endedAt} - ${callOperation.startedAt})) * 1000) end)`;
+  const narrow = and(
+    ...spanWindowFilters(chain, window),
+    sql`${span.appProtocol} in ('http', 'db', 'mcp')`,
+  );
   const rows = groupRows.parse(
     await tx.execute(sql`
-      select ${callOperation.serviceName} as service_name, ${callOperation.protocol} as protocol,
-             ${HOST} as host, ${callOperation.targetTemplate} as target_template,
-             ${TRANSPORT} as transport,
-             bool_or(${callOperation.templateDerived}) as template_derived,
+      with busy as materialized (${busyTraces(chain, window)}),
+      a as (
+        select distinct on (trace_id, span_id)
+               trace_id, span_id, parent_span_id, service_name, app_protocol, app_host, app_server,
+               app_target_template, app_template_derived, app_access, app_status, app_side,
+               pair_id, started_at, ended_at
+        from ${span}
+        where ${narrow}
+          and not exists (select 1 from busy b where b.trace_id = ${span.traceId})
+        order by trace_id, span_id, seq desc),
+      f as (select a.* from a where ${appTraffic(chain, "a", true)})
+      select f.service_name as service_name, f.app_protocol as protocol, ${hostOf("f")} as host,
+             f.app_target_template as target_template,
+             coalesce(bool_or(f.app_template_derived), false) as template_derived,
              count(*)::int as calls,
-             (case when ${TRANSPORT} is null then (count(*) filter (where ${callOperation.access} = 'read'))::int end) as reads,
-             (case when ${TRANSPORT} is null then (count(*) filter (where ${callOperation.access} = 'write'))::int end) as writes,
-             (case when ${TRANSPORT} is null then (count(*) filter (where ${callOperation.access} = 'unknown'))::int end) as unknown,
-             (count(*) filter (where ${callOperation.status} = 'error'))::int as errors,
-             percentile_cont(0.5) within group (order by ${duration}) as median_ms,
-             percentile_cont(0.95) within group (order by ${duration}) as p95_ms,
-             max(${callOperation.startedAt})::text as last_at,
+             (count(*) filter (where f.app_access = 'read'))::int as reads,
+             (count(*) filter (where f.app_access = 'write'))::int as writes,
+             (count(*) filter (where f.app_access = 'unknown'))::int as unknown,
+             (count(*) filter (where f.app_status = 'error'))::int as errors,
+             -- never negative (a clock that ran backwards must not skew the percentiles); null with no end
+             percentile_cont(0.5) within group (order by greatest(0, extract(epoch from (f.ended_at - f.started_at)) * 1000)) as median_ms,
+             percentile_cont(0.95) within group (order by greatest(0, extract(epoch from (f.ended_at - f.started_at)) * 1000)) as p95_ms,
+             max(f.started_at)::text as last_at,
              (count(*) over ())::int as group_count
-      from ${callOperation}
-      where ${and(...appCallFilters(chain, window))}
-      group by 1, 2, 3, 4, 5
-      order by calls desc, 1, 2, 3, 4, 5
+      from f
+      group by 1, 2, 3, 4
+      order by calls desc, 1, 2, 3, 4
       limit ${MAX_APP_CALL_GROUPS} offset ${query.offset}`),
   );
   return {
@@ -140,7 +158,7 @@ export async function listAppCalls(
       protocol: r.protocol,
       host: r.host,
       targetTemplate: r.target_template,
-      transport: r.transport,
+      transport: null,
       templateDerived: r.template_derived,
       calls: r.calls,
       reads: r.reads,
@@ -149,7 +167,7 @@ export async function listAppCalls(
       errors: r.errors,
       medianMs: r.median_ms === null ? null : Math.round(r.median_ms),
       p95Ms: r.p95_ms === null ? null : Math.round(r.p95_ms),
-      lastAt: new Date(r.last_at).toISOString(),
+      lastAt: parseSpanTime(r.last_at).toISOString(),
     })),
   };
 }
@@ -158,47 +176,17 @@ export async function listAppCalls(
 const keyIs = (column: SQL, value: string | undefined): SQL =>
   value === undefined ? sql`${column} is null` : sql`${column} = ${value}`;
 
-/**
- * Puts the transport rows (model and MCP JSON-RPC, R2) under the call whose span they name
- * (`llm_call_ref`), as the turn view does: into `view.transport`. A call's spans are all of its
- * pair. A transport row of no listed call is not here: it is a group of its own.
- */
-async function foldTransport(
-  tx: TenantTx,
-  chain: LedgerContext,
-  views: { view: OperationView; row: CallOperationRow; spans: string[] }[],
-): Promise<void> {
-  const traces = [...new Set(views.map(({ row }) => row.traceRef))];
-  const refs = [...new Set(views.flatMap(({ spans }) => spans))];
-  if (refs.length === 0) return;
-  const carried = await tx
-    .select()
-    .from(callOperation)
-    .where(
-      and(
-        ...inChain(callOperation, chain),
-        ...OUTSIDE_TURNS_AND_STEPS,
-        or(
-          eq(callOperation.modelTransport, true),
-          eq(callOperation.mcpTransport, true),
-        ),
-        inArray(callOperation.traceRef, traces),
-        inArray(callOperation.llmCallRef, refs),
-      ),
-    );
-  const parentOf = new Map(
-    views.flatMap(({ view, row, spans }) =>
-      spans.map((span) => [`${row.traceRef}|${span}`, view] as const),
-    ),
-  );
-  for (const { view, row } of operationViews(carried)) {
-    parentOf.get(`${row.traceRef}|${row.llmCallRef}`)?.transport.push(view);
-  }
-}
+/** The `id` of the latest version of each span among the rows `narrowed` selects (R0 `latestVersionOf`). */
+const latestIds = (narrowed: SQL): SQL => {
+  const latest = latestVersionOf(narrowed, sql`n.id`);
+  return sql`select n.id from (${latest}) n`;
+};
 
 /**
- * The calls of one group, newest first (keyset on start time, id). A paired MCP call is one row:
- * its server span is merged into the client one (`operationViews`).
+ * The calls of one group, newest first (keyset on arrival, id). A paired MCP call is one row: its
+ * server span is merged into the client one (`operationViews`), and the HTTP calls inside it are
+ * folded under it as its transport. A group of transport (`transport` in the query) no longer
+ * exists: it has no calls.
  */
 export async function listAppCallRows(
   tx: TenantTx,
@@ -206,59 +194,115 @@ export async function listAppCallRows(
   query: AppCallRowsQuery,
 ): Promise<AppCallRowsPage> {
   const window = windowOf(query);
+  if (query.transport !== undefined) {
+    return { window, items: [], nextCursor: null };
+  }
   const after =
     query.cursor === undefined ? null : decodeCursor(query.cursor, true);
-  const filters = [
-    ...appCallFilters(chain, window),
-    eq(callOperation.protocol, query.protocol),
-    keyIs(sql`${callOperation.serviceName}`, query.serviceName),
-    keyIs(HOST, query.host),
-    keyIs(sql`${callOperation.targetTemplate}`, query.targetTemplate),
-    keyIs(TRANSPORT, query.transport),
-    ...(after === null || after.time === null
-      ? []
-      : [
-          sql`(${callOperation.startedAt} < ${after.time.toISOString()}::timestamptz or (${callOperation.startedAt} = ${after.time.toISOString()}::timestamptz and ${callOperation.id} < ${after.id}))`,
-        ]),
-  ];
-  const found = await tx
-    .select()
-    .from(callOperation)
-    .where(and(...filters))
-    .orderBy(desc(callOperation.startedAt), desc(callOperation.id))
-    .limit(query.limit + 1);
-  const page = found.slice(0, query.limit);
-  const pairIds = [
-    ...new Set(page.flatMap((r) => (r.pairId === null ? [] : [r.pairId]))),
-  ];
-  const partners =
-    pairIds.length === 0
+  // Narrow first: the rows of the group in the window, in traces with no agent, LLM or tool span;
+  // then their latest version; then the per-row tests of app traffic; then the page.
+  const narrowed = and(
+    ...spanWindowFilters(chain, window),
+    eq(span.appProtocol, query.protocol),
+    keyIs(sql`${span.serviceName}`, query.serviceName),
+    keyIs(hostOf("span"), query.host),
+    keyIs(sql`${span.appTargetTemplate}`, query.targetTemplate),
+    sql`not exists (select 1 from busy b where b.trace_id = ${span.traceId})`,
+  );
+  const keyset =
+    after === null || after.time === null
+      ? sql`true`
+      : sql`(g.received_at < ${after.time.toISOString()}::timestamptz or (g.received_at = ${after.time.toISOString()}::timestamptz and g.id < ${after.id}))`;
+  const ids = z.array(z.object({ id: z.coerce.number() })).parse(
+    await tx.execute(sql`
+        with busy as materialized (${busyTraces(chain, window)}),
+        g as (${latestVersionOf(
+          sql`select * from span where ${narrowed}`,
+          sql`n.id, n.received_at, n.trace_id, n.span_id, n.parent_span_id, n.app_protocol, n.pair_id, n.app_side, n.started_at, n.ended_at`,
+        )})
+        select g.id from g
+        where ${keyset} and ${appTraffic(chain, "g", true)}
+        order by g.received_at desc, g.id desc
+        limit ${query.limit + 1}`),
+  );
+  const found = (
+    ids.length === 0
       ? []
       : await tx
           .select()
-          .from(callOperation)
+          .from(span)
+          .where(
+            inArray(
+              span.id,
+              ids.map((r) => r.id),
+            ),
+          )
+  ).sort(
+    (x, y) => y.receivedAt.getTime() - x.receivedAt.getTime() || y.id - x.id,
+  );
+  const page = found.slice(0, query.limit);
+  const last = page.at(-1);
+  const traces = [...new Set(page.map((r) => r.traceId))];
+  const pairIds = [
+    ...new Set(page.flatMap((r) => (r.pairId === null ? [] : [r.pairId]))),
+  ];
+  const pairIdSql =
+    pairIds.length === 0 ? [sql`null`] : pairIds.map((p) => sql`${p}`);
+  // The server halves of the paired calls, and the HTTP calls of the MCP calls of the page.
+  const related =
+    traces.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(span)
           .where(
             and(
-              ...inChain(callOperation, chain),
-              inArray(callOperation.pairId, pairIds),
-              inArray(callOperation.traceRef, [
-                ...new Set(page.map((r) => r.traceRef)),
-              ]),
-              eq(callOperation.side, "server"),
-              ...OUTSIDE_TURNS_AND_STEPS,
+              ...inChain(span, chain),
+              sql`${span.id} in (${latestIds(
+                sql`select * from span where ${and(
+                  ...inChain(span, chain),
+                  inArray(span.traceId, traces),
+                  sql`(${span.appProtocol} = 'http' or (${span.appSide} = 'server' and ${span.pairId} in (${sql.join(
+                    pairIdSql,
+                    sql`, `,
+                  )})))`,
+                )}`,
+              )})`,
             ),
           );
-  const last = page.at(-1);
   const pageIds = new Set(page.map((r) => r.id));
-  const views = operationViews([...page, ...partners]);
-  await foldTransport(tx, chain, views);
+  const toRow = (s: (typeof page)[number]): OperationRow | null =>
+    operationRowOf(chain.environmentId, s);
+  const pageRows = page.flatMap((s) => toRow(s) ?? []);
+  const partners = related.flatMap((s) =>
+    s.appSide === "server" && s.pairId !== null && !pageIds.has(s.id)
+      ? (toRow(s) ?? [])
+      : [],
+  );
+  const views = operationViews([...pageRows, ...partners]);
+  // The transport of an MCP call: the HTTP calls of its trace that run inside it in time.
+  const transport = operationViews(
+    related.flatMap((s) =>
+      s.appProtocol === "http" && !pageIds.has(s.id) ? (toRow(s) ?? []) : [],
+    ),
+  );
+  for (const t of transport) {
+    const host = views
+      .filter(
+        ({ row }) =>
+          row.protocol === "mcp" &&
+          row.traceRef === t.row.traceRef &&
+          row.startedAt <= t.row.startedAt &&
+          (row.endedAt === null ||
+            (t.row.endedAt !== null && row.endedAt >= t.row.endedAt)),
+      )
+      .sort((a, b) => b.row.startedAt.getTime() - a.row.startedAt.getTime())[0];
+    host?.view.transport.push(t.view);
+  }
+  const order = new Map(page.map((r, i) => [r.id, i]));
   const items = views
     .filter(({ row }) => pageIds.has(row.id))
-    .sort(
-      (a, b) =>
-        b.row.startedAt.getTime() - a.row.startedAt.getTime() ||
-        b.row.id - a.row.id,
-    )
+    .sort((a, b) => (order.get(a.row.id) ?? 0) - (order.get(b.row.id) ?? 0))
     .map(({ view, row }): AppCallRow => ({
       ...view,
       serviceName: row.serviceName,
@@ -269,7 +313,7 @@ export async function listAppCallRows(
     items,
     nextCursor:
       found.length > query.limit && last
-        ? encodeCursor(last.startedAt, last.id)
+        ? encodeCursor(last.receivedAt, last.id)
         : null,
   };
 }

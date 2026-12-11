@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Index view: renders one `IndexHealth` response (health of the index the agents retrieve from). */
 import { Database, RefreshCw } from "@lucide/vue";
+import { appliedRangeText } from "@/lib/range";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
@@ -26,8 +27,8 @@ const baselineDays = computed(
       class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
       data-testid="range-badge"
     >
-      <Badge variant="outline">{{ data.range.label }}</Badge>
-      <span class="font-mono">{{ formatDateTime(data.asOf) }} UTC</span>
+      <Badge variant="outline">{{ appliedRangeText(data.range) }}</Badge>
+      <span class="font-mono">{{ formatDateTime(data.asOf) }}</span>
     </div>
 
     <div
@@ -44,7 +45,6 @@ const baselineDays = computed(
       <div class="grid gap-4 lg:grid-cols-2">
         <DataFigure
           label="Source coverage"
-          code="C1 · M1"
           :status="data.coverage.total.status"
           :reason="data.coverage.total.reason"
           :unlocked-by="data.coverage.total.unlockedBy"
@@ -117,7 +117,6 @@ const baselineDays = computed(
 
         <DataFigure
           label="ID stability"
-          code="M2"
           :status="data.idStability.status"
           :reason="data.idStability.reason"
           :unlocked-by="data.idStability.unlockedBy"
@@ -183,13 +182,12 @@ const baselineDays = computed(
       </div>
 
       <DataFigure
-        label="Changes per day"
-        code="S9"
+        label="Changes per UTC day"
         :status="data.daily.status"
         :reason="data.daily.reason"
         :unlocked-by="data.daily.unlockedBy"
         :docs-path="data.daily.docsPath"
-        definition="Index events by UTC day: adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
+        definition="Index events by UTC day (not your local day; the range shown is in your time zone): adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
         testid="figure-daily"
       >
         <template v-if="data.daily.value">
@@ -199,14 +197,17 @@ const baselineDays = computed(
               data-testid="daily-total"
               >{{ data.daily.value.total }}</span
             >
-            <Badge variant="soft" data-testid="daily-range">{{
-              data.daily.value.range.label
-            }}</Badge>
+            <Badge
+              variant="soft"
+              data-testid="daily-range"
+              title="The range is in your time zone; the bars are UTC days."
+              >{{ appliedRangeText(data.daily.value.range) }}</Badge
+            >
           </div>
           <div
             class="mt-3 flex h-24 items-end gap-0.5 border-b border-border"
             role="img"
-            aria-label="Index changes per day"
+            aria-label="Index changes per UTC day"
             data-testid="daily-chart"
           >
             <div
@@ -246,7 +247,6 @@ const baselineDays = computed(
 
       <DataFigure
         label="Lag"
-        code="S9 + S10"
         :status="data.lag.status"
         :reason="data.lag.reason"
         :unlocked-by="data.lag.unlockedBy"

@@ -78,9 +78,8 @@ const regression = computed(() => props.lastSeen != null);
         class="mb-2 text-[13px] text-warning"
         data-testid="signal-group-regression"
       >
-        {{ signal.signal }} {{ signal.name }} was seen until
-        {{ formatDateTime(lastSeen) }} UTC and stopped. Check the
-        instrumentation of the agent.
+        {{ signal.name }} was seen until {{ formatDateTime(lastSeen) }} and
+        stopped. Check the instrumentation of the agent.
       </p>
       <ul class="flex flex-col gap-1.5">
         <li
@@ -90,18 +89,14 @@ const regression = computed(() => props.lastSeen != null);
           data-testid="signal-group-item"
           :data-code="i.code"
         >
-          <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{{
-            i.code
-          }}</code>
           <span>{{ i.label }}</span>
           <span class="font-mono text-xs text-muted-foreground">n/a</span>
         </li>
       </ul>
       <p class="mt-2 text-xs text-muted-foreground">
         Needs
-        <span class="text-foreground"
-          >{{ signal.signal }} {{ signal.name }}</span
-        >: <DocLinkedText :text="signal.unlockedBy" :code="signal.signal" />.
+        <span class="text-foreground">{{ signal.name }}</span>:
+        <DocLinkedText :text="signal.unlockedBy" :code="signal.signal" />.
       </p>
     </div>
   </details>

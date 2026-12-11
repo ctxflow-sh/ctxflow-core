@@ -3,10 +3,9 @@
  * again (replay), where a row id is new. `stableRef` is the formula
  * `base64url(sha256(scope || 0x00 || part1 || 0x00 || part2 ...))[0:16 bytes]`: no padding, no salt,
  * strings as UTF-8, `0x00` between the fields. THE FORMULA IS A CONTRACT: changing it breaks every
- * saved or shared link. `conversation.ref = stableRef(environment_id, conversation_key)`; migration
- * 0051 backfills the same value in SQL: `translate(encode(substring(sha256(convert_to(environment_id,
- * 'UTF8') || decode('00', 'hex') || convert_to(conversation_key, 'UTF8')) from 1 for 16), 'base64'),
- * '+/=', '-_')`. `turn.ref` is the natural key, see `turnRef`.
+ * saved or shared link. Used for the trace and span refs of the trace explorer (`traceRefOf`,
+ * `spanLinkOf`) and the conversation refs (`conversationRefOf`). The ref of a turn is not a hash: see
+ * `turnRef` below.
  */
 import { createHash } from "node:crypto";
 

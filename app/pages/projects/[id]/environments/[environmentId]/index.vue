@@ -88,7 +88,7 @@ const conversations = (issue: string): RouteLocationRaw => ({
 
 const TILE: Record<HealthTileId, TileSpec> = {
   stale: {
-    unit: "retrieved items",
+    unit: "items with a known source state",
     tone: "attention",
     to: conversations("stale"),
     info: ISSUES.stale.info,

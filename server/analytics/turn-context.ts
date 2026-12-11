@@ -1,140 +1,59 @@
 /**
- * Where a turn sits in its conversation, computed in SQL for the open turn: the totals of the
- * header, the previous and next turn, and a window of neighbours for the tabs. Authoritative on
- * the server, so a client never assembles totals or prev/next from pages of a list. Turns are
- * ordered by (start time, id), the order of the turns list; a turn without a start sorts first.
- * Pure functions of the database: the caller opens the tenant transaction.
+ * Where a turn sits in its conversation: the totals of the header, the previous and next turn, and a
+ * window of neighbours for the tabs. The conversation is read once (its traces, labelled), so the
+ * position and the neighbours agree with the turns list by construction: the order is
+ * `compareTurns` (start time, then trace and span). Pure functions of the database: the caller
+ * opens the tenant transaction.
  */
-import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { ConversationContext, TurnSummary } from "#shared/agent-read";
-import { turn } from "../db/schema";
-import { conversationTopics } from "./display-facts";
-import { inChain } from "./slice";
 import type { LedgerContext } from "../ledger";
-import { toTurnSummary } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
+import { conversationCounts, conversationFacts } from "./conversations";
 import {
-  conversationOmissionCounts,
   conversationOmissionKinds,
+  countsByKind,
   omissionCountsOf,
-  turnOmissionCounts,
 } from "./omissions";
+import { toTurnSummary, type TurnView } from "./turns";
 
-const EPOCH = new Date(0).toISOString();
-const startedKey = sql`coalesce(${turn.startedAt}, ${EPOCH}::timestamptz)`;
-
-/** The turn the context is about. */
-export interface OpenTurn {
-  id: number;
-  conversationId: number;
-  startedAt: Date | null;
-}
-
-/** Turns of the conversation of `open`, scoped to the environment. */
-function inConversation(chain: LedgerContext, open: OpenTurn): SQL {
-  return and(
-    eq(turn.tenantId, chain.tenantId),
-    eq(turn.projectId, chain.projectId),
-    eq(turn.environmentId, chain.environmentId),
-    eq(turn.conversationId, open.conversationId),
-  ) as SQL;
-}
-
-/** `(key, id) < (key of open, open id)` for before, `>` for after. */
-function relativeTo(open: OpenTurn, side: "before" | "after"): SQL {
-  const at = (open.startedAt ?? new Date(0)).toISOString();
-  const op = side === "before" ? sql`<` : sql`>`;
-  return sql`(${startedKey}, ${turn.id}) ${op} (${at}::timestamptz, ${open.id}::bigint)`;
-}
-
-/** The `limit` turns nearest to `open` on one side, nearest first. */
-function around(
-  tx: TenantTx,
-  scope: SQL,
-  open: OpenTurn,
-  side: "before" | "after",
-  limit: number,
-): Promise<(typeof turn.$inferSelect)[]> {
-  const order =
-    side === "before"
-      ? [desc(startedKey), desc(turn.id)]
-      : [asc(startedKey), asc(turn.id)];
-  return tx
-    .select()
-    .from(turn)
-    .where(and(scope, relativeTo(open, side)))
-    .orderBy(...order)
-    .limit(limit);
-}
-
-/** The turn of an environment by id, with its conversation (null when it names none); null when absent. */
-export async function findOpenTurn(
-  tx: TenantTx,
-  chain: LedgerContext,
-  turnId: number,
-): Promise<
-  (Omit<OpenTurn, "conversationId"> & { conversationId: number | null }) | null
-> {
-  const [row] = await tx
-    .select({
-      id: turn.id,
-      conversationId: turn.conversationId,
-      startedAt: turn.startedAt,
-    })
-    .from(turn)
-    .where(and(...inChain(turn, chain), eq(turn.id, turnId)));
-  return row ?? null;
-}
+/** ISO 8601 of a timestamp text, null when absent. */
+const iso = (t: string | null): string | null =>
+  t === null ? null : new Date(t).toISOString();
 
 /** Totals, position, prev and next turn and the omissions of the whole conversation of `open`. */
 export async function conversationContext(
   tx: TenantTx,
   chain: LedgerContext,
-  open: OpenTurn,
-  /** `conversation.first_seen` of the conversation of `open`. */
-  firstSeen: Date,
-  /** `conversation.title`: the declared title, or null. */
-  title: string | null,
-): Promise<ConversationContext> {
-  const scope = inConversation(chain, open);
-  // Independent reads, queued together on the transaction's connection.
-  const [[totals], counts, before, after, topics] = await Promise.all([
-    tx
-      .select({
-        turnCount: sql<number>`count(*)::int`,
-        before: sql<number>`(count(*) filter (where ${relativeTo(open, "before")}))::int`,
-        startedAt: sql<Date | null>`min(${turn.startedAt})`,
-        endedAt: sql<Date | null>`max(${turn.endedAt})`,
-      })
-      .from(turn)
-      .where(scope),
-    conversationOmissionKinds(tx, chain).then(({ available }) =>
-      conversationOmissionCounts(tx, chain, [open.conversationId], available),
-    ),
-    around(tx, scope, open, "before", 1),
-    around(tx, scope, open, "after", 1),
-    conversationTopics(tx, chain, [open.conversationId]),
-  ]);
+  open: TurnView,
+): Promise<ConversationContext | null> {
+  if (open.conversationKey === null) return null;
   const { available } = await conversationOmissionKinds(tx, chain);
-  const facts = topics.get(open.conversationId);
-  if (facts === undefined) {
-    throw new Error(`conversation ${open.conversationId} has no topics`);
-  }
-  const times = (d: Date | string | null): string | null =>
-    d === null ? null : new Date(d).toISOString();
+  const facts = (
+    await conversationFacts(tx, chain, [open.conversationKey], available)
+  ).get(open.conversationKey);
+  if (facts === undefined) return null;
+  const at = facts.turns.findIndex((t) => t.ref === open.ref);
+  const starts = facts.turns.flatMap((t) =>
+    t.turn.startedAt === null ? [] : [Date.parse(t.turn.startedAt)],
+  );
+  const ends = facts.turns.flatMap((t) =>
+    t.turn.endedAt === null ? [] : [Date.parse(t.turn.endedAt)],
+  );
+  const first = starts.length === 0 ? null : Math.min(...starts);
   return {
-    turnCount: totals?.turnCount ?? 1,
-    position: (totals?.before ?? 0) + 1,
-    prevTurnRef: before[0]?.ref ?? null,
-    nextTurnRef: after[0]?.ref ?? null,
-    startedAt: times(totals?.startedAt ?? null),
-    endedAt: times(totals?.endedAt ?? null),
-    firstSeen: firstSeen.toISOString(),
-    topics: facts,
-    title,
+    turnCount: facts.turns.length,
+    position: at + 1,
+    prevTurnRef: facts.turns[at - 1]?.ref ?? null,
+    nextTurnRef: facts.turns[at + 1]?.ref ?? null,
+    startedAt: first === null ? null : new Date(first).toISOString(),
+    endedAt:
+      ends.length === 0 ? null : new Date(Math.max(...ends)).toISOString(),
+    firstSeen: iso(open.turn.startedAt) ?? new Date(first ?? 0).toISOString(),
+    topics: facts.topics,
+    title: facts.title,
     omissionsByKind: omissionCountsOf(
       new Set(available),
-      counts.get(open.conversationId),
+      conversationCounts(facts),
     ),
   };
 }
@@ -143,28 +62,25 @@ export async function conversationContext(
 export async function turnNeighbours(
   tx: TenantTx,
   chain: LedgerContext,
-  open: OpenTurn,
+  open: TurnView,
   radius: number,
 ): Promise<TurnSummary[]> {
-  const scope = inConversation(chain, open);
-  const [[self], beforeRows, afterRows, { available }] = await Promise.all([
-    tx
-      .select()
-      .from(turn)
-      .where(and(scope, eq(turn.id, open.id))),
-    around(tx, scope, open, "before", radius),
-    around(tx, scope, open, "after", radius),
-    conversationOmissionKinds(tx, chain),
-  ]);
-  const rows = [...beforeRows.reverse(), ...(self ? [self] : []), ...afterRows];
-  const counts = await turnOmissionCounts(
-    tx,
-    chain,
-    rows.map((r) => r.id),
-    available,
-  );
+  if (open.conversationKey === null) return [];
+  const { available } = await conversationOmissionKinds(tx, chain);
+  const facts = (
+    await conversationFacts(tx, chain, [open.conversationKey], available)
+  ).get(open.conversationKey);
+  if (facts === undefined) return [];
+  const at = facts.turns.findIndex((t) => t.ref === open.ref);
   const kinds = new Set(available);
-  return rows.map((r) =>
-    toTurnSummary(r, omissionCountsOf(kinds, counts.get(r.id))),
-  );
+  return facts.turns
+    .map((t, n) => ({ t, n }))
+    .filter(({ n }) => Math.abs(n - at) <= radius)
+    .map(({ t, n }) =>
+      toTurnSummary(
+        t,
+        n + 1,
+        omissionCountsOf(kinds, countsByKind(facts.omissions.get(t.ref) ?? [])),
+      ),
+    );
 }

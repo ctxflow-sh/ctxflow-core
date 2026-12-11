@@ -1,11 +1,11 @@
 /**
  * Never retrieved (M13 T3): the live chunks of the index that no agent retrieved in a range, by
- * document or by chunk. Read at query time from the functions `live_chunk_in_range`,
- * `retrieved_chunk_ref` (migration 0035, over `chunk_interval` and `consulted_item`): no table and
- * no cache. Ids, versions and counts only, never content. Pure function of the database: the
+ * document or by chunk. Read at query time from the chunk events (`chunkEvents`, with the
+ * live stretches of a chunk worked out by window functions) and the retrieved items
+ * (`span_document` of the tool spans of the range): no table and no cache. Ids, versions and counts only, never content. Pure function of the database: the
  * caller opens the tenant transaction (`withTenant`, with the project).
  */
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import {
   S4_UNLOCK,
@@ -28,11 +28,12 @@ import {
   missingSignalsReason,
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
-import { environmentSignal } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { sourceTitles } from "./display-facts";
+import { chunkEvents } from "./index-events";
+import { spanWindowFilters } from "./slice";
 import { withoutJit } from "./lineage";
 import { presentSignals } from "./metrics";
 
@@ -48,34 +49,34 @@ function ratioOrNull(numerator: number, denominator: number): Ratio | null {
   return denominator === 0 ? null : ratio(numerator, denominator);
 }
 
-/** The five arguments of the SQL functions of the view. */
-function fnArgs(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
-  return sql`${chain.tenantId}, ${chain.projectId}, ${chain.environmentId},
-    ${query.from ?? null}::timestamptz, ${query.to ?? null}::timestamptz`;
-}
+/** Retrieval calls the S4 coverage looks at: the newest ones, so the read never scans the environment. */
+const S4_COVERAGE_CALLS = 1000;
 
-/** Coverage of S4 over the whole environment (the signal row keeps no time series). */
+/**
+ * Coverage of S4 over the newest {@link S4_COVERAGE_CALLS} retrieval or rerank calls of the
+ * environment (a client and server pair once): calls with an identified item,
+ * over calls. Narrowed to the newest spans of those kinds, then counted.
+ */
 async function readS4Coverage(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<Ratio | null> {
-  const [row] = await tx
-    .select({
-      num: environmentSignal.coverageNum,
-      den: environmentSignal.coverageDen,
-    })
-    .from(environmentSignal)
-    .where(
-      and(
-        eq(environmentSignal.tenantId, chain.tenantId),
-        eq(environmentSignal.projectId, chain.projectId),
-        eq(environmentSignal.environmentId, chain.environmentId),
-        eq(environmentSignal.signal, "S4"),
-      ),
-    );
-  return row === undefined || row.num === null || row.den === null
+  const [row] = await tx.execute<{ num: string; den: string }>(sql`
+    with recent as (
+      select s.id, coalesce(s.pair_id, s.trace_id || '/' || s.span_id) as call_key
+      from span s
+      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId} and s.tool_kind in ('retrieval', 'rerank')
+      order by s.received_at desc limit ${S4_COVERAGE_CALLS}),
+    calls as (
+      select r.call_key, bool_or(exists (
+        select 1 from span_document d where d.span_id = r.id
+          and d.identified)) as identified
+      from recent r group by r.call_key)
+    select (count(*) filter (where identified))::text as num, count(*)::text as den from calls`);
+  return row === undefined
     ? null
-    : ratioOrNull(row.num, row.den);
+    : ratioOrNull(Number(row.num), Number(row.den));
 }
 
 const iso = (value: string | Date): string => new Date(value).toISOString();
@@ -108,35 +109,56 @@ const isRow = <T extends { key: string | null }>(
  * CTEs shared by both levels, each evaluated once: `live` (live chunks of the range, each with
  * `retrieved`: its chunk id was retrieved, and `doc_retrieved`: a retrieved item declares its
  * `source_id`) and `guard` (retrieved ids and how many are chunk ids of the index).
+ *
+ * `live0` is the live stretches of the chunk events up to `to`: an event starts a stretch when it
+ * is not a delete and the event before it is (or there is none); a stretch counts when it crosses
+ * the range and is not empty. `seen0` is the chunk items the tool spans of the range returned.
+ * An item read by its text hash (the id did not match) is not resolved to a chunk.
  */
 function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
+  const from = query.from ?? null;
+  const to = query.to ?? null;
+  const window = sql.join(spanWindowFilters(chain, query), sql` and `);
   return sql`
-    live0 as materialized (select * from live_chunk_in_range(${fnArgs(chain, query)})),
-    seen0 as materialized (select * from retrieved_chunk_ref(${fnArgs(chain, query)})),
-    seen as (select distinct item_ref from seen0),
-    -- A document is retrieved when a retrieved item declares it, or, for chunks the pipeline wrote,
-    -- when a retrieved chunk of it carries that source (the read side has ids, not C1).
-    seen_src as (
-      select source_id from seen0 where source_id is not null
-      union
-      select l.source_id from live0 l
-      where l.source_id is not null
-        and exists (select 1 from seen s where s.item_ref = l.chunk_id)
-        and exists (select 1 from index_event p
-                    where p.tenant_id = ${chain.tenantId} and p.project_id = ${chain.projectId}
-                      and p.environment_id = ${chain.environmentId}
-                      and p.chunk_id = l.chunk_id and p.origin = 'pipeline')),
-    idx as (
-      select distinct e.chunk_id from index_event e
-      where e.tenant_id = ${chain.tenantId} and e.project_id = ${chain.projectId}
-        and e.environment_id = ${chain.environmentId}
-        and (e.origin = 'pipeline'
-             or not (select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})))),
+    ev as materialized (${chunkEvents(chain, { upTo: to })}),
+    ev0 as (
+      select e.index_name, e.chunk_id, e.observed_at as valid_from, e.seq, e.pos,
+             e.source_id, e.source_version,
+             case when e.op <> 'delete' and coalesce(lag(e.op = 'delete') over w, true)
+                  then e.observed_at end as stretch_mark,
+             (e.op <> 'delete'
+              and (lead(e.observed_at) over w is null or lead(e.observed_at) over w > e.observed_at)
+              and (${to}::timestamptz is null or e.observed_at < ${to}::timestamptz)
+              and (${from}::timestamptz is null or lead(e.observed_at) over w is null
+                   or lead(e.observed_at) over w > ${from}::timestamptz)) as q
+      from ev e
+      window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.seq, e.pos)),
+    ev1 as (
+      select ev0.*, max(ev0.stretch_mark) over w as stretch_start,
+             coalesce(bool_or(ev0.q) over (w rows between 1 following and unbounded following), false) as later_q
+      from ev0
+      window w as (partition by ev0.index_name, ev0.chunk_id order by ev0.valid_from, ev0.seq, ev0.pos)),
+    live0 as materialized (
+      select index_name, chunk_id, source_id, source_version, stretch_start as in_index_since
+      from ev1 where q and not later_q),
+    seen0 as materialized (
+      select distinct d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
+      from span
+      join span_document d on d.span_id = span.id
+      where ${window} and (span.tool_name is not null or span.tool_kind is not null)
+        and d.kind = 'chunk'),
+    seen as materialized (select distinct item_ref from seen0),
+    -- A document is retrieved when a retrieved item declares its source_id: it counts as retrieved in
+    -- full, so all its chunks leave the never-retrieved list. A retrieved chunk that declares no
+    -- source_id retrieves only itself.
+    seen_src as materialized (
+      select source_id from seen0 where source_id is not null),
+    idx as materialized (select distinct chunk_id from ev),
     live as (
       select l.*,
-        exists (select 1 from seen s where s.item_ref = l.chunk_id) as retrieved,
+        (l.chunk_id in (select item_ref from seen)) as retrieved,
         (l.source_id is not null
-          and exists (select 1 from seen_src s where s.source_id = l.source_id)) as doc_retrieved
+          and l.source_id in (select source_id from seen_src)) as doc_retrieved
       from live0 l),
     guard as (
       select count(*)::int as retrieved, (count(i.chunk_id))::int as matched

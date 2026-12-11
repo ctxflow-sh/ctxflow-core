@@ -1,7 +1,7 @@
 /**
  * Data views of an environment (M13 T2): index health and source freshness, computed at read time
- * from the observer events (`index_event`, `source_event`, signals S9 and S10) with the views of
- * migrations 0030 (`chunk_interval`) and 0034 (`source_change_lag`). A figure whose signal is
+ * from the chunk and source events of `span` (`index-events.ts`: the ingestion's write, delete and
+ * parse spans, and the observer's `obs_*` rows), signals S9 and S10. A figure whose signal is
  * missing is `unavailable` with the signal that unlocks it, never 0. Pure functions of the
  * database: the caller opens the tenant transaction (`withTenant`, with the project).
  *
@@ -18,14 +18,12 @@ import {
   OBSERVER_DOCS,
   appliedRange,
   available,
-  partial,
   ratioOf,
   unavailable,
   type DailyChange,
   type DailyChanges,
   type DataViewQuery,
   type Figure,
-  type IdMode,
   type IdStabilityRow,
   type IndexCoverage,
   type IndexHealth,
@@ -49,6 +47,15 @@ import { presentSignals } from "./metrics";
 import { withoutJit } from "./lineage";
 import { sourceTitles, sourceVersions, versionFactsOf } from "./display-facts";
 import type { LedgerContext } from "../ledger";
+import { chainFilter } from "../trace/sql";
+import {
+  chunkEvents,
+  isoSql,
+  pipelineWins,
+  recordWrites,
+  sourceEvents,
+} from "./index-events";
+import { spanWindowFilters } from "./slice";
 import type { TenantTx } from "../utils/tenant";
 
 const DAY_MS = 86_400_000;
@@ -57,22 +64,8 @@ const DEFAULT_SERIES_DAYS = 30;
 /** Longest series the page draws (one bar per day). */
 const MAX_SERIES_DAYS = 366;
 
-/** The chain key of an observer table or view, as a filter on `alias`. */
-export function chainFilter(alias: string, chain: LedgerContext): SQL {
-  const a = sql.raw(alias);
-  return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
-}
-
-/** The chain key of an event table or view; the pipeline's events win over the observer's (ADR-013). */
-function eventFilter(alias: string, chain: LedgerContext): SQL {
-  const a = sql.raw(alias);
-  return sql`${chainFilter(alias, chain)} and (${a}.origin = 'pipeline' or not (select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})))`;
-}
-
 /** `timestamptz` column as an ISO 8601 UTC string (microseconds kept). */
-function iso(column: string): SQL {
-  return sql`to_char(${sql.raw(column)} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-}
+const iso = isoSql;
 
 const timestamp = z.string().min(1);
 const count = z.number().int();
@@ -99,9 +92,10 @@ const eventKindsRow = z.object({
 
 /**
  * The signals of the environment as the document views read them. S10 has no type, but a
- * `record` event gives it too: the sources and the lag are about documents, so S10 counts here
- * only when a `document` event exists, or when S10 is there and no `record` event is (the same
- * rule as `has_s10` for a document item in SQL, 6-1 T14).
+ * `record` write gives it too: the sources and the lag are about documents, so S10 counts here
+ * only when a document event exists (a source read or a document delete of an ingestion),
+ * or when S10 is there and no record write is (the same rule as `has_s10` for a document item in
+ * SQL, 6-1 T14).
  */
 async function documentSignals(
   tx: TenantTx,
@@ -110,8 +104,11 @@ async function documentSignals(
   const present = await presentSignals(tx, chain);
   const [row] = (
     await tx.execute(sql`
-      select exists (select 1 from source_event e where ${chainFilter("e", chain)} and e.kind = 'document') as has_document,
-             exists (select 1 from source_event e where ${chainFilter("e", chain)} and e.kind = 'record') as has_record`)
+      select exists (
+               select 1 from span s where ${chainFilter("s", chain)}
+                 and s.step_kind in ('parse', 'delete') and nullif(s.step_source_id, '') is not null) as has_document,
+             exists (select 1 from span_artifact_ref r
+                     where ${chainFilter("r", chain)} and r.artifact_kind = 'record') as has_record`)
   ).map((r) => eventKindsRow.parse(r));
   if (row === undefined) return present;
   if (row.has_document || (present.has("S10") && !row.has_record)) {
@@ -151,15 +148,18 @@ async function readCoverage(
   chain: LedgerContext,
   at: string,
 ): Promise<IndexHealth["coverage"]> {
+  // The last event of each chunk before `at`: the chunk is live when it is not a delete.
   const rows = await tx.execute(sql`
-    select ci.index_name, min(ci.level) as level, count(*)::int as live,
-           (count(*) filter (where nullif(ci.source_id, '') is not null
-                               and nullif(ci.source_version, '') is not null))::int as covered
-    from chunk_interval ci
-    where ${eventFilter("ci", chain)} and not ci.deleted
-      and ci.valid_from < ${at}::timestamptz
-      and (ci.valid_to is null or ci.valid_to >= ${at}::timestamptz)
-    group by ci.index_name order by ci.index_name`);
+    with last as (
+      select distinct on (e.index_name, e.chunk_id) e.index_name, e.op, e.level,
+             e.source_id, e.source_version
+      from (${chunkEvents(chain, { upTo: at })}) e
+      order by e.index_name, e.chunk_id, e.observed_at desc, e.seq desc, e.pos desc)
+    select index_name, min(level) as level, count(*)::int as live,
+           (count(*) filter (where source_id is not null and source_version is not null))::int as covered
+    from last
+    where op <> 'delete'
+    group by index_name order by index_name`);
   const parsed = rows.map((r) => coverageRow.parse(r));
   const indexes: IndexCoverage[] = parsed.map((row) => ({
     indexName: row.index_name,
@@ -178,116 +178,12 @@ async function readCoverage(
   return { indexes, total: available(ratioOf(covered, live)) };
 }
 
-const NO_REINGEST =
-  "No re-ingestion of an unchanged version in this period: there is nothing to compare.";
-const N1_STABILITY =
-  "Without text hashes a text change with the same version cannot be told apart. The figure can be too high.";
+const OBSERVER_NOT_READ =
+  "Computed from the polls of an observer, which no instrumentation sends today: the figure is not read from the spans.";
 
-const stabilityRow = z.object({
-  mode: z.enum(["default", "deterministic", "unknown"]),
-  total: count,
-  kept: count,
-  n1: z.boolean(),
-});
-
-/**
- * M2. The observer diffs snapshots, so a chunk that keeps its `chunk_id` through a re-ingestion
- * emits no event (or an `update` when its content changed): only the chunks whose id changes
- * show up, as a `delete` and an `insert`. Those pairs only DETECT the re-ingested group: a
- * `delete` and an `insert` (at or after it, within two polls) of the same index, `source_id`,
- * `source_version` and `text_hash`; the delete takes its C1 and hash from the previous event of
- * its chunk. For each group (and `id_mode` of the insert), with `t0` the first paired delete and
- * `t1` the last paired insert: the denominator is the chunks of that source version live just
- * before `t0`; the numerator is those still live after `t1` with the same `chunk_id` and the same
- * C1 and `text_hash` (no event, or an `update` that kept them: the observer's `update` carries the full C1 and hash of the chunk, so a cleared value is a change). Only chunks of the group's `id_mode` count. `resync` baselines are not
- * ingestions. At N1 there is no hash: the pair is matched on the version alone (`partial`).
- */
-async function readIdStability(
-  tx: TenantTx,
-  chain: LedgerContext,
-  from: string | null,
-  to: string,
-): Promise<IdStabilityRow[]> {
-  const rows = await tx.execute(sql`
-    with dels as (
-      select d.index_name, d.observed_at, d.poll_interval_s, d.level,
-             coalesce(d.source_id, p.source_id) as sid,
-             coalesce(d.source_version, p.source_version) as sver,
-             coalesce(d.text_hash, p.text_hash) as thash
-      from index_event d
-      left join lateral (
-        select q.source_id, q.source_version, q.text_hash from index_event q
-        where ${eventFilter("q", chain)} and q.index_name = d.index_name
-          and q.chunk_id = d.chunk_id and (q.observed_at, q.id) < (d.observed_at, d.id)
-        order by q.observed_at desc, q.id desc limit 1) p on true
-      where ${eventFilter("d", chain)} and d.op = 'delete' and not d.resync
-        and d.observed_at < ${to}::timestamptz
-        and (${from}::timestamptz is null or d.observed_at >= ${from}::timestamptz)),
-    grp as (
-      select d.index_name, d.sid, d.sver,
-             case when i.id_mode in ('default', 'deterministic') then i.id_mode
-                  else 'unknown' end as mode,
-             min(d.observed_at) as t0, max(i.observed_at) as t1,
-             bool_or(d.level = 'N1' or i.level = 'N1') as n1
-      from dels d
-      join lateral (
-        select e.observed_at, e.level, e.id_mode from index_event e
-        where ${eventFilter("e", chain)} and e.op = 'insert' and not e.resync
-          and e.source_id = d.sid and e.source_version = d.sver
-          and e.index_name = d.index_name and e.text_hash is not distinct from d.thash
-          and e.observed_at >= d.observed_at
-          and e.observed_at <= d.observed_at + make_interval(secs => 2 * coalesce(d.poll_interval_s, 0))
-          and e.observed_at < ${to}::timestamptz) i on true
-      group by 1, 2, 3, 4),
-    kept as (
-      select g.mode, g.n1,
-             (a.op <> 'delete' and a.source_id is not distinct from b.source_id
-              and a.source_version is not distinct from b.source_version
-              and a.text_hash is not distinct from b.text_hash) as kept
-      from grp g
-      cross join lateral (
-        select distinct e.chunk_id from index_event e
-        where ${eventFilter("e", chain)} and e.index_name = g.index_name
-          and e.source_id = g.sid and e.source_version = g.sver
-          and e.observed_at < g.t0) c
-      cross join lateral (
-        select q.op, q.source_id, q.source_version, q.text_hash, q.id_mode from index_event q
-        where ${eventFilter("q", chain)} and q.index_name = g.index_name
-          and q.chunk_id = c.chunk_id and q.observed_at < g.t0
-        order by q.observed_at desc, q.id desc limit 1) b
-      cross join lateral (
-        select q.op, q.source_id, q.source_version, q.text_hash from index_event q
-        where ${eventFilter("q", chain)} and q.index_name = g.index_name
-          and q.chunk_id = c.chunk_id and q.observed_at <= g.t1
-        order by q.observed_at desc, q.id desc limit 1) a
-      where b.op <> 'delete' and b.source_id = g.sid and b.source_version = g.sver
-        and case when b.id_mode in ('default', 'deterministic') then b.id_mode
-                 else 'unknown' end = g.mode)
-    select mode, count(*)::int as total, (count(*) filter (where kept))::int as kept,
-           bool_or(n1) as n1
-    from kept group by mode`);
-  const byMode = new Map(
-    rows.map((r) => {
-      const row = stabilityRow.parse(r);
-      return [row.mode, row] as const;
-    }),
-  );
-  const modes: IdMode[] = ["default", "deterministic"];
-  if (byMode.has("unknown")) modes.push("unknown");
-  return modes.map((idMode) => {
-    const row = byMode.get(idMode);
-    if (row === undefined) {
-      return { idMode, stability: unavailable<Ratio>(NO_REINGEST, null) };
-    }
-    const ratio = ratioOf(row.kept, row.total);
-    return {
-      idMode,
-      stability: row.n1
-        ? partial(ratio, N1_STABILITY, N2_UNLOCK, OBSERVER_DOCS.S9)
-        : available(ratio),
-    };
-  });
-}
+/** M2 needs the history of each chunk of an observer; it is not read from the spans. */
+const idStability = (): Figure<IdStabilityRow[]> =>
+  unavailable<IdStabilityRow[]>(OBSERVER_NOT_READ, N2_UNLOCK, OBSERVER_DOCS.S9);
 
 const dailyRow = z.object({
   day: z.string(),
@@ -325,18 +221,24 @@ async function readDaily(
 ): Promise<Figure<DailyChanges>> {
   const win = seriesWindow(query, now);
   const rows = await tx.execute(sql`
-    -- A pipeline write is stored as an insert: it is an update when the chunk had an event before.
-    with d as (
+    -- A pipeline write is an insert: it is an update when the chunk had an event before it. The
+    -- history up to the end of the window is read once and each chunk's events go through one
+    -- window pass; only the events inside the window are counted. (A semi-join of the chunks of
+    -- the window against this CTE is planned as a nested loop over CTE scans, quadratic.)
+    with allh as materialized (
+      select e.index_name, e.chunk_id, e.observed_at, e.seq, e.pos, e.op, e.resync, e.origin
+      from (${chunkEvents(chain, { upTo: win.to.toISOString(), keys: false })}) e),
+    h as materialized (
+      select e.*, (lag(e.op) over (partition by e.index_name, e.chunk_id
+                                   order by e.observed_at, e.seq, e.pos)) is not null as had_prior
+      from allh e),
+    d as (
       select e.observed_at,
-             case when e.origin = 'pipeline' and e.op = 'insert' and exists (
-                    select 1 from index_event p
-                    where ${eventFilter("p", chain)} and p.index_name = e.index_name
-                      and p.chunk_id = e.chunk_id and (p.observed_at, p.id) < (e.observed_at, e.id))
+             case when e.origin = 'pipeline' and e.op = 'insert' and e.had_prior
                   then 'update' else e.op end as op,
              e.resync
-      from index_event e
-      where ${eventFilter("e", chain)}
-        and e.observed_at >= ${win.from.toISOString()}::timestamptz
+      from h e
+      where e.observed_at >= ${win.from.toISOString()}::timestamptz
         and e.observed_at < ${win.to.toISOString()}::timestamptz)
     select to_char(e.observed_at at time zone 'UTC', 'YYYY-MM-DD') as day,
            (count(*) filter (where e.op = 'insert' and not e.resync))::int as inserts,
@@ -389,103 +291,13 @@ async function readDaily(
   });
 }
 
-const lagRow = z.object({
-  measured: count,
-  pending: count,
-  unmeasurable: count,
-  median_s: z.number().nullable(),
-  p95_s: z.number().nullable(),
-  max_s: z.number().nullable(),
-  oldest_pending_s: z.number().nullable(),
-  uncertainty_s: z.number().nullable(),
-});
-
 const PIPELINE_LAG =
   "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated.";
 
-/** True when the environment has pipeline events: they win over the observer's (ADR-013). */
-async function pipelineWins(
-  tx: TenantTx,
-  chain: LedgerContext,
-): Promise<boolean> {
-  const [row] = await tx.execute<{ wins: boolean }>(
-    sql`select env_has_pipeline(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}) as wins`,
-  );
-  return row?.wins === true;
-}
-
-/**
- * Lag source to index of the source changes in the range (view `source_change_lag`): median, p95
- * (linear interpolation between the measured lags), max, how many were measured, how many are
- * still pending, and the largest uncertainty. A change at N1 is not measured and never
- * approximated.
- */
-async function readLag(
-  tx: TenantTx,
-  chain: LedgerContext,
-  from: string | null,
-  to: string,
-): Promise<Figure<LagStats>> {
-  if (await pipelineWins(tx, chain)) return unavailable(PIPELINE_LAG, null);
-  const [row] = (
-    await tx.execute(sql`
-    -- Materialized: inlined, the view would run its probes again for every aggregate.
-    with l as materialized (
-      select * from source_change_lag l
-      where ${chainFilter("l", chain)} and l.changed_at < ${to}::timestamptz
-        and (${from}::timestamptz is null or l.changed_at >= ${from}::timestamptz))
-    select
-      (count(*) filter (where measurable and matched_at is not null
-                          and matched_at < ${to}::timestamptz))::int as measured,
-      (count(*) filter (where measurable and (matched_at is null
-                          or matched_at >= ${to}::timestamptz)))::int as pending,
-      (count(*) filter (where not measurable))::int as unmeasurable,
-      (percentile_cont(0.5) within group (order by lag_s)
-         filter (where measurable and matched_at < ${to}::timestamptz))::float8 as median_s,
-      (percentile_cont(0.95) within group (order by lag_s)
-         filter (where measurable and matched_at < ${to}::timestamptz))::float8 as p95_s,
-      (max(lag_s) filter (where measurable and matched_at < ${to}::timestamptz))::float8 as max_s,
-      (extract(epoch from ${to}::timestamptz
-         - min(changed_at) filter (where measurable and (matched_at is null
-                                    or matched_at >= ${to}::timestamptz))))::float8
-        as oldest_pending_s,
-      (max(uncertainty_s) filter (where measurable and matched_at < ${to}::timestamptz))::float8
-        as uncertainty_s
-    from l`)
-  ).map((r) => lagRow.parse(r));
-  if (
-    row === undefined ||
-    row.measured + row.pending + row.unmeasurable === 0
-  ) {
-    return unavailable("No source change in this range.", null);
-  }
-  if (row.measured + row.pending === 0) {
-    return unavailable(
-      "Lag needs content hashes on both sides (the source read and the chunks declare ctxflow.source_hash): it is not measured without them, and it is not approximated.",
-      N2_UNLOCK,
-      OBSERVER_DOCS.S10,
-    );
-  }
-  const stats: LagStats = {
-    medianS: row.median_s,
-    p95S: row.p95_s,
-    maxS: row.max_s,
-    measured: row.measured,
-    pending: {
-      count: row.pending,
-      oldestAgeS: row.pending > 0 ? row.oldest_pending_s : null,
-    },
-    uncertaintyS: row.uncertainty_s ?? 0,
-  };
-  if (row.unmeasurable === 0) return available(stats);
-  const changes = row.unmeasurable === 1 ? "change" : "changes";
-  return partial(
-    stats,
-    `${row.unmeasurable} source ${changes} cannot be measured: lag needs content hashes on both sides.`,
-    N2_UNLOCK,
-    OBSERVER_DOCS.S10,
-  );
-}
+const lag = (pipeline: boolean): Figure<LagStats> =>
+  pipeline
+    ? unavailable<LagStats>(PIPELINE_LAG, null)
+    : unavailable<LagStats>(OBSERVER_NOT_READ, N2_UNLOCK, OBSERVER_DOCS.S10);
 
 /**
  * Health of the index of the environment `chain`: C1 coverage of the live chunks, ID stability,
@@ -497,6 +309,7 @@ export async function indexHealth(
   query: DataViewQuery,
 ): Promise<IndexHealth> {
   await withoutJit(tx);
+  const pipeline = await pipelineWins(tx, chain);
   const present = await documentSignals(tx, chain);
   const now = new Date();
   const asOf = query.to === undefined ? now : new Date(query.to);
@@ -516,17 +329,13 @@ export async function indexHealth(
     };
   }
   const noSource = missingSignals(["S10"], present);
-  const from = query.from ?? null;
   const to = asOf.toISOString();
   return {
     ...base,
     coverage: await readCoverage(tx, chain, to),
-    idStability: available(await readIdStability(tx, chain, from, to)),
+    idStability: idStability(),
     daily: await readDaily(tx, chain, query, now),
-    lag:
-      noSource === null
-        ? await readLag(tx, chain, from, to)
-        : na<LagStats>(noSource),
+    lag: noSource === null ? lag(pipeline) : na<LagStats>(noSource),
   };
 }
 
@@ -577,7 +386,8 @@ function decodeSourcesCursor(cursor: string): { offset: number; asOf: Date } {
 
 /**
  * The sources as of `at`: one row per (`source_name`, `source_id`) with its last event, the last
- * change (not a `resync`), and, when the index is observed, the chunks it holds live (proposal 7).
+ * change (not a `resync`), and, when the index is observed, the chunks it holds live for its
+ * current version. A source only the index names (chunks written with no read of it) is a row too.
  * Sorted: deleted with live chunks, index behind, then the newest change.
  */
 function sourcesQuery(
@@ -586,50 +396,93 @@ function sourcesQuery(
   at: string,
   hasIndex: boolean,
 ): SQL {
+  const chunks = hasIndex
+    ? chunkEvents(chain, { upTo: at })
+    : sql`select null::text as index_name, null::text as chunk_id, null::text as op, null::timestamptz as observed_at,
+                 null::bigint as seq, null::int as pos, null::text as origin, null::text as source_id,
+                 null::text as source_version, null::text as source_hash where false`;
   return sql`
-    with ev as (
-      -- chg: the event changed something. An observer event always did; a pipeline read does
-      -- when its version or hash differs from the read before it (it reads on every run).
+    with src as materialized (
+      select e.* from (${sourceEvents(chain)}) e
+      where e.kind = 'document' and e.observed_at < ${at}::timestamptz),
+    -- The chunks live at the instant: the last event of each chunk before it, if not a delete.
+    cl as materialized (
+      select distinct on (c.index_name, c.chunk_id) c.*
+      from (${chunks}) c
+      order by c.index_name, c.chunk_id, c.observed_at desc, c.seq desc, c.pos desc),
+    -- Sources only the index knows: chunks written directly, with no read of their source. The
+    -- keys are those of the index coverage (the chunk span, else the write). One event per
+    -- (index, source, version, hash), at the first write of that version.
+    direct as materialized (
+      select c.seq, 0 as pos, 'pipeline'::text as origin, c.index_name as source_name,
+             c.source_id, 'document'::text as kind, 'update'::text as op,
+             c.source_version as version, c.source_hash,
+             case when c.source_hash is null then 'N1' else 'N2' end as level,
+             c.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
+             false as resync
+      from (select distinct on (c.index_name, c.source_id, c.source_version, c.source_hash) c.*
+            from cl c
+            where c.op <> 'delete' and c.source_id is not null
+              and not exists (select 1 from src x where x.source_id = c.source_id)
+            order by c.index_name, c.source_id, c.source_version, c.source_hash,
+                     c.observed_at, c.seq, c.pos) c),
+    ev as materialized (
+      -- chg: the event changed something: a pipeline read does when its version or hash differs
+      -- from the read before it (it reads on every run).
       select e.*,
-             (e.origin <> 'pipeline'
-              or (e.version, e.source_hash, e.op = 'delete') is distinct from
+             ((e.version, e.source_hash, e.op = 'delete') is distinct from
                  (lag(e.version) over w, lag(e.source_hash) over w, lag(e.op = 'delete') over w)) as chg
-      from source_event e
-      where ${eventFilter("e", chain)} and e.kind = 'document'
-        and e.observed_at < ${at}::timestamptz
-      window w as (partition by e.source_name, e.source_id order by e.observed_at, e.id)),
-    last as (
+      from (select * from src union all select * from direct) e
+      window w as (partition by e.source_name, e.source_id order by e.observed_at, e.seq)),
+    last as materialized (
       select distinct on (source_name, source_id) source_name, source_id, op, version,
              source_hash, level, origin
-      from ev order by source_name, source_id, observed_at desc, id desc),
-    agg as (
+      from ev order by source_name, source_id, observed_at desc, seq desc),
+    agg as materialized (
       select source_name, source_id, min(observed_at) as first_obs,
              max(observed_at) filter (where not resync and chg) as last_changed,
              coalesce(bool_or(not resync and chg and (${from}::timestamptz is null
                                               or observed_at >= ${from}::timestamptz)), false)
                as changed
       from ev group by source_name, source_id),
-    live as (
+    live as materialized (
       select ci.source_id, count(*)::int as chunks,
              array_agg(distinct ci.source_hash) filter (where ci.source_hash is not null) as hashes,
              coalesce(bool_or(ci.source_hash is null), false) as any_null,
              -- Chunks only the pipeline wrote: it emits no delete for a chunk a re-ingestion
              -- replaced, so "up to date" is the newest write against the version read.
              bool_and(ci.origin = 'pipeline') as all_pipeline,
-             (array_agg(ci.source_hash order by ci.valid_from desc, ci.event_id desc))[1]
+             (array_agg(ci.source_hash order by ci.observed_at desc, ci.seq desc))[1]
                as newest_hash,
-             (array_agg(ci.source_version order by ci.valid_from desc, ci.event_id desc))[1]
+             (array_agg(ci.source_version order by ci.observed_at desc, ci.seq desc))[1]
                as newest_version
-      from chunk_interval ci
-      where ${hasIndex}::boolean and ${eventFilter("ci", chain)} and not ci.deleted
-        and ci.source_id is not null
-        and ci.valid_from < ${at}::timestamptz
-        and (ci.valid_to is null or ci.valid_to >= ${at}::timestamptz)
+      from cl ci
+      where ci.op <> 'delete' and ci.source_id is not null
       group by ci.source_id),
+    -- The live chunks of the version the source has now: the same hash, else the same version.
+    live_v as materialized (
+      select ci.source_id, ci.source_version, ci.source_hash, count(*)::int as n
+      from cl ci
+      where ci.op <> 'delete' and ci.source_id is not null
+      group by 1, 2, 3),
+    cur as materialized (
+      select l.source_name, l.source_id, sum(g.n)::int as n
+      from last l
+      join live_v g on g.source_id = l.source_id
+        and case when l.source_hash is not null and g.source_hash is not null
+                   then g.source_hash = l.source_hash
+                 when l.version is not null and l.version <> 'unversioned'
+                      and g.source_version is not null and g.source_version <> 'unversioned'
+                   then g.source_version = l.version
+                 else true end
+      group by 1, 2),
     s as (
       select l.source_name, l.source_id, l.op, l.version, l.source_hash as hash, l.level,
              a.first_obs, a.last_changed, a.changed,
-             coalesce(v.chunks, 0) as chunks,
+             -- The chunks of the version the source has now; the index still holds an older version of
+             -- a source it is behind on, so those are the chunks it has.
+             case when l.op = 'delete' then coalesce(v.chunks, 0)
+                  else coalesce(u.n, v.chunks, 0) end as chunks,
              (l.op = 'delete' and coalesce(v.chunks, 0) > 0) as deleted_indexed,
              case when l.op = 'delete' then coalesce(v.chunks, 0) = 0
                   when not ${hasIndex}::boolean then null
@@ -658,8 +511,9 @@ function sourcesQuery(
                   when v.any_null then 'index_no_hash' end as unknown_why
       from last l
       join agg a using (source_name, source_id)
-      left join live v on v.source_id = l.source_id),
-    ranked as (
+      left join live v on v.source_id = l.source_id
+      left join cur u on u.source_name = l.source_name and u.source_id = l.source_id),
+    ranked as materialized (
       select s.*, row_number() over (
         order by case when s.deleted_indexed then 0 when s.up_to_date is false and s.op <> 'delete'
                       then 1 else 2 end,
@@ -745,21 +599,27 @@ export async function sourceFreshness(
     asOf.toISOString(),
     hasIndex,
   );
-  const [totals] = (
-    await tx.execute(sql`${cte}
+  const offset = cursor?.offset ?? 0;
+  // One statement: the totals and the page read the same materialized `ranked`.
+  const parts = await tx.execute(sql`${cte}
+    select 'totals' as part, to_jsonb(t) as body from (
       select count(*)::int as observed, (count(*) filter (where changed))::int as changed,
              (count(*) filter (where deleted_indexed))::int as deleted_indexed,
              (count(*) filter (where up_to_date is false and op <> 'delete'))::int as behind
-      from ranked`)
-  ).map((r) => totalsRow.parse(r));
-  const offset = cursor?.offset ?? 0;
-  const pageRows = (
-    await tx.execute(sql`${cte}
+      from ranked) t
+    union all
+    select 'row', to_jsonb(r) from (
       select rn, source_name, source_id, version, hash, level, op,
              ${iso("last_changed")} as last_changed_at, ${iso("first_obs")} as first_observed_at,
              chunks, up_to_date, unknown_why, deleted_indexed
-      from ranked where rn > ${offset} order by rn limit ${query.limit + 1}`)
-  ).map((r) => sourceRow.parse(r));
+      from ranked where rn > ${offset} order by rn limit ${query.limit + 1}) r`);
+  const totals = parts
+    .filter((r) => r["part"] === "totals")
+    .map((r) => totalsRow.parse(r["body"]))[0];
+  const pageRows = parts
+    .filter((r) => r["part"] === "row")
+    .map((r) => sourceRow.parse(r["body"]))
+    .sort((x, y) => x.rn - y.rn);
   const page = pageRows.slice(0, query.limit);
   // Display facts: the number of the version the observer last read, in the series the ingestion read.
   const series = await sourceVersions(
@@ -849,9 +709,9 @@ const recordSourceRow = z.object({
  *
  * Both counts are windowed (S7, D18): the range, at most the 30 days before its end; no `from` is
  * the oldest day of that window, no `to` the instant of the cursor. The two counts are not on the
- * same clock: `records` is the records read in the turns of the window (the time of the turn,
- * `coalesce(started_at, ended_at, created_at)`), `written` the records written in it (the
- * `observed_at` of the write event, which also covers an ETL job outside any turn).
+ * same clock: `records` is the records the tool spans received in the window returned (their
+ * `received_at`), `written` the records written in it (the end of the `data-write` span, else its
+ * start, else its `received_at`, which also covers an ETL job outside any turn).
  */
 export async function recordsRead(
   tx: TenantTx,
@@ -859,7 +719,6 @@ export async function recordsRead(
   query: RecordsQuery,
 ): Promise<RecordsRead> {
   const { asOf, offset } = offsetPosition(query.cursor);
-  const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
   const toMs = query.to === undefined ? asOf.getTime() : Date.parse(query.to);
   const floorMs = toMs - MAX_WINDOW_MS;
   const fromMs =
@@ -875,26 +734,22 @@ export async function recordsRead(
   const rows = (
     await tx.execute(sql`
       with reads as (
-        select ci.declared_c1 ->> 'ctxflow.data.source' as data_source,
-               count(distinct ci.item_ref)::int as records
-        from context_item ci
-        join tool_call tc on tc.id = ci.tool_call_id
-        join turn t on t.id = tc.turn_id
-        where ci.tenant_id = ${chain.tenantId} and ci.project_id = ${chain.projectId}
-          and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
-          and nullif(ci.declared_c1 ->> 'ctxflow.data.source', '') is not null
-          and ci.created_at <= ${asOf.toISOString()}::timestamptz
-          and ${occurred} >= ${from}::timestamptz and ${occurred} < ${to}::timestamptz
+        select nullif(d.declared ->> 'ctxflow.data.source', '') as data_source,
+               count(distinct d.item_ref)::int as records
+        from span
+        join span_document d on d.span_id = span.id
+        where ${sql.join(spanWindowFilters(chain, { from, to }), sql` and `)}
+          and span.received_at <= ${asOf.toISOString()}::timestamptz
+          and (span.tool_name is not null or span.tool_kind is not null)
+          and d.kind = 'record'
+          and nullif(d.declared ->> 'ctxflow.data.source', '') is not null
         group by 1
       ), writes as (
         select se.data_source as data_source,
                count(distinct se.source_id)::int as written
-        from source_event se
-        where se.tenant_id = ${chain.tenantId} and se.project_id = ${chain.projectId}
-          and se.environment_id = ${chain.environmentId} and se.kind = 'record'
-          and se.created_at <= ${asOf.toISOString()}::timestamptz
-          and se.data_source is not null
-          and se.observed_at >= ${from}::timestamptz and se.observed_at < ${to}::timestamptz
+        from (${recordWrites(chain)}) se
+        where se.observed_at >= ${from}::timestamptz and se.observed_at < ${to}::timestamptz
+          and se.observed_at <= ${asOf.toISOString()}::timestamptz
         group by 1
       )
       select coalesce(r.data_source, w.data_source) as data_source,
@@ -945,36 +800,33 @@ export async function recordVersions(
   query: RecordVersionsQuery,
 ): Promise<RecordVersionsPage> {
   const { asOf, offset } = offsetPosition(query.cursor);
-  const occurred = sql`coalesce(t.started_at, t.ended_at, t.created_at)`;
   const from = new Date(query.from).toISOString();
   const to = new Date(query.to).toISOString();
   const source = query.source ?? null;
   const rows = (
     await tx.execute(sql`
       with reads as (
-        select ci.item_ref as source_id, ci.declared_c1 ->> 'ctxflow.data.source' as data_source,
-               max(${occurred}) as last_read_at, count(*)::int as reads
-        from context_item ci
-        join tool_call tc on tc.id = ci.tool_call_id
-        join turn t on t.id = tc.turn_id
-        where ci.tenant_id = ${chain.tenantId} and ci.project_id = ${chain.projectId}
-          and ci.environment_id = ${chain.environmentId} and ci.kind = 'record'
-          and ci.created_at <= ${asOf.toISOString()}::timestamptz
-          and ${occurred} >= ${from}::timestamptz and ${occurred} < ${to}::timestamptz
-          and (${source}::text is null or ci.declared_c1 ->> 'ctxflow.data.source' = ${source}::text)
+        select d.item_ref as source_id, nullif(d.declared ->> 'ctxflow.data.source', '') as data_source,
+               max(span.started_at) as last_read_at,
+               count(distinct (span.trace_id, span.span_id, d.rank))::int as reads
+        from span
+        join span_document d on d.span_id = span.id
+        where ${sql.join(spanWindowFilters(chain, { from, to }), sql` and `)}
+          and span.received_at <= ${asOf.toISOString()}::timestamptz
+          and (span.tool_name is not null or span.tool_kind is not null)
+          and d.kind = 'record'
+          and (${source}::text is null or d.declared ->> 'ctxflow.data.source' = ${source}::text)
         group by 1, 2
       ), writes as (
         select distinct on (se.source_id, se.data_source)
                se.source_id, se.data_source, se.record_id, se.version as last_version,
                se.observed_at as last_written_at, se.source_name as writer,
                (count(*) over (partition by se.source_id, se.data_source))::int as writes
-        from source_event se
-        where se.tenant_id = ${chain.tenantId} and se.project_id = ${chain.projectId}
-          and se.environment_id = ${chain.environmentId} and se.kind = 'record'
-          and se.created_at <= ${asOf.toISOString()}::timestamptz
-          and se.observed_at >= ${from}::timestamptz and se.observed_at < ${to}::timestamptz
+        from (${recordWrites(chain)}) se
+        where se.observed_at >= ${from}::timestamptz and se.observed_at < ${to}::timestamptz
+          and se.observed_at <= ${asOf.toISOString()}::timestamptz
           and (${source}::text is null or se.data_source = ${source}::text)
-        order by se.source_id, se.data_source, se.observed_at desc, se.id desc
+        order by se.source_id, se.data_source, se.observed_at desc, se.seq desc
       )
       select coalesce(r.source_id, w.source_id) as source_id,
              coalesce(r.data_source, w.data_source) as data_source,
