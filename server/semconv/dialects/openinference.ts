@@ -16,7 +16,7 @@ import {
   RETRIEVAL_ITEM_SCORES,
   TOOL_KIND,
 } from "../generated.ts";
-import { DERIVED_HASH_PREFIX } from "../../normalize/derived-keys.ts";
+import { DERIVED_HASH_PREFIX } from "../../trace/derived-keys.ts";
 import type { CompatRow, Dialect, Transform } from "./types.ts";
 import { when } from "./types.ts";
 

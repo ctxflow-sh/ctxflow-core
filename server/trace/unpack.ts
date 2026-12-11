@@ -13,9 +13,9 @@
  * `app-call.ts` reads the OTel core keys as a second native input (see there).
  */
 import type { span, spanChunk, spanDocument } from "../db/schema";
-import { declaredRecords } from "../normalize/data-records";
-import { boundKey } from "../normalize/keys";
-import type { Attributes } from "../normalize/types";
+import { declaredRecords } from "./data-records";
+import { boundKey } from "./keys";
+import type { Attributes } from "./types";
 import {
   boundName,
   nonEmpty,
@@ -23,7 +23,7 @@ import {
   statusOfCode,
   stringifyScalars,
   tokenCount,
-} from "../normalize/values";
+} from "./values";
 import { parseDeclaredOperation } from "../../shared/operation-access";
 import { CONVERSATION_TITLE, pickC1, titleOf } from "../semconv";
 import {

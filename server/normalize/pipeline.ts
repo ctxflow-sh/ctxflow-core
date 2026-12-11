@@ -4,8 +4,8 @@
  * is `ingest.upsert` (ids and text hashes), the C1 and C2 keys of a written chunk are on the
  * `ingest.chunk` span of its document. They are joined per trace, by chunk id. Pure.
  */
-import { boundKey } from "./keys";
-import type { IndexEventDraft, PipelineSpanDraft } from "./types";
+import { boundKey } from "../trace/keys";
+import type { IndexEventDraft, PipelineSpanDraft } from "../trace/types";
 
 interface ChunkKeys {
   sourceId?: string;

@@ -20,8 +20,8 @@ import type {
   Condition,
   Transform,
 } from "../semconv/dialects/types";
-import type { Attributes, PayloadAnyValue } from "../normalize/types";
-import { docIndex, nonEmpty, tokenCount } from "../normalize/values";
+import type { Attributes, PayloadAnyValue } from "./types";
+import { docIndex, nonEmpty, tokenCount } from "./values";
 
 /** A span in the `ctxflow.*` namespace, and which dialect gave each attribute that a row added. */
 export interface Canonical {

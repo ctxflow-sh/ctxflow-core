@@ -3,7 +3,7 @@
  * content, it may carry a query or credentials), so the parts that are safe to show are made here,
  * before, and kept as standard attributes. Never the query, the fragment or the userinfo.
  */
-import { DERIVED_URL_SOURCE_KEY } from "../normalize/values";
+import { DERIVED_URL_SOURCE_KEY } from "../trace/values";
 import type { KeyValue } from "./otlp-schema";
 
 /** The safe parts of an absolute URL. `port` is only the explicit one. */

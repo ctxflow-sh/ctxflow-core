@@ -48,8 +48,8 @@ import type {
   VersionRowDraft,
 } from "./artifacts";
 import { unionSeqs } from "./evidence";
-import { sourceKeyOf } from "./keys";
-import { clipUtf8 } from "./values";
+import { sourceKeyOf } from "../trace/keys";
+import { clipUtf8 } from "../trace/values";
 import { deriveSignals } from "./signals";
 import type { TraceEntities } from "./dedup";
 import {
@@ -69,7 +69,7 @@ import {
   type StepDraft,
   type ToolCallDraft,
   type TurnDraft,
-} from "./types";
+} from "../trace/types";
 
 /** Drafts of the aggregate entities, from the new spans of a batch, in `seq` order. */
 export type AggregateEntities = Pick<

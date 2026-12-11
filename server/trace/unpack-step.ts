@@ -11,11 +11,11 @@
  */
 import type { span, spanArtifactPair, spanArtifactRef } from "../db/schema";
 import { parseDeclaredOperation } from "../../shared/operation-access";
-import { declaredRecords } from "../normalize/data-records";
-import { boundKey, boundRef } from "../normalize/keys";
-import { readStepIO } from "../normalize/step-span";
-import type { ArtifactRefDraft, Attributes } from "../normalize/types";
-import { attemptOf, boundName, nonEmpty } from "../normalize/values";
+import { declaredRecords } from "./data-records";
+import { boundKey, boundRef } from "./keys";
+import { readStepIO } from "./step-span";
+import type { ArtifactRefDraft, Attributes } from "./types";
+import { attemptOf, boundName, nonEmpty } from "./values";
 import {
   CHUNKER_VERSION,
   DATA_OPERATION,

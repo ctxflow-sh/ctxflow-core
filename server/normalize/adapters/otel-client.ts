@@ -16,13 +16,13 @@ import {
   type Entities,
   type OperationDraft,
   type Provenance,
-} from "../types";
+} from "../../trace/types";
 import {
   DERIVED_URL_SOURCE_KEY,
   mcpServerName,
   nanoToDate,
   nonEmpty,
-} from "../values";
+} from "../../trace/values";
 import { MODEL_TRANSPORT_OPERATIONS, pairId } from "./otel-genai";
 
 /**

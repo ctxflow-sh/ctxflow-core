@@ -2,7 +2,7 @@
  * Evidence and key helpers shared by the stages that fold drafts (`dedup.ts`, `aggregate.ts`,
  * `store.ts`).
  */
-import { type Provenance, STUB_METHOD } from "./types";
+import { type Provenance, STUB_METHOD } from "../trace/types";
 
 /** Sorted union of two evidence lists. */
 export function unionSeqs(

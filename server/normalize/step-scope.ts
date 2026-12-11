@@ -5,7 +5,7 @@
  * outside any step goes through the code of a trace without steps.
  */
 import type { SpanIndex } from "./trace-index";
-import type { StepDraft } from "./types";
+import type { StepDraft } from "../trace/types";
 
 /** The step span a span runs in (itself when it is one); undefined for the outer scope. */
 export type ScopeOf = (spanId: string) => string | undefined;

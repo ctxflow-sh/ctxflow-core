@@ -9,7 +9,7 @@
  * and versions are folded by rules that do not depend on the order (union, smallest hash), so an
  * incremental run and a rebuild give the same rows (P6).
  */
-import type { ArtifactRefDraft, Provenance, StepDraft } from "./types";
+import type { ArtifactRefDraft, Provenance, StepDraft } from "../trace/types";
 
 /** `v:<label>` if there is a label, else `h:<hash>`, else `''`: a version that cannot be told apart. */
 function versionKeyOf(

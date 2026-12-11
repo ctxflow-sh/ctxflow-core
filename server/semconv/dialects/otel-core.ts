@@ -1,4 +1,4 @@
-import { DERIVED_URL_SOURCE_KEY } from "../../normalize/derived-keys.ts";
+import { DERIVED_URL_SOURCE_KEY } from "../../trace/derived-keys.ts";
 import {
   CALL_GRAPHQL_TYPE,
   CALL_HOST,

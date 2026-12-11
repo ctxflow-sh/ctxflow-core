@@ -28,7 +28,7 @@ import {
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import { versionKey } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
-import { boundKey } from "../normalize/keys";
+import { boundKey } from "../trace/keys";
 import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
 import { presentSignals } from "./metrics";

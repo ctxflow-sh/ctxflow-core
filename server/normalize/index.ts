@@ -14,10 +14,10 @@ import {
   perRequest,
 } from "../utils/request-scope";
 import { Semaphore } from "./limit";
-import { count, logEvent } from "./metrics";
+import { count, logEvent } from "../trace/metrics";
 import { defaultRegistry, normalizeChain } from "./runner";
 
-export { counterSnapshot } from "./metrics";
+export { counterSnapshot } from "../trace/metrics";
 export { resetNormalization } from "./reset";
 export { verifySignals } from "./verify";
 export { listBlockedChains } from "./blocked";

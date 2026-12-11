@@ -23,7 +23,7 @@ import {
   resourcePayloadSchema,
   scopePayloadSchema,
   spanEventSchema,
-} from "../normalize/types";
+} from "./types";
 import {
   normalizeSpan,
   spanKindName,

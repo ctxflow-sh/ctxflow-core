@@ -37,12 +37,12 @@ import {
   DATA_OPERATION,
 } from "../semconv/generated";
 import type { span } from "../db/schema";
-import type { Attributes } from "../normalize/types";
+import type { Attributes } from "./types";
 import {
   mcpServerName,
   nonEmpty,
   UNKNOWN_MCP_SERVER,
-} from "../normalize/values";
+} from "./values";
 import { requestOf } from "./request";
 
 /** The `app_*` columns of `span`. */

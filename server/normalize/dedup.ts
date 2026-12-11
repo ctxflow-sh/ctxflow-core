@@ -85,7 +85,7 @@ import {
 } from "./trace-index";
 import { resolveOperations, withToolAccess } from "./operations";
 import { stepScopeOf, type ScopeOf } from "./step-scope";
-import { pickServerName } from "./values";
+import { pickServerName } from "../trace/values";
 import { UNNAMED_TOOL } from "../../shared/agent-read";
 import {
   emptyEntities,
@@ -98,7 +98,7 @@ import {
   type ResolvedOperation,
   type ToolCallDraft,
   type TurnDraft,
-} from "./types";
+} from "../trace/types";
 
 /** Entities that depend on one trace and are rebuilt from all its spans. */
 export type TraceEntities = Pick<

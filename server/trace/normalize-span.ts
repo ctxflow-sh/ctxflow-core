@@ -6,8 +6,8 @@ import {
   type ResourcePayload,
   type ScopePayload,
   type SpanPayload,
-} from "../normalize/types";
-import { nanoToTimestamp, nonEmpty } from "../normalize/values";
+} from "./types";
+import { nanoToTimestamp, nonEmpty } from "./values";
 import { toCanonical } from "./canonical";
 import {
   unpack,

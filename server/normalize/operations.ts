@@ -33,14 +33,14 @@
  */
 import { mergeByKey } from "./evidence";
 import { SERVER_TO_CLIENT_METHODS } from "./adapters/otel-client";
-import { UNKNOWN_MCP_SERVER } from "./values";
+import { UNKNOWN_MCP_SERVER } from "../trace/values";
 import {
   deriveAccess,
   deriveToolAccess,
   type OperationAccess,
 } from "../../shared/operation-access";
 import type { SpanIndex } from "./trace-index";
-import type { OperationDraft, ResolvedOperation, ToolCallDraft } from "./types";
+import type { OperationDraft, ResolvedOperation, ToolCallDraft } from "../trace/types";
 
 /** What `dedup` knows about the tool calls of the trace. */
 export interface OperationContext {

@@ -56,13 +56,13 @@ import {
   DATA_OPERATION,
 } from "../../semconv/generated";
 import { MCP_TOOL_SPAN_PREFIX } from "../registry";
-import { readStepIO } from "../step-span";
+import { readStepIO } from "../../trace/step-span";
 import { parseDeclaredOperation } from "../../../shared/operation-access";
 import {
   declaredRecords,
   declaresRecordRead,
   recordItems,
-} from "../data-records";
+} from "../../trace/data-records";
 import {
   emptyEntities,
   type Adapter,
@@ -78,7 +78,7 @@ import {
   type Provenance,
   type StepDraft,
   type ToolCallDraft,
-} from "../types";
+} from "../../trace/types";
 import {
   nanoToDate,
   nanoToTimestamp,
@@ -93,7 +93,7 @@ import {
   tokenCount,
   isRemoteCall,
   mcpServerName,
-} from "../values";
+} from "../../trace/values";
 
 /**
  * `ctxflow.*` adapter (M06 T3): what `ctxflow-otel` emits and the spike's spans (prefix

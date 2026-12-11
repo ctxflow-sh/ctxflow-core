@@ -5,7 +5,7 @@ import {
   type Entities,
   type Provenance,
   type ToolKind,
-} from "../types";
+} from "../../trace/types";
 import {
   nanoToDate,
   firstNonEmpty,
@@ -16,9 +16,9 @@ import {
   tokenCount,
   UNKNOWN_MCP_SERVER,
   type UsageFields,
-} from "../values";
+} from "../../trace/values";
 import { titleOf } from "../../semconv";
-import { declaresRecordRead } from "../data-records";
+import { declaresRecordRead } from "../../trace/data-records";
 import { UNNAMED_TOOL } from "../../../shared/agent-read";
 import { parseDeclaredOperation } from "../../../shared/operation-access";
 import {

@@ -7,10 +7,10 @@
  * the span keeps its other columns and the failure is counted (names only, never a value).
  */
 import type { span } from "../db/schema";
-import { boundKey } from "../normalize/keys";
-import { count } from "../normalize/metrics";
-import type { Attributes } from "../normalize/types";
-import { nonEmpty } from "../normalize/values";
+import { boundKey } from "./keys";
+import { count } from "./metrics";
+import type { Attributes } from "./types";
+import { nonEmpty } from "./values";
 import {
   CHUNKER_VERSION,
   EMBED_MODEL,

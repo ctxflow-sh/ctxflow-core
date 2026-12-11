@@ -15,8 +15,8 @@ import {
   SOURCE_VERSION_SPAN,
   USAGE_SPAN_NAME,
 } from "../semconv/generated";
-import type { Adapter, AdapterInput, DialectId } from "./types";
-import { DERIVED_URL_SOURCE_KEY } from "./values";
+import type { Adapter, AdapterInput, DialectId } from "../trace/types";
+import { DERIVED_URL_SOURCE_KEY } from "../trace/values";
 
 /** A dialect found in a span and the version of its convention, when the producer declares one. */
 interface Detection {

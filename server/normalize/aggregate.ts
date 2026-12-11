@@ -18,7 +18,7 @@ import type {
   ConversationDraft,
   PrincipalDraft,
   SignalDraft,
-} from "./types";
+} from "../trace/types";
 
 /** One agent draft per `service_name`: the latest non-null name and runtime. */
 export function aggregateAgents(drafts: readonly AgentDraft[]): AgentDraft[] {

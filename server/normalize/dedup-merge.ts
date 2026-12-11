@@ -6,7 +6,7 @@
  */
 import { unionSeqs } from "./evidence";
 import type { SpanIndex } from "./trace-index";
-import { definedUsage, pickServerName, type UsageFields } from "./values";
+import { definedUsage, pickServerName, type UsageFields } from "../trace/values";
 import type {
   Confidence,
   ContextItemDraft,
@@ -16,7 +16,7 @@ import type {
   ToolCallDraft,
   ToolKind,
   TurnDraft,
-} from "./types";
+} from "../trace/types";
 
 const CONFIDENCE_RANK: Record<Confidence, number> = {
   verified: 3,

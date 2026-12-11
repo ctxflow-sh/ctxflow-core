@@ -7,8 +7,8 @@ import {
   CALL_TARGET_TEMPLATE,
   CTXFLOW_TOOL_NAME,
 } from "../semconv/generated";
-import type { Attributes } from "../normalize/types";
-import { nonEmpty } from "../normalize/values";
+import type { Attributes } from "./types";
+import { nonEmpty } from "./values";
 
 /** Longest route or path kept. */
 const MAX_TARGET = 1024;

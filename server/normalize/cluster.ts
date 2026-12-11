@@ -16,7 +16,7 @@
  * Candidates are found without comparing every pair: a sweep over the start times gives the
  * overlapping intervals and a walk up the parent links gives the enclosing spans.
  */
-import type { Provenance } from "./types";
+import type { Provenance } from "../trace/types";
 import { hull, overlap, type Interval, type SpanIndex } from "./trace-index";
 
 /** Drafts that are one operation, and the spans they come from. */

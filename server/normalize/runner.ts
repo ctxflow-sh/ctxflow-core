@@ -31,7 +31,7 @@ import {
 } from "../db/schema";
 import { latestStoredContent, type LedgerContext } from "../ledger";
 import { describeError, isDataError } from "../utils/db-errors";
-import { count, logEvent } from "./metrics";
+import { count, logEvent } from "../trace/metrics";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import { ctxflowAdapter } from "./adapters/ctxflow";
 import { openInferenceAdapter } from "./adapters/openinference";
@@ -42,13 +42,13 @@ import {
 } from "./adapters/otel-genai";
 import { dedup, type TraceEntities } from "./dedup";
 import { parseGraphqlType } from "../../shared/operation-access";
-import { prepareDrafts } from "./keys";
+import { prepareDrafts } from "../trace/keys";
 import { clearDerived } from "./reset";
 import { SpanIndex, type SpanInfo } from "./trace-index";
 import { withStepParents } from "./step-scope";
 import { AdapterRegistry } from "./registry";
 import { writeEntities, type AggregateEntities } from "./store";
-import { nanoToDate } from "./values";
+import { nanoToDate } from "../trace/values";
 import {
   Attributes,
   MalformedObserverSpan,
@@ -60,7 +60,7 @@ import {
   type Entities,
   type ResourcePayload,
   type ScopePayload,
-} from "./types";
+} from "../trace/types";
 
 /**
  * Adapters of the running core: `ctxflow` (T3), `openinference` (T4), `otel-genai` (T5),

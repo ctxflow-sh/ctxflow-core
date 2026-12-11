@@ -17,7 +17,7 @@ import {
   isRemoteCall,
   definedUsage,
   type UsageFields,
-} from "../values";
+} from "../../trace/values";
 import {
   emptyEntities,
   type Adapter,
@@ -28,7 +28,7 @@ import {
   type Provenance,
   type ToolCallDraft,
   type ToolKind,
-} from "../types";
+} from "../../trace/types";
 
 const NAME = "openinference";
 // 5: S6 `content_hash` from the hash the ingest derives from the document text (plain sha256).
