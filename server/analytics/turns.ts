@@ -274,6 +274,7 @@ export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {
   const twins = twinClients(
     calls.map((c) => ({
       spanId: c.spanId,
+      parentSpanId: c.parentSpanId,
       name: callNameOf(c),
       side: c.toolSide === "server" ? "server" : "client",
       pairId: c.pairId,

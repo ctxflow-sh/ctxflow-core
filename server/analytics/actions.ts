@@ -57,6 +57,7 @@ import {
   twinMatchSql,
   type PairColumns,
 } from "./call-pairing";
+import { isModelCallSql, isModelTransportSql } from "./model-transport";
 import { conversationRefOf, turnRefOf } from "./refs";
 import { presentSignals, unavailableReason } from "./metrics";
 import {
@@ -112,6 +113,9 @@ const chainSql = (chain: LedgerContext): SQL =>
  */
 const IS_TOOL_SQL = isToolRowSql(sql`tool_kind`, sql`tool_name`);
 
+/** The span is a model call (the carrier of a model transport). Unqualified columns. */
+const IS_MODEL_CALL_SQL = isModelCallSql(sql`llm_operation`);
+
 /** {@link IS_TOOL_SQL} on the qualified columns of the outer `span`. */
 const IS_TOOL_ROW_SQL = isToolRowSql(
   sql`${span.toolKind}`,
@@ -120,15 +124,13 @@ const IS_TOOL_ROW_SQL = isToolRowSql(
 
 /** The columns of a tool row that the pairing rule (`call-pairing.ts`) reads. */
 const TWIN_COLUMNS: PairColumns = {
+  parentSpanId: "parent_span_id",
   name: "tool_name",
   side: "tool_side",
   pairId: "pair_id",
   startedAt: "started_at",
   endedAt: "ended_at",
 };
-
-/** The dialects of a span that carries a model or an MCP call: the HTTP calls inside it are its transport. */
-const OPERATION_TRANSPORT_DIALECTS = sql`('model', 'mcp')`;
 
 /** Which parts of the logical calls a read needs: each costs a read of the operation or user spans. */
 interface CallParts {
@@ -157,7 +159,7 @@ function callsCtes(
   const ctes: SQL[] = [
     sql`tool_rows as (
       select distinct on (trace_id, span_id)
-             trace_id, span_id, span_ref, trace_ref, received_at, started_at, ended_at, tool_name,
+             trace_id, span_id, parent_span_id, span_ref, trace_ref, received_at, started_at, ended_at, tool_name,
              tool_side, tool_remote, tool_status, tool_declared_op, pair_id, end_user_ref,
              ${IS_TOOL_SQL} as is_tool
       from ${span}
@@ -193,22 +195,22 @@ function callsCtes(
   if (parts.operations) {
     ctes.push(
       // The operation spans in `siblingsNarrow` (the window of the read, or the traces of a page), and the
-      // spans that carry a model or MCP call (an HTTP span inside one of them is transport, never an
-      // operation of the tool). They are joined to the calls by trace id; a span outside the window
+      // model call spans (an HTTP span that is a child of one is transport, never an
+      // operation of the tool: `model-transport.ts`). They are joined to the calls by trace id; a span outside the window
       // is not seen, the same edge as the tool rows have.
       sql`ops as (
         select distinct on (trace_id, span_id)
-               trace_id, span_id, started_at, ended_at, app_protocol, app_operation, app_host,
+               trace_id, span_id, parent_span_id, started_at, ended_at, app_protocol, app_operation, app_host,
                app_server, app_system, app_target, app_target_template, app_template_derived,
-               app_access, app_side, pair_id, app_protocol_call, transport_dialect, obs_kind
+               app_access, app_side, pair_id, app_protocol_call, llm_operation, tool_side, obs_kind
         from ${span}
         where ${siblingsNarrow}
           and (app_protocol is not null or obs_kind = 'record_write'
-               or transport_dialect in ${OPERATION_TRANSPORT_DIALECTS})
+               or ${IS_MODEL_CALL_SQL})
         order by trace_id, span_id, seq desc)`,
       sql`dialects as materialized (
-        select trace_id, span_id, started_at, ended_at from ops
-        where transport_dialect in ${OPERATION_TRANSPORT_DIALECTS})`,
+        select trace_id, span_id from ops
+        where ${IS_MODEL_CALL_SQL})`,
       sql`op_child as (
         select o.trace_id, o.span_id, o.started_at, o.ended_at, o.app_protocol,
                o.app_operation, o.app_host, o.app_server, o.app_system, o.app_template_derived,
@@ -218,10 +220,8 @@ function callsCtes(
         where (o.app_protocol is not null or o.obs_kind = 'record_write')
           and not coalesce(o.app_protocol_call, false)
           and (o.pair_id is null or o.app_side is distinct from 'server')
-          and not (o.app_protocol = 'http' and exists (
-            select 1 from dialects d
-            where d.trace_id = o.trace_id and d.span_id <> o.span_id
-              and d.started_at <= o.started_at and d.ended_at >= o.ended_at)))`,
+          and o.tool_side is distinct from 'server'
+          and not (o.app_protocol = 'http' and ${isModelTransportSql("o", "dialects")}))`,
       // The call an operation ran in: the innermost call that contains it in time.
       sql`op_call as (
         select distinct on (c.trace_id, c.span_id) c.*, k.call_key

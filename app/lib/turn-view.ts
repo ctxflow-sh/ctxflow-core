@@ -290,8 +290,12 @@ export function callRows(turn: TurnDetail): CallRow[] {
           spans.some((s) => s.kind === "retrieval"),
         chunks: withItems.contextItems.map((item) => chunkRowOf(item)),
         truncated: withItems.contextItemsTruncated,
+        // The server row names itself; a client row that knows no address says "Unknown server".
         serverName:
-          spans.find((s) => s.serverName !== null)?.serverName ?? null,
+          (
+            spans.find((s) => s.side === "server" && s.serverName !== null) ??
+            spans.find((s) => s.serverName !== null)
+          )?.serverName ?? null,
         access: accessOf(spans),
         declaredOperation:
           spans.find((s) => s.declaredOperation !== null)?.declaredOperation ??

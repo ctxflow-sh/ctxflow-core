@@ -3,10 +3,12 @@
  * counts logical calls uses it: the window counts, the turn page, omissions, health and actions.
  *
  * - Rows with the same `pair_id` of a trace are one call (handled by the caller: it is a key).
- * - A server row with no `pair_id` joins the innermost client row of the same trace and tool name
- *   (a null name is `UNNAMED_TOOL`, in both forms of the rule)
- *   that has no `pair_id` and contains it in time (`started_at <= server.started_at` and
- *   `ended_at >= server.ended_at`). Rows with no times never join.
+ * - A server row with no `pair_id` joins, in this order, a client row of the same trace that has no
+ *   `pair_id`: (1) the client row that is its parent (the trace context crossed the wire, so the
+ *   server span is a child of the client span: the client row may carry no tool name, as the MCP
+ *   client span does); (2) else the innermost client row of the same tool name (a null name is
+ *   `UNNAMED_TOOL`, in both forms of the rule) that contains it in time (`started_at <=
+ *   server.started_at` and `ended_at >= server.ended_at`). Rows with no times never join by time.
  * - A row that pairs with nothing is a call of its own.
  *
  * Two forms of the same rule: `callTwinsSql` for the SQL readers and `twinClients` for rows in
@@ -36,12 +38,17 @@ export function isToolRowSql(kind: SQL, name: SQL): SQL {
 /** A tool row as the pairing rule sees it. Times are epoch microseconds or milliseconds. */
 export interface PairRow {
   spanId: string;
+  parentSpanId: string | null;
   name: string;
   side: "client" | "server";
   pairId: string | null;
   startedAt: number | null;
   endedAt: number | null;
 }
+
+/** True when the client row `c` is the parent of the server row `s` (the propagated context). */
+const isParentOf = (c: PairRow, s: PairRow): boolean =>
+  s.parentSpanId !== null && c.spanId === s.parentSpanId;
 
 /** True when the client row `c` is a candidate twin of the server row `s` (same name, contains it in time). */
 function containsServer(c: PairRow, s: PairRow): boolean {
@@ -67,6 +74,11 @@ export function twinClients(rows: readonly PairRow[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const s of rows) {
     if (s.side !== "server" || s.pairId !== null) continue;
+    const parent = clients.find((c) => isParentOf(c, s));
+    if (parent !== undefined) {
+      out.set(s.spanId, parent.spanId);
+      continue;
+    }
     if (s.startedAt === null || s.endedAt === null) continue;
     let best: PairRow | undefined;
     for (const c of clients) {
@@ -79,6 +91,7 @@ export function twinClients(rows: readonly PairRow[]): Map<string, string> {
 
 /** Column names of the source CTE of `callTwinsSql`. */
 export interface PairColumns {
+  parentSpanId: string;
   name: string;
   side: string;
   pairId: string;
@@ -104,12 +117,12 @@ export function callTwinsSql(
       from ${src} s
       join ${src} c on c.trace_id = s.trace_id and ${twinMatchSql("c", "s", cols)}
       where ${c(cols.side, "s")} = 'server' and ${c(cols.pairId, "s")} is null
-      order by s.trace_id, s.span_id, ${c(cols.startedAt, "c")} desc, c.span_id)`;
+      order by s.trace_id, s.span_id, (c.span_id = ${c(cols.parentSpanId, "s")}) desc, ${c(cols.startedAt, "c")} desc nulls last, c.span_id)`;
 }
 
 /**
- * The condition that the row `client` is the twin of the server row `server` (same tool name, a
- * client row with no pair id that is not the server row and contains it in time). The one place of
+ * The condition that the row `client` is the twin of the server row `server`: a client row with no
+ * pair id that is the parent of the server row, or has the same tool name and contains it in time. The one place of
  * the rule in SQL: `callTwinsSql` joins on it and per-row tests (the head row of a call) use it.
  * Both arguments are aliases of rows that have the columns of `cols`.
  */
@@ -121,7 +134,8 @@ export function twinMatchSql(
   const c = (col: string, alias: string) => sql.raw(`${alias}.${col}`);
   const named = (alias: string) =>
     sql`coalesce(${c(cols.name, alias)}, ${UNNAMED_TOOL})`;
-  return sql`${named(client)} = ${named(server)}
-        and ${c(cols.side, client)} = 'client' and ${c(cols.pairId, client)} is null and ${sql.raw(client)}.span_id <> ${sql.raw(server)}.span_id
-        and ${c(cols.startedAt, client)} <= ${c(cols.startedAt, server)} and ${c(cols.endedAt, client)} >= ${c(cols.endedAt, server)}`;
+  return sql`(${c(cols.side, client)} = 'client' and ${c(cols.pairId, client)} is null and ${sql.raw(client)}.span_id <> ${sql.raw(server)}.span_id
+        and (${sql.raw(client)}.span_id = ${c(cols.parentSpanId, server)}
+          or (${named(client)} = ${named(server)}
+            and ${c(cols.startedAt, client)} <= ${c(cols.startedAt, server)} and ${c(cols.endedAt, client)} >= ${c(cols.endedAt, server)})))`;
 }

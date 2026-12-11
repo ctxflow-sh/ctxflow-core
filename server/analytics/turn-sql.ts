@@ -90,7 +90,7 @@ turns as materialized (
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 calls0 as (
-  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.started_at, a.ended_at as ended_at,
+  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at as ended_at,
          coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
          coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
          coalesce(a.tool_status, a.status) as status, t.turn_span, t.agent,
@@ -98,7 +98,7 @@ calls0 as (
   from act a join turns t on t.trace_id = a.trace_id
   where a.tool_name is not null or a.tool_kind is not null
   order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
-${callTwinsSql("pair_twin", "calls0", { name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
+${callTwinsSql("pair_twin", "calls0", { parentSpanId: "parent_span_id", name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
 calls2 as (
   select c.*,
          case when c.pair_id is not null then 'pair:' || c.pair_id
