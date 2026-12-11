@@ -5,6 +5,7 @@
  */
 import { safeTarget } from "../../shared/operation-access";
 import { DERIVED_URL_SOURCE_KEY } from "../trace/values";
+import { addIgnored, type IgnoredTally } from "./ignored";
 import type { KeyValue } from "./otlp-schema";
 
 /** The safe parts of an absolute URL. `port` is only the explicit one. */
@@ -85,6 +86,7 @@ export function derivedUrlParts(
 /** Attributes that hold a whole URL or a request target: userinfo, query and fragment go. */
 const URL_VALUE_KEYS: ReadonlySet<string> = new Set([
   "url.full",
+  "url.original",
   "http.url",
   "http.target",
   "url.path",
@@ -109,31 +111,40 @@ function redactUrl(value: string): string {
 }
 
 /**
- * The attribute with its URL secrets removed, or undefined when nothing of it may be kept (a bare
- * query string or fragment). Other keys and non-string values pass through unchanged. Applied at
- * ingest, before the attribute reaches the ledger or the text store.
+ * The attribute with its URL secrets removed, or undefined when nothing of it may be kept: a bare
+ * query string or fragment, or a value of a URL key that is not a string (counted in `tally`).
+ * Other keys pass through unchanged. Applied at ingest, before the attribute reaches the ledger
+ * or the text store.
  */
-export function redactUrlAttribute(attribute: KeyValue): KeyValue | undefined {
+function redactUrlAttribute(
+  attribute: KeyValue,
+  tally: IgnoredTally,
+): KeyValue | undefined {
   const { key, value } = attribute;
   if (URL_QUERY_KEYS.has(key) || URL_FRAGMENT_KEYS.has(key)) return undefined;
+  const isValue = URL_VALUE_KEYS.has(key);
+  if (!isValue && !URL_HOST_KEYS.has(key)) return attribute;
   const text = value?.stringValue;
-  if (text === undefined) return attribute;
-  if (URL_VALUE_KEYS.has(key)) {
-    return { key, value: { stringValue: redactUrl(text) } };
+  if (text === undefined) {
+    addIgnored(tally, "over_limit", key);
+    return undefined;
   }
-  if (URL_HOST_KEYS.has(key)) {
-    return {
-      key,
-      value: { stringValue: text.slice(text.lastIndexOf("@") + 1) },
-    };
-  }
-  return attribute;
+  const safe = redactUrl(text);
+  return {
+    key,
+    value: {
+      stringValue: isValue ? safe : safe.slice(safe.lastIndexOf("@") + 1),
+    },
+  };
 }
 
 /** {@link redactUrlAttribute} over a list. */
-export function redactUrlAttributes(list: readonly KeyValue[]): KeyValue[] {
+export function redactUrlAttributes(
+  list: readonly KeyValue[],
+  tally: IgnoredTally,
+): KeyValue[] {
   return list.flatMap((a) => {
-    const redacted = redactUrlAttribute(a);
+    const redacted = redactUrlAttribute(a, tally);
     return redacted === undefined ? [] : [redacted];
   });
 }
