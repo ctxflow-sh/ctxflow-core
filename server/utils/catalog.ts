@@ -6,7 +6,6 @@ import type { TenantContext } from "./require-permission";
 import { liveEnvironmentIds } from "./live-environment";
 import { requirePermission } from "./require-permission";
 import { withTenant } from "./tenant";
-import { turnOfRowsCtes } from "../analytics/turn-sql";
 
 /** Counters of one catalog row as Postgres returns them. */
 const rowCounts = {
@@ -148,8 +147,8 @@ export async function catalogRequest<
  * (`span_document`) in the live environments of the project (or the one asked for), in the window
  * of the range on the time the span was received. The catalog lists documents and their chunks: a
  * record is no chunk and is listed by the Records view. `first_in_turn` marks the row that counts
- * for the counters: a chunk counts once per turn (the trace and the agent turn span of the call, as `windowTurnCtes`) however many calls returned it.
- * Columns: `environment_id`, `turn_id` (the turn key), `context_item_id` (the id of the row, for the
+ * for the counters: a chunk counts once per turn (a trace) however many calls returned it.
+ * Columns: `environment_id`, `turn_id` (the trace), `context_item_id` (the id of the row, for the
  * `asOf` bound), `kind`, `item_ref`, `source_id`, `source_version`, `retrieved_at`, `first_in_turn`.
  */
 function consultedItems(
@@ -161,51 +160,39 @@ function consultedItems(
   extra?: SQL,
 ): SQL {
   const parts: SQL[] = [
+    sql`span.tenant_id = ${ctx.tenantId}`,
+    sql`span.project_id = ${projectId}`,
     sql`d.kind = 'chunk'`,
     sql`(span.tool_name is not null or span.tool_kind is not null)`,
   ];
-  // The part of the filter the agent turns of the same spans share (alias `span` or `s`).
-  const scope = (a: string): SQL[] => {
-    const c = (name: string) => sql.raw(`${a}.${name}`);
-    const out: SQL[] = [
-      sql`${c("tenant_id")} = ${ctx.tenantId}`,
-      sql`${c("project_id")} = ${projectId}`,
-    ];
-    out.push(
-      query.environment === undefined
-        ? // Project-wide reads see live environments only: a deleted one is hidden.
-          sql`${c("environment_id")} in ${liveEnvironmentIds(ctx.tenantId, projectId)}`
-        : sql`${c("environment_id")} = ${query.environment}`,
+  if (query.environment === undefined) {
+    // Project-wide reads see live environments only: a deleted one is hidden.
+    parts.push(
+      sql`span.environment_id in ${liveEnvironmentIds(ctx.tenantId, projectId)}`,
     );
-    if (query.from !== undefined)
-      out.push(
-        sql`${c("received_at")} >= ${query.from.toISOString()}::timestamptz`,
-      );
-    if (query.to !== undefined)
-      out.push(
-        sql`${c("received_at")} < ${query.to.toISOString()}::timestamptz`,
-      );
-    return out;
-  };
-  parts.push(...scope("span"));
+  } else {
+    parts.push(sql`span.environment_id = ${query.environment}`);
+  }
+  if (query.from !== undefined) {
+    parts.push(
+      sql`span.received_at >= ${query.from.toISOString()}::timestamptz`,
+    );
+  }
+  if (query.to !== undefined) {
+    parts.push(sql`span.received_at < ${query.to.toISOString()}::timestamptz`);
+  }
   if (asOf !== null) parts.push(sql`d.id <= ${asOf}`);
   if (extra !== undefined) parts.push(extra);
   const where = sql.join(parts, sql` and `);
   return sql`
-    with ci_rows as materialized (
-      select span.tenant_id, span.project_id, span.environment_id, span.trace_id, span.started_at,
-        d.id as context_item_id, d.kind, d.item_ref,
-        nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
-        nullif(d.declared ->> 'ctxflow.source_version', '') as source_version,
-        coalesce(span.started_at, span.received_at) as retrieved_at
-      from span join span_document d on d.span_id = span.id
-      where ${where}),
-    ${turnOfRowsCtes("ci_rows", "context_item_id", sql.join(scope("s"), sql` and `))}
-    select environment_id, trace_id || '/' || coalesce(turn_span, '') as turn_id, context_item_id, kind,
-      item_ref, source_id, source_version, retrieved_at,
-      (context_item_id = min(context_item_id) over (partition by environment_id, trace_id, turn_span, item_ref,
-        source_id)) as first_in_turn
-    from turned`;
+    select span.environment_id, span.trace_id as turn_id, d.id as context_item_id, d.kind,
+      d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
+      nullif(d.declared ->> 'ctxflow.source_version', '') as source_version,
+      coalesce(span.started_at, span.received_at) as retrieved_at,
+      (d.id = min(d.id) over (partition by span.environment_id, span.trace_id, d.item_ref,
+        nullif(d.declared ->> 'ctxflow.source_id', ''))) as first_in_turn
+    from span join span_document d on d.span_id = span.id
+    where ${where}`;
 }
 
 /** Wire counters (`CatalogCounts`) of a row of the catalog queries. */

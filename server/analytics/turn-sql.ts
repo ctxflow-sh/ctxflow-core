@@ -97,7 +97,7 @@ calls0 as (
          ${isToolRowSql(sql`coalesce(a.tool_kind, 'tool')`, sql`a.tool_name`)} as is_tool
   from act a join turns t on t.trace_id = a.trace_id
   where a.tool_name is not null or a.tool_kind is not null
-  order by a.id, ${callTurnOrder("a", "t")}),
+  order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
 ${callTwinsSql("pair_twin", "calls0", { name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
 calls2 as (
   select c.*,
@@ -123,45 +123,6 @@ tstat as (
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
            t.agent_service, f.conv, f.has_user)`;
-}
-
-/**
- * THE order that puts a call in a turn (the agent turn that started last before it, else the
- * latest): `distinct on (<call key>)` over the call joined to its turns. `call` and `turn` are
- * aliases of the caller; `turn` has `turn_span` and `started_at`.
- */
-export function callTurnOrder(call: string, turn: string): SQL {
-  const c = sql.raw(call);
-  const t = sql.raw(turn);
-  return sql`(${t}.turn_span is not null and ${t}.started_at <= ${c}.started_at) desc, ${t}.started_at desc nulls last`;
-}
-
-/**
- * The CTEs `turn_spans` and `turned` that put each row of the CTE `rows` in its turn, for the reads
- * that start from the call rows of a narrowed slice. The agent turns are the agent spans
- * (`agentTurnSpan`, latest version) received in `scope`, read through the activity index like `act`
- * of `windowTurnCtes`; the call goes to one of them by {@link callTurnOrder}. `turn_span` is null
- * when the trace has no agent turn in `scope` (the trace is then one turn). `scope` is a predicate
- * over the alias `s` that pins tenant, project, environment(s) and the window. `rows` has the
- * columns `tenant_id`, `project_id`, `environment_id`, `trace_id`, `started_at` and the unique
- * `key`. `rows` and `key` are constants of the caller. `turned` is `rows` plus `turn_span`.
- */
-export function turnOfRowsCtes(rows: string, key: string, scope: SQL): SQL {
-  const r = sql.raw(rows);
-  const k = sql.raw(key);
-  return sql`turn_spans as materialized (
-  select t.tenant_id, t.project_id, t.environment_id, t.trace_id, t.span_id as turn_span, t.started_at
-  from (
-    select distinct on (s.trace_id, s.span_id) s.*
-    from span s where ${scope} and ${activityPredicate} and s.turn_kind = 'agent'
-    order by s.trace_id, s.span_id, s.seq desc) t
-  where ${agentTurnSpan("t")}),
-turned as materialized (
-  select distinct on (r.${k}) r.*, w.turn_span
-  from ${r} r left join turn_spans w
-    on w.tenant_id = r.tenant_id and w.project_id = r.project_id
-   and w.environment_id = r.environment_id and w.trace_id = r.trace_id
-  order by r.${k}, ${callTurnOrder("r", "w")})`;
 }
 
 /** `and <alias>.agent = $agent` when the slice has an agent; else nothing. `alias` is a constant of the caller. */

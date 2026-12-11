@@ -31,7 +31,6 @@ import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
 import { presentSignals } from "./metrics";
 import { agentTurnSpan, inTracesWhere } from "./slice";
-import { turnOfRowsCtes } from "./turn-sql";
 
 const jitMemo = new MemoKey<void>();
 
@@ -1310,8 +1309,6 @@ export interface C6Aggregate {
   /** Items with state `current`. */
   current: number;
   coverage: C6Coverage;
-  /** With `staleTraces`: the traces that hold a turn with a stale item. Null when not asked for. */
-  staleTraces: string[] | null;
   /** With `staleSources`: the sources served stale, most turns first, at most that many, and how many there are. Null when not asked for. */
   staleSources: { rows: StaleSource[]; total: number } | null;
   /** With `turnCounts`: the turns with an item of known state, those with a stale one, and both per UTC day. Null when not asked for. */
@@ -1325,7 +1322,6 @@ export interface C6Aggregate {
 /** A retrieved item of the slice with its turn. */
 interface SliceItem extends LineageItem {
   turn: string;
-  traceId: string;
   occurredAt: string;
 }
 
@@ -1335,8 +1331,6 @@ const MAX_C6_ITEMS = 20_000;
 /** A document item of a tool span, as the slice and probe queries return it. */
 type ItemRow = {
   trace_id: string;
-  /** The agent turn span of the call's turn; null when the trace is the turn. */
-  turn_span: string | null;
   item_ref: string;
   kind: string;
   verifiable: boolean;
@@ -1354,8 +1348,7 @@ function itemOf(r: ItemRow): SliceItem {
     declared: r.declared,
     t: r.t,
     tOrigin: r.t === null ? null : "tool_call",
-    traceId: r.trace_id,
-    turn: `${r.trace_id}\0${r.turn_span ?? ""}`,
+    turn: r.trace_id,
     occurredAt: r.started_at ?? "",
   };
 }
@@ -1377,19 +1370,10 @@ function toolSpansOf(chain: LedgerContext, query: C6Scope): SQL {
         ${inAgent}`;
 }
 
-/** The spans (alias `s`) the agent turns are read from: the slice window, in the traces of `newest`. */
-function turnScopeOf(chain: LedgerContext, query: C6Scope): SQL {
-  return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId}
-        and (${query.from ?? null}::timestamptz is null or s.received_at >= ${query.from ?? null}::timestamptz)
-        and (${query.to ?? null}::timestamptz is null or s.received_at < ${query.to ?? null}::timestamptz)
-        and s.trace_id in (select r.trace_id from newest r)`;
-}
-
 /**
  * The retrieved items of the slice: one per (turn, chunk), read from `span_document` of the tool
  * spans of the window, narrowed first by window and agent through the activity index. The turn of an
- * item is the turn of its call (`turnOfRowsCtes`, the rule of `windowTurnCtes`), the time its call's start. The read
+ * item is its trace (the turn is the trace in a slice read), the time its call's start. The read
  * keeps the NEWEST items: when the slice has more than `limit`, `truncated` is true.
  */
 async function sliceItems(
@@ -1400,20 +1384,19 @@ async function sliceItems(
 ): Promise<{ items: SliceItem[]; truncated: boolean }> {
   const rows = await tx.execute<ItemRow & { calls_cut: boolean }>(sql`
     with calls as materialized (
-      select distinct on (s.trace_id, s.span_id) s.id, s.seq, s.tenant_id, s.project_id,
-             s.environment_id, s.trace_id, s.span_id, s.started_at
+      select distinct on (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id,
+             s.started_at
       from span s
       where ${toolSpansOf(chain, query)}
       order by s.trace_id, s.span_id, s.seq desc),
     newest as materialized (
       select * from calls c order by c.started_at desc nulls last, c.id desc limit ${CALLS_PER_ITEM_BUDGET * limit + 1}),
-    ${turnOfRowsCtes("newest", "id", turnScopeOf(chain, query))},
     items as (
-      select distinct on (c.trace_id, c.turn_span, d.item_ref) c.trace_id, c.turn_span, d.item_ref, d.kind, d.verifiable,
+      select distinct on (c.trace_id, d.item_ref) c.trace_id, d.item_ref, d.kind, d.verifiable,
              d.declared, (extract(epoch from c.started_at) * 1000000)::float8 as t,
              c.started_at::text as started_at, c.started_at as sort_at, c.id
-      from turned c join span_document d on d.span_id = c.id
-      order by c.trace_id, c.turn_span, d.item_ref, (d.declared ->> 'ctxflow.source_id' is null), c.id)
+      from newest c join span_document d on d.span_id = c.id
+      order by c.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' is null), c.id)
     select items.*, (select count(*) from newest) > ${CALLS_PER_ITEM_BUDGET * limit} as calls_cut
     from items order by sort_at desc nulls last, id desc limit ${limit + 1}`);
   // Cut either way: more items than the cap, or more tool spans than the read looks at.
@@ -1429,17 +1412,13 @@ const CALLS_PER_ITEM_BUDGET = 4;
 
 /**
  * C6 of the retrieved items of the environment in the slice (`from` inclusive, `to` exclusive on
- * the arrival of the tool spans, agent): one item per (turn, chunk), the turn being the agent turn of the call (or the trace when it has none).
+ * the arrival of the tool spans, agent): one item per (turn, chunk), the turn being the trace.
  */
 export async function c6Aggregate(
   tx: TenantTx,
   chain: LedgerContext,
   query: C6Scope,
-  options: {
-    staleSources?: number;
-    turnCounts?: boolean;
-    staleTraces?: boolean;
-  } = {},
+  options: { staleSources?: number; turnCounts?: boolean } = {},
 ): Promise<C6Aggregate> {
   const { items, truncated } = await sliceItems(tx, chain, query, MAX_C6_ITEMS);
   const evaluated = await evaluateItems(tx, chain, items);
@@ -1449,7 +1428,6 @@ export async function c6Aggregate(
   const staleBy = new Map<string, { turns: Set<string>; deleted: boolean }>();
   const turnsKnown = new Set<string>();
   const turnsStale = new Set<string>();
-  const tracesStale = new Set<string>();
   const days = new Map<string, { known: Set<string>; stale: Set<string> }>();
   evaluated.forEach((ev, n) => {
     const item = items[n]!;
@@ -1463,7 +1441,6 @@ export async function c6Aggregate(
     if (known) turnsKnown.add(item.turn);
     if (ev.verdict.sourceState === "stale") {
       turnsStale.add(item.turn);
-      tracesStale.add(item.traceId);
       const id = ev.subject.sourceId;
       if (id !== null) {
         const cur = staleBy.get(id) ?? {
@@ -1506,7 +1483,6 @@ export async function c6Aggregate(
       sources: { known: knownSources.size, retrieved: sources.size },
       truncated,
     },
-    staleTraces: options.staleTraces ? [...tracesStale] : null,
     staleSources:
       options.staleSources === undefined
         ? null
@@ -1544,7 +1520,7 @@ async function probeItems(
   limit: number,
 ): Promise<SliceItem[]> {
   const rows = await tx.execute<ItemRow>(sql`
-    select distinct on (s.trace_id, d.item_ref) s.trace_id, null::text as turn_span, d.item_ref, d.kind, d.verifiable, d.declared,
+    select distinct on (s.trace_id, d.item_ref) s.trace_id, d.item_ref, d.kind, d.verifiable, d.declared,
            (extract(epoch from s.started_at) * 1000000)::float8 as t, s.started_at::text as started_at
     from (
       select s.id, s.trace_id, s.started_at, s.received_at from span s
