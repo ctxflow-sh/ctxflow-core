@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * End-user data of one project (ADR-021): search by `user.id`, see what exists per
+ * End-user data of one project (ADR-021): search by end-user ID, see what exists per
  * environment and erase it with a 7-day grace period. The component is presentational; this page
  * runs the three requests.
  */

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * End-user data of a project: search by `user.id`, see what exists per environment, erase it
+ * End-user data of a project: search by end-user ID, see what exists per environment, erase it
  * behind `ConfirmDialog`. Presentational: the parent runs the search and the erase.
  */
 import { Loader2Icon, SearchIcon } from "@lucide/vue";
@@ -76,9 +76,8 @@ const found = computed(() => totals.value.traces > 0);
 <template>
   <div class="flex flex-col gap-4" data-testid="end-user-data">
     <p class="text-sm text-muted-foreground">
-      Find what a user left in this project by the
-      <code class="font-mono text-[13px]">user.id</code> your app sends, and
-      erase it on request.
+      Find what a user left in this project by the end-user ID your app sends,
+      and erase it on request.
     </p>
 
     <section
@@ -125,7 +124,7 @@ const found = computed(() => totals.value.traces > 0);
         <Table data-testid="pending-erasures-table">
           <TableHeader>
             <TableRow>
-              <TableHead>user.id</TableHead>
+              <TableHead>End-user ID</TableHead>
               <TableHead>Requested by</TableHead>
               <TableHead>Erased for good</TableHead>
               <TableHead class="text-right">Action</TableHead>
@@ -192,8 +191,8 @@ const found = computed(() => totals.value.traces > 0);
           class="text-xs text-muted-foreground"
           data-testid="end-user-id-help"
         >
-          The <code class="font-mono">user.id</code> your app sends, for example
-          an email or an internal id.
+          The end-user ID your app sends, for example an email or an internal
+          id.
         </p>
       </div>
       <Button
