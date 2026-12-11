@@ -156,13 +156,13 @@ export async function signalTimes(
     const order = sql.raw(dir);
     const parts = (probes[signal] ?? []).map(
       (p) =>
-        sql`(select * from (${p.timed}) q order by q.received_at ${order} limit 1)`,
+        sql`(select * from (${p.timed}) q order by q.received_at ${order}, q.started_at ${order} limit 1)`,
     );
     return sql`(select coalesce(
         (select min(a.started_at) from span a where ${inChainSql("a", chain)}
           and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at)
       from (${sql.join(parts, sql` union all `)}) p
-      order by p.received_at ${order} limit 1)`;
+      order by p.received_at ${order}, p.started_at ${order} limit 1)`;
   };
   const columns = wanted.flatMap((signal) => [
     sql`${edge(signal, "asc")} as ${sql.raw(`"${signal}_first"`)}`,

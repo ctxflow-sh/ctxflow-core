@@ -8,8 +8,21 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
-import { UNNAMED_TOOL, type TurnDetail } from "../../shared/agent-read";
-import type { OmissionPage } from "../../shared/omissions";
+import {
+  UNNAMED_TOOL,
+  type ConversationSummary,
+  type Page,
+  type TurnDetail,
+} from "../../shared/agent-read";
+import type { ItemLineage } from "../../shared/lineage";
+import type { HealthSummary } from "../../shared/health";
+import type { EnvironmentMetrics, MetricResult } from "../../shared/metrics";
+import type { OmissionPage, OmissionSummary } from "../../shared/omissions";
+import {
+  pipelineBody,
+  type KeyValue,
+  type PipelineSpan,
+} from "./pipeline-spans.ts";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -193,7 +206,1113 @@ async function staleOmissions(tenant: Tenant, cookie: string) {
   );
 }
 
+const H1 = "11".repeat(32);
+const H2 = "22".repeat(32);
+const H3 = "33".repeat(32);
+const H9 = "99".repeat(32);
+/** A source and chunk id longer than 256 characters (bounded by the ingest). */
+const LONG = "L".repeat(300);
+const at = (time: string) => `${DAY}T${time}.000000Z`;
+
+/**
+ * One event of a source or of an index. These scenarios were first written for observer events
+ * (ADR-013, retired); they are now driven by the ingestion spans of the pipeline: a source event is
+ * an `ingest.parse` (insert, update) or a chunk-less `ingest.delete` of the source, an index event
+ * is an `ingest.upsert` or `ingest.delete` that names the chunk. `since`, `resync` and `level` have
+ * no span form: they are kept in the scenarios but ignored here (the level follows the hash).
+ */
+interface Observed {
+  kind: "index" | "source";
+  /** `index`: index name; `source`: source name. It is the `service.name` of the writer. */
+  name: string;
+  key: string;
+  op: "insert" | "update" | "delete";
+  observedAt: string;
+  since?: string;
+  resync?: boolean;
+  hash?: string;
+  /** C1 `source_id` of an index event. */
+  sourceId?: string;
+  version?: string;
+  level?: "N1" | "N2";
+}
+
+let eventCounter = 0;
+
+/** OTLP request with the pipeline spans of `events`. */
+function ingestBody(events: Observed[]) {
+  return pipelineBody(
+    ...events.map((e): PipelineSpan => {
+      const n = ++eventCounter;
+      const common = {
+        service: e.name,
+        trace: n,
+        span: n,
+        at: e.observedAt,
+        ...(e.hash === undefined ? {} : { sourceHash: e.hash }),
+      };
+      if (e.kind === "source") {
+        return {
+          ...common,
+          name: e.op === "delete" ? "ingest.delete" : "ingest.parse",
+          sourceId: e.key,
+          sourceVersion: e.version ?? "v",
+        };
+      }
+      return {
+        ...common,
+        name: e.op === "delete" ? "ingest.delete" : "ingest.upsert",
+        ids: [e.key],
+        ...(e.sourceId === undefined ? {} : { sourceId: e.sourceId }),
+      };
+    }),
+  );
+}
+
+interface Retrieval {
+  /** Label of the turn, the key of the result. */
+  label: string;
+  /** Start of the retrieval tool call. */
+  t: string;
+  chunk: string;
+  /** C1 declared by the span. */
+  sourceId?: string;
+  sourceHash?: string;
+}
+
+/** The turn of one retrieval: the turn starts one second before `t`, the tool call at `t`. */
+function retrievalBody(r: Retrieval, trace: string) {
+  const metadata: Record<string, string> = {
+    ...(r.sourceId === undefined ? {} : { "ctxflow.source_id": r.sourceId }),
+    ...(r.sourceHash === undefined
+      ? {}
+      : { "ctxflow.source_hash": r.sourceHash }),
+  };
+  const identity = [
+    attribute("ctxflow.conversation.id", `s-${r.label}`),
+    attribute("ctxflow.end_user.id", "golden-user"),
+  ];
+  const span = (
+    id: string,
+    name: string,
+    from: number,
+    to: number,
+    attributes: KeyValue[],
+    parent = "",
+  ) => ({
+    traceId: trace,
+    spanId: id,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: nano(r.t, from),
+    endTimeUnixNano: nano(r.t, to),
+    attributes,
+    status: { code: 0 },
+  });
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [attribute("service.name", "golden-agent")] },
+        scopeSpans: [
+          {
+            scope: { name: "ctxflow-otel" },
+            spans: [
+              span(turnSpanOf(trace), "agent.turn", -1000, 3000, [
+                ...identity,
+                attribute("ctxflow.agent.operation", "invoke"),
+              ]),
+              span(
+                `b${trace.slice(-15)}`,
+                "agent.tool_call",
+                100,
+                2000,
+                [
+                  ...identity,
+                  attribute("ctxflow.tool.name", "search"),
+                  attribute("ctxflow.tool.kind", "retrieval"),
+                  attribute("ctxflow.tool.status", "OK"),
+                  stringList("ctxflow.retrieval.item_ids", [r.chunk]),
+                  ...(Object.keys(metadata).length === 0
+                    ? []
+                    : [
+                        stringList("ctxflow.retrieval.item_metadata", [
+                          JSON.stringify(metadata),
+                        ]),
+                      ]),
+                ],
+                turnSpanOf(trace),
+              ),
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** The span id of the turn of `trace`. */
+const turnSpanOf = (trace: string) => `a${trace.slice(-15)}`;
+
+/** Posts the retrievals as one turn each and returns the turn ref of each label. */
+async function ingestRetrievals(
+  tenant: Tenant,
+  retrievals: Retrieval[],
+): Promise<Map<string, string>> {
+  const refs = new Map<string, string>();
+  for (const [i, r] of retrievals.entries()) {
+    const trace = `7${String(i).padStart(31, "0")}`;
+    refs.set(r.label, `${trace}-${turnSpanOf(trace)}`);
+    const res = await postTraces(
+      server,
+      tenant.secret,
+      retrievalBody(r, trace),
+    );
+    expect(res.status).toBe(200);
+  }
+  await waitNormalized(admin, tenant);
+  return refs;
+}
+
+/** The lineage of the only context item of a turn, read from the turn detail over HTTP. */
+async function lineageOf(
+  tenant: Tenant,
+  cookie: string,
+  ref: string | undefined,
+): Promise<ItemLineage> {
+  if (ref === undefined) throw new Error("no turn");
+  const detail = await getJson<TurnDetail>(
+    server,
+    cookie,
+    `/api/environments/${tenant.environmentId}/turns/${ref}`,
+  );
+  const items = detail.toolCalls.flatMap((c) => c.contextItems);
+  expect(items).toHaveLength(1);
+  const [item] = items;
+  if (item === undefined) throw new Error("no item");
+  return item.lineage;
+}
+
+/** C6 of the environment as `GET .../metrics` returns it. */
+async function c6Of(tenant: Tenant, cookie: string): Promise<MetricResult> {
+  const metrics = await getJson<EnvironmentMetrics>(
+    server,
+    cookie,
+    `/api/environments/${tenant.environmentId}/metrics`,
+  );
+  const c6 = metrics.metrics.find((m) => m.id === "C6");
+  if (c6 === undefined) throw new Error("C6 is not in the metrics");
+  return c6;
+}
+
+/** The `stale_context` row of `GET .../omissions/summary`. */
+async function staleSummary(tenant: Tenant, cookie: string) {
+  const summary = await getJson<OmissionSummary>(
+    server,
+    cookie,
+    `/api/environments/${tenant.environmentId}/omissions/summary`,
+  );
+  const row = summary.kinds.find((k) => k.kind === "stale_context");
+  if (row === undefined) throw new Error("no stale_context in the summary");
+  return row;
+}
+
 describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics, /omissions)", () => {
+  it("gives current, stale by hash, stale by delete, unknown, ambiguous and applies a late event", async () => {
+    const tenant = await seedTenant(admin, "lineage");
+    const cookie = await seedSession(admin, tenant);
+
+    // Source "corpus", doc-1: baseline v1 (resync), v2 and v3 after a lag, then deleted.
+    const src = (
+      name: string,
+      key: string,
+      op: Observed["op"],
+      observedAt: string,
+      extra: Partial<Observed> = {},
+    ): Observed => ({
+      kind: "source",
+      name,
+      key,
+      op,
+      observedAt: at(observedAt),
+      ...extra,
+    });
+    const idx = (
+      name: string,
+      key: string,
+      op: Observed["op"],
+      observedAt: string,
+      extra: Partial<Observed> = {},
+    ): Observed => ({
+      kind: "index",
+      name,
+      key,
+      op,
+      observedAt: at(observedAt),
+      ...extra,
+    });
+    const observed: Observed[] = [
+      src("corpus", "doc-1", "insert", "08:00:00", {
+        resync: true,
+        hash: H1,
+        version: "v1",
+      }),
+      src("corpus", "doc-1", "update", "08:10:10", {
+        since: at("08:10:00"),
+        hash: H2,
+        version: "v2",
+      }),
+      src("corpus", "doc-1", "update", "08:20:10", {
+        since: at("08:20:00"),
+        hash: H3,
+        version: "v3",
+      }),
+      src("corpus", "doc-1", "delete", "08:30:10", {
+        since: at("08:30:00"),
+        version: "v3",
+      }),
+      // doc-2: baseline, then a resync after an outage that shows another hash.
+      src("corpus", "doc-2", "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("corpus", "doc-2", "update", "08:40:00", { resync: true, hash: H9 }),
+      // doc-4 in two sources with different hashes; one of them deletes it later.
+      src("corpus", "doc-4", "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("mirror", "doc-4", "insert", "08:00:00", { resync: true, hash: H2 }),
+      src("corpus", "doc-4", "delete", "08:30:10", { since: at("08:30:00") }),
+      // doc-5 is only seen at level N1 (no hash of the original).
+      src("corpus", "doc-5", "insert", "08:00:00", {
+        resync: true,
+        level: "N1",
+      }),
+      // Index "idx": chunk-1 keeps the C1 hash of doc-1; chunk-3 is deleted at 08:10:10.
+      idx("idx", "chunk-1", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H1,
+      }),
+      idx("idx", "chunk-3", "insert", "08:00:00", { resync: true }),
+      idx("idx", "chunk-3", "delete", "08:10:10", { since: at("08:10:00") }),
+      // Observer of "late-idx" starts at 08:30: before that nothing is known (never_observed).
+      idx("late-idx", "chunk-4", "insert", "08:30:00", {
+        since: at("08:29:50"),
+      }),
+      // "idx" is watched since 08:00; chunk-5 appears at 08:25, outside any window of t = 08:05.
+      idx("idx", "chunk-5", "insert", "08:25:10", { since: at("08:25:00") }),
+      // chunk-6: two indexes with other C1 hashes of doc-1 (the span gives none).
+      idx("a", "chunk-6", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H1,
+      }),
+      idx("b", "chunk-6", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // chunk-7: the C1 hash changes H1 -> H2 inside the window of t = 08:05:05.
+      idx("idx", "chunk-7", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H1,
+      }),
+      idx("idx", "chunk-7", "update", "08:05:10", {
+        since: at("08:05:00"),
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // chunk-8: first seen at 08:25:10 (non-resync), t = 08:25:05 is inside its window: its hash
+      // is not a candidate before any observed interval.
+      idx("idx", "chunk-8", "insert", "08:25:10", {
+        since: at("08:25:00"),
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // chunk-9: a resync baseline changes the C1 hash after t (a gap, not a poll window).
+      idx("idx", "chunk-9", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H1,
+      }),
+      idx("idx", "chunk-9", "update", "08:05:10", {
+        resync: true,
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // chunk-10: the interval at t has no hash, the next event (in its window) has one.
+      idx("idx", "chunk-10", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-1",
+      }),
+      idx("idx", "chunk-10", "update", "08:05:10", {
+        since: at("08:05:00"),
+        sourceId: "doc-1",
+        hash: H2,
+      }),
+      // chunk-11: its interval declares another source id (doc-9) than the span (doc-1).
+      idx("idx", "chunk-11", "insert", "08:00:00", {
+        resync: true,
+        sourceId: "doc-9",
+        hash: H1,
+      }),
+      // Keys the normalizer bounds (longer than 256 characters, or starting with "sha256:").
+      src("corpus", LONG, "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("corpus", "sha256:prefixed", "insert", "08:00:00", {
+        resync: true,
+        hash: H1,
+      }),
+      idx("idx", LONG, "insert", "08:00:00", {
+        resync: true,
+        sourceId: LONG,
+        hash: H1,
+      }),
+      // doc-12: corpus changes H1 -> H2 inside the window while mirror stays at H1.
+      src("corpus", "doc-12", "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("corpus", "doc-12", "update", "08:10:10", {
+        since: at("08:10:00"),
+        hash: H2,
+      }),
+      src("mirror", "doc-12", "insert", "08:00:00", { resync: true, hash: H1 }),
+      // doc-13: mirror already deleted it, corpus deletes it inside the window: the combined
+      // outcome (deletion wins) is stale either way.
+      src("corpus", "doc-13", "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("corpus", "doc-13", "delete", "08:10:10", { since: at("08:10:00") }),
+      src("mirror", "doc-13", "insert", "08:00:00", { resync: true, hash: H1 }),
+      src("mirror", "doc-13", "delete", "08:02:00", { since: at("08:01:50") }),
+      // doc-6: a level N2 event with no source hash.
+      src("corpus", "doc-6", "insert", "08:00:00", { resync: true }),
+      // chunk-2 is in index "a" and was deleted from index "b" at 08:02.
+      idx("a", "chunk-2", "insert", "08:00:00", { resync: true }),
+      idx("b", "chunk-2", "insert", "07:00:00", { resync: true }),
+      idx("b", "chunk-2", "delete", "08:02:00", { since: at("08:01:50") }),
+    ];
+    expect(
+      (await postTraces(server, tenant.secret, ingestBody(observed))).status,
+    ).toBe(200);
+
+    const turns = await ingestRetrievals(tenant, [
+      {
+        label: "before-first",
+        t: "07:59:00",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+        sourceHash: H1,
+      },
+      {
+        label: "current",
+        t: "08:05:00",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+        sourceHash: H1,
+      },
+      {
+        label: "stale-hash",
+        t: "08:15:00",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+        sourceHash: H1,
+      },
+      {
+        label: "window",
+        t: "08:10:05",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+        sourceHash: H1,
+      },
+      {
+        label: "current-v3",
+        t: "08:25:00",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+        sourceHash: H3,
+      },
+      {
+        label: "stale-delete",
+        t: "08:35:00",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+        sourceHash: H3,
+      },
+      {
+        label: "resync-gap",
+        t: "08:20:00",
+        chunk: "chunk-x",
+        sourceId: "doc-2",
+        sourceHash: H1,
+      },
+      {
+        label: "multi-source",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-4",
+        sourceHash: H1,
+      },
+      {
+        label: "delete-wins",
+        t: "08:35:00",
+        chunk: "chunk-x",
+        sourceId: "doc-4",
+        sourceHash: H2,
+      },
+      {
+        label: "n1",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-5",
+        sourceHash: H1,
+      },
+      {
+        label: "no-item-hash",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-2",
+      },
+      { label: "no-source-id", t: "08:05:00", chunk: "chunk-x" },
+      {
+        label: "index-hash",
+        t: "08:05:00",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+      },
+      { label: "index-window", t: "08:10:05", chunk: "chunk-3" },
+      { label: "index-deleted", t: "08:15:00", chunk: "chunk-3" },
+      { label: "multi-index", t: "08:05:00", chunk: "chunk-2" },
+      { label: "observer-later", t: "08:05:00", chunk: "chunk-4" },
+      { label: "not-indexed-yet", t: "08:05:00", chunk: "chunk-5" },
+      {
+        label: "conflicting-indexes",
+        t: "08:05:00",
+        chunk: "chunk-6",
+        sourceId: "doc-1",
+      },
+      {
+        label: "index-hash-window",
+        t: "08:05:05",
+        chunk: "chunk-7",
+        sourceId: "doc-1",
+      },
+      {
+        label: "no-published-hash",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-6",
+        sourceHash: H1,
+      },
+      {
+        label: "hash-before-observation",
+        t: "08:25:05",
+        chunk: "chunk-8",
+        sourceId: "doc-1",
+      },
+      {
+        label: "hash-resync-gap",
+        t: "08:05:00",
+        chunk: "chunk-9",
+        sourceId: "doc-1",
+      },
+      {
+        label: "c1-conflict-hash",
+        t: "08:05:00",
+        chunk: "chunk-1",
+        sourceId: "doc-1",
+        sourceHash: H2,
+      },
+      {
+        label: "c1-conflict-id",
+        t: "08:05:00",
+        chunk: "chunk-1",
+        sourceId: "doc-2",
+        sourceHash: H1,
+      },
+      {
+        label: "unhashed-cur-hashed-nxt",
+        t: "08:05:05",
+        chunk: "chunk-10",
+        sourceId: "doc-1",
+      },
+      {
+        label: "other-source-interval",
+        t: "08:05:00",
+        chunk: "chunk-11",
+        sourceId: "doc-1",
+      },
+      {
+        label: "long-keys",
+        t: "08:05:00",
+        chunk: LONG,
+        sourceId: LONG,
+        sourceHash: H1,
+      },
+      {
+        label: "prefixed-key",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "sha256:prefixed",
+        sourceHash: H1,
+      },
+      {
+        label: "combined-changes",
+        t: "08:10:05",
+        chunk: "chunk-x",
+        sourceId: "doc-12",
+        sourceHash: H1,
+      },
+      {
+        label: "combined-same",
+        t: "08:10:05",
+        chunk: "chunk-x",
+        sourceId: "doc-13",
+        sourceHash: H1,
+      },
+      {
+        label: "late",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-3",
+        sourceHash: H1,
+      },
+    ]);
+    const of = (label: string) => lineageOf(tenant, cookie, turns.get(label));
+
+    // C6 states and reasons.
+    const states = async (labels: string[]) =>
+      Promise.all(
+        labels.map(async (l) => {
+          const i = await of(l);
+          return [l, i.sourceState, i.sourceReasonCode] as const;
+        }),
+      );
+    expect(
+      await states([
+        "before-first",
+        "current",
+        "stale-hash",
+        "window",
+        "current-v3",
+        "stale-delete",
+        "resync-gap",
+        "multi-source",
+        "delete-wins",
+        "n1",
+        "no-item-hash",
+        "no-source-id",
+        "index-hash",
+        "late",
+      ]),
+    ).toEqual([
+      ["before-first", "unknown", "source_not_observed"],
+      ["current", "current", "hash_match"],
+      ["stale-hash", "stale", "hash_mismatch"],
+      // Observer-only: a poll window (`since`) has no span form; an ingest event is exact, so at
+      // 08:10:05 the v2 read of 08:10:10 is not published yet and the item is current.
+      ["window", "current", "hash_match"],
+      ["current-v3", "current", "hash_match"],
+      ["stale-delete", "stale", "source_deleted"],
+      // Observer-only: a resync baseline has no span form (same as "window": the exact event is current).
+      ["resync-gap", "current", "hash_match"],
+      ["multi-source", "ambiguous", "multiple_sources"],
+      ["delete-wins", "stale", "source_deleted"],
+      // Observer-only: a level-N1 event is one with no source hash; a parse that declares only a
+      // version carries no hash to compare, so the reason is `no_published_hash`.
+      ["n1", "unknown", "no_published_hash"],
+      ["no-item-hash", "unknown", "no_item_hash"],
+      ["no-source-id", "unknown", "no_source_id"],
+      ["index-hash", "current", "hash_match"],
+      ["late", "unknown", "source_not_observed"],
+    ]);
+
+    // The decision carries the published version, the hash origin and the evidence.
+    const stale = await of("stale-hash");
+    expect(stale).toMatchObject({
+      t: "2027-01-15T08:15:00.100Z",
+      tOrigin: "tool_call",
+      confidence: "verified",
+      hashOrigin: "span",
+      published: { sourceName: "corpus", hash: H2, version: "v2", level: "N2" },
+    });
+    expect(stale.sourceEventIds).toHaveLength(1);
+    expect(stale.evidenceIds.length).toBeGreaterThan(0);
+    expect(await of("index-hash")).toMatchObject({
+      hashOrigin: "index-c1",
+      confidence: "observed",
+    });
+
+    // C4: validity and reason, never confused with C6.
+    expect(
+      await Promise.all(
+        [
+          "current",
+          "before-first",
+          "index-window",
+          "index-deleted",
+          "multi-index",
+        ].map(async (l) => {
+          const i = await of(l);
+          return [l, i.validity, i.validityReasonCode] as const;
+        }),
+      ),
+    ).toEqual([
+      ["current", "valid", "in_interval"],
+      ["before-first", "unknown", "never_observed"],
+      // Observer-only: no poll window in a span; the exact delete is at 08:10:10, after t.
+      ["index-window", "valid", "in_interval"],
+      ["index-deleted", "not_valid", "deleted_before_t"],
+      ["multi-index", "ambiguous", "multiple_indexes"],
+    ]);
+
+    // Before the first observation nothing is inferred; the proof of "not there yet" needs a watcher.
+    expect(
+      await Promise.all(
+        ["observer-later", "not-indexed-yet"].map(async (l) => {
+          const i = await of(l);
+          return [l, i.validity, i.validityReasonCode] as const;
+        }),
+      ),
+    ).toEqual([
+      ["observer-later", "unknown", "never_observed"],
+      ["not-indexed-yet", "not_valid", "not_indexed_yet"],
+    ]);
+    // The future insert that proves the chunk was not there yet is in the evidence.
+    const notYet = await of("not-indexed-yet");
+    expect(notYet.indexEventIds).toHaveLength(1);
+    expect(notYet.evidenceIds.length).toBeGreaterThan(0);
+
+    // Index C1 hashes (the span gives none): conflicting indexes and a change inside the window.
+    expect(await of("conflicting-indexes")).toMatchObject({
+      sourceState: "ambiguous",
+      sourceReasonCode: "multiple_indexes",
+    });
+    const hashWindow = await of("index-hash-window");
+    expect(hashWindow).toMatchObject({
+      validity: "valid",
+      // Observer-only: no poll window in a span. The C1 change H1 -> H2 is at 08:05:10, after t
+      // (08:05:05), so the exact event in force at t is H1: current.
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+      hashOrigin: "index-c1",
+    });
+    expect(hashWindow.indexEventIds).toHaveLength(1);
+    expect(await of("no-published-hash")).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "no_published_hash",
+    });
+
+    // No hash from a future insert alone; a resync that changes the hash is a gap; a span whose
+    // C1 contradicts the index interval is only observed.
+    expect(await of("hash-before-observation")).toMatchObject({
+      // Observer-only: the poll window (`since` 08:25:00) made it ambiguous; the exact insert is
+      // at 08:25:10, after t, so the chunk was not indexed yet.
+      validity: "not_valid",
+      sourceState: "unknown",
+      sourceReasonCode: "no_item_hash",
+      hashOrigin: null,
+    });
+    expect(await of("hash-resync-gap")).toMatchObject({
+      // Observer-only: a resync baseline has no span form; the exact C1 at t (H1) matches.
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+    });
+    expect(await of("c1-conflict-hash")).toMatchObject({
+      sourceState: "stale",
+      confidence: "observed",
+    });
+    // Observer-only: doc-2 was in a resync gap at 08:05; the exact read in force at t matches (H1).
+    expect(await of("c1-conflict-id")).toMatchObject({
+      sourceState: "current",
+      confidence: "observed",
+    });
+
+    // Observer-only: "an unhashed interval next to a hashed event in its window is ambiguous" needs
+    // a poll window. With exact events the interval at t has no hash and the later hashed event is
+    // not in force yet, so there is no hash to compare. An interval of another source id gives no
+    // hash at all.
+    const mixed = await of("unhashed-cur-hashed-nxt");
+    expect(mixed).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "no_item_hash",
+    });
+    expect(mixed.indexEventIds).toHaveLength(1);
+    expect(await of("other-source-interval")).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "no_item_hash",
+      hashOrigin: null,
+    });
+
+    // Keys bounded by the normalizer are found from the raw declared ids.
+    expect(await of("long-keys")).toMatchObject({
+      validity: "valid",
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+    });
+    expect(await of("prefixed-key")).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+    });
+    // Observer-only: the ambiguity of a change inside a poll window has no span form. The outcome
+    // is still combined over all sources: at t both read H1, so the item is current on 2 events.
+    const changes = await of("combined-changes");
+    expect(changes).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+    });
+    expect(changes.sourceEventIds).toHaveLength(2);
+    expect(await of("combined-same")).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "source_deleted",
+    });
+
+    // C6 over the 32 turns, one item each: 5 stale (3 deleted, 2 hash), 11 current, 2 ambiguous
+    // (several sources, several indexes), 14 unknown. The rate counts the known ones only and the
+    // coverage says what is left out. Observer-only, against the observer version of this test (5
+    // current, 9 ambiguous, 10 known): the poll windows, resync gaps and the N1 level have no span
+    // form, so their items are decided by the exact events (current) or have no hash to compare;
+    // a delete carries no hash, so the 3 deleted sources are known at level N1.
+    const c6 = await c6Of(tenant, cookie);
+    expect(c6).toMatchObject({
+      status: "partial",
+      numerator: 5,
+      denominator: 16,
+      ratio: 5 / 16,
+      coverage: {
+        total: 32,
+        known: 16,
+        ambiguous: 2,
+        knownByLevel: { N1: 3, N2: 13 },
+        sources: { known: 7, retrieved: 10 },
+        unknown: [
+          { reasonCode: "no_source_id", count: 6 },
+          { reasonCode: "no_item_hash", count: 4 },
+          { reasonCode: "no_published_hash", count: 2 },
+          { reasonCode: "source_not_observed", count: 2 },
+        ],
+      },
+    });
+    expect(c6.unlockedBy).toContain("ctxflow.source_id");
+
+    // Health's freshness by turn reads the same slice: one item per turn, so the same 5 of 16, over the
+    // turns with an item of known state.
+    const health = await getJson<HealthSummary>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/health`,
+    );
+    expect(health.data.freshness.value?.turns).toMatchObject({
+      numerator: 5,
+      denominator: 16,
+    });
+
+    // Omission: one `stale_context` per stale item, with the C6 reason and the deciding evidence.
+    const before = await staleOmissions(tenant, cookie);
+    expect(before.unavailable).toEqual([]);
+    expect(
+      before.items.map((o) => o.reasonCode).sort((a, b) => a.localeCompare(b)),
+    ).toEqual([
+      "hash_mismatch",
+      "hash_mismatch",
+      "source_deleted",
+      "source_deleted",
+      "source_deleted",
+    ]);
+    for (const o of before.items) {
+      expect(o.kind).toBe("stale_context");
+      expect(o.subject).not.toBe("");
+      expect(o.evidence.contextItemRefs).toHaveLength(1);
+      expect(o.evidence.toolCallIds).toHaveLength(1);
+      expect(o.evidence.evidenceIds.length).toBeGreaterThan(2);
+    }
+    const staleTurn = before.items.find(
+      (o) => o.turnRef === turns.get("stale-hash"),
+    );
+    expect(staleTurn).toMatchObject({
+      reasonCode: "hash_mismatch",
+      subject: "chunk-1",
+    });
+    expect(staleTurn?.evidence.evidenceIds).toEqual(
+      expect.arrayContaining(stale.evidenceIds),
+    );
+
+    // The summary count is the numerator of C6 (one rule, two read paths), and so are the
+    // conversation counts: `stale_context` is available because some item is known.
+    expect(await staleSummary(tenant, cookie)).toMatchObject({
+      status: "available",
+      count: c6.numerator,
+    });
+    const conversations = await getJson<Page<ConversationSummary>>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/conversations`,
+    );
+    for (const c of conversations.items) {
+      expect(c.omissionKindsUnavailable.map((k) => k.kind)).not.toContain(
+        "stale_context",
+      );
+    }
+
+    // Late data: a source.version that arrives after the turn changes the verdict on the next query.
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          ingestBody([
+            src("corpus", "doc-3", "insert", "08:01:00", {
+              resync: true,
+              hash: H2,
+            }),
+          ]),
+        )
+      ).status,
+    ).toBe(200);
+    await waitNormalized(admin, tenant);
+    expect(await of("late")).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "hash_mismatch",
+    });
+    // The metric and the omissions change on the same next query, with no recalculation.
+    expect(await c6Of(tenant, cookie)).toMatchObject({
+      status: "partial",
+      numerator: 6,
+      denominator: 17,
+      coverage: {
+        known: 17,
+        sources: { known: 8, retrieved: 10 },
+        unknown: expect.not.arrayContaining([
+          expect.objectContaining({
+            reasonCode: "source_not_observed",
+            count: 2,
+          }),
+        ]),
+      },
+    });
+    expect(await staleSummary(tenant, cookie)).toMatchObject({ count: 6 });
+    const after = await staleOmissions(tenant, cookie);
+    expect(after.items).toHaveLength(6);
+    expect(
+      after.items.find((o) => o.turnRef === turns.get("late")),
+    ).toMatchObject({ reasonCode: "hash_mismatch", subject: "chunk-x" });
+  }, 180_000);
+
+  it("gives the state of the source now (latest) without changing C4 or C6", async () => {
+    const tenant = await seedTenant(admin, "lineage-latest");
+    const cookie = await seedSession(admin, tenant);
+    const src = (
+      key: string,
+      op: Observed["op"],
+      observedAt: string,
+      extra: Partial<Observed>,
+    ): Observed => ({
+      kind: "source",
+      name: "corpus",
+      key,
+      op,
+      observedAt: at(observedAt),
+      ...extra,
+    });
+    const baseline = (key: string): Observed =>
+      src(key, "insert", "08:00:00", { resync: true, hash: H1, version: "v1" });
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          ingestBody([
+            // doc-a: v2 published at 08:10, so an item served H1 at 08:15 is stale by hash.
+            baseline("doc-a"),
+            src("doc-a", "update", "08:10:10", {
+              since: at("08:10:00"),
+              hash: H2,
+              version: "v2",
+            }),
+            // doc-b: deleted at 08:10.
+            baseline("doc-b"),
+            src("doc-b", "delete", "08:10:10", {
+              since: at("08:10:00"),
+              version: "v1",
+            }),
+            // doc-c: current at 08:05, changed at 08:20 (after the retrieval).
+            baseline("doc-c"),
+            src("doc-c", "update", "08:20:10", {
+              since: at("08:20:00"),
+              hash: H2,
+              version: "v2",
+            }),
+            // doc-d: never changes.
+            baseline("doc-d"),
+          ]),
+        )
+      ).status,
+    ).toBe(200);
+    const turns = await ingestRetrievals(tenant, [
+      {
+        label: "stale-hash",
+        t: "08:15:00",
+        chunk: "chunk-a",
+        sourceId: "doc-a",
+        sourceHash: H1,
+      },
+      {
+        label: "stale-delete",
+        t: "08:15:00",
+        chunk: "chunk-b",
+        sourceId: "doc-b",
+        sourceHash: H1,
+      },
+      {
+        label: "current-changed-later",
+        t: "08:05:00",
+        chunk: "chunk-c",
+        sourceId: "doc-c",
+        sourceHash: H1,
+      },
+      {
+        label: "current-unchanged",
+        t: "08:05:00",
+        chunk: "chunk-d",
+        sourceId: "doc-d",
+        sourceHash: H1,
+      },
+      {
+        label: "never-observed",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-missing",
+        sourceHash: H1,
+      },
+      { label: "no-source-id", t: "08:05:00", chunk: "chunk-y" },
+    ]);
+    const of = (label: string) => lineageOf(tenant, cookie, turns.get(label));
+    const observedAt = (time: string) => `${DAY}T${time}.000Z`;
+
+    // Stale by hash: the verdict is the one at t (v2 published), `latest` is the newest event.
+    expect(await of("stale-hash")).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "hash_mismatch",
+      validity: "unknown",
+      validityReasonCode: "no_index_signal",
+      published: { hash: H2, version: "v2" },
+      latest: {
+        version: "v2",
+        hash: H2,
+        observedAt: observedAt("08:10:10"),
+        deleted: false,
+        level: "N2",
+      },
+    });
+    // Deleted source: `deleted` with no version or hash.
+    expect(await of("stale-delete")).toMatchObject({
+      sourceState: "stale",
+      sourceReasonCode: "source_deleted",
+      latest: {
+        version: null,
+        hash: null,
+        observedAt: observedAt("08:10:10"),
+        deleted: true,
+        // Observer-only: a pipeline delete carries no hash, so it is level N1 (the observer's was N2).
+        level: "N1",
+      },
+    });
+    // Current at t and changed afterwards: the mark stays current, `latest` is the later state.
+    expect(await of("current-changed-later")).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+      published: { hash: H1, version: "v1" },
+      latest: { version: "v2", hash: H2, deleted: false },
+    });
+    expect(await of("current-unchanged")).toMatchObject({
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
+      latest: { version: "v1", hash: H1, deleted: false },
+    });
+    // No observation of the source, or no source id: `latest` is null and the verdicts hold.
+    expect(await of("never-observed")).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "source_not_observed",
+      latest: null,
+    });
+    expect(await of("no-source-id")).toMatchObject({
+      sourceState: "unknown",
+      sourceReasonCode: "no_source_id",
+      latest: null,
+    });
+    // C6 counts the known items only: 2 stale of 4 known (the two unknown ones stay out).
+    expect(await c6Of(tenant, cookie)).toMatchObject({
+      status: "partial",
+      numerator: 2,
+      denominator: 4,
+    });
+  }, 180_000);
+
+  it("is unavailable, never 0, when S4 and S10 exist but no item has a known state", async () => {
+    const tenant = await seedTenant(admin, "lineage-unknown");
+    const cookie = await seedSession(admin, tenant);
+    // S10 comes from an observed source; the retrieved item names another one: not observed.
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          ingestBody([
+            {
+              kind: "source",
+              name: "corpus",
+              key: "doc-other",
+              op: "insert",
+              observedAt: at("08:00:00"),
+              resync: true,
+              hash: H1,
+            },
+          ]),
+        )
+      ).status,
+    ).toBe(200);
+    const turns = await ingestRetrievals(tenant, [
+      {
+        label: "unobserved",
+        t: "08:05:00",
+        chunk: "chunk-x",
+        sourceId: "doc-missing",
+        sourceHash: H1,
+      },
+    ]);
+    const turnId = turns.get("unobserved");
+    expect((await lineageOf(tenant, cookie, turnId)).sourceReasonCode).toBe(
+      "source_not_observed",
+    );
+    expect(await c6Of(tenant, cookie)).toMatchObject({
+      status: "unavailable",
+      numerator: null,
+      denominator: null,
+      ratio: null,
+      coverage: { total: 1, known: 0 },
+    });
+    const unavailable = {
+      kind: "stale_context",
+      unlockedBy: expect.stringContaining("S10"),
+    };
+    expect((await staleOmissions(tenant, cookie)).unavailable).toEqual([
+      expect.objectContaining(unavailable),
+    ]);
+    expect(await staleSummary(tenant, cookie)).toMatchObject({
+      status: "unavailable",
+      count: null,
+    });
+    const conversations = await getJson<Page<ConversationSummary>>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/conversations`,
+    );
+    expect(conversations.items).toHaveLength(1);
+    expect(conversations.items[0]?.omissionKindsUnavailable).toEqual(
+      expect.arrayContaining([expect.objectContaining(unavailable)]),
+    );
+    const detail = await getJson<TurnDetail>(
+      server,
+      cookie,
+      `/api/environments/${tenant.environmentId}/turns/${turnId ?? ""}`,
+    );
+    expect(detail.unavailableOmissions).toEqual(
+      expect.arrayContaining([expect.objectContaining(unavailable)]),
+    );
+  }, 180_000);
+
   it("gives stale_context to a record read at v7 after the pipeline wrote v8, and current to one read at the written v8 (data.write, C-E)", async () => {
     const tenant = await seedTenant(admin, "lineage-record-write");
     const cookie = await seedSession(admin, tenant);
