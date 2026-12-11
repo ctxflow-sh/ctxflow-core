@@ -22,6 +22,7 @@ import {
   type PipelineGroupBy,
   type PipelineGroupPage,
   type PipelineRunDetail,
+  type PipelineRunError,
   type PipelineRunGroup,
   type PipelineRunPage,
   type PipelineRunSummary,
@@ -34,7 +35,13 @@ import { chainFilter } from "../trace/sql";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { turnRefOf } from "./refs";
-import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces";
+import {
+  runErrorsOf,
+  runOfSpans,
+  runsWithErrorEvents,
+  tracesOfRunsSql,
+  withRun,
+} from "./run-traces";
 import { readOperationViews } from "./turn-operations";
 import {
   candidatesOf,
@@ -187,6 +194,8 @@ interface RunRow extends RunFacts {
   parentName: string | null;
   status: "ok" | "failed";
   failedSteps: number;
+  /** Errors raised in the run outside a step: they fail the run and no later attempt takes them over. */
+  runErrors: PipelineRunError[];
   notThrough: number;
   stepNames: string[];
   stepNameCount: number;
@@ -239,6 +248,7 @@ async function readRunRows(
     need.length === 0 ? new Map() : await loadStepArtifacts(tx, chain, need);
   const superseded = supersededSteps(allUnits, artifacts);
   const notThrough = notThroughOf(allSteps, artifacts, superseded);
+  const runErrors = await runErrorsOf(tx, chain, [...facts.keys()]);
   const parentNames = await runNames(
     tx,
     chain,
@@ -252,12 +262,14 @@ async function readRunRows(
       .map(lineageStepOf)
       .filter((s) => s.status === "failed" && !superseded.has(s.rowId));
     const names = [...new Set(f.steps.map((s) => s.step_name))];
+    const errors = runErrors.get(f.ref) ?? [];
     out.set(f.ref, {
       ...f,
       parentName:
         f.parentRef === null ? null : (parentNames.get(f.parentRef) ?? null),
-      status: failed.length > 0 ? "failed" : "ok",
+      status: failed.length > 0 || errors.length > 0 ? "failed" : "ok",
       failedSteps: failed.length,
+      runErrors: errors,
       notThrough: new Set(
         lineage.flatMap((s) =>
           (notThrough.get(s.rowId) ?? []).map(
@@ -402,17 +414,18 @@ function groupCondition(
   }
 }
 
-const workerFailedCache = new WeakMap<object, Map<string, string[]>>();
+const offCarrierCache = new WeakMap<object, Map<string, string[]>>();
 
 /**
- * The runs that have a trace with a failed lineage span that carries no run mark (a worker's span)
- * in the window: an upper bound for the `failed` filter, since the exact status is read after. One
+ * The runs that fail without a failed carrier: a trace with a failed lineage span that carries no
+ * run mark (a worker's span) in the window, or a run-level error event (`runsWithErrorEvents`). An
+ * upper bound for the `failed` filter, since the exact status is read after. One
  * read per transaction and window, one statement and no cap: the failed spans of the window
  * (`span_status_idx`), then the runs marked in their traces, joined on the trace (the planner picks
  * a hash or a nested loop join by size). The window is not on the marked spans: the span that holds
  * the mark can arrive outside it.
  */
-async function workerFailedRuns(
+async function failedRunsOffCarrier(
   tx: TenantTx,
   chain: LedgerContext,
   query: PipelinesQuery,
@@ -422,11 +435,11 @@ async function workerFailedRuns(
     (query.groupBy === "status" && query.group === "failed");
   if (!wantsFailed) return [];
   const key = `${query.from ?? ""}|${query.to ?? ""}`;
-  const cache = workerFailedCache.get(tx) ?? new Map<string, string[]>();
-  workerFailedCache.set(tx, cache);
+  const cache = offCarrierCache.get(tx) ?? new Map<string, string[]>();
+  offCarrierCache.set(tx, cache);
   const known = cache.get(key);
   if (known !== undefined) return known;
-  const refs = z
+  const marked = z
     .array(z.object({ pipeline_ref: z.string() }))
     .parse(
       await tx.execute(sql`
@@ -441,6 +454,15 @@ async function workerFailedRuns(
         where ${chainFilter("s", chain)} and s.pipeline_ref is not null`),
     )
     .map((r) => r.pipeline_ref);
+  const refs = [
+    ...new Set([
+      ...marked,
+      ...(await runsWithErrorEvents(tx, chain, {
+        from: query.from,
+        to: query.to,
+      })),
+    ]),
+  ];
   cache.set(key, refs);
   return refs;
 }
@@ -454,7 +476,7 @@ async function workerFailedRuns(
 function runConditions(
   chain: LedgerContext,
   query: PipelinesQuery,
-  workerFailed: readonly string[],
+  offCarrier: readonly string[],
 ): { where: SQL[]; having: SQL[]; exact: ExactFilter } {
   const where: SQL[] = [];
   const having: SQL[] = [];
@@ -484,11 +506,11 @@ function runConditions(
     groupCondition(query.groupBy, query.group, having, exact);
   }
   if (exact.status === "failed" || exact.notThrough) {
-    // A failed lineage span of a worker carries no run mark: the runs of its trace may be failed too.
+    // A failed lineage span of a worker carries no run mark, and a run-level error is an event of an unmarked span: the runs they name may be failed too.
     having.push(
-      workerFailed.length === 0
+      offCarrier.length === 0
         ? sql`${RAW_FAILED} > 0`
-        : sql`(${RAW_FAILED} > 0 or pipeline_ref in (select u from unnest(${sql.param([...workerFailed])}::text[]) as u))`,
+        : sql`(${RAW_FAILED} > 0 or pipeline_ref in (select u from unnest(${sql.param([...offCarrier])}::text[]) as u))`,
     );
   }
   return { where, having, exact };
@@ -583,7 +605,7 @@ async function listRuns(
   const conditions = runConditions(
     chain,
     query,
-    await workerFailedRuns(tx, chain, query),
+    await failedRunsOffCarrier(tx, chain, query),
   );
   const needsRows =
     conditions.exact.status !== undefined || conditions.exact.notThrough;
@@ -671,7 +693,7 @@ async function listRunGroups(
   const conditions = runConditions(
     chain,
     query,
-    await workerFailedRuns(tx, chain, query),
+    await failedRunsOffCarrier(tx, chain, query),
   );
   const refs = await pageOfRuns(
     tx,
@@ -927,6 +949,7 @@ export async function readRun(
       const c = children.get(ref);
       return c === undefined ? [] : [summaryOf(c)];
     }),
+    runErrors: run.runErrors,
     stepsTruncated: allSteps.length > MAX_RUN_STEPS,
     steps: steps.map((s): StepView => {
       const lineage = run.lineage.find((l) => l.rowId === s.id)!;

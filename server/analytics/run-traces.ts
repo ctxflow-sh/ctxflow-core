@@ -12,9 +12,11 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import type { PipelineRunError } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { chainFilter } from "../trace/sql";
+import { PIPELINE_ID } from "../semconv/generated";
+import { chainFilter, latestSpan } from "../trace/sql";
 import { inList } from "./step-lineage";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
@@ -88,4 +90,104 @@ export function withRun<
     ...r,
     pipeline_ref: r.pipeline_ref ?? ofRun.get(r.trace_id)?.(r.span_id) ?? null,
   }));
+}
+
+/**
+ * Run-level errors: an error raised in a `pipeline()` block outside any step. The SDK records it on
+ * the span that was active, which has no run mark (it started before the block), and puts the run
+ * on the `exception` event (`ctxflow.pipeline.id`). That event is the only link between the error
+ * and its run, and it decides the status of the run in every reader. The rule lives here, in one
+ * place: a run fails when a span in `error` status has an `exception` event whose `ctxflow.pipeline.id`
+ * is the run. A later successful attempt of a step never takes it over: the error has no step
+ * identity to retry. `f` is the span that holds the event (`ERROR_EVENTS_OF_SPAN` gives the events as `e`).
+ */
+const RUN_ERROR_SPAN = sql`f.status = 'error'`;
+
+/**
+ * `from span f` with its run-level error events `e`, one probe of `span_event_position_uq` per
+ * span: a lateral join with a limit (a span has a handful of events), so that the planner never
+ * scans `span_event`, which has no index on the chain key or the event attributes.
+ */
+const ERROR_EVENTS_OF_SPAN = (chain: LedgerContext): SQL => sql`
+  cross join lateral (
+    select e.attributes ->> ${PIPELINE_ID} as run, e.exception_type, e.exception_message, e.time, e.position
+    from span_event e
+    where e.span_id = f.id and ${chainFilter("e", chain)}
+      and e.name = 'exception' and e.attributes ->> ${PIPELINE_ID} is not null
+    limit ${MAX_EVENTS_PER_SPAN}) e`;
+
+/** Most events of one span the run-error reads look at. */
+const MAX_EVENTS_PER_SPAN = 100;
+
+const runErrorRow = z.object({
+  run: z.string(),
+  type: z.string().nullable(),
+  message: z.string().nullable(),
+  time: z.string().nullable(),
+  trace_id: z.string(),
+  span_id: z.string(),
+});
+
+/**
+ * The run-level errors of the runs `refs`, by run. Narrow first: the traces of the runs
+ * (`span_pipeline_idx`), the spans of those traces in error (latest version), then their events
+ * (`span_event_position_uq`). An error recorded outside every trace of its run is not found here.
+ */
+export async function runErrorsOf(
+  tx: TenantTx,
+  chain: LedgerContext,
+  refs: readonly string[],
+): Promise<Map<string, PipelineRunError[]>> {
+  const out = new Map<string, PipelineRunError[]>();
+  if (refs.length === 0) return out;
+  const rows = z.array(runErrorRow).parse(
+    await tx.execute(sql`
+      select e.run, e.exception_type as type, e.exception_message as message,
+        e.time::text as time, f.trace_id, f.span_id
+      from span f ${ERROR_EVENTS_OF_SPAN(chain)}
+      where ${chainFilter("f", chain)} and ${RUN_ERROR_SPAN}
+        and f.trace_id in (${tracesOfRunsSql(chain, refs)})
+        and ${latestSpan("f", chain)} and e.run in ${inList(refs)}
+      order by e.time nulls last, f.span_id, e.position`),
+  );
+  for (const r of rows) {
+    out.set(r.run, [
+      ...(out.get(r.run) ?? []),
+      {
+        type: r.type,
+        message: r.message,
+        time: r.time,
+        traceId: r.trace_id,
+        spanId: r.span_id,
+      },
+    ]);
+  }
+  return out;
+}
+
+/**
+ * The runs with a run-level error on a span received in `[from, to)`: an upper bound for the
+ * `failed` filter, the same rule as `runErrorsOf` (see `RUN_ERROR_SPAN`) read from the other end.
+ * Narrow first: the spans in error of the window (`span_status_idx`), then their events. The window
+ * is on the span that holds the error, which arrives with the run's other spans.
+ */
+export async function runsWithErrorEvents(
+  tx: TenantTx,
+  chain: LedgerContext,
+  window: { from?: string; to?: string },
+): Promise<string[]> {
+  const bounds: SQL[] = [];
+  if (window.from !== undefined) {
+    bounds.push(sql`and f.received_at >= ${window.from}::timestamptz`);
+  }
+  if (window.to !== undefined) {
+    bounds.push(sql`and f.received_at < ${window.to}::timestamptz`);
+  }
+  const rows = z.array(z.object({ run: z.string() })).parse(
+    await tx.execute(sql`
+      select distinct e.run
+      from span f ${ERROR_EVENTS_OF_SPAN(chain)}
+      where ${chainFilter("f", chain)} and ${RUN_ERROR_SPAN} ${sql.join(bounds, sql.raw(" "))}`),
+  );
+  return rows.map((r) => r.run);
 }

@@ -172,7 +172,21 @@ export interface StepView extends Omit<StepNode, "id" | "type" | "depth"> {
   notThroughCount: number;
 }
 
+/** An error raised in a run outside any step (the exception event carries the run id). It fails the run; no later attempt takes it over. */
+export interface PipelineRunError {
+  /** Class name of the exception, when the SDK sent it. */
+  type: string | null;
+  /** The message, when the content policy kept it (it is not stored by default). */
+  message: string | null;
+  /** The time of the event, as stored. */
+  time: string | null;
+  traceId: string;
+  spanId: string;
+}
+
 export interface PipelineRunDetail extends PipelineRunSummary {
+  /** Errors raised in the run outside a step. */
+  runErrors: PipelineRunError[];
   /** Runs whose parent is this one, at most `MAX_RUN_CHILDREN`. */
   children: PipelineRunSummary[];
   /** By start time, then span, at most `MAX_RUN_STEPS`. */

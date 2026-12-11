@@ -200,6 +200,20 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
             ></template
           >
         </AlertLine>
+        <AlertLine
+          v-if="run.runErrors.length > 0"
+          tone="failed"
+          data-testid="alert-run-error"
+        >
+          An error was raised in the run outside a step<template
+            v-if="run.runErrors[0]?.type"
+            >: {{ run.runErrors[0].type }}</template
+          ><template v-if="run.runErrors[0]?.message">
+            · {{ run.runErrors[0].message }}</template
+          ><template v-if="run.runErrors.length > 1">
+            (and {{ run.runErrors.length - 1 }} more)</template
+          >.
+        </AlertLine>
         <section class="flex flex-col gap-2" data-testid="run-graph">
           <h2 class="text-sm font-medium">Graph</h2>
           <ViewError
