@@ -940,8 +940,10 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
           "z-service",
         );
         // Sorts by name and service accept a window of at most one day (`sort_window_too_long`).
-        const windowFrom = new Date(Date.now() - 43_200_000).toISOString();
-        const windowTo = new Date(Date.now() + 43_200_000).toISOString();
+        // One clock read: two reads can be 1 ms apart and make the window 1 day + 1 ms.
+        const now = Date.now();
+        const windowFrom = new Date(now - 43_200_000).toISOString();
+        const windowTo = new Date(now + 43_200_000).toISOString();
         const requestPath = `${base(scoped.tenant)}/${endpoint}?sort=${sort}&limit=1&from=${encodeURIComponent(windowFrom)}&to=${encodeURIComponent(windowTo)}`;
         const issued = await page(scoped.cookie, requestPath);
         expect(issued.nextCursor).toBeTruthy();

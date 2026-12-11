@@ -854,7 +854,7 @@ async function readSlice(
         at: tail.at,
         trace: tail.trace_id,
         turn: tail.turn_span ?? "",
-        kind: "￿",
+        kind: "\uffff",
         subject: "",
       };
       break;
