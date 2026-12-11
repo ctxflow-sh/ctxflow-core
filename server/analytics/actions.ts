@@ -617,7 +617,7 @@ async function conversationTitles(
 const AGENT_TOP_ROWS = 2000;
 const AGENT_FIRST_BATCH = 500;
 const AGENT_MAX_BATCH = 32000;
-/** Largest batch of an agent read in a user scope, where each head row also costs the build of its call. */
+/** Largest batch of the agent read of the unattributed bucket (`unattributed` with an agent), where each head row also costs the build of its call. */
 const USER_AGENT_MAX_BATCH = 500;
 
 /** A keyset position of the calls list: after the row `[time, ref]` in page order. */
@@ -902,7 +902,12 @@ async function matchingHeads(
   }
 }
 
-/** The head rows of a page of calls: narrowed by the agent, then the user scope, or by the slice alone. */
+/**
+ * The head rows of a page of calls. A user (with or without an agent): narrowed by the user's
+ * traces, with the agent tested per row, and kept by the user of their call. The unattributed bucket
+ * with an agent: narrowed by the agent first, then kept by the user of the call. Otherwise by the
+ * slice alone.
+ */
 async function readCallHeads(
   tx: TenantTx,
   chain: LedgerContext,
@@ -914,8 +919,8 @@ async function readCallHeads(
   const userScope = query.user !== undefined || query.unattributed === true;
   const want = query.limit + 1;
   let read: HeadsRead;
-  if (query.agent !== undefined) {
-    // Narrow by the agent first; in a user scope, the rows it finds are then kept by the user of their call.
+  if (query.agent !== undefined && query.user === undefined) {
+    // Narrow by the agent first; for the unattributed bucket the rows it finds are then kept by the user of their call.
     const scoped: HeadsOf = userScope
       ? async (source, extra, n, at) =>
           (
