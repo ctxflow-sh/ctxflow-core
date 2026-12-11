@@ -150,11 +150,27 @@ export function searchEndUser(
           join evidence_event v on v.tenant_id = ${t} and v.project_id = ${p}
             and v.environment_id = m.env_id and v.trace_id = m.trace_id and v.kind = 'span'
           group by m.env_id),
+        pt as (
+          select m.env_id, m.trace_id,
+                 count(distinct s.span_id) filter (where s.turn_kind = 'agent') as agent_turns,
+                 coalesce(bool_or(s.turn_kind = 'agent' or s.llm_operation is not null
+                   or s.tool_name is not null or s.tool_kind is not null), false) as has_activity
+          from m
+          join span s on s.tenant_id = ${t} and s.project_id = ${p}
+            and s.environment_id = m.env_id and s.trace_id = m.trace_id
+          group by m.env_id, m.trace_id),
+        cv as (
+          select m.env_id, count(distinct s.conversation_key) as conversations from m
+          join span s on s.tenant_id = ${t} and s.project_id = ${p}
+            and s.environment_id = m.env_id and s.trace_id = m.trace_id
+          where s.conversation_key is not null
+          group by m.env_id),
         tu as (
-          select m.env_id, count(*) as turns, count(distinct u.conversation_id) as conversations from m
-          join turn u on u.tenant_id = ${t} and u.project_id = ${p}
-            and u.environment_id = m.env_id and u.trace_id = m.trace_id
-          group by m.env_id)
+          select pt.env_id,
+                 sum(pt.agent_turns + case when pt.agent_turns = 0 and pt.has_activity then 1 else 0 end) as turns,
+                 max(cv.conversations) as conversations
+          from pt left join cv using (env_id)
+          group by pt.env_id)
         select tr.env_name as environment, tr.n::int as traces, coalesce(sp.n, 0)::int as spans,
                coalesce(tu.conversations, 0)::int as conversations, coalesce(tu.turns, 0)::int as turns
         from tr left join sp using (env_id) left join tu using (env_id)

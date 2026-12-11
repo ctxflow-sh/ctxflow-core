@@ -209,26 +209,6 @@ export function sliceFilters(
   return filters;
 }
 
-/** Id of the user `userRef` (the user id as received) in the environment `chain`; null when unknown. */
-export async function findPrincipal(
-  tx: TenantTx,
-  chain: LedgerContext,
-  userRef: string,
-): Promise<number | null> {
-  const [found] = await tx
-    .select({ id: principal.id })
-    .from(principal)
-    .where(
-      and(
-        eq(principal.tenantId, chain.tenantId),
-        eq(principal.projectId, chain.projectId),
-        eq(principal.environmentId, chain.environmentId),
-        eq(principal.userRef, userRef),
-      ),
-    );
-  return found?.id ?? null;
-}
-
 /**
  * Key of a logical tool call inside a turn: `pair:<pair_id>` for the client and server calls of
  * one pair (they count once), `call:<id>` for a call without a pair. The same expression as the
