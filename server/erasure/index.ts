@@ -7,10 +7,11 @@
  * Finding the traces: one indexed lookup, `end_user_trace`, which `appendSpans` writes in the
  * append transaction for every span that names a user (`ctxflow_end_user_traces`, migration 0079).
  * Search, request and sweep all use it. A span of the user appended while the request is pending
- * adds its trace to the request's list in the same transaction (a trigger), so the projection
- * skips the later spans of that trace. The trigger does not delete `span` rows that exist already: when the
- * user's mark arrives after spans of other services of the trace were projected, those rows stay
- * visible until the sweep, which still deletes them.
+ * adds its trace to the request's list in the same transaction (a trigger, which runs before the
+ * projection), so the projection skips that span and the later spans of the trace. The trigger
+ * does not delete `span` rows that exist already: when the user's mark arrives after spans of other
+ * services of the trace were projected, those rows stay visible until the sweep, which still
+ * deletes them.
  *
  * Request: one transaction records the request, lists the traces, deletes their `span`
  * rows and the derived rows of those traces only (`derived.ts`), and settles the aggregates they
