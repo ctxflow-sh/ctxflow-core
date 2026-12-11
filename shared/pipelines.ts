@@ -35,6 +35,20 @@ export const MAX_FACET_VALUES = 300;
 export const PIPELINE_GROUP_BYS = ["name", "worker", "status", "day"] as const;
 export type PipelineGroupBy = (typeof PIPELINE_GROUP_BYS)[number];
 
+/**
+ * True for an IANA time zone name the runtime knows (`Europe/Madrid`, `UTC`). A UTC offset such as
+ * `+01:00` is refused: the server reads zones with `Intl` only, and an offset is not a zone name.
+ */
+function isTimeZone(name: string): boolean {
+  if (/^[+-]/.test(name)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const filterText = z.string().trim().min(1).max(MAX_FILTER_TEXT);
 
 /**
@@ -42,6 +56,7 @@ const filterText = z.string().trim().min(1).max(MAX_FILTER_TEXT);
  * page, and the filters, all combinable. `q` is text on the pipeline name and the run ref; `name` is the
  * exact pipeline name; `worker` is the `service.name` of any step of the run; `step` a step name the run
  * contains; `artifactKind` with `artifactRef` an artifact the run touched as input or output.
+ * `tz` is the viewer's IANA zone: the `day` groups are the days of that zone (UTC when absent).
  * `groupBy` alone returns the groups (`PipelineGroupPage`); with `group` (a group `key`) it returns the runs of that group.
  */
 export const pipelinesQuerySchema = metricsQuerySchema
@@ -56,6 +71,7 @@ export const pipelinesQuerySchema = metricsQuerySchema
       artifactRef: filterText.optional(),
       groupBy: z.enum(PIPELINE_GROUP_BYS).optional(),
       group: z.string().max(MAX_FILTER_TEXT).optional(),
+      tz: z.string().max(64).refine(isTimeZone, "Unknown time zone").optional(),
       cursor: z.string().min(1).max(400).optional(),
       limit: z.coerce.number().int().min(1).max(MAX_RUN_PAGE_SIZE).default(20),
     }),
@@ -72,7 +88,7 @@ export const pipelinesQuerySchema = metricsQuerySchema
 export type PipelinesQuery = z.infer<typeof pipelinesQuerySchema>;
 
 /**
- * One group of the grouped list. For `day` the key is the UTC day `YYYY-MM-DD`; `""` is no name / no worker.
+ * One group of the grouped list. For `day` the key is the day `YYYY-MM-DD` in the viewer's zone (`tz`, UTC when absent); `""` is no name / no worker.
  * The `status` keys are `failed` or `ok` by the status of the run, and `notThrough` for the runs with inputs
  * that did not get through (so a run can be in two).
  */

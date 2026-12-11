@@ -26,6 +26,7 @@ import {
   PIPELINE_FILTER_KEYS,
   type PipelineFilterState,
 } from "@/lib/pipeline-list";
+import { isLocalZone } from "#shared/format-time";
 import { PIPELINE_GROUP_BYS } from "#shared/pipelines";
 
 const PAGE_SIZE = 20;
@@ -33,6 +34,13 @@ const STATUSES = [
   { id: "all", label: "All" },
   { id: "failed", label: "Failed" },
 ] as const;
+
+/** The viewer's IANA zone for the `day` groups: UTC until the app is mounted, like the times. */
+function viewerZone(): string {
+  return isLocalZone()
+    ? Intl.DateTimeFormat().resolvedOptions().timeZone
+    : "UTC";
+}
 
 const env = await useEnvironmentView({ defaultRange: "all" });
 useHead({ title: () => `Pipelines · ${env.environmentName} · ctxflow` });
@@ -149,6 +157,7 @@ const clearTo = computed(() => ({
 /** What the list and the groups share: the range and the filters (the page and the groups add their own). */
 const sliceQuery = computed(() => ({
   ...env.range.value,
+  tz: groupBy.value === "day" ? viewerZone() : undefined,
   status: status.value,
   ...apiFilters.value,
 }));

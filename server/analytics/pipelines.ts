@@ -357,7 +357,7 @@ function encodeRunCursor(
 /** `%` and `_` of user text are plain characters in a `like` pattern. */
 const likeOf = (text: string): string => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
-/** The UTC day `YYYY-MM-DD` of a group key, or a 400. */
+/** The day `YYYY-MM-DD` of a group key, or a 400. */
 function validDay(key: string): string {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(key) ? Date.parse(key) : Number.NaN;
   if (Number.isNaN(day) || new Date(day).toISOString().slice(0, 10) !== key) {
@@ -386,6 +386,7 @@ function groupCondition(
   key: string,
   having: SQL[],
   exact: ExactFilter,
+  zone: string,
 ): void {
   switch (groupBy) {
     case "name":
@@ -398,8 +399,11 @@ function groupCondition(
       break;
     case "day": {
       const day = validDay(key);
+      // The bounds come from `Intl`, the same zone data that names the groups: the database never sees the zone.
+      const from = firstInstantOfDay(day, zone);
+      const to = firstInstantOfDay(nextDayOf(day), zone);
       having.push(
-        sql`min(started_at) >= (${day}::date)::timestamp at time zone 'UTC' and min(started_at) < ((${day}::date + 1)::timestamp at time zone 'UTC')`,
+        sql`min(started_at) >= ${from}::timestamptz and min(started_at) < ${to}::timestamptz`,
       );
       break;
     }
@@ -503,7 +507,13 @@ function runConditions(
         and r.artifact_ref = ${query.artifactRef} and s.pipeline_ref is not null)`);
   }
   if (query.groupBy !== undefined && query.group !== undefined) {
-    groupCondition(query.groupBy, query.group, having, exact);
+    groupCondition(
+      query.groupBy,
+      query.group,
+      having,
+      exact,
+      query.tz ?? "UTC",
+    );
   }
   if (exact.status === "failed" || exact.notThrough) {
     // A failed lineage span of a worker carries no run mark, and a run-level error is an event of an unmarked span: the runs they name may be failed too.
@@ -664,13 +674,52 @@ function groupLabel(groupBy: PipelineGroupBy, key: string): string {
   return EMPTY_LABELS[groupBy] ?? key;
 }
 
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** The calendar day `YYYY-MM-DD` of an ISO instant in an IANA zone. */
+function dayInZone(iso: string, zone: string): string {
+  let f = dayFormats.get(zone);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    dayFormats.set(zone, f);
+  }
+  return f.format(new Date(iso));
+}
+
+/** `YYYY-MM-DD` of the day after `day`. */
+function nextDayOf(day: string): string {
+  return new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * The first instant (ISO) of the calendar day `day` in `zone`: the smallest instant whose day in the
+ * zone is `day` or later, found by bisection on `dayInZone`. A day with a DST change starts where the
+ * zone says it does, and a midnight that does not exist gives the first instant after it.
+ */
+function firstInstantOfDay(day: string, zone: string): string {
+  // The offset of any zone is within a day of UTC, so the start lies within 30 hours of UTC midnight.
+  let low = Date.parse(day) - 30 * 3_600_000;
+  let high = Date.parse(day) + 30 * 3_600_000;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (dayInZone(new Date(mid).toISOString(), zone) >= day) high = mid;
+    else low = mid + 1;
+  }
+  return new Date(low).toISOString();
+}
+
 /** The group keys a run falls in: every worker of its steps, `failed` or `ok` and also `notThrough`, one of the others. */
-function keysOf(r: RunRow, groupBy: PipelineGroupBy): string[] {
+function keysOf(r: RunRow, groupBy: PipelineGroupBy, zone: string): string[] {
   switch (groupBy) {
     case "name":
       return [r.name ?? ""];
     case "day":
-      return [r.startedIso?.slice(0, 10) ?? ""];
+      return [r.startedIso === null ? "" : dayInZone(r.startedIso, zone)];
     case "worker":
       return r.workers;
     case "status":
@@ -711,7 +760,7 @@ async function listRunGroups(
   const groups = new Map<string, PipelineRunGroup>();
   for (const r of rows.values()) {
     if (!passes(r, conditions.exact)) continue;
-    for (const key of keysOf(r, groupBy)) {
+    for (const key of keysOf(r, groupBy, query.tz ?? "UTC")) {
       const known = groups.get(key) ?? {
         key,
         label: groupLabel(groupBy, key),

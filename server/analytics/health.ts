@@ -129,9 +129,6 @@ function metricFigure(
     : available(value);
 }
 
-const turnsRow = z.object({
-  n: z.coerce.number(),
-});
 const dayRow = z.object({ day: z.string(), n: z.coerce.number() });
 const lastRow = z.object({ at: z.string().nullable() });
 
@@ -144,17 +141,12 @@ async function turnsOf(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
+  total: number,
 ): Promise<{
   total: number;
   byDay: HealthSummary["turnsByDay"];
   lastTurnAt: Date | null;
 }> {
-  const [totalRow] = await withoutNestedLoops(tx, () =>
-    tx.execute(
-      sql`with ${windowTurnCtes(chain, query)} select count(*) as n from turns`,
-    ),
-  );
-  const total = turnsRow.parse(totalRow).n;
   // The newest activity span of the environment: one probe of index I1 in descending order.
   const [lastSpan] = await tx.execute(sql`
     select s.started_at::text as at from span s
@@ -198,92 +190,97 @@ async function turnsOf(
   return { total, byDay, lastTurnAt };
 }
 
-/**
- * Logical calls in the range, a client and server pair counting once: the tool calls (see
- * `isToolCallSpan`) or, with `tool` false, the others (generic retrieval, rerank). Every call is in
- * one of the two.
- */
-async function logicalCalls(
-  tx: TenantTx,
-  chain: LedgerContext,
-  query: HealthQuery,
-  tool: boolean,
-): Promise<number> {
-  const [row] = await withoutNestedLoops(tx, () =>
-    tx.execute(sql`
-    with ${windowTurnCtes(chain, query)},
-    g as (select bool_or(c.is_tool) as tool from calls c group by c.trace_id, c.turn_span, c.lkey)
-    select count(*) as n from g where tool = ${tool}`),
-  );
-  return turnsRow.parse(row).n;
-}
-
-const agentCountRow = z.object({
+const windowRow = z.object({
+  k: z.enum([
+    "turns",
+    "tool_calls",
+    "other_calls",
+    "failed_other",
+    "no_retrieval",
+    "failed_tool",
+  ]),
+  n: z.coerce.number(),
   agent: z.string().nullable(),
   agent_name: z.string().nullable(),
   agent_service: z.string().nullable(),
-  n: z.coerce.number(),
+  tool: z.string().nullable(),
+  trace_id: z.string().nullable(),
+  span: z.string().nullable(),
+  trace_turn: z.boolean().nullable(),
 });
 
-/** Turns without retrieval per agent (`no_retrieval` omissions), most first. */
-async function noRetrievalByAgent(
-  tx: TenantTx,
-  chain: LedgerContext,
-  query: HealthQuery,
-): Promise<{ agent: AgentRef | null; turns: number }[]> {
-  const rows = await withoutNestedLoops(tx, () =>
-    tx.execute(sql`
-    with ${windowTurnCtes(chain, query)}
-    select t.agent, min(t.agent_name) as agent_name, min(t.agent_service) as agent_service, count(*) as n
-    from tstat t where ${NO_RETRIEVAL_ROW} and not t.has_action group by t.agent`),
-  );
-  return rows
-    .map((r) => agentCountRow.parse(r))
-    .map((r) => ({
-      agent:
-        r.agent === null
-          ? null
-          : agentRefOf(r.agent, r.agent_service, r.agent_name),
-      turns: r.n,
-    }))
-    .sort((a, b) => b.turns - a.turns);
+/** What the turns and calls of the range say, from one pass over `windowTurnCtes`. */
+interface WindowFigures {
+  /** Turns of the range (step turns are not counted). */
+  turns: number;
+  /** Logical calls, a client and server pair counting once: the tool calls (see `isToolCallSpan`). */
+  toolCalls: number;
+  /** Logical calls that are no tool call (generic retrieval, rerank). */
+  otherCalls: number;
+  /** Failed logical calls that are no tool call (`retrieval_failed` omissions). */
+  failedOtherCalls: number;
+  /** Turns without retrieval per agent (`no_retrieval` omissions), most first. */
+  noRetrieval: { agent: AgentRef | null; turns: number }[];
+  /** Failed logical calls per tool (`tool_failed` omissions), with the newest turn, most first. */
+  failedByTool: { tool: string; calls: number; turnRef: string }[];
 }
 
-const failedRow = z.object({
-  tool: z.string(),
-  calls: z.coerce.number(),
-  trace_id: z.string(),
-  span: z.string(),
-  trace_turn: z.boolean(),
-});
+const noText = sql`null::text`;
 
-/** Failed logical calls per tool (`tool_failed` omissions), with the newest turn, most first. */
-async function failedByTool(
+/**
+ * Every figure of Health that reads the turns and calls of the range, in one statement: the CTEs
+ * of `windowTurnCtes` are evaluated once and each figure is one small aggregate over them (they
+ * were six statements, each one evaluating the window again).
+ */
+async function windowFigures(
   tx: TenantTx,
   chain: LedgerContext,
   query: HealthQuery,
-): Promise<{ tool: string; calls: number; turnRef: string }[]> {
+): Promise<WindowFigures> {
   // The name of a logical call: its tool-call row first, then its server row, as in the Tools view (`actions.ts`).
-  const rows = await withoutNestedLoops(tx, () =>
-    tx.execute(sql`
+  const rows = (
+    await withoutNestedLoops(tx, () =>
+      tx.execute(sql`
     with ${windowTurnCtes(chain, query)},
+    g as (select bool_or(c.is_tool) as tool, bool_or(c.status = 'error') as errored
+          from calls c group by c.trace_id, c.turn_span, c.lkey),
     failed as (
       select c.trace_id, t.ref_span, t.trace_turn, t.started_at,
              (array_agg(c.name order by (c.name = ${UNNAMED_TOOL}), c.is_tool desc, (c.side = 'server') desc, c.id))[1] as tool
       from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
       group by c.trace_id, c.turn_span, t.ref_span, t.trace_turn, t.started_at, c.lkey
       having bool_or(c.is_tool and c.status = 'error'))
-    select f.tool, count(*) as calls,
-           (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1] as trace_id,
-           (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1] as span,
-           (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1] as trace_turn
+    select 'turns' as k, count(*) as n, ${noText} as agent, ${noText} as agent_name, ${noText} as agent_service,
+           ${noText} as tool, ${noText} as trace_id, ${noText} as span, null::boolean as trace_turn
+    from turns
+    union all
+    select 'tool_calls', count(*), ${noText}, ${noText}, ${noText}, ${noText}, ${noText}, ${noText}, null::boolean
+    from g where tool
+    union all
+    select 'other_calls', count(*), ${noText}, ${noText}, ${noText}, ${noText}, ${noText}, ${noText}, null::boolean
+    from g where not tool
+    union all
+    select 'failed_other', count(*), ${noText}, ${noText}, ${noText}, ${noText}, ${noText}, ${noText}, null::boolean
+    from g where errored and not tool
+    union all
+    select 'no_retrieval', count(*), t.agent, min(t.agent_name), min(t.agent_service), ${noText}, ${noText}, ${noText}, null::boolean
+    from tstat t where ${NO_RETRIEVAL_ROW} and not t.has_action group by t.agent
+    union all
+    select 'failed_tool', count(*), ${noText}, ${noText}, ${noText}, f.tool,
+           (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1],
+           (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1],
+           (array_agg(f.trace_turn order by f.started_at desc nulls last, f.trace_id))[1]
     from failed f group by f.tool`),
-  );
+    )
+  ).map((r) => windowRow.parse(r));
+  const total = (k: z.infer<typeof windowRow>["k"]): number =>
+    rows.find((r) => r.k === k)?.n ?? 0;
   // The turn span of a trace turn is the trace's earliest parentless span, which need not be an
   // activity span: it is looked up for the one row of each tool, after the narrowing.
+  const failed = rows.filter((r) => r.k === "failed_tool");
   const roots = new Map<string, string>();
-  for (const r of rows.map((x) => failedRow.parse(x))) {
-    if (!r.trace_turn) continue;
+  for (const r of failed) {
+    if (r.trace_turn !== true || r.trace_id === null) continue;
     const [root] = await tx.execute(sql`
       select s.span_id from span s
       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
@@ -292,33 +289,32 @@ async function failedByTool(
     const id = z.object({ span_id: z.string() }).safeParse(root);
     if (id.success) roots.set(r.trace_id, id.data.span_id);
   }
-  return rows
-    .map((r) => failedRow.parse(r))
-    .map((r) => ({
-      tool: r.tool,
-      calls: r.calls,
-      turnRef: turnRefOf({
-        traceId: r.trace_id,
-        spanId: roots.get(r.trace_id) ?? r.span,
-      }),
-    }))
-    .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
-}
-
-/** Failed logical calls that are no tool call (`retrieval_failed` omissions) in the range. */
-async function failedRetrievals(
-  tx: TenantTx,
-  chain: LedgerContext,
-  query: HealthQuery,
-): Promise<number> {
-  const [row] = await withoutNestedLoops(tx, () =>
-    tx.execute(sql`
-    with ${windowTurnCtes(chain, query)},
-    g as (select bool_or(c.is_tool) as tool from calls c group by c.trace_id, c.turn_span, c.lkey
-          having bool_or(c.status = 'error'))
-    select count(*) as n from g where not tool`),
-  );
-  return turnsRow.parse(row).n;
+  return {
+    turns: total("turns"),
+    toolCalls: total("tool_calls"),
+    otherCalls: total("other_calls"),
+    failedOtherCalls: total("failed_other"),
+    noRetrieval: rows
+      .filter((r) => r.k === "no_retrieval")
+      .map((r) => ({
+        agent:
+          r.agent === null
+            ? null
+            : agentRefOf(r.agent, r.agent_service, r.agent_name),
+        turns: r.n,
+      }))
+      .sort((a, b) => b.turns - a.turns),
+    failedByTool: failed
+      .map((r) => ({
+        tool: r.tool ?? "",
+        calls: r.n,
+        turnRef: turnRefOf({
+          traceId: r.trace_id ?? "",
+          spanId: roots.get(r.trace_id ?? "") ?? r.span ?? "",
+        }),
+      }))
+      .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool)),
+  };
 }
 
 /** Signals active over the signals this version collects, and the stopped ones. */
@@ -437,39 +433,37 @@ export async function environmentHealth(
           turnCounts: true,
         })
       : Promise.resolve(undefined);
-  const [
-    metrics,
-    turns,
-    calls,
-    retrievalCalls,
-    retrievalFailed,
-    noRetrieval,
-    failed,
-    never,
-    index,
-    caps,
-    sources,
-    delivered,
-    data,
-  ] = await Promise.all([
-    c6.then((given) => environmentMetrics(tx, chain, query, given)),
-    turnsOf(tx, chain, query),
-    failedWhy === null ? logicalCalls(tx, chain, query, true) : 0,
-    retrievalFailedWhy === null ? logicalCalls(tx, chain, query, false) : 0,
-    retrievalFailedWhy === null ? failedRetrievals(tx, chain, query) : 0,
-    noRetrievalWhy === null ? noRetrievalByAgent(tx, chain, query) : [],
-    failedWhy === null ? failedByTool(tx, chain, query) : [],
-    readNeverRetrieved(tx, chain, { ...query, level: "documents", limit: 1 }),
-    indexHealth(tx, chain, query),
-    capabilitiesOf(tx, chain),
-    sourcesKnown
-      ? sourceFreshness(tx, chain, { ...query, limit: MAX_ATTENTION })
-      : null,
-    readDelivered(tx, chain, query),
-    healthData(tx, chain, query, { canReadKeys: canReadKeys(ctx.role) }),
+  // One connection runs the statements one after the other, so the readers go in two batches:
+  // the ones that need nested loops (the default plan), then the window aggregates that run with
+  // them off (`withoutNestedLoops`). Mixed, a reader of the first kind would run under the setting
+  // of the second, and a plan with no nested loop turns a per-row probe into a scan of the table.
+  const [never, index, caps, sources, delivered, data, c6Slice] =
+    await Promise.all([
+      readNeverRetrieved(tx, chain, { ...query, level: "documents", limit: 1 }),
+      indexHealth(tx, chain, query),
+      capabilitiesOf(tx, chain),
+      sourcesKnown
+        ? sourceFreshness(tx, chain, { ...query, limit: MAX_ATTENTION })
+        : null,
+      readDelivered(tx, chain, query),
+      healthData(tx, chain, query, { canReadKeys: canReadKeys(ctx.role) }),
+      c6,
+    ]);
+  const [metrics, windowed] = await Promise.all([
+    environmentMetrics(tx, chain, query, c6Slice),
+    windowFigures(tx, chain, query).then(async (w) => ({
+      ...w,
+      sparkline: await turnsOf(tx, chain, query, w.turns),
+    })),
   ]);
+  const turns = windowed.sparkline;
+  const calls = failedWhy === null ? windowed.toolCalls : 0;
+  const retrievalCalls = retrievalFailedWhy === null ? windowed.otherCalls : 0;
+  const retrievalFailed =
+    retrievalFailedWhy === null ? windowed.failedOtherCalls : 0;
+  const noRetrieval = noRetrievalWhy === null ? windowed.noRetrieval : [];
+  const failed = failedWhy === null ? windowed.failedByTool : [];
   const stale = metricFigure(metrics.metrics, "C6");
-  const c6Slice = await c6;
   const staleDocs = c6Slice?.staleSources ?? { rows: [], total: 0 };
 
   const noRetrievalTurns = noRetrieval.reduce((n, r) => n + r.turns, 0);
