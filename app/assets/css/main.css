@@ -27,8 +27,8 @@
   --popover: #ffffff;
   --popover-foreground: #11151a;
 
-  /* brand aqua = primary (deepened for contrast on light) */
-  --primary: #0e97ae;
+  /* brand aqua = primary, deepened to reach WCAG AA (4.5:1) as text and as a button fill on light surfaces */
+  --primary: #0a7387;
   --primary-foreground: #ffffff;
 
   --secondary: #eef0eb;
@@ -41,7 +41,7 @@
   --accent: #e2f6f8;
   --accent-foreground: #0a5460;
 
-  --destructive: #d6453b;
+  --destructive: #c4372d;
   --destructive-foreground: #ffffff;
 
   --border: #dadcd5;
@@ -55,16 +55,16 @@
   --chart-1: #0e97ae;
   --chart-2: #13b6ce;
   --chart-3: #0a7387;
-  --chart-4: #2f9e6e;
-  --chart-5: #c98a1e;
+  --chart-4: #1f7a52;
+  --chart-5: #946100;
 
-  /* status colors (ui-kit.html; not part of the shadcn contract) */
-  --success: #2f9e6e;
-  --warning: #c98a1e;
+  /* status colors (ui-kit.html; not part of the shadcn contract); AA text on card, background and muted */
+  --success: #1f7a52;
+  --warning: #946100;
 
   --sidebar: #ffffff;
   --sidebar-foreground: #11151a;
-  --sidebar-primary: #0e97ae;
+  --sidebar-primary: #0a7387;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e2f6f8;
   --sidebar-accent-foreground: #0a5460;

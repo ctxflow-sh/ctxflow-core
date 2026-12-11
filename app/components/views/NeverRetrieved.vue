@@ -120,7 +120,7 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             </dd>
           </div>
           <div class="flex items-center gap-1.5">
-            <dt class="text-muted-foreground">retrievals with ids (S4)</dt>
+            <dt class="text-muted-foreground">retrieval calls with ids</dt>
             <dd
               :class="[
                 'tabular-nums',
@@ -139,8 +139,8 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
             label="the guard"
             :text="
               content.guard.matchRate === null
-                ? 'No chunk was retrieved in the range. Retrievals with ids (S4) is the rate of the whole environment, not of the range.'
-                : `${content.guard.matchRate.numerator} of ${content.guard.matchRate.denominator} retrieved ids exist in the index. Retrievals with ids (S4) is the rate of the whole environment, not of the range. Below 100 % the list may be too long.`
+                ? 'No chunk was retrieved in the range. The share of retrieval calls with ids is the rate of the whole environment, not of the range.'
+                : `${content.guard.matchRate.numerator} of ${content.guard.matchRate.denominator} retrieved ids exist in the index. The share of retrieval calls with ids is the rate of the whole environment, not of the range. Below 100 % the list may be too long.`
             "
           />
         </dl>

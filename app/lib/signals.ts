@@ -5,6 +5,7 @@ import {
   type EnvironmentCapabilities,
   type SignalId,
 } from "#shared/capabilities";
+import type { MetricId } from "#shared/metrics";
 
 /** A signal the environment lacks and the integration that unlocks it. */
 export interface MissingSignal {
@@ -38,6 +39,37 @@ export function missingSignals(
       unlockedBy: SIGNAL_CATALOG[signal].unlockedBy,
       lastSeen: caps.signals.find((c) => c.signal === signal)?.lastSeen ?? null,
     }));
+}
+
+/** The one plain name of each trace-quality metric, on every page (the ids `M3`..`C6` stay in the API and the code). */
+export const METRIC_NAME: Record<MetricId, string> = {
+  M3: "Retrievals with IDs",
+  M4: "Tool calls linked",
+  M5: "Turns rebuilt",
+  C6: "Stale context",
+};
+
+/**
+ * Replaces the internal codes in a sentence the server wrote (`S10`, `C6`, `M4`) with their plain
+ * names, so the UI never shows a code. A signal code followed by its own name (`S4 Retrieval with ids`)
+ * keeps the name once.
+ */
+export function plainCodes(text: string): string {
+  let out = text.replace(
+    /\bC6 is known for\b/g,
+    "The source state is known for",
+  );
+  for (const id of SIGNALS) {
+    out = out.replaceAll(
+      `${id} ${SIGNAL_CATALOG[id].name}`,
+      SIGNAL_CATALOG[id].name,
+    );
+  }
+  return out.replace(/\b(?:S\d{1,2}|[CM]\d{1,2})\b/g, (code) => {
+    if (code in SIGNAL_CATALOG) return SIGNAL_CATALOG[code as SignalId].name;
+    if (code in METRIC_NAME) return METRIC_NAME[code as MetricId].toLowerCase();
+    return code;
+  });
 }
 
 /** An item that is not available and the signals it needs (a metric, an omission kind, a step). */

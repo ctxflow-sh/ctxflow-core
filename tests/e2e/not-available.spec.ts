@@ -105,6 +105,10 @@ async function unlockedByApi(
   };
 }
 
+/** The UI names a signal in words; the API text may still lead with its code (`S9 Index writes: ...`). */
+const withoutSignalCodes = (text: string): string =>
+  text.replace(/\bS\d+ (?=[A-Z])/g, "");
+
 const CODE = {
   stale: "stale_context",
   "missing-retrieval": "no_retrieval",
@@ -293,7 +297,9 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(
       page.getByTestId("card-m3").getByTestId("card-value"),
     ).toBeVisible();
-    await expect(page.getByTestId("card-m3")).toContainText(/\d+ of \d+ calls/);
+    await expect(page.getByTestId("card-m3")).toContainText(
+      /\d+ of \d+ retrieval calls/,
+    );
     await expect(page.getByTestId("card-delivered")).toHaveAttribute(
       "data-status",
       "available",
@@ -394,7 +400,7 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   await expect(never).not.toContainText(/\b0 ?%/);
   await never.getByTestId("info").click();
   await expect(page.getByTestId("figure-unlocked-by")).toContainText(
-    neverUnlock,
+    withoutSignalCodes(neverUnlock),
   );
   await page.keyboard.press("Escape");
 
@@ -463,7 +469,7 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   await expect(page.getByTestId("index-health")).not.toContainText(/\b0 ?%/);
   await coverage.getByTestId("info").click();
   await expect(page.getByTestId("figure-unlocked-by")).toContainText(
-    indexUnlock,
+    withoutSignalCodes(indexUnlock),
   );
   await page.keyboard.press("Escape");
 
@@ -481,6 +487,6 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   await expect(page.getByTestId("total-value")).toHaveCount(0);
   await sourcesNa.getByTestId("info").click();
   await expect(page.getByTestId("figure-unlocked-by")).toContainText(
-    sourcesUnlock,
+    withoutSignalCodes(sourcesUnlock),
   );
 });

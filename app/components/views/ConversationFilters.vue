@@ -193,7 +193,9 @@ const BUTTON =
                 placeholder="usr_4821"
                 class="h-9 font-mono text-[13px]"
                 :disabled="disabled?.user"
-                :title="disabled?.user ? 'Needs S2 Identity' : undefined"
+                :title="
+                  disabled?.user ? 'Needs the session and user ids' : undefined
+                "
                 data-testid="filter-user"
                 @blur="applyUser"
                 @keydown.enter.prevent="applyUser"
@@ -259,7 +261,9 @@ const BUTTON =
               type="button"
               :class="BUTTON"
               :disabled="disabled?.user"
-              :title="disabled?.user ? 'Needs S2 Identity' : undefined"
+              :title="
+                disabled?.user ? 'Needs the session and user ids' : undefined
+              "
               data-testid="filter-user-button"
             >
               User<ChevronDown class="size-3.5" aria-hidden="true" />

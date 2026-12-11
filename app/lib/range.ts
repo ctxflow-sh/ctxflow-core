@@ -55,7 +55,7 @@ function shownDate(value: string, role: BoundRole, timed: boolean): Date {
   return new Date(`${value}T00:00:00Z`);
 }
 
-/** `18 Nov`, `18 Nov 2025` or with ` 18:22` (UTC) after the day. */
+/** `18 Nov`, `18 Nov 2025` or with ` 18:22` (UTC; the caller adds the label) after the day. */
 function boundLabel(at: Date, withTime: boolean, withYear: boolean): string {
   if (Number.isNaN(at.getTime())) return "?";
   const day = withYear
@@ -65,11 +65,19 @@ function boundLabel(at: Date, withTime: boolean, withYear: boolean): string {
 }
 
 /**
- * The range as people read it: `11-18 Nov`, `18 Nov 18:22 - 18:25` (UTC), `From 18 Nov`; the
+ * The range as people read it: `11-18 Nov`, `18 Nov 18:22 – 18:25 UTC`, `From 18 Nov`; the
  * year shows when the bounds differ in year. Null without bounds. A time range shows the instants
  * the API applies, so a day `to` reads as the start of the next day.
  */
 export function rangeText(from: string, to: string): string | null {
+  const text = rangeBody(from, to);
+  return text !== null && (isTimeBound(from) || isTimeBound(to))
+    ? `${text} UTC`
+    : text;
+}
+
+/** `rangeText` without the `UTC` label of a time range. */
+function rangeBody(from: string, to: string): string | null {
   if (from === "" && to === "") return null;
   const timed = isTimeBound(from) || isTimeBound(to);
   const start = shownDate(from, "from", timed);

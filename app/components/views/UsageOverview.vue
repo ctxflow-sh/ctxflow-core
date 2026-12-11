@@ -28,7 +28,12 @@ import {
   formatPerTurn,
   formatRatio,
 } from "@/lib/format";
-import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
+import {
+  METRIC_NAME,
+  groupBySignal,
+  groupedCodes,
+  stoppedSignals,
+} from "@/lib/signals";
 import type { StateTone } from "@/lib/state-tone";
 
 const emit = defineEmits<{ retryCounts: [] }>();
@@ -75,7 +80,7 @@ const metricGroups = computed(() => {
       .filter((m) => m.status === "unavailable")
       .map((m) => ({
         code: m.id,
-        label: m.label,
+        label: METRIC_NAME[m.id],
         requires: METRIC_CATALOG[m.id].requires,
       })),
   );
@@ -137,9 +142,13 @@ const widest = computed(() =>
   Math.max(1, ...(content.value?.distribution.map((b) => b.turns) ?? [])),
 );
 const QUALITY = [
-  { id: "M3", title: "Retrievals with IDs", unit: "calls" },
-  { id: "M4", title: "Tool calls linked", unit: "calls" },
-  { id: "M5", title: "Turns rebuilt", unit: "turns" },
+  {
+    id: "M3",
+    title: METRIC_NAME.M3,
+    unit: "retrieval calls with ids + record reads",
+  },
+  { id: "M4", title: METRIC_NAME.M4, unit: "tool calls" },
+  { id: "M5", title: METRIC_NAME.M5, unit: "turns" },
 ] as const;
 const quality = computed(() =>
   QUALITY.flatMap((q) => {
@@ -213,10 +222,10 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
         >
           <StateCard
             v-if="stale"
-            title="Stale context"
+            :title="METRIC_NAME.C6"
             :value="pct(stale)"
             :tone="(stale.numerator ?? 0) > 0 ? 'attention' : 'ok'"
-            :sub="of(stale, 'items')"
+            :sub="of(stale, 'items with a known source state')"
             :to="measured(stale) ? toConversations('stale') : undefined"
             :ratio="stale.ratio ?? 0"
             :unavailable="unavailableOf(stale)"
@@ -244,9 +253,6 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
                   {{ stale.coverage.sources.retrieved }}
                 </dd>
               </dl>
-              <p class="text-xs text-muted-foreground">
-                Code <code class="font-mono">C6</code>.
-              </p>
             </template>
           </StateCard>
           <StateCard
@@ -256,7 +262,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
             :sub="
               content === null
                 ? undefined
-                : `${perTurn(content.perTurn)} · ${content.turns} ${content.turns === 1 ? 'turn' : 'turns'}`
+                : `chunks and records · ${perTurn(content.perTurn)} · ${content.turns} ${content.turns === 1 ? 'turn' : 'turns'}`
             "
             :to="content === null ? undefined : toDocuments"
             :ratio="withContext"
@@ -394,8 +400,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
           <template #info>
             <p>{{ q.metric.definition }}</p>
             <p class="text-xs text-muted-foreground">
-              Code <code class="font-mono">{{ q.id }}</code>. Green from
-              {{ OK_FROM * 100 }} %.
+              Green from {{ OK_FROM * 100 }} %.
             </p>
           </template>
         </StateCard>

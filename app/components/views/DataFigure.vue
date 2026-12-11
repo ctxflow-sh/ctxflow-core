@@ -20,8 +20,6 @@ defineProps<{
   reason: string | null;
   unlockedBy: string | null;
   docsPath: string | null;
-  /** Mono code shown next to the label, e.g. `C1`. */
-  code?: string;
   /** What the figure measures; shown in the popover. */
   definition?: string;
   testid: string;
@@ -36,11 +34,6 @@ defineProps<{
   >
     <h3 class="flex items-center gap-1.5 text-sm leading-snug font-medium">
       <span class="truncate">{{ label }}</span>
-      <span
-        v-if="code"
-        class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
-        >{{ code }}</span
-      >
       <InfoPopover
         :label="label"
         :text="reason"

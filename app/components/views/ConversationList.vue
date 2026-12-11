@@ -38,23 +38,30 @@ const nameOf = (r: ConversationSummary) =>
 <template>
   <div
     class="overflow-hidden rounded-lg border border-border bg-card"
+    role="table"
+    aria-label="Conversations"
     data-testid="conversation-list"
   >
     <div
+      role="row"
       class="hidden grid-cols-[minmax(0,1fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] gap-4 border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid"
     >
-      <span>Conversation</span><span>Last activity</span
-      ><span class="text-right">Turns</span><span>Issues</span><span />
+      <span role="columnheader">Conversation</span
+      ><span role="columnheader">Last activity</span
+      ><span role="columnheader" class="text-right">Turns</span
+      ><span role="columnheader">Issues</span
+      ><span role="columnheader"><span class="sr-only">Actions</span></span>
     </div>
-    <ul class="divide-y divide-border">
-      <li
+    <div role="rowgroup" class="divide-y divide-border">
+      <div
         v-for="r in rows"
         :key="r.id"
+        role="row"
         class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors md:py-2 hover:bg-accent/30 md:grid-cols-[minmax(0,1fr)_9rem_4rem_minmax(0,1.3fr)_2.5rem] md:items-center md:gap-4"
         data-testid="conversation-row"
         :data-conversation-ref="r.ref"
       >
-        <div class="flex min-w-0 flex-col">
+        <div role="cell" class="flex min-w-0 flex-col">
           <NuxtLink
             :to="rowTo(r)"
             class="line-clamp-2 font-medium break-words outline-none after:absolute after:inset-0 focus-visible:underline"
@@ -84,33 +91,37 @@ const nameOf = (r: ConversationSummary) =>
           </span>
         </div>
         <span
+          role="cell"
           class="text-right text-sm text-muted-foreground tabular-nums md:text-left"
           >{{ formatDateTime(r.lastSeen) }}</span
         >
-        <span class="hidden text-right text-sm tabular-nums md:block"
+        <span
+          role="cell"
+          class="hidden text-right text-sm tabular-nums md:block"
           >{{ r.turnCount }}<span class="sr-only"> turns</span></span
         >
-        <IssueIcons
-          :counts="r.omissionsByKind"
-          class="col-span-2 md:col-span-1"
-        />
-        <button
-          type="button"
-          class="relative z-10 col-span-2 inline-flex h-8 w-fit items-center gap-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:opacity-100 md:col-span-1 md:size-8 md:justify-center md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:hover:bg-accent"
-          :aria-label="`Copy conversation id ${r.key}`"
-          :title="r.key"
-          data-testid="copy-conversation-id"
-          @click="copy(r.key)"
-        >
-          <Check
-            v-if="copied && text === r.key"
-            class="size-4 text-success"
-            aria-hidden="true"
-          />
-          <Copy v-else class="size-4" aria-hidden="true" />
-          <span class="md:hidden">Copy ID</span>
-        </button>
-      </li>
-    </ul>
+        <div role="cell" class="col-span-2 md:col-span-1">
+          <IssueIcons :counts="r.omissionsByKind" />
+        </div>
+        <div role="cell" class="col-span-2 md:col-span-1">
+          <button
+            type="button"
+            class="relative z-10 inline-flex h-8 w-fit items-center gap-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:opacity-100 md:size-8 md:justify-center md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:hover:bg-accent"
+            :aria-label="`Copy conversation id ${r.key}`"
+            :title="r.key"
+            data-testid="copy-conversation-id"
+            @click="copy(r.key)"
+          >
+            <Check
+              v-if="copied && text === r.key"
+              class="size-4 text-success"
+              aria-hidden="true"
+            />
+            <Copy v-else class="size-4" aria-hidden="true" />
+            <span class="md:hidden">Copy ID</span>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>

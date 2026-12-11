@@ -4,6 +4,7 @@
  * and the signal codes behind the (i). The framed version of this state is `UnavailableBanner`.
  */
 import { PlugZap } from "@lucide/vue";
+import { plainCodes } from "@/lib/signals";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 
@@ -45,9 +46,10 @@ defineProps<{
           :key="m.signal"
           :data-testid="`unlock-${m.signal}`"
         >
-          <span class="font-mono text-xs">{{ m.signal }}</span>
           {{ m.name }}:
-          <span class="text-muted-foreground">{{ m.unlockedBy }}</span>
+          <span class="text-muted-foreground">{{
+            plainCodes(m.unlockedBy)
+          }}</span>
         </li>
       </ul>
     </InfoPopover>

@@ -109,7 +109,7 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
             <TableHead class="w-8" />
             <TableHead>Document</TableHead>
             <TableHead class="text-right">Chunks</TableHead>
-            <TableHead class="text-right">Retrieved</TableHead>
+            <TableHead class="text-right">Chunks delivered</TableHead>
             <TableHead>Versions</TableHead>
             <TableHead>Last retrieved</TableHead>
           </TableRow>
@@ -189,13 +189,13 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
               <TableCell
                 :class="[CARD_CELL, CARD_LABELLED]"
                 class="text-right tabular-nums max-md:col-start-2 max-md:text-sm"
-                data-label="Retrieved"
+                data-label="Chunks delivered"
                 data-testid="cell-retrieved"
               >
                 <NuxtLink
                   v-if="conversationsOf(d)"
                   :to="conversationsOf(d) ?? ''"
-                  class="text-primary underline-offset-2 hover:underline"
+                  class="text-primary underline underline-offset-2"
                   title="Conversations that retrieved this document"
                   :aria-label="`${d.retrieved} retrievals: conversations that retrieved ${d.sourceId}`"
                   data-testid="link-retrieved"
@@ -314,8 +314,8 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
       </Table>
     </div>
     <p class="text-xs text-muted-foreground">
-      Retrieved opens the conversations that retrieved the document. A chunk
-      counts once per turn.
+      Chunks delivered opens the conversations that retrieved the document. A
+      chunk counts once per turn.
     </p>
   </div>
 </template>

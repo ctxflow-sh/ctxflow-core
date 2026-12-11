@@ -5,6 +5,7 @@
  * box. `value` undefined means the texts are still loading; null means they could not be loaded.
  */
 import type { TextValue } from "#shared/turn-text";
+import { plainCodes } from "@/lib/signals";
 import { formatBytes, utf8Bytes } from "@/lib/format";
 
 const props = defineProps<{
@@ -48,7 +49,7 @@ const reason = computed((): string | null => {
   >
     <span class="text-xs text-muted-foreground">{{ label }}</span>
     <p v-if="reason !== null" class="text-muted-foreground italic">
-      {{ reason }}
+      {{ plainCodes(reason) }}
     </p>
     <template v-else-if="value">
       <pre

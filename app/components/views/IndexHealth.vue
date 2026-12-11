@@ -27,7 +27,7 @@ const baselineDays = computed(
       data-testid="range-badge"
     >
       <Badge variant="outline">{{ data.range.label }}</Badge>
-      <span class="font-mono">{{ formatDateTime(data.asOf) }} UTC</span>
+      <span class="font-mono">{{ formatDateTime(data.asOf) }}</span>
     </div>
 
     <div
@@ -44,7 +44,6 @@ const baselineDays = computed(
       <div class="grid gap-4 lg:grid-cols-2">
         <DataFigure
           label="Source coverage"
-          code="C1 · M1"
           :status="data.coverage.total.status"
           :reason="data.coverage.total.reason"
           :unlocked-by="data.coverage.total.unlockedBy"
@@ -117,7 +116,6 @@ const baselineDays = computed(
 
         <DataFigure
           label="ID stability"
-          code="M2"
           :status="data.idStability.status"
           :reason="data.idStability.reason"
           :unlocked-by="data.idStability.unlockedBy"
@@ -184,7 +182,6 @@ const baselineDays = computed(
 
       <DataFigure
         label="Changes per day"
-        code="S9"
         :status="data.daily.status"
         :reason="data.daily.reason"
         :unlocked-by="data.daily.unlockedBy"
@@ -246,7 +243,6 @@ const baselineDays = computed(
 
       <DataFigure
         label="Lag"
-        code="S9 + S10"
         :status="data.lag.status"
         :reason="data.lag.reason"
         :unlocked-by="data.lag.unlockedBy"

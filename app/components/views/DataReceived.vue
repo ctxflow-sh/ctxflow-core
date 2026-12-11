@@ -16,6 +16,7 @@ import {
   type SignalCapability,
   type SignalId,
 } from "#shared/capabilities";
+import { plainCodes } from "@/lib/signals";
 import type { SignalUnlock } from "#shared/data-views";
 import {
   SILENT_AFTER_MS,
@@ -161,12 +162,6 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
             :code="s.signal"
             :testid="`received-info-${s.signal}`"
           >
-            <p
-              class="font-mono text-xs text-muted-foreground"
-              data-testid="received-code"
-            >
-              {{ s.signal }}
-            </p>
             <p v-if="s.coverage" data-testid="received-coverage">
               {{ s.coverage.numerator }} of {{ s.coverage.denominator }} carry
               it.
@@ -182,7 +177,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
               class="text-muted-foreground"
               data-testid="signal-first-seen"
             >
-              First seen {{ formatDateTime(s.firstSeen) }} UTC
+              First seen {{ formatDateTime(s.firstSeen) }}
             </p>
             <p
               v-if="s.emitsOnChange && s.state === 'active'"
@@ -302,7 +297,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           </li>
         </ul>
         <p v-if="ignored.lastSeen" class="text-muted-foreground">
-          Last counted {{ formatDateTime(ignored.lastSeen) }} UTC. They are not
+          Last counted {{ formatDateTime(ignored.lastSeen) }}. They are not
           stored.
         </p>
       </InfoPopover>
@@ -321,9 +316,8 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           data-testid="signal-not-collected"
           :data-signal="s.signal"
         >
-          <span class="font-medium">{{ s.name }}</span>
-          <span class="font-mono text-xs text-muted-foreground">
-            {{ s.signal }}</span>: {{ s.unlockedBy }}
+          <span class="font-medium">{{ s.name }}</span>:
+          {{ plainCodes(s.unlockedBy ?? "") }}
         </p>
       </InfoPopover>
     </p>

@@ -1,4 +1,8 @@
-/** UTC time formatters shared by the views and by `displayName`, so server and client agree. */
+/**
+ * UTC time formatters shared by the views and by `displayName`, so server and client agree. One
+ * rule for the whole UI: a time of day always carries the label `UTC`; a whole day (`15 Nov`) does not.
+ * UTC (not the browser zone) keeps server and client renders equal and matches the ledger, the API and the logs.
+ */
 
 const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
@@ -9,9 +13,9 @@ const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
-/** `22 Nov, 09:41` (UTC) from an ISO 8601 string. */
+/** `22 Nov, 09:41 UTC` from an ISO 8601 string. */
 export function formatDateTime(iso: string): string {
-  return DATE_TIME.format(new Date(iso));
+  return `${DATE_TIME.format(new Date(iso))} UTC`;
 }
 
 const DAY = new Intl.DateTimeFormat("en-GB", {

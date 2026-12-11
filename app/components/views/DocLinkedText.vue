@@ -1,14 +1,15 @@
 <script setup lang="ts">
 /**
- * Text that says what unlocks something ("S10 Source reads: ...") with the mentions of S9 and
- * S10 linked to the guide. When the text names no such signal, `code` (a signal id or a lineage
- * reason code) adds a "guide" link if one exists. The text itself is never altered.
+ * Text that says what unlocks something ("Source reads: ...") with the mentions of index writes and
+ * source reads linked to the guide. When the text names no such signal, `code` (a signal id or a lineage
+ * reason code) adds a "guide" link if one exists. Internal codes in the text are shown by their plain names.
  */
 import { guideHref, linkSignals } from "@/lib/docs-links";
+import { plainCodes } from "@/lib/signals";
 
 const props = defineProps<{ text: string; code?: string | null }>();
 
-const parts = computed(() => linkSignals(props.text));
+const parts = computed(() => linkSignals(plainCodes(props.text)));
 const guide = computed(() =>
   parts.value.some((p) => p.href !== null) || !props.code
     ? null
