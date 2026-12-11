@@ -6,6 +6,7 @@ import type { TenantContext } from "./require-permission";
 import { liveEnvironmentIds } from "./live-environment";
 import { requirePermission } from "./require-permission";
 import { withTenant } from "./tenant";
+import { turnOfRowsCtes } from "../analytics/turn-sql";
 
 /** Counters of one catalog row as Postgres returns them. */
 const rowCounts = {
@@ -147,8 +148,8 @@ export async function catalogRequest<
  * (`span_document`) in the live environments of the project (or the one asked for), in the window
  * of the range on the time the span was received. The catalog lists documents and their chunks: a
  * record is no chunk and is listed by the Records view. `first_in_turn` marks the row that counts
- * for the counters: a chunk counts once per turn (a trace) however many calls returned it.
- * Columns: `environment_id`, `turn_id` (the trace), `context_item_id` (the id of the row, for the
+ * for the counters: a chunk counts once per turn (the trace and the agent turn span of the call, as `windowTurnCtes`) however many calls returned it.
+ * Columns: `environment_id`, `turn_id` (the turn key), `context_item_id` (the id of the row, for the
  * `asOf` bound), `kind`, `item_ref`, `source_id`, `source_version`, `retrieved_at`, `first_in_turn`.
  */
 function consultedItems(
@@ -185,14 +186,20 @@ function consultedItems(
   if (extra !== undefined) parts.push(extra);
   const where = sql.join(parts, sql` and `);
   return sql`
-    select span.environment_id, span.trace_id as turn_id, d.id as context_item_id, d.kind,
-      d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
-      nullif(d.declared ->> 'ctxflow.source_version', '') as source_version,
-      coalesce(span.started_at, span.received_at) as retrieved_at,
-      (d.id = min(d.id) over (partition by span.environment_id, span.trace_id, d.item_ref,
-        nullif(d.declared ->> 'ctxflow.source_id', ''))) as first_in_turn
-    from span join span_document d on d.span_id = span.id
-    where ${where}`;
+    with ci_rows as materialized (
+      select span.tenant_id, span.project_id, span.environment_id, span.trace_id, span.started_at,
+        d.id as context_item_id, d.kind, d.item_ref,
+        nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
+        nullif(d.declared ->> 'ctxflow.source_version', '') as source_version,
+        coalesce(span.started_at, span.received_at) as retrieved_at
+      from span join span_document d on d.span_id = span.id
+      where ${where}),
+    ${turnOfRowsCtes("ci_rows", "context_item_id")}
+    select environment_id, trace_id || '/' || coalesce(turn_span, '') as turn_id, context_item_id, kind,
+      item_ref, source_id, source_version, retrieved_at,
+      (context_item_id = min(context_item_id) over (partition by environment_id, trace_id, turn_span, item_ref,
+        source_id)) as first_in_turn
+    from turned`;
 }
 
 /** Wire counters (`CatalogCounts`) of a row of the catalog queries. */

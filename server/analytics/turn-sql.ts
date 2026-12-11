@@ -125,6 +125,32 @@ tstat as (
            t.agent_service, f.conv, f.has_user)`;
 }
 
+/**
+ * The CTEs `turn_spans` and `turned` that put each row of the CTE `rows` in its turn: the agent turn
+ * (`agentTurnSpan`) of its trace that started last before the row's `started_at`, else the latest
+ * one; `turn_span` is null when the trace has no agent turn (the trace is then one turn). It is the
+ * rule `windowTurnCtes` uses to put a call in a turn, for the reads that start from the call rows
+ * of a narrowed slice. `rows` has the columns `tenant_id`, `project_id`, `environment_id`,
+ * `trace_id`, `started_at` and the unique `key`; the agent turn spans are read only for its traces.
+ * `rows` and `key` are constants of the caller. `turned` is `rows` plus `turn_span`, one row per key.
+ */
+export function turnOfRowsCtes(rows: string, key: string): SQL {
+  const r = sql.raw(rows);
+  const k = sql.raw(key);
+  return sql`turn_spans as materialized (
+  select t.tenant_id, t.project_id, t.environment_id, t.trace_id, t.span_id, t.started_at
+  from (select distinct tenant_id, project_id, environment_id, trace_id from ${r}) k
+  join span t on t.tenant_id = k.tenant_id and t.project_id = k.project_id
+             and t.environment_id = k.environment_id and t.trace_id = k.trace_id
+  where ${agentTurnSpan("t")}),
+turned as materialized (
+  select distinct on (r.${k}) r.*, w.span_id as turn_span
+  from ${r} r left join turn_spans w
+    on w.tenant_id = r.tenant_id and w.project_id = r.project_id
+   and w.environment_id = r.environment_id and w.trace_id = r.trace_id
+  order by r.${k}, (w.started_at <= r.started_at) desc, w.started_at desc nulls last)`;
+}
+
 /** `and <alias>.agent = $agent` when the slice has an agent; else nothing. `alias` is a constant of the caller. */
 export function agentFilter(
   alias: string,

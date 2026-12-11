@@ -21,11 +21,11 @@ import {
   OMISSION_KINDS,
   type Omission,
   type OmissionKind,
-  type UnavailableOmissionKind,
 } from "#shared/omissions";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
+import { c6Aggregate } from "./lineage";
 import { conversationRefOf } from "./refs";
 import {
   conversationOmissionKinds,
@@ -531,11 +531,38 @@ export async function listConversations(
 const countRow = z.object({ kind: z.string(), n: z.coerce.number() });
 
 /**
+ * Of the candidates of `query`, how many have a turn with a stale item. The stale items come from
+ * the same C6 read as Health (`c6Aggregate`, the whole environment: the list judges every turn of a
+ * conversation, not only those of the range); their traces name the conversations.
+ */
+async function staleConversations(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: ConversationListFilters,
+): Promise<number> {
+  const { staleTraces } = await c6Aggregate(
+    tx,
+    chain,
+    {},
+    { staleTraces: true },
+  );
+  if (staleTraces === null || staleTraces.length === 0) return 0;
+  const [row] = await tx.execute(sql`
+    select count(*)::int as n from (${candidatesSql(chain, query)}) c
+    where c.conversation_key in (
+      select s.conversation_key from span s
+      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId} and s.conversation_key is not null
+        and s.trace_id = any(array(select jsonb_array_elements_text(${JSON.stringify(staleTraces)}::jsonb))))`);
+  return totalRow.parse(row ?? { n: 0 }).n;
+}
+
+/**
  * Of the conversations that match `query` (the list filters, no page, no kind), how many have at
  * least one omission of each kind. The counts of `no_retrieval`, `tool_failed` and `retrieval_failed`
  * come from the turns of the range in SQL (a conversation is the conversation key on the activity
- * spans of the trace of its turns); `stale_context` is not counted per conversation and is listed
- * as unavailable. A kind the environment cannot compute is null, never 0.
+ * spans of the trace of its turns); `stale_context` comes from the C6 read of the environment
+ * (`staleConversations`). A kind the environment cannot compute is null, never 0.
  */
 export async function conversationIssueCounts(
   tx: TenantTx,
@@ -546,18 +573,14 @@ export async function conversationIssueCounts(
     tx,
     chain,
   );
-  const stale: UnavailableOmissionKind = {
-    kind: "stale_context",
-    reason:
-      "Stale context is not counted per conversation: see the Usage page for its total",
-    unlockedBy: null,
-  };
-  const countable: OmissionKind[] = kinds.filter((k) => k !== "stale_context");
+  const countable: OmissionKind[] = kinds;
   const [total] = await tx.execute(
     sql`select count(*)::int as n from (${candidatesSql(chain, query)}) c`,
   );
   const conversations = totalRow.parse(total ?? { n: 0 }).n;
   const counts = new Map<OmissionKind, number>();
+  if (countable.includes("stale_context"))
+    counts.set("stale_context", await staleConversations(tx, chain, query));
   if (countable.length > 0) {
     const rows = await withoutNestedLoops(tx, () =>
       tx.execute(sql`
@@ -584,9 +607,6 @@ export async function conversationIssueCounts(
   return {
     conversations,
     byKind: omissionCountsOf(have, counts),
-    unavailable: [
-      ...unavailable.filter((u) => u.kind !== "stale_context"),
-      stale,
-    ],
+    unavailable,
   };
 }
