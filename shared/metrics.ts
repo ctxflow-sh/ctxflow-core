@@ -6,6 +6,14 @@ import type { C6Coverage } from "./lineage";
 export const METRIC_IDS = ["M3", "M4", "M5", "C6"] as const;
 export type MetricId = (typeof METRIC_IDS)[number];
 
+/** The one plain name of each trace-quality metric, on every page and in the API labels (the ids `M3`..`C6` stay in the API and the code). */
+export const METRIC_NAME: Record<MetricId, string> = {
+  M3: "Retrievals with IDs",
+  M4: "Tool calls linked",
+  M5: "Turns rebuilt",
+  C6: "Stale context",
+};
+
 /** What one metric is: its text, the unit of its numerator and denominator, and the signals it needs. */
 interface MetricSpec {
   label: string;
@@ -22,15 +30,15 @@ interface MetricSpec {
 /** Catalog of the metrics. */
 export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
   M3: {
-    label: "Retrieval calls with identified items",
-    unit: "retrieval calls",
+    label: METRIC_NAME.M3,
+    unit: "retrieval calls and record reads",
     definition:
-      "Retrieval calls that returned at least one item with an id, over all retrieval calls. A client and a server call of one retrieval count once and their items may be on either.",
+      "Retrieval calls and record reads that returned at least one item with an id, over all of them. A client and a server call of one retrieval count once and their items may be on either.",
     requires: [],
     needsRetrieval: true,
   },
   M4: {
-    label: "Tool calls attributed to a user and a conversation",
+    label: METRIC_NAME.M4,
     unit: "tool calls",
     definition:
       "Tool calls seen by the server (a client and server pair counts once; a tool that returns retrieved items is a tool call) whose turn names a conversation and a user, over all of them.",
@@ -39,17 +47,17 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
       "No server tool calls seen. Tools that run inside the agent have no server span, so there is nothing to attribute.",
   },
   M5: {
-    label: "Turns reconstructed",
+    label: METRIC_NAME.M5,
     unit: "turns",
     definition:
       "Agent turns whose remote client tool calls (span kind CLIENT, MCP or RPC) all have a server twin and whose context items are all resolved, over all agent turns. In-process tools need no twin.",
     requires: ["S1", "S3"],
   },
   C6: {
-    label: "Retrieved context whose source was no longer the published one",
+    label: METRIC_NAME.C6,
     unit: "retrieved items",
     definition:
-      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index writes and source reads (index writes, source reads).",
+      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index writes and source reads.",
     requires: ["S4", "S10"],
   },
 };

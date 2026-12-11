@@ -187,7 +187,7 @@ const baselineDays = computed(
         :reason="data.daily.reason"
         :unlocked-by="data.daily.unlockedBy"
         :docs-path="data.daily.docsPath"
-        definition="Index events by UTC day (not your local day): adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
+        definition="Index events by UTC day (not your local day; the range shown is in your time zone): adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
         testid="figure-daily"
       >
         <template v-if="data.daily.value">
@@ -197,9 +197,12 @@ const baselineDays = computed(
               data-testid="daily-total"
               >{{ data.daily.value.total }}</span
             >
-            <Badge variant="soft" data-testid="daily-range">{{
-              appliedRangeText(data.daily.value.range)
-            }}</Badge>
+            <Badge
+              variant="soft"
+              data-testid="daily-range"
+              title="The range is in your time zone; the bars are UTC days."
+              >{{ appliedRangeText(data.daily.value.range) }}</Badge
+            >
           </div>
           <div
             class="mt-3 flex h-24 items-end gap-0.5 border-b border-border"

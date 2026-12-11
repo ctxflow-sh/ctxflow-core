@@ -48,7 +48,7 @@
   --input: #dadcd5;
   --ring: #0e97ae;
 
-  /* scrollbar thumb = muted-foreground #566069 at 35% / 60% (hover); track is transparent */
+  /* scrollbar thumb = slate #566069 at 35% / 60% (hover); track is transparent */
   --scrollbar-thumb: rgba(86, 96, 105, 0.35);
   --scrollbar-thumb-hover: rgba(86, 96, 105, 0.6);
 
@@ -116,7 +116,7 @@
   --input: #222833;
   --ring: #27d3e0;
 
-  /* scrollbar thumb = muted-foreground #9aa1ab at 35% / 60% (hover) */
+  /* scrollbar thumb = slate #9aa1ab at 35% / 60% (hover) */
   --scrollbar-thumb: rgba(154, 161, 171, 0.35);
   --scrollbar-thumb-hover: rgba(154, 161, 171, 0.6);
 

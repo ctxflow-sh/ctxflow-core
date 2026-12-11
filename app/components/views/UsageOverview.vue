@@ -12,6 +12,7 @@ import type { EnvironmentCapabilities } from "#shared/capabilities";
 import type { Delivered } from "#shared/data-views";
 import {
   METRIC_CATALOG,
+  METRIC_NAME,
   type EnvironmentMetrics,
   type MetricId,
   type MetricResult,
@@ -28,12 +29,7 @@ import {
   formatPerTurn,
   formatRatio,
 } from "@/lib/format";
-import {
-  METRIC_NAME,
-  groupBySignal,
-  groupedCodes,
-  stoppedSignals,
-} from "@/lib/signals";
+import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
 import type { StateTone } from "@/lib/state-tone";
 
 const emit = defineEmits<{ retryCounts: [] }>();
@@ -145,7 +141,7 @@ const QUALITY = [
   {
     id: "M3",
     title: METRIC_NAME.M3,
-    unit: "retrieval calls with ids + record reads",
+    unit: "retrieval calls and record reads",
   },
   { id: "M4", title: METRIC_NAME.M4, unit: "tool calls" },
   { id: "M5", title: METRIC_NAME.M5, unit: "turns" },

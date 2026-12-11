@@ -2,7 +2,7 @@
 /**
  * Text that says what unlocks something ("Source reads: ...") with the mentions of index writes and
  * source reads linked to the guide. When the text names no such signal, `code` (a signal id or a lineage
- * reason code) adds a "guide" link if one exists. Internal codes in the text are shown by their plain names.
+ * reason code) adds a "guide" link if one exists.
  */
 import { guideHref, linkSignals } from "@/lib/docs-links";
 

@@ -5,7 +5,6 @@ import {
   type EnvironmentCapabilities,
   type SignalId,
 } from "#shared/capabilities";
-import type { MetricId } from "#shared/metrics";
 
 /** A signal the environment lacks and the integration that unlocks it. */
 export interface MissingSignal {
@@ -40,14 +39,6 @@ export function missingSignals(
       lastSeen: caps.signals.find((c) => c.signal === signal)?.lastSeen ?? null,
     }));
 }
-
-/** The one plain name of each trace-quality metric, on every page (the ids `M3`..`C6` stay in the API and the code). */
-export const METRIC_NAME: Record<MetricId, string> = {
-  M3: "Retrievals with IDs",
-  M4: "Tool calls linked",
-  M5: "Turns rebuilt",
-  C6: "Stale context",
-};
 
 /** An item that is not available and the signals it needs (a metric, an omission kind, a step). */
 export interface HiddenItem {
