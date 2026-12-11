@@ -571,9 +571,14 @@ const rowAgentSql = (window: Pick<SpanSlice, "from" | "to">): SQL => {
  * Same pairing rule as `callsCtes` (the same `pair_id`; with no pair id, the client row of the same
  * name that contains it in time), as a per-row test over the latest versions of the trace's tool
  * rows, so a page of calls can be taken from the rows in order without building every call of the
- * window first.
+ * window first. The outer guard runs the per-trace subquery only for rows that can need it: a
+ * server row, or an unnamed row with no pair id that has a parent (a possible transport row).
  */
-const IS_HEAD_ROW_SQL = sql`not exists (
+const IS_HEAD_ROW_SQL = sql`case
+  when not (coalesce(${span.toolSide}, 'client') = 'server'
+    or (${span.pairId} is null and coalesce(${span.toolName}, ${UNNAMED_TOOL}) = ${UNNAMED_TOOL}
+        and ${span.parentSpanId} is not null)) then true
+  else not exists (
   select 1 from (${latestVersionOf(
     sql`select * from span c where c.tenant_id = ${span.tenantId} and c.project_id = ${span.projectId}
         and c.environment_id = ${span.environmentId} and c.trace_id = ${span.traceId}
@@ -584,7 +589,8 @@ const IS_HEAD_ROW_SQL = sql`not exists (
     and ((coalesce(${span.toolSide}, 'client') = 'server' and c.tool_side = 'client'
           and ((${span.pairId} is not null and c.pair_id = ${span.pairId})
             or (${span.pairId} is null and ${twinMatchSql("c", "span", TWIN_COLUMNS)})))
-      or (${span.pairId} is null and ${transportOfSql("span", "c", TWIN_COLUMNS)})))`;
+      or (${span.pairId} is null and ${transportOfSql("span", "c", TWIN_COLUMNS)})))
+end`;
 
 const headRowsJson = z.array(
   z.object({

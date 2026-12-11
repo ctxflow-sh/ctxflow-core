@@ -9,10 +9,10 @@
  *   client span does); (2) else the innermost client row of the same tool name (a null name is
  *   `UNNAMED_TOOL`, in both forms of the rule) that contains it in time (`started_at <=
  *   server.started_at` and `ended_at >= server.ended_at`). Rows with no times never join by time.
- * - A client transport row is part of the call of its parent: an unnamed client row with no
- *   `pair_id` whose parent is a client row with no `pair_id` (the MCP client span `MCP send` inside
- *   the named tool call that wraps it). It is not a call of its own, and a server row that joins it
- *   joins its parent instead.
+ * - A client transport row is part of the call of its parent: every unnamed client tool row with no
+ *   `pair_id` whose parent is a client tool row with no `pair_id` folds into that parent, whatever
+ *   the transport (for example the MCP client span inside the named tool call that wraps it). It is
+ *   not a call of its own, and a server row that joins it joins its parent instead.
  * - A row that pairs with nothing is a call of its own.
  *
  * Two forms of the same rule: `callTwinsSql` for the SQL readers and `twinClients` for rows in
@@ -131,9 +131,9 @@ export function transportOfSql(
   cols: PairColumns,
 ): SQL {
   const c = (col: string, alias: string) => sql.raw(`${alias}.${col}`);
-  return sql`(${c(cols.side, transport)} = 'client' and ${c(cols.pairId, transport)} is null
+  return sql`(coalesce(${c(cols.side, transport)}, 'client') = 'client' and ${c(cols.pairId, transport)} is null
         and coalesce(${c(cols.name, transport)}, ${UNNAMED_TOOL}) = ${UNNAMED_TOOL}
-        and ${c(cols.side, host)} = 'client' and ${c(cols.pairId, host)} is null
+        and coalesce(${c(cols.side, host)}, 'client') = 'client' and ${c(cols.pairId, host)} is null
         and ${sql.raw(host)}.span_id = ${c(cols.parentSpanId, transport)}
         and ${sql.raw(host)}.span_id <> ${sql.raw(transport)}.span_id)`;
 }
