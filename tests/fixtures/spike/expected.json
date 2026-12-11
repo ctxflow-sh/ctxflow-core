@@ -1,5 +1,5 @@
 {
-  "source": "spike views v_turns / v_tool_calls / v_retrieved_chunks, exported 2026-11-22 (read-only)",
+  "source": "spike views of turns, tool calls and retrieved chunks, exported 2026-11-22 (read-only)",
   "ctxobs": {
     "spans": 559,
     "turns": 26,
@@ -7,19 +7,7 @@
     "conversations": 12,
     "retrieved_chunks": 74,
     "tool_calls_client": 26,
-    "tool_calls_server": 26,
-    "index_events": 630,
-    "source_events": 26
-  },
-  "ctxobs_n8n": {
-    "spans": 348,
-    "turns": 0,
-    "tool_calls": 24,
-    "conversations": 0,
-    "retrieved_chunks": 26,
-    "note": "n8n dialect is out of M06 scope",
-    "tool_calls_client": 12,
-    "tool_calls_server": 12
+    "tool_calls_server": 26
   },
   "ctxobs_sql": {
     "spans": 38,
@@ -28,9 +16,7 @@
     "conversations": 4,
     "retrieved_chunks": 0,
     "tool_calls_client": 10,
-    "tool_calls_server": 10,
-    "index_events": 0,
-    "source_events": 0
+    "tool_calls_server": 10
   },
   "ctxobs_unst": {
     "spans": 127,
@@ -39,14 +25,12 @@
     "conversations": 12,
     "retrieved_chunks": 64,
     "tool_calls_client": 26,
-    "tool_calls_server": 26,
-    "index_events": 204,
-    "source_events": 26
+    "tool_calls_server": 26
   },
   "usage": {
-    "note": "M7 T9. metrics = {numerator, denominator} or {unavailable: reason substring}; omissions = count per kind or {unavailable: reason substring}. byConversation (conversation key -> kind -> count) is the normalizer's per-conversation split of the summed spike figures: the spike reports give per-conversation tables only for a different run (other session ids), so it is pinned here once the sums match the spike. M12 T8. C6 is {numerator, denominator} = stale / known (current + stale) or {unavailable: reason substring}; stale_context counts per kind like the other omissions. c6Coverage = the spike's known/unknown split of the retrieved chunks (unique per turn): total, known, ambiguous, unknown by reason code. The observer events (index_events, source_events of each spike database, exported read-only) are fixtures `<db>.observe.otlp.json.gz`; their counts are the row counts of the spike tables. Synthesized turns (trace-root, no agent.turn span) are outside the spike views and outside C6 and stale_context, as in M8 and the omissions (M12 T8 decision). The usage judgement (M8, context_ignored) was removed: those figures are no longer pinned.",
+    "note": "metrics = {numerator, denominator} or {unavailable: reason substring}; omissions = count per kind or {unavailable: reason substring}. byConversation (conversation key -> kind -> count) is the per-conversation split of the summed spike figures: the spike reports give per-conversation tables only for a different run (other session ids), so it is pinned here once the sums match the spike. C6 is {numerator, denominator} = stale / known (current + stale) or {unavailable: reason substring}; stale_context counts per kind like the other omissions. c6Coverage = the spike's known/unknown split of the retrieved chunks (unique per turn): total, known, ambiguous, unknown by reason code. Synthesized turns (trace-root, no agent.turn span) are outside the spike views and outside C6 and stale_context, as in the omissions. The usage judgement (M8, context_ignored) was removed: those figures are no longer pinned.",
     "ctxobs": {
-      "source": "M8 9/61: informe-spike.md section 2 table, row 'M8 chunks usados / puntuados (unicos)': default 5/26 + deterministic 4/35 = 9/61 (the core has no id mode, so it shows the sum). Omissions from the same report: context_ignored 52, no_retrieval 6, tool_failed 1 (stale_context 12 and unattributed 2 are out of M07 scope). M12 C6: informe-spike.md section 2 table, rows 'C6 chunks source_stale / recuperados' 6/26 (default) + 6/35 (deterministic) = 12/61 and 'C6 estado unknown' 0/26 + 0/35. stale_context 12 = 6 in e6162f04 + 6 in bca31e69 (informe-spike.md section 2, 'Omisiones por tipo') Core divergence from the spike (migration 0048): the summary counts only high-confidence omissions, so no_retrieval is 1 here (the turn with no tool call at all); the other 5 of the spike's 6 turns used tools but no retrieval and are listed with low confidence (byConversation counts the list, so it still has all 6). Core divergence (migration 0050): M4 counts the logical calls that have a server row and a tool-call row, and a retrieval tool with a name of its own (the spike's MCP search calls) is a tool call, so M4 is 24/26 here, not the spike's 5/5 (kind tool only).",
+      "source": "M8 9/61: spike report, section 2 table, row 'M8 chunks used / scored (unique)': default 5/26 + deterministic 4/35 = 9/61 (the core has no id mode, so it shows the sum). Omissions from the same report: context_ignored 52, no_retrieval 6, tool_failed 1 (stale_context 12 and unattributed 2 are out of scope). C6: spike report, section 2 table, rows 'C6 chunks source_stale / retrieved' 6/26 (default) + 6/35 (deterministic) = 12/61 and 'C6 state unknown' 0/26 + 0/35. stale_context 12 = 6 in e6162f04 + 6 in bca31e69 (spike report, section 2, 'Omissions by kind'). Core divergence from the spike: the summary counts only high-confidence omissions, so no_retrieval is 1 here (the turn with no tool call at all); the other 5 of the spike's 6 turns used tools but no retrieval and are listed with low confidence (byConversation counts the list, so it still has all 6). Core divergence: M4 counts the logical calls that have a server row and a tool-call row, and a retrieval tool with a name of its own (the spike's MCP search calls) is a tool call, so M4 is 24/26 here, not the spike's 5/5 (kind tool only).",
       "metrics": {
         "M3": {
           "numerator": 21,
@@ -103,7 +87,7 @@
       }
     },
     "ctxobs_unst": {
-      "source": "reports/informe-unstructured.md / unstructured-metrics.md: the fixture is a LATER run than the report (report: 17/56 used, context_ignored 39; fixture: 16/56 used, context_ignored 40); no_retrieval 6, tool_failed 1 match. M12 C6 (informe-unstructured.md section 4 gives 0/56 with 56/56 unknown and stale_context 0, because the spike checks the span hash before the deletion). The core keeps 'a deletion always wins' (M12 spec): 3 items of conversation ad5bd5b7 (turn 57, retrieved 17:29:57) come from politicas/coche-empresa, deleted at 17:28:16 (spike source_events id 49), so they are stale (source_deleted) even without hash; the other 53 of the 56 are unknown (no_item_hash). Figures counted from the spike DB and fixture, not from the core output Core divergence from the spike (migration 0048): the summary counts only high-confidence omissions, so no_retrieval is 1 here (the turn with no tool call at all); the other 5 of the spike's 6 turns used tools but no retrieval and are listed with low confidence (byConversation counts the list, so it still has all 6).",
+      "source": "spike report on the unstructured database: the fixture is a LATER run than the report (report: 17/56 used, context_ignored 39; fixture: 16/56 used, context_ignored 40); no_retrieval 6, tool_failed 1 match. C6: the report gives 0/56 with 56/56 unknown and stale_context 0, because the spike checks the span hash before the deletion. The core keeps 'a deletion always wins': 3 items of conversation ad5bd5b7 (turn 57, retrieved 17:29:57) come from politicas/coche-empresa, deleted at 17:28:16 (spike source event id 49), so they are stale (source_deleted) even without hash; the other 53 of the 56 are unknown (no_item_hash). Figures counted from the spike DB and fixture, not from the core output. Core divergence from the spike: the summary counts only high-confidence omissions, so no_retrieval is 1 here (the turn with no tool call at all); the other 5 of the spike's 6 turns used tools but no retrieval and are listed with low confidence (byConversation counts the list, so it still has all 6).",
       "metrics": {
         "C6": {
           "numerator": 3,
@@ -145,7 +129,7 @@
       }
     },
     "ctxobs_sql": {
-      "source": "reports/informe-sql-api.md: the agent reads records, not chunks: no retriever spans with chunk ids (the spike's M8 and context_ignored no longer exist). Since D23 a record read is retrieval with ids for S4. no_retrieval is 0 for the agent (it has record reads, which are retrieval tool calls): two turns without a read get a low-confidence no_retrieval (byConversation). tool_failed 2 here; the spike reported tool_failed 1 + permission_denied 1 (permission_denied is out of M07 scope: the core counts both as tool_failed)",
+      "source": "spike report on the SQL API database: the agent reads records, not chunks: no retriever spans with chunk ids (the spike's M8 and context_ignored no longer exist). A record read is retrieval with ids for S4. no_retrieval is 0 for the agent (it has record reads, which are retrieval tool calls): two turns without a read get a low-confidence no_retrieval (byConversation). tool_failed 2 here; the spike reported tool_failed 1 + permission_denied 1 (permission_denied is out of scope: the core counts both as tool_failed)",
       "metrics": {
         "C6": {
           "unavailable": "S10"

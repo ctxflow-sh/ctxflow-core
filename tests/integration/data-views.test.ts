@@ -54,7 +54,7 @@ const NEXT_DAY = "2026-10-21";
 const RANGE = "from=2026-10-20T00:00:00.000Z&to=2026-10-22T00:00:00.000Z";
 const TO = "2026-10-22T00:00:00.000Z";
 
-/** An observer event; `kind` picks the span name (`index.change` or `source.version`). */
+/** An index or source event; `kind` picks the span name (`index.change` or `source.version`). */
 interface Observed {
   kind: "index" | "source";
   /** `index.change`: index name; `source.version`: source name. */
@@ -164,7 +164,7 @@ function ingestionBody(events: Observed[]) {
   };
 }
 
-/** Posts the observer `events` of an environment. */
+/** Posts the index and source `events` of an environment. */
 async function ingestEvents(tenant: Tenant, events: Observed[]): Promise<void> {
   const res = await postTraces(server, tenant.secret, ingestionBody(events));
   expect(res.status).toBe(200);
@@ -222,7 +222,7 @@ const HH1 = h("81");
 
 /**
  * The main scenario, every time at 2026-10-20 (UTC) unless a `day` is set, polls every 10 s. The
- * observer diffs snapshots: a chunk that keeps its id through a re-ingestion emits no event, only
+ * writer diffs snapshots: a chunk that keeps its id through a re-ingestion emits no event, only
  * a chunk whose id changes shows up (a delete and an insert).
  *
  * Index (S9), `kb-main` and `faq`:
@@ -374,7 +374,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ["kb-main", "N2", 9, { numerator: 8, denominator: 9, ratio: 8 / 9 }],
     ]);
 
-    // M2 needs the history of an observer, which is not read from the spans: unavailable, never 0 %.
+    // M2 needs the history of the writer, which is not read from the spans: unavailable, never 0 %.
     expect(view.idStability.status).toBe("unavailable");
     expect(view.idStability.value).toBeNull();
     expect(view.idStability.reason).toContain("observer");
@@ -410,7 +410,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
       ],
     });
 
-    // Lag needs the polls of an observer, which are not read from the spans: unavailable.
+    // Lag needs the polls of the writer, which are not read from the spans: unavailable.
     expect(view.lag.status).toBe("unavailable");
     expect(view.lag.value).toBeNull();
     expect(view.lag.reason).toContain("Not measured from the pipeline");
@@ -438,7 +438,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     expect(res.status).toBe(404);
   });
 
-  it("is n/a without the index observer (S9), with the integration that unlocks it", async () => {
+  it("is n/a without index events (S9), with the integration that unlocks it", async () => {
     const a = await account("dv-s10-only");
     await ingestEvents(a.tenant, [
       src("doc/a", "insert", "08:00:00", { hash: HA1 }),
@@ -457,7 +457,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     }
   });
 
-  it("is n/a without the source observer (S10) for the lag only", async () => {
+  it("is n/a without source events (S10) for the lag only", async () => {
     const a = await account("dv-s9-only");
     await ingestEvents(a.tenant, [
       idx("c1", "insert", "08:00:00", c1("doc/a", HA1, "t1")),
@@ -477,7 +477,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     expect(view.idStability.value).toBeNull();
   });
 
-  it("is n/a in an environment with no observer at all", async () => {
+  it("is n/a in an environment with no index or source events at all", async () => {
     const a = await account("dv-none");
     const view = await readIndexHealth(a);
     expect(view.coverage.total.status).toBe("unavailable");
@@ -571,7 +571,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     expect(res.status).toBe(404);
   });
 
-  it("is n/a in the index columns without the index observer (S9)", async () => {
+  it("is n/a in the index columns without index events (S9)", async () => {
     const a = await account("dv-src-s10");
     await ingestEvents(a.tenant, [
       src("doc/a", "insert", "08:00:00", { hash: HA1 }),
@@ -598,7 +598,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     }
   });
 
-  it("is n/a without the source observer (S10)", async () => {
+  it("is n/a without source events (S10)", async () => {
     const a = await account("dv-src-s9");
     await ingestEvents(a.tenant, [
       idx("c1", "insert", "08:00:00", c1("doc/a", HA1, "t1")),

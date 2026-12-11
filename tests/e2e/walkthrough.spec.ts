@@ -22,7 +22,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // Links use the stable `ref` of the conversation and the turns, not the row ids (a replay
   // gives the rows new ids): the SQL reads the refs, and the ids only find the chunks.
   const { conversation, first, second, refs } =
-    await test.step("5-5 refs of the conversation and its turns", async () => {
+    await test.step("refs of the conversation and its turns", async () => {
       const [conversation] = await admin<{ ref: string }[]>`
       select conversation_ref as ref from span
       where environment_id = ${tenant.environmentId} and conversation_key = ${CONVERSATION_KEY} limit 1`;
@@ -70,9 +70,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     `[data-testid="conversation-row"][data-conversation-ref="${conversation?.ref}"]`,
   );
 
-  // The row is named by its first document (spec 5-1 section 7: turns that retrieved it, first
+  // The row is named by its first document (the turns that retrieved it, first
   // retrieval, `source_id`), never by the conversation key.
-  await test.step("5-1 derived name of the conversation", async () => {
+  await test.step("derived name of the conversation", async () => {
     const [firstDocument] = await admin<{ source_id: string }[]>`
       select nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
       from span_document d
@@ -89,7 +89,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await expect(name).toContainText(firstDocument?.source_id ?? "");
     await expect(name).not.toContainText(CONVERSATION_KEY);
   });
-  // 5-4: the turn opens with reduced motion on, so the graph must show its final state at once.
+  // The turn opens with reduced motion on, so the graph must show its final state at once.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await row.getByTestId("conversation-link").click();
 
@@ -113,7 +113,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   }
 
   // The lineage graph says what the list says: one chunk node per row, in the same state.
-  await test.step("5-4 lineage graph and reduced motion", async () => {
+  await test.step("lineage graph and reduced motion", async () => {
     const rowOf = (ref: string) =>
       context_.locator(`[data-testid="chunk-row"][data-ref="${ref}"]`);
     const states = new Map<string, string>();
@@ -164,7 +164,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   });
 
   // Two chunks of one document are told apart by their number in the document.
-  await test.step("5-1 chunks are distinguishable", async () => {
+  await test.step("chunks are distinguishable", async () => {
     const rows = await context_.getByTestId("chunk-row").all();
     const pairs = new Set<string>();
     for (const chunk of rows) {
@@ -178,7 +178,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
   // The version of a chunk is a label, never a timestamp or a hash; the rows that show one are
   // the rows whose span declared a version.
-  await test.step("5-1 readable version", async () => {
+  await test.step("readable version", async () => {
     const [{ versioned }] = await admin<{ versioned: number }[]>`
       select count(distinct d.item_ref)::int as versioned
       from span_document d join span s on s.id = d.span_id
@@ -299,7 +299,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // the default range (the whole fixture) and on the first page of 50 rows holding every document.
   // A cell shows `versions[0]`, the version of the document's latest retrieval; it has a version
   // when that value is neither empty nor `NO_VERSION`, the same rule as the UI (`declaredVersion`).
-  await test.step("5-1 documents versions", async () => {
+  await test.step("documents versions", async () => {
     const [{ documents, versioned }] = await admin<
       { documents: number; versioned: number }[]
     >`
@@ -341,8 +341,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // It needs a source that changed after it was retrieved, so it runs on its own tenant (the
   // fixture has no such change) and signs in last.
   let observedEnvironmentId = "";
-  await test.step("5-4 stale chunks in the graph", async () => {
-    const observed = await seed.ingestedTenant("ctxobs", { pipeline: true });
+  await test.step("stale chunks in the graph", async () => {
+    const observed = await seed.ingestedTenant("ctxobs");
     observedEnvironmentId = observed.environmentId;
     // The pipeline that ingested the source deletes it one second before the latest retrieval
     // from it: the state of a source is read at the time of the retrieval, so the chunks that
@@ -449,8 +449,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  // Sources: the level of an observer is an (i) of the Index column, never a column or a pill.
-  await test.step("5-1 sources without level", async () => {
+  // Sources: the level of a source is an (i) of the Index column, never a column or a pill.
+  await test.step("sources without level", async () => {
     // A source shows `vN` when the value of its latest read (the version, else the hash) is in
     // the series the ingestion read (the `source_event` rows of the lineage rule).
     const freshness = (await (
@@ -483,7 +483,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     );
   });
 
-  await test.step("5-1 phone width, no page scroll", async () => {
+  await test.step("phone width, no page scroll", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const env = page.url().replace(/\/(sources|documents)(\?.*)?$/, "");
     // Each view, and the rows it must show: an empty page cannot pass.
@@ -526,7 +526,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   });
   // A declared title wins over the derived name, in the conversation row and in the chunk rows.
   // The SQL runs last: before, it would break the derived-name assertions above.
-  await test.step("5-2 declared titles win over derived names", async () => {
+  await test.step("declared titles win over derived names", async () => {
     const conversationTitle = "Declared conversation title";
     const documentTitle = "Declared document title";
     await admin`
@@ -547,7 +547,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       where environment_id = ${tenant.environmentId}
         and declared ->> 'ctxflow.source_id' in ${admin(sources)}`;
 
-    // The 5-4 step signed in to the observed tenant: come back to the one the SQL changed.
+    // The lineage graph step signed in to the observed tenant: come back to the one the SQL changed.
     await seed.signIn(context, tenant);
     const env = `/projects/${tenant.projectId}/environments/${tenant.environmentId}`;
     await page.goto(`${env}/conversations`);
@@ -575,7 +575,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // A tool that read two records of a data source (C7), on a tenant whose only retrieval is that
   // read (S4 comes from records): the turn names them `<source> · <id>`, the graph draws their
   // nodes, and the turn is no `no_retrieval` omission. The same agent's turn with no read is one.
-  await test.step("6-1 records of a tool in the turn and the graph", async () => {
+  await test.step("records of a tool in the turn and the graph", async () => {
     const source = "orders";
     const ids = ["A-1", "A-2"];
     const records = await seed.emptyTenant("records");
@@ -763,7 +763,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   // A tool that POSTs to an API and wrote a record: the turn lists its call under the tool with the
   // "write" mark, and Records says the last version written and by whom. Records reads a window
   // that ends now (30 days at most), so the spans are dated minutes ago, not in a fixed year.
-  await test.step("6-2 operations in the turn and the writer in Records", async () => {
+  await test.step("operations in the turn and the writer in Records", async () => {
     const calls = await seed.emptyTenant("calls");
     const str = (key: string, value: string) => ({
       key,
