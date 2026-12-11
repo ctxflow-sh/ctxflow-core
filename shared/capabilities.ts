@@ -150,7 +150,7 @@ export interface SignalCapability {
 /**
  * Why the ingest left an attribute out instead of rejecting the request (ADR-015): `unknown_key`, a
  * `ctxflow.*` key this core does not know (an SDK newer than the core); `over_limit`, past a limit
- * of the ingest (attributes per list, key length, value size, array length).
+ * of the ingest (attributes per list, key length, value size, array length), or a URL attribute whose value is not a string.
  */
 export const IGNORED_ATTRIBUTE_REASONS = ["unknown_key", "over_limit"] as const;
 export type IgnoredAttributeReason = (typeof IGNORED_ATTRIBUTE_REASONS)[number];

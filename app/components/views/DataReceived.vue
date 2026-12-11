@@ -107,7 +107,7 @@ const DOT: Record<StateTone, string> = {
 };
 /** Attributes the ingest left out in the period (ADR-015): one line, the why behind the (i). */
 const ignored = computed(() => props.caps.ignoredAttributes);
-const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items.`;
+const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items, or a URL attribute (url.full and the like) whose value is not a string.`;
 const IGNORED_REASON: Record<IgnoredAttributeReason, string> = {
   unknown_key: "unknown key",
   over_limit: "over a limit",
