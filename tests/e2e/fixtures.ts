@@ -22,10 +22,7 @@ export interface Seeder {
   emptyTenant(label: string): Promise<Tenant>;
   /** A second, empty environment in the project of `tenant`. */
   emptyEnvironment(tenant: Tenant, label: string): Promise<Tenant>;
-  /**
-   * Org with the spike fixture `name` (e.g. `ctxobs`) ingested. `observe` also
-   * ingests the observer events, which the source state (stale, current) needs.
-   */
+  /** Org with the spike fixture `name` (e.g. `ctxobs`) ingested. */
   ingestedTenant(name: string, options?: IngestOptions): Promise<Tenant>;
   /** Signs in a fresh owner of `tenant` in `context`: a signed session cookie, no mailbox. */
   signIn(context: BrowserContext, tenant: Tenant): Promise<void>;

@@ -71,13 +71,11 @@ async function expectChainVerifies(
   });
 }
 
-describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
+describe("ledger retention: the scheduled ledger:sweep", () => {
   it("deletes what is older than the retention, keeps the rest and verifies from the floor", async () => {
     // Batch 1 arrives, then it is moved back ten days (rows and text of the same
     // UTC day, so its resources and scopes stay in the day of its spans).
-    const tenant = await ingestFixture(admin, server, "ctxobs", {
-      observe: true,
-    });
+    const tenant = await ingestFixture(admin, server, "ctxobs");
     const cookie = await seedSession(admin, tenant);
     const env = tenant.environmentId;
     // The fixture rewrites ledger rows, which the append-only guard refuses: replica mode (superuser) skips it.
@@ -111,7 +109,6 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
     // Batch 2 arrives today with the same content (the same resources and scopes) under new ids,
     // except the spans of the crossing trace, which keep their ids.
     await ingestFixtureInto(admin, server, tenant, "ctxobs", {
-      observe: true,
       transform: (body) => {
         const fresh = (id: string | undefined) =>
           id === undefined || id === "" ? id : `dead${id.slice(4)}`;
@@ -183,7 +180,7 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
       ),
     ).toBe(0);
     expect(await count("evidence_event")).toBe(newRows);
-    // Text and projection of batch 1 are gone, those of batch 2 stay.
+    // Text and span rows of batch 1 are gone, those of batch 2 stay.
     expect(await count("span_text", `and seq <= ${oldSeq}`)).toBe(0);
     expect(await count("span", `and seq <= ${oldSeq}`)).toBe(0);
     expect(await count("span_text")).toBe(textNew);

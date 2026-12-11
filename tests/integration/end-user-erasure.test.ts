@@ -176,7 +176,7 @@ interface TraceList {
   indexing: { state: string };
 }
 
-/** Trace ids the traces read API lists (the projection catches up on read: polls until ready). */
+/** Trace ids the traces read API lists (the span rows catch up on read: polls until ready). */
 async function listedTraces(cookie: string, t: Tenant): Promise<string[]> {
   const deadline = Date.now() + 60_000;
   for (;;) {
@@ -190,7 +190,7 @@ async function listedTraces(cookie: string, t: Tenant): Promise<string[]> {
     if (page.indexing.state === "ready") {
       return page.items.map((i) => i.traceId);
     }
-    if (Date.now() > deadline) throw new Error("trace projection not ready");
+    if (Date.now() > deadline) throw new Error("trace span rows not ready");
     await sleep(500);
   }
 }
@@ -230,7 +230,7 @@ async function signalsOf(cookie: string, t: Tenant): Promise<object[]> {
 const count = async (query: Promise<{ n: number }[]>): Promise<number> =>
   (await query)[0]?.n ?? -1;
 
-describe("end-user erasure by user.id (ADR-021)", () => {
+describe("end-user erasure by user.id", () => {
   it("hides at once, cancels, then erases after the grace period and keeps the chain verifiable", async () => {
     const t = await seedTenant(admin, "erase");
     const cookie = await seedSession(admin, t);

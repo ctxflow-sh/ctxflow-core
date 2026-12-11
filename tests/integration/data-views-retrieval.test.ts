@@ -659,7 +659,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
       "https://docs.ctxflow.sh/instrument/ingestion/",
     );
 
-    // Index observer but no retrieval with ids: only S4 is missing.
+    // Index events but no retrieval with ids: only S4 is missing.
     const noRetrieval = await seedTenant(admin, "never-no-s4");
     const cookieNoRetrieval = await seedSession(admin, noRetrieval);
     await ingest(noRetrieval, [indexBody(INDEX_EVENTS)]);
@@ -806,8 +806,8 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     }
   });
 
-  it("never marks S9 or S10 as stopped: an observer sends events only on changes", async () => {
-    const t = await seedTenant(admin, "caps-observer");
+  it("never marks S9 or S10 as stopped: index and source events arrive only on changes", async () => {
+    const t = await seedTenant(admin, "caps-events");
     const cookie = await seedSession(admin, t);
     await ingest(t, [
       indexBody(INDEX_EVENTS),

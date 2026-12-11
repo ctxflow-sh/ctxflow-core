@@ -305,8 +305,8 @@ describe("RLS of the span read tables (real ingest of the spike fixture with its
 
   beforeAll(async () => {
     server = await startServer();
-    va = await ingestFixture(admin, server, "ctxobs", { pipeline: true });
-    vb = await ingestFixture(admin, server, "ctxobs", { pipeline: true });
+    va = await ingestFixture(admin, server, "ctxobs");
+    vb = await ingestFixture(admin, server, "ctxobs");
     for (const tenant of [va, vb]) await seedAll(tenant);
   }, 300_000);
 

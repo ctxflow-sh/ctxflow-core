@@ -247,7 +247,7 @@ async function rowsOfTenant(tenantId: string): Promise<Record<string, number>> {
   return counts;
 }
 
-/** The rows of a tenant that no background job changes (the normalizer adds derived ones). */
+/** The rows of a tenant that no background job changes (background jobs add derived ones). */
 async function stableRows(tenantId: string): Promise<Record<string, number>> {
   const all = await rowsOfTenant(tenantId);
   return Object.fromEntries(

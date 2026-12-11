@@ -287,7 +287,7 @@ export interface StepOptions extends Omit<SpanOptions, "name" | "attributes"> {
   extra?: KeyValue[];
 }
 
-/** The lists of one side, with the omission rules of 7-2a: kinds and hashes left out when all empty, basis always. */
+/** The lists of one side, with the omission rules of the SDK: kinds and hashes left out when all empty, basis always. */
 function sideLists(
   side: "input" | "output",
   items: StepArtifact[],
@@ -314,7 +314,7 @@ function sideLists(
   ];
 }
 
-/** A `step {name}` span as the 7-2a SDK writes it (inputs, outputs, derivation, attempt, pipeline keys). */
+/** A `step {name}` span as the SDK writes it (inputs, outputs, derivation, attempt, pipeline keys). */
 export function stepSpan(o: StepOptions): OtlpSpan {
   const derived = o.derived ?? [];
   const counts = (o.outputs ?? []).map((_, i) => derived[i]?.length ?? 0);
@@ -472,7 +472,7 @@ export const httpSpan = (o: Omit<SpanOptions, "name"> & { url?: string }) =>
   });
 
 /**
- * The spans of a trace with two steps and agents inside them (7-2b UC12, UC14): `extract` holds two
+ * The spans of a trace with two steps and agents inside them: `extract` holds two
  * sibling agents, each with a tool and an LLM call (the first tool returns two chunks and has an
  * HTTP call under it), and an HTTP call outside the agents; `answer` holds one agent with a tool
  * that returns a chunk. `withKeys: false` gives the same tree with no step or pipeline key.

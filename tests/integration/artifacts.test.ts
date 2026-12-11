@@ -62,7 +62,7 @@ async function chunksOf(tenant: Tenant) {
 }
 
 describe("steps and artifacts of the ingest spans, as the span rows hold them (POST /v1/traces)", () => {
-  it("UC1: a chunk step and an upsert step of two traces name the same chunks; a document named by C1 only; a delete without ids", async () => {
+  it("a chunk step and an upsert step of two traces name the same chunks; a document named by C1 only; a delete without ids", async () => {
     const tenant = await seedTenant(admin, "art-uc1");
     // Job 1 (trace 1): parse and chunk the document. Job 2 (trace 2): upsert, no C1.
     await send(
@@ -177,7 +177,7 @@ describe("steps and artifacts of the ingest spans, as the span rows hold them (P
     ).toEqual([]);
   }, 180_000);
 
-  it("UC2: a failed ingest span is a failed step that keeps its inputs", async () => {
+  it("a failed ingest span is a failed step that keeps its inputs", async () => {
     const tenant = await seedTenant(admin, "art-uc2");
     await sendEach(tenant, [
       {
