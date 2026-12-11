@@ -617,6 +617,8 @@ async function conversationTitles(
 const AGENT_TOP_ROWS = 2000;
 const AGENT_FIRST_BATCH = 500;
 const AGENT_MAX_BATCH = 32000;
+/** Largest batch of an agent read in a user scope, where each head row also costs the build of its call. */
+const USER_AGENT_MAX_BATCH = 500;
 
 /** A keyset position of the calls list: after the row `[time, ref]` in page order. */
 interface KeysetPosition {
@@ -644,7 +646,7 @@ type HeadsOf = (
  *
  * 1. Exact ordered read over the newest {@link AGENT_TOP_ROWS} I1 rows of the window (before the
  *    cursor): a page of a common agent is there, in a few ms.
- * 2. Else, in batches that grow by 4 up to {@link AGENT_MAX_BATCH}: (a) the newest tool rows of the
+ * 2. Else, in batches that grow by 4 up to `maxBatch` ({@link AGENT_MAX_BATCH}): (a) the newest tool rows of the
  *    window in a trace with an agent span of that agent that contains them in time (a superset of
  *    the exact test, `rowAgentSql`), with nested loops off; (b) the exact head rows among the
  *    traces and time range of the batch. Stops at `n` rows, when (a) runs out, or when the largest
@@ -659,6 +661,7 @@ async function agentHeads(
   agent: string,
   n: number,
   headsOf: HeadsOf,
+  maxBatch: number = AGENT_MAX_BATCH,
 ): Promise<HeadsRead> {
   const inWindow = (alias: string): SQL[] => [
     ...(window.from === undefined
@@ -698,10 +701,10 @@ async function agentHeads(
             select s.trace_id, s.received_at::text as received_at
             from span s
             join (select distinct m.trace_id, m.started_at, m.ended_at from span m
-                  where ${inChainOf("m")} and ${and(...inWindow("m"))}
+                  where ${and(inChainOf("m"), ...inWindow("m"))}
                     and m.turn_kind = 'agent' and ${agentIdSql("m")} = ${agent}) t
               on t.trace_id = s.trace_id and t.started_at <= s.started_at and t.ended_at >= s.ended_at
-            where ${inChainOf("s")} and ${and(...inWindow("s"))} and ${activityPredicate}
+            where ${and(inChainOf("s"), ...inWindow("s"))} and ${activityPredicate}
               and s.tool_kind is not null ${bound === null ? sql`` : sql`and ${bound}`}
             order by s.received_at desc
             fetch first ${batch} rows with ties`),
@@ -729,11 +732,11 @@ async function agentHeads(
     );
     if (found.length >= n || candidates.length < batch)
       return { rows: found, resume: null };
-    if (batch >= AGENT_MAX_BATCH)
+    if (batch >= maxBatch)
       return { rows: found, resume: { time: last.received_at, ref: "" } };
     below = last.received_at;
     bound = sql`s.received_at < ${last.received_at}::timestamptz`;
-    batch = Math.min(batch * 4, AGENT_MAX_BATCH);
+    batch = Math.min(batch * 4, maxBatch);
   }
 }
 
@@ -899,6 +902,60 @@ async function matchingHeads(
   }
 }
 
+/** The head rows of a page of calls: narrowed by the agent, then the user scope, or by the slice alone. */
+async function readCallHeads(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: ActionCallsQuery,
+  after: KeysetPosition | null,
+  headsOf: HeadsOf,
+): Promise<HeadsRead> {
+  const afterTime = after === null ? null : after.time;
+  const userScope = query.user !== undefined || query.unattributed === true;
+  const want = query.limit + 1;
+  let read: HeadsRead;
+  if (query.agent !== undefined) {
+    // Narrow by the agent first; in a user scope, the rows it finds are then kept by the user of their call.
+    const scoped: HeadsOf = userScope
+      ? async (source, extra, n, at) =>
+          (
+            await matchingHeads(tx, chain, query, headsOf, {
+              source,
+              extra,
+              n,
+              from: at === undefined ? after : at,
+            })
+          ).rows
+      : headsOf;
+    read = await agentHeads(
+      tx,
+      chain,
+      query,
+      afterTime,
+      query.agent,
+      want,
+      scoped,
+      userScope ? USER_AGENT_MAX_BATCH : AGENT_MAX_BATCH,
+    );
+  } else if (userScope) {
+    read = await matchingHeads(tx, chain, query, headsOf, {
+      source: sql`${span}`,
+      extra: [],
+      n: want,
+      from: after,
+      budget: USER_HEADS_BUDGET,
+    });
+  } else {
+    const rows = await headsOf(
+      sql`${span}`,
+      spanSliceFilters(chain, query),
+      want,
+    );
+    read = { rows, resume: null };
+  }
+  return read;
+}
+
 /**
  * Logical calls of the environment `chain`, newest first (keyset on the arrival of the call's
  * head row, then its span ref), for a user (`user`), the unattributed bucket (`unattributed`) or
@@ -957,48 +1014,7 @@ export async function listActionCalls(
         order by ${desc(span.receivedAt)}, ${desc(span.spanRef)}
         limit ${n}`),
     );
-  const afterTime = after === null ? null : after.time;
-  const userScope = query.user !== undefined || query.unattributed === true;
-  const want = query.limit + 1;
-  let read: HeadsRead;
-  if (query.agent !== undefined) {
-    // Narrow by the agent first; in a user scope, the rows it finds are then kept by the user of their call.
-    const scoped: HeadsOf = userScope
-      ? async (source, extra, n, at) =>
-          (
-            await matchingHeads(tx, chain, query, headsOf, {
-              source,
-              extra,
-              n,
-              from: at === undefined ? after : at,
-            })
-          ).rows
-      : headsOf;
-    read = await agentHeads(
-      tx,
-      chain,
-      query,
-      afterTime,
-      query.agent,
-      want,
-      scoped,
-    );
-  } else if (userScope) {
-    read = await matchingHeads(tx, chain, query, headsOf, {
-      source: sql`${span}`,
-      extra: [],
-      n: want,
-      from: after,
-      budget: USER_HEADS_BUDGET,
-    });
-  } else {
-    const rows = await headsOf(
-      sql`${span}`,
-      spanSliceFilters(chain, query),
-      want,
-    );
-    read = { rows, resume: null };
-  }
+  const read = await readCallHeads(tx, chain, query, after, headsOf);
   const heads = read.rows;
   const page = heads.slice(0, query.limit);
   const last = page.at(-1);
