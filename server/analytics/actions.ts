@@ -139,7 +139,7 @@ interface CallParts {
   /** Only the columns the tool reads use (`tool_name`, `failed`, `duration_ms`, `access`, the call key). */
   slim?: boolean;
   /** Keep only the calls whose agent (innermost containing agent turn) is this one. */
-  agent?: string | undefined;
+  agent?: string;
 }
 
 /**

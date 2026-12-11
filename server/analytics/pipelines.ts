@@ -303,7 +303,7 @@ const andOf = (conditions: SQL[]): SQL =>
 
 /** What the page query cannot decide from the carriers alone and the rows must be checked for. */
 interface ExactFilter {
-  status?: "ok" | "failed" | undefined;
+  status?: "ok" | "failed";
   notThrough: boolean;
 }
 

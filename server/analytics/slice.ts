@@ -25,7 +25,7 @@ export function inChain(
 /** The filters of an environment slice that read `span`: a window, an agent and an end user. */
 export type SpanSlice = Pick<MetricsQuery, "from" | "to" | "agent"> & {
   /** The end user as received (`end_user_ref`). */
-  user?: string | undefined;
+  user?: string;
 };
 
 /** An SQL alias (a constant of the caller, never user text) as a prefix of a column. */

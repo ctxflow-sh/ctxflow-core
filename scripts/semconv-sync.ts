@@ -67,6 +67,7 @@ function localSha(path: string, ref: string): string {
 /** Runs `git -C <path> ...` and returns stdout; exits with a clear message on failure. */
 function git(path: string, args: readonly string[]): string {
   try {
+    // eslint-disable-next-line sonarjs/no-os-command-from-path -- developer-run sync script: it uses the git of the developer's own PATH, like the gh call below
     return execFileSync("git", ["-C", path, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],

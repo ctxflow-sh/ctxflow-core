@@ -530,7 +530,9 @@ export async function omissionSummary(
   };
 }
 
+// md5 is a short fingerprint that orders omissions in a keyset cursor; it protects nothing.
 const md5 = (text: string): string =>
+  // eslint-disable-next-line sonarjs/hashing -- not a security use: see above
   createHash("md5").update(text).digest("hex");
 
 /** Keyset position of an omission: the turn (time as text, trace, turn span), the kind and the md5 of the subject. */
