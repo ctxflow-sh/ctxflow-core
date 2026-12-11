@@ -67,6 +67,7 @@ import {
   type SpanSlice,
 } from "./slice";
 import { activityPredicate, latestVersionOf } from "../trace/sql";
+import { latestSpan } from "./index-events";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
@@ -182,7 +183,7 @@ function callsCtes(
              (coalesce(bool_or(k.tool_remote), false) or bool_or(k.tool_side = 'server')) as remote,
              coalesce(bool_or(k.tool_status = 'error'), false) as failed,
              (case when bool_or(k.tool_status = 'error') then 'error' when bool_or(k.tool_status = 'ok') then 'ok' else max(k.tool_status) end) as status,
-             (array_agg(k.end_user_ref order by (k.tool_side = 'server'), k.span_id) filter (where k.end_user_ref is not null))[1] as own_user,
+             (array_agg(k.end_user_ref order by (k.tool_side = 'server'), k.span_id collate "C") filter (where k.end_user_ref is not null))[1] as own_user,
              (array_agg(k.tool_declared_op) filter (where k.tool_declared_op is not null))[1] as declared_op,
              -- never negative (a clock that ran backwards must not skew the percentiles); null with no end
              (greatest(0, extract(epoch from (max(k.ended_at) - min(k.started_at))) * 1000))::float8 as duration_ms
@@ -266,7 +267,7 @@ function callsCtes(
         select trace_id, span_id, started_at, ended_at, end_user_ref
         from ${span}
         where ${siblingsNarrow} and end_user_ref is not null
-          and ${LATEST_VERSION_SQL("span")}
+          and ${latestSpan("span", chain, "probe")}
           and exists (select 1 from calls_base where own_user is null))`,
       sql`trace_users as materialized (
         select trace_id, count(distinct end_user_ref)::int as n, min(end_user_ref) as one
@@ -509,12 +510,6 @@ function decodeCallsCursor(cursor: string): { time: string; ref: string } {
   return { time, ref };
 }
 
-/** True when `alias` is the latest version of its span: a per-row test, no sort of a narrowed set. */
-const LATEST_VERSION_SQL = (alias: string): SQL => {
-  const a = (c: string) => sql.raw(`${alias}.${c}`);
-  return sql`not exists (select 1 from span lv where lv.tenant_id = ${a("tenant_id")} and lv.project_id = ${a("project_id")} and lv.environment_id = ${a("environment_id")} and lv.trace_id = ${a("trace_id")} and lv.span_id = ${a("span_id")} and lv.seq > ${a("seq")})`;
-};
-
 /**
  * Rule 2 of `labelTrace` (`innermost`) in SQL over the user marks `containers`: latest start, then
  * earliest end, then lowest span id; null when they overlap without nesting and hold several users.
@@ -623,11 +618,23 @@ const AGENT_TOP_ROWS = 2000;
 const AGENT_FIRST_BATCH = 500;
 const AGENT_MAX_BATCH = 32000;
 
+/** A keyset position of the calls list: after the row `[time, ref]` in page order. */
+interface KeysetPosition {
+  time: string;
+  ref: string;
+}
+
+/** Head rows read, and `resume`: where the next page starts when the budget ended the read before the page was full. */
+interface HeadsRead {
+  rows: z.infer<typeof headRowsJson>;
+  resume: KeysetPosition | null;
+}
+
 type HeadsOf = (
   source: SQL,
   extra: SQL[],
   n: number,
-  at?: { time: string; ref: string } | null,
+  at?: KeysetPosition | null,
 ) => Promise<z.infer<typeof headRowsJson>>;
 
 /**
@@ -652,7 +659,7 @@ async function agentHeads(
   agent: string,
   n: number,
   headsOf: HeadsOf,
-): Promise<{ rows: z.infer<typeof headRowsJson>; resume: string | null }> {
+): Promise<HeadsRead> {
   const inWindow = (alias: string): SQL[] => [
     ...(window.from === undefined
       ? []
@@ -723,7 +730,7 @@ async function agentHeads(
     if (found.length >= n || candidates.length < batch)
       return { rows: found, resume: null };
     if (batch >= AGENT_MAX_BATCH)
-      return { rows: found, resume: last.received_at };
+      return { rows: found, resume: { time: last.received_at, ref: "" } };
     below = last.received_at;
     bound = sql`s.received_at < ${last.received_at}::timestamptz`;
     batch = Math.min(batch * 4, AGENT_MAX_BATCH);
@@ -736,12 +743,12 @@ type CallRow = z.infer<typeof callRowsJson>[number];
 /** The cursor after `last` (a full page), else after the resume point of a spent read, else null. */
 function nextCallsCursor(
   last: { received_at: string; span_ref: string } | null,
-  resume: string | null,
+  resume: KeysetPosition | null,
 ): string | null {
   const cursorOf = (time: string, ref: string): string =>
     Buffer.from(JSON.stringify([time, ref])).toString("base64url");
   if (last !== null) return cursorOf(last.received_at, last.span_ref);
-  return resume === null ? null : cursorOf(resume, "");
+  return resume === null ? null : cursorOf(resume.time, resume.ref);
 }
 
 /** The labels of the traces, loaded in parts of {@link MAX_TRACES_PER_LOAD}. */
@@ -832,50 +839,64 @@ async function callUsers(
   return users;
 }
 
-/** The head rows read per round of {@link userHeads}: the first, and the largest. */
+/** Head rows a user scope reads per round: the first, the largest, and the budget of one request. */
 const USER_HEADS_FIRST = 100;
 const USER_HEADS_MAX = 3200;
+const USER_HEADS_BUDGET = 5000;
 
 /**
- * The first `query.limit + 1` head rows, newest first, whose call has the user asked for
- * (`query.user`) or none (`query.unattributed`). The user of a call is that of `callsCtes`
- * (`user_ref`): the rows are read in order from the window (narrowed to the user's traces for a
- * user), the calls of their traces are built, and the matching ones are kept; rounds of a growing
- * size go on until the page is full or the window is spent.
+ * The first `n` head rows of `headsOf`, in page order after `from`, whose call has the user asked
+ * for (`query.user`) or none (`query.unattributed`). The user of a call is that of `callsCtes`
+ * (`user_ref`): rows are read in rounds that grow, the calls of their traces are built and the
+ * matching rows kept, until `n` are kept or the source is spent. With a `budget` of rows to read,
+ * the read stops when it is spent and `resume` is the position of the last row read: the next
+ * page starts right after it (no row twice, none lost; a short page with `resume` is valid).
+ * For a user, the rows are narrowed to the traces that name it first.
  */
-async function userHeads(
+async function matchingHeads(
   tx: TenantTx,
   chain: LedgerContext,
   query: ActionCallsQuery,
-  after: { time: string; ref: string } | null,
   headsOf: HeadsOf,
-): Promise<{ rows: z.infer<typeof headRowsJson>; resume: null }> {
-  const want = query.limit + 1;
+  read: {
+    source: SQL;
+    extra: SQL[];
+    n: number;
+    from: KeysetPosition | null;
+    budget?: number;
+  },
+): Promise<HeadsRead> {
   const kept: z.infer<typeof headRowsJson> = [];
-  let at = after;
-  let n = Math.max(want, USER_HEADS_FIRST);
+  const narrow = spanSliceFilters(chain, { ...query, agent: undefined });
+  /** Whether a call user is the asked one: the user, or none for the unattributed bucket. */
+  const isAsked = (u: string | null | undefined): boolean =>
+    u !== undefined &&
+    (query.user !== undefined ? u === query.user : u === null);
+  let at = read.from;
+  let round = Math.max(read.n, USER_HEADS_FIRST);
+  let spent = 0;
   for (;;) {
     const rows = await headsOf(
-      sql`${span}`,
-      spanSliceFilters(chain, { ...query, agent: undefined }),
-      n,
+      read.source,
+      [...read.extra, ...narrow],
+      round,
       at,
     );
+    spent += rows.length;
     const users = await callUsers(tx, chain, [
       ...new Set(rows.map((h) => h.trace_id)),
     ]);
-    for (const h of rows) {
-      const u = users.get(`${h.trace_id}|${h.span_id}`);
-      if (u === undefined) continue;
-      if (query.user !== undefined ? u === query.user : u === null)
-        kept.push(h);
-    }
+    kept.push(
+      ...rows.filter((h) => isAsked(users.get(`${h.trace_id}|${h.span_id}`))),
+    );
     const last = rows.at(-1);
-    if (kept.length >= want || rows.length < n || last === undefined) break;
+    if (kept.length >= read.n || rows.length < round || last === undefined)
+      return { rows: kept.slice(0, read.n), resume: null };
     at = { time: last.received_at, ref: last.span_ref };
-    n = Math.min(n * 4, USER_HEADS_MAX);
+    if (read.budget !== undefined && spent >= read.budget)
+      return { rows: kept, resume: at };
+    round = Math.min(round * 4, USER_HEADS_MAX);
   }
-  return { rows: kept.slice(0, want), resume: null };
 }
 
 /**
@@ -909,7 +930,7 @@ export async function listActionCalls(
     IS_TOOL_ROW_SQL,
     // Latest version of this row. A per-row test, not `latestVersionOf`: that helper sorts the whole
     // narrowed set, and a page is read in order and stops at the limit.
-    sql`not exists (select 1 from ${span} n where n.tenant_id = ${span.tenantId} and n.project_id = ${span.projectId} and n.environment_id = ${span.environmentId} and n.trace_id = ${span.traceId} and n.span_id = ${span.spanId} and n.seq > ${span.seq})`,
+    latestSpan("span", chain),
     IS_HEAD_ROW_SQL,
     ...(at === null
       ? []
@@ -938,28 +959,45 @@ export async function listActionCalls(
     );
   const afterTime = after === null ? null : after.time;
   const userScope = query.user !== undefined || query.unattributed === true;
-  let read: { rows: z.infer<typeof headRowsJson>; resume: string | null };
-  if (userScope) {
-    // A user scope: the head rows in order, kept when the user of their call (the one `callsCtes`
-    // shows) is the asked one, so the filter and `userRef` always agree.
-    read = await userHeads(tx, chain, query, after, headsOf);
-  } else if (query.agent === undefined) {
-    const rows = await headsOf(
-      sql`${span}`,
-      spanSliceFilters(chain, query),
-      query.limit + 1,
-    );
-    read = { rows, resume: null };
-  } else {
+  const want = query.limit + 1;
+  let read: HeadsRead;
+  if (query.agent !== undefined) {
+    // Narrow by the agent first; in a user scope, the rows it finds are then kept by the user of their call.
+    const scoped: HeadsOf = userScope
+      ? async (source, extra, n, at) =>
+          (
+            await matchingHeads(tx, chain, query, headsOf, {
+              source,
+              extra,
+              n,
+              from: at === undefined ? after : at,
+            })
+          ).rows
+      : headsOf;
     read = await agentHeads(
       tx,
       chain,
       query,
       afterTime,
       query.agent,
-      query.limit + 1,
-      headsOf,
+      want,
+      scoped,
     );
+  } else if (userScope) {
+    read = await matchingHeads(tx, chain, query, headsOf, {
+      source: sql`${span}`,
+      extra: [],
+      n: want,
+      from: after,
+      budget: USER_HEADS_BUDGET,
+    });
+  } else {
+    const rows = await headsOf(
+      sql`${span}`,
+      spanSliceFilters(chain, query),
+      want,
+    );
+    read = { rows, resume: null };
   }
   const heads = read.rows;
   const page = heads.slice(0, query.limit);
