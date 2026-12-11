@@ -54,10 +54,11 @@ import type { TenantTx } from "../utils/tenant";
 import {
   callTwinsSql,
   isToolRowSql,
+  transportOfSql,
   twinMatchSql,
   type PairColumns,
 } from "./call-pairing";
-import { isModelCallSql, isModelTransportSql } from "./model-transport";
+import { carrierSql } from "./transport";
 import { conversationRefOf, turnRefOf } from "./refs";
 import { presentSignals, unavailableReason } from "./metrics";
 import {
@@ -102,6 +103,9 @@ async function unavailableActions(
 // The logical calls of a narrowed set of spans
 // ---------------------------------------------------------------------------------------------
 
+/** The kinds of transport carrier, over unqualified columns (`transport.ts`). */
+const CARRIER = carrierSql();
+
 /** `chain` as a SQL predicate on unqualified `span` columns. */
 const chainSql = (chain: LedgerContext): SQL =>
   sql`tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId}`;
@@ -112,9 +116,6 @@ const chainSql = (chain: LedgerContext): SQL =>
  * calls. Unqualified columns.
  */
 const IS_TOOL_SQL = isToolRowSql(sql`tool_kind`, sql`tool_name`);
-
-/** The span is a model call (the carrier of a model transport). Unqualified columns. */
-const IS_MODEL_CALL_SQL = isModelCallSql(sql`llm_operation`);
 
 /** {@link IS_TOOL_SQL} on the qualified columns of the outer `span`. */
 const IS_TOOL_ROW_SQL = isToolRowSql(
@@ -160,7 +161,7 @@ function callsCtes(
     sql`tool_rows as (
       select distinct on (trace_id, span_id)
              trace_id, span_id, parent_span_id, span_ref, trace_ref, received_at, started_at, ended_at, tool_name,
-             tool_side, tool_remote, tool_status, tool_declared_op, pair_id, end_user_ref,
+             coalesce(tool_side, 'client') as tool_side, tool_remote, tool_server, tool_status, tool_declared_op, pair_id, end_user_ref,
              ${IS_TOOL_SQL} as is_tool
       from ${span}
       where ${narrow} and tool_kind is not null
@@ -194,34 +195,42 @@ function callsCtes(
   ];
   if (parts.operations) {
     ctes.push(
-      // The operation spans in `siblingsNarrow` (the window of the read, or the traces of a page), and the
-      // model call spans (an HTTP span that is a child of one is transport, never an
-      // operation of the tool: `model-transport.ts`). They are joined to the calls by trace id; a span outside the window
-      // is not seen, the same edge as the tool rows have.
+      // The operation spans in `siblingsNarrow` (the window of the read, or the traces of a page). They are
+      // joined to the calls by trace id; a span outside the window is not seen, the same edge as the tool rows
+      // have. An HTTP span whose parent is a carrier is transport, never an operation of the tool
+      // (`transport.ts`), as an anti join against the carriers of the window.
       sql`ops as (
         select distinct on (trace_id, span_id)
                trace_id, span_id, parent_span_id, started_at, ended_at, app_protocol, app_operation, app_host,
                app_server, app_system, app_target, app_target_template, app_template_derived,
-               app_access, app_side, pair_id, app_protocol_call, llm_operation, tool_side, obs_kind
+               app_access, app_side, pair_id, app_protocol_call, tool_side, obs_kind
         from ${span}
         where ${siblingsNarrow}
-          and (app_protocol is not null or obs_kind = 'record_write'
-               or ${IS_MODEL_CALL_SQL})
+          and (app_protocol is not null or obs_kind = 'record_write')
         order by trace_id, span_id, seq desc)`,
-      sql`dialects as materialized (
-        select trace_id, span_id from ops
-        where ${IS_MODEL_CALL_SQL})`,
+      // The carriers an HTTP row can be the transport of, narrowed to the window: model calls (the activity
+      // index), the MCP client rows of the tool rows and the MCP client requests among the operations.
+      sql`transport_carriers as materialized (
+        select trace_id, span_id from ${span}
+        where ${siblingsNarrow} and ${CARRIER.model}
+        union
+        select trace_id, span_id from tool_rows
+        where ${CARRIER.mcpTool}
+        union
+        select trace_id, span_id from ops where ${CARRIER.mcpRequest})`,
       sql`op_child as (
         select o.trace_id, o.span_id, o.started_at, o.ended_at, o.app_protocol,
                o.app_operation, o.app_host, o.app_server, o.app_system, o.app_template_derived,
                coalesce(o.app_target_template, o.app_target) as target,
                (case when o.obs_kind = 'record_write' then 'write' else coalesce(o.app_access, 'unknown') end) as access
         from ops o
+        left join transport_carriers p on p.trace_id = o.trace_id
+          and p.span_id = o.parent_span_id and o.app_protocol = 'http'
         where (o.app_protocol is not null or o.obs_kind = 'record_write')
           and not coalesce(o.app_protocol_call, false)
           and (o.pair_id is null or o.app_side is distinct from 'server')
           and o.tool_side is distinct from 'server'
-          and not (o.app_protocol = 'http' and ${isModelTransportSql("o", "dialects")}))`,
+          and p.span_id is null)`,
       // The call an operation ran in: the innermost call that contains it in time.
       sql`op_call as (
         select distinct on (c.trace_id, c.span_id) c.*, k.call_key
@@ -564,16 +573,18 @@ const rowAgentSql = (window: Pick<SpanSlice, "from" | "to">): SQL => {
  * rows, so a page of calls can be taken from the rows in order without building every call of the
  * window first.
  */
-const IS_HEAD_ROW_SQL = sql`not (${span.toolSide} = 'server' and exists (
+const IS_HEAD_ROW_SQL = sql`not exists (
   select 1 from (${latestVersionOf(
     sql`select * from span c where c.tenant_id = ${span.tenantId} and c.project_id = ${span.projectId}
         and c.environment_id = ${span.environmentId} and c.trace_id = ${span.traceId}
         and c.tool_kind is not null`,
-    sql`n.span_id, n.tool_side, n.tool_name, n.pair_id, n.started_at, n.ended_at`,
+    sql`n.span_id, coalesce(n.tool_side, 'client') as tool_side, n.tool_name, n.pair_id, n.parent_span_id, n.started_at, n.ended_at`,
   )}) c
-  where c.tool_side = 'client' and c.span_id <> ${span.spanId}
-    and ((${span.pairId} is not null and c.pair_id = ${span.pairId})
-      or (${span.pairId} is null and ${twinMatchSql("c", "span", TWIN_COLUMNS)}))))`;
+  where c.span_id <> ${span.spanId}
+    and ((coalesce(${span.toolSide}, 'client') = 'server' and c.tool_side = 'client'
+          and ((${span.pairId} is not null and c.pair_id = ${span.pairId})
+            or (${span.pairId} is null and ${twinMatchSql("c", "span", TWIN_COLUMNS)})))
+      or (${span.pairId} is null and ${transportOfSql("span", "c", TWIN_COLUMNS)})))`;
 
 const headRowsJson = z.array(
   z.object({

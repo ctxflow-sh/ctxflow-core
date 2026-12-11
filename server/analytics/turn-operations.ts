@@ -35,7 +35,11 @@ import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { latestVersionOf } from "../trace/sql";
 import { isToolRowOf, twinClients } from "./call-pairing";
-import { isModelCallRow, modelCallOf } from "./model-transport";
+import {
+  isMcpClientRow,
+  isModelCallRow,
+  transportCarrierOf,
+} from "./transport";
 import { inChain } from "./slice";
 import type { LabeledTrace } from "./trace-labels";
 
@@ -284,7 +288,7 @@ function stepRowOf(r: SpanRow): TraceStepRow | null {
  * trace, so no window). The client and server rows of one call share their `access`: rows with the
  * same `pair_id` are one call, and a server row with no pair id joins the innermost client row of
  * the same name that contains it in time (the rule of the tool reads of `actions.ts`). An operation
- * runs in its nearest tool ancestor; an HTTP call that is a child of a model call is its transport (`model-transport.ts`).
+ * runs in its nearest tool ancestor; an HTTP call that is a child of a model call is its transport (`transport.ts`).
  */
 export async function readTurnCalls(
   tx: TenantTx,
@@ -309,7 +313,7 @@ export async function readTurnCalls(
       )[0];
 
   const tools = rows.filter((r) => r.toolKind !== null && inTurn(r));
-  const carriers = rows.filter((r) => isModelCallRow(r.llmOperation));
+  const carriers = rows.filter((r) => isModelCallRow(r) || isMcpClientRow(r));
   // The call of each tool row: its pair id, else the client row that holds a server row (the
   // shared rule of `call-pairing.ts`).
   const twins = twinClients(
@@ -343,13 +347,13 @@ export async function readTurnCalls(
     if (base === null) return [];
     const toolSpan = innermost(r, tools);
     const carrier =
-      base.protocol === "http" ? modelCallOf(r, carriers) : undefined;
+      base.protocol === "http" ? transportCarrierOf(r, carriers) : undefined;
     return [
       {
         ...base,
         toolSpanRef: toolSpan?.spanId ?? null,
-        modelTransport: carrier !== undefined,
-        mcpTransport: false,
+        modelTransport: carrier !== undefined && isModelCallRow(carrier),
+        mcpTransport: carrier !== undefined && !isModelCallRow(carrier),
         llmCallRef: carrier?.spanId ?? null,
       },
     ];
