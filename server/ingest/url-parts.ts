@@ -3,6 +3,7 @@
  * content, it may carry a query or credentials), so the parts that are safe to show are made here,
  * before, and kept as standard attributes. Never the query, the fragment or the userinfo.
  */
+import { safeTarget } from "../../shared/operation-access";
 import { DERIVED_URL_SOURCE_KEY } from "../trace/values";
 import type { KeyValue } from "./otlp-schema";
 
@@ -79,4 +80,60 @@ export function derivedUrlParts(
     ...added,
     { key: DERIVED_URL_SOURCE_KEY, value: { stringValue: source } },
   ];
+}
+
+/** Attributes that hold a whole URL or a request target: userinfo, query and fragment go. */
+const URL_VALUE_KEYS: ReadonlySet<string> = new Set([
+  "url.full",
+  "http.url",
+  "http.target",
+  "url.path",
+]);
+
+/** Attributes that are only a query string: nothing of them is kept. */
+const URL_QUERY_KEYS: ReadonlySet<string> = new Set(["url.query"]);
+
+/** Attributes that hold a host: a `user:pass@` prefix goes. */
+const URL_HOST_KEYS: ReadonlySet<string> = new Set([
+  "server.address",
+  "net.peer.name",
+  "url.domain",
+]);
+
+/** Attributes that hold a fragment: dropped, like the query. */
+const URL_FRAGMENT_KEYS: ReadonlySet<string> = new Set(["url.fragment"]);
+
+/** The single rule for URL values: userinfo, query and fragment go, the path stays. */
+function redactUrl(value: string): string {
+  return safeTarget(value);
+}
+
+/**
+ * The attribute with its URL secrets removed, or undefined when nothing of it may be kept (a bare
+ * query string or fragment). Other keys and non-string values pass through unchanged. Applied at
+ * ingest, before the attribute reaches the ledger or the text store.
+ */
+export function redactUrlAttribute(attribute: KeyValue): KeyValue | undefined {
+  const { key, value } = attribute;
+  if (URL_QUERY_KEYS.has(key) || URL_FRAGMENT_KEYS.has(key)) return undefined;
+  const text = value?.stringValue;
+  if (text === undefined) return attribute;
+  if (URL_VALUE_KEYS.has(key)) {
+    return { key, value: { stringValue: redactUrl(text) } };
+  }
+  if (URL_HOST_KEYS.has(key)) {
+    return {
+      key,
+      value: { stringValue: text.slice(text.lastIndexOf("@") + 1) },
+    };
+  }
+  return attribute;
+}
+
+/** {@link redactUrlAttribute} over a list. */
+export function redactUrlAttributes(list: readonly KeyValue[]): KeyValue[] {
+  return list.flatMap((a) => {
+    const redacted = redactUrlAttribute(a);
+    return redacted === undefined ? [] : [redacted];
+  });
 }

@@ -21,7 +21,11 @@ import {
   type AttributeCounter,
 } from "./attributes";
 import { derivedHashes } from "./text-hash";
-import { derivedUrlParts } from "./url-parts";
+import {
+  derivedUrlParts,
+  redactUrlAttribute,
+  redactUrlAttributes,
+} from "./url-parts";
 import { emptyTally, type IgnoredTally } from "./ignored";
 import {
   RESOURCE_IGNORED_KEYS,
@@ -150,10 +154,13 @@ function keptAttributes(
   const result = trimmed(where, list, tally, (kept) => {
     const parts = splitContent(kept, counter);
     for (const attribute of parts.content) {
-      content.push({ location, position, attribute });
+      // The stored text never holds a URL secret (query, fragment, userinfo).
+      const safe = redactUrlAttribute(attribute);
+      if (safe !== undefined)
+        content.push({ location, position, attribute: safe });
     }
     split.push(...parts.content);
-    return parts.kept;
+    return redactUrlAttributes(parts.kept);
   });
   // Hashes and URL parts of what was taken off (ADR-016), added after the caps: they are the core's, not the producer's.
   if (location === "span") {
