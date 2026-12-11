@@ -95,6 +95,8 @@ export interface RecordRead {
   tool: string;
   /** ISO 8601: the start of the turn. */
   readAt: string;
+  /** The version of the record the read got, as the tool declared it; null when it declared none. */
+  version: string | null;
 }
 
 export interface RecordDetail {

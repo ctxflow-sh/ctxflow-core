@@ -122,16 +122,18 @@ export function nowVersion(l: ContextItemView["lineage"]): string | null {
 
 /**
  * The source moved since the retrieval: the chunk is stale, the source was deleted, or its
- * version now differs from the served one. The detail of a row and the lineage graph say so.
+ * version now differs from the served one (with another content hash, when both are known). The detail of a row and the lineage graph say so.
  */
 export function sourceMoved(r: ChunkRow): boolean {
   const l = r.item.lineage;
   if (l.latest === null) return false;
+  if (l.sourceState === "stale" || l.latest.deleted) return true;
+  // The same content hash is the same source: a new version label alone is no change.
+  const servedHash = r.item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  if (servedHash !== null && servedHash === l.latest.hash) return false;
   return (
-    l.sourceState === "stale" ||
-    l.latest.deleted ||
-    (declaredVersion(l.latest.version) !== null &&
-      declaredVersion(l.latest.version) !== r.versionRaw)
+    declaredVersion(l.latest.version) !== null &&
+    declaredVersion(l.latest.version) !== r.versionRaw
   );
 }
 

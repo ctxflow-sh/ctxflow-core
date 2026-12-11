@@ -526,16 +526,23 @@ function sourceCodeOf(
   return e.sourceHash === h ? "hash_match" : "hash_mismatch";
 }
 
-/** The row of one source at `cur` and `nxt` around the instant `tq`. */
+/**
+ * The row of one source at `cur` and `nxt` around the instant `tq`. A record has only writes (no
+ * read of the source on every run): when no write came before `tq`, the first write after it is
+ * the state of the record that the read is compared with.
+ */
 function sourceRowOf(
   name: string,
   list: readonly SourceEvt[],
   tq: number,
   codeOf: (e: SourceEvt) => SourceCode,
+  writesOnly: boolean,
 ): SourceRow {
   const { cur: ci, nxt: ni } = around(list, tq);
-  const cur = ci < 0 ? null : list[ci]!;
-  const nxt = ni < 0 ? null : list[ni]!;
+  const afterOnly = writesOnly && ci < 0 && ni >= 0;
+  const curIndex = afterOnly ? ni : ci;
+  const cur = curIndex < 0 ? null : list[curIndex]!;
+  const nxt = ni < 0 || afterOnly ? null : list[ni]!;
   return {
     name,
     writer: (cur ?? nxt)?.sourceName ?? name,
@@ -566,7 +573,9 @@ function c6OfHash(
     );
   const codeOf = (e: SourceEvt): SourceCode => sourceCodeOf(e, h, effVersion);
   const rows: SourceRow[] = active
-    ? [...sources].map(([name, list]) => sourceRowOf(name, list, tq, codeOf))
+    ? [...sources].map(([name, list]) =>
+        sourceRowOf(name, list, tq, codeOf, subject.kind === "record"),
+      )
     : [];
   const base = combine(subject, env, rows, null, tq);
   const flips = rows

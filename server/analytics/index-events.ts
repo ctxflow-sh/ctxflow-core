@@ -67,7 +67,8 @@ export async function pipelineWins(
  * had an event before), `observed_at`, `since`, `poll_interval_s`, `level`, `resync`, `text_hash`,
  * `source_id`, `source_version`, `source_hash`, `id_mode`. A pipeline event is exact: no `since`, no
  * poll interval, never a baseline. A span that failed changed nothing: it is no event. The C1 keys
- * of a write are those the write span declares.
+ * of a write are those the write span declares, else those of the `chunk` step span of the same
+ * trace that named the chunk.
  *
  * `upTo` (exclusive) bounds the event time; `chunkIds` restricts to those chunks. Both narrow the
  * read before anything is computed.
@@ -103,11 +104,28 @@ export function chunkEvents(
            null::timestamptz as since, null::float8 as poll_interval_s,
            case when nullif(c.text_hash, '') is null then 'N1' else 'N2' end as level,
            false as resync, nullif(c.text_hash, '') as text_hash,
-           case when sp.step_kind = 'delete' then null else nullif(sp.step_source_id, '') end as source_id,
-           case when sp.step_kind = 'delete' then null else nullif(sp.step_version_label, '') end as source_version,
-           case when sp.step_kind = 'delete' then null else nullif(sp.step_version_hash, '') end as source_hash,
-           sp.step_id_mode as id_mode
+           case when sp.step_kind = 'delete' then null
+                else coalesce(nullif(sp.step_source_id, ''), nullif(k.step_source_id, '')) end as source_id,
+           case when sp.step_kind = 'delete' then null
+                else case when nullif(sp.step_source_id, '') is not null
+                          then nullif(sp.step_version_label, '')
+                          else nullif(k.step_version_label, '') end end as source_version,
+           case when sp.step_kind = 'delete' then null
+                else case when nullif(sp.step_source_id, '') is not null
+                          then nullif(sp.step_version_hash, '')
+                          else nullif(k.step_version_hash, '') end end as source_hash,
+           coalesce(sp.step_id_mode, k.step_id_mode) as id_mode
     from span_chunk c join span sp on sp.id = c.span_id
+    left join lateral (
+      -- A write names only chunk ids (a vector store knows no source): the C1 keys are those of
+      -- the chunk step span of the same trace that named the chunk.
+      select ks.step_source_id, ks.step_version_label, ks.step_version_hash, ks.step_id_mode
+      from span_chunk kc join span ks on ks.id = kc.span_id
+      where sp.step_kind = 'upsert' and nullif(sp.step_source_id, '') is null
+        and ${chainFilter("kc", chain)} and kc.chunk_id = c.chunk_id
+        and ks.step_kind = 'chunk' and ks.trace_id = sp.trace_id and ks.status <> 'error'
+        and ${latestSpan("ks", chain)}
+      order by ks.seq desc limit 1) k on true
     where ${chainFilter("c", chain)} and sp.step_kind in ('upsert', 'delete')
       and sp.status <> 'error' ${pipelineIds}
       and (${receivedFrom}::timestamptz is null or sp.received_at >= ${receivedFrom}::timestamptz)
