@@ -78,8 +78,8 @@ export const evidenceEvent = pgTable(
     ),
     /**
      * Lookup of a stored resource or scope by content, newest copy first (`seq` last, so the
-     * latest copy is one backward probe). Not unique: the content is stored once per UTC day
-     *, so the same content can appear on several days.
+     * latest copy is one backward probe). Not unique: the content is stored once per UTC day,
+     * so the same content can appear on several days.
      */
     index("evidence_event_content_idx")
       .on(

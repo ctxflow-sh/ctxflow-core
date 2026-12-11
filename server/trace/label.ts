@@ -263,7 +263,8 @@ function byStartOf(times: Times) {
 }
 
 /**
- * Turn spans: an agent span whose direct parent is not an agent or a tool span (P3, one hop).
+ * Turn spans: an agent span whose direct parent is not an agent or a tool span (the one-hop
+ * sub-agent rule: an agent under an agent or a tool is a sub-agent, not a turn).
  * A trace with no turn span but with activity is one turn on its earliest parentless span.
  */
 function turnMarks(
@@ -295,7 +296,7 @@ function turnMarks(
  * Value dimensions (conversation, run, end user) use rules 0-3 over the carriers (spans with the column
  * set). Span dimensions (step, turn) use the same rules over the marking spans: a step span
  * is `isStep`; a turn span is an agent span whose direct parent is not an agent or a tool
- * (P3), or, with activity and no such span, the trace itself (fallback turn).
+ * (the one-hop sub-agent rule), or, with activity and no such span, the trace itself (fallback turn).
  * Steps split the trace: with more than one step span, the conversation and turn rules run
  * inside each step (the spans in no step form one "outside" segment); the run rules run over the
  * whole trace. Per step and per dimension (conversation, turn), in this order:
@@ -339,7 +340,7 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     .map((s) => markOf(s, s.endUserRef!));
   const userSet = markSet(userMarks);
 
-  // Conversation and turn, per segment under P1.
+  // Conversation and turn, per segment (the steps split the trace).
   const { marks: turnSpans, traceTurn } = turnMarks(spans, byId, byStart);
   const convAll = ordered
     .filter((s) => s.conversationKey !== null)

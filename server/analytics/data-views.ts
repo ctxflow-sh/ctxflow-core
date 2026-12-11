@@ -5,7 +5,7 @@
  * missing is `unavailable` with the signal that unlocks it, never 0. Pure functions of the
  * database: the caller opens the tenant transaction (`withTenant`, with the project).
  *
- * Time rules (proposal 3): "now" figures are computed at `to`, or at the query time without one.
+ * Time rules: "now" figures are computed at `to`, or at the query time without one.
  * An event is inside the range when `from <= observed_at < to`. A chunk is live at T when its
  * last event before T is not a delete.
  */

@@ -352,7 +352,7 @@ export interface IngestBatch {
   batch: LedgerBatch;
   /** Texts per span; empty without text storage. */
   texts: SpanTexts[];
-  /** The attributes left out (unknown `ctxflow.*` keys, over a limit)). */
+  /** The attributes left out (unknown `ctxflow.*` keys, over a limit). */
   ignored: IgnoredTally;
 }
 

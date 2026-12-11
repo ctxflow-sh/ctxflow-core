@@ -33,7 +33,7 @@ function idListOf(a: Attributes): unknown[] | undefined {
 }
 
 /**
- * The versions by position of the ids; none when the lists differ in length (P3). A version that
+ * The versions by position of the ids; none when the lists differ in length. A version that
  * is empty or not text or an integer leaves its item without one.
  */
 function versionsOf(a: Attributes, count: number): (string | undefined)[] {

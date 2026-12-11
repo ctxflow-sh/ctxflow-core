@@ -170,7 +170,7 @@ function anyValueToJson(value: PayloadAnyValue): JsonValue {
 /**
  * An artifact version a step names: its identity `(kind, ref)` and what tells its version (label,
  * else hash). `kind` is `document`, `chunk`, `record`, a kind a client declared, or `''` for a plain
- * value, which `artifact_plain_match` matches at read time.
+ * value, matched at read time.
  */
 export interface ArtifactRefDraft {
   kind: string;

@@ -165,7 +165,8 @@ function versionKeySql(version: SQL, hash: SQL): SQL {
 }
 
 /**
- * Version series of the sources `sourceIds` (C1 `source_id`s), by source id, in one environment. The series is the versions the ingestion read: the spans that name the source
+ * Version series of the sources `sourceIds` (C1 `source_id`s), by source id, in one environment.
+ * The series is the versions the ingestion read: the spans that name the source
  * (`span_artifact_ref`, of the kind the ids stand for) with the version and hash they declare,
  * keyed by `version`, else by `source_hash`, ordered by first event time then by value. A
  * retrieval adds no value (no index finds a retrieved item by its declared `source_id`). One window

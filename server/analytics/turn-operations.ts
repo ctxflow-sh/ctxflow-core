@@ -4,10 +4,10 @@
  * of the model calls. The tool and operation parts read `span` (the latest version of every span of
  * the turn's trace, put in the turn by `labelTrace`). So do the steps (spans with a step kind) and
  * the records written: the `record_write` spans of the turn and the `record` artifacts they
- * declared as output (`span_artifact_ref`); no derived table is read. An operation or a record
- * belongs to the innermost call that contains it in time, the one rule of the tool reads of
- * `actions.ts`; the two sides of a call pair by `call-pairing.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads. Never carries content
- *: the columns hold none.
+ * declared as output (`span_artifact_ref`). An operation or a record belongs to the innermost
+ * call that contains it in time, the one rule of the tool reads of `actions.ts`; the two sides
+ * of a call pair by `call-pairing.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads.
+ * Never carries content: the columns hold none.
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type {

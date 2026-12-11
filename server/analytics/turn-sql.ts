@@ -5,7 +5,7 @@
  * turns.
  *
  * A turn here is the one `labelTrace` finds, with two bounded differences, both only on a window:
- * - step turns (rule P1: a pipeline step with LLM or tool activity and no agent) are not counted;
+ * - step turns (a pipeline step with LLM or tool activity and no agent) are not counted;
  * - a call goes to the agent turn of its trace that started last before it (the one that contains it
  *   when several overlap), not to the one the labels give.
  * - the two sides of a call pair by the shared rule of `call-pairing.ts`.
