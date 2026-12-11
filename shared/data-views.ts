@@ -129,7 +129,7 @@ export const OBSERVER_DOCS = {
 } as const;
 
 const unlock = (id: SignalId): string =>
-  `${id} ${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
+  `${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
 export const S4_UNLOCK = unlock("S4");
 export const N2_UNLOCK =
   "ctxflow.source_hash on the source reads and on the chunks the ingestion writes (the ctxflow SDK sends both)";

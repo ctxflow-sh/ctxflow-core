@@ -5,11 +5,10 @@
  * reason code) adds a "guide" link if one exists. Internal codes in the text are shown by their plain names.
  */
 import { guideHref, linkSignals } from "@/lib/docs-links";
-import { plainCodes } from "@/lib/signals";
 
 const props = defineProps<{ text: string; code?: string | null }>();
 
-const parts = computed(() => linkSignals(plainCodes(props.text)));
+const parts = computed(() => linkSignals(props.text));
 const guide = computed(() =>
   parts.value.some((p) => p.href !== null) || !props.code
     ? null

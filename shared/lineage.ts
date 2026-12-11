@@ -83,7 +83,7 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
       "The chunk had been deleted from the index when it was retrieved",
     not_indexed_yet: "The chunk was not in the index yet when it was retrieved",
     never_observed: "No write of this chunk was seen before the retrieval",
-    no_index_signal: "The environment has no index events (S9)",
+    no_index_signal: "The environment has no index events",
     not_a_chunk: "The item is not a chunk, so it has no index entry",
     no_retrieval_time: "The retrieval has no start time",
     within_poll_window:
@@ -116,23 +116,23 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     source_level_n1:
       "The source read carries a version but no hash of the original",
     no_published_hash: "The source read carries no source hash to compare",
-    no_source_signal: "The environment has no source reads (S10)",
+    no_source_signal: "The environment has no source reads",
   };
 
 /** What the reader can do to turn an `unknown` verdict into a known one, by reason code. */
 export const LINEAGE_UNLOCKED_BY: Partial<
   Record<C4ReasonCode | C6ReasonCode, string>
 > = {
-  no_index_signal: `S9 ${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
-  no_source_signal: `S10 ${SIGNAL_CATALOG.S10.name}: ${SIGNAL_CATALOG.S10.unlockedBy}`,
+  no_index_signal: `${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
+  no_source_signal: `${SIGNAL_CATALOG.S10.name}: ${SIGNAL_CATALOG.S10.unlockedBy}`,
   never_observed:
-    "Ingestion with ctxflow-otel (S9) running when the chunk was written: only chunks written after it started can be judged",
+    "Ingestion with ctxflow-otel (index writes) running when the chunk was written: only chunks written after it started can be judged",
   no_retrieval_time: "A start time on the tool call or turn span",
   no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
   no_item_hash:
     "ctxflow.source_hash and ctxflow.source_version in document.metadata of the retriever spans (the ingestion writes them with ctxflow-otel)",
   source_not_observed:
-    "Ingestion with ctxflow-otel (S10) that read the source before the retrieval: only retrievals after its first read can be judged",
+    "Ingestion with ctxflow-otel (source reads) that read the source before the retrieval: only retrievals after its first read can be judged",
   source_level_n1:
     "ctxflow.source_hash on the source reads of the ingestion (the ctxflow SDK sends it)",
   no_published_hash:

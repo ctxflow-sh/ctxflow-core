@@ -29,36 +29,84 @@ const dayMonthUtc = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-/** Year of an instant: in the viewer's zone for a time range, the UTC year for a range of days. */
+const p2 = (n: number): string => String(n).padStart(2, "0");
+
+/** Year of an instant in the viewer's zone (UTC before hydration). */
 function yearOf(at: Date, timed: boolean): number {
-  return timed && isLocalZone() ? at.getFullYear() : at.getUTCFullYear();
+  if (!timed) return at.getUTCFullYear();
+  return isLocalZone() ? at.getFullYear() : at.getUTCFullYear();
 }
 
-/** A range bound is a time (a full ISO value, from Usage) rather than a day (the date inputs). */
+/** The calendar day `YYYY-MM-DD` of an instant in the viewer's zone (UTC before hydration). */
+function dayOfInstant(at: Date): string {
+  return isLocalZone()
+    ? `${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}`
+    : at.toISOString().slice(0, 10);
+}
+
+/** `YYYY-MM-DD` of the day after `day`. */
+function nextDay(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** `YYYY-MM-DD` of the day before `day`. */
+function previousDay(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** The instant (ISO, UTC) at which `day` starts in the viewer's zone (UTC before hydration). */
+function startOfDay(day: string): string {
+  const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
+  const at = isLocalZone()
+    ? new Date(y, m - 1, d)
+    : new Date(`${day}T00:00:00Z`);
+  return at.toISOString().replace(".000Z", "Z");
+}
+
+/** True when `value` is an ISO instant that is the start of a day in the viewer's zone. */
+function isDayStart(value: string): boolean {
+  if (isoBound(value) === undefined) return false;
+  const at = new Date(value);
+  return at.getTime() === Date.parse(startOfDay(dayOfInstant(at)));
+}
+
+/** A time bound: neither a `YYYY-MM-DD` day nor the instant a day starts in the viewer's zone. */
 export function isTimeBound(value: string): boolean {
-  return value !== "" && !isDay(value);
+  return value !== "" && !isDay(value) && !isDayStart(value);
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** The exclusive upper bound of an inclusive day: the start of the next day, as an ISO time. */
-function endOfDay(day: string): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString();
+/**
+ * The day a day bound names, `YYYY-MM-DD`: a `to` is the exclusive start of the next day, so it
+ * names the day before it. Only for a bound that `isTimeBound` says is a day.
+ */
+function dayOfBound(value: string, role: BoundRole): string {
+  if (value === "") return "";
+  if (isDay(value)) return value;
+  const day = dayOfInstant(new Date(value));
+  return role === "to" ? previousDay(day) : day;
 }
 
 /** Which end of the range a bound is: a day `to` is inclusive, so the API applies the next midnight. */
 export type BoundRole = "from" | "to";
 
-/** The ISO time the API applies for a bound: a day `from` its start, a day `to` the start of the next day. */
+/**
+ * The ISO instant the API applies for a bound: a day `from` is the start of that day in the viewer's
+ * zone, a day `to` the start of the next one; a time goes as it is.
+ */
 export function instantOf(value: string, role: BoundRole): string {
   if (!isDay(value)) return value;
-  return role === "to" ? endOfDay(value) : `${value}T00:00:00Z`;
+  return startOfDay(role === "to" ? nextDay(value) : value);
 }
 
 /** The bound as the user reads it: a time as is; in a range of days, the day itself (inclusive). */
 function shownDate(value: string, role: BoundRole, timed: boolean): Date {
   if (timed) return new Date(instantOf(value, role));
-  return new Date(`${value}T00:00:00Z`);
+  if (value === "") return new Date(Number.NaN);
+  return new Date(`${dayOfBound(value, role)}T00:00:00Z`);
 }
 
 /** `18 Nov`, `18 Nov 2025` or with ` 18:22` after the day (viewer's zone; the caller adds the label). */
@@ -104,6 +152,16 @@ function rangeBody(from: string, to: string): string | null {
   const [d2 = "", m2 = ""] = endText.split(" ");
   if (!timed && !withYear && m1 === m2) return `${d1}\u2013${d2} ${m1}`;
   return `${startText} \u2013 ${endText}`;
+}
+
+/** The `YYYY-MM-DD` of a date input for a day bound ("" for none); the inverse of `instantOf`. */
+export function toDateInput(value: string, role: BoundRole): string {
+  return value === "" || isTimeBound(value) ? "" : dayOfBound(value, role);
+}
+
+/** The bound a date input sets: the instant its day starts (a `to`: the next day starts), "" when cleared. */
+export function fromDateInput(day: string, role: BoundRole): string {
+  return isDay(day) ? instantOf(day, role) : "";
 }
 
 /** The value of a `datetime-local` input (viewer's zone, to the minute) for the instant the API applies; "" when none. */

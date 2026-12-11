@@ -4,13 +4,27 @@
  * Usage) takes times (in the viewer's zone), never a day mixed with a time.
  */
 import { zoneLabel } from "#shared/format-time";
-import { fromLocalInput, toLocalInput } from "@/lib/range";
+import {
+  fromDateInput,
+  fromLocalInput,
+  instantOf,
+  toDateInput,
+  toLocalInput,
+} from "@/lib/range";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 defineProps<{ timed: boolean }>();
 const from = defineModel<string>("from", { required: true });
 const to = defineModel<string>("to", { required: true });
+
+/** Zone label at the date of the input, so a summer or winter date names its own offset (CEST, CET). */
+const zone = computed(() => {
+  const role = to.value === "" ? "from" : "to";
+  const bound = role === "to" ? to.value : from.value;
+  const at = new Date(bound === "" ? Date.now() : instantOf(bound, role));
+  return zoneLabel(Number.isNaN(at.getTime()) ? new Date() : at);
+});
 </script>
 
 <template>
@@ -28,10 +42,11 @@ const to = defineModel<string>("to", { required: true });
     <Input
       v-else
       id="f-from"
-      v-model="from"
+      :model-value="toDateInput(from, 'from')"
       type="date"
       class="h-9"
       data-testid="filter-from"
+      @update:model-value="(v) => (from = fromDateInput(String(v), 'from'))"
     />
   </div>
   <div class="flex flex-col gap-1.5">
@@ -48,13 +63,14 @@ const to = defineModel<string>("to", { required: true });
     <Input
       v-else
       id="f-to"
-      v-model="to"
+      :model-value="toDateInput(to, 'to')"
       type="date"
       class="h-9"
       data-testid="filter-to"
+      @update:model-value="(v) => (to = fromDateInput(String(v), 'to'))"
     />
     <p v-if="timed" class="text-xs text-muted-foreground">
-      Times are in your time zone ({{ zoneLabel(new Date()) }}).
+      Times are in your time zone ({{ zone }}).
     </p>
   </div>
 </template>

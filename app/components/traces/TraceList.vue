@@ -18,6 +18,14 @@ const { copy } = useClipboard();
 const otherName = (row: TraceSummary) =>
   row.spanNames.find((n) => n !== row.name);
 defineEmits<{ sort: [value: string] }>();
+/** `aria-sort` of the column header of `field`: the direction when the list is sorted by it. */
+const ariaSort = (field: string): "ascending" | "descending" | "none" => {
+  const active = TRACE_SORT_OPTIONS.find(
+    (o) => o.field === field && o.value === props.sort,
+  );
+  if (active === undefined) return "none";
+  return active.direction === "asc" ? "ascending" : "descending";
+};
 </script>
 <template>
   <div
@@ -30,7 +38,7 @@ defineEmits<{ sort: [value: string] }>();
       role="row"
       class="hidden grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_9rem_7rem_4rem_4rem] gap-3 border-b px-4 py-2 text-xs text-muted-foreground lg:grid"
     >
-      <div role="columnheader" class="min-w-0">
+      <div role="columnheader" class="min-w-0" :aria-sort="ariaSort('name')">
         <SortableHeader
           type="trace"
           field="name"
@@ -39,7 +47,7 @@ defineEmits<{ sort: [value: string] }>();
           @sort="$emit('sort', $event)"
         />
       </div>
-      <div role="columnheader" class="min-w-0">
+      <div role="columnheader" class="min-w-0" :aria-sort="ariaSort('service')">
         <SortableHeader
           type="trace"
           field="service"
@@ -48,7 +56,11 @@ defineEmits<{ sort: [value: string] }>();
           @sort="$emit('sort', $event)"
         />
       </div>
-      <div role="columnheader" class="min-w-0">
+      <div
+        role="columnheader"
+        class="min-w-0"
+        :aria-sort="ariaSort('received')"
+      >
         <SortableHeader
           type="trace"
           field="received"
@@ -57,7 +69,11 @@ defineEmits<{ sort: [value: string] }>();
           @sort="$emit('sort', $event)"
         />
       </div>
-      <div role="columnheader" class="min-w-0">
+      <div
+        role="columnheader"
+        class="min-w-0"
+        :aria-sort="ariaSort('duration')"
+      >
         <SortableHeader
           type="trace"
           field="duration"
@@ -66,7 +82,7 @@ defineEmits<{ sort: [value: string] }>();
           @sort="$emit('sort', $event)"
         />
       </div>
-      <div role="columnheader" class="min-w-0">
+      <div role="columnheader" class="min-w-0" :aria-sort="ariaSort('spans')">
         <SortableHeader
           type="trace"
           field="spans"
@@ -75,7 +91,7 @@ defineEmits<{ sort: [value: string] }>();
           @sort="$emit('sort', $event)"
         />
       </div>
-      <div role="columnheader" class="min-w-0">
+      <div role="columnheader" class="min-w-0" :aria-sort="ariaSort('errors')">
         <SortableHeader
           type="trace"
           field="errors"

@@ -5,7 +5,6 @@
  * a value shows "—" and its (i) says why.
  */
 import { ChevronRight } from "@lucide/vue";
-import { plainCodes } from "@/lib/signals";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import Sparkline from "@/components/views/Sparkline.vue";
 import type { KpiGroup } from "@/lib/health-data";
@@ -134,7 +133,7 @@ defineProps<{ group: KpiGroup }>();
       class="text-xs text-muted-foreground"
       data-testid="kpi-note"
     >
-      {{ plainCodes(group.note) }}
+      {{ group.note }}
     </p>
   </section>
 </template>

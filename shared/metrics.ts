@@ -49,7 +49,7 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
     label: "Retrieved context whose source was no longer the published one",
     unit: "retrieved items",
     definition:
-      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index writes and source reads (S9, S10).",
+      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index writes and source reads (index writes, source reads).",
     requires: ["S4", "S10"],
   },
 };
@@ -134,17 +134,13 @@ export interface Unavailable {
 /** The integrations that unlock the signals in `missing`, one per line of text. */
 export function missingSignalsUnlockedBy(missing: readonly SignalId[]): string {
   return missing
-    .map(
-      (s) => `${s} ${SIGNAL_CATALOG[s].name}: ${SIGNAL_CATALOG[s].unlockedBy}`,
-    )
+    .map((s) => `${SIGNAL_CATALOG[s].name}: ${SIGNAL_CATALOG[s].unlockedBy}`)
     .join("; ");
 }
 
 /** Reason text of a metric that needs signals the environment lacks. */
 export function missingSignalsReason(missing: readonly SignalId[]): string {
   return `Needs ${missing
-    .map(
-      (s) => `${s} ${SIGNAL_CATALOG[s].name} (${SIGNAL_CATALOG[s].unlockedBy})`,
-    )
+    .map((s) => `${SIGNAL_CATALOG[s].name} (${SIGNAL_CATALOG[s].unlockedBy})`)
     .join("; ")}`;
 }

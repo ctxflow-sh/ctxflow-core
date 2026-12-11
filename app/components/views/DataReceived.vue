@@ -16,7 +16,6 @@ import {
   type SignalCapability,
   type SignalId,
 } from "#shared/capabilities";
-import { plainCodes } from "@/lib/signals";
 import type { SignalUnlock } from "#shared/data-views";
 import {
   SILENT_AFTER_MS,
@@ -317,7 +316,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           :data-signal="s.signal"
         >
           <span class="font-medium">{{ s.name }}</span>:
-          {{ plainCodes(s.unlockedBy ?? "") }}
+          {{ s.unlockedBy }}
         </p>
       </InfoPopover>
     </p>

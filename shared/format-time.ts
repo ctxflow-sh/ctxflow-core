@@ -3,8 +3,8 @@
  * day shows in the viewer's time zone with a short zone label (`09:41 CET`). The server does not
  * know the zone, so the server render and the first client render use UTC and say `UTC`; once the
  * app is mounted (`markClientZone`) the same calls, which read a reactive flag, render local time.
- * Whole days (`15 Nov`) are UTC days: the API buckets and the date inputs of the range picker are
- * UTC days.
+ * Whole days (`15 Nov`) are days of the same zone, and a day filter sends the instants that day
+ * starts and ends in it. Only the server's daily buckets stay UTC days, and say so.
  */
 import { ref } from "vue";
 
@@ -53,7 +53,7 @@ export function zoneLabel(at: Date): string {
 
 /** `22 Nov` of an instant in the active zone. */
 export function dayMonthOf(at: Date): string {
-  return formatter("dayMonth", { day: "numeric", month: "short" }).format(at);
+  return formatDay(at.toISOString());
 }
 /** `09:41` of an instant in the active zone. */
 export function hourMinuteOf(at: Date): string {
@@ -91,25 +91,18 @@ export function formatClock(iso: string): string {
   return `${base}${frac} ${zoneLabel(at)}`;
 }
 
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "numeric",
-  month: "short",
-});
-
-/** `15 Nov` (UTC day) from an ISO 8601 string. */
+/** `15 Nov` from an ISO 8601 string: the day in the viewer's zone (UTC before hydration). */
 export function formatDay(iso: string): string {
-  return DAY.format(new Date(iso));
+  return formatter("day", { day: "numeric", month: "short" }).format(
+    new Date(iso),
+  );
 }
 
-const DATE = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-/** `15 Nov 2026` (UTC day) from an ISO 8601 string. */
+/** `15 Nov 2026` from an ISO 8601 string: the day in the viewer's zone (UTC before hydration). */
 export function formatDate(iso: string): string {
-  return DATE.format(new Date(iso));
+  return formatter("date", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(iso));
 }

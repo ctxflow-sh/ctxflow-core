@@ -4,7 +4,6 @@
  * there is a list behind the count) and a thin bar. Everything else lives behind the (i).
  */
 import { ArrowRight } from "@lucide/vue";
-import { plainCodes } from "@/lib/signals";
 import type { RouteLocationRaw } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { TONE_BAR, TONE_TEXT, type StateTone } from "@/lib/state-tone";
@@ -45,7 +44,7 @@ defineProps<{
       <InfoPopover :label="title" class="ml-auto" :testid="`${testid}-info`">
         <slot name="info" />
         <p v-if="unavailable?.reason" data-testid="unavailable-reason">
-          {{ plainCodes(unavailable.reason) }}
+          {{ unavailable.reason }}
         </p>
       </InfoPopover>
     </h3>

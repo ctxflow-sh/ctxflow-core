@@ -6,7 +6,6 @@
  * Before the first data the gate shows the empty or waiting state instead.
  */
 import type { RouteLocationRaw } from "vue-router";
-import { plainCodes } from "@/lib/signals";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
@@ -370,9 +369,7 @@ const alert = computed(() => {
               <template #info>
                 <p>{{ t.spec.info }}</p>
                 <template v-if="t.f.status === 'partial'">
-                  <p class="text-muted-foreground">
-                    {{ plainCodes(t.f.reason) }}.
-                  </p>
+                  <p class="text-muted-foreground">{{ t.f.reason }}.</p>
                 </template>
                 <p v-if="t.f.status !== 'available' && t.f.unlockedBy">
                   <span class="text-muted-foreground">Unlocked by </span

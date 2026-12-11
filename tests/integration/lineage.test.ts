@@ -1282,7 +1282,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     });
     const unavailable = {
       kind: "stale_context",
-      unlockedBy: expect.stringContaining("S10"),
+      unlockedBy: expect.stringContaining("source reads"),
     };
     expect((await staleOmissions(tenant, cookie)).unavailable).toEqual([
       expect.objectContaining(unavailable),

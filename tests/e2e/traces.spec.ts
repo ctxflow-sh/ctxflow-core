@@ -248,7 +248,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
         ),
     )
     .toEqual(orderedTraces.items.map((row) => row.traceRef));
-  await expect(nameHeader).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    nameHeader.locator("xpath=ancestor::*[@role='columnheader']"),
+  ).toHaveAttribute("aria-sort", "ascending");
   await expect(nameHeader).toHaveAttribute(
     "aria-label",
     /sorted asc.*sort desc/i,

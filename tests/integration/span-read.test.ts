@@ -198,7 +198,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
             "unavailable",
             null,
           ]);
-          expect(got?.reason).toContain("S10 Source reads");
+          expect(got?.reason).toContain("Source reads");
           continue;
         }
         if ("unavailable" in metric) {
@@ -236,7 +236,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
             "unavailable",
             null,
           ]);
-          expect(stale?.reason).toContain("S10 Source reads");
+          expect(stale?.reason).toContain("Source reads");
           continue;
         }
         const got = summary.kinds.find((k) => k.kind === kind);

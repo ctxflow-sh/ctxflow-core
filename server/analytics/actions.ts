@@ -78,7 +78,7 @@ const TOP_TOOLS = 10;
 
 /** S2 can be unlocked by a conversation id alone, so the note says it. */
 const S2_NOTE =
-  " (S2 can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)";
+  " (Identity can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)";
 
 /** Reason the actions are unavailable in the environment, null when they can be computed. */
 async function unavailableActions(

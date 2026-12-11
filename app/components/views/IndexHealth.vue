@@ -182,12 +182,12 @@ const baselineDays = computed(
       </div>
 
       <DataFigure
-        label="Changes per day"
+        label="Changes per UTC day"
         :status="data.daily.status"
         :reason="data.daily.reason"
         :unlocked-by="data.daily.unlockedBy"
         :docs-path="data.daily.docsPath"
-        definition="Index events by UTC day: adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
+        definition="Index events by UTC day (not your local day): adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
         testid="figure-daily"
       >
         <template v-if="data.daily.value">
@@ -204,7 +204,7 @@ const baselineDays = computed(
           <div
             class="mt-3 flex h-24 items-end gap-0.5 border-b border-border"
             role="img"
-            aria-label="Index changes per day"
+            aria-label="Index changes per UTC day"
             data-testid="daily-chart"
           >
             <div

@@ -105,10 +105,6 @@ async function unlockedByApi(
   };
 }
 
-/** The UI names a signal in words; the API text may still lead with its code (`S9 Index writes: ...`). */
-const withoutSignalCodes = (text: string): string =>
-  text.replace(/\bS\d+ (?=[A-Z])/g, "");
-
 const CODE = {
   stale: "stale_context",
   "missing-retrieval": "no_retrieval",
@@ -400,7 +396,7 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   await expect(never).not.toContainText(/\b0 ?%/);
   await never.getByTestId("info").click();
   await expect(page.getByTestId("figure-unlocked-by")).toContainText(
-    withoutSignalCodes(neverUnlock),
+    neverUnlock,
   );
   await page.keyboard.press("Escape");
 
@@ -469,7 +465,7 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   await expect(page.getByTestId("index-health")).not.toContainText(/\b0 ?%/);
   await coverage.getByTestId("info").click();
   await expect(page.getByTestId("figure-unlocked-by")).toContainText(
-    withoutSignalCodes(indexUnlock),
+    indexUnlock,
   );
   await page.keyboard.press("Escape");
 
@@ -487,6 +483,6 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   await expect(page.getByTestId("total-value")).toHaveCount(0);
   await sourcesNa.getByTestId("info").click();
   await expect(page.getByTestId("figure-unlocked-by")).toContainText(
-    withoutSignalCodes(sourcesUnlock),
+    sourcesUnlock,
   );
 });
