@@ -1,6 +1,6 @@
 import { NO_VERSION } from "../../shared/version-key.ts";
 import { postTraces } from "../integration/harness.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
 const NOT_A_VERSION_LABEL = /\d{4}-\d{2}-\d{2}|\.\d{6}|[0-9a-f]{8}/;
@@ -338,11 +338,70 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   });
 
   // A turn with stale chunks: the graph counts them like the list and opens one from the keyboard.
-  // It needs observer events (the source state), so it runs on its own tenant and signs in last.
+  // It needs a source that changed after it was retrieved, so it runs on its own tenant (the
+  // fixture has no such change) and signs in last.
   let observedEnvironmentId = "";
   await test.step("5-4 stale chunks in the graph", async () => {
-    const observed = await seed.ingestedTenant("ctxobs", { observe: true });
+    const observed = await seed.ingestedTenant("ctxobs", { pipeline: true });
     observedEnvironmentId = observed.environmentId;
+    // The pipeline that ingested the source deletes it one second before the latest retrieval
+    // from it: the state of a source is read at the time of the retrieval, so the chunks that
+    // turn retrieved from it are stale (source deleted).
+    const [retrieved] = await admin<
+      { source_id: string; service: string; at: string }[]
+    >`
+      select d.declared ->> 'ctxflow.source_id' as source_id, p.service_name as service,
+        to_char(s.started_at - interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at
+      from span_document d
+      join span s on s.id = d.span_id
+      join span p on p.environment_id = s.environment_id and p.step_kind = 'parse'
+        and p.step_source_id = d.declared ->> 'ctxflow.source_id' and p.ended_at < s.started_at
+      where s.environment_id = ${observed.environmentId}
+      order by s.started_at desc, 1 limit 1`;
+    expect(retrieved?.source_id).toBeTruthy();
+    const deletedAt = String(
+      BigInt(Date.parse(retrieved?.at ?? "")) * 1_000_000n,
+    );
+    const deleted = await postTraces({ baseUrl: baseURL! }, observed.secret, {
+      resourceSpans: [
+        {
+          resource: {
+            attributes: [
+              {
+                key: "service.name",
+                value: { stringValue: retrieved?.service ?? "" },
+              },
+            ],
+          },
+          scopeSpans: [
+            {
+              spans: [
+                {
+                  traceId: "5d".repeat(16),
+                  spanId: "5d".repeat(8),
+                  name: "ingest.delete",
+                  kind: 1,
+                  startTimeUnixNano: deletedAt,
+                  endTimeUnixNano: deletedAt,
+                  attributes: [
+                    {
+                      key: "ctxflow.ingest.operation",
+                      value: { stringValue: "delete" },
+                    },
+                    {
+                      key: "ctxflow.source_id",
+                      value: { stringValue: retrieved?.source_id ?? "" },
+                    },
+                  ],
+                  status: { code: 0 },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(deleted.status).toBe(200);
     await seed.signIn(context, observed);
     const omissions = (await (
       await page.request.get(
@@ -428,9 +487,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       { path: "", rows: null },
       { path: "/conversations", rows: "conversation-row" },
       { path: `/turns/${first?.ref}`, rows: "chunk-row" },
-      // The fixture is from 18 Nov 2026 and Tools opens at 24 h (D18): the day of the fixture is the range.
+      // Windows are on the time of receipt: the range is the hour around the ingest of the fixture.
       {
-        path: "/tools?from=2026-11-18T00:00:00Z&to=2026-11-19T00:00:00Z",
+        path: `/tools?${await receivedWindowQuery(admin, tenant)}`,
         rows: "action-row",
       },
       { path: "/documents", rows: "catalog-doc-row" },
@@ -530,6 +589,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       str("user.id", "carol"),
       str("session.id", conversation),
     ];
+    // Standard OpenTelemetry GenAI keys: the core maps them with its compatibility table.
+    const agent = [
+      str("gen_ai.operation.name", "invoke_agent"),
+      str("gen_ai.agent.name", "records-agent"),
+    ];
     const nano = (ms: number) =>
       String((1_800_000_000_000n + BigInt(ms)) * 1_000_000n);
     const span = (
@@ -545,7 +609,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       spanId: id,
       parentSpanId: parent,
       name,
-      kind: 1,
+      kind: name === "agent.tool_call" ? 3 : 1,
       startTimeUnixNano: nano(from),
       endTimeUnixNano: nano(to),
       attributes,
@@ -559,14 +623,10 @@ test("a user walks from the app entry to the timeline of a turn", async ({
             {
               scope: { name: "ctxflow-otel" },
               spans: [
-                span(
-                  "6a00000000000001",
-                  "",
-                  "agent.turn",
-                  0,
-                  9_000,
-                  identity("conv-rec"),
-                ),
+                span("6a00000000000001", "", "agent.turn", 0, 9_000, [
+                  ...identity("conv-rec"),
+                  ...agent,
+                ]),
                 span(
                   "6a00000000000002",
                   "6a00000000000001",
@@ -575,7 +635,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   2_000,
                   [
                     ...identity("conv-rec"),
-                    str("tool.name", "lookup_orders"),
+                    str("mcp.method.name", "tools/call"),
+                    str("gen_ai.tool.name", "lookup_orders"),
                     str("ctxflow.data.kind", "sql"),
                     str("ctxflow.data.source", source),
                     list("ctxflow.data.record_ids", ids),
@@ -604,7 +665,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   "agent.turn",
                   20_000,
                   29_000,
-                  identity("conv-none"),
+                  [...identity("conv-none"), ...agent],
                   "6b",
                 ),
               ],
@@ -628,6 +689,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     const bareTurn = await turnOfConversation("conv-none");
     expect(bareTurn?.ref).toBeTruthy();
     // The omission of a turn comes from the API: a read of records is a retrieval, a bare turn is not.
+    await seed.signIn(context, records);
     const noRetrievalOf = async (turnRef: string | undefined) => {
       const page_ = (await (
         await page.request.get(
@@ -643,7 +705,6 @@ test("a user walks from the app entry to the timeline of a turn", async ({
 
     // The phone step above left the page narrow, where the graph groups a source's items.
     await page.setViewportSize({ width: 1280, height: 720 });
-    await seed.signIn(context, records);
     await page.goto(
       `/projects/${records.projectId}/environments/${records.environmentId}/turns/${recordTurn?.ref}`,
     );
@@ -741,23 +802,23 @@ test("a user walks from the app entry to the timeline of a turn", async ({
             {
               scope: { name: "ctxflow-otel" },
               spans: [
-                span(
-                  "7c00000000000001",
-                  "",
-                  "agent.turn",
-                  1,
-                  0,
-                  9_000,
-                  identity,
-                ),
+                span("7c00000000000001", "", "agent.turn", 1, 0, 9_000, [
+                  ...identity,
+                  str("gen_ai.operation.name", "invoke_agent"),
+                  str("gen_ai.agent.name", "orders-pipeline"),
+                ]),
                 span(
                   "7c00000000000002",
                   "7c00000000000001",
                   "agent.tool_call",
-                  1,
+                  3,
                   1_000,
                   3_000,
-                  [...identity, str("tool.name", "update_customer")],
+                  [
+                    ...identity,
+                    str("mcp.method.name", "tools/call"),
+                    str("gen_ai.tool.name", "update_customer"),
+                  ],
                 ),
                 span(
                   "7c00000000000003",
@@ -781,6 +842,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   2_050,
                   [
                     str("ctxflow.data.source", "customers"),
+                    str("ctxflow.data.operation", "write"),
                     list("ctxflow.data.record_ids", ["1003"]),
                     list("ctxflow.data.record_versions", ["8"]),
                   ],
