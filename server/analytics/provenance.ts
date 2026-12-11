@@ -53,6 +53,7 @@ import {
   type StepArtifacts,
   type StepRow,
 } from "./step-lineage";
+import { runOfSpans, tracesOfRunsSql, type RunOfSpan } from "./run-traces";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** Edges the walk may return (the extra one only tells the cut). */
@@ -108,8 +109,11 @@ async function stepsNaming(
   runs: readonly string[] | null,
 ): Promise<{ steps: WalkStep[]; cut: boolean }> {
   if (wanted.length === 0) return { steps: [], cut: false };
+  // A run's steps are those of its traces (a worker's spans carry no mark); who belongs is checked below.
   const inRuns =
-    runs === null ? sql`` : sql`and s.pipeline_ref in ${inList(runs)}`;
+    runs === null
+      ? sql``
+      : sql`and s.trace_id in (${tracesOfRunsSql(chain, runs)})`;
   const pairs = sql.join(
     [...new Map(wanted.map((w) => [`${w.kind}\0${w.ref}`, w])).values()].map(
       (w) => sql`(${w.kind}, ${w.ref})`,
@@ -139,8 +143,17 @@ async function stepsNaming(
     ),
   );
   const wantedPairs = new Set(spans.map((s) => `${s.trace_id}/${s.span_id}`));
-  const latest = rows.filter((r) =>
-    wantedPairs.has(`${r.trace_id}/${r.span_id}`),
+  const ofRun =
+    runs === null
+      ? null
+      : await runOfSpans(tx, chain, [...new Set(rows.map((r) => r.trace_id))]);
+  const inRun = (r: StepRow): boolean => {
+    if (ofRun === null || runs === null) return true;
+    const run = ofRun.get(r.trace_id)?.(r.span_id) ?? null;
+    return run !== null && runs.includes(run);
+  };
+  const latest = rows.filter(
+    (r) => wantedPairs.has(`${r.trace_id}/${r.span_id}`) && inRun(r),
   );
   const artifacts = await loadStepArtifacts(
     tx,
@@ -999,6 +1012,7 @@ function stepNodeOf(
   w: WalkStep,
   depth: number,
   superseded: ReadonlySet<number>,
+  runOf: RunOfSpan | undefined,
 ): StepNode {
   const r = w.row;
   return {
@@ -1011,7 +1025,7 @@ function stepNodeOf(
     startedAt: r.started_iso ?? "",
     endedAt: r.ended_iso,
     serviceName: r.service_name,
-    runRef: r.pipeline_ref,
+    runRef: runOf?.(r.span_id) ?? r.pipeline_ref,
     traceId: r.trace_id,
     spanId: r.span_id,
     declared: declaredOfStep(r),
@@ -1429,10 +1443,26 @@ async function runStart(
   runRef: string,
   direction: "backward" | "forward",
 ): Promise<{ starts: Start[]; cut: number; stepsCut: boolean }> {
-  const all = z
-    .array(stepRow)
-    .parse(await tx.execute(stepRowsOf(chain, sql`pipeline_ref = ${runRef}`)));
-  if (all.length === 0) throw notFound("Run");
+  const known = await tx.execute(
+    sql`select 1 from span where ${chainSql("span", chain)} and pipeline_ref = ${runRef} limit 1`,
+  );
+  if (known.length === 0) throw notFound("Run");
+  // The steps and lineage spans of the run's traces: a worker's spans carry no mark.
+  const inTraces = z.array(stepRow).parse(
+    await tx.execute(
+      stepRowsOf(
+        chain,
+        sql`trace_id in (${tracesOfRunsSql(chain, [runRef])})
+          and (step_name is not null or step_kind is not null)`,
+      ),
+    ),
+  );
+  const ofRun = await runOfSpans(tx, chain, [
+    ...new Set(inTraces.map((r) => r.trace_id)),
+  ]);
+  const all = inTraces.filter(
+    (r) => ofRun.get(r.trace_id)?.(r.span_id) === runRef,
+  );
   // The steps in start order, the first `MAX_HOP_SPANS`: the same ones on every read.
   const rows = [...all]
     .sort(
@@ -1626,8 +1656,14 @@ export async function readProvenance(
   for (const [id, n] of graph.versions) {
     draft.nodes.set(id, artifactNodeOf(id, n, namespaces));
   }
+  const runOfTrace = await runOfSpans(tx, chain, [
+    ...new Set(stepList.map((w) => w.row.trace_id)),
+  ]);
   for (const [id, s] of graph.steps) {
-    draft.nodes.set(id, stepNodeOf(s.w, s.depth, superseded));
+    draft.nodes.set(
+      id,
+      stepNodeOf(s.w, s.depth, superseded, runOfTrace.get(s.w.row.trace_id)),
+    );
   }
   const stateNodes = [...graph.versions].map(([key, n]) => ({
     key,

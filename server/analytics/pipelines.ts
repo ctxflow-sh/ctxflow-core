@@ -33,6 +33,7 @@ import { spanLinkOf } from "../trace/refs";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { turnRefOf } from "./refs";
+import { runOfSpans, tracesOfRunsSql } from "./run-traces";
 import { readOperationViews } from "./turn-operations";
 import {
   candidatesOf,
@@ -147,6 +148,37 @@ function factsOf(rows: readonly StepRow[]): Map<string, RunFacts> {
   return out;
 }
 
+/**
+ * The lineage spans (`ingest.*`, `data.write`) of the traces of the runs `refs` that carry no run
+ * mark (a worker's spans), by the run each belongs to. They decide the status of the run like the
+ * marked ones do. Narrow first (the traces of the runs, `span_pipeline_idx`), then label.
+ */
+async function unmarkedUnitsOf(
+  tx: TenantTx,
+  chain: LedgerContext,
+  refs: readonly string[],
+): Promise<Map<string, StepRow[]>> {
+  const out = new Map<string, StepRow[]>();
+  const rows = z.array(stepRow).parse(
+    await tx.execute(
+      stepRowsOf(
+        chain,
+        sql`trace_id in (${tracesOfRunsSql(chain, refs)})
+          and pipeline_ref is null and step_kind is not null`,
+      ),
+    ),
+  );
+  if (rows.length === 0) return out;
+  const ofRun = await runOfSpans(tx, chain, [
+    ...new Set(rows.map((r) => r.trace_id)),
+  ]);
+  for (const r of rows) {
+    const run = ofRun.get(r.trace_id)?.(r.span_id) ?? null;
+    if (run !== null) out.set(run, [...(out.get(run) ?? []), r]);
+  }
+  return out;
+}
+
 /** A run with the figures the lineage rules give it. */
 interface RunRow extends RunFacts {
   parentName: string | null;
@@ -184,7 +216,11 @@ async function readRunRows(
           stepRowsOf(chain, sql`pipeline_ref in ${inList(chunk)}`),
         ),
       );
-    for (const [ref, f] of factsOf(rows)) facts.set(ref, f);
+    const chunkFacts = factsOf(rows);
+    for (const [ref, units] of await unmarkedUnitsOf(tx, chain, chunk)) {
+      chunkFacts.get(ref)?.units.push(...units);
+    }
+    for (const [ref, f] of chunkFacts) facts.set(ref, f);
   }
   const allSteps = [...facts.values()].flatMap((f) =>
     f.steps.map(lineageStepOf),
@@ -360,6 +396,56 @@ function groupCondition(
   }
 }
 
+/** Most traces of failed worker spans one read follows. */
+const MAX_WORKER_FAILED_TRACES = 2000;
+
+const workerFailedCache = new WeakMap<object, Map<string, string[]>>();
+
+/**
+ * The runs that have a trace with a failed lineage span that carries no run mark (a worker's span)
+ * in the window: an upper bound for the `failed` filter, since the exact status is read after. One
+ * read per transaction and window. Narrow first (the failed spans of the window, `span_status_idx`),
+ * then the runs of their traces (`span_identity_idx`).
+ */
+async function workerFailedRuns(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: PipelinesQuery,
+): Promise<string[]> {
+  const wantsFailed =
+    query.status === "failed" ||
+    (query.groupBy === "status" && query.group === "failed");
+  if (!wantsFailed) return [];
+  const key = `${query.from ?? ""}|${query.to ?? ""}`;
+  const cache = workerFailedCache.get(tx) ?? new Map<string, string[]>();
+  workerFailedCache.set(tx, cache);
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const traces = z
+    .array(z.object({ trace_id: z.string() }))
+    .parse(
+      await tx.execute(sql`
+        select distinct f.trace_id from span f where ${chainSql("f", chain)}
+          and f.status = 'error' and f.step_kind is not null and f.pipeline_ref is null
+          ${andOf(windowWhere(query))}
+        limit ${MAX_WORKER_FAILED_TRACES}`),
+    )
+    .map((r) => r.trace_id);
+  const refs =
+    traces.length === 0
+      ? []
+      : z
+          .array(z.object({ pipeline_ref: z.string() }))
+          .parse(
+            await tx.execute(sql`
+              select distinct pipeline_ref from span where ${chainSql("span", chain)}
+                and trace_id in ${inList(traces)} and pipeline_ref is not null`),
+          )
+          .map((r) => r.pipeline_ref);
+  cache.set(key, refs);
+  return refs;
+}
+
 /**
  * The conditions of the query on the aggregates of one run (`having`), the conditions on its rows
  * (`where`) and what is left to check once the run is read (`exact`). Status is exact only after the
@@ -369,6 +455,7 @@ function groupCondition(
 function runConditions(
   chain: LedgerContext,
   query: PipelinesQuery,
+  workerFailed: readonly string[],
 ): { where: SQL[]; having: SQL[]; exact: ExactFilter } {
   const where: SQL[] = [];
   const having: SQL[] = [];
@@ -398,7 +485,12 @@ function runConditions(
     groupCondition(query.groupBy, query.group, having, exact);
   }
   if (exact.status === "failed" || exact.notThrough) {
-    having.push(sql`${RAW_FAILED} > 0`);
+    // A failed lineage span of a worker carries no run mark: the runs of its trace may be failed too.
+    having.push(
+      workerFailed.length === 0
+        ? sql`${RAW_FAILED} > 0`
+        : sql`(${RAW_FAILED} > 0 or pipeline_ref in ${inList(workerFailed)})`,
+    );
   }
   return { where, having, exact };
 }
@@ -489,7 +581,11 @@ async function listRuns(
   query: PipelinesQuery,
 ): Promise<PipelineRunPage> {
   let after = query.cursor === undefined ? null : decodeRunCursor(query.cursor);
-  const conditions = runConditions(chain, query);
+  const conditions = runConditions(
+    chain,
+    query,
+    await workerFailedRuns(tx, chain, query),
+  );
   const needsRows =
     conditions.exact.status !== undefined || conditions.exact.notThrough;
   const take = query.limit + 1;
@@ -573,7 +669,11 @@ async function listRunGroups(
   query: PipelinesQuery,
   groupBy: PipelineGroupBy,
 ): Promise<PipelineGroupPage> {
-  const conditions = runConditions(chain, query);
+  const conditions = runConditions(
+    chain,
+    query,
+    await workerFailedRuns(tx, chain, query),
+  );
   const refs = await pageOfRuns(
     tx,
     chain,
