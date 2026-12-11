@@ -181,6 +181,8 @@ export interface TurnToolCall {
   tool: boolean;
   status: string | null;
   pairId: string | null;
+  /** Rows with the same key are one call: pair id, else the twin client row, else the enclosing tool of a generic retrieval. */
+  callKey: string;
   remote: boolean;
   startedAt: string | null;
   endedAt: string | null;
@@ -200,9 +202,12 @@ export interface TurnCallsRead {
   modelTransport: ModelTransport[];
 }
 
+/** As `IS_TOOL_SQL`: a retrieval with no name (SQL null) is the generic retrieval span, not a tool. */
 const isToolRow = (s: SpanRow): boolean =>
   s.toolKind === "tool" ||
-  (s.toolKind === "retrieval" && s.toolName !== RETRIEVAL_SPAN);
+  (s.toolKind === "retrieval" &&
+    s.toolName !== null &&
+    s.toolName !== RETRIEVAL_SPAN);
 
 const microsOf = (text: string | null): number | null =>
   text === null ? null : parseSpanTime(text).getTime();
@@ -343,10 +348,14 @@ export async function readTurnCalls(
       endedAt: microsOf(t.endedAt),
     })),
   );
-  const groupOf = (t: SpanRow): string =>
-    t.pairId !== null
-      ? `pair:${t.pairId}`
-      : `span:${twins.get(t.spanId) ?? t.spanId}`;
+  const toolRows = tools.filter(isToolRow);
+  const groupOf = (t: SpanRow): string => {
+    if (t.pairId !== null) return `pair:${t.pairId}`;
+    // A generic retrieval span (no name of its own) is part of the call of the tool it runs in.
+    const host = isToolRow(t) ? undefined : innermost(t, toolRows);
+    if (host !== undefined) return groupOf(host);
+    return `span:${twins.get(t.spanId) ?? t.spanId}`;
+  };
   const groupByTool = new Map(tools.map((t) => [t.spanId, groupOf(t)]));
 
   const operations: TurnOperationRow[] = rows.flatMap((r) => {
@@ -466,6 +475,7 @@ export async function readTurnCalls(
       tool: isToolRow(t),
       status: t.toolStatus,
       pairId: t.pairId,
+      callKey: group,
       remote: t.toolRemote ?? false,
       startedAt:
         t.startedAt === null ? null : parseSpanTime(t.startedAt).toISOString(),

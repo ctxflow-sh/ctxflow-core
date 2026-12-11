@@ -301,7 +301,9 @@ export function isToolCallSpan(s: DetailSpan): boolean {
   const kind = callKindOf(s);
   return (
     kind === "tool" ||
-    (kind === "retrieval" && callNameOf(s) !== RETRIEVAL_SPAN)
+    (kind === "retrieval" &&
+      s.toolName !== null &&
+      s.toolName !== RETRIEVAL_SPAN)
   );
 }
 

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { test as base, expect, type BrowserContext } from "@playwright/test";
 import postgres from "postgres";
-import { ingestFixture } from "../integration/harness.ts";
+import { ingestFixture, type IngestOptions } from "../integration/harness.ts";
 import {
   seedEnvironment,
   seedSession,
@@ -26,10 +26,7 @@ export interface Seeder {
    * Org with the spike fixture `name` (e.g. `ctxobs`) ingested. `observe` also
    * ingests the observer events, which the source state (stale, current) needs.
    */
-  ingestedTenant(
-    name: string,
-    options?: { observe?: boolean },
-  ): Promise<Tenant>;
+  ingestedTenant(name: string, options?: IngestOptions): Promise<Tenant>;
   /** Signs in a fresh owner of `tenant` in `context`: a signed session cookie, no mailbox. */
   signIn(context: BrowserContext, tenant: Tenant): Promise<void>;
 }
@@ -89,5 +86,21 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     });
   },
 });
+
+/**
+ * The `from`/`to` query of a window read (Tools, ...) that holds every span of `tenant`. Windows
+ * are on the time a span was received, not on the time the fixture says it happened.
+ */
+export async function receivedWindowQuery(
+  admin: postgres.Sql,
+  tenant: Tenant,
+): Promise<string> {
+  const [row] = await admin<{ from: string; to: string }[]>`
+    select to_char(min(received_at) - interval '1 hour', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "from",
+           to_char(max(received_at) + interval '1 hour', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "to"
+    from span where environment_id = ${tenant.environmentId}`;
+  if (row === undefined) throw new Error("no spans received");
+  return `from=${row.from}&to=${row.to}`;
+}
 
 export { expect };

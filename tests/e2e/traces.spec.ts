@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { postTraces } from "../integration/harness.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 async function choose(
   control: Locator,
@@ -973,7 +973,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
 
   await test.step("a Tools call opens its turn with the call open and its span", async () => {
     await page.goto(
-      `${envPath}/tools?from=2026-11-18T00:00:00Z&to=2026-11-19T00:00:00Z`,
+      `${envPath}/tools?${await receivedWindowQuery(admin, tenant)}`,
     );
     const row = page.getByTestId("action-row").first();
     await expect(row).toBeVisible();

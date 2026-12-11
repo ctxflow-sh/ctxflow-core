@@ -261,10 +261,7 @@ function activityOf(spans: ToolCallView[]): CallActivity {
 export function callRows(turn: TurnDetail): CallRow[] {
   const groups: ToolCallView[][] = [];
   for (const c of turn.toolCalls) {
-    const pair =
-      c.pairId === null
-        ? undefined
-        : groups.find((g) => g[0]?.pairId === c.pairId);
+    const pair = groups.find((g) => g[0]?.callKey === c.callKey);
     if (pair) pair.push(c);
     else groups.push([c]);
   }
