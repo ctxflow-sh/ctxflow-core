@@ -109,6 +109,8 @@ function candidatesSql(
   const last = active
     ? sql`max(coalesce(s.ended_at, s.started_at))`
     : sql`max(s.started_at)`;
+  const havingList = sql.join(having, sql` and `);
+  const havingSql = having.length === 0 ? sql`` : sql`having ${havingList}`;
   return sql`select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
     from (
       select s.conversation_key, min(s.started_at) as first_seen, ${last} as last_seen
@@ -117,7 +119,7 @@ function candidatesSql(
         and s.environment_id = ${chain.environmentId} and s.conversation_key is not null${sql.join(filters)}
       group by s.conversation_key) k
     group by k.conversation_key
-    ${having.length === 0 ? sql`` : sql`having ${sql.join(having, sql` and `)}`}`;
+    ${havingSql}`;
 }
 
 const totalRow = z.object({ n: z.coerce.number() });
@@ -351,6 +353,115 @@ export function conversationCounts(
   );
 }
 
+/** Whether the turns of a candidate conversation satisfy the agent, user and kind filters. */
+function matchesTurnFilters(
+  f: ConversationFacts,
+  counts: Map<OmissionKind, number>,
+  query: ConversationsQuery,
+): boolean {
+  // A candidate holds a match somewhere in a trace; the turns decide.
+  if (f.turns.length === 0) return false;
+  if (
+    query.agent !== undefined &&
+    !f.turns.some((t) => t.agentId === query.agent)
+  )
+    return false;
+  if (
+    query.user !== undefined &&
+    !f.turns.some((t) => t.turn.endUser === query.user)
+  )
+    return false;
+  return query.kind === undefined || (counts.get(query.kind) ?? 0) > 0;
+}
+
+/** The list item of a conversation whose turns passed the filters. */
+function conversationSummaryOf(
+  chain: LedgerContext,
+  c: Candidate,
+  f: ConversationFacts,
+  counts: Map<OmissionKind, number>,
+  available: Set<OmissionKind>,
+  unavailable: ConversationPage["omissionKindsUnavailable"],
+): ConversationSummary {
+  const first = f.turns[0]!;
+  return {
+    id: conversationRefOf(chain.environmentId, f.key),
+    ref: conversationRefOf(chain.environmentId, f.key),
+    key: f.key,
+    agent: agentRefOfTurn(first),
+    principalRef:
+      f.turns.find((t) => t.turn.endUser !== null)?.turn.endUser ?? null,
+    firstSeen: new Date(
+      c.first_seen ?? first.turn.startedAt ?? 0,
+    ).toISOString(),
+    lastSeen: new Date(c.last_seen ?? first.turn.startedAt ?? 0).toISOString(),
+    turnCount: f.turns.length,
+    topics: f.topics,
+    title: f.title,
+    omissionsByKind: omissionCountsOf(available, counts),
+    omissionKindsUnavailable: unavailable,
+  };
+}
+
+/**
+ * The cursor of a page. A full page continues after its last item; a read that spent its batches
+ * before it found a full page continues after the last candidate it scanned (`scanned`): a short
+ * page is fine, a lost page is not.
+ */
+function nextConversationCursor(
+  full: boolean,
+  lastItem: ConversationSummary | undefined,
+  firstText: Map<string, string>,
+  scanned: { first: string; key: string } | null,
+): string | null {
+  const cursorOf = (p: { first: string; key: string }): string =>
+    Buffer.from(JSON.stringify([p.first, p.key])).toString("base64url");
+  if (full && lastItem !== undefined) {
+    const lastText = firstText.get(lastItem.key);
+    return lastText === undefined
+      ? null
+      : cursorOf({ first: lastText, key: lastItem.key });
+  }
+  return scanned === null ? null : cursorOf(scanned);
+}
+
+/** Adds the candidates of one batch that pass the filters to `out.items`; returns the new scan position. */
+function collectBatch(
+  cands: Candidate[],
+  facts: Map<string, ConversationFacts>,
+  start: { first: string; key: string } | null,
+  out: {
+    chain: LedgerContext;
+    query: ConversationsQuery;
+    available: Set<OmissionKind>;
+    unavailable: ConversationPage["omissionKindsUnavailable"];
+    items: ConversationSummary[];
+    firstText: Map<string, string>;
+  },
+): { first: string; key: string } | null {
+  let after = start;
+  for (const c of cands) {
+    const f = facts.get(c.conversation_key)!;
+    if (c.first_seen !== null)
+      after = { first: c.first_seen, key: c.conversation_key };
+    const counts = conversationCounts(f);
+    if (!matchesTurnFilters(f, counts, out.query)) continue;
+    if (c.first_seen !== null) out.firstText.set(f.key, c.first_seen);
+    out.items.push(
+      conversationSummaryOf(
+        out.chain,
+        c,
+        f,
+        counts,
+        out.available,
+        out.unavailable,
+      ),
+    );
+    if (out.items.length > out.query.limit) break;
+  }
+  return after;
+}
+
 /** Conversations of the environment `chain` that match `query`. */
 export async function listConversations(
   tx: TenantTx,
@@ -394,67 +505,22 @@ export async function listConversations(
       cands.map((c) => c.conversation_key),
       kinds,
     );
-    for (const c of cands) {
-      const f = facts.get(c.conversation_key)!;
-      after =
-        c.first_seen === null
-          ? after
-          : { first: c.first_seen, key: c.conversation_key };
-      // A candidate holds a match somewhere in a trace; the turns decide.
-      if (f.turns.length === 0) continue;
-      if (
-        query.agent !== undefined &&
-        !f.turns.some((t) => t.agentId === query.agent)
-      )
-        continue;
-      if (
-        query.user !== undefined &&
-        !f.turns.some((t) => t.turn.endUser === query.user)
-      )
-        continue;
-      const counts = conversationCounts(f);
-      if (query.kind !== undefined && (counts.get(query.kind) ?? 0) === 0)
-        continue;
-      const first = f.turns[0]!;
-      if (c.first_seen !== null) firstText.set(f.key, c.first_seen);
-      items.push({
-        id: conversationRefOf(chain.environmentId, f.key),
-        ref: conversationRefOf(chain.environmentId, f.key),
-        key: f.key,
-        agent: agentRefOfTurn(first),
-        principalRef:
-          f.turns.find((t) => t.turn.endUser !== null)?.turn.endUser ?? null,
-        firstSeen: new Date(
-          c.first_seen ?? first.turn.startedAt ?? 0,
-        ).toISOString(),
-        lastSeen: new Date(
-          c.last_seen ?? first.turn.startedAt ?? 0,
-        ).toISOString(),
-        turnCount: f.turns.length,
-        topics: f.topics,
-        title: f.title,
-        omissionsByKind: omissionCountsOf(available, counts),
-        omissionKindsUnavailable: unavailable,
-      });
-      if (items.length > query.limit) break;
-    }
+    after = collectBatch(cands, facts, after, {
+      chain,
+      query,
+      available,
+      unavailable,
+      items,
+      firstText,
+    });
   }
   const page = items.slice(0, query.limit);
-  const lastItem = page.at(-1);
-  const cursorOf = (p: { first: string; key: string }): string =>
-    Buffer.from(JSON.stringify([p.first, p.key])).toString("base64url");
-  // A full page continues after its last item. A read that spent its batches before it found a full
-  // page continues after the last candidate it scanned: a short page is fine, a lost page is not.
-  const lastText =
-    lastItem === undefined ? undefined : firstText.get(lastItem.key);
-  const nextCursor =
-    items.length > query.limit && lastItem !== undefined
-      ? lastText === undefined
-        ? null
-        : cursorOf({ first: lastText, key: lastItem.key })
-      : !exhausted && after !== null
-        ? cursorOf(after)
-        : null;
+  const nextCursor = nextConversationCursor(
+    items.length > query.limit,
+    page.at(-1),
+    firstText,
+    exhausted ? null : after,
+  );
   return {
     items: page,
     nextCursor,

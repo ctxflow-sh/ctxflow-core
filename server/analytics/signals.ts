@@ -31,6 +31,9 @@ import { RETRIEVAL_SPAN } from "../semconv/generated";
 import { activityPredicate } from "../trace/sql";
 import type { TenantTx } from "../utils/tenant";
 
+/** Separator of the select list of a probe statement. */
+const COMMA = sql`, `;
+
 /** Signals this version computes; S7, S8 and S11 are never recorded. */
 const PROBED: readonly SignalId[] = [
   "S1",
@@ -125,13 +128,13 @@ export async function probeArms(
 ): Promise<SignalArms> {
   const probes = probesOf(chain);
   const columns = PROBED.flatMap((signal) =>
-    (probes[signal] ?? []).map(
-      (p, i) =>
-        sql`exists (${p.present} limit 1) as ${sql.raw(`"${signal}_${i}"`)}`,
-    ),
+    (probes[signal] ?? []).map((p, i) => {
+      const alias = sql.raw(`"${signal}_${i}"`);
+      return sql`exists (${p.present} limit 1) as ${alias}`;
+    }),
   );
   const [row] = await tx.execute<Record<string, boolean>>(
-    sql`select ${sql.join(columns, sql`, `)}`,
+    sql`select ${sql.join(columns, COMMA)}`,
   );
   return new Map(
     PROBED.map((signal) => [
@@ -181,12 +184,16 @@ export async function signalTimes(
       from (${sql.join(parts, sql` union all `)}) p
       order by p.received_at ${order}, p.started_at ${order} limit 1)`;
   };
-  const columns = wanted.flatMap((signal) => [
-    sql`${edge(signal, "asc")} as ${sql.raw(`"${signal}_first"`)}`,
-    sql`${edge(signal, "desc")} as ${sql.raw(`"${signal}_last"`)}`,
-  ]);
+  const columns = wanted.flatMap((signal) => {
+    const first = sql.raw(`"${signal}_first"`);
+    const last = sql.raw(`"${signal}_last"`);
+    return [
+      sql`${edge(signal, "asc")} as ${first}`,
+      sql`${edge(signal, "desc")} as ${last}`,
+    ];
+  });
   const [row] = await tx.execute<Record<string, string | Date | null>>(
-    sql`select ${sql.join(columns, sql`, `)}`,
+    sql`select ${sql.join(columns, COMMA)}`,
   );
   const at = (v: string | Date | null | undefined): Date | null =>
     v === null || v === undefined ? null : new Date(v);

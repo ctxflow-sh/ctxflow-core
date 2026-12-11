@@ -177,8 +177,10 @@ const keyIs = (column: SQL, value: string | undefined): SQL =>
   value === undefined ? sql`${column} is null` : sql`${column} = ${value}`;
 
 /** The `id` of the latest version of each span among the rows `narrowed` selects (R0 `latestVersionOf`). */
-const latestIds = (narrowed: SQL): SQL =>
-  sql`select n.id from (${latestVersionOf(narrowed, sql`n.id`)}) n`;
+const latestIds = (narrowed: SQL): SQL => {
+  const latest = latestVersionOf(narrowed, sql`n.id`);
+  return sql`select n.id from (${latest}) n`;
+};
 
 /**
  * The calls of one group, newest first (keyset on arrival, id). A paired MCP call is one row: its
@@ -244,6 +246,8 @@ export async function listAppCallRows(
   const pairIds = [
     ...new Set(page.flatMap((r) => (r.pairId === null ? [] : [r.pairId]))),
   ];
+  const pairIdSql =
+    pairIds.length === 0 ? [sql`null`] : pairIds.map((p) => sql`${p}`);
   // The server halves of the paired calls, and the HTTP calls of the MCP calls of the page.
   const related =
     traces.length === 0
@@ -259,9 +263,7 @@ export async function listAppCallRows(
                   ...inChain(span, chain),
                   inArray(span.traceId, traces),
                   sql`(${span.appProtocol} = 'http' or (${span.appSide} = 'server' and ${span.pairId} in (${sql.join(
-                    pairIds.length === 0
-                      ? [sql`null`]
-                      : pairIds.map((p) => sql`${p}`),
+                    pairIdSql,
                     sql`, `,
                   )})))`,
                 )}`,

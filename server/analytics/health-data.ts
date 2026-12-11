@@ -24,6 +24,7 @@ import {
   ratioOf,
   unavailable,
   type Figure,
+  type Ratio,
 } from "#shared/data-views";
 import { DOCS, signalGuidePath } from "#shared/docs";
 import {
@@ -242,6 +243,136 @@ async function runCountsByDay(
   return new Map(runDayRows.parse(rows).map((r) => [r.day, r.runs]));
 }
 
+type RunRange = { from: string | undefined; to: string | undefined };
+
+/** An unavailable figure with a reason and no docs link. */
+function noneFigure<T>(reason: string): Figure<T> {
+  return unavailable(reason, null);
+}
+
+/** The newest runs of the range (optionally of one status), paged up to the sample cap. */
+async function pagedRuns(
+  tx: TenantTx,
+  chain: LedgerContext,
+  range: RunRange,
+  extra: Partial<PipelinesQuery>,
+): Promise<{ items: PipelineRunSummary[]; cut: boolean }> {
+  const items: PipelineRunSummary[] = [];
+  let cursor: string | undefined;
+  while (true) {
+    const page = await readRuns(tx, chain, {
+      ...range,
+      ...extra,
+      limit: RUN_PAGE,
+      cursor,
+    });
+    if (!("items" in page)) throw new Error("expected a page of runs");
+    items.push(...page.items);
+    if (page.nextCursor === null) return { items, cut: false };
+    if (items.length >= RUN_SAMPLE) return { items, cut: true };
+    cursor = page.nextCursor;
+  }
+}
+
+/** The duration figure of the closed runs of `sample`, partial when it is a sample of the range. */
+function durationFigure(
+  sample: readonly PipelineRunSummary[],
+  sampleNote: string,
+  sampled: boolean,
+): Figure<RunDuration> {
+  const closed = sample
+    .filter((r) => !r.open && r.endedAt !== null)
+    .map((r) => Date.parse(r.endedAt ?? "") - Date.parse(r.startedAt))
+    .sort((x, y) => x - y);
+  const measured: RunDuration = {
+    p50Ms: percentile(closed, 0.5),
+    p95Ms: percentile(closed, 0.95),
+    runs: closed.length,
+  };
+  if (closed.length === 0)
+    return noneFigure("No finished run started in this range");
+  return sampled ? partial(measured, sampleNote) : available(measured);
+}
+
+/** The distinct inputs not through across `sample`: the union of the keys the run details list. */
+async function notThroughInputs(
+  tx: TenantTx,
+  chain: LedgerContext,
+  sample: readonly PipelineRunSummary[],
+): Promise<{ inputs: number; listCut: boolean }> {
+  const withInputs = sample.filter((r) => r.notThrough > 0);
+  const inputKeys = new Set<string>();
+  let listCut = withInputs.length > RUN_DETAIL_CAP;
+  for (const r of withInputs.slice(0, RUN_DETAIL_CAP)) {
+    const detail = await readRun(tx, chain, r.ref);
+    for (const step of detail?.steps ?? []) {
+      if (step.notThroughCount > step.notThrough.length) listCut = true;
+      for (const i of step.notThrough) {
+        inputKeys.add(`${i.kind}\u0000${i.ref}\u0000${i.versionKey}`);
+      }
+    }
+  }
+  return { inputs: inputKeys.size, listCut };
+}
+
+/** The last run of each of the first pipeline groups, newest group first. */
+async function lastRunsOf(
+  tx: TenantTx,
+  chain: LedgerContext,
+  groups: PipelineGroupPage["groups"],
+): Promise<PipelineLastRun[]> {
+  const lastRuns: PipelineLastRun[] = [];
+  for (const g of groups.slice(0, MAX_LAST_RUNS)) {
+    const page = await readRuns(tx, chain, {
+      limit: 1,
+      groupBy: "name",
+      group: g.key,
+    });
+    const run = "items" in page ? page.items[0] : undefined;
+    if (run === undefined) continue;
+    let status: PipelineLastRun["status"] = "ok";
+    if (run.status === "failed") status = "failed";
+    else if (run.open) status = "open";
+    lastRuns.push({
+      name: run.name,
+      runRef: run.ref,
+      stepNames: run.stepNames,
+      stepNameCount: run.stepNameCount,
+      startedAt: run.startedAt,
+      status,
+    });
+  }
+  return lastRuns;
+}
+
+/** The failed-runs ratio figure; partial when the failed list was cut at the sample cap. */
+function failedRunsFigure(
+  failed: number,
+  total: number,
+  cut: boolean,
+): Figure<Ratio> {
+  if (total === 0) return noneFigure("No run started in this range");
+  if (!cut) return available(ratioOf(failed, total));
+  return partial(
+    ratioOf(failed, total),
+    `Counted from the newest ${RUN_SAMPLE} failed runs of the range.`,
+  );
+}
+
+/** The not-through figure; partial when only a sample, or only the listed inputs, were read. */
+function notThroughFigure(
+  total: number,
+  inputs: number,
+  sampled: boolean,
+  listCut: boolean,
+  sampleNote: string,
+): Figure<number> {
+  if (total === 0) return noneFigure("No run started in this range");
+  if (!sampled && !listCut) return available(inputs);
+  const listNote = `Read from the runs with inputs not through, at most ${RUN_DETAIL_CAP} of them and ${MAX_STEP_NOT_THROUGH} inputs per step.`;
+  return partial(inputs, sampled ? sampleNote : listNote);
+}
+
 /** The pipeline figures of the range, from the run readers of the pipelines page (`span`). */
 async function pipelineFigures(
   tx: TenantTx,
@@ -265,37 +396,6 @@ async function pipelineFigures(
     };
   }
   const range = { from: query.from, to: query.to };
-  const groups = async (
-    q: Partial<PipelinesQuery>,
-  ): Promise<PipelineGroupPage> => {
-    const page = await readRuns(tx, chain, {
-      ...range,
-      limit: 1,
-      ...q,
-    });
-    if (!("groups" in page)) throw new Error("expected the grouped runs");
-    return page;
-  };
-  // The newest runs of the range (optionally of one status), paged up to the sample cap.
-  const pagedRuns = async (
-    extra: Partial<PipelinesQuery>,
-  ): Promise<{ items: PipelineRunSummary[]; cut: boolean }> => {
-    const items: PipelineRunSummary[] = [];
-    let cursor: string | undefined;
-    while (true) {
-      const page = await readRuns(tx, chain, {
-        ...range,
-        ...extra,
-        limit: RUN_PAGE,
-        cursor,
-      });
-      if (!("items" in page)) throw new Error("expected a page of runs");
-      items.push(...page.items);
-      if (page.nextCursor === null) return { items, cut: false };
-      if (items.length >= RUN_SAMPLE) return { items, cut: true };
-      cursor = page.nextCursor;
-    }
-  };
   // The runs of the range are those that started in [from, to), exactly.
   const fromMs = query.from === undefined ? null : Date.parse(query.from);
   const toMs = query.to === undefined ? null : Date.parse(query.to);
@@ -305,10 +405,10 @@ async function pipelineFigures(
   };
   const perDay = await runCountsByDay(tx, chain, query);
   const total = [...perDay.values()].reduce((n, c) => n + c, 0);
-  const sample = (await pagedRuns({})).items.filter((r) =>
+  const sample = (await pagedRuns(tx, chain, range, {})).items.filter((r) =>
     startsInRange(r.startedAt),
   );
-  const failedList = await pagedRuns({ status: "failed" });
+  const failedList = await pagedRuns(tx, chain, range, { status: "failed" });
   const failed = failedList.items.filter((r) =>
     startsInRange(r.startedAt),
   ).length;
@@ -319,88 +419,25 @@ async function pipelineFigures(
       runs: perDay.get(day) ?? 0,
     })),
   });
-  const none = <T>(reason: string): Figure<T> => unavailable(reason, null);
   const sampled = sample.length < total;
   const sampleNote = `Read from ${sample.length} of the ${total} runs of the range (the newest).`;
-  const closed = sample
-    .filter((r) => !r.open && r.endedAt !== null)
-    .map((r) => Date.parse(r.endedAt ?? "") - Date.parse(r.startedAt))
-    .sort((x, y) => x - y);
-  const measured: RunDuration = {
-    p50Ms: percentile(closed, 0.5),
-    p95Ms: percentile(closed, 0.95),
-    runs: closed.length,
-  };
-  const duration: Figure<RunDuration> =
-    closed.length === 0
-      ? none("No finished run started in this range")
-      : sampled
-        ? partial(measured, sampleNote)
-        : available(measured);
-  // The inputs not through are distinct across runs: the union of the keys the run details list.
-  const withInputs = sample.filter((r) => r.notThrough > 0);
-  const inputKeys = new Set<string>();
-  let listCut = withInputs.length > RUN_DETAIL_CAP;
-  for (const r of withInputs.slice(0, RUN_DETAIL_CAP)) {
-    const detail = await readRun(tx, chain, r.ref);
-    for (const step of detail?.steps ?? []) {
-      if (step.notThroughCount > step.notThrough.length) listCut = true;
-      for (const i of step.notThrough) {
-        inputKeys.add(`${i.kind}\u0000${i.ref}\u0000${i.versionKey}`);
-      }
-    }
-  }
-  const inputs = inputKeys.size;
-  const named = await groups({
-    groupBy: "name",
+  const { inputs, listCut } = await notThroughInputs(tx, chain, sample);
+  const page = await readRuns(tx, chain, {
     from: undefined,
     to: undefined,
+    limit: 1,
+    groupBy: "name",
   });
-  const shown = named.groups.slice(0, MAX_LAST_RUNS);
-  const lastRuns: PipelineLastRun[] = [];
-  for (const g of shown) {
-    const page = await readRuns(tx, chain, {
-      limit: 1,
-      groupBy: "name",
-      group: g.key,
-    });
-    const run = "items" in page ? page.items[0] : undefined;
-    if (run === undefined) continue;
-    lastRuns.push({
-      name: run.name,
-      runRef: run.ref,
-      stepNames: run.stepNames,
-      stepNameCount: run.stepNameCount,
-      startedAt: run.startedAt,
-      status: run.status === "failed" ? "failed" : run.open ? "open" : "ok",
-    });
-  }
+  if (!("groups" in page)) throw new Error("expected the grouped runs");
+  const lastRuns = await lastRunsOf(tx, chain, page.groups);
   return {
     runs,
-    failedRuns:
-      total === 0
-        ? none("No run started in this range")
-        : failedList.cut
-          ? partial(
-              ratioOf(failed, total),
-              `Counted from the newest ${RUN_SAMPLE} failed runs of the range.`,
-            )
-          : available(ratioOf(failed, total)),
-    notThrough:
-      total === 0
-        ? none("No run started in this range")
-        : sampled || listCut
-          ? partial(
-              inputs,
-              sampled
-                ? sampleNote
-                : `Read from the runs with inputs not through, at most ${RUN_DETAIL_CAP} of them and ${MAX_STEP_NOT_THROUGH} inputs per step.`,
-            )
-          : available(inputs),
-    duration,
+    failedRuns: failedRunsFigure(failed, total, failedList.cut),
+    notThrough: notThroughFigure(total, inputs, sampled, listCut, sampleNote),
+    duration: durationFigure(sample, sampleNote, sampled),
     lastRuns: available({
       runs: lastRuns,
-      more: Math.max(0, named.groups.length - lastRuns.length),
+      more: Math.max(0, page.groups.length - lastRuns.length),
     }),
   };
 }

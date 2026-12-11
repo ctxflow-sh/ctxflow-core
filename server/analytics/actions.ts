@@ -289,12 +289,18 @@ function callsCtes(
     : sql`b.trace_id, b.call_key, b.span_ref, b.span_ids, b.trace_ref, b.started_at,
              b.started_at::text as started_at_text, b.tool_name, b.sides, b.remote, b.failed,
              b.status, b.duration_ms, ${access} as access, ${user} as user_ref`;
+  const accessJoin = parts.operations
+    ? sql`left join call_access a on a.trace_id = b.trace_id and a.call_key = b.call_key`
+    : sql``;
+  const userJoin = parts.user
+    ? sql`left join trace_users u on u.trace_id = b.trace_id`
+    : sql``;
   ctes.push(sql`calls as (
       select ${columns}
       from calls_base b
       ${agentJoin}
-      ${parts.operations ? sql`left join call_access a on a.trace_id = b.trace_id and a.call_key = b.call_key` : sql``}
-      ${parts.user ? sql`left join trace_users u on u.trace_id = b.trace_id` : sql``})`);
+      ${accessJoin}
+      ${userJoin})`);
   return sql.join(ctes, sql`, `);
 }
 
@@ -730,6 +736,84 @@ async function agentHeads(
   }
 }
 
+type TraceLabels = Awaited<ReturnType<typeof labelTraces>>;
+type CallRow = z.infer<typeof callRowsJson>[number];
+
+/** The head-row filters of the user scope: one user, the unattributed bucket, or none. */
+function userRowFilters(query: ActionCallsQuery): SQL[] {
+  if (query.user !== undefined) return [sql`${ROW_USER_SQL} = ${query.user}`];
+  if (query.unattributed === true) return [sql`${ROW_USER_SQL} is null`];
+  return [];
+}
+
+/** The cursor after `last` (a full page), else after the resume point of a spent read, else null. */
+function nextCallsCursor(
+  last: { received_at: string; span_ref: string } | null,
+  resume: string | null,
+): string | null {
+  const cursorOf = (time: string, ref: string): string =>
+    Buffer.from(JSON.stringify([time, ref])).toString("base64url");
+  if (last !== null) return cursorOf(last.received_at, last.span_ref);
+  return resume === null ? null : cursorOf(resume, "");
+}
+
+/** The labels of the traces, loaded in parts of {@link MAX_TRACES_PER_LOAD}. */
+async function labelAllTraces(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: string[],
+): Promise<TraceLabels> {
+  const labeled: TraceLabels = new Map();
+  for (let i = 0; i < traceIds.length; i += MAX_TRACES_PER_LOAD) {
+    const part = await labelTraces(
+      tx,
+      chain,
+      traceIds.slice(i, i + MAX_TRACES_PER_LOAD),
+    );
+    for (const [id, t] of part) labeled.set(id, t);
+  }
+  return labeled;
+}
+
+/** The API item of a head row `h` and its built `call`, placed in its turn and conversation. */
+function actionCallOf(
+  chain: LedgerContext,
+  h: { trace_id: string; span_ref: string; received_at: string },
+  call: CallRow,
+  place: {
+    agentId: string | null;
+    turnSpanId: string | null;
+    conversationKey: string | null;
+  },
+  titles: Map<string, string | null>,
+): ActionCall {
+  const { agentId, turnSpanId, conversationKey } = place;
+  return {
+    id: h.span_ref,
+    span: { traceRef: call.trace_ref, spanRef: h.span_ref },
+    toolName: call.tool_name,
+    status: call.status,
+    remote: call.remote,
+    sides: call.sides.split(",").filter(isSide),
+    userRef: call.user_ref,
+    agentId,
+    conversationRef:
+      conversationKey === null
+        ? null
+        : conversationRefOf(chain.environmentId, conversationKey),
+    conversationKey,
+    conversationTitle:
+      conversationKey === null ? null : (titles.get(conversationKey) ?? null),
+    turnRef:
+      turnSpanId === null
+        ? null
+        : turnRefOf({ traceId: h.trace_id, spanId: turnSpanId }),
+    occurredAt: new Date(call.started_at_text ?? h.received_at).toISOString(),
+    access: call.access === null ? null : accessOf(call.access),
+    durationMs: call.duration_ms === null ? null : Math.round(call.duration_ms),
+  };
+}
+
 /**
  * Logical calls of the environment `chain`, newest first (keyset on the arrival of the call's
  * head row, then its span ref), for a user (`user`), the unattributed bucket (`unattributed`) or
@@ -771,11 +855,7 @@ export async function listActionCalls(
     ...(query.agent === undefined
       ? []
       : [sql`${rowAgentSql(window)} = ${query.agent}`]),
-    ...(query.user !== undefined
-      ? [sql`${ROW_USER_SQL} = ${query.user}`]
-      : query.unattributed === true
-        ? [sql`${ROW_USER_SQL} is null`]
-        : []),
+    ...userRowFilters(query),
   ];
   /** The head rows of `source` (the table or a derived table named `span`) in page order. */
   const headsOf = async (
@@ -792,6 +872,7 @@ export async function listActionCalls(
         order by ${desc(span.receivedAt)}, ${desc(span.spanRef)}
         limit ${n}`),
     );
+  const afterTime = after === null ? null : after.time;
   const read =
     query.agent === undefined || query.user !== undefined
       ? // No agent, or a user: narrow by the user's traces and test the agent per row.
@@ -807,7 +888,7 @@ export async function listActionCalls(
           tx,
           chain,
           query,
-          after === null ? null : after.time,
+          afterTime,
           query.agent,
           query.limit + 1,
           headsOf,
@@ -815,14 +896,10 @@ export async function listActionCalls(
   const heads = read.rows;
   const page = heads.slice(0, query.limit);
   const last = page.at(-1);
-  const cursorOf = (time: string, ref: string): string =>
-    Buffer.from(JSON.stringify([time, ref])).toString("base64url");
-  const nextCursor =
-    heads.length > query.limit && last
-      ? cursorOf(last.received_at, last.span_ref)
-      : read.resume === null
-        ? null
-        : cursorOf(read.resume, "");
+  const nextCursor = nextCallsCursor(
+    heads.length > query.limit && last !== undefined ? last : null,
+    read.resume,
+  );
   if (page.length === 0) return { items: [], nextCursor, unavailable: null };
 
   const traceIds = [...new Set(page.map((h) => h.trace_id))];
@@ -836,20 +913,7 @@ export async function listActionCalls(
   const callOf = new Map(
     calls.flatMap((c) => c.span_ids.map((id) => [`${c.trace_id}|${id}`, c])),
   );
-  const labeled = new Map<
-    string,
-    Awaited<ReturnType<typeof labelTraces>> extends Map<string, infer T>
-      ? T
-      : never
-  >();
-  for (let i = 0; i < traceIds.length; i += MAX_TRACES_PER_LOAD) {
-    const part = await labelTraces(
-      tx,
-      chain,
-      traceIds.slice(i, i + MAX_TRACES_PER_LOAD),
-    );
-    for (const [id, t] of part) labeled.set(id, t);
-  }
+  const labeled = await labelAllTraces(tx, chain, traceIds);
   const keys = new Set<string>();
   const items: ActionCall[] = [];
   const places = page.flatMap((h) => {
@@ -867,31 +931,15 @@ export async function listActionCalls(
       labeled
         .get(h.trace_id)
         ?.labels.turns.find((t) => t.turnSpanId === turnSpanId)?.agent ?? null;
-    items.push({
-      id: h.span_ref,
-      span: { traceRef: call.trace_ref, spanRef: h.span_ref },
-      toolName: call.tool_name,
-      status: call.status,
-      remote: call.remote,
-      sides: call.sides.split(",").filter(isSide),
-      userRef: call.user_ref,
-      agentId,
-      conversationRef:
-        conversationKey === null
-          ? null
-          : conversationRefOf(chain.environmentId, conversationKey),
-      conversationKey,
-      conversationTitle:
-        conversationKey === null ? null : (titles.get(conversationKey) ?? null),
-      turnRef:
-        turnSpanId === null
-          ? null
-          : turnRefOf({ traceId: h.trace_id, spanId: turnSpanId }),
-      occurredAt: new Date(call.started_at_text ?? h.received_at).toISOString(),
-      access: call.access === null ? null : accessOf(call.access),
-      durationMs:
-        call.duration_ms === null ? null : Math.round(call.duration_ms),
-    });
+    items.push(
+      actionCallOf(
+        chain,
+        h,
+        call,
+        { agentId, turnSpanId, conversationKey },
+        titles,
+      ),
+    );
   }
   return { items, nextCursor, unavailable: null };
 }

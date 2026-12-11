@@ -310,6 +310,53 @@ function chunksOf(a: Attributes): SpanChunkRow[] {
   );
 }
 
+/** The `tool_*` columns: all null (but the kind) unless the span is a tool call. */
+function toolColumns(
+  a: Attributes,
+  structure: SpanStructure,
+  toolKind: string | undefined,
+  callId: string | null,
+  status: ReturnType<typeof statusOfCode>,
+  dialectOf: (key: string) => string,
+): Pick<
+  SpanColumns,
+  | "toolName"
+  | "toolKind"
+  | "toolSide"
+  | "toolCallId"
+  | "toolRemote"
+  | "toolServer"
+  | "toolDeclaredOp"
+  | "toolStatus"
+  | "toolConfidence"
+  | "toolAdapter"
+  | "toolSideInferred"
+> {
+  const isTool = toolKind !== undefined;
+  let toolSide: "server" | "client" | null = null;
+  if (isTool)
+    toolSide = structure.kind === SPAN_KIND_SERVER ? "server" : "client";
+  return {
+    toolName: isTool ? orNull(boundNameOf(a, CTXFLOW_TOOL_NAME)) : null,
+    toolKind: orNull(toolKind),
+    toolSide,
+    toolCallId: isTool ? callId : null,
+    toolRemote: isTool ? isRemote(structure.kind, a) : null,
+    toolServer: isTool ? orNull(mcpToolServer(a, structure)) : null,
+    toolDeclaredOp: isTool
+      ? orNull(parseDeclaredOperation(nonEmpty(a.string(DATA_OPERATION))))
+      : null,
+    toolStatus: isTool
+      ? (declaredStatus(a.string(TOOL_STATUS)) ??
+        declaredStatus(a.string(CALL_STATUS)) ??
+        status)
+      : null,
+    toolConfidence: isTool ? "declared" : null,
+    toolAdapter: isTool ? dialectOf(TOOL_KIND) : null,
+    toolSideInferred: null,
+  };
+}
+
 /**
  * Unpacks one canonical span. `canonical.sources` says which dialect gave each family discriminator, for the
  * `*_adapter` columns (`ctxflow` when the span carries the attribute itself).
@@ -372,27 +419,7 @@ export function unpack(
     llmTokensCacheRead: count(a, LLM_TOKENS_CACHE_READ),
     llmTokensCacheWrite: count(a, LLM_TOKENS_CACHE_WRITE),
     llmTokensReasoning: count(a, LLM_TOKENS_REASONING),
-    toolName: isTool ? orNull(boundNameOf(a, CTXFLOW_TOOL_NAME)) : null,
-    toolKind: orNull(toolKind),
-    toolSide: isTool
-      ? structure.kind === SPAN_KIND_SERVER
-        ? "server"
-        : "client"
-      : null,
-    toolCallId: isTool ? callId : null,
-    toolRemote: isTool ? isRemote(structure.kind, a) : null,
-    toolServer: isTool ? orNull(mcpToolServer(a, structure)) : null,
-    toolDeclaredOp: isTool
-      ? orNull(parseDeclaredOperation(nonEmpty(a.string(DATA_OPERATION))))
-      : null,
-    toolStatus: isTool
-      ? (declaredStatus(a.string(TOOL_STATUS)) ??
-        declaredStatus(a.string(CALL_STATUS)) ??
-        status)
-      : null,
-    toolConfidence: isTool ? "declared" : null,
-    toolAdapter: isTool ? dialectOf(TOOL_KIND) : null,
-    toolSideInferred: null,
+    ...toolColumns(a, structure, toolKind, callId, status, dialectOf),
     pairId: isTool ? (callId ?? mcpPairId(a) ?? app.pairId) : app.pairId,
     ...app.columns,
     ...step.columns,

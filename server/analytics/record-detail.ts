@@ -254,6 +254,8 @@ export async function readRecordDetail(
     const spans = around.get(w.trace_id) ?? new Map<string, Around>();
     const ancestors = ancestorsOf(spans, w.span_id);
     const self = spans.get(w.span_id);
+    let status: "failed" | "ok" | null = null;
+    if (self !== undefined) status = self.status === "error" ? "failed" : "ok";
     const turn = turnOf(w.trace_id, w.span_id);
     const tool = ancestors.find((a) => a.tool_name !== null)?.tool_name ?? null;
     const stepsAbove = ancestors.filter(isStep);
@@ -269,8 +271,7 @@ export async function readRecordDetail(
       version: w.version,
       writtenAt: w.written_at,
       writer: w.writer,
-      status:
-        self === undefined ? null : self.status === "error" ? "failed" : "ok",
+      status,
       span: spanLinkOf(chain.environmentId, w.trace_id, w.span_id),
       turn: turn === null ? null : { ref: turn.ref, seq: null, tool },
       // The page shows the outermost step first.

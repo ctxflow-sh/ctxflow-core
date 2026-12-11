@@ -241,8 +241,10 @@ async function resolveAnchor(
 /** The columns of a span that the trace and span lists read. */
 const READ_COLUMNS = sql`n.trace_ref, n.span_ref, n.trace_id, n.span_id, n.parent_span_id, n.name, n.kind, n.service_name, n.scope_name, n.scope_version, n.started_at, n.ended_at, n.received_at, n.duration_ms, n.status`;
 /** The latest version of each span of `scope` (`latestVersionOf`) as a derived table. */
-const latestOf = (scope: SQL): SQL =>
-  sql`(${latestVersionOf(sql`select * from span where ${scope}`, READ_COLUMNS)}) t`;
+const latestOf = (scope: SQL): SQL => {
+  const rows = sql`select * from span where ${scope}`;
+  return sql`(${latestVersionOf(rows, READ_COLUMNS)}) t`;
+};
 /** Title of a trace over its spans (an aggregate): see `aggregate`. The sort and the cursor use it. */
 const traceTitle = sql`(array_agg(name order by (parent_span_id is not null), started_at nulls last, name collate "C"))[1]`;
 /** The text sort value of one span or one trace, the same as `spanValue` and `traceValue`. */
@@ -266,9 +268,10 @@ async function resolveTextAnchor(
 ) {
   const normalized = anchorValue(type, query.sort.startsWith("name_"));
   const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${parsed.traceRef} and received_at >= ${window.from}::timestamptz and received_at < ${window.to}::timestamptz`;
+  const spanScope = sql`${where} and span_ref=${parsed.spanRef}`;
   const result = await tx.execute(
     type === "span"
-      ? sql`select ${normalized} as value from ${latestOf(sql`${where} and span_ref=${parsed.spanRef}`)}`
+      ? sql`select ${normalized} as value from ${latestOf(spanScope)}`
       : sql`select ${normalized} as value from ${latestOf(where)} having count(*) > 0`,
   );
   const rows = z
@@ -800,22 +803,24 @@ export async function detail(
     );
   if (!summary)
     throw createError({ statusCode: 404, statusMessage: "Trace not found" });
+  const wantedScope = sql`${where} and span_ref=${spanRef}`;
   const wanted = spanRef
     ? z
         .array(spanRow)
         .parse(
           await tx.execute(
-            sql`select ${spanColumns} from ${latestOf(sql`${where} and span_ref=${spanRef}`)}`,
+            sql`select ${spanColumns} from ${latestOf(wantedScope)}`,
           ),
         )
     : [];
   const room = MAX_DETAIL_SPANS - wanted.length;
   const notWanted = spanRef ? sql` and span_ref<>${spanRef}` : sql``;
+  const restScope = sql`${where}${notWanted}`;
   const rows = z
     .array(spanRow)
     .parse(
       await tx.execute(
-        sql`select ${spanColumns} from ${latestOf(sql`${where}${notWanted}`)} order by span_id asc limit ${room + 1}`,
+        sql`select ${spanColumns} from ${latestOf(restScope)} order by span_id asc limit ${room + 1}`,
       ),
     );
   const spans: SpanSummary[] = [...wanted, ...rows.slice(0, room)].sort(

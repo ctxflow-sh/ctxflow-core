@@ -160,6 +160,40 @@ interface StaleItem {
   seqs: number[];
 }
 
+/** The items of the calls by call span id, and one of them. */
+type CallItems = Awaited<ReturnType<typeof loadItems>>;
+type CallItem = NonNullable<ReturnType<CallItems["get"]>>[number];
+
+/** How well an item declares its source: the id counts double the hash. */
+const sourceScore = (r: CallItem): number =>
+  (r.declared?.["ctxflow.source_id"] ? 2 : 0) +
+  (r.declared?.["ctxflow.source_hash"] ? 1 : 0);
+
+/** For each item of a turn, the call that declares it best (the first one on a tie). */
+function bestCallPerItem(
+  calls: readonly DetailSpan[],
+  items: CallItems,
+): Map<string, { call: DetailSpan; row: CallItem }> {
+  const best = new Map<string, { call: DetailSpan; row: CallItem }>();
+  for (const call of calls) {
+    for (const row of items.get(call.spanId) ?? []) {
+      const have = best.get(row.itemRef);
+      if (have === undefined || sourceScore(row) > sourceScore(have.row))
+        best.set(row.itemRef, { call, row });
+    }
+  }
+  return best;
+}
+
+/** Where the judgement time of an item comes from: its call, or the turn when the call has no start. */
+function originOf(
+  callT: number | null,
+  t: number | null,
+): LineageItem["tOrigin"] {
+  if (callT !== null) return "tool_call";
+  return t === null ? null : "turn";
+}
+
 /**
  * The stale items of the turns: one per chunk of a turn (the one that declares the most), judged at
  * the start of its call. A synthesized turn with no client call has none. Items of all the turns are
@@ -185,24 +219,7 @@ async function staleItemsOf(
   const subjects: LineageItem[] = [];
   const owner: { ref: string; callSpanId: string }[] = [];
   for (const { v, calls } of wanted) {
-    const best = new Map<
-      string,
-      {
-        call: DetailSpan;
-        row: NonNullable<ReturnType<typeof items.get>>[number];
-      }
-    >();
-    for (const call of calls) {
-      for (const row of items.get(call.spanId) ?? []) {
-        const have = best.get(row.itemRef);
-        const score = (r: typeof row) =>
-          (r.declared?.["ctxflow.source_id"] ? 2 : 0) +
-          (r.declared?.["ctxflow.source_hash"] ? 1 : 0);
-        if (have === undefined || score(row) > score(have.row))
-          best.set(row.itemRef, { call, row });
-      }
-    }
-    for (const { call, row } of best.values()) {
+    for (const { call, row } of bestCallPerItem(calls, items).values()) {
       const callT = parseMicros(call.startedAt);
       const t = callT ?? parseMicros(v.turn.startedAt);
       subjects.push({
@@ -211,7 +228,7 @@ async function staleItemsOf(
         verifiable: row.verifiable,
         declared: row.declared,
         t,
-        tOrigin: t === null ? null : callT !== null ? "tool_call" : "turn",
+        tOrigin: originOf(callT, t),
       });
       owner.push({ ref: v.ref, callSpanId: call.spanId });
     }
@@ -235,34 +252,25 @@ async function staleItemsOf(
 const sortedUnique = (xs: number[]): number[] =>
   [...new Set(xs)].sort((a, b) => a - b);
 
-/** The omissions of one turn, from its labelled trace (all kinds, low confidence included). */
-function omissionsOfTurn(
-  v: TurnView,
-  retrieves: boolean,
-  stale: readonly StaleItem[],
-): Omission[] {
-  const calls = callsOfTurn(v.trace, v.key.spanId);
-  const turnSpan = v.trace.byId.get(v.key.spanId);
-  const base = {
-    turnRef: v.ref,
-    conversationRef: v.conversationRef,
-    agentId: v.agentId,
-    occurredAt: new Date(
-      v.turn.startedAt ?? v.turn.endedAt ?? turnSpan?.receivedAt ?? 0,
-    ).toISOString(),
-  };
-  const seqOf = (cs: readonly DetailSpan[]): number[] =>
-    sortedUnique([
-      ...(turnSpan ? [turnSpan.seq] : []),
-      ...cs.map((c) => c.seq),
-    ]);
-  const out: Omission[] = [];
-  const hasRetrieval = calls.some((c) => callKindOf(c) === "retrieval");
-  const hasClient = calls.some((c) => (c.toolSide ?? "client") === "client");
+/** What the omissions of one turn share: their common fields, the calls and the evidence seqs. */
+interface TurnOmissionCtx {
+  base: Pick<
+    Omission,
+    "turnRef" | "conversationRef" | "agentId" | "occurredAt"
+  >;
+  calls: readonly DetailSpan[];
+  seqOf: (cs: readonly DetailSpan[]) => number[];
+}
+
+const isClientCall = (c: DetailSpan): boolean =>
+  (c.toolSide ?? "client") === "client";
+
+/** True when a remote client call has no server call that pairs with it. */
+function hasUnlinkedCall(calls: readonly DetailSpan[]): boolean {
   const pairKeys = logicalKeys(calls);
-  const hasUnlinked = calls.some(
+  return calls.some(
     (c) =>
-      (c.toolSide ?? "client") === "client" &&
+      isClientCall(c) &&
       c.toolRemote === true &&
       !calls.some(
         (s) =>
@@ -271,14 +279,23 @@ function omissionsOfTurn(
           pairKeys.get(s.spanId) === pairKeys.get(c.spanId),
       ),
   );
-  if (
-    !hasRetrieval &&
-    !hasUnlinked &&
-    (!v.turn.traceTurn || hasClient) &&
-    (v.agentId === null || retrieves)
-  ) {
-    const action = calls.some(isToolCallSpan);
-    out.push({
+}
+
+/** The `no_retrieval` omission of a turn: none when it has a retrieval, or the agent or turn cannot retrieve. */
+function noRetrievalOmissions(
+  v: TurnView,
+  retrieves: boolean,
+  ctx: TurnOmissionCtx,
+): Omission[] {
+  const { base, calls, seqOf } = ctx;
+  const hasRetrieval = calls.some((c) => callKindOf(c) === "retrieval");
+  const hasClient = calls.some(isClientCall);
+  if (hasRetrieval || hasUnlinkedCall(calls)) return [];
+  if (v.turn.traceTurn && !hasClient) return [];
+  if (v.agentId !== null && !retrieves) return [];
+  const action = calls.some(isToolCallSpan);
+  return [
+    {
       ...base,
       kind: "no_retrieval",
       subject: "",
@@ -292,15 +309,26 @@ function omissionsOfTurn(
         contextItemRefs: [],
         evidenceIds: seqOf(calls),
       },
-    });
-  }
+    },
+  ];
+}
+
+/** The calls of a turn by logical key (a client call and its server pair share one). */
+function groupCalls(calls: readonly DetailSpan[]): Map<string, DetailSpan[]> {
   const keys = logicalKeys(calls);
   const groups = new Map<string, DetailSpan[]>();
   for (const c of calls) {
     const key = keys.get(c.spanId) ?? c.spanId;
     groups.set(key, [...(groups.get(key) ?? []), c]);
   }
-  for (const [subject, rows] of groups) {
+  return groups;
+}
+
+/** The `tool_failed` and `retrieval_failed` omissions of a turn: one per logical call with a failed side. */
+function failedOmissions(ctx: TurnOmissionCtx): Omission[] {
+  const { base, calls, seqOf } = ctx;
+  const out: Omission[] = [];
+  for (const [subject, rows] of groupCalls(calls)) {
     const failing = rows.filter(callFailed);
     if (failing.length === 0) continue;
     const tool = rows.some(isToolCallSpan);
@@ -326,10 +354,38 @@ function omissionsOfTurn(
       },
     });
   }
-  for (const s of stale) {
+  return out;
+}
+
+/** The omissions of one turn, from its labelled trace (all kinds, low confidence included). */
+function omissionsOfTurn(
+  v: TurnView,
+  retrieves: boolean,
+  stale: readonly StaleItem[],
+): Omission[] {
+  const calls = callsOfTurn(v.trace, v.key.spanId);
+  const turnSpan = v.trace.byId.get(v.key.spanId);
+  const seqOf = (cs: readonly DetailSpan[]): number[] =>
+    sortedUnique([
+      ...(turnSpan ? [turnSpan.seq] : []),
+      ...cs.map((c) => c.seq),
+    ]);
+  const ctx: TurnOmissionCtx = {
+    base: {
+      turnRef: v.ref,
+      conversationRef: v.conversationRef,
+      agentId: v.agentId,
+      occurredAt: new Date(
+        v.turn.startedAt ?? v.turn.endedAt ?? turnSpan?.receivedAt ?? 0,
+      ).toISOString(),
+    },
+    calls,
+    seqOf,
+  };
+  const staleOmissions: Omission[] = stale.map((s) => {
     const call = v.trace.byId.get(s.callSpanId);
-    out.push({
-      ...base,
+    return {
+      ...ctx.base,
       kind: "stale_context",
       subject: s.itemRef,
       reasonCode: s.reasonCode,
@@ -340,9 +396,13 @@ function omissionsOfTurn(
         contextItemRefs: [s.itemRef],
         evidenceIds: sortedUnique([...seqOf(call ? [call] : []), ...s.seqs]),
       },
-    });
-  }
-  return out;
+    };
+  });
+  return [
+    ...noRetrievalOmissions(v, retrieves, ctx),
+    ...failedOmissions(ctx),
+    ...staleOmissions,
+  ];
 }
 
 /**
@@ -585,6 +645,278 @@ const candidateRow = z.object({
 const afterInTurn = (o: Omission, p: Position): boolean =>
   o.kind > p.kind || (o.kind === p.kind && md5(o.subject) > p.subject);
 
+/** `strict` leaves out the cursor turn itself; the first read of a page keeps it. */
+interface Keyset {
+  at: string | null;
+  trace: string;
+  turn: string;
+  strict: boolean;
+}
+
+type Candidate = z.infer<typeof candidateRow>;
+
+/** What the reads of one page share, and what they have found so far. */
+interface PageScan {
+  tx: TenantTx;
+  chain: LedgerContext;
+  query: OmissionsQuery;
+  available: OmissionKind[];
+  conditions: SQL[];
+  chainWhere: SQL;
+  after: Position | null;
+  items: Omission[];
+  positions: Position[];
+  /** The position that says "everything from here down is still to read". */
+  resume: Position | null;
+  scans: number;
+}
+
+/** Orders two strings: -1, 0 or 1. */
+function compareText(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
+/** The order of the rows of one turn: kind, then the md5 of the subject. */
+const byKindThenSubject = (a: Omission, b: Omission): number =>
+  compareText(a.kind, b.kind) || (md5(a.subject) < md5(b.subject) ? -1 : 1);
+
+/** True when `o` of the cursor turn comes at or before the cursor, so the page leaves it out. */
+const beforeCursor = (
+  after: Position | null,
+  key: Position,
+  o: Omission,
+): boolean =>
+  after !== null &&
+  key.trace === after.trace &&
+  key.turn === after.turn &&
+  !afterInTurn(o, after);
+
+/** The SQL that selects the candidate turns of the kinds that are available. */
+function candidateConditions(available: readonly OmissionKind[]): SQL[] {
+  const conditions: SQL[] = [];
+  if (available.includes("no_retrieval"))
+    conditions.push(sql`${NO_RETRIEVAL_CANDIDATE}`);
+  if (
+    available.includes("tool_failed") ||
+    available.includes("retrieval_failed")
+  )
+    conditions.push(sql`t.has_failed`);
+  if (available.includes("stale_context"))
+    conditions.push(sql`t.has_retrieval`);
+  return conditions;
+}
+
+/** The SQL that narrows the spans to the environment and the window of the query. */
+function chainWhereOf(chain: LedgerContext, query: OmissionsQuery): SQL {
+  const from =
+    query.from === undefined
+      ? sql``
+      : sql` and s.received_at >= ${query.from}::timestamptz`;
+  const to =
+    query.to === undefined
+      ? sql``
+      : sql` and s.received_at < ${query.to}::timestamptz`;
+  return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}${from}${to}`;
+}
+
+/** The kinds the query asks for, split into the available ones and the unavailable ones with their reason. */
+function splitKinds(
+  reasons: KindReasons,
+  only: OmissionKind | undefined,
+): { available: OmissionKind[]; unavailable: UnavailableOmissionKind[] } {
+  const unavailable: UnavailableOmissionKind[] = [];
+  const available: OmissionKind[] = [];
+  for (const [kind, why] of reasons) {
+    if (only !== undefined && only !== kind) continue;
+    if (why === null) available.push(kind);
+    else unavailable.push({ kind, ...why });
+  }
+  return { available, unavailable };
+}
+
+const keysetOf = (k: Keyset | null, inSlice: boolean): SQL => {
+  if (k === null) return sql``;
+  const op = k.strict ? sql`<` : sql`<=`;
+  if (k.at === null)
+    return sql` and (t.trace_id, coalesce(t.turn_span, '')) ${op} (${k.trace}, ${k.turn})`;
+  // In a dated slice every row has a start time: the tuple compares the whole position.
+  return inSlice
+    ? sql` and (t.started_at, t.trace_id, coalesce(t.turn_span, '')) ${op} (${k.at}::timestamptz, ${k.trace}, ${k.turn})`
+    : sql``;
+};
+
+/** The keyset that continues strictly after a candidate. */
+const keysetAfter = (tail: Candidate, at: string | null): Keyset => ({
+  at,
+  trace: tail.trace_id,
+  turn: tail.turn_span ?? "",
+  strict: true,
+});
+
+/** A slice is a page read: nested loops stay on, `act` is narrowed to its traces and carries every column the CTEs read, so nothing joins back to `span`. */
+async function candidatesOf(
+  s: PageScan,
+  traces: readonly string[],
+  slice: SQL,
+  keyset: Keyset | null,
+): Promise<Candidate[]> {
+  return (
+    await s.tx.execute(sql`
+        with ${windowTurnCtes(s.chain, s.query, traces)}
+        select t.trace_id, t.turn_span, t.started_at::text as at from tstat t
+        where (${sql.join(s.conditions, sql` or `)})${agentFilter("t", s.query)} and ${slice}${keysetOf(keyset, true)}
+        order by t.started_at desc nulls last, t.trace_id desc, coalesce(t.turn_span, '') desc
+        limit 100`)
+  ).map((r) => candidateRow.parse(r));
+}
+
+/** The traces that have an activity span in the slice. */
+async function tracesInSlice(s: PageScan, slice: SQL): Promise<string[]> {
+  return (
+    await s.tx.execute(sql`
+        select distinct s.trace_id from span s
+        where ${s.chainWhere} and ${activityPredicate} and ${slice}`)
+  ).map((r) => z.object({ trace_id: z.string() }).parse(r).trace_id);
+}
+
+/** Adds the rows of one turn to the page, after the cursor, until the page is one row over full. */
+function addTurnRows(s: PageScan, key: Position, rows: Omission[]): void {
+  for (const o of rows) {
+    if (beforeCursor(s.after, key, o)) continue;
+    if (s.items.length > s.query.limit) break;
+    s.items.push(o);
+    s.positions.push({ ...key, kind: o.kind, subject: md5(o.subject) });
+  }
+}
+
+/**
+ * Reads the turns of `cands` and adds their omissions to the page. The turns arrive newest first,
+ * so the page is in order; the turn of the cursor keeps only the rows after it.
+ */
+async function takeCandidates(
+  s: PageScan,
+  cands: readonly Candidate[],
+): Promise<void> {
+  const traces = await loadDetailTraces(
+    s.tx,
+    s.chain,
+    cands.map((c) => c.trace_id),
+  );
+  const views = cands.flatMap((c) => {
+    const trace = traces.get(c.trace_id);
+    if (trace === undefined) return [];
+    const v = turnViewsOf(trace).find(
+      (x) => x.key.spanId === (c.turn_span ?? x.key.spanId),
+    );
+    return v === undefined ? [] : [{ v, c }];
+  });
+  const found = await omissionsOfTurns(
+    s.tx,
+    s.chain,
+    views.map((x) => x.v),
+    s.available,
+  );
+  for (const { v, c } of views) {
+    const key: Position = {
+      at: c.at,
+      trace: c.trace_id,
+      turn: v.key.spanId,
+      kind: "",
+      subject: "",
+    };
+    addTurnRows(s, key, (found.get(v.ref) ?? []).sort(byKindThenSubject));
+  }
+}
+
+/** Reads the candidates of one dated slice, batch by batch, until the page is full or the budget is spent. */
+async function readSlice(
+  s: PageScan,
+  lo: string,
+  hi: string,
+  first: Keyset | null,
+): Promise<void> {
+  const slice = sql`t.started_at >= ${lo}::timestamptz and t.started_at < ${hi}::timestamptz`;
+  const traces = await tracesInSlice(
+    s,
+    sql`s.started_at >= ${lo}::timestamptz and s.started_at < ${hi}::timestamptz`,
+  );
+  let keyset = first;
+  while (traces.length > 0) {
+    const cands = await candidatesOf(s, traces, slice, keyset);
+    s.scans++;
+    if (cands.length > 0) await takeCandidates(s, cands);
+    if (cands.length < 100 || s.items.length > s.query.limit) break;
+    const tail = cands[cands.length - 1]!;
+    if (s.scans >= MAX_SCANS) {
+      // Budget spent inside a slice: the cursor is the last turn read, with no row after it.
+      s.resume = {
+        at: tail.at,
+        trace: tail.trace_id,
+        turn: tail.turn_span ?? "",
+        kind: "￿",
+        subject: "",
+      };
+      break;
+    }
+    keyset = keysetAfter(tail, tail.at);
+  }
+}
+
+/** Walks the dated turns, newest slice first; the slice doubles while it finds nothing. */
+async function scanDated(
+  s: PageScan,
+  range: { lo: string; hi: string },
+): Promise<void> {
+  const { after } = s;
+  // The first slice ends just after the cursor (the cursor turn is read again for its later rows).
+  const [start] = await s.tx.execute(
+    sql`select (${after?.at ?? range.hi}::timestamptz + interval '1 microsecond')::text as hi`,
+  );
+  let hi = z.object({ hi: z.string() }).parse(start).hi;
+  let width = SLICE_START_SECONDS;
+  let keyset: Keyset | null =
+    after === null || after.at === null
+      ? null
+      : { at: after.at, trace: after.trace, turn: after.turn, strict: false };
+  while (s.items.length <= s.query.limit) {
+    const [floor] = await s.tx.execute(
+      sql`select (${hi}::timestamptz <= ${range.lo}::timestamptz) as done`,
+    );
+    if (z.object({ done: z.boolean() }).parse(floor).done) break;
+    if (s.scans >= MAX_SCANS) {
+      s.resume = { at: hi, trace: "", turn: "", kind: "", subject: "" };
+      break;
+    }
+    const [lowRow] = await s.tx.execute(
+      sql`select (${hi}::timestamptz - ${width}::float8 * interval '1 second')::text as lo`,
+    );
+    const lo = z.object({ lo: z.string() }).parse(lowRow).lo;
+    await readSlice(s, lo, hi, keyset);
+    if (s.items.length > s.query.limit || s.resume !== null) break;
+    hi = lo;
+    keyset = null;
+    width = Math.min(width * 2, SLICE_MAX_SECONDS);
+  }
+}
+
+/** Walks the turns with no start time, which come last. */
+async function scanUndated(s: PageScan): Promise<void> {
+  const { after } = s;
+  let keyset: Keyset | null =
+    after !== null && after.at === null
+      ? { at: null, trace: after.trace, turn: after.turn, strict: false }
+      : null;
+  const slice = sql`t.started_at is null`;
+  const traces = await tracesInSlice(s, sql`s.started_at is null`);
+  while (traces.length > 0 && s.items.length <= s.query.limit) {
+    const cands = await candidatesOf(s, traces, slice, keyset);
+    if (cands.length > 0) await takeCandidates(s, cands);
+    if (cands.length < 100) break;
+    keyset = keysetAfter(cands[cands.length - 1]!, null);
+  }
+}
+
 /**
  * Omissions of the environment `chain`, newest turn first (turn time, trace, turn span, then kind and
  * subject), filtered by kind, window and agent. Unavailable kinds are left out and listed apart. The
@@ -607,226 +939,44 @@ export async function listOmissions(
     query.kind === undefined || query.kind === "stale_context",
   );
   const reasons = await kindReasons(tx, chain, present, c6);
-  const unavailable: UnavailableOmissionKind[] = [];
-  const available: OmissionKind[] = [];
-  for (const [kind, why] of reasons) {
-    if (query.kind !== undefined && query.kind !== kind) continue;
-    if (why === null) available.push(kind);
-    else unavailable.push({ kind, ...why });
-  }
+  const { available, unavailable } = splitKinds(reasons, query.kind);
   if (available.length === 0)
     return { items: [], nextCursor: null, unavailable };
-  const conditions: SQL[] = [];
-  if (available.includes("no_retrieval"))
-    conditions.push(sql`${NO_RETRIEVAL_CANDIDATE}`);
-  if (
-    available.includes("tool_failed") ||
-    available.includes("retrieval_failed")
-  )
-    conditions.push(sql`t.has_failed`);
-  if (available.includes("stale_context"))
-    conditions.push(sql`t.has_retrieval`);
-  const after =
-    query.cursor === undefined ? null : decodePosition(query.cursor);
-  const items: Omission[] = [];
-  const positions: Position[] = [];
-
-  /**
-   * Reads the turns of `cands` and adds their omissions to the page. The turns arrive newest first,
-   * so the page is in order; the turn of the cursor keeps only the rows after it.
-   */
-  async function take(cands: z.infer<typeof candidateRow>[]): Promise<void> {
-    const traces = await loadDetailTraces(
-      tx,
-      chain,
-      cands.map((c) => c.trace_id),
-    );
-    const views = cands.flatMap((c) => {
-      const trace = traces.get(c.trace_id);
-      const v =
-        trace === undefined
-          ? undefined
-          : turnViewsOf(trace).find(
-              (x) => x.key.spanId === (c.turn_span ?? x.key.spanId),
-            );
-      return v === undefined ? [] : [{ v, c }];
-    });
-    const found = await omissionsOfTurns(
-      tx,
-      chain,
-      views.map((x) => x.v),
-      available,
-    );
-    for (const { v, c } of views) {
-      const key: Position = {
-        at: c.at,
-        trace: c.trace_id,
-        turn: v.key.spanId,
-        kind: "",
-        subject: "",
-      };
-      const rowsOfTurn = (found.get(v.ref) ?? []).sort(
-        (a, b) =>
-          (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) ||
-          (md5(a.subject) < md5(b.subject) ? -1 : 1),
-      );
-      for (const o of rowsOfTurn) {
-        if (
-          after !== null &&
-          key.trace === after.trace &&
-          key.turn === after.turn &&
-          !afterInTurn(o, after)
-        )
-          continue;
-        if (items.length > query.limit) break;
-        items.push(o);
-        positions.push({ ...key, kind: o.kind, subject: md5(o.subject) });
-      }
-    }
-  }
-
+  const s: PageScan = {
+    tx,
+    chain,
+    query,
+    available,
+    conditions: candidateConditions(available),
+    chainWhere: chainWhereOf(chain, query),
+    after: query.cursor === undefined ? null : decodePosition(query.cursor),
+    items: [],
+    positions: [],
+    resume: null,
+    scans: 0,
+  };
   // Narrow first: the list walks the window by SLICES of turn start time, newest first. A slice
   // reads the traces that have an activity span in it, completes them (the whole trace inside the
   // window) and keeps the turns that start in the slice, so no turn is read twice and the cost of
   // one slice does not depend on the size of the window. The slice doubles while it finds nothing.
-  const chainWhere = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}${query.from === undefined ? sql`` : sql` and s.received_at >= ${query.from}::timestamptz`}${query.to === undefined ? sql`` : sql` and s.received_at < ${query.to}::timestamptz`}`;
   const [bounds] = await tx.execute(sql`
     select min(s.started_at)::text as lo, max(s.started_at)::text as hi from span s
-    where ${chainWhere} and ${activityPredicate}`);
+    where ${s.chainWhere} and ${activityPredicate}`);
   const range = boundsRow.parse(bounds ?? { lo: null, hi: null });
-  /** `strict` leaves out the cursor turn itself; the first read of a page keeps it. */
-  type Keyset = {
-    at: string | null;
-    trace: string;
-    turn: string;
-    strict: boolean;
-  };
-  const keysetOf = (k: Keyset | null, inSlice: boolean): SQL => {
-    if (k === null) return sql``;
-    const op = k.strict ? sql`<` : sql`<=`;
-    if (k.at === null)
-      return sql` and (t.trace_id, coalesce(t.turn_span, '')) ${op} (${k.trace}, ${k.turn})`;
-    // In a dated slice every row has a start time: the tuple compares the whole position.
-    return inSlice
-      ? sql` and (t.started_at, t.trace_id, coalesce(t.turn_span, '')) ${op} (${k.at}::timestamptz, ${k.trace}, ${k.turn})`
-      : sql``;
-  };
-  const candidates = async (
-    traces: readonly string[],
-    slice: SQL,
-    keyset: Keyset | null,
-  ) =>
-    // A slice is a page read: nested loops stay on, `act` is narrowed to its traces and carries every
-    // column the CTEs read, so nothing joins back to `span`.
-    (
-      await tx.execute(sql`
-        with ${windowTurnCtes(chain, query, traces)}
-        select t.trace_id, t.turn_span, t.started_at::text as at from tstat t
-        where (${sql.join(conditions, sql` or `)})${agentFilter("t", query)} and ${slice}${keysetOf(keyset, true)}
-        order by t.started_at desc nulls last, t.trace_id desc, coalesce(t.turn_span, '') desc
-        limit 100`)
-    ).map((r) => candidateRow.parse(r));
-  const tracesOf = async (slice: SQL): Promise<string[]> =>
-    (
-      await tx.execute(sql`
-        select distinct s.trace_id from span s
-        where ${chainWhere} and ${activityPredicate} and ${slice}`)
-    ).map((r) => z.object({ trace_id: z.string() }).parse(r).trace_id);
-
-  /** The position that says "everything from here down is still to read". */
-  let resume: Position | null = null;
-  let scans = 0;
-  const inDatedStage = after === null || after.at !== null;
+  const inDatedStage = s.after === null || s.after.at !== null;
   if (inDatedStage && range.hi !== null && range.lo !== null) {
-    // The first slice ends just after the cursor (the cursor turn is read again for its later rows).
-    const [start] = await tx.execute(
-      after?.at == null
-        ? sql`select (${range.hi}::timestamptz + interval '1 microsecond')::text as hi`
-        : sql`select (${after.at}::timestamptz + interval '1 microsecond')::text as hi`,
-    );
-    let hi = z.object({ hi: z.string() }).parse(start).hi;
-    let width = SLICE_START_SECONDS;
-    let keyset: Keyset | null =
-      after === null || after.at === null
-        ? null
-        : { at: after.at, trace: after.trace, turn: after.turn, strict: false };
-    while (items.length <= query.limit) {
-      const [floor] = await tx.execute(
-        sql`select (${hi}::timestamptz <= ${range.lo}::timestamptz) as done`,
-      );
-      if (z.object({ done: z.boolean() }).parse(floor).done) break;
-      if (scans >= MAX_SCANS) {
-        resume = { at: hi, trace: "", turn: "", kind: "", subject: "" };
-        break;
-      }
-      const [lowRow] = await tx.execute(
-        sql`select (${hi}::timestamptz - ${width}::float8 * interval '1 second')::text as lo`,
-      );
-      const lo = z.object({ lo: z.string() }).parse(lowRow).lo;
-      const slice = sql`t.started_at >= ${lo}::timestamptz and t.started_at < ${hi}::timestamptz`;
-      const traces = await tracesOf(
-        sql`s.started_at >= ${lo}::timestamptz and s.started_at < ${hi}::timestamptz`,
-      );
-      while (traces.length > 0) {
-        const cands = await candidates(traces, slice, keyset);
-        scans++;
-        if (cands.length > 0) await take(cands);
-        if (cands.length < 100 || items.length > query.limit) break;
-        const tail = cands[cands.length - 1]!;
-        if (scans >= MAX_SCANS) {
-          // Budget spent inside a slice: the cursor is the last turn read, with no row after it.
-          resume = {
-            at: tail.at,
-            trace: tail.trace_id,
-            turn: tail.turn_span ?? "",
-            kind: "\uffff",
-            subject: "",
-          };
-          break;
-        }
-        keyset = {
-          at: tail.at,
-          trace: tail.trace_id,
-          turn: tail.turn_span ?? "",
-          strict: true,
-        };
-      }
-      if (items.length > query.limit || resume !== null) break;
-      hi = lo;
-      keyset = null;
-      width = Math.min(width * 2, SLICE_MAX_SECONDS);
-    }
+    await scanDated(s, { lo: range.lo, hi: range.hi });
   }
   // Turns with no start time come last.
-  const reachedEnd = resume === null && items.length <= query.limit;
-  if (reachedEnd) {
-    let keyset: Keyset | null =
-      after !== null && after.at === null
-        ? { at: null, trace: after.trace, turn: after.turn, strict: false }
-        : null;
-    const slice = sql`t.started_at is null`;
-    const traces = await tracesOf(sql`s.started_at is null`);
-    while (traces.length > 0 && items.length <= query.limit) {
-      const cands = await candidates(traces, slice, keyset);
-      if (cands.length > 0) await take(cands);
-      if (cands.length < 100) break;
-      const tail = cands[cands.length - 1]!;
-      keyset = {
-        at: null,
-        trace: tail.trace_id,
-        turn: tail.turn_span ?? "",
-        strict: true,
-      };
-    }
-  }
-  const page = items.slice(0, query.limit);
-  const lastOnPage = positions[page.length - 1];
+  if (s.resume === null && s.items.length <= query.limit) await scanUndated(s);
+  const page = s.items.slice(0, query.limit);
+  const lastOnPage = s.positions[page.length - 1];
   // A full page continues after its last row. A page cut short by the slice budget continues at
   // the slice where the read stopped: a short page is fine, a lost page is not.
   const nextPosition =
-    items.length > query.limit && lastOnPage !== undefined
+    s.items.length > query.limit && lastOnPage !== undefined
       ? lastOnPage
-      : resume;
+      : s.resume;
   return {
     items: page,
     nextCursor: nextPosition === null ? null : encodePosition(nextPosition),

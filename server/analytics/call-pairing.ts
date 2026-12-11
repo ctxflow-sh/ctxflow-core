@@ -43,6 +43,21 @@ export interface PairRow {
   endedAt: number | null;
 }
 
+/** True when the client row `c` is a candidate twin of the server row `s` (same name, contains it in time). */
+function containsServer(c: PairRow, s: PairRow): boolean {
+  if (c.name !== s.name || c.spanId === s.spanId) return false;
+  if (c.startedAt === null || c.endedAt === null) return false;
+  if (s.startedAt === null || s.endedAt === null) return false;
+  return c.startedAt <= s.startedAt && c.endedAt >= s.endedAt;
+}
+
+/** True when the candidate `c` starts later than `best` (the tighter twin), ties by the smaller span id. */
+function closerThan(c: PairRow, best: PairRow | undefined): boolean {
+  if (best === undefined) return true;
+  if (c.startedAt === best.startedAt) return c.spanId < best.spanId;
+  return (c.startedAt ?? 0) > (best.startedAt ?? 0);
+}
+
 /**
  * For each server row with no pair id, the span id of the client row it joins. Rows of different
  * traces must not be mixed: call it once per trace.
@@ -55,16 +70,7 @@ export function twinClients(rows: readonly PairRow[]): Map<string, string> {
     if (s.startedAt === null || s.endedAt === null) continue;
     let best: PairRow | undefined;
     for (const c of clients) {
-      if (c.name !== s.name || c.spanId === s.spanId) continue;
-      if (c.startedAt === null || c.endedAt === null) continue;
-      if (c.startedAt > s.startedAt || c.endedAt < s.endedAt) continue;
-      if (
-        best === undefined ||
-        c.startedAt > (best.startedAt ?? 0) ||
-        (c.startedAt === best.startedAt && c.spanId < best.spanId)
-      ) {
-        best = c;
-      }
+      if (containsServer(c, s) && closerThan(c, best)) best = c;
     }
     if (best !== undefined) out.set(s.spanId, best.spanId);
   }

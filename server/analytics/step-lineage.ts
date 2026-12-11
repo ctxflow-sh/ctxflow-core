@@ -132,12 +132,10 @@ export async function loadStepArtifacts(
     return known;
   };
   for (const r of refRows.parse(refs)) {
-    const side =
-      r.direction === "input"
-        ? of(r.span_id).inputs
-        : r.direction === "output"
-          ? of(r.span_id).outputs
-          : of(r.span_id).documents;
+    const known = of(r.span_id);
+    let side = known.documents;
+    if (r.direction === "input") side = known.inputs;
+    else if (r.direction === "output") side = known.outputs;
     side.push({
       position: r.position,
       kind: r.artifact_kind,
@@ -194,6 +192,30 @@ export interface StepEdge {
 const linkOf = (input?: VersionRef, output?: VersionRef): StepEdge["link"] =>
   input?.kind === "" || output?.kind === "" ? "matched" : "declared";
 
+/** The (input, output) pairs a step derives, by position (`pairs`) or as declared (`explicit`). */
+function derivedPairs(
+  step: LineageStep,
+  a: StepArtifacts,
+  outputs: readonly StepArtifact[],
+): { input: StepArtifact; output: StepArtifact }[] {
+  const pairs: { input: StepArtifact; output: StepArtifact }[] = [];
+  if (step.derivation === "pairs") {
+    for (const output of outputs) {
+      const input = a.inputs.find((i) => i.position === output.position);
+      if (input !== undefined) pairs.push({ input, output });
+    }
+  } else if (step.derivation === "explicit") {
+    for (const p of a.pairs) {
+      const input = a.inputs.find((i) => i.position === p.input);
+      const output = outputs.find((o) => o.position === p.output);
+      if (input !== undefined && output !== undefined) {
+        pairs.push({ input, output });
+      }
+    }
+  }
+  return pairs;
+}
+
 /**
  * The edges of one step: always `input -> step` and `step -> output`, plus a pair when the step
  * derives by pairs (positional: the output at a position derives from the input at the same one) or
@@ -204,21 +226,7 @@ export function stepEdges(step: LineageStep, a: StepArtifacts): StepEdge[] {
   const dropOutputs =
     step.status === "failed" && WRITER_KINDS.has(step.kind ?? "");
   const outputs = dropOutputs ? [] : a.outputs;
-  const pairs: { input: StepArtifact; output: StepArtifact }[] = [];
-  if (!dropOutputs && step.derivation === "pairs") {
-    for (const output of outputs) {
-      const input = a.inputs.find((i) => i.position === output.position);
-      if (input !== undefined) pairs.push({ input, output });
-    }
-  } else if (!dropOutputs && step.derivation === "explicit") {
-    for (const p of a.pairs) {
-      const input = a.inputs.find((i) => i.position === p.input);
-      const output = outputs.find((o) => o.position === p.output);
-      if (input !== undefined && output !== undefined) {
-        pairs.push({ input, output });
-      }
-    }
-  }
+  const pairs = dropOutputs ? [] : derivedPairs(step, a, outputs);
   return [
     ...a.inputs.map((input): StepEdge => ({ input, link: linkOf(input) })),
     ...outputs.map((output): StepEdge => ({
@@ -352,6 +360,12 @@ export function notThroughOf(
   return out;
 }
 
+/** Order of two texts by code unit. */
+function compareText(x: string, y: string): number {
+  if (x === y) return 0;
+  return x < y ? -1 : 1;
+}
+
 /** Counts of artifacts by kind on each side of a step, and the inputs it dropped by an explicit derivation. */
 export function edgeFacts(
   step: LineageStep,
@@ -362,7 +376,7 @@ export function edgeFacts(
     const by = new Map<string, number>();
     for (const x of list) by.set(x.kind, (by.get(x.kind) ?? 0) + 1);
     return [...by.entries()]
-      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+      .sort(([x], [y]) => compareText(x, y))
       .map(([kind, n]) => ({ kind, count: n }));
   };
   const outputs =

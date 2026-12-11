@@ -176,18 +176,27 @@ function turnTimeOf(t: Pick<TurnView, "turn">): string | null {
   return t.turn.startedAt ?? t.turn.endedAt;
 }
 
+/** Order of two texts by code unit. */
+function compareText(x: string, y: string): number {
+  if (x === y) return 0;
+  return x < y ? -1 : 1;
+}
+
+/** Order of two different turn times: a missing one first, then by date, then by text if a date is invalid. */
+function compareTimes(x: string | null, y: string | null): number {
+  if (x === null) return -1;
+  if (y === null) return 1;
+  const dt = Date.parse(x) - Date.parse(y);
+  if (dt !== 0 && !Number.isNaN(dt)) return dt;
+  return Number.isNaN(dt) ? compareText(x, y) : 0;
+}
+
 /** The order of the turns of a conversation: time (a turn with none first), then ref. */
 export function compareTurns(a: TurnView, b: TurnView): number {
   const x = turnTimeOf(a);
   const y = turnTimeOf(b);
-  if (x !== y) {
-    if (x === null) return -1;
-    if (y === null) return 1;
-    const dt = Date.parse(x) - Date.parse(y);
-    if (dt !== 0 && !Number.isNaN(dt)) return dt;
-    if (x !== y && Number.isNaN(dt)) return x < y ? -1 : 1;
-  }
-  return a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0;
+  const byTime = x === y ? 0 : compareTimes(x, y);
+  return byTime !== 0 ? byTime : compareText(a.ref, b.ref);
 }
 
 const iso = (t: string | null): string | null =>
@@ -282,13 +291,21 @@ export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {
   );
 }
 
+/** A `+hh`, `+hhmm` or `+hh:mm` zone (or `Z`, or none) as `Z` or `+hh:mm`. */
+function isoZone(zone: string | undefined): string {
+  if (zone === undefined || zone === "Z") return "Z";
+  if (zone.length === 3) return `${zone}:00`;
+  if (zone.length === 5) return `${zone.slice(0, 3)}:${zone.slice(3)}`;
+  return zone;
+}
+
 /** Order of the calls of a turn: start (nulls last), arrival, then span id. */
 function compareCalls(a: DetailSpan, b: DetailSpan): number {
   const x = a.startedAt === null ? Infinity : Date.parse(a.startedAt);
   const y = b.startedAt === null ? Infinity : Date.parse(b.startedAt);
   if (x !== y) return x < y ? -1 : 1;
   if (a.seq !== b.seq) return a.seq - b.seq;
-  return a.spanId < b.spanId ? -1 : a.spanId > b.spanId ? 1 : 0;
+  return compareText(a.spanId, b.spanId);
 }
 
 /** The tool call spans of a turn, in order: the tool spans `labelTrace` assigns to the turn. */
@@ -393,15 +410,7 @@ export function parseMicros(text: string | null): number | null {
       text,
     );
   if (!m) return null;
-  const zone =
-    m[4] === undefined || m[4] === "Z"
-      ? "Z"
-      : m[4].length === 3
-        ? `${m[4]}:00`
-        : m[4].length === 5
-          ? `${m[4].slice(0, 3)}:${m[4].slice(3)}`
-          : m[4];
-  const ms = Date.parse(`${m[1]}T${m[2]}${zone}`);
+  const ms = Date.parse(`${m[1]}T${m[2]}${isoZone(m[4])}`);
   if (Number.isNaN(ms)) return null;
   return ms * 1000 + Number((m[3] ?? "").padEnd(6, "0").slice(0, 6));
 }

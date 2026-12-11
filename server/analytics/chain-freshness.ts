@@ -78,11 +78,11 @@ async function gapsOf(
       ? []
       : [sql`(pipeline_ref is null and trace_id in ${inList(traces)})`]),
   ];
+  const either = sql.join(scope, sql` or `);
+  const scopeSql = sql`(${either})`;
   const rows = z
     .array(stepRow)
-    .parse(
-      await tx.execute(stepRowsOf(chain, sql`(${sql.join(scope, sql` or `)})`)),
-    );
+    .parse(await tx.execute(stepRowsOf(chain, scopeSql)));
   const steps = rows
     .filter((r) => r.is_step || r.step_kind !== null)
     .map(lineageStepOf);

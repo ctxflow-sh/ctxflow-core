@@ -183,6 +183,7 @@ function consultedItems(
   }
   if (asOf !== null) parts.push(sql`d.id <= ${asOf}`);
   if (extra !== undefined) parts.push(extra);
+  const where = sql.join(parts, sql` and `);
   return sql`
     select span.environment_id, span.trace_id as turn_id, d.id as context_item_id, d.kind,
       d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
@@ -191,7 +192,7 @@ function consultedItems(
       (d.id = min(d.id) over (partition by span.environment_id, span.trace_id, d.item_ref,
         nullif(d.declared ->> 'ctxflow.source_id', ''))) as first_in_turn
     from span join span_document d on d.span_id = span.id
-    where ${sql.join(parts, sql` and `)}`;
+    where ${where}`;
 }
 
 /** Wire counters (`CatalogCounts`) of a row of the catalog queries. */

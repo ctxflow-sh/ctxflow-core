@@ -15,7 +15,9 @@ import {
   type ArtifactFacts,
   type ArtifactNode,
   type ConsumptionMatch,
+  type AtRead,
   type GroupNode,
+  type LinkReason,
   type ProvenanceEdge,
   type ProvenanceGraph,
   type ProvenanceNode,
@@ -234,6 +236,161 @@ function declaredRoute(
   });
 }
 
+/** What one level of the walk shares: its steps, its depth, the edge sink and the frontier test. */
+interface WalkLevel {
+  steps: readonly WalkStep[];
+  depth: number;
+  add: (e: WalkEdge, far: Start | null) => void;
+  hit: (v: VersionRef) => boolean;
+}
+
+const sameKey = (a: VersionRef, b: VersionRef): boolean =>
+  keyOf(versionOf(a)) === keyOf(versionOf(b));
+
+/** The edge sink of a walk: it drops an edge seen before and queues the far end of a new one. */
+function edgeSink(
+  edges: WalkEdge[],
+  seenEdge: Set<string>,
+  visited: Set<string>,
+  next: Start[],
+): WalkLevel["add"] {
+  return (e, far) => {
+    const id = `${e.kind}|${e.step?.row.span_ref ?? ""}|${e.from ? keyOf(e.from) : ""}|${e.to ? keyOf(e.to) : ""}`;
+    if (seenEdge.has(id)) return;
+    seenEdge.add(id);
+    edges.push(e);
+    if (far !== null && !visited.has(keyOf(far))) {
+      visited.add(keyOf(far));
+      next.push(far);
+    }
+  };
+}
+
+/** The `unobserved` edge of a backward walk: the document an upsert names for an output no declared route explains. */
+function addUnobservedBackward(
+  w: WalkStep,
+  o: VersionRef,
+  lv: WalkLevel,
+): void {
+  const doc = w.artifacts.documents[0];
+  if (
+    doc === undefined ||
+    w.step.status === "failed" ||
+    declaredRoute(lv.steps, versionOf(doc), versionOf(o))
+  ) {
+    return;
+  }
+  lv.add(
+    {
+      kind: "unobserved",
+      step: null,
+      from: versionOf(doc),
+      to: versionOf(o),
+      link: "unobserved",
+      depth: lv.depth,
+      ended: null,
+    },
+    versionOf(doc),
+  );
+}
+
+/** One step of a backward level: the outputs on the frontier, the inputs that feed them and the upsert document. */
+function walkBackward(w: WalkStep, lv: WalkLevel): void {
+  const { pairs, outputs, inputs } = splitEdges(w);
+  for (const o of outputs.filter(lv.hit)) {
+    lv.add(
+      {
+        kind: "output",
+        step: w,
+        from: null,
+        to: versionOf(o),
+        link: linkOf(o),
+        depth: lv.depth,
+        ended: null,
+      },
+      null,
+    );
+    const paired = pairs.filter((p) => sameKey(p.output!, o));
+    const feeding =
+      paired.length > 0
+        ? inputs.filter((i) => paired.some((p) => sameKey(p.input!, i)))
+        : inputs;
+    for (const i of feeding) {
+      lv.add(
+        {
+          kind: "input",
+          step: w,
+          from: versionOf(i),
+          to: null,
+          link: linkOf(i),
+          depth: lv.depth,
+          ended: null,
+        },
+        versionOf(i),
+      );
+    }
+    addUnobservedBackward(w, o, lv);
+  }
+}
+
+/** One step of a forward level: the inputs on the frontier, the outputs they reach and the upsert outputs of a document. */
+function walkForward(w: WalkStep, lv: WalkLevel): void {
+  const { pairs, outputs, inputs } = splitEdges(w);
+  for (const i of inputs.filter(lv.hit)) {
+    lv.add(
+      {
+        kind: "input",
+        step: w,
+        from: versionOf(i),
+        to: null,
+        link: linkOf(i),
+        depth: lv.depth,
+        ended: endedOf(w, i),
+      },
+      null,
+    );
+    const paired = pairs.filter((p) => sameKey(p.input!, i));
+    const reached = outputs.filter(
+      (o) =>
+        paired.some((p) => sameKey(p.output!, o)) ||
+        !pairs.some((p) => sameKey(p.output!, o)),
+    );
+    for (const o of reached) {
+      lv.add(
+        {
+          kind: "output",
+          step: w,
+          from: null,
+          to: versionOf(o),
+          link: linkOf(o),
+          depth: lv.depth,
+          ended: null,
+        },
+        versionOf(o),
+      );
+    }
+  }
+  if (w.step.status === "failed") return;
+  for (const doc of w.artifacts.documents.filter(lv.hit)) {
+    for (const o of outputs.filter(
+      (x) => !declaredRoute(lv.steps, versionOf(doc), versionOf(x)),
+    )) {
+      lv.add(
+        {
+          kind: "unobserved",
+          step: null,
+          from: versionOf(doc),
+          to: versionOf(o),
+          link: "unobserved",
+          depth: lv.depth,
+          ended: null,
+        },
+        versionOf(o),
+      );
+    }
+  }
+}
+
 /**
  * The walk, one bounded read per level. Backward: the steps that output the frontier, their inputs
  * that reach those outputs (a pair names both, or the output has no pair at all), and the document
@@ -251,152 +408,22 @@ async function walk(
   const visited = new Set(starts.map(keyOf));
   let frontier: Start[] = [...starts];
   const back = direction === "backward";
+  const named: readonly ("input" | "output" | "document")[] = back
+    ? ["output"]
+    : ["input", "document"];
+  const walkStep = back ? walkBackward : walkForward;
   let spansCut = false;
   for (let d = 1; d <= depth && frontier.length > 0; d++) {
-    const named = await stepsNaming(
-      tx,
-      chain,
-      frontier,
-      back ? ["output"] : ["input", "document"],
-    );
-    const steps = named.steps;
-    spansCut ||= named.cut;
+    const found = await stepsNaming(tx, chain, frontier, named);
+    spansCut ||= found.cut;
     const next: Start[] = [];
-    const add = (e: WalkEdge, far: Start | null) => {
-      const id = `${e.kind}|${e.step?.row.span_ref ?? ""}|${e.from ? keyOf(e.from) : ""}|${e.to ? keyOf(e.to) : ""}`;
-      if (seenEdge.has(id)) return;
-      seenEdge.add(id);
-      edges.push(e);
-      if (far !== null && !visited.has(keyOf(far))) {
-        visited.add(keyOf(far));
-        next.push(far);
-      }
+    const level: WalkLevel = {
+      steps: found.steps,
+      depth: d,
+      add: edgeSink(edges, seenEdge, visited, next),
+      hit: (v) => frontier.some((f) => sameVersion(f, versionOf(v))),
     };
-    const hit = (v: VersionRef) =>
-      frontier.some((f) => sameVersion(f, versionOf(v)));
-    for (const w of steps) {
-      const { pairs, outputs, inputs } = splitEdges(w);
-      if (back) {
-        for (const o of outputs.filter(hit)) {
-          add(
-            {
-              kind: "output",
-              step: w,
-              from: null,
-              to: versionOf(o),
-              link: linkOf(o),
-              depth: d,
-              ended: null,
-            },
-            null,
-          );
-          const paired = pairs.filter(
-            (p) => keyOf(versionOf(p.output!)) === keyOf(versionOf(o)),
-          );
-          const feeding =
-            paired.length > 0
-              ? inputs.filter((i) =>
-                  paired.some(
-                    (p) => keyOf(versionOf(p.input!)) === keyOf(versionOf(i)),
-                  ),
-                )
-              : inputs;
-          for (const i of feeding) {
-            add(
-              {
-                kind: "input",
-                step: w,
-                from: versionOf(i),
-                to: null,
-                link: linkOf(i),
-                depth: d,
-                ended: null,
-              },
-              versionOf(i),
-            );
-          }
-          const doc = w.artifacts.documents[0];
-          if (
-            doc !== undefined &&
-            w.step.status !== "failed" &&
-            !declaredRoute(steps, versionOf(doc), versionOf(o))
-          ) {
-            add(
-              {
-                kind: "unobserved",
-                step: null,
-                from: versionOf(doc),
-                to: versionOf(o),
-                link: "unobserved",
-                depth: d,
-                ended: null,
-              },
-              versionOf(doc),
-            );
-          }
-        }
-      } else {
-        for (const i of inputs.filter(hit)) {
-          add(
-            {
-              kind: "input",
-              step: w,
-              from: versionOf(i),
-              to: null,
-              link: linkOf(i),
-              depth: d,
-              ended: endedOf(w, i),
-            },
-            null,
-          );
-          const paired = pairs.filter(
-            (p) => keyOf(versionOf(p.input!)) === keyOf(versionOf(i)),
-          );
-          const reached = outputs.filter(
-            (o) =>
-              paired.some(
-                (p) => keyOf(versionOf(p.output!)) === keyOf(versionOf(o)),
-              ) ||
-              !pairs.some(
-                (p) => keyOf(versionOf(p.output!)) === keyOf(versionOf(o)),
-              ),
-          );
-          for (const o of reached) {
-            add(
-              {
-                kind: "output",
-                step: w,
-                from: null,
-                to: versionOf(o),
-                link: linkOf(o),
-                depth: d,
-                ended: null,
-              },
-              versionOf(o),
-            );
-          }
-        }
-        for (const doc of w.artifacts.documents.filter(hit)) {
-          if (w.step.status === "failed") continue;
-          for (const o of outputs.filter(
-            (x) => !declaredRoute(steps, versionOf(doc), versionOf(x)),
-          )) {
-            add(
-              {
-                kind: "unobserved",
-                step: null,
-                from: versionOf(doc),
-                to: versionOf(o),
-                link: "unobserved",
-                depth: d,
-                ended: null,
-              },
-              versionOf(o),
-            );
-          }
-        }
-      }
-    }
+    for (const w of found.steps) walkStep(w, level);
     frontier = next;
     if (edges.length > MAX_HOPS) return { edges, cut: true };
   }
@@ -411,6 +438,62 @@ interface VersionNode extends Start {
   via: WalkStep | null;
 }
 
+/** The artifacts the walk met with an unknown version: that version stands for them all. */
+function openArtifacts(
+  edges: readonly WalkEdge[],
+  starts: readonly Start[],
+): Set<string> {
+  const open = new Set<string>();
+  for (const e of edges) {
+    for (const v of [e.from, e.to]) {
+      if (v !== null && v.versionKey === "") open.add(artifactKeyOf(v));
+    }
+  }
+  for (const s of starts) if (s.versionKey === "") open.add(artifactKeyOf(s));
+  return open;
+}
+
+/** Registers the step of an edge at its shallowest depth; null for an edge with no step. */
+function touchStep(
+  steps: Map<string, { w: WalkStep; depth: number }>,
+  e: WalkEdge,
+): string | null {
+  if (e.step === null) return null;
+  const stepId = `step:${e.step.row.span_ref}`;
+  const known = steps.get(stepId);
+  steps.set(stepId, {
+    w: e.step,
+    depth: Math.min(known?.depth ?? e.depth, e.depth),
+  });
+  return stepId;
+}
+
+/** The node ids an edge joins: an input is `version -> step`, an output `step -> version`, an unobserved one `version -> version`. */
+function endsOfEdge(
+  e: WalkEdge,
+  stepId: string | null,
+  far: "from" | "to",
+  touch: (v: Start, depth: number, w: WalkStep | null) => string,
+): { from: string; to: string } {
+  const near = e.depth - 1;
+  if (e.kind === "input") {
+    return {
+      from: touch(e.from!, far === "from" ? e.depth : near, e.step),
+      to: stepId!,
+    };
+  }
+  if (e.kind === "output") {
+    return {
+      from: stepId!,
+      to: touch(e.to!, far === "to" ? e.depth : near, e.step),
+    };
+  }
+  return {
+    from: touch(e.from!, far === "from" ? e.depth : near, null),
+    to: touch(e.to!, far === "to" ? e.depth : near, null),
+  };
+}
+
 /** The graph the walk edges describe: version nodes by id, step nodes, edges, depths. */
 function graphOfEdges(
   chain: LedgerContext,
@@ -420,14 +503,7 @@ function graphOfEdges(
 ) {
   const idOf = (v: Start): string =>
     `artifact:${stableRef(chain.environmentId, v.kind, v.ref, v.versionKey)}`;
-  // An artifact the walk met with an unknown version is one node: that version stands for them all.
-  const open = new Set<string>();
-  for (const e of edges) {
-    for (const v of [e.from, e.to]) {
-      if (v !== null && v.versionKey === "") open.add(artifactKeyOf(v));
-    }
-  }
-  for (const s of starts) if (s.versionKey === "") open.add(artifactKeyOf(s));
+  const open = openArtifacts(edges, starts);
   const fold = (v: Start): Start =>
     open.has(artifactKeyOf(v)) ? { ...v, versionKey: "" } : v;
   const versions = new Map<string, VersionNode>();
@@ -447,28 +523,7 @@ function graphOfEdges(
     return id;
   };
   for (const e of edges) {
-    let stepId: string | null = null;
-    if (e.step !== null) {
-      stepId = `step:${e.step.row.span_ref}`;
-      const known = steps.get(stepId);
-      steps.set(stepId, {
-        w: e.step,
-        depth: Math.min(known?.depth ?? e.depth, e.depth),
-      });
-    }
-    const near = e.depth - 1;
-    let from: string;
-    let to: string;
-    if (e.kind === "input") {
-      from = touch(e.from!, far === "from" ? e.depth : near, e.step);
-      to = stepId!;
-    } else if (e.kind === "output") {
-      from = stepId!;
-      to = touch(e.to!, far === "to" ? e.depth : near, e.step);
-    } else {
-      from = touch(e.from!, far === "from" ? e.depth : near, null);
-      to = touch(e.to!, far === "to" ? e.depth : near, null);
-    }
+    const { from, to } = endsOfEdge(e, touchStep(steps, e), far, touch);
     outEdges.push({
       id: `${e.kind[0]}:${from}>${to}`,
       from,
@@ -997,6 +1052,45 @@ function turnNodeOf(
   };
 }
 
+/** The labelled traces by id, read in batches of {@link MAX_TRACES_PER_LOAD}. */
+async function loadLabelled(
+  tx: TenantTx,
+  chain: LedgerContext,
+  traceIds: readonly string[],
+): Promise<Awaited<ReturnType<typeof labelTraces>>> {
+  const traces = new Map<
+    string,
+    Awaited<ReturnType<typeof labelTraces>> extends Map<string, infer T>
+      ? T
+      : never
+  >();
+  for (let i = 0; i < traceIds.length; i += MAX_TRACES_PER_LOAD) {
+    for (const [id, t] of await labelTraces(
+      tx,
+      chain,
+      traceIds.slice(i, i + MAX_TRACES_PER_LOAD),
+    )) {
+      traces.set(id, t);
+    }
+  }
+  return traces;
+}
+
+/** The shallowest graph node (id and node) a retrieved item stands for, given the hash it carries. */
+function consumerNodeOf<N extends VersionNode>(
+  nodes: readonly (readonly [string, N])[],
+  r: { kind: string; item_ref: string },
+  hash: string | null,
+): readonly [string, N] | undefined {
+  return nodes
+    .filter(([, n]) => n.kind === r.kind && n.ref === r.item_ref)
+    .filter(
+      ([, n]) =>
+        n.versionKey === "" || hash === null || n.versionKey === `h:${hash}`,
+    )
+    .sort((a, b) => a[1].depth - b[1].depth)[0];
+}
+
 /**
  * The turns that read a chunk or record of the graph (the last hop of a forward walk): the
  * retrieved items that name it (`span_document`, by item id), their spans' latest versions, and the
@@ -1026,21 +1120,7 @@ async function readConsumers(
   );
   let cut = raw.length > MAX_CONSUMERS * 4;
   const traceIds = [...new Set(raw.map((r) => r.trace_id))];
-  const traces = new Map<
-    string,
-    Awaited<ReturnType<typeof labelTraces>> extends Map<string, infer T>
-      ? T
-      : never
-  >();
-  for (let i = 0; i < traceIds.length; i += MAX_TRACES_PER_LOAD) {
-    for (const [id, t] of await labelTraces(
-      tx,
-      chain,
-      traceIds.slice(i, i + MAX_TRACES_PER_LOAD),
-    )) {
-      traces.set(id, t);
-    }
-  }
+  const traces = await loadLabelled(tx, chain, traceIds);
   const out: Consumption[] = [];
   const seen = new Set<string>();
   for (const r of raw) {
@@ -1049,13 +1129,7 @@ async function readConsumers(
     const turn = trace?.labels.turns.find((t) => t.turnSpanId === turnId);
     if (trace === undefined || turn === undefined) continue;
     const hash = r.text_hash ?? r.content_hash;
-    const hit = nodes
-      .filter(([, n]) => n.kind === r.kind && n.ref === r.item_ref)
-      .filter(
-        ([, n]) =>
-          n.versionKey === "" || hash === null || n.versionKey === `h:${hash}`,
-      )
-      .sort((a, b) => a[1].depth - b[1].depth)[0];
+    const hit = consumerNodeOf(nodes, r, hash);
     if (hit === undefined) continue;
     const node = turnNodeOf(chain.environmentId, r.trace_id, turn);
     const key = `${hit[0]}|${node.id}`;
@@ -1152,6 +1226,33 @@ const itemDocRows = z.array(
   }),
 );
 
+/** When the call read the item, as the ISO time and the exact text; null when the call has no start. */
+function readAtOf(call: {
+  started_iso: string | null;
+  started_text: string | null;
+}): { iso: string; exact: string } | null {
+  if (call.started_iso === null || call.started_text === null) return null;
+  return { iso: call.started_iso, exact: call.started_text };
+}
+
+/** The version key a read item declares: a record's version, a chunk's hash, or `""` for none. */
+function itemVersionKey(
+  item: { kind: string; version: string | null },
+  hash: string | null,
+): string {
+  if (item.kind === "record" && item.version !== null) {
+    return `v:${item.version}`;
+  }
+  if (item.kind === "chunk" && hash !== null) return `h:${hash}`;
+  return "";
+}
+
+/** How a start with no declared version matches the `live` versions: none, one or several. */
+function liveMatchOf(count: number): "artifact" | "live" | "ambiguous" {
+  if (count === 0) return "artifact";
+  return count === 1 ? "live" : "ambiguous";
+}
+
 /** The start of an `item` query: the artifact the retrieved item stands for and the turn that read it. */
 async function itemStart(
   tx: TenantTx,
@@ -1177,10 +1278,7 @@ async function itemStart(
       where ${chainSql("d", chain)} and d.span_id = ${call.id} and d.rank = ${query.rank}`),
   );
   if (item === undefined) throw notFound("Item");
-  const readAt =
-    call.started_iso === null || call.started_text === null
-      ? null
-      : { iso: call.started_iso, exact: call.started_text };
+  const readAt = readAtOf(call);
   const itemTurn = turnNodeOf(chain.environmentId, turn.key.traceId, turn.turn);
   const inGraph =
     (item.kind === "chunk" || item.kind === "record") &&
@@ -1189,12 +1287,7 @@ async function itemStart(
     return { ...NONE, starts: [], startMatch: "none", itemTurn, readAt };
   }
   const hash = item.text_hash ?? item.content_hash;
-  const versionKey =
-    item.kind === "record" && item.version !== null
-      ? `v:${item.version}`
-      : item.kind === "chunk" && hash !== null
-        ? `h:${hash}`
-        : "";
+  const versionKey = itemVersionKey(item, hash);
   if (versionKey !== "") {
     return {
       ...NONE,
@@ -1216,8 +1309,7 @@ async function itemStart(
             ref: item.item_ref,
             versionKey: v,
           })),
-    startMatch:
-      live.length === 0 ? "artifact" : live.length === 1 ? "live" : "ambiguous",
+    startMatch: liveMatchOf(live.length),
     itemTurn,
     readAt,
   };
@@ -1260,6 +1352,56 @@ async function artifactStart(
   };
 }
 
+/** An end of a run step that no pair joins: the step and the version. */
+interface RunEnd {
+  step: number;
+  v: Start;
+}
+
+/** The input-only and the output-only ends of the steps of a run. */
+function runEnds(
+  rows: readonly z.infer<typeof stepRow>[],
+  artifacts: Awaited<ReturnType<typeof loadStepArtifacts>>,
+): { ins: RunEnd[]; outs: RunEnd[] } {
+  const ins: RunEnd[] = [];
+  const outs: RunEnd[] = [];
+  for (const r of rows) {
+    const a = artifacts.get(r.id);
+    if (a === undefined) continue;
+    for (const e of stepEdges(lineageStepOf(r), a)) {
+      if (e.input !== undefined && e.output === undefined) {
+        ins.push({ step: r.id, v: versionOf(e.input) });
+      }
+      if (e.output !== undefined && e.input === undefined) {
+        outs.push({ step: r.id, v: versionOf(e.output) });
+      }
+    }
+  }
+  return { ins, outs };
+}
+
+/** The ends a run starts from: the ones taken from outside and those of its entry steps (forward), or the mirror image (backward). */
+function pickRunStarts(
+  direction: "backward" | "forward",
+  ins: readonly RunEnd[],
+  outs: readonly RunEnd[],
+): Start[] {
+  const taken = (x: Start, by: readonly RunEnd[]) =>
+    by.some((y) => sameVersion(x, y.v));
+  if (direction === "forward") {
+    return [
+      ...ins.filter((i) => !taken(i.v, outs)).map((i) => i.v),
+      ...outs
+        .filter((o) => !ins.some((i) => i.step === o.step))
+        .map((o) => o.v),
+    ];
+  }
+  return [
+    ...outs.filter((o) => !taken(o.v, ins)).map((o) => o.v),
+    ...ins.filter((i) => !outs.some((o) => o.step === i.step)).map((i) => i.v),
+  ];
+}
+
 /**
  * The start of a `run` query. Forward: the artifacts the run takes from outside and the ones its
  * entry steps (no inputs) produce; backward: the artifacts it leaves unused and the inputs of its
@@ -1288,37 +1430,8 @@ async function runStart(
     chain,
     rows.map((r) => r.id),
   );
-  const ins: { step: number; v: Start }[] = [];
-  const outs: { step: number; v: Start }[] = [];
-  for (const r of rows) {
-    const a = artifacts.get(r.id);
-    if (a === undefined) continue;
-    const edges = stepEdges(lineageStepOf(r), a);
-    for (const e of edges) {
-      if (e.input !== undefined && e.output === undefined) {
-        ins.push({ step: r.id, v: versionOf(e.input) });
-      }
-      if (e.output !== undefined && e.input === undefined) {
-        outs.push({ step: r.id, v: versionOf(e.output) });
-      }
-    }
-  }
-  const taken = (x: Start, by: { v: Start }[]) =>
-    by.some((y) => sameVersion(x, y.v));
-  const picked =
-    direction === "forward"
-      ? [
-          ...ins.filter((i) => !taken(i.v, outs)).map((i) => i.v),
-          ...outs
-            .filter((o) => !ins.some((i) => i.step === o.step))
-            .map((o) => o.v),
-        ]
-      : [
-          ...outs.filter((o) => !taken(o.v, ins)).map((o) => o.v),
-          ...ins
-            .filter((i) => !outs.some((o) => o.step === i.step))
-            .map((i) => i.v),
-        ];
+  const { ins, outs } = runEnds(rows, artifacts);
+  const picked = pickRunStarts(direction, ins, outs);
   const chosen = picked.length > 0 ? picked : [...ins, ...outs].map((x) => x.v);
   const unique = new Map(chosen.map((v) => [keyOf(v), v]));
   const sorted = [...unique.values()].sort((a, b) =>
@@ -1349,6 +1462,69 @@ async function resolveStart(
     startsCut: run.cut,
     stepsCut: run.stepsCut,
   };
+}
+
+/** The state a version has now, by the reason of its verdict. */
+const VERSION_STATE_OF_REASON: Partial<Record<LinkReason, VersionState>> = {
+  latest_at_read: "current",
+  deleted: "deleted",
+  newer_version: "replaced",
+};
+
+/** How the turn that read an item matches the graph: the start match, or `artifact` when it names no version. */
+function consumptionMatchOf(
+  startMatch: Resolved["startMatch"],
+): ConsumptionMatch {
+  if (
+    startMatch === "version" ||
+    startMatch === "live" ||
+    startMatch === "ambiguous"
+  ) {
+    return startMatch;
+  }
+  return "artifact";
+}
+
+/** Sets on each artifact node the state of its version now and the label of the version that replaced it. */
+function applyNowStates(
+  draft: Draft,
+  states: Awaited<ReturnType<typeof artifactStatesAt>>,
+): void {
+  for (const [id, v] of states) {
+    const node = draft.nodes.get(id);
+    if (node === undefined || node.type !== "artifact") continue;
+    node.versionState = VERSION_STATE_OF_REASON[v.reason] ?? "unknown";
+    node.nowVersionLabel =
+      v.reason === "newer_version" ? v.newerVersionLabel : null;
+  }
+}
+
+/** Flags the start nodes of a start that matched several live versions. */
+function markAmbiguousStarts(draft: Draft, candidates: number): void {
+  for (const n of draft.nodes.values()) {
+    if (n.type === "artifact" && n.start) n.ambiguous = { candidates };
+  }
+}
+
+/** The consumptions of the turn that read an item: one per start node of the graph. */
+function startConsumptions(
+  versions: ReadonlyMap<string, VersionNode>,
+  itemTurn: Resolved["itemTurn"],
+  startMatch: Resolved["startMatch"],
+): Consumption[] {
+  if (itemTurn === null) return [];
+  const match = consumptionMatchOf(startMatch);
+  return [...versions]
+    .filter(([, n]) => n.start)
+    .map(([nodeId]) => ({ nodeId, turn: itemTurn, match }));
+}
+
+/** Sets on each artifact node its verdict at the time the item was read. */
+function applyAtRead(draft: Draft, atRead: ReadonlyMap<string, AtRead>): void {
+  for (const [id, v] of atRead) {
+    const node = draft.nodes.get(id);
+    if (node?.type === "artifact") node.atRead = v;
+  }
 }
 
 /**
@@ -1410,49 +1586,17 @@ export async function readProvenance(
     depth: n.depth,
   }));
   const nowStates = await artifactStatesAt(tx, chain, stateNodes, null, true);
-  for (const [id, v] of nowStates) {
-    const node = draft.nodes.get(id);
-    if (node === undefined || node.type !== "artifact") continue;
-    node.versionState =
-      v.reason === "latest_at_read"
-        ? "current"
-        : v.reason === "deleted"
-          ? "deleted"
-          : v.reason === "newer_version"
-            ? "replaced"
-            : "unknown";
-    node.nowVersionLabel =
-      v.reason === "newer_version" ? v.newerVersionLabel : null;
-  }
-  if (startMatch === "ambiguous") {
-    for (const n of draft.nodes.values()) {
-      if (n.type === "artifact" && n.start) {
-        n.ambiguous = { candidates: starts.length };
-      }
-    }
-  }
+  applyNowStates(draft, nowStates);
+  if (startMatch === "ambiguous") markAmbiguousStarts(draft, starts.length);
   const read =
     direction === "forward"
       ? await readConsumers(tx, chain, graph.versions)
       : { items: [], cut: false };
   const consumed = [...read.items];
   hopsCut ||= read.cut;
-  if (resolved.itemTurn !== null) {
-    for (const [id, n] of graph.versions) {
-      if (n.start) {
-        consumed.push({
-          nodeId: id,
-          turn: resolved.itemTurn,
-          match:
-            startMatch === "version" ||
-            startMatch === "live" ||
-            startMatch === "ambiguous"
-              ? startMatch
-              : "artifact",
-        });
-      }
-    }
-  }
+  consumed.push(
+    ...startConsumptions(graph.versions, resolved.itemTurn, startMatch),
+  );
   addConsumptions(draft, consumed, direction);
   draft.edges = draft.edges.filter(
     (e) => draft.nodes.has(e.from) && draft.nodes.has(e.to),
@@ -1467,12 +1611,7 @@ export async function readProvenance(
           nodes: stateNodes,
         })
       : null;
-  if (fresh !== null) {
-    for (const [id, v] of fresh.atRead) {
-      const node = draft.nodes.get(id);
-      if (node?.type === "artifact") node.atRead = v;
-    }
-  }
+  if (fresh !== null) applyAtRead(draft, fresh.atRead);
   groupSiblings(draft, query.expand ?? []);
   const grouped = draft.nodes.size;
   pruneToStart(draft);

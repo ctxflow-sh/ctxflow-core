@@ -257,7 +257,8 @@ function byStartOf(times: Times) {
       if (y === null) return -1;
       return x - y;
     }
-    return a.spanId < b.spanId ? -1 : a.spanId > b.spanId ? 1 : 0;
+    if (a.spanId === b.spanId) return 0;
+    return a.spanId < b.spanId ? -1 : 1;
   };
 }
 
@@ -337,60 +338,26 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     .filter((s) => s.conversationKey !== null)
     .map((s) => markOf(s, s.conversationKey!));
   const turnAll = turnSpans.map((s) => markOf(s, s.spanId));
-  const segmentOf = (s: LabelSpan) =>
-    stepMarks.length > 1 ? (step.get(s.spanId)!.mark?.id ?? null) : null;
-  const segments = new Map<string | null, LabelSpan[]>();
-  for (const s of ordered) {
-    const key = segmentOf(s);
-    const members = segments.get(key);
-    if (members) members.push(s);
-    else segments.set(key, [s]);
-  }
+  const segments = groupBySegment(ordered, stepMarks, step);
   const conversation = new Map<string, Resolved>();
   const turn = new Map<string, Resolved>();
   const stepTurns: LabelSpan[] = [];
   const outerIds = new Set((segments.get(null) ?? []).map((s) => s.spanId));
-  const outerConv = markSet(convAll.filter((m) => outerIds.has(m.id)));
-  const outerTurns = markSet(turnAll.filter((m) => outerIds.has(m.id)));
+  const marks: SegmentMarks = {
+    stepMarks,
+    convAll,
+    turnAll,
+    traceTurn,
+    outerConv: markSet(convAll.filter((m) => outerIds.has(m.id))),
+    outerTurns: markSet(turnAll.filter((m) => outerIds.has(m.id))),
+  };
   for (const [key, members] of segments) {
-    const ids = new Set(members.map((s) => s.spanId));
-    const convMarks = convAll.filter((m) => ids.has(m.id));
-    // A trace turn covers the whole trace and is never split.
-    const turnMarkList = traceTurn
-      ? turnAll
-      : turnAll.filter((m) => ids.has(m.id));
-    const conv = markSet(convMarks);
-    const turns = markSet(turnMarkList);
-    // A step with no mark of a dimension inherits from the outer marks that contain it (a),
-    // else a step with activity and no turn is a turn itself (c).
-    const stepMark =
-      key === null ? undefined : stepMarks.find((m) => m.id === key);
-    const convInherited =
-      stepMark && convMarks.length === 0 ? inherit(stepMark, outerConv) : null;
-    const turnInherited =
-      stepMark && !traceTurn && turnMarkList.length === 0
-        ? inherit(stepMark, outerTurns)
-        : null;
-    const asStepTurn =
-      stepMark !== undefined &&
-      !traceTurn &&
-      turnMarkList.length === 0 &&
-      turnInherited === null &&
-      members.some((s) => isLlm(s) || isTool(s));
+    const asStepTurn = labelSegment(
+      { key, members, marks, node },
+      conversation,
+      turn,
+    );
     if (asStepTurn) stepTurns.push(byId.get(key!)!);
-    for (const s of members) {
-      conversation.set(s.spanId, convInherited ?? resolve(node(s), conv));
-      turn.set(
-        s.spanId,
-        turnInherited ??
-          (asStepTurn
-            ? {
-                mark: stepMark!,
-                rule: s.spanId === key ? 0 : 1,
-              }
-            : resolve(node(s), turns)),
-      );
-    }
   }
 
   // Counted LLM spans: LLM spans without a direct LLM child that reports tokens.
@@ -414,27 +381,175 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     });
   }
 
-  const userOf = (conv: Labeled, own: LabelSpan): string | null => {
-    if (conv.value === null) return own.endUserRef;
-    const carriers = convAll.filter((m) => m.value === conv.value);
-    for (const c of carriers) {
-      const u = byId.get(c.id)!.endUserRef;
-      if (u !== null) return u;
-    }
-    return own.endUserRef;
+  const turns = turnsOf({
+    spans,
+    byId,
+    times,
+    byStart,
+    labels,
+    counted,
+    convAll,
+    turnSpans,
+    stepTurns,
+    traceTurn,
+  });
+  return {
+    spans: labels,
+    turns,
+    countedLlmSpanIds: counted.map((s) => s.spanId),
   };
+}
 
-  const extent = (members: LabelSpan[]) => {
-    const starts = members.filter((s) => times.get(s.spanId)!.start !== null);
-    const ends = members.filter((s) => times.get(s.spanId)!.end !== null);
-    const first = starts.sort(byStart)[0]?.startedAt ?? null;
-    const last =
-      ends.sort(
-        (a, b) => times.get(b.spanId)!.end! - times.get(a.spanId)!.end!,
-      )[0]?.endedAt ?? null;
-    return { first, last };
+/** The spans of a trace grouped by the step they sit in (`null`: in no step); one group when the trace has at most one step. */
+function groupBySegment(
+  ordered: LabelSpan[],
+  stepMarks: Mark[],
+  step: Map<string, Resolved>,
+): Map<string | null, LabelSpan[]> {
+  const segments = new Map<string | null, LabelSpan[]>();
+  for (const s of ordered) {
+    const key =
+      stepMarks.length > 1 ? (step.get(s.spanId)!.mark?.id ?? null) : null;
+    const members = segments.get(key);
+    if (members) members.push(s);
+    else segments.set(key, [s]);
+  }
+  return segments;
+}
+
+/** The marks of the conversation and turn dimensions over a whole trace. */
+interface SegmentMarks {
+  stepMarks: Mark[];
+  convAll: Mark[];
+  turnAll: Mark[];
+  traceTurn: boolean;
+  outerConv: MarkSet;
+  outerTurns: MarkSet;
+}
+
+/** One segment of a trace: its step key (`null` for the spans in no step) and its spans. */
+interface Segment {
+  key: string | null;
+  members: LabelSpan[];
+  marks: SegmentMarks;
+  node: (s: LabelSpan) => {
+    id: string;
+    start: number | null;
+    end: number | null;
   };
+}
 
+/** The turn of a span: inherited, else the step itself when the step is a turn, else the rules over the segment marks. */
+function turnResolved(
+  s: LabelSpan,
+  segment: Segment,
+  stepMark: Mark | undefined,
+  inherited: Resolved | null,
+  turns: MarkSet,
+  asStepTurn: boolean,
+): Resolved {
+  if (inherited !== null) return inherited;
+  if (asStepTurn && stepMark !== undefined) {
+    return { mark: stepMark, rule: s.spanId === segment.key ? 0 : 1 };
+  }
+  return resolve(segment.node(s), turns);
+}
+
+/**
+ * Sets the conversation and turn of the spans of one segment (rules 0-3 inside it; a step with no
+ * mark of a dimension inherits from the outer marks that contain it). Returns true when the step of
+ * the segment is a turn itself (a step with LLM or tool activity and no turn).
+ */
+function labelSegment(
+  segment: Segment,
+  conversation: Map<string, Resolved>,
+  turn: Map<string, Resolved>,
+): boolean {
+  const { key, members, marks, node } = segment;
+  const ids = new Set(members.map((s) => s.spanId));
+  const convMarks = marks.convAll.filter((m) => ids.has(m.id));
+  // A trace turn covers the whole trace and is never split.
+  const turnMarkList = marks.traceTurn
+    ? marks.turnAll
+    : marks.turnAll.filter((m) => ids.has(m.id));
+  const conv = markSet(convMarks);
+  const turns = markSet(turnMarkList);
+  const stepMark =
+    key === null ? undefined : marks.stepMarks.find((m) => m.id === key);
+  const convInherited =
+    stepMark && convMarks.length === 0
+      ? inherit(stepMark, marks.outerConv)
+      : null;
+  const turnInherited =
+    stepMark && !marks.traceTurn && turnMarkList.length === 0
+      ? inherit(stepMark, marks.outerTurns)
+      : null;
+  const asStepTurn =
+    stepMark !== undefined &&
+    !marks.traceTurn &&
+    turnMarkList.length === 0 &&
+    turnInherited === null &&
+    members.some((s) => isLlm(s) || isTool(s));
+  for (const s of members) {
+    conversation.set(s.spanId, convInherited ?? resolve(node(s), conv));
+    turn.set(
+      s.spanId,
+      turnResolved(s, segment, stepMark, turnInherited, turns, asStepTurn),
+    );
+  }
+  return asStepTurn;
+}
+
+/** What the turn rows of a trace are built from. */
+interface TurnsInput {
+  spans: LabelSpan[];
+  byId: Map<string, LabelSpan>;
+  times: Times;
+  byStart: (a: LabelSpan, b: LabelSpan) => number;
+  labels: Map<string, SpanLabel>;
+  counted: LabelSpan[];
+  convAll: Mark[];
+  turnSpans: LabelSpan[];
+  stepTurns: LabelSpan[];
+  traceTurn: boolean;
+}
+
+/** First start and last end of a set of spans. */
+function extentOf(
+  members: LabelSpan[],
+  times: Times,
+  byStart: (a: LabelSpan, b: LabelSpan) => number,
+) {
+  const starts = members.filter((s) => times.get(s.spanId)!.start !== null);
+  const ends = members.filter((s) => times.get(s.spanId)!.end !== null);
+  const first = starts.sort(byStart)[0]?.startedAt ?? null;
+  const last =
+    ends.sort(
+      (a, b) => times.get(b.spanId)!.end! - times.get(a.spanId)!.end!,
+    )[0]?.endedAt ?? null;
+  return { first, last };
+}
+
+/** The end user of a turn: that of its span, else that of the first span of its conversation that has one. */
+function endUserOf(
+  conv: Labeled,
+  own: LabelSpan,
+  convAll: Mark[],
+  byId: Map<string, LabelSpan>,
+): string | null {
+  if (conv.value === null) return own.endUserRef;
+  const carriers = convAll.filter((m) => m.value === conv.value);
+  for (const c of carriers) {
+    const u = byId.get(c.id)!.endUserRef;
+    if (u !== null) return u;
+  }
+  return own.endUserRef;
+}
+
+/** The turns of a trace, in the order of their spans. */
+function turnsOf(input: TurnsInput): TraceTurn[] {
+  const { spans, byId, times, byStart, labels, counted, convAll, traceTurn } =
+    input;
   const countedByTurn = new Map<string, LabelSpan[]>();
   for (const s of counted) {
     const turnId = labels.get(s.spanId)!.turn.value;
@@ -443,10 +558,9 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     if (list) list.push(s);
     else countedByTurn.set(turnId, [s]);
   }
-
   const turnList = [
-    ...turnSpans.map((t) => ({ span: t, stepTurn: false })),
-    ...stepTurns.map((t) => ({ span: t, stepTurn: true })),
+    ...input.turnSpans.map((t) => ({ span: t, stepTurn: false })),
+    ...input.stepTurns.map((t) => ({ span: t, stepTurn: true })),
   ];
   const turns: TraceTurn[] = turnList.map(({ span: t, stepTurn }) => {
     const mine = countedByTurn.get(t.spanId) ?? [];
@@ -454,7 +568,7 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     const own = reporting.length === 0;
     const label = labels.get(t.spanId)!;
     const span = traceTurn
-      ? extent(spans)
+      ? extentOf(spans, times, byStart)
       : { first: t.startedAt, last: t.endedAt };
     return {
       turnSpanId: t.spanId,
@@ -464,7 +578,7 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
       endedAt: span.last,
       status: t.status,
       conversation: label.conversation,
-      endUser: userOf(label.conversation, t),
+      endUser: endUserOf(label.conversation, t, convAll, byId),
       agent: t.agentName ?? t.agentKey,
       step: label.step,
       tokensIn: own ? t.llmTokensIn : sum(reporting.map((s) => s.llmTokensIn)),
@@ -478,12 +592,7 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
   turns.sort((a, b) =>
     byStart(byId.get(a.turnSpanId)!, byId.get(b.turnSpanId)!),
   );
-
-  return {
-    spans: labels,
-    turns,
-    countedLlmSpanIds: counted.map((s) => s.spanId),
-  };
+  return turns;
 }
 
 function sum(values: (number | null)[]): number | null {

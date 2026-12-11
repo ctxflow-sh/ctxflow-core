@@ -102,13 +102,14 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     const subjects: LineageItem[] = flat.map(({ call, row }) => {
       const callT = callStart(call);
       const t = callT ?? parseMicros(view.turn.startedAt);
+      const tOrigin = callT === null ? "turn" : "tool_call";
       return {
         kind: row.kind,
         itemRef: row.itemRef,
         verifiable: row.verifiable,
         declared: row.declared,
         t,
-        tOrigin: t === null ? null : callT !== null ? "tool_call" : "turn",
+        tOrigin: t === null ? null : tOrigin,
       };
     });
     const [titles, ordinals, evaluated] = await Promise.all([

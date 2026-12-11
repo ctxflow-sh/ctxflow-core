@@ -110,8 +110,10 @@ async function writesOf(
   return out;
 }
 
-const byTime = (a: Write, b: Write) =>
-  a.at < b.at ? -1 : a.at > b.at ? 1 : a.seq - b.seq;
+const byTime = (a: Write, b: Write) => {
+  if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+  return a.seq - b.seq;
+};
 
 /** Both labels or both hashes. */
 const comparable = (a: string, b: string) =>

@@ -138,41 +138,49 @@ function transformed(
       const left = scalarText(value);
       const other = attributes.raw(t.with);
       const right = other === undefined ? undefined : scalarText(other);
-      return left === undefined || right === undefined
-        ? undefined
-        : { stringValue: `${left}${t.separator}${right}` };
+      if (left === undefined || right === undefined) return undefined;
+      return { stringValue: `${left}${t.separator}${right}` };
     }
-    case "to_int": {
-      const n = intOf(value);
-      return n === undefined ? undefined : { intValue: String(n) };
-    }
-    case "json_int": {
-      const n = jsonInt(value, t.field);
-      return n === undefined ? undefined : { intValue: String(n) };
-    }
-    case "json_text": {
-      const json = objectText(value);
-      return json === undefined ? undefined : { stringValue: json };
-    }
+    case "to_int":
+      return intValueOf(intOf(value));
+    case "json_int":
+      return intValueOf(jsonInt(value, t.field));
+    case "json_text":
+      return stringValueOf(objectText(value));
     case "strip_prefix": {
       const found = text(value);
-      const rest = found?.startsWith(t.prefix)
-        ? nonEmpty(found.slice(t.prefix.length))
-        : undefined;
-      return rest === undefined ? undefined : { stringValue: rest };
+      if (!found?.startsWith(t.prefix)) return undefined;
+      return stringValueOf(nonEmpty(found.slice(t.prefix.length)));
     }
     case "enum": {
       const found = text(value);
-      if (found === undefined) return undefined;
-      const exact = t.values[found];
-      if (exact !== undefined) return { stringValue: exact };
-      const prefixed = Object.entries(t.values).find(
-        ([key]) => key.endsWith("*") && found.startsWith(key.slice(0, -1)),
-      );
-      return prefixed === undefined ? undefined : { stringValue: prefixed[1] };
+      return found === undefined
+        ? undefined
+        : stringValueOf(enumOf(found, t.values));
     }
   }
 }
+
+/** The text of an enum row for `found`: an exact key, else the first key that ends with `*` and prefixes it. */
+function enumOf(
+  found: string,
+  values: Readonly<Record<string, string>>,
+): string | undefined {
+  const exact = values[found];
+  if (exact !== undefined) return exact;
+  const prefixed = Object.entries(values).find(
+    ([key]) => key.endsWith("*") && found.startsWith(key.slice(0, -1)),
+  );
+  return prefixed?.[1];
+}
+
+/** A string value, or undefined when there is no text. */
+const stringValueOf = (s: string | undefined): PayloadAnyValue | undefined =>
+  s === undefined ? undefined : { stringValue: s };
+
+/** An int value, or undefined when there is no number. */
+const intValueOf = (n: number | undefined): PayloadAnyValue | undefined =>
+  n === undefined ? undefined : { intValue: String(n) };
 
 /** Source keys of a list row (`a.{i}.b`) in a span, by position: `docIndex` bounds the position. */
 function listSource(

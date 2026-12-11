@@ -84,10 +84,10 @@ export async function isInstrumented(
 }
 
 const smallest = (values: readonly (string | null)[]): string | null =>
-  values.reduce<string | null>(
-    (a, b) => (b === null ? a : a === null || b < a ? b : a),
-    null,
-  );
+  values.reduce<string | null>((a, b) => {
+    if (b === null) return a;
+    return a === null || b < a ? b : a;
+  }, null);
 
 /** What the carriers of one run say about it, before the lineage rules. */
 interface RunFacts {
@@ -284,6 +284,16 @@ function decodeRunCursor(cursor: string): { startedAt: string; ref: string } {
   return { startedAt, ref };
 }
 
+/** The cursor text of a keyset position, `null` when there is no next page. */
+function encodeRunCursor(
+  at: { startedAt: string; ref: string } | null,
+): string | null {
+  if (at === null) return null;
+  return Buffer.from(JSON.stringify([at.startedAt, at.ref])).toString(
+    "base64url",
+  );
+}
+
 /** `%` and `_` of user text are plain characters in a `like` pattern. */
 const likeOf = (text: string): string => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
@@ -309,6 +319,40 @@ interface ExactFilter {
 
 /** SQL failed-step count of a run's carriers, ignoring the retry rule (an upper bound of the failures: it counts a failed attempt that a later retry took over, and old versions of a span). */
 const RAW_FAILED = sql`count(*) filter (where ${STEP_SQL} and status = 'error')`;
+
+/** Adds the condition of one group (`groupBy` = `key`) to `having`, or to the exact filter for a status group. */
+function groupCondition(
+  groupBy: PipelineGroupBy,
+  key: string,
+  having: SQL[],
+  exact: ExactFilter,
+): void {
+  switch (groupBy) {
+    case "name":
+      having.push(sql`coalesce(min(pipeline_name), '') = ${key}`);
+      break;
+    case "worker":
+      having.push(
+        sql`bool_or(${STEP_SQL} and coalesce(service_name, '') = ${key})`,
+      );
+      break;
+    case "day": {
+      const day = validDay(key);
+      having.push(
+        sql`min(started_at) >= (${day}::date)::timestamp at time zone 'UTC' and min(started_at) < ((${day}::date + 1)::timestamp at time zone 'UTC')`,
+      );
+      break;
+    }
+    case "status":
+      if (key === "ok") exact.status = "ok";
+      else if (key === "failed") exact.status = "failed";
+      else if (key === "notThrough") exact.notThrough = true;
+      else {
+        throw createError({ statusCode: 400, statusMessage: "Invalid group" });
+      }
+      break;
+  }
+}
 
 /**
  * The conditions of the query on the aggregates of one run (`having`), the conditions on its rows
@@ -345,35 +389,7 @@ function runConditions(
         and r.artifact_ref = ${query.artifactRef} and s.pipeline_ref is not null)`);
   }
   if (query.groupBy !== undefined && query.group !== undefined) {
-    const key = query.group;
-    switch (query.groupBy) {
-      case "name":
-        having.push(sql`coalesce(min(pipeline_name), '') = ${key}`);
-        break;
-      case "worker":
-        having.push(
-          sql`bool_or(${STEP_SQL} and coalesce(service_name, '') = ${key})`,
-        );
-        break;
-      case "day": {
-        const day = validDay(key);
-        having.push(
-          sql`min(started_at) >= (${day}::date)::timestamp at time zone 'UTC' and min(started_at) < ((${day}::date + 1)::timestamp at time zone 'UTC')`,
-        );
-        break;
-      }
-      case "status":
-        if (key === "ok") exact.status = "ok";
-        else if (key === "failed") exact.status = "failed";
-        else if (key === "notThrough") exact.notThrough = true;
-        else {
-          throw createError({
-            statusCode: 400,
-            statusMessage: "Invalid group",
-          });
-        }
-        break;
-    }
+    groupCondition(query.groupBy, query.group, having, exact);
   }
   if (exact.status === "failed" || exact.notThrough) {
     having.push(sql`${RAW_FAILED} > 0`);
@@ -417,6 +433,9 @@ async function pageOfRuns(
       sql`(${ORDER_AT}, pipeline_ref) < (${after.startedAt}::timestamptz, ${after.ref})`,
     );
   }
+  const havingSql =
+    having.length === 0 ? NOTHING : sql`having ${sql.join(having, AND)}`;
+  const limitSql = limit === null ? NOTHING : sql`limit ${limit}`;
   const rows = pageRows.parse(
     await tx.execute(sql`
       select pipeline_ref, (${ORDER_AT})::text as order_at
@@ -424,9 +443,9 @@ async function pageOfRuns(
       where ${chainSql("span", chain)} and pipeline_ref is not null
         ${andOf([...windowWhere(query), ...conditions.where])}
       group by pipeline_ref
-      ${having.length === 0 ? NOTHING : sql`having ${sql.join(having, AND)}`}
+      ${havingSql}
       order by ${ORDER_AT} desc, pipeline_ref desc
-      ${limit === null ? NOTHING : sql`limit ${limit}`}`),
+      ${limitSql}`),
   );
   return rows.map((r) => ({ ref: r.pipeline_ref, orderAt: r.order_at }));
 }
@@ -435,6 +454,22 @@ async function pageOfRuns(
 const passes = (r: RunRow, exact: ExactFilter): boolean =>
   (exact.status === undefined || r.status === exact.status) &&
   (!exact.notThrough || r.notThrough > 0);
+
+/** The runs of a read that exist and pass the exact filters, with their order time. */
+function passingRuns(
+  refs: readonly { ref: string; orderAt: string }[],
+  rows: ReadonlyMap<string, RunRow>,
+  exact: ExactFilter,
+): { row: RunRow; orderAt: string }[] {
+  const found: { row: RunRow; orderAt: string }[] = [];
+  for (const r of refs) {
+    const row = rows.get(r.ref);
+    if (row !== undefined && passes(row, exact)) {
+      found.push({ row, orderAt: r.orderAt });
+    }
+  }
+  return found;
+}
 
 /**
  * The runs of the environment, newest first (keyset on the order time and ref), whose carriers
@@ -462,12 +497,7 @@ async function listRuns(
       chain,
       refs.map((r) => r.ref),
     );
-    for (const r of refs) {
-      const row = rows.get(r.ref);
-      if (row !== undefined && passes(row, conditions.exact)) {
-        found.push({ row, orderAt: r.orderAt });
-      }
-    }
+    found.push(...passingRuns(refs, rows, conditions.exact));
     const last = refs.at(-1);
     if (last === undefined || refs.length < batch) {
       more = false;
@@ -481,21 +511,14 @@ async function listRuns(
   const last = page.at(-1);
   // A full page continues after its last run. A short page that ran out of rounds continues after
   // the last run read (found or not), so no run is skipped.
-  const cursorAt =
-    found.length > query.limit && last !== undefined
-      ? { startedAt: last.orderAt, ref: last.row.ref }
-      : more
-        ? after
-        : null;
+  let cursorAt = more ? after : null;
+  if (found.length > query.limit && last !== undefined) {
+    cursorAt = { startedAt: last.orderAt, ref: last.row.ref };
+  }
   const instrumented = await isInstrumented(tx, chain);
   return {
     items: page.map((p) => summaryOf(p.row)),
-    nextCursor:
-      cursorAt === null
-        ? null
-        : Buffer.from(
-            JSON.stringify([cursorAt.startedAt, cursorAt.ref]),
-          ).toString("base64url"),
+    nextCursor: encodeRunCursor(cursorAt),
     instrumented,
   };
 }

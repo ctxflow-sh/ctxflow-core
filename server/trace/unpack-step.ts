@@ -237,6 +237,52 @@ function pipelineOf(a: Attributes): {
 /** `ctxflow.data.operation` that marks a write. */
 const WRITES: ReadonlySet<string> = new Set(["write", "update", "delete"]);
 
+/** The shape of a step span that declares its own inputs and outputs. */
+function genericShape(a: Attributes): StepShape {
+  const io = readStepIO(a);
+  return {
+    kind: "generic",
+    inputs: io.inputs,
+    outputs: io.outputs,
+    derivation: io.derivation,
+    pairs: io.pairs,
+    ignored: io.ignored,
+  };
+}
+
+/** The artifact rows of a shape: its inputs, its outputs and the document the C1 keys of an upsert name (the unobserved link). */
+function refRowsOfShape(shape: StepShape): ArtifactRefRow[] {
+  const rows: ArtifactRefRow[] = [
+    ...refRows("input", shape.inputs),
+    ...refRows("output", shape.outputs),
+  ];
+  if (shape.document !== undefined) {
+    const b = boundRef(shape.document);
+    rows.push({
+      direction: "document",
+      position: 0,
+      artifactKind: b.kind,
+      artifactRef: b.ref,
+      versionLabel: orNull(b.versionLabel),
+      versionHash: orNull(b.hash),
+    });
+  }
+  return rows;
+}
+
+/** The pairs of an explicit derivation, at the places of their two ends; a repeated pair is one row. */
+function pairRowsOf(shape: StepShape | undefined): ArtifactPairRow[] {
+  const pairs = new Map<string, ArtifactPairRow>();
+  for (const { input: from, output: to } of shape?.pairs ?? []) {
+    if (from.slot === undefined || to.slot === undefined) continue;
+    pairs.set(`${from.slot}:${to.slot}`, {
+      inputPosition: from.slot,
+      outputPosition: to.slot,
+    });
+  }
+  return [...pairs.values()];
+}
+
 /**
  * The step, pipeline and lineage columns of a span, with its artifact rows. `statusCode` is the OTLP status of the span.
  */
@@ -257,47 +303,13 @@ export function unpackStep(a: Attributes, statusCode: number): Unpacked {
   let shape: StepShape | undefined;
   if (ingestOp !== undefined) shape = ingestShape(ingestOp, a);
   else if (isRecordWrite) shape = writeShape(records);
-  else if (stepName !== undefined) {
-    const io = readStepIO(a);
-    shape = {
-      kind: "generic",
-      inputs: io.inputs,
-      outputs: io.outputs,
-      derivation: io.derivation,
-      pairs: io.pairs,
-      ignored: io.ignored,
-    };
-  }
+  else if (stepName !== undefined) shape = genericShape(a);
   const ignored = [...attemptIgnored, ...(shape?.ignored ?? [])];
   const isStep = shape !== undefined;
-  const artifactRefs: ArtifactRefRow[] = [];
-  if (shape !== undefined) {
-    artifactRefs.push(
-      ...refRows("input", shape.inputs),
-      ...refRows("output", shape.outputs),
-    );
-    // The document the C1 keys of an upsert name (the unobserved link).
-    if (shape.document !== undefined) {
-      const b = boundRef(shape.document);
-      artifactRefs.push({
-        direction: "document",
-        position: 0,
-        artifactKind: b.kind,
-        artifactRef: b.ref,
-        versionLabel: orNull(b.versionLabel),
-        versionHash: orNull(b.hash),
-      });
-    }
-  }
-  // The pairs of an explicit derivation, at the places of their two ends; a repeated pair is one row.
-  const pairs = new Map<string, ArtifactPairRow>();
-  for (const { input: from, output: to } of shape?.pairs ?? []) {
-    if (from.slot === undefined || to.slot === undefined) continue;
-    pairs.set(`${from.slot}:${to.slot}`, {
-      inputPosition: from.slot,
-      outputPosition: to.slot,
-    });
-  }
+  const artifactRefs = shape === undefined ? [] : refRowsOfShape(shape);
+  const pairs = pairRowsOf(shape);
+  let stepStatus: "failed" | "ok" | null = null;
+  if (isStep) stepStatus = failed ? "failed" : "ok";
   // The C1 keys are the step's own only when the span is a step or a lineage span.
   const own = (key: string): string | null => (isStep ? text(a, key) : null);
   return {
@@ -306,7 +318,7 @@ export function unpackStep(a: Attributes, statusCode: number): Unpacked {
       stepName: stepName === undefined ? null : boundName(stepName),
       stepAttempt: orNull(attempt),
       stepDerivation: orNull(shape?.derivation),
-      stepStatus: isStep ? (failed ? "failed" : "ok") : null,
+      stepStatus,
       ...pipelineOf(a),
       stepVersionLabel: own(SOURCE_VERSION),
       stepVersionHash: own(SOURCE_HASH),
@@ -319,7 +331,7 @@ export function unpackStep(a: Attributes, statusCode: number): Unpacked {
       stepIgnored: ignored.length === 0 ? null : ignored,
     },
     artifactRefs,
-    artifactPairs: [...pairs.values()],
+    artifactPairs: pairs,
     record:
       isRecordWrite && !failed && records !== null
         ? { source: records.source }

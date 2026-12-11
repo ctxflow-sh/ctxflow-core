@@ -219,6 +219,7 @@ async function readLatestSpans(
   extra: SQL,
 ): Promise<SpanRow[]> {
   const narrowed = sql`select * from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId} and trace_id = ${traceId} and ${extra}`;
+  const latest = latestVersionOf(narrowed, sql`n.id`);
   return tx
     .select()
     .from(span)
@@ -226,7 +227,7 @@ async function readLatestSpans(
       and(
         ...inChain(span, chain),
         eq(span.traceId, traceId),
-        sql`${span.id} in (${latestVersionOf(narrowed, sql`n.id`)})`,
+        sql`${span.id} in (${latest})`,
       ),
     );
 }
@@ -243,12 +244,8 @@ function recordWritesOf(
 ): RecordWriteRow[] {
   if (r.stepStatus === "failed") return [];
   const prefix = r.obsDataSource === null ? null : `${r.obsDataSource}/`;
-  const observed =
-    r.endedAt !== null
-      ? parseSpanTime(r.endedAt)
-      : r.startedAt !== null
-        ? parseSpanTime(r.startedAt)
-        : r.receivedAt;
+  const spanTime = r.endedAt ?? r.startedAt;
+  const observed = spanTime === null ? r.receivedAt : parseSpanTime(spanTime);
   return refs.map((a) => ({
     sourceId: a.artifactRef,
     dataSource: r.obsDataSource,

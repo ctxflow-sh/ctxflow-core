@@ -208,6 +208,68 @@ function around(
   return { cur, nxt };
 }
 
+/** C4 validity and reason of one index from the events around `tq`. */
+function indexValidityOf(
+  cur: IndexEvt | null,
+  nxt: IndexEvt | null,
+  nxtPlay: boolean,
+  tq: number,
+  firstObs: number,
+): Pick<IndexVerdict, "validity" | "reason"> {
+  if (cur === null) {
+    if (
+      tq < firstObs ||
+      nxt?.resync === true ||
+      (nxt !== null && nxt.op !== "insert")
+    ) {
+      return { validity: "unknown", reason: "never_observed" };
+    }
+    if (nxtPlay) {
+      return { validity: "ambiguous", reason: "within_poll_window" };
+    }
+    return { validity: "not_valid", reason: "not_indexed_yet" };
+  }
+  if (
+    nxtPlay &&
+    nxt !== null &&
+    (cur.op === "delete") !== (nxt.op === "delete")
+  ) {
+    return {
+      validity: "ambiguous",
+      reason: nxt.resync ? "resync_gap" : "within_poll_window",
+    };
+  }
+  if (cur.op === "delete") {
+    return { validity: "not_valid", reason: "deleted_before_t" };
+  }
+  return { validity: "valid", reason: "in_interval" };
+}
+
+/** C1 agreement of a live index event with the subject (hash, source key and version all match). */
+function c1AgreeOf(subject: LineageSubject, cur: IndexEvt): boolean {
+  return (
+    subject.spanHash !== null &&
+    cur.sourceHash === subject.spanHash &&
+    (subject.sourceKey === null || cur.sourceId === subject.sourceKey) &&
+    (subject.spanVersion === null || cur.sourceVersion === subject.spanVersion)
+  );
+}
+
+/** C1 conflict of a live index event with the subject (any known field differs). */
+function c1ConflictOf(subject: LineageSubject, cur: IndexEvt): boolean {
+  return (
+    (subject.spanHash !== null &&
+      cur.sourceHash !== null &&
+      cur.sourceHash !== subject.spanHash) ||
+    (subject.sourceKey !== null &&
+      cur.sourceId !== null &&
+      cur.sourceId !== subject.sourceKey) ||
+    (subject.spanVersion !== null &&
+      cur.sourceVersion !== null &&
+      cur.sourceVersion !== subject.spanVersion)
+  );
+}
+
 /** C4 of one index (the rules of the per-index step of the old SQL function, unchanged). */
 function indexVerdict(
   subject: LineageSubject,
@@ -224,37 +286,7 @@ function indexVerdict(
     nxt !== null &&
     ((cur !== null && (nxt.resync || tq >= nxt.windowStart)) ||
       (cur === null && !nxt.resync && tq >= nxt.windowStart));
-  let validity: IndexVerdict["validity"];
-  let reason: C4ReasonCode;
-  if (cur === null) {
-    if (
-      tq < firstObs ||
-      nxt?.resync === true ||
-      (nxt !== null && nxt.op !== "insert")
-    ) {
-      validity = "unknown";
-      reason = "never_observed";
-    } else if (nxtPlay) {
-      validity = "ambiguous";
-      reason = "within_poll_window";
-    } else {
-      validity = "not_valid";
-      reason = "not_indexed_yet";
-    }
-  } else if (
-    nxtPlay &&
-    nxt !== null &&
-    (cur.op === "delete") !== (nxt.op === "delete")
-  ) {
-    validity = "ambiguous";
-    reason = nxt.resync ? "resync_gap" : "within_poll_window";
-  } else if (cur.op === "delete") {
-    validity = "not_valid";
-    reason = "deleted_before_t";
-  } else {
-    validity = "valid";
-    reason = "in_interval";
-  }
+  const { validity, reason } = indexValidityOf(cur, nxt, nxtPlay, tq, firstObs);
   const sourceOk = (e: IndexEvt): boolean =>
     subject.sourceKey === null ||
     e.sourceId === null ||
@@ -270,24 +302,8 @@ function indexVerdict(
     curCand: live && sourceOk(cur),
     nxtCand:
       nxtPlay && live && nxt !== null && nxt.op !== "delete" && sourceOk(nxt),
-    c1Agree:
-      live &&
-      subject.spanHash !== null &&
-      cur.sourceHash === subject.spanHash &&
-      (subject.sourceKey === null || cur.sourceId === subject.sourceKey) &&
-      (subject.spanVersion === null ||
-        cur.sourceVersion === subject.spanVersion),
-    c1Conflict:
-      live &&
-      ((subject.spanHash !== null &&
-        cur.sourceHash !== null &&
-        cur.sourceHash !== subject.spanHash) ||
-        (subject.sourceKey !== null &&
-          cur.sourceId !== null &&
-          cur.sourceId !== subject.sourceKey) ||
-        (subject.spanVersion !== null &&
-          cur.sourceVersion !== null &&
-          cur.sourceVersion !== subject.spanVersion)),
+    c1Agree: live && c1AgreeOf(subject, cur),
+    c1Conflict: live && c1ConflictOf(subject, cur),
   };
 }
 
@@ -372,6 +388,58 @@ interface C6Out {
   seqs: number[];
 }
 
+/** A C6 outcome with no published hash, version, level, writer or seqs. */
+function c6None(state: C6State, reason: C6ReasonCode): C6Out {
+  return {
+    state,
+    reason,
+    hash: null,
+    version: null,
+    level: null,
+    writer: null,
+    seqs: [],
+  };
+}
+
+/** The C6 outcome fixed before any source is read, or null when the sources decide. */
+function c6Gate(
+  subject: LineageSubject,
+  env: LineageEnv,
+  rows: readonly SourceRow[],
+  tq: number | null,
+): C6Out | null {
+  if (subject.kind === "unverifiable") {
+    return c6None("unknown", "not_verifiable");
+  }
+  if (
+    subject.kind === "content_mismatch" ||
+    subject.kind === "hash_ambiguous"
+  ) {
+    return c6None("ambiguous", subject.kind);
+  }
+  if (subject.sourceId === null) return c6None("unknown", "no_source_id");
+  if (tq === null) return c6None("unknown", "no_retrieval_time");
+  if (!env.hasS10) return c6None("unknown", "no_source_signal");
+  if (rows.length === 0) return c6None("unknown", "source_not_observed");
+  return null;
+}
+
+/** Orders two strings with `<` (code-unit order, not locale). */
+function compareStrings(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
+/** The reason of an `unknown` C6 outcome, by priority among the codes of the sources. */
+function unknownReasonOf(codes: ReadonlySet<string>): C6ReasonCode {
+  const priority: C6ReasonCode[] = [
+    "no_item_hash",
+    "no_published_hash",
+    "source_level_n1",
+  ];
+  return priority.find((r) => codes.has(r)) ?? "source_not_observed";
+}
+
 /** The combined C6 outcome of the sources of one candidate hash, for one scenario (`flip` names a source taken at `nxt`). */
 function combine(
   subject: LineageSubject,
@@ -380,26 +448,8 @@ function combine(
   flip: string | null,
   tq: number | null,
 ): C6Out {
-  const none = (state: C6State, reason: C6ReasonCode): C6Out => ({
-    state,
-    reason,
-    hash: null,
-    version: null,
-    level: null,
-    writer: null,
-    seqs: [],
-  });
-  if (subject.kind === "unverifiable") return none("unknown", "not_verifiable");
-  if (
-    subject.kind === "content_mismatch" ||
-    subject.kind === "hash_ambiguous"
-  ) {
-    return none("ambiguous", subject.kind);
-  }
-  if (subject.sourceId === null) return none("unknown", "no_source_id");
-  if (tq === null) return none("unknown", "no_retrieval_time");
-  if (!env.hasS10) return none("unknown", "no_source_signal");
-  if (rows.length === 0) return none("unknown", "source_not_observed");
+  const gated = c6Gate(subject, env, rows, tq);
+  if (gated !== null) return gated;
   const picked = rows.map((r) => {
     const atNxt = r.name === flip && r.nxt !== null && r.nxtCode !== null;
     const evt = atNxt ? r.nxt! : r.cur;
@@ -412,7 +462,7 @@ function combine(
       key: versioned ? `ver:${evt?.version ?? ""}` : (evt?.sourceHash ?? null),
     };
   });
-  const codes = new Set(picked.map((p) => p.code));
+  const codes = new Set<SourceCode>(picked.map((p) => p.code));
   const hashes = new Set(
     picked
       .filter((p) =>
@@ -428,7 +478,7 @@ function combine(
   const ordered = [...picked].sort(
     (a, b) =>
       CODE_RANK[a.code] - CODE_RANK[b.code] ||
-      (a.row.name < b.row.name ? -1 : a.row.name > b.row.name ? 1 : 0),
+      compareStrings(a.row.name, b.row.name),
   );
   const first = ordered[0]!;
   const published = {
@@ -450,14 +500,52 @@ function combine(
   if (codes.has("version_mismatch")) return done("stale", "version_mismatch");
   if (codes.has("hash_match")) return done("current", "hash_match");
   if (codes.has("version_match")) return done("current", "version_match");
-  const rest: C6ReasonCode = codes.has("no_item_hash")
-    ? "no_item_hash"
-    : codes.has("no_published_hash")
-      ? "no_published_hash"
-      : codes.has("source_level_n1")
-        ? "source_level_n1"
-        : "source_not_observed";
-  return done("unknown", rest);
+  return done("unknown", unknownReasonOf(codes));
+}
+
+/** The code of one source event against the candidate hash `h` and the effective version of the item. */
+function sourceCodeOf(
+  e: SourceEvt,
+  h: string | null,
+  effVersion: string | null,
+): SourceCode {
+  if (e.op === "delete") return "source_deleted";
+  if (
+    e.origin === "pipeline" &&
+    (e.sourceHash === null || h === null) &&
+    e.version !== null &&
+    e.version !== "unversioned" &&
+    effVersion !== null &&
+    effVersion !== "unversioned"
+  ) {
+    return e.version === effVersion ? "version_match" : "version_mismatch";
+  }
+  if (e.level === "N1" && e.origin === "observer") return "source_level_n1";
+  if (e.sourceHash === null) return "no_published_hash";
+  if (h === null) return "no_item_hash";
+  return e.sourceHash === h ? "hash_match" : "hash_mismatch";
+}
+
+/** The row of one source at `cur` and `nxt` around the instant `tq`. */
+function sourceRowOf(
+  name: string,
+  list: readonly SourceEvt[],
+  tq: number,
+  codeOf: (e: SourceEvt) => SourceCode,
+): SourceRow {
+  const { cur: ci, nxt: ni } = around(list, tq);
+  const cur = ci < 0 ? null : list[ci]!;
+  const nxt = ni < 0 ? null : list[ni]!;
+  return {
+    name,
+    writer: (cur ?? nxt)?.sourceName ?? name,
+    cur,
+    nxt,
+    curCode: cur === null ? "source_not_observed" : codeOf(cur),
+    nxtCode: nxt === null ? null : codeOf(nxt),
+    nxtPlay:
+      cur !== null && nxt !== null && (nxt.resync || tq >= nxt.windowStart),
+  };
 }
 
 /** C6 of the item for one candidate hash `h`, over every source with its scenarios. */
@@ -476,41 +564,9 @@ function c6OfHash(
     !["unverifiable", "content_mismatch", "hash_ambiguous"].includes(
       subject.kind,
     );
-  const codeOf = (e: SourceEvt): SourceCode => {
-    if (e.op === "delete") return "source_deleted";
-    if (
-      e.origin === "pipeline" &&
-      (e.sourceHash === null || h === null) &&
-      e.version !== null &&
-      e.version !== "unversioned" &&
-      effVersion !== null &&
-      effVersion !== "unversioned"
-    ) {
-      return e.version === effVersion ? "version_match" : "version_mismatch";
-    }
-    if (e.level === "N1" && e.origin === "observer") return "source_level_n1";
-    if (e.sourceHash === null) return "no_published_hash";
-    if (h === null) return "no_item_hash";
-    return e.sourceHash === h ? "hash_match" : "hash_mismatch";
-  };
+  const codeOf = (e: SourceEvt): SourceCode => sourceCodeOf(e, h, effVersion);
   const rows: SourceRow[] = active
-    ? [...sources].map(([name, list]) => {
-        const { cur: ci, nxt: ni } = around(list, tq!);
-        const cur = ci < 0 ? null : list[ci]!;
-        const nxt = ni < 0 ? null : list[ni]!;
-        return {
-          name,
-          writer: (cur ?? nxt)?.sourceName ?? name,
-          cur,
-          nxt,
-          curCode: cur === null ? "source_not_observed" : codeOf(cur),
-          nxtCode: nxt === null ? null : codeOf(nxt),
-          nxtPlay:
-            cur !== null &&
-            nxt !== null &&
-            (nxt.resync || tq! >= nxt.windowStart),
-        };
-      })
+    ? [...sources].map(([name, list]) => sourceRowOf(name, list, tq, codeOf))
     : [];
   const base = combine(subject, env, rows, null, tq);
   const flips = rows
@@ -532,6 +588,108 @@ function c6OfHash(
   };
 }
 
+/** The effective version of the item: its span version, else the version of the latest live index event at or before `tq`. */
+function effectiveVersionOf(
+  subject: LineageSubject,
+  index: readonly IndexEvt[],
+  tq: number | null,
+): string | null {
+  if (subject.spanVersion !== null) return subject.spanVersion;
+  if (tq === null) return null;
+  const latest = index
+    .filter((e) => e.observedAt <= tq && e.op !== "delete")
+    .sort((a, b) => b.observedAt - a.observedAt || b.seq - a.seq)[0];
+  return latest?.sourceVersion ?? null;
+}
+
+/** The candidate hashes of the item: its span hash, else those of the indexes at `cur` then `nxt`, else a null one. */
+function candidatesOf(
+  subject: LineageSubject,
+  perIndex: readonly IndexVerdict[],
+): (Candidate & { ord: number })[] {
+  if (subject.spanHash !== null) {
+    return [
+      { hash: subject.spanHash, grp: "cur", resync: false, seq: 0, ord: 0 },
+    ];
+  }
+  const cands: (Candidate & { ord: number })[] = [];
+  for (const p of perIndex) {
+    if (p.curCand && p.cur)
+      cands.push({
+        hash: p.cur.sourceHash,
+        grp: "cur",
+        resync: false,
+        seq: p.cur.seq,
+        ord: 1,
+      });
+  }
+  for (const p of perIndex) {
+    if (p.nxtCand && p.nxt)
+      cands.push({
+        hash: p.nxt.sourceHash,
+        grp: "nxt",
+        resync: p.nxt.resync,
+        seq: p.nxt.seq,
+        ord: 2,
+      });
+  }
+  if (cands.length === 0)
+    cands.push({ hash: null, grp: "cur", resync: false, seq: 0, ord: 3 });
+  return cands;
+}
+
+/** The merged C6 state and reason of the per-candidate outcomes: the first candidate's, or ambiguous when they disagree. */
+function mergeCandidateOutcomes(
+  outs: readonly { cand: Candidate & { ord: number }; out: C6Out }[],
+): { state: C6State; reason: C6ReasonCode } {
+  const states = new Set(outs.map((o) => o.out.state));
+  if (states.size <= 1) {
+    const first = [...outs].sort((a, b) => a.cand.ord - b.cand.ord)[0]!;
+    return { state: first.out.state, reason: first.out.reason };
+  }
+  const amb = outs
+    .filter((o) => o.out.state === "ambiguous")
+    .map((o) => o.out.reason)
+    .sort()[0];
+  if (amb !== undefined) return { state: "ambiguous", reason: amb };
+  const curStates = new Set(
+    outs.filter((o) => o.cand.grp === "cur").map((o) => o.out.state),
+  );
+  if (curStates.size > 1) {
+    return { state: "ambiguous", reason: "multiple_indexes" };
+  }
+  const resync = outs.some((o) => o.cand.grp === "nxt" && o.cand.resync);
+  return {
+    state: "ambiguous",
+    reason: resync ? "resync_gap" : "within_poll_window",
+  };
+}
+
+/** The confidence of the verdict: unresolved when unknown, verified when an index agrees with C1 and none conflicts. */
+function confidenceOf(
+  state: C6State,
+  perIndex: readonly IndexVerdict[],
+): Verdict["confidence"] {
+  if (state === "unknown") return "unresolved";
+  const verified =
+    perIndex.some((p) => p.c1Agree) && !perIndex.some((p) => p.c1Conflict);
+  return verified ? "verified" : "observed";
+}
+
+/** Where the hash of the item came from: its span, an index (C1) or nowhere. */
+function hashOriginOf(
+  subject: LineageSubject,
+  perIndex: readonly IndexVerdict[],
+): Verdict["hashOrigin"] {
+  if (subject.spanHash !== null) return "span";
+  const hasCandHash = perIndex.some(
+    (p) =>
+      (p.curCand && p.cur?.sourceHash != null) ||
+      (p.nxtCand && p.nxt?.sourceHash != null),
+  );
+  return hasCandHash ? "index-c1" : null;
+}
+
 /**
  * The lineage verdict of one item at its retrieval time `subject.t`. `index` are the events of the
  * chunk and `sources` those of its source grouped by source name (a record has the single group
@@ -545,92 +703,25 @@ function lineageVerdict(
 ): Verdict {
   const tq = subject.t === null ? null : floorTq(subject.t);
   const c4 = c4Of(subject, env, index, tq);
-  const effVersion =
-    subject.spanVersion ??
-    (tq === null
-      ? null
-      : (index
-          .filter((e) => e.observedAt <= tq && e.op !== "delete")
-          .sort((a, b) => b.observedAt - a.observedAt || b.seq - a.seq)[0]
-          ?.sourceVersion ?? null));
-  const cands: (Candidate & { ord: number })[] = [];
-  if (subject.spanHash !== null) {
-    cands.push({
-      hash: subject.spanHash,
-      grp: "cur",
-      resync: false,
-      seq: 0,
-      ord: 0,
-    });
-  } else {
-    for (const p of c4.perIndex) {
-      if (p.curCand && p.cur)
-        cands.push({
-          hash: p.cur.sourceHash,
-          grp: "cur",
-          resync: false,
-          seq: p.cur.seq,
-          ord: 1,
-        });
-    }
-    for (const p of c4.perIndex) {
-      if (p.nxtCand && p.nxt)
-        cands.push({
-          hash: p.nxt.sourceHash,
-          grp: "nxt",
-          resync: p.nxt.resync,
-          seq: p.nxt.seq,
-          ord: 2,
-        });
-    }
-    if (cands.length === 0)
-      cands.push({ hash: null, grp: "cur", resync: false, seq: 0, ord: 3 });
-  }
+  const effVersion = effectiveVersionOf(subject, index, tq);
+  const cands = candidatesOf(subject, c4.perIndex);
   const outs = cands.map((c) => ({
     cand: c,
     out: c6OfHash(subject, env, sources, c.hash, effVersion, tq),
   }));
-  const states = new Set(outs.map((o) => o.out.state));
+  const multiState = new Set(outs.map((o) => o.out.state)).size > 1;
   const first = [...outs].sort((a, b) => a.cand.ord - b.cand.ord)[0]!;
-  let state: C6State;
-  let reason: C6ReasonCode;
-  if (states.size > 1) {
-    state = "ambiguous";
-    const amb = outs
-      .filter((o) => o.out.state === "ambiguous")
-      .map((o) => o.out.reason)
-      .sort()[0];
-    const curStates = new Set(
-      outs.filter((o) => o.cand.grp === "cur").map((o) => o.out.state),
-    );
-    reason =
-      amb ??
-      (curStates.size > 1
-        ? "multiple_indexes"
-        : outs.some((o) => o.cand.grp === "nxt" && o.cand.resync)
-          ? "resync_gap"
-          : "within_poll_window");
-  } else {
-    state = first.out.state;
-    reason = first.out.reason;
-  }
-  const hasCandHash = c4.perIndex.some(
-    (p) =>
-      (p.curCand && p.cur?.sourceHash != null) ||
-      (p.nxtCand && p.nxt?.sourceHash != null),
-  );
+  const { state, reason } = mergeCandidateOutcomes(outs);
   const indexSeqs = uniqSorted(
     c4.perIndex.flatMap((p) => [
       ...(p.cur ? [p.cur.seq, ...p.cur.extraSeqs] : []),
       ...(p.nxtDecides && p.nxt ? [p.nxt.seq, ...p.nxt.extraSeqs] : []),
     ]),
   );
-  const candSeqs =
-    states.size > 1 ? outs.map((o) => o.cand.seq).filter((s) => s > 0) : [];
+  const candSeqs = multiState
+    ? outs.map((o) => o.cand.seq).filter((s) => s > 0)
+    : [];
   const sourceSeqs = uniqSorted(outs.flatMap((o) => o.out.seqs));
-  const c1Verified =
-    c4.perIndex.some((p) => p.c1Agree) &&
-    !c4.perIndex.some((p) => p.c1Conflict);
   return {
     validity: c4.validity,
     validityReasonCode: c4.reason,
@@ -640,10 +731,8 @@ function lineageVerdict(
     publishedVersion: first.out.version,
     publishedLevel: first.out.level,
     sourceName: first.out.writer,
-    hashOrigin:
-      subject.spanHash !== null ? "span" : hasCandHash ? "index-c1" : null,
-    confidence:
-      state === "unknown" ? "unresolved" : c1Verified ? "verified" : "observed",
+    hashOrigin: hashOriginOf(subject, c4.perIndex),
+    confidence: confidenceOf(state, c4.perIndex),
     indexNames: [...new Set(c4.perIndex.map((p) => p.indexName))].sort(),
     indexEventSeqs: uniqSorted([...indexSeqs, ...candSeqs]),
     sourceEventSeqs: sourceSeqs,
@@ -655,6 +744,42 @@ function lineageVerdict(
 // ---------------------------------------------------------------------------------------------
 // Loading the events from `span`
 // ---------------------------------------------------------------------------------------------
+
+/** One `span_chunk` row of an ingest step, as read by `loadIndexEvents`. */
+type IndexWriteRow = {
+  seq: number;
+  trace_id: string;
+  span_id: string;
+  step_kind: string;
+  service_name: string | null;
+  chunk_id: string;
+  at: number;
+  source_id: string | null;
+  source_version: string | null;
+  source_hash: string | null;
+};
+
+/** The C1 keys of an index write: none for a delete, its own when it names a source, else those of the `ingest.chunk` span. */
+function mergedSourceKeys(
+  r: IndexWriteRow,
+  known: IndexWriteRow | undefined,
+): { id: string | null; version: string | null; hash: string | null } {
+  if (r.step_kind === "delete") return { id: null, version: null, hash: null };
+  if (r.source_id !== null) {
+    return { id: r.source_id, version: r.source_version, hash: r.source_hash };
+  }
+  return {
+    id: known?.source_id ?? null,
+    version: known?.source_version ?? null,
+    hash: known?.source_hash ?? null,
+  };
+}
+
+/** The operation of an index write: a delete, an update of a chunk already seen, else an insert. */
+function indexOpOf(stepKind: string, seen: boolean): IndexEvt["op"] {
+  if (stepKind === "delete") return "delete";
+  return seen ? "update" : "insert";
+}
 
 /**
  * The index events of these chunks: the pipeline writes (observer events are not read) and deletes (`span_chunk` of an `ingest.upsert`
@@ -677,18 +802,7 @@ async function loadIndexEvents(
     else out.set(e.chunkId, [e]);
   };
   if (!hasS9) return out;
-  const rows = await tx.execute<{
-    seq: number;
-    trace_id: string;
-    span_id: string;
-    step_kind: string;
-    service_name: string | null;
-    chunk_id: string;
-    at: number;
-    source_id: string | null;
-    source_version: string | null;
-    source_hash: string | null;
-  }>(sql`
+  const rows = await tx.execute<IndexWriteRow>(sql`
     select distinct on (s.trace_id, s.span_id, c.chunk_id)
            s.seq, s.trace_id, s.span_id, s.step_kind, s.service_name, c.chunk_id,
            (extract(epoch from s.ended_at) * 1000000)::float8 as at,
@@ -716,20 +830,9 @@ async function loadIndexEvents(
       r.step_kind === "upsert"
         ? chunkSpans.get(`${r.trace_id}\0${r.chunk_id}`)
         : undefined;
-    const own = r.source_id !== null;
-    const merged =
-      r.step_kind === "delete"
-        ? { id: null, version: null, hash: null }
-        : own
-          ? { id: r.source_id, version: r.source_version, hash: r.source_hash }
-          : {
-              id: known?.source_id ?? null,
-              version: known?.source_version ?? null,
-              hash: known?.source_hash ?? null,
-            };
+    const merged = mergedSourceKeys(r, known);
     const key = r.chunk_id;
-    const op: IndexEvt["op"] =
-      r.step_kind === "delete" ? "delete" : seen.has(key) ? "update" : "insert";
+    const op = indexOpOf(r.step_kind, seen.has(key));
     if (op !== "delete") seen.add(key);
     push({
       seq: Number(r.seq),
@@ -775,6 +878,91 @@ async function loadFirstObserved(
   return out;
 }
 
+/** The pipeline source events of documents: their parses and deletes (`ingest.*` steps with `step_source_id`). */
+async function loadDocumentSourceEvents(
+  tx: TenantTx,
+  chain: LedgerContext,
+  list: SQL,
+): Promise<SourceEvt[]> {
+  const base = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}`;
+  const rows = await tx.execute<{
+    seq: number;
+    step_kind: string;
+    service_name: string | null;
+    source_id: string;
+    at: number;
+    hash: string | null;
+    version: string | null;
+  }>(sql`
+    select distinct on (s.trace_id, s.span_id)
+           s.seq, s.step_kind, s.service_name, s.step_source_id as source_id,
+           (extract(epoch from s.ended_at) * 1000000)::float8 as at,
+           s.step_version_hash as hash, s.step_version_label as version
+    from span s
+    where ${base} and s.step_kind in ('parse', 'delete') and s.status <> 'error'
+      and s.step_source_id in (${list})
+      and (s.step_kind = 'parse' or not exists (select 1 from span_chunk c where c.span_id = s.id))
+    order by s.trace_id, s.span_id, s.seq desc`);
+  const events: SourceEvt[] = [];
+  for (const r of rows) {
+    const del = r.step_kind === "delete";
+    if (!del && r.hash === null && r.version === null) continue;
+    events.push({
+      seq: Number(r.seq),
+      sourceName: r.service_name ?? "",
+      sourceId: boundKey(r.source_id),
+      kind: "document",
+      op: del ? "delete" : "update",
+      resync: false,
+      origin: "pipeline",
+      level: !del && r.hash !== null ? "N2" : "N1",
+      observedAt: r.at,
+      windowStart: r.at,
+      sourceHash: del ? null : r.hash,
+      version: del ? null : r.version,
+    });
+  }
+  return events;
+}
+
+/** The pipeline source events of records: their writes (`data.write` spans with an output record ref). */
+async function loadRecordSourceEvents(
+  tx: TenantTx,
+  chain: LedgerContext,
+  list: SQL,
+): Promise<SourceEvt[]> {
+  const rows = await tx.execute<{
+    seq: number;
+    service_name: string | null;
+    ref: string;
+    at: number;
+    version: string | null;
+  }>(sql`
+    select distinct on (s.trace_id, s.span_id, r.artifact_ref)
+           s.seq, s.service_name, r.artifact_ref as ref,
+           (extract(epoch from s.ended_at) * 1000000)::float8 as at, r.version_label as version
+    from span_artifact_ref r join span s on s.id = r.span_id
+    where r.tenant_id = ${chain.tenantId} and r.project_id = ${chain.projectId}
+      and r.environment_id = ${chain.environmentId} and r.artifact_kind = 'record'
+      and r.direction = 'output' and r.artifact_ref in (${list})
+      and s.obs_kind = 'record_write' and s.status <> 'error'
+    order by s.trace_id, s.span_id, r.artifact_ref, s.seq desc`);
+  return rows.map((r) => ({
+    seq: Number(r.seq),
+    sourceName: r.service_name ?? "",
+    sourceId: r.ref,
+    kind: "record",
+    op: "update",
+    resync: false,
+    origin: "pipeline",
+    level: "N1",
+    observedAt: r.at,
+    windowStart: r.at,
+    sourceHash: null,
+    version: r.version,
+  }));
+}
+
 /**
  * The source events of these source keys and kind: observer events (`obs_kind = 'source_event'`)
  * the reads and deletes of the ingest steps (`step_source_id`) and the
@@ -802,79 +990,12 @@ async function loadSourceEvents(
     bySource.set(name, events);
     out.set(e.sourceId, bySource);
   };
-  const base = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}`;
   if (!hasS10) return out;
-  if (kind === "document") {
-    const rows = await tx.execute<{
-      seq: number;
-      step_kind: string;
-      service_name: string | null;
-      source_id: string;
-      at: number;
-      hash: string | null;
-      version: string | null;
-    }>(sql`
-      select distinct on (s.trace_id, s.span_id)
-             s.seq, s.step_kind, s.service_name, s.step_source_id as source_id,
-             (extract(epoch from s.ended_at) * 1000000)::float8 as at,
-             s.step_version_hash as hash, s.step_version_label as version
-      from span s
-      where ${base} and s.step_kind in ('parse', 'delete') and s.status <> 'error'
-        and s.step_source_id in (${list})
-        and (s.step_kind = 'parse' or not exists (select 1 from span_chunk c where c.span_id = s.id))
-      order by s.trace_id, s.span_id, s.seq desc`);
-    for (const r of rows) {
-      const del = r.step_kind === "delete";
-      if (!del && r.hash === null && r.version === null) continue;
-      push({
-        seq: Number(r.seq),
-        sourceName: r.service_name ?? "",
-        sourceId: boundKey(r.source_id),
-        kind,
-        op: del ? "delete" : "update",
-        resync: false,
-        origin: "pipeline",
-        level: !del && r.hash !== null ? "N2" : "N1",
-        observedAt: r.at,
-        windowStart: r.at,
-        sourceHash: del ? null : r.hash,
-        version: del ? null : r.version,
-      });
-    }
-    return out;
-  }
-  const rows = await tx.execute<{
-    seq: number;
-    service_name: string | null;
-    ref: string;
-    at: number;
-    version: string | null;
-  }>(sql`
-    select distinct on (s.trace_id, s.span_id, r.artifact_ref)
-           s.seq, s.service_name, r.artifact_ref as ref,
-           (extract(epoch from s.ended_at) * 1000000)::float8 as at, r.version_label as version
-    from span_artifact_ref r join span s on s.id = r.span_id
-    where r.tenant_id = ${chain.tenantId} and r.project_id = ${chain.projectId}
-      and r.environment_id = ${chain.environmentId} and r.artifact_kind = 'record'
-      and r.direction = 'output' and r.artifact_ref in (${list})
-      and s.obs_kind = 'record_write' and s.status <> 'error'
-    order by s.trace_id, s.span_id, r.artifact_ref, s.seq desc`);
-  for (const r of rows) {
-    push({
-      seq: Number(r.seq),
-      sourceName: r.service_name ?? "",
-      sourceId: r.ref,
-      kind,
-      op: "update",
-      resync: false,
-      origin: "pipeline",
-      level: "N1",
-      observedAt: r.at,
-      windowStart: r.at,
-      sourceHash: null,
-      version: r.version,
-    });
-  }
+  const events =
+    kind === "document"
+      ? await loadDocumentSourceEvents(tx, chain, list)
+      : await loadRecordSourceEvents(tx, chain, list);
+  for (const e of events) push(e);
   return out;
 }
 
@@ -1036,6 +1157,18 @@ function unlockedBy(
 const isoOfMicros = (t: number): string =>
   new Date(Math.round(t / 1000)).toISOString();
 
+/** The version and hash that a source event publishes (none for a delete, no hash at level N1). */
+function publishedOf(e: SourceEvt): {
+  version: string | null;
+  hash: string | null;
+} {
+  const deleted = e.op === "delete";
+  return {
+    version: deleted ? null : e.version,
+    hash: deleted || e.level === "N1" ? null : e.sourceHash,
+  };
+}
+
 /** The newest source event as `LatestSource`; null when the source was never observed. */
 function latestOf(
   versionFacts: VersionFacts | null,
@@ -1043,10 +1176,11 @@ function latestOf(
 ): LatestSource | null {
   if (e === null) return null;
   const deleted = e.op === "delete";
+  const published = publishedOf(e);
   return {
-    version: deleted ? null : e.version,
+    version: published.version,
     versionFacts,
-    hash: deleted || e.level === "N1" ? null : e.sourceHash,
+    hash: published.hash,
     observedAt: isoOfMicros(e.observedAt),
     deleted,
     level: e.level,
@@ -1061,6 +1195,7 @@ export function toItemLineage(
   looksUp: boolean,
 ): ItemLineage {
   const v = ev.verdict;
+  const latestPublished = ev.latest === null ? null : publishedOf(ev.latest);
   if (C6_REASON_STATE[v.sourceReasonCode] !== v.sourceState) {
     throw new Error(
       `lineage: reason ${v.sourceReasonCode} does not give state ${v.sourceState}`,
@@ -1089,15 +1224,10 @@ export function toItemLineage(
     hashOrigin: v.hashOrigin,
     versionsLookedUp: looksUp,
     latest: latestOf(
-      ev.latest === null
+      latestPublished === null
         ? null
         : versionFacts(
-            versionKey(
-              ev.latest.op === "delete" ? null : ev.latest.version,
-              ev.latest.op === "delete" || ev.latest.level === "N1"
-                ? null
-                : ev.latest.sourceHash,
-            ),
+            versionKey(latestPublished.version, latestPublished.hash),
           ),
       ev.latest,
     ),

@@ -253,6 +253,15 @@ function dbCall(a: Attributes, failed: boolean): Call {
   };
 }
 
+/** The MCP server that sends a request to the client: the service of the CLIENT span, unless it is `unknown_service*`. */
+function senderOf(
+  side: "client" | "server",
+  service: string | undefined,
+): string | undefined {
+  if (side !== "client" || service === undefined) return undefined;
+  return service.startsWith("unknown_service") ? undefined : service;
+}
+
 /**
  * An MCP call of any method but `tools/call` (that one is a tool call). The server is the `service.name` of a server
  * span; a client span names its server by address.
@@ -267,11 +276,7 @@ function mcpCall(
   const service = nonEmpty(s.serviceName);
   // A request the server makes to the client: the process that sends it (the CLIENT span) is the MCP server.
   const serverName = SERVER_TO_CLIENT_METHODS.has(method)
-    ? side === "client" && service !== undefined
-      ? service.startsWith("unknown_service")
-        ? undefined
-        : service
-      : undefined
+    ? senderOf(side, service)
     : serverOf(a, s);
   const resource = str(a, CALL_TARGET);
   const declared = declaredOf(a);
