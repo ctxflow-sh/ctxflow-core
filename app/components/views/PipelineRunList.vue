@@ -26,7 +26,7 @@ const nameOf = (r: PipelineRunSummary) =>
 const duration = (r: PipelineRunSummary): string =>
   r.open || r.endedAt === null
     ? "open"
-    : (formatSpan(r.startedAt, r.endedAt) ?? "open");
+    : (formatSpan(r.startedAt, r.endedAt) ?? "n/a");
 /** Failed wins over open: a failed step is what the reader needs first. */
 function statusOf(r: PipelineRunSummary) {
   if (r.status === "failed") {

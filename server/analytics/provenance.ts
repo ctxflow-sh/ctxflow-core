@@ -890,13 +890,20 @@ function foldExpandedOverCap(d: Draft): void {
   }
 }
 
-/** At most `MAX_PROVENANCE_NODES` nodes: the structure (artifacts, groups, steps) nearest to the start first, then the turns that read it (a turn is a leaf: it never pushes a step out). */
-function capNodes(d: Draft): void {
+/**
+ * At most `MAX_PROVENANCE_NODES` nodes: the structure (artifacts, groups, steps) nearest to the start
+ * first, then the turns that read it (a turn is a leaf: it never pushes a step out). The turn of the
+ * item the graph starts from (`own`) is never cut.
+ */
+function capNodes(d: Draft, own: string | null): void {
   foldExpandedOverCap(d);
-  const leaf = (n: ProvenanceNode): number => (n.type === "turn" ? 1 : 0);
+  const rank = (n: ProvenanceNode): number => {
+    if (n.id === own) return 0;
+    return n.type === "turn" ? 2 : 1;
+  };
   const kept = new Set(
     [...d.nodes.values()]
-      .sort((a, b) => leaf(a) - leaf(b) || compareNodes(a, b))
+      .sort((a, b) => rank(a) - rank(b) || compareNodes(a, b))
       .slice(0, MAX_PROVENANCE_NODES)
       .map((n) => n.id),
   );
@@ -1659,7 +1666,7 @@ export async function readProvenance(
   groupSiblings(draft, query.expand ?? []);
   const grouped = draft.nodes.size;
   pruneToStart(draft);
-  capNodes(draft);
+  capNodes(draft, resolved.itemTurn?.id ?? null);
   const nodesCut = grouped - draft.nodes.size + resolved.startsCut;
   return {
     direction,

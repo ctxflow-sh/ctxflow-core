@@ -8,6 +8,9 @@
  *   `delete`) or by `ctxflow.data.operation` of `write`, `update` or `delete` on a span that lists records. Its
  *   `step_kind` is that operation (`data-write` for the record write); a step with neither is `generic`.
  *   An ingest span is a step only if it also has `ctxflow.step.name`.
+ * - A **block** is the span of a `pipeline()` block with no step: `ctxflow.pipeline.operation` is `block`. Its
+ *   `step_kind` is `pipeline` (unless it also names an ingest or data operation) and its `step_attempt` is
+ *   `ctxflow.pipeline.attempt`. It is not a step and not a lineage span: it names no artifacts.
  */
 import type { span, spanArtifactPair, spanArtifactRef } from "../db/schema";
 import { parseDeclaredOperation } from "../../shared/operation-access";
@@ -24,7 +27,10 @@ import {
   INGEST_OPERATION,
   IngestOperation,
   PIPELINE_ID,
+  PIPELINE_ATTEMPT,
   PIPELINE_NAME,
+  PIPELINE_OPERATION,
+  PipelineOperation,
   PIPELINE_PARENT_ID,
   SOURCE_HASH,
   SOURCE_ID,
@@ -234,6 +240,9 @@ function pipelineOf(a: Attributes): {
   };
 }
 
+/** `step_kind` of the span of a pipeline block. */
+export const BLOCK_KIND = "pipeline";
+
 /** `ctxflow.data.operation` that marks a write. */
 const WRITES: ReadonlySet<string> = new Set(["write", "update", "delete"]);
 
@@ -283,6 +292,25 @@ function pairRowsOf(shape: StepShape | undefined): ArtifactPairRow[] {
   return [...pairs.values()];
 }
 
+/** The `step_kind`: the operation of a lineage span or `generic`, else `pipeline` for a block. */
+function kindOf(shape: StepShape | undefined, isBlock: boolean): string | null {
+  if (shape !== undefined) return shape.kind;
+  return isBlock ? BLOCK_KIND : null;
+}
+
+/** Whether the span is a pipeline block, and its attempt: `ctxflow.pipeline.attempt` for a block, else `ctxflow.step.attempt`. */
+function blockOrStepAttempt(a: Attributes): {
+  isBlock: boolean;
+  attempt?: number;
+  ignored: string[];
+} {
+  const isBlock = a.string(PIPELINE_OPERATION) === PipelineOperation.BLOCK;
+  return {
+    isBlock,
+    ...attemptOf(a, isBlock ? PIPELINE_ATTEMPT : undefined),
+  };
+}
+
 /**
  * The step, pipeline and lineage columns of a span, with its artifact rows. `statusCode` is the OTLP status of the span.
  */
@@ -298,7 +326,7 @@ export function unpackStep(a: Attributes, statusCode: number): Unpacked {
   const isRecordWrite =
     records !== null && declaredOp !== undefined && WRITES.has(declaredOp);
   const failed = statusCode === STATUS_ERROR;
-  const { attempt, ignored: attemptIgnored } = attemptOf(a);
+  const { isBlock, attempt, ignored: attemptIgnored } = blockOrStepAttempt(a);
 
   let shape: StepShape | undefined;
   if (ingestOp !== undefined) shape = ingestShape(ingestOp, a);
@@ -314,7 +342,7 @@ export function unpackStep(a: Attributes, statusCode: number): Unpacked {
   const own = (key: string): string | null => (isStep ? text(a, key) : null);
   return {
     columns: {
-      stepKind: orNull(shape?.kind),
+      stepKind: kindOf(shape, isBlock),
       stepName: stepName === undefined ? null : boundName(stepName),
       stepAttempt: orNull(attempt),
       stepDerivation: orNull(shape?.derivation),

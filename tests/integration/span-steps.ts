@@ -35,7 +35,7 @@ export async function stepsOf(
         s.step_truncated as truncated, s.step_ignored as ignored, s.started_at
       from span s
       where s.tenant_id = ${tenant.tenantId} and s.project_id = ${tenant.projectId}
-        and s.environment_id = ${tenant.environmentId} and s.step_kind is not null
+        and s.environment_id = ${tenant.environmentId} and s.step_kind is not null and s.step_kind <> 'pipeline'
       order by s.trace_id, s.span_id, s.seq desc) x
     order by trace_ref, started_at, span_ref`;
   return rows.map(({ truncated, ignored, ...step }) => ({

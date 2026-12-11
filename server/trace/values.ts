@@ -124,17 +124,18 @@ export const boundName = (name: string): string =>
 const MAX_ATTEMPT = 2_147_483_647;
 
 /**
- * `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number
+ * `ctxflow.step.attempt` (or `key`, the attempt of a pipeline block) when it is a whole number from 1 that fits the column. A whole number
  * above the column range is not stored and its key is reported in `ignored`.
  */
-export function attemptOf(a: Attributes): {
+export function attemptOf(
+  a: Attributes,
+  key: string = STEP_ATTEMPT,
+): {
   attempt?: number;
   ignored: string[];
 } {
-  const n = a.number(STEP_ATTEMPT);
+  const n = a.number(key);
   if (n === undefined || !Number.isSafeInteger(n) || n < 1)
     return { ignored: [] };
-  return n > MAX_ATTEMPT
-    ? { ignored: [STEP_ATTEMPT] }
-    : { attempt: n, ignored: [] };
+  return n > MAX_ATTEMPT ? { ignored: [key] } : { attempt: n, ignored: [] };
 }

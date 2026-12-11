@@ -18,6 +18,7 @@ import {
   SOURCE_VERSION,
 } from "../semconv/generated";
 import { latestVersionOf } from "../trace/sql";
+import { BLOCK_KIND } from "../trace/unpack-step";
 import type { TenantTx } from "../utils/tenant";
 
 /** `<alias>.tenant_id = ... and project_id = ... and environment_id = ...`: the chain key of a table of the statement. */
@@ -288,45 +289,21 @@ export function supersededSteps(
   return out;
 }
 
-/** The columns of a carrier that the run-root rule reads. */
-type RootCarrier = Pick<
-  StepRow,
-  | "trace_id"
-  | "span_id"
-  | "parent_span_id"
-  | "is_step"
-  | "status"
-  | "started_text"
->;
-
 /**
- * The failed run spans of one run that no later attempt took over. A run span is a carrier that is
- * not a step and whose parent is not a carrier of the same run in its trace (the span of the
- * `pipeline` block: a handled error of a span inside it is not a failure of the run). The run id may
- * be reused by a later attempt: a failed run span is taken over by a run span of the same run that
- * started later. `carriers` are all the carriers of the one run.
+ * The failed blocks of one run that count: the blocks (`step_kind = 'pipeline'`, the span of a `pipeline()`
+ * block) of the run with the highest attempt, that ended in error. A block with no attempt is attempt 1.
+ * Blocks of the same attempt are parts of one execution (a run split across processes): any failed part
+ * fails it. A higher attempt replaces the earlier ones. `carriers` are all the carriers of the one run.
  */
-export function failedRunSpans<T extends RootCarrier>(
-  carriers: readonly T[],
-): T[] {
-  const ids = new Set(carriers.map((c) => `${c.trace_id}\0${c.span_id}`));
-  const roots = carriers.filter(
-    (c) =>
-      !c.is_step &&
-      (c.parent_span_id === null ||
-        !ids.has(`${c.trace_id}\0${c.parent_span_id}`)),
-  );
-  return roots.filter(
-    (r) =>
-      r.status === "error" &&
-      !roots.some(
-        (o) =>
-          o !== r &&
-          o.started_text !== null &&
-          r.started_text !== null &&
-          o.started_text > r.started_text,
-      ),
-  );
+export function failedBlocks(
+  carriers: readonly Pick<StepRow, "step_kind" | "step_attempt" | "status">[],
+): number {
+  const blocks = carriers.filter((c) => c.step_kind === BLOCK_KIND);
+  const attemptOf = (c: { step_attempt: number | null }): number =>
+    c.step_attempt ?? 1;
+  const latest = Math.max(1, ...blocks.map(attemptOf));
+  return blocks.filter((c) => attemptOf(c) === latest && c.status === "error")
+    .length;
 }
 
 /** The steps whose artifacts the retry and omission rules need: each failed step and the steps of its name in its run. */
