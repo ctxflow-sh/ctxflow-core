@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type postgres from "postgres";
 import { inject } from "vitest";
@@ -109,31 +109,7 @@ function fixtureRequests(file: string): unknown[] {
   ) as unknown[];
 }
 
-type SpanList = { name: string }[];
-
-/**
- * Renames the `ingest.*` spans of an OTLP/JSON request in place, so the ledger keeps them (the
- * span counts of the parity) but the normalizer no longer reads them as the pipeline's events.
- */
-function hideIngestSpans(body: unknown): void {
-  if (typeof body !== "object" || body === null) return;
-  const request = body as {
-    resourceSpans?: { scopeSpans?: { spans?: SpanList }[] }[];
-  };
-  for (const rs of request.resourceSpans ?? []) {
-    for (const ss of rs.scopeSpans ?? []) {
-      for (const sp of ss.spans ?? []) {
-        if (sp.name.startsWith("ingest.")) sp.name = `legacy-${sp.name}`;
-      }
-    }
-  }
-}
-
-/**
- * Seeds an environment, posts every request of a spike fixture (the span projection runs in the request). With
- * `observe`, it also posts the observer events of the spike (`<name>.observe.otlp.json.gz`: the
- * `index.change` and `source.version` spans, M12 T8).
- */
+/** Seeds an environment and posts every request of a spike fixture. */
 export async function ingestFixture(
   admin: postgres.Sql,
   server: Pick<RunningServer, "baseUrl">,
@@ -147,8 +123,6 @@ export async function ingestFixture(
 
 /** Options of {@link ingestFixture}. */
 export interface IngestOptions {
-  observe?: boolean;
-  pipeline?: boolean;
   /** Changes each request body in place before it is posted. */
   transform?: (body: unknown) => void;
 }
@@ -161,24 +135,11 @@ export async function ingestFixtureInto(
   name: string,
   options: IngestOptions = {},
 ): Promise<void> {
-  const files = [`${name}.otlp.json.gz`];
-  const observe = `${name}.observe.otlp.json.gz`;
-  // A database without observer events (the SQL-API spike has none) has no such file.
-  if (options.observe === true && existsSync(fixtureUrl(observe))) {
-    files.push(observe);
-  }
-  for (const file of files) {
-    for (const body of fixtureRequests(file)) {
-      // Unless `pipeline` is set, the scenario is an environment whose ingestion is not
-      // instrumented. The `ingest.*` spans of the spike would be the pipeline's own view of the
-      // same index and, as pipeline events win over the observer's (ADR-013), they would replace
-      // the observer figures under test. They stay in the ledger, renamed.
-      if (options.pipeline !== true) hideIngestSpans(body);
-      options.transform?.(body);
-      const res = await postTraces(server, tenant.secret, body);
-      if (res.status !== 200) {
-        throw new Error(`POST /v1/traces -> ${res.status}`);
-      }
+  for (const body of fixtureRequests(`${name}.otlp.json.gz`)) {
+    options.transform?.(body);
+    const res = await postTraces(server, tenant.secret, body);
+    if (res.status !== 200) {
+      throw new Error(`POST /v1/traces -> ${res.status}`);
     }
   }
 }
