@@ -62,7 +62,9 @@ export type OmissionCounts = Record<OmissionKind, number | null>;
 
 /**
  * Response of `GET .../conversations/issue-counts`: of the `conversations` the filters match,
- * how many have at least one omission of each kind (null for a kind that is not available).
+ * how many have at least one omission of each kind. A count is null for a kind that is not
+ * available (it is then in `unavailable`) and for `stale_context`, which has no per-conversation
+ * count: its list (`?issue=stale`) is the exact answer.
  */
 export interface IssueCounts {
   conversations: number;

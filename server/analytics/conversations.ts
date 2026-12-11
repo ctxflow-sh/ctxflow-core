@@ -21,7 +21,6 @@ import {
   OMISSION_KINDS,
   type Omission,
   type OmissionKind,
-  type UnavailableOmissionKind,
 } from "#shared/omissions";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
@@ -534,8 +533,8 @@ const countRow = z.object({ kind: z.string(), n: z.coerce.number() });
  * Of the conversations that match `query` (the list filters, no page, no kind), how many have at
  * least one omission of each kind. The counts of `no_retrieval`, `tool_failed` and `retrieval_failed`
  * come from the turns of the range in SQL (a conversation is the conversation key on the activity
- * spans of the trace of its turns); `stale_context` is not counted per conversation and is listed
- * as unavailable. A kind the environment cannot compute is null, never 0.
+ * spans of the trace of its turns); `stale_context` is not counted per conversation (it needs the
+ * lineage of every item): it is available or not, and `?issue=stale` lists it exactly. A kind the environment cannot compute is null, never 0.
  */
 export async function conversationIssueCounts(
   tx: TenantTx,
@@ -546,12 +545,7 @@ export async function conversationIssueCounts(
     tx,
     chain,
   );
-  const stale: UnavailableOmissionKind = {
-    kind: "stale_context",
-    reason:
-      "Stale context is not counted per conversation: see the Usage page for its total",
-    unlockedBy: null,
-  };
+  // `stale_context` has no per-conversation count: its chip opens the exact list.
   const countable: OmissionKind[] = kinds.filter((k) => k !== "stale_context");
   const [total] = await tx.execute(
     sql`select count(*)::int as n from (${candidatesSql(chain, query)}) c`,
@@ -584,9 +578,6 @@ export async function conversationIssueCounts(
   return {
     conversations,
     byKind: omissionCountsOf(have, counts),
-    unavailable: [
-      ...unavailable.filter((u) => u.kind !== "stale_context"),
-      stale,
-    ],
+    unavailable,
   };
 }
