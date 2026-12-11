@@ -7,7 +7,6 @@ import {
   ingestFixture,
   postTraces,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import {
@@ -298,7 +297,6 @@ async function seedCatalog(label = "catalog"): Promise<CatalogSeed> {
   for (const body of bodies) {
     expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
   }
-  await waitNormalized(admin, tenant);
   return { tenant };
 }
 
@@ -484,7 +482,6 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
       }
     }
     expect((await postTraces(server, t.secret, body)).status).toBe(200);
-    await waitNormalized(admin, t);
   }
 
   async function lineage() {

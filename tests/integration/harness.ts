@@ -7,8 +7,6 @@ import { AUTH_SECRET, seedTenant, type Tenant } from "./seed.ts";
 
 export type { RunningServer };
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 /** Starts the built server (`.output`) as the app role against the integration database. */
 export function startServer(
   extraEnv: Readonly<Record<string, string>> = {},
@@ -32,54 +30,8 @@ export function postTraces(
   });
 }
 
-/**
- * Waits, polling until `timeoutMs`, for the normalizer cursor of the environment to reach the head
- * of its ledger (the run is a background job of the server, not part of the response).
- */
-export async function waitNormalized(
-  admin: postgres.Sql,
-  tenant: Tenant,
-  timeoutMs = 90_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const { head, cursor } = await normalizeState(admin, tenant);
-    if (head != null && head === cursor) return;
-    if (Date.now() > deadline) {
-      throw new Error(
-        `normalizer did not reach the ledger head: head=${head} cursor=${cursor}`,
-      );
-    }
-    await sleep(250);
-  }
-}
-
-/** True when the normalizer cursor of the environment is at the head of its ledger. */
-export async function isNormalized(
-  admin: postgres.Sql,
-  tenant: Tenant,
-): Promise<boolean> {
-  const { head, cursor } = await normalizeState(admin, tenant);
-  return head != null && head === cursor;
-}
-
-/** The ledger head and the normalizer cursor of the environment. */
-async function normalizeState(
-  admin: postgres.Sql,
-  tenant: Tenant,
-): Promise<{ head: string | null; cursor: string | null }> {
-  const [row] = await admin<{ head: string | null; cursor: string | null }[]>`
-    select
-      (select max(seq) from evidence_event where tenant_id = ${tenant.tenantId}
-        and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId})::text as head,
-      (select last_seq from normalize_cursor where tenant_id = ${tenant.tenantId}
-        and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId})::text as cursor`;
-  return { head: row?.head ?? null, cursor: row?.cursor ?? null };
-}
-
 /** The scheduled tasks of `nitro.scheduledTasks` that a test can run on demand. */
-export type SweepTask =
-  "normalize:sweep" | "text:sweep" | "purge:sweep" | "ledger:sweep";
+export type SweepTask = "text:sweep" | "purge:sweep" | "ledger:sweep";
 
 /**
  * Runs the scheduled task `name` now (test-build route, `server/test-build/run-task-route.ts`), until
@@ -178,7 +130,7 @@ function hideIngestSpans(body: unknown): void {
 }
 
 /**
- * Seeds an environment, posts every request of a spike fixture and waits for the normalizer. With
+ * Seeds an environment, posts every request of a spike fixture (the span projection runs in the request). With
  * `observe`, it also posts the observer events of the spike (`<name>.observe.otlp.json.gz`: the
  * `index.change` and `source.version` spans, M12 T8).
  */
@@ -201,7 +153,7 @@ export interface IngestOptions {
   transform?: (body: unknown) => void;
 }
 
-/** Posts the fixture `name` with the key of an existing tenant (or environment) and waits for the normalizer. */
+/** Posts the fixture `name` with the key of an existing tenant (or environment) */
 export async function ingestFixtureInto(
   admin: postgres.Sql,
   server: Pick<RunningServer, "baseUrl">,
@@ -229,41 +181,4 @@ export async function ingestFixtureInto(
       }
     }
   }
-  await waitNormalized(admin, tenant);
-}
-
-/**
- * Same steps as `resetNormalization` (`server/normalize/reset.ts`; the tests cannot import server
- * code): lock the cursor row (creating it if missing), delete the derived rows children first,
- * and zero the cursor with its error state.
- */
-export async function resetDerived(
-  admin: postgres.Sql,
-  t: Tenant,
-): Promise<void> {
-  const env = t.environmentId;
-  await admin.begin(async (tx) => {
-    await tx`insert into normalize_cursor (tenant_id, project_id, environment_id)
-      values (${t.tenantId}, ${t.projectId}, ${env}) on conflict do nothing`;
-    await tx`select last_seq from normalize_cursor where environment_id = ${env} for update`;
-    await tx`delete from artifact_edge where environment_id = ${env}`;
-    await tx`delete from step where environment_id = ${env}`;
-    await tx`delete from pipeline where environment_id = ${env}`;
-    await tx`delete from artifact_version where environment_id = ${env}`;
-    await tx`delete from artifact where environment_id = ${env}`;
-    await tx`delete from index_event where environment_id = ${env}`;
-    await tx`delete from source_event where environment_id = ${env}`;
-    await tx`delete from context_item where environment_id = ${env}`;
-    await tx`delete from tool_call where environment_id = ${env}`;
-    await tx`delete from turn where environment_id = ${env}`;
-    await tx`delete from conversation where environment_id = ${env}`;
-    await tx`delete from signal_contribution where environment_id = ${env}`;
-    await tx`delete from environment_signal where environment_id = ${env}`;
-    await tx`delete from principal where environment_id = ${env}`;
-    await tx`delete from agent where environment_id = ${env}`;
-    await tx`delete from evidence_link where environment_id = ${env}`;
-    await tx`delete from normalize_skipped where environment_id = ${env}`;
-    await tx`update normalize_cursor set last_seq = 0, updated_at = now(), attempts = 0,
-      last_error = null, failed_at = null, retry_at = null where environment_id = ${env}`;
-  });
 }

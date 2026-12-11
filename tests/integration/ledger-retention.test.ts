@@ -73,7 +73,7 @@ async function expectChainVerifies(
 
 describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
   it("deletes what is older than the retention, keeps the rest and verifies from the floor", async () => {
-    // Batch 1 arrives and is normalized, then it is moved back ten days (rows and text of the same
+    // Batch 1 arrives, then it is moved back ten days (rows and text of the same
     // UTC day, so its resources and scopes stay in the day of its spans).
     const tenant = await ingestFixture(admin, server, "ctxobs", {
       observe: true,
@@ -100,7 +100,7 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
     const oldSeq = Number(boundary.seq);
     const oldTraces = (
       await admin<{ trace_id: string }[]>`
-        select trace_id from turn where environment_id = ${env}`
+        select distinct trace_id from span where environment_id = ${env}`
     ).map((r) => r.trace_id);
     expect(oldTraces.length).toBeGreaterThan(1);
     // One old trace is sent again today: its turn crosses the cut (evidence on both sides), so its
@@ -139,10 +139,10 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
     const [head] = await admin<{ seq: string; hash: string }[]>`
       select seq::text, hash from evidence_chain_head where environment_id = ${env}`;
     const newRows = await count("evidence_event", `and seq > ${oldSeq}`);
-    const turnsOfNew = (
+    const tracesOfNew = (
       await admin<{ n: string }[]>`
-        select count(*)::text as n from turn where environment_id = ${env}
-          and trace_id <> all (${purged})`
+        select count(distinct trace_id)::text as n from span where environment_id = ${env}
+          and seq > ${oldSeq}`
     )[0]?.n;
     const textNew = await count("span_text", `and seq > ${oldSeq}`);
     const projNew = await count("span", `and seq > ${oldSeq}`);
@@ -188,69 +188,30 @@ describe("ledger retention (ADR-021): the scheduled ledger:sweep", () => {
     expect(await count("span", `and seq <= ${oldSeq}`)).toBe(0);
     expect(await count("span_text")).toBe(textNew);
     expect(await count("span")).toBe(projNew);
-    // Derived: the turns of batch 1 and their lineage are gone, those of batch 2 stay, and so
-    // does the turn of the crossing trace (it still has evidence on the new side).
+    // Read model: the spans of the traces of batch 1 are gone, those of batch 2 stay, and so do
+    // the spans of the crossing trace (sent again after the cut, so it has spans on the new side).
     const oldLeft = await admin<{ n: string }[]>`
-      select count(*)::text as n from turn where environment_id = ${env}
+      select count(*)::text as n from span where environment_id = ${env}
         and trace_id = any (${purged})`;
     expect(oldLeft[0]?.n).toBe("0");
     const newLeft = await admin<{ n: string }[]>`
-      select count(*)::text as n from turn where environment_id = ${env}
-        and trace_id <> all (${purged})`;
-    expect(newLeft[0]?.n).toBe(turnsOfNew);
-    expect(await count("turn", `and trace_id = '${crossing}'`)).toBe(1);
-    // The crossing turn still lists evidence below the floor, so the path under test is real.
-    expect(
-      await count(
-        "turn",
-        `and trace_id = '${crossing}' and evidence_ids[1] <= ${oldSeq}`,
-      ),
-    ).toBe(1);
-    for (const table of [
-      "evidence_link",
-      "normalize_skipped",
-      "span_text",
-      "span",
-    ]) {
-      expect(await count(table, `and seq <= ${oldSeq}`)).toBe(0);
-    }
-    for (const table of [
-      "turn",
-      "tool_call",
-      "context_item",
-      "call_operation",
-      "step",
-      "artifact_edge",
-      "index_event",
-      "source_event",
-    ]) {
+      select count(distinct trace_id)::text as n from span where environment_id = ${env}`;
+    expect(newLeft[0]?.n).toBe(tracesOfNew);
+    expect(await count("span", `and trace_id = '${crossing}'`)).toBeGreaterThan(
+      0,
+    );
+    // The child rows of a deleted span go with it.
+    for (const table of ["span_document", "span_chunk", "span_artifact_ref"]) {
       expect(
-        await count(
-          table,
-          `and cardinality(evidence_ids) > 0 and evidence_ids[cardinality(evidence_ids)] <= ${oldSeq}`,
-        ),
-      ).toBe(0);
+        (
+          await admin.unsafe<{ n: string }[]>(
+            `select count(*)::text as n from ${table} c where c.environment_id = $1
+              and not exists (select 1 from span s where s.id = c.span_id)`,
+            [env],
+          )
+        )[0]?.n,
+      ).toBe("0");
     }
-    // Aggregates keep only evidence that is left.
-    for (const table of ["agent", "principal", "conversation"]) {
-      expect(await count(table, `and first_seq <= ${oldSeq}`)).toBe(0);
-    }
-    // S9/S10 follow their links. S1-S6 follow their per-trace contributions: the crossing trace
-    // keeps its rows, so only those signals may still start below the floor (see the header of
-    // `server/retention/ledger.ts`).
-    expect(
-      await count(
-        "environment_signal",
-        `and first_seq <= ${oldSeq} and signal::text not in ('S1', 'S2', 'S3', 'S4', 'S5', 'S6')`,
-      ),
-    ).toBe(0);
-    expect(
-      await count(
-        "signal_contribution",
-        `and trace_id <> '${crossing}' and first_seq <= ${oldSeq}`,
-      ),
-    ).toBe(0);
-    expect(await count("agent")).toBeGreaterThan(0);
 
     // The floor is the last deleted event; the head did not move.
     const [floor] = await admin<

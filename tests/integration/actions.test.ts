@@ -4,7 +4,6 @@ import {
   getJson,
   postTraces,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import {
@@ -197,7 +196,6 @@ async function ingest(t: Tenant, bodies: unknown[]): Promise<void> {
   for (const body of bodies) {
     expect((await postTraces(server, t.secret, body)).status).toBe(200);
   }
-  await waitNormalized(admin, t);
   // Windows read the arrival of a span: make it the event time, as for spans that arrive as they end.
   await admin`update span set received_at = coalesce(started_at, received_at) where environment_id = ${t.environmentId}`;
 }

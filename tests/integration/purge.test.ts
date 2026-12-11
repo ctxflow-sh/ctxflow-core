@@ -9,7 +9,6 @@ import {
   sendJson,
   runTaskUntil,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import type {
@@ -38,7 +37,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-/** Posts one span with an input text, so the environment has `span_text` rows, and waits for the normalizer. */
+/** Posts one span with an input text, so the environment has `span_text` rows,. */
 async function ingestText(t: Tenant, spanId: string): Promise<void> {
   const res = await postTraces(server, t.secret, {
     resourceSpans: [
@@ -69,7 +68,6 @@ async function ingestText(t: Tenant, spanId: string): Promise<void> {
     ],
   });
   expect(res.status).toBe(200);
-  await waitNormalized(admin, t);
 }
 
 /**
@@ -146,8 +144,8 @@ describe("purge (ADR-021): delete an environment with data", () => {
       "evidence_event",
       "evidence_chain_head",
       "api_key",
-      "turn",
       "span",
+      "span_document",
       "span_text",
     ]) {
       expect(e1Before[table], table).toBeGreaterThan(0);

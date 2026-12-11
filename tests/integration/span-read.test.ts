@@ -1,5 +1,6 @@
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
+import { promisify } from "node:util";
 import postgres from "postgres";
 import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -7,12 +8,8 @@ import {
   getJson,
   getRaw,
   ingestFixture,
-  isNormalized,
   postTraces,
-  resetDerived,
-  runTaskUntil,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import {
@@ -27,6 +24,7 @@ import {
   requestBody,
   spanOf,
   stepSpan,
+  traceOf,
   toolSpan,
   type OtlpSpan,
   type PipelineSpan,
@@ -41,8 +39,10 @@ import type { EnvironmentCapabilities } from "../../shared/capabilities";
 import type {
   ConversationSummary,
   Page,
+  TurnDetail,
   TurnSummary,
 } from "../../shared/agent-read";
+import type { TraceDetail } from "../../shared/trace-read";
 import type { EnvironmentMetrics } from "../../shared/metrics";
 import type {
   OmissionKind,
@@ -109,50 +109,12 @@ const expected = JSON.parse(readFileSync(fixture("expected.json"), "utf8")) as {
   usage: Record<(typeof cases)[number], Usage>;
 };
 
-interface FixtureSpan {
-  traceId: string;
-  name: string;
-}
-
-/** Spans of an OTLP fixture (the requests of `<name>.otlp.json.gz`). */
-function fixtureSpans(name: string): FixtureSpan[] {
-  const requests = JSON.parse(
-    gunzipSync(readFileSync(fixture(`${name}.otlp.json.gz`))).toString("utf8"),
-  ) as {
-    resourceSpans: { scopeSpans: { spans: FixtureSpan[] }[] }[];
-  }[];
-  return requests.flatMap((r) =>
-    r.resourceSpans.flatMap((rs) => rs.scopeSpans.flatMap((ss) => ss.spans)),
-  );
-}
-
-/**
- * Traces with server-side activity but no `agent.turn` span (an MCP call that arrived without
- * the agent's trace context). The spike views count only `agent.turn` spans; the normalizer
- * synthesizes one turn on the root of such a trace (dedup rule 2).
- */
-function tracesWithoutTurnSpan(spans: FixtureSpan[]): number {
-  const withTurn = new Set(
-    spans.filter((s) => s.name === "agent.turn").map((s) => s.traceId),
-  );
-  return new Set(
-    spans
-      .filter(
-        (s) =>
-          !withTurn.has(s.traceId) &&
-          (s.name.startsWith("mcp.tool ") || s.name === "retrieval"),
-      )
-      .map((s) => s.traceId),
-  ).size;
-}
-
-/** Canonical counts of one environment. */
+/** Counts of one environment, from the `span` rows and their child rows. */
 async function counts(t: Tenant) {
   const [row] = await admin<
     {
       conversations: number;
       turns: number;
-      synthesized_turns: number;
       tool_calls: number;
       client: number;
       server: number;
@@ -161,19 +123,18 @@ async function counts(t: Tenant) {
     }[]
   >`
     select
-      (select count(*) from conversation where environment_id = ${t.environmentId})::int as conversations,
-      (select count(*) from turn where environment_id = ${t.environmentId} and method <> 'trace-root')::int as turns,
-      (select count(*) from turn where environment_id = ${t.environmentId} and method = 'trace-root')::int as synthesized_turns,
-      (select count(*) from tool_call where environment_id = ${t.environmentId})::int as tool_calls,
-      (select count(*) from tool_call where environment_id = ${t.environmentId} and side = 'client')::int as client,
-      (select count(*) from tool_call where environment_id = ${t.environmentId} and side = 'server')::int as server,
-      (select count(*) from context_item where environment_id = ${t.environmentId} and kind = 'chunk')::int as items,
-      (select count(*) from context_item where environment_id = ${t.environmentId} and kind = 'chunk' and declared_c1 is not null)::int as items_with_c1`;
+      (select count(distinct conversation_key) from span where environment_id = ${t.environmentId})::int as conversations,
+      (select count(distinct (trace_id, span_id)) from span where environment_id = ${t.environmentId} and turn_kind = 'agent')::int as turns,
+      (select count(distinct (trace_id, span_id)) from span where environment_id = ${t.environmentId} and tool_name is not null)::int as tool_calls,
+      (select count(distinct (trace_id, span_id)) from span where environment_id = ${t.environmentId} and tool_name is not null and tool_side = 'client')::int as client,
+      (select count(distinct (trace_id, span_id)) from span where environment_id = ${t.environmentId} and tool_name is not null and tool_side = 'server')::int as server,
+      (select count(*) from span_document where environment_id = ${t.environmentId} and kind = 'chunk')::int as items,
+      (select count(*) from span_document where environment_id = ${t.environmentId} and kind = 'chunk' and declared is not null)::int as items_with_c1`;
   if (row === undefined) throw new Error("no counts");
   return row;
 }
 
-describe("normalizer parity with the spike views (POST /v1/traces)", () => {
+describe("span read model parity with the spike views (POST /v1/traces)", () => {
   const tenants = new Map<string, Tenant>();
   beforeAll(async () => {
     for (const name of cases)
@@ -203,10 +164,6 @@ describe("normalizer parity with the spike views (POST /v1/traces)", () => {
       expect(got.conversations).toBe(want.conversations);
       // Turns that come from an `agent.turn` span are exactly the spike's turns ...
       expect(got.turns).toBe(want.turns);
-      // ... and the normalizer adds one synthesized turn per trace that has no turn span.
-      expect(got.synthesized_turns).toBe(
-        tracesWithoutTurnSpan(fixtureSpans(name)),
-      );
       expect(got.items).toBe(want.retrieved_chunks);
       expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
     });
@@ -413,14 +370,6 @@ function instrumentation(scope: string, spans: SpanSpec[]) {
 
 const IDENTITY = { "session.id": "dedup-session", "user.id": "dedup-user" };
 
-/** Two documents as `retrieval.documents.*` keys. */
-const documents = {
-  "retrieval.documents.0.document.id": "chunk-a",
-  "retrieval.documents.0.document.score": 0.9,
-  "retrieval.documents.1.document.id": "chunk-b",
-  "retrieval.documents.1.document.score": 0.7,
-};
-
 /**
  * The same turn, two search calls and one mail action, as `ctxflow-otel` emits it. The retrieval
  * span is under the server `mcp.tool` span (the shape of the spike).
@@ -508,309 +457,128 @@ const ctxflowSpans: SpanSpec[] = [
   },
 ];
 
-/** The same calls seen by an OpenInference instrumentation (AGENT, TOOL, RETRIEVER with documents). */
-const openInferenceSpans: SpanSpec[] = [
-  {
-    id: "0e00000000000001",
-    name: "agent",
-    kind: 1,
-    from: 20,
-    to: 9_980,
-    attrs: {
-      ...IDENTITY,
-      "openinference.span.kind": "AGENT",
-      "llm.token_count.prompt": 100,
-      "llm.token_count.completion": 20,
-    },
-  },
-  {
-    id: "0e00000000000002",
-    parent: "0e00000000000001",
-    name: "search_docs",
-    kind: 1,
-    from: 1_050,
-    to: 3_950,
-    attrs: { "openinference.span.kind": "TOOL", "tool.name": "search_docs" },
-  },
-  {
-    id: "0e00000000000003",
-    parent: "0e00000000000002",
-    name: "retrieve",
-    kind: 1,
-    from: 1_250,
-    to: 3_750,
-    attrs: {
-      "openinference.span.kind": "RETRIEVER",
-      "retrieval.documents.0.document.id": "chunk-a",
-      "retrieval.documents.0.document.score": 0.9,
-      "retrieval.documents.1.document.id": "chunk-b",
-      "retrieval.documents.1.document.score": 0.7,
-    },
-  },
-  {
-    id: "0e00000000000004",
-    parent: "0e00000000000001",
-    name: "send_email",
-    kind: 1,
-    from: 5_050,
-    to: 6_950,
-    attrs: { "openinference.span.kind": "TOOL", "tool.name": "send_email" },
-  },
-];
+const run = promisify(execFile);
+const apiOf = (t: Tenant) => `/api/environments/${t.environmentId}`;
 
-/** Canonical rows by natural key, without ids or timestamps: comparable across two builds. */
-async function snapshot(t: Tenant) {
-  const turns = await admin`
-    select trace_id, root_span_id, seq, tokens_in, tokens_out, status, closed, method, adapter, evidence_ids
-    from turn where environment_id = ${t.environmentId} order by trace_id, root_span_id`;
-  const toolCalls = await admin`
-    select t.trace_id, c.span_ref, c.tool_name, c.side, c.kind, c.status, c.pair_id, c.method, c.adapter, c.evidence_ids
-    from tool_call c join turn t on t.id = c.turn_id
-    where c.environment_id = ${t.environmentId} order by c.span_ref`;
-  const items = await admin`
-    select c.span_ref, i.rank, i.kind, i.item_ref, i.score, i.evidence_ids
-    from context_item i join tool_call c on c.id = i.tool_call_id
-    where i.environment_id = ${t.environmentId} order by c.span_ref, i.rank`;
-  return JSON.parse(JSON.stringify({ turns, toolCalls, items })) as unknown;
+/** The turns of one trace as the API reads them (`GET .../traces/:ref` links, then each turn). */
+async function traceTurns(
+  cookie: string,
+  t: Tenant,
+  traceId: string,
+): Promise<TurnDetail[]> {
+  const detail = await getJson<TraceDetail>(
+    server,
+    cookie,
+    `${apiOf(t)}/traces/${stableRef(t.environmentId, traceId)}`,
+  );
+  return Promise.all(
+    detail.links.turns.map((turn) =>
+      getJson<TurnDetail>(server, cookie, `${apiOf(t)}/turns/${turn.ref}`),
+    ),
+  );
 }
 
-/** Context items of the environment with the side of their tool call. */
-async function itemsOf(t: Tenant) {
-  return admin<
-    { tool_name: string; side: string; rank: number; item_ref: string }[]
-  >`
-    select c.tool_name, c.side, i.rank, i.item_ref from context_item i
-    join tool_call c on c.id = i.tool_call_id
-    where i.environment_id = ${t.environmentId} order by c.side, i.rank`;
-}
-
-describe("two dialects on the same turn (POST /v1/traces)", () => {
-  it("gives one turn, one tool call per side and call, items once; incremental equals rebuild", async () => {
-    const tenant = await seedTenant(admin, "dedup");
-    for (const body of [
-      instrumentation("ctxflow-otel", ctxflowSpans),
-      instrumentation(
-        "openinference.instrumentation.langchain",
-        openInferenceSpans,
+/** The tool calls of the turns as `name/side/kind`, sorted, and the items by call side, in rank order. */
+function callsAndItems(turns: TurnDetail[]) {
+  const calls = turns.flatMap((t) => t.toolCalls);
+  return {
+    calls: calls
+      .map((c) => ({ tool_name: c.toolName, side: c.side, kind: c.kind }))
+      .sort((x, y) =>
+        `${x.tool_name}/${x.side}`.localeCompare(`${y.tool_name}/${y.side}`),
       ),
-    ]) {
-      expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
-    }
-    await waitNormalized(admin, tenant);
+    items: calls.flatMap((c) =>
+      c.contextItems.map((i) => ({
+        tool_name: c.toolName,
+        side: c.side,
+        rank: i.rank,
+        item_ref: i.ref,
+      })),
+    ),
+  };
+}
 
-    const turns = await admin<
-      { root_span_id: string; tokens_in: string; tokens_out: string }[]
-    >`select root_span_id, tokens_in, tokens_out from turn where environment_id = ${tenant.environmentId}`;
-    expect(turns).toEqual([
-      { root_span_id: "c000000000000001", tokens_in: "100", tokens_out: "20" },
-    ]);
-
-    // One client and one server row per real call, paired by `pair_id`.
-    const calls = await admin<{ tool_name: string; side: string }[]>`
-      select tool_name, side from tool_call
-      where environment_id = ${tenant.environmentId} order by tool_name, side`;
-    expect(calls).toEqual([
-      { tool_name: "search_docs", side: "client" },
-      { tool_name: "search_docs", side: "server" },
-      { tool_name: "send_email", side: "client" },
-      { tool_name: "send_email", side: "server" },
-    ]);
-    const pairs = await admin<{ tool_name: string; sides: number }[]>`
-      select tool_name, count(distinct side)::int as sides from tool_call
-      where environment_id = ${tenant.environmentId} group by tool_name, pair_id order by tool_name`;
-    expect(pairs).toEqual([
-      { tool_name: "search_docs", sides: 2 },
-      { tool_name: "send_email", sides: 2 },
-    ]);
-
-    // A client/server pair is one real call, so each chunk lives once, on the server side.
-    expect(await itemsOf(tenant)).toEqual([
-      {
-        tool_name: "search_docs",
-        side: "server",
-        rank: 0,
-        item_ref: "chunk-a",
-      },
-      {
-        tool_name: "search_docs",
-        side: "server",
-        rank: 1,
-        item_ref: "chunk-b",
-      },
-    ]);
-
-    // Rebuild from the ledger gives the same rows as the incremental run: after the reset the
-    // cursor is 0 and `normalize:sweep` rebuilds the environment.
-    const incremental = await snapshot(tenant);
-
-    // 5-5: the refs are the ids of the links. Read them over the API, check them against the SQL
-    // rule of the refs, and keep them over the rebuild.
-    const cookie = await seedSession(admin, tenant);
-    const base = `/api/environments/${tenant.environmentId}`;
-    const refsOf = async () => {
-      const [conversation] = (
-        await getJson<Page<ConversationSummary>>(
-          server,
-          cookie,
-          `${base}/conversations`,
-        )
-      ).items;
-      if (conversation === undefined) throw new Error("no conversation");
-      const [turn] = (
-        await getJson<Page<TurnSummary>>(
-          server,
-          cookie,
-          `${base}/conversations/${conversation.ref}/turns`,
-        )
-      ).items;
-      if (turn === undefined) throw new Error("no turn");
-      return { conversation, turn };
-    };
-    const before = await refsOf();
-    const [migrated] = await admin<{ conversation: string; turn: string }[]>`
-      select c.conversation_key as conversation, t.trace_id || '-' || t.root_span_id as turn
-      from conversation c join turn t on t.conversation_id = c.id
-      where c.environment_id = ${tenant.environmentId}`;
-    // A conversation ref is a hash of the environment and its key; a turn ref is `<trace>-<turn span>`.
-    expect(before.conversation.ref).toBe(
-      stableRef(tenant.environmentId, migrated?.conversation ?? ""),
+/** The turns, calls and items of a tenant's environment as the API gives them, comparable across two builds. */
+async function snapshot(cookie: string, t: Tenant, traceId: string) {
+  const turns = await traceTurns(cookie, t, traceId);
+  const strip = <T extends object>(value: T): unknown =>
+    JSON.parse(
+      JSON.stringify(value, (key, v: unknown) =>
+        // The hashed refs of received spans depend on nothing that changes; keep everything else.
+        key === "id" && typeof v === "number" ? undefined : v,
+      ),
     );
-    expect(before.turn.ref).toBe(migrated?.turn);
+  return strip(turns);
+}
 
-    await resetDerived(admin, tenant);
-    await runTaskUntil(server, "normalize:sweep", () =>
-      isNormalized(admin, tenant),
-    );
-    expect(await snapshot(tenant)).toEqual(incremental);
-
-    const after = await refsOf();
-    expect(after.conversation.id).toBe(before.conversation.id);
-    expect(after.conversation.ref).toBe(before.conversation.ref);
-    expect(after.turn.ref).toBe(before.turn.ref);
-    expect(
-      (await getRaw(server, cookie, `${base}/turns/${before.turn.ref}`)).status,
-    ).toBe(200);
+describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
+  it("a rebuild from the ledger (span projection dropped, then span:rebuild) reads the same as the incremental projection", async () => {
+    const tenant = await seedTenant(admin, "dedup");
     expect(
       (
-        await getRaw(
+        await postTraces(
           server,
-          cookie,
-          `${base}/conversations/${before.conversation.ref}/turns`,
+          tenant.secret,
+          instrumentation("ctxflow-otel", ctxflowSpans),
         )
       ).status,
     ).toBe(200);
-  }, 180_000);
+    const cookie = await seedSession(admin, tenant);
+    const base = apiOf(tenant);
 
-  it("merges a tool that wraps a retriever (OpenInference) with the ctxflow call whose documents are on the server span", async () => {
-    // ctxflow: documents on the server `mcp.tool` span; OpenInference: TOOL containing a RETRIEVER.
-    const serverDocs = ctxflowSpans
-      .filter((s) => s.id !== "c000000000000006")
-      .map((s) =>
-        s.id === "c000000000000003"
-          ? { ...s, attrs: { ...s.attrs, ...documents } }
-          : s,
-      );
-    const tenant = await seedTenant(admin, "dedup-kind");
-    for (const body of [
-      instrumentation("ctxflow-otel", serverDocs),
-      instrumentation(
-        "openinference.instrumentation.langchain",
-        openInferenceSpans,
-      ),
-    ]) {
-      expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
-    }
-    await waitNormalized(admin, tenant);
-    const calls = await admin<
-      { tool_name: string; side: string; kind: string }[]
-    >`select tool_name, side, kind from tool_call
-      where environment_id = ${tenant.environmentId} order by tool_name, side`;
-    // The client call is `retrieval` (the OpenInference RETRIEVER inside its TOOL). The server
-    // call stays `tool`: its documents are keys on the `mcp.tool` span itself, and only a
-    // retrieval span or RETRIEVER makes a call `retrieval`.
-    expect(calls).toEqual([
-      { tool_name: "search_docs", side: "client", kind: "retrieval" },
-      { tool_name: "search_docs", side: "server", kind: "tool" },
-      { tool_name: "send_email", side: "client", kind: "tool" },
-      { tool_name: "send_email", side: "server", kind: "tool" },
-    ]);
-    // The pair is one call: its items live once, on the server side.
-    expect(await itemsOf(tenant)).toEqual([
-      {
-        tool_name: "search_docs",
-        side: "server",
-        rank: 0,
-        item_ref: "chunk-a",
-      },
-      {
-        tool_name: "search_docs",
-        side: "server",
-        rank: 1,
-        item_ref: "chunk-b",
-      },
-    ]);
-  });
-
-  it("takes the side of an ancestor written by two dialects the same way in any arrival order", async () => {
-    // One span (c..03) is `mcp.tool` for ctxflow (server) and a TOOL for OpenInference (client);
-    // the retrieval under it names no side and must follow the one winning side, not the order.
-    const ctxflow = ctxflowSpans.filter((s) =>
-      ["c000000000000001", "c000000000000003", "c000000000000006"].includes(
-        s.id,
-      ),
-    );
-    const sameSpanTool: SpanSpec[] = [
-      {
-        id: "c000000000000003",
-        parent: "c000000000000001",
-        name: "search_docs",
-        kind: 1,
-        from: 1_200,
-        to: 3_800,
-        attrs: {
-          "openinference.span.kind": "TOOL",
-          "tool.name": "search_docs",
-        },
-      },
-    ];
-    const bodies = [
-      instrumentation("ctxflow-otel", ctxflow),
-      instrumentation("openinference.instrumentation.langchain", sameSpanTool),
-    ];
-    const results: unknown[] = [];
-    for (const order of [bodies, [...bodies].reverse()]) {
-      const tenant = await seedTenant(admin, "dedup-order");
-      for (const body of order) {
-        expect((await postTraces(server, tenant.secret, body)).status).toBe(
-          200,
-        );
-      }
-      await waitNormalized(admin, tenant);
-      const calls = await admin<
-        { tool_name: string; side: string; kind: string }[]
-      >`select tool_name, side, kind from tool_call
-        where environment_id = ${tenant.environmentId} order by tool_name, side`;
-      results.push({ calls, items: await itemsOf(tenant) });
-    }
-    expect(results[1]).toEqual(results[0]);
-    expect(results[0]).toEqual({
-      calls: [{ tool_name: "search_docs", side: "server", kind: "retrieval" }],
-      items: [
-        {
-          tool_name: "search_docs",
-          side: "server",
-          rank: 0,
-          item_ref: "chunk-a",
-        },
-        {
-          tool_name: "search_docs",
-          side: "server",
-          rank: 1,
-          item_ref: "chunk-b",
-        },
+    const turns = await traceTurns(cookie, tenant, DEDUP_TRACE);
+    expect(turns.map((t) => [t.span.spanRef, t.tokensIn, t.tokensOut])).toEqual(
+      [
+        [
+          stableRef(tenant.environmentId, DEDUP_TRACE, "c000000000000001"),
+          100,
+          20,
+        ],
       ],
+    );
+
+    // A tool call has a client and a server row, paired by `pairId`.
+    const { calls } = callsAndItems(turns);
+    expect(calls.map((c) => `${c.tool_name}/${c.side}`)).toEqual([
+      "search_docs/client",
+      "search_docs/server",
+      "send_email/client",
+      "send_email/server",
+    ]);
+    // The refs are the ids of the links: a conversation ref hashes the environment and its key, a
+    // turn ref is `<trace>-<turn span>`.
+    const [conversation] = (
+      await getJson<Page<ConversationSummary>>(
+        server,
+        cookie,
+        `${base}/conversations`,
+      )
+    ).items;
+    expect(conversation?.ref).toBe(
+      stableRef(tenant.environmentId, "dedup-session"),
+    );
+    const [turn] = (
+      await getJson<Page<TurnSummary>>(
+        server,
+        cookie,
+        `${base}/conversations/${conversation?.ref}/turns`,
+      )
+    ).items;
+    expect(turn?.ref).toBe(`${DEDUP_TRACE}-c000000000000001`);
+
+    // A rebuild from the ledger (the span projection dropped, then `span:rebuild`) reads the same.
+    const incremental = await snapshot(cookie, tenant, DEDUP_TRACE);
+    await admin`delete from span where environment_id = ${tenant.environmentId}`;
+    await admin`delete from span_rebuild_cursor where environment_id = ${tenant.environmentId}`;
+    await run("pnpm", ["span:rebuild", "--environment", tenant.environmentId], {
+      cwd: new URL("../..", import.meta.url),
+      env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
     });
-  });
+    expect(await snapshot(cookie, tenant, DEDUP_TRACE)).toEqual(incremental);
+    expect(
+      (await getRaw(server, cookie, `${base}/turns/${turn?.ref}`)).status,
+    ).toBe(200);
+  }, 180_000);
 });
 
 /**
@@ -857,7 +625,6 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
     expect(
       (await postTraces(server, a.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
-    await waitNormalized(admin, a);
 
     const spansOf = (environmentId: string) =>
       admin<
@@ -903,7 +670,6 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
     expect(
       (await postTraces(server, a.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
-    await waitNormalized(admin, a);
     expect(await seen(a.environmentId, "S9")).toEqual([
       true,
       "2027-01-15T07:59:59.123Z",
@@ -921,7 +687,6 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
     expect(
       (await postTraces(server, b.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
-    await waitNormalized(admin, b);
     expect((await distinct(b.environmentId))[0]?.n).toBe(3);
     expect((await seen(b.environmentId, "S10"))[0]).toBe(true);
 
@@ -961,7 +726,7 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
 });
 
 describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
-  /** Posts the spans of one trace as a request and waits for the normalizer. */
+  /** Posts the spans of one trace as a request. */
   async function send(tenant: Tenant, ...spans: OtlpSpan[]): Promise<void> {
     const res = await postTraces(
       server,
@@ -969,45 +734,44 @@ describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
       requestBody("svc", ...spans),
     );
     expect(res.status).toBe(200);
-    await waitNormalized(admin, tenant);
   }
+  const cookieOf = (t: Tenant) => seedSession(admin, t);
+  /** The turn details of a trace, by turn span (`spanOf(n)`), as the API reads them. */
+  async function turnsOfTrace(t: Tenant, n: number) {
+    return traceTurns(await cookieOf(t), t, traceOf(n));
+  }
+  const toolSpans = (turn: TurnDetail) =>
+    turn.toolCalls.map((c) => c.id).sort();
 
   it("the spans of two agents in two steps, with no step or pipeline key, give one turn of the trace that owns every tool call, item and operation", async () => {
     const tenant = await seedTenant(admin, "uc14-agents");
     await send(tenant, ...agentsInSteps(1, false));
-    const turns = await admin<
-      { root_span_id: string; step_span_ref: string | null }[]
-    >`select root_span_id, step_span_ref from turn where environment_id = ${tenant.environmentId}`;
+    const turns = await turnsOfTrace(tenant, 1);
     // Rule 2: the outermost agent, earliest first; the other agents are no turn of their own.
-    expect(turns).toEqual([{ root_span_id: spanOf(2), step_span_ref: null }]);
-    const tools = await admin<{ span_ref: string; root: string }[]>`
-      select c.span_ref, t.root_span_id as root from tool_call c join turn t on t.id = c.turn_id
-      where c.environment_id = ${tenant.environmentId} order by c.span_ref`;
-    expect(tools.map((t) => [t.span_ref, t.root])).toEqual([
-      [spanOf(3), spanOf(2)],
-      [spanOf(7), spanOf(2)],
-      [spanOf(12), spanOf(2)],
-    ]);
-    const items = await admin<{ item_ref: string; root: string }[]>`
-      select i.item_ref, t.root_span_id as root from context_item i join tool_call c on c.id = i.tool_call_id join turn t on t.id = c.turn_id
-      where i.environment_id = ${tenant.environmentId} order by i.item_ref`;
-    expect(items.map((i) => [i.item_ref, i.root])).toEqual([
-      ["c-1", spanOf(2)],
-      ["c-2", spanOf(2)],
-      ["c-3", spanOf(2)],
-    ]);
-    const ops = await admin<
-      { span_ref: string; step_span_ref: string | null; root: string | null }[]
-    >`select o.span_ref, o.step_span_ref, t.root_span_id as root
-      from call_operation o left join turn t on t.id = o.turn_id
-      where o.environment_id = ${tenant.environmentId} order by o.span_ref`;
-    expect(ops).toEqual([
-      { span_ref: spanOf(4), step_span_ref: null, root: spanOf(2) },
-      { span_ref: spanOf(9), step_span_ref: null, root: spanOf(2) },
-    ]);
+    expect(turns.every((t) => t.step === null)).toBe(true);
+    const turn = {
+      toolCalls: turns.flatMap((t) => t.toolCalls),
+      outsideTool: {
+        operations: turns.flatMap((t) => t.outsideTool.operations),
+      },
+    };
+    expect(turn.toolCalls.map((c) => c.id).sort()).toEqual(
+      [spanOf(3), spanOf(7), spanOf(12)].sort(),
+    );
+    expect(
+      turn.toolCalls.flatMap((c) => c.contextItems.map((i) => i.ref)).sort(),
+    ).toEqual(["c-1", "c-2", "c-3"]);
+    const ops = [
+      ...(turn.outsideTool.operations ?? []),
+      ...(turn.toolCalls.flatMap((c) => c.activity.operations) ?? []),
+    ];
+    // The HTTP call under the first tool is the operation of the turn that owns it.
+    expect(ops.map((o) => o.span.spanRef)).toContain(
+      stableRef(tenant.environmentId, traceOf(1), spanOf(4)),
+    );
     const [steps] = await admin<{ n: number }[]>`
-      select (select count(*) from step where environment_id = ${tenant.environmentId})::int
-           + (select count(*) from pipeline where environment_id = ${tenant.environmentId})::int as n`;
+      select count(*)::int as n from span
+      where environment_id = ${tenant.environmentId} and (step_kind is not null or pipeline_ref is not null)`;
     expect(steps?.n).toBe(0);
   });
 
@@ -1015,64 +779,13 @@ describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
     const tenant = await seedTenant(admin, "uc14-plain");
     await send(
       tenant,
-      llmSpan({
-        trace: 1,
-        span: 1,
-        tokensIn: 7,
-        tokensOut: 8,
-      }),
+      llmSpan({ trace: 1, span: 1, tokensIn: 7, tokensOut: 8 }),
     );
     await send(tenant, httpSpan({ trace: 2, span: 2 }));
-    const turns = await admin<
-      {
-        root_span_id: string;
-        method: string;
-        step_span_ref: string | null;
-        tokens_in: number | null;
-      }[]
-    >`select root_span_id, method, step_span_ref, tokens_in::int from turn where environment_id = ${tenant.environmentId}`;
-    expect(turns).toEqual([
-      {
-        root_span_id: spanOf(1),
-        method: "trace-root",
-        step_span_ref: null,
-        tokens_in: 7,
-      },
-    ]);
-    const ops = await admin<
-      {
-        span_ref: string;
-        turn_id: number | null;
-        step_span_ref: string | null;
-      }[]
-    >`select span_ref, turn_id, step_span_ref from call_operation where environment_id = ${tenant.environmentId}`;
-    expect(ops).toEqual([
-      { span_ref: spanOf(2), turn_id: null, step_span_ref: null },
-    ]);
+    const turns = await turnsOfTrace(tenant, 1);
+    expect(turns.map((t) => [t.tokensIn, t.step])).toEqual([[7, null]]);
+    expect(await turnsOfTrace(tenant, 2)).toEqual([]);
   });
-
-  interface TurnRow {
-    root_span_id: string;
-    method: string;
-    step_span_ref: string | null;
-    tokens_in: number | null;
-    conversation: boolean;
-  }
-  const turnsOf = (tenant: Tenant) => admin<TurnRow[]>`
-    select root_span_id, method, step_span_ref, tokens_in::int, conversation_id is not null as conversation
-    from turn where environment_id = ${tenant.environmentId} order by root_span_id`;
-  interface OpRow {
-    span_ref: string;
-    tool: string | null;
-    root: string | null;
-    step_span_ref: string | null;
-  }
-  const opsOf = (tenant: Tenant) => admin<OpRow[]>`
-    select o.span_ref, c.span_ref as tool, t.root_span_id as root, o.step_span_ref
-    from call_operation o
-    left join tool_call c on c.id = o.tool_call_id
-    left join turn t on t.id = o.turn_id
-    where o.environment_id = ${tenant.environmentId} order by o.span_ref`;
 
   it("a chat CHAIN with a step that has an LLM call keeps its turn, conversation and tokens", async () => {
     const tenant = await seedTenant(admin, "uc14-chain-step");
@@ -1103,15 +816,10 @@ describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
         tokensOut: 12,
       }),
     );
-    expect(await turnsOf(tenant)).toEqual([
-      {
-        root_span_id: spanOf(1),
-        method: expect.any(String),
-        step_span_ref: null,
-        tokens_in: 11,
-        conversation: true,
-      },
-    ]);
+    const turns = await turnsOfTrace(tenant, 1);
+    expect(
+      turns.map((t) => [t.tokensIn, t.step?.stepName, t.conversation !== null]),
+    ).toEqual([[11, "ocr", true]]);
   });
 
   it("an HTTP call in an agentless step under the tool of a chat agent is of that tool and turn, and names the step", async () => {
@@ -1144,13 +852,13 @@ describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
       }),
       httpSpan({ trace: 1, span: 4, parent: 3, from: 300, to: 400 }),
     );
-    expect(await opsOf(tenant)).toEqual([
-      {
-        span_ref: spanOf(4),
-        tool: spanOf(2),
-        root: spanOf(1),
-        step_span_ref: spanOf(3),
-      },
+    const [turn] = await turnsOfTrace(tenant, 1);
+    expect(turn?.span.spanRef).toBe(
+      stableRef(tenant.environmentId, traceOf(1), spanOf(1)),
+    );
+    const upload = turn.toolCalls.find((c) => c.id === spanOf(2));
+    expect(upload?.activity.operations.map((o) => o.span.spanRef)).toEqual([
+      stableRef(tenant.environmentId, traceOf(1), spanOf(4)),
     ]);
   });
 
@@ -1175,19 +883,21 @@ describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
       dataWriteSpan({ trace: 2, span: 12, parent: 11, from: 100, to: 4000 }),
       httpSpan({ trace: 2, span: 13, parent: 12, from: 200, to: 300 }),
     );
-    expect(await opsOf(tenant)).toEqual([
-      {
-        span_ref: spanOf(3),
-        tool: null,
-        root: spanOf(1),
-        step_span_ref: spanOf(2),
-      },
-      {
-        span_ref: spanOf(13),
-        tool: null,
-        root: spanOf(11),
-        step_span_ref: spanOf(12),
-      },
+    const opsOfTurn = (turn: TurnDetail | undefined) =>
+      turn?.outsideTool.operations.map((o) => o.span.spanRef);
+    const [first] = await turnsOfTrace(tenant, 1);
+    const [second] = await turnsOfTrace(tenant, 2);
+    expect(first?.span.spanRef).toBe(
+      stableRef(tenant.environmentId, traceOf(1), spanOf(1)),
+    );
+    expect(opsOfTurn(first)).toEqual([
+      stableRef(tenant.environmentId, traceOf(1), spanOf(3)),
+    ]);
+    expect(second?.span.spanRef).toBe(
+      stableRef(tenant.environmentId, traceOf(2), spanOf(11)),
+    );
+    expect(opsOfTurn(second)).toEqual([
+      stableRef(tenant.environmentId, traceOf(2), spanOf(13)),
     ]);
   });
 
@@ -1195,7 +905,14 @@ describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
     const tenant = await seedTenant(admin, "uc14-ingest-llm");
     await send(
       tenant,
-      otlpSpan({ name: "ingest.run", trace: 1, span: 1, from: 0, to: 5000 }),
+      otlpSpan({
+        name: "ingest.run",
+        trace: 1,
+        span: 1,
+        from: 0,
+        to: 5000,
+        attributes: [attribute("ctxflow.ingest.operation", "run")],
+      }),
       llmSpan({
         trace: 1,
         span: 2,
@@ -1206,15 +923,8 @@ describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
         tokensOut: 6,
       }),
     );
-    expect(await turnsOf(tenant)).toEqual([
-      {
-        root_span_id: spanOf(1),
-        method: "trace-root",
-        step_span_ref: null,
-        tokens_in: 5,
-        conversation: false,
-      },
-    ]);
+    const turns = await turnsOfTrace(tenant, 1);
+    expect(turns.map((t) => [t.tokensIn, t.conversation])).toEqual([[5, null]]);
   });
 
   it("two sibling agents under a CHAIN with usage, in a step: each turn has its own usage, tools and items, and the CHAIN lends none", async () => {
@@ -1275,16 +985,18 @@ describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
         tokensOut: 1,
       }),
     );
-    const turns = await turnsOf(tenant);
+    const turns = await turnsOfTrace(tenant, 1);
     expect(
-      turns.map((t) => [t.root_span_id, t.tokens_in, t.step_span_ref]),
+      turns.map((t) => [t.span.spanRef, t.tokensIn, t.step?.stepName]),
     ).toEqual([
-      [spanOf(3), 7, spanOf(1)],
-      [spanOf(6), 3, spanOf(1)],
+      [stableRef(tenant.environmentId, traceOf(1), spanOf(3)), 7, "fan"],
+      [stableRef(tenant.environmentId, traceOf(1), spanOf(6)), 3, "fan"],
     ]);
-    const items = await admin<{ root: string; item_ref: string }[]>`
-      select t.root_span_id as root, i.item_ref from context_item i join tool_call c on c.id = i.tool_call_id join turn t on t.id = c.turn_id
-      where i.environment_id = ${tenant.environmentId}`;
-    expect(items).toEqual([{ root: spanOf(3), item_ref: "c-1" }]);
+    expect(
+      turns.map((t) =>
+        t.toolCalls.flatMap((c) => c.contextItems.map((i) => i.ref)),
+      ),
+    ).toEqual([["c-1"], []]);
+    expect(toolSpans(turns[0]!)).toEqual([spanOf(5)]);
   });
 });

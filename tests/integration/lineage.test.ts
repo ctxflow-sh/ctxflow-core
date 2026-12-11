@@ -4,7 +4,6 @@ import {
   getJson,
   postTraces,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
@@ -370,7 +369,6 @@ async function ingestRetrievals(
     );
     expect(res.status).toBe(200);
   }
-  await waitNormalized(admin, tenant);
   return refs;
 }
 
@@ -1061,7 +1059,6 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         )
       ).status,
     ).toBe(200);
-    await waitNormalized(admin, tenant);
     expect(await of("late")).toMatchObject({
       sourceState: "stale",
       sourceReasonCode: "hash_mismatch",
@@ -1343,7 +1340,6 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         )
       ).status,
     ).toBe(200);
-    await waitNormalized(admin, tenant);
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
@@ -1371,17 +1367,17 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       turnRef: detail.ref,
     });
 
-    // The provenance graph (7-1): the write is a step whose outputs are the record versions, and
-    // an item resolves to the version it declares when the graph has it.
+    // The provenance graph (7-1), on the span rows: the write is a step whose outputs are the record
+    // versions, and an item resolves to the version it declares when a step names it.
     const steps = await admin<{ name: string; status: string }[]>`
-      select name, status from step where environment_id = ${tenant.environmentId}`;
+      select coalesce(step_name, name) as name, step_status as status from span
+      where environment_id = ${tenant.environmentId} and step_kind is not null`;
     expect(steps).toEqual([{ name: "data.write", status: "ok" }]);
     const outputs = await admin<{ record: string; version_key: string }[]>`
-      select a.artifact_ref as record, v.version_key
-      from artifact_edge e
-      join artifact_version v on v.id = e.output_version_id
-      join artifact a on a.id = v.artifact_id
-      where e.environment_id = ${tenant.environmentId} order by 1`;
+      select r.artifact_ref as record, 'v:' || r.version_label as version_key
+      from span_artifact_ref r
+      where r.environment_id = ${tenant.environmentId} and r.direction = 'output'
+        and r.artifact_kind = 'record' order by 1`;
     expect(outputs).toEqual([
       { record: `${source}/1003`, version_key: "v:8" },
       { record: `${source}/1004`, version_key: "v:8" },
@@ -1390,12 +1386,12 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       { item_ref: string; in_graph: boolean; version_key: string | null }[]
     >`
       select i.item_ref,
-        exists (select 1 from artifact a where a.environment_id = x.environment_id
-          and a.kind = 'record' and a.artifact_ref = i.item_ref) as in_graph,
-        (select v.version_key from artifact_version v join artifact a on a.id = v.artifact_id
-          where a.environment_id = x.environment_id and a.kind = 'record'
-            and a.artifact_ref = i.item_ref
-            and v.version_key = 'v:' || (i.declared ->> 'ctxflow.source_version')) as version_key
+        exists (select 1 from span_artifact_ref r where r.environment_id = x.environment_id
+          and r.artifact_kind = 'record' and r.artifact_ref = i.item_ref) as in_graph,
+        (select 'v:' || r.version_label from span_artifact_ref r
+          where r.environment_id = x.environment_id and r.direction = 'output'
+            and r.artifact_kind = 'record' and r.artifact_ref = i.item_ref
+            and r.version_label = (i.declared ->> 'ctxflow.source_version') limit 1) as version_key
       from span_document i join span x on x.id = i.span_id
       where x.environment_id = ${tenant.environmentId} order by 1`;
     expect(resolved).toEqual([
@@ -1438,7 +1434,6 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         )
       ).status,
     ).toBe(200);
-    await waitNormalized(admin, tenant);
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
@@ -1557,7 +1552,6 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
       ],
     });
     expect(res.status).toBe(200);
-    await waitNormalized(admin, tenant);
     const detail = await getJson<TurnDetail>(
       server,
       cookie,

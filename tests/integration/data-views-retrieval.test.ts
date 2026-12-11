@@ -5,7 +5,6 @@ import {
   getRaw,
   postTraces,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import {
@@ -194,12 +193,11 @@ function agentOnlyBody(time: string, day = DAY) {
   };
 }
 
-/** Posts the bodies one by one and waits for the normalizer. */
+/** Posts the bodies one by one. */
 async function ingest(tenant: Tenant, bodies: unknown[]): Promise<void> {
   for (const body of bodies) {
     expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
   }
-  await waitNormalized(admin, tenant);
 }
 
 /** `GET .../data/never-retrieved` as the signed-in user. */

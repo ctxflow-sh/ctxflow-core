@@ -5,7 +5,6 @@ import {
   getRaw,
   postTraces,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import {
@@ -165,11 +164,10 @@ function ingestionBody(events: Observed[]) {
   };
 }
 
-/** Posts the observer `events` of an environment and waits until the normalizer has them. */
+/** Posts the observer `events` of an environment. */
 async function ingestEvents(tenant: Tenant, events: Observed[]): Promise<void> {
   const res = await postTraces(server, tenant.secret, ingestionBody(events));
   expect(res.status).toBe(200);
-  await waitNormalized(admin, tenant);
 }
 
 /** An index event of the main scenario (index `kb-main` unless `name` says otherwise). */
