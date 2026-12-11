@@ -224,10 +224,13 @@ function durationOf(spans: ToolCallView[]): number | null {
   return Number.isNaN(start) || Number.isNaN(end) ? null : end - start;
 }
 
-/** Failed when any span ended in error; unknown when no span reports a status. */
+/** Failed when a tool row ended in error (a generic retrieval inside the call does not fail it); unknown when no span reports a status. */
 function statusOf(spans: ToolCallView[]): CallStatus {
-  if (spans.some((s) => s.status === "error")) return "failed";
-  return spans.some((s) => s.status !== null) ? "ok" : "unknown";
+  const judged = spans.some((s) => s.tool)
+    ? spans.filter((s) => s.tool)
+    : spans;
+  if (judged.some((s) => s.status === "error")) return "failed";
+  return judged.some((s) => s.status !== null) ? "ok" : "unknown";
 }
 
 /** The row that names a call: tool rows before the others, a named row before an unnamed one, the server side first, then the first. */

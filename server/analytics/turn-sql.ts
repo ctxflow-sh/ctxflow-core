@@ -13,9 +13,8 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { MetricsQuery } from "#shared/metrics";
-import { RETRIEVAL_SPAN } from "../semconv/generated";
 import { activityPredicate } from "../trace/sql";
-import { callTwinsSql } from "./call-pairing";
+import { callTwinsSql, isToolRowSql } from "./call-pairing";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { agentTurnSpan, inTracesWhere } from "./slice";
@@ -95,8 +94,7 @@ calls0 as (
          coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
          coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
          coalesce(a.tool_status, a.status) as status, t.turn_span, t.agent,
-         (coalesce(a.tool_kind, 'tool') = 'tool'
-          or (a.tool_kind = 'retrieval' and coalesce(a.tool_name, 'unknown') <> ${RETRIEVAL_SPAN})) as is_tool
+         ${isToolRowSql(sql`coalesce(a.tool_kind, 'tool')`, sql`a.tool_name`)} as is_tool
   from act a join turns t on t.trace_id = a.trace_id
   where a.tool_name is not null or a.tool_kind is not null
   order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),

@@ -44,7 +44,6 @@ import { MAX_TARGETS_PER_TOOL, MAX_TOOLS } from "#shared/actions";
 import { UNNAMED_TOOL } from "#shared/agent-read";
 import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { RETRIEVAL_SPAN } from "../semconv/generated";
 import {
   decodeCountCursor,
   decodeJsonCursor,
@@ -52,7 +51,12 @@ import {
   validCursorTime,
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
-import { callTwinsSql, twinMatchSql, type PairColumns } from "./call-pairing";
+import {
+  callTwinsSql,
+  isToolRowSql,
+  twinMatchSql,
+  type PairColumns,
+} from "./call-pairing";
 import { conversationRefOf, turnRefOf } from "./refs";
 import { presentSignals, unavailableReason } from "./metrics";
 import {
@@ -106,10 +110,13 @@ const chainSql = (chain: LedgerContext): SQL =>
  * tool that returns items). The generic `retrieval` span of a framework and `rerank` are not tool
  * calls. Unqualified columns.
  */
-const IS_TOOL_SQL = sql`(tool_kind = 'tool' or (tool_kind = 'retrieval' and tool_name <> ${RETRIEVAL_SPAN}))`;
+const IS_TOOL_SQL = isToolRowSql(sql`tool_kind`, sql`tool_name`);
 
 /** {@link IS_TOOL_SQL} on the qualified columns of the outer `span`. */
-const IS_TOOL_ROW_SQL = sql`(${span.toolKind} = 'tool' or (${span.toolKind} = 'retrieval' and ${span.toolName} <> ${RETRIEVAL_SPAN}))`;
+const IS_TOOL_ROW_SQL = isToolRowSql(
+  sql`${span.toolKind}`,
+  sql`${span.toolName}`,
+);
 
 /** The columns of a tool row that the pairing rule (`call-pairing.ts`) reads. */
 const TWIN_COLUMNS: PairColumns = {

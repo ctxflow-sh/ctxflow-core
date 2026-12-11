@@ -503,7 +503,7 @@ export async function conversationIssueCounts(
       union all select 'tool_failed', count(distinct f.conv) from (
         select t.conv from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
         where t.conv in (select conversation_key from conv)${agentFilter("c", query)}
-        group by t.conv, c.trace_id, c.turn_span, c.lkey having bool_or(c.status = 'error') and bool_or(c.is_tool)) f
+        group by t.conv, c.trace_id, c.turn_span, c.lkey having bool_or(c.is_tool and c.status = 'error')) f
       union all select 'retrieval_failed', count(distinct f.conv) from (
         select t.conv from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
         where t.conv in (select conversation_key from conv)${agentFilter("c", query)}

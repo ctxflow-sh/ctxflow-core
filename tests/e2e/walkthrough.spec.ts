@@ -348,17 +348,21 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     // from it: the state of a source is read at the time of the retrieval, so the chunks that
     // turn retrieved from it are stale (source deleted).
     const [retrieved] = await admin<
-      { source_id: string; service: string; at: string }[]
+      { source_id: string; service: string; at: string; after_parse: boolean }[]
     >`
       select d.declared ->> 'ctxflow.source_id' as source_id, p.service_name as service,
-        to_char(s.started_at - interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at
+        to_char(s.started_at - interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,
+        s.started_at - interval '1 second' > p.ended_at as after_parse
       from span_document d
       join span s on s.id = d.span_id
       join span p on p.environment_id = s.environment_id and p.step_kind = 'parse'
-        and p.step_source_id = d.declared ->> 'ctxflow.source_id' and p.ended_at < s.started_at
+        and p.step_source_id = d.declared ->> 'ctxflow.source_id'
+        and p.ended_at < s.started_at - interval '2 seconds'
       where s.environment_id = ${observed.environmentId}
       order by s.started_at desc, 1 limit 1`;
     expect(retrieved?.source_id).toBeTruthy();
+    // The second is truncated, so the delete is strictly between the parse and the retrieval.
+    expect(retrieved?.after_parse).toBe(true);
     const deletedAt = String(
       BigInt(Date.parse(retrieved?.at ?? "")) * 1_000_000n,
     );
@@ -609,7 +613,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       spanId: id,
       parentSpanId: parent,
       name,
-      kind: name === "agent.tool_call" ? 3 : 1,
+      kind: 1,
       startTimeUnixNano: nano(from),
       endTimeUnixNano: nano(to),
       attributes,
@@ -635,7 +639,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   2_000,
                   [
                     ...identity("conv-rec"),
-                    str("mcp.method.name", "tools/call"),
+                    str("gen_ai.operation.name", "execute_tool"),
                     str("gen_ai.tool.name", "lookup_orders"),
                     str("ctxflow.data.kind", "sql"),
                     str("ctxflow.data.source", source),
@@ -811,12 +815,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
                   "7c00000000000002",
                   "7c00000000000001",
                   "agent.tool_call",
-                  3,
+                  1,
                   1_000,
                   3_000,
                   [
                     ...identity,
-                    str("mcp.method.name", "tools/call"),
+                    str("gen_ai.operation.name", "execute_tool"),
                     str("gen_ai.tool.name", "update_customer"),
                   ],
                 ),

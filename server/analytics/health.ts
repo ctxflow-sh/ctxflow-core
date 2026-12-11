@@ -272,7 +272,7 @@ async function failedByTool(
              (array_agg(c.name order by (c.name = ${UNNAMED_TOOL}), c.is_tool desc, (c.side = 'server') desc, c.id))[1] as tool
       from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
       group by c.trace_id, c.turn_span, t.ref_span, t.trace_turn, t.started_at, c.lkey
-      having bool_or(c.status = 'error') and bool_or(c.is_tool))
+      having bool_or(c.is_tool and c.status = 'error'))
     select f.tool, count(*) as calls,
            (array_agg(f.trace_id order by f.started_at desc nulls last, f.trace_id))[1] as trace_id,
            (array_agg(f.ref_span order by f.started_at desc nulls last, f.trace_id))[1] as span,

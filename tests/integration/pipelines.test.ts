@@ -666,15 +666,15 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       cookie,
       `${api(tenant)}/pipelines/p-1`,
     );
-    // The step lists the HTTP calls inside it: the one outside the agents (span 9) and the one
-    // under the tool of the researcher (span 4). Exactly these two.
+    // The step lists the HTTP calls that belong to no turn: the one outside the agents (span 9).
+    // The one under the tool of the researcher (span 4) is that turn's.
     expect(
       run.steps
         .find((st) => st.name === "extract")
         ?.calls.map((c) => c.span.spanRef)
         .sort(),
     ).toEqual(
-      [4, 9]
+      [9]
         .map((n) => stableRef(tenant.environmentId, traceOf(1), spanOf(n)))
         .sort(),
     );

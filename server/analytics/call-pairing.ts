@@ -4,6 +4,7 @@
  *
  * - Rows with the same `pair_id` of a trace are one call (handled by the caller: it is a key).
  * - A server row with no `pair_id` joins the innermost client row of the same trace and tool name
+ *   (a null name is `UNNAMED_TOOL`, in both forms of the rule)
  *   that has no `pair_id` and contains it in time (`started_at <= server.started_at` and
  *   `ended_at >= server.ended_at`). Rows with no times never join.
  * - A row that pairs with nothing is a call of its own.
@@ -12,6 +13,25 @@
  * memory.
  */
 import { sql, type SQL } from "drizzle-orm";
+import { UNNAMED_TOOL } from "#shared/agent-read";
+import { RETRIEVAL_SPAN } from "../semconv/generated";
+
+/**
+ * The one definition of a tool row (a row that is a tool call, not a generic retrieval span or a
+ * rerank): kind `tool`, or a retrieval with a name of its own. A retrieval with no name is the
+ * generic span. `kind` is `null` for a row that is not a tool row at all.
+ */
+export function isToolRowOf(kind: string | null, name: string | null): boolean {
+  return (
+    kind === "tool" ||
+    (kind === "retrieval" && name !== null && name !== RETRIEVAL_SPAN)
+  );
+}
+
+/** {@link isToolRowOf} in SQL, over two column expressions (a null name is not a tool). */
+export function isToolRowSql(kind: SQL, name: SQL): SQL {
+  return sql`(${kind} = 'tool' or (${kind} = 'retrieval' and ${name} is not null and ${name} <> ${RETRIEVAL_SPAN}))`;
+}
 
 /** A tool row as the pairing rule sees it. Times are epoch microseconds or milliseconds. */
 export interface PairRow {
@@ -93,7 +113,9 @@ export function twinMatchSql(
   cols: PairColumns,
 ): SQL {
   const c = (col: string, alias: string) => sql.raw(`${alias}.${col}`);
-  return sql`${c(cols.name, client)} = ${c(cols.name, server)}
+  const named = (alias: string) =>
+    sql`coalesce(${c(cols.name, alias)}, ${UNNAMED_TOOL})`;
+  return sql`${named(client)} = ${named(server)}
         and ${c(cols.side, client)} = 'client' and ${c(cols.pairId, client)} is null and ${sql.raw(client)}.span_id <> ${sql.raw(server)}.span_id
         and ${c(cols.startedAt, client)} <= ${c(cols.startedAt, server)} and ${c(cols.endedAt, client)} >= ${c(cols.endedAt, server)}`;
 }

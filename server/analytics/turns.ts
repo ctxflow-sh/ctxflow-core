@@ -13,7 +13,6 @@ import {
 } from "#shared/agent-read";
 import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { RETRIEVAL_SPAN } from "../semconv/generated";
 import {
   labelTrace,
   type LabelSpan,
@@ -28,7 +27,7 @@ import {
   type TurnKey,
 } from "./refs";
 import { agentRefOf, inChain } from "./slice";
-import { twinClients } from "./call-pairing";
+import { isToolRowOf, twinClients } from "./call-pairing";
 import { MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** The columns of `span` the turn readers use: those of `labelTrace` and what a turn page shows. */
@@ -298,13 +297,7 @@ export const callNameOf = (s: DetailSpan): string => s.toolName ?? UNNAMED_TOOL;
 
 /** The one definition of a tool call, as `isToolCall` in SQL: kind `tool`, or a named retrieval. */
 export function isToolCallSpan(s: DetailSpan): boolean {
-  const kind = callKindOf(s);
-  return (
-    kind === "tool" ||
-    (kind === "retrieval" &&
-      s.toolName !== null &&
-      s.toolName !== RETRIEVAL_SPAN)
-  );
+  return isToolRowOf(callKindOf(s), s.toolName);
 }
 
 /**

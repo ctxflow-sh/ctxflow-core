@@ -34,9 +34,8 @@ import { span, spanArtifactRef } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
-import { RETRIEVAL_SPAN } from "../semconv/generated";
 import { latestVersionOf } from "../trace/sql";
-import { twinClients } from "./call-pairing";
+import { isToolRowOf, twinClients } from "./call-pairing";
 import { inChain } from "./slice";
 import type { LabeledTrace } from "./trace-labels";
 
@@ -202,12 +201,7 @@ export interface TurnCallsRead {
   modelTransport: ModelTransport[];
 }
 
-/** As `IS_TOOL_SQL`: a retrieval with no name (SQL null) is the generic retrieval span, not a tool. */
-const isToolRow = (s: SpanRow): boolean =>
-  s.toolKind === "tool" ||
-  (s.toolKind === "retrieval" &&
-    s.toolName !== null &&
-    s.toolName !== RETRIEVAL_SPAN);
+const isToolRow = (s: SpanRow): boolean => isToolRowOf(s.toolKind, s.toolName);
 
 const microsOf = (text: string | null): number | null =>
   text === null ? null : parseSpanTime(text).getTime();
@@ -352,7 +346,9 @@ export async function readTurnCalls(
   const groupOf = (t: SpanRow): string => {
     if (t.pairId !== null) return `pair:${t.pairId}`;
     // A generic retrieval span (no name of its own) is part of the call of the tool it runs in.
-    const host = isToolRow(t) ? undefined : innermost(t, toolRows);
+    // Its direct parent when that is a tool row; else the innermost tool row in time.
+    const parent = toolRows.find((c) => c.spanId === t.parentSpanId);
+    const host = isToolRow(t) ? undefined : (parent ?? innermost(t, toolRows));
     if (host !== undefined) return groupOf(host);
     return `span:${twins.get(t.spanId) ?? t.spanId}`;
   };
@@ -829,7 +825,7 @@ export type OperationScope =
 
 /**
  * The operation views (HTTP, database, MCP calls) of some spans of one trace: the spans named by
- * `spanIds`, or the spans `labelTrace` puts in the step `stepSpanId` (pass the labelled trace).
+ * `spanIds`, or the spans `labelTrace` puts in the step `stepSpanId` and in no turn (pass the labelled trace).
  * Same builder as the turn calls (`operationRowOf`, `operationViews`): the two rows of an MCP pair
  * are one view. At most `limit` views, in start order; `truncated` says there were more.
  */
@@ -851,11 +847,14 @@ export async function readOperationViews(
       ? new Set(scope.spanIds)
       : new Set(
           rows
-            .filter(
-              (r) =>
-                scope.trace.labels.spans.get(r.spanId)?.step.value ===
-                scope.stepSpanId,
-            )
+            .filter((r) => {
+              const label = scope.trace.labels.spans.get(r.spanId);
+              // In the step and in no turn: a call of a turn is the turn's (its tool's).
+              return (
+                label?.step.value === scope.stepSpanId &&
+                label.turn.value === null
+              );
+            })
             .map((r) => r.spanId),
         );
   const views = operationViews(
