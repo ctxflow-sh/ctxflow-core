@@ -527,43 +527,19 @@ function sourceCodeOf(
   return e.sourceHash === h ? "hash_match" : "hash_mismatch";
 }
 
-/** The index of the latest event after `tq`, or -1. */
-function latestAfter(
-  events: readonly { observedAt: number; seq: number }[],
-  tq: number,
-): number {
-  let best = -1;
-  events.forEach((e, i) => {
-    if (e.observedAt <= tq) return;
-    const b = best < 0 ? null : events[best]!;
-    if (
-      b === null ||
-      e.observedAt > b.observedAt ||
-      (e.observedAt === b.observedAt && e.seq > b.seq)
-    ) {
-      best = i;
-    }
-  });
-  return best;
-}
-
 /**
- * The row of one source at `cur` and `nxt` around the instant `tq`. A record has only writes, and
- * a write after the read is what changed it: the read is compared with the latest write after it,
- * else with the latest write before it (`cur`).
+ * The row of one source at `cur` and `nxt` around the instant `tq`: a read is compared only with
+ * what was already there when it was read (`cur`); a later event is `nxt` and never makes it stale.
  */
 function sourceRowOf(
   name: string,
   list: readonly SourceEvt[],
   tq: number,
   codeOf: (e: SourceEvt) => SourceCode,
-  writesOnly: boolean,
 ): SourceRow {
   const { cur: ci, nxt: ni } = around(list, tq);
-  const laterIndex = writesOnly ? latestAfter(list, tq) : -1;
-  const curIndex = laterIndex >= 0 ? laterIndex : ci;
-  const cur = curIndex < 0 ? null : list[curIndex]!;
-  const nxt = laterIndex >= 0 || ni < 0 ? null : list[ni]!;
+  const cur = ci < 0 ? null : list[ci]!;
+  const nxt = ni < 0 ? null : list[ni]!;
   return {
     name,
     writer: (cur ?? nxt)?.sourceName ?? name,
@@ -594,9 +570,7 @@ function c6OfHash(
     );
   const codeOf = (e: SourceEvt): SourceCode => sourceCodeOf(e, h, effVersion);
   const rows: SourceRow[] = active
-    ? [...sources].map(([name, list]) =>
-        sourceRowOf(name, list, tq, codeOf, subject.kind === "record"),
-      )
+    ? [...sources].map(([name, list]) => sourceRowOf(name, list, tq, codeOf))
     : [];
   const base = combine(subject, env, rows, null, tq);
   const flips = rows
@@ -741,7 +715,14 @@ function lineageVerdict(
   }));
   const multiState = new Set(outs.map((o) => o.out.state)).size > 1;
   const first = [...outs].sort((a, b) => a.cand.ord - b.cand.ord)[0]!;
-  const { state, reason } = mergeCandidateOutcomes(outs);
+  const merged = mergeCandidateOutcomes(outs);
+  // A chunk deleted from the index at or before the read is stale whatever its source says.
+  const chunkDeleted =
+    c4.validity === "not_valid" &&
+    c4.reason === "deleted_before_t" &&
+    merged.state !== "stale";
+  const state: C6State = chunkDeleted ? "stale" : merged.state;
+  const reason: C6ReasonCode = chunkDeleted ? "chunk_deleted" : merged.reason;
   const indexSeqs = uniqSorted(
     c4.perIndex.flatMap((p) => [
       ...(p.cur ? [p.cur.seq, ...p.cur.extraSeqs] : []),
@@ -1443,7 +1424,9 @@ export async function c6Aggregate(
         };
         cur.turns.add(item.turn);
         cur.deleted =
-          cur.deleted || ev.verdict.sourceReasonCode === "source_deleted";
+          cur.deleted ||
+          ev.verdict.sourceReasonCode === "source_deleted" ||
+          ev.verdict.sourceReasonCode === "chunk_deleted";
         staleBy.set(id, cur);
       }
     }

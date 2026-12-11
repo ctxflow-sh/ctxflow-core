@@ -957,8 +957,8 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       sourceReasonCode: "source_deleted",
     });
 
-    // C6 over the 32 turns, one item each: 5 stale (3 deleted, 2 hash), 11 current, 2 ambiguous
-    // (several sources, several indexes), 14 unknown. The rate counts the known ones only and the
+    // C6 over the 32 turns, one item each: 6 stale (3 deleted, 1 chunk deleted, 2 hash), 11 current, 2 ambiguous
+    // (several sources, several indexes), 13 unknown. The rate counts the known ones only and the
     // coverage says what is left out. Observer-only, against the observer version of this test (5
     // current, 9 ambiguous, 10 known): the poll windows, resync gaps and the N1 level have no span
     // form, so their items are decided by the exact events (current) or have no hash to compare;
@@ -966,17 +966,17 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const c6 = await c6Of(tenant, cookie);
     expect(c6).toMatchObject({
       status: "partial",
-      numerator: 5,
-      denominator: 16,
-      ratio: 5 / 16,
+      numerator: 6,
+      denominator: 17,
+      ratio: 6 / 17,
       coverage: {
         total: 32,
-        known: 16,
+        known: 17,
         ambiguous: 2,
         knownByLevel: { N1: 3, N2: 13 },
         sources: { known: 7, retrieved: 10 },
         unknown: [
-          { reasonCode: "no_source_id", count: 6 },
+          { reasonCode: "no_source_id", count: 5 },
           { reasonCode: "no_item_hash", count: 4 },
           { reasonCode: "no_published_hash", count: 2 },
           { reasonCode: "source_not_observed", count: 2 },
@@ -985,7 +985,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     });
     expect(c6.unlockedBy).toContain("ctxflow.source_id");
 
-    // Health's freshness by turn reads the same slice: one item per turn, so the same 5 of 16, over the
+    // Health's freshness by turn reads the same slice: one item per turn, so the same 6 of 17, over the
     // turns with an item of known state.
     const health = await getJson<HealthSummary>(
       server,
@@ -993,8 +993,8 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       `/api/environments/${tenant.environmentId}/health`,
     );
     expect(health.data.freshness.value?.turns).toMatchObject({
-      numerator: 5,
-      denominator: 16,
+      numerator: 6,
+      denominator: 17,
     });
 
     // Omission: one `stale_context` per stale item, with the C6 reason and the deciding evidence.
@@ -1003,6 +1003,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     expect(
       before.items.map((o) => o.reasonCode).sort((a, b) => a.localeCompare(b)),
     ).toEqual([
+      "chunk_deleted",
       "hash_mismatch",
       "hash_mismatch",
       "source_deleted",
@@ -1066,10 +1067,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     // The metric and the omissions change on the same next query, with no recalculation.
     expect(await c6Of(tenant, cookie)).toMatchObject({
       status: "partial",
-      numerator: 6,
-      denominator: 17,
+      numerator: 7,
+      denominator: 18,
       coverage: {
-        known: 17,
+        known: 18,
         sources: { known: 8, retrieved: 10 },
         unknown: expect.not.arrayContaining([
           expect.objectContaining({
@@ -1079,9 +1080,9 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         ]),
       },
     });
-    expect(await staleSummary(tenant, cookie)).toMatchObject({ count: 6 });
+    expect(await staleSummary(tenant, cookie)).toMatchObject({ count: 7 });
     const after = await staleOmissions(tenant, cookie);
-    expect(after.items).toHaveLength(6);
+    expect(after.items).toHaveLength(7);
     expect(
       after.items.find((o) => o.turnRef === turns.get("late")),
     ).toMatchObject({ reasonCode: "hash_mismatch", subject: "chunk-x" });

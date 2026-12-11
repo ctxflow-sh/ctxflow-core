@@ -386,7 +386,8 @@ function decodeSourcesCursor(cursor: string): { offset: number; asOf: Date } {
 
 /**
  * The sources as of `at`: one row per (`source_name`, `source_id`) with its last event, the last
- * change (not a `resync`), and, when the index is observed, the chunks it holds live (proposal 7).
+ * change (not a `resync`), and, when the index is observed, the chunks it holds live for its
+ * current version. A source only the index names (chunks written with no read of it) is a row too.
  * Sorted: deleted with live chunks, index behind, then the newest change.
  */
 function sourcesQuery(
@@ -401,14 +402,37 @@ function sourcesQuery(
                  null::bigint as seq, null::int as pos, null::text as origin, null::text as source_id,
                  null::text as source_version, null::text as source_hash where false`;
   return sql`
-    with ev as materialized (
+    with src as materialized (
+      select e.* from (${sourceEvents(chain)}) e
+      where e.kind = 'document' and e.observed_at < ${at}::timestamptz),
+    -- The chunks live at the instant: the last event of each chunk before it, if not a delete.
+    cl as materialized (
+      select distinct on (c.index_name, c.chunk_id) c.*
+      from (${chunks}) c
+      order by c.index_name, c.chunk_id, c.observed_at desc, c.seq desc, c.pos desc),
+    -- Sources only the index knows: chunks written directly, with no read of their source. The
+    -- keys are those of the index coverage (the chunk span, else the write). One event per
+    -- (index, source, version, hash), at the first write of that version.
+    direct as materialized (
+      select c.seq, 0 as pos, 'pipeline'::text as origin, c.index_name as source_name,
+             c.source_id, 'document'::text as kind, 'update'::text as op,
+             c.source_version as version, c.source_hash,
+             case when c.source_hash is null then 'N1' else 'N2' end as level,
+             c.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
+             false as resync
+      from (select distinct on (c.index_name, c.source_id, c.source_version, c.source_hash) c.*
+            from cl c
+            where c.op <> 'delete' and c.source_id is not null
+              and not exists (select 1 from src x where x.source_id = c.source_id)
+            order by c.index_name, c.source_id, c.source_version, c.source_hash,
+                     c.observed_at, c.seq, c.pos) c),
+    ev as materialized (
       -- chg: the event changed something: a pipeline read does when its version or hash differs
       -- from the read before it (it reads on every run).
       select e.*,
              ((e.version, e.source_hash, e.op = 'delete') is distinct from
                  (lag(e.version) over w, lag(e.source_hash) over w, lag(e.op = 'delete') over w)) as chg
-      from (${sourceEvents(chain)}) e
-      where e.kind = 'document' and e.observed_at < ${at}::timestamptz
+      from (select * from src union all select * from direct) e
       window w as (partition by e.source_name, e.source_id order by e.observed_at, e.seq)),
     last as materialized (
       select distinct on (source_name, source_id) source_name, source_id, op, version,
@@ -421,11 +445,6 @@ function sourcesQuery(
                                               or observed_at >= ${from}::timestamptz)), false)
                as changed
       from ev group by source_name, source_id),
-    -- The chunks live at the instant: the last event of each chunk before it, if not a delete.
-    cl as materialized (
-      select distinct on (c.index_name, c.chunk_id) c.*
-      from (${chunks}) c
-      order by c.index_name, c.chunk_id, c.observed_at desc, c.seq desc, c.pos desc),
     live as materialized (
       select ci.source_id, count(*)::int as chunks,
              array_agg(distinct ci.source_hash) filter (where ci.source_hash is not null) as hashes,
@@ -440,10 +459,30 @@ function sourcesQuery(
       from cl ci
       where ci.op <> 'delete' and ci.source_id is not null
       group by ci.source_id),
+    -- The live chunks of the version the source has now: the same hash, else the same version.
+    live_v as materialized (
+      select ci.source_id, ci.source_version, ci.source_hash, count(*)::int as n
+      from cl ci
+      where ci.op <> 'delete' and ci.source_id is not null
+      group by 1, 2, 3),
+    cur as materialized (
+      select l.source_name, l.source_id, sum(g.n)::int as n
+      from last l
+      join live_v g on g.source_id = l.source_id
+        and case when l.source_hash is not null and g.source_hash is not null
+                   then g.source_hash = l.source_hash
+                 when l.version is not null and l.version <> 'unversioned'
+                      and g.source_version is not null and g.source_version <> 'unversioned'
+                   then g.source_version = l.version
+                 else true end
+      group by 1, 2),
     s as (
       select l.source_name, l.source_id, l.op, l.version, l.source_hash as hash, l.level,
              a.first_obs, a.last_changed, a.changed,
-             coalesce(v.chunks, 0) as chunks,
+             -- The chunks of the version the source has now; the index still holds an older version of
+             -- a source it is behind on, so those are the chunks it has.
+             case when l.op = 'delete' then coalesce(v.chunks, 0)
+                  else coalesce(u.n, v.chunks, 0) end as chunks,
              (l.op = 'delete' and coalesce(v.chunks, 0) > 0) as deleted_indexed,
              case when l.op = 'delete' then coalesce(v.chunks, 0) = 0
                   when not ${hasIndex}::boolean then null
@@ -472,7 +511,8 @@ function sourcesQuery(
                   when v.any_null then 'index_no_hash' end as unknown_why
       from last l
       join agg a using (source_name, source_id)
-      left join live v on v.source_id = l.source_id),
+      left join live v on v.source_id = l.source_id
+      left join cur u on u.source_name = l.source_name and u.source_id = l.source_id),
     ranked as materialized (
       select s.*, row_number() over (
         order by case when s.deleted_indexed then 0 when s.up_to_date is false and s.op <> 'delete'

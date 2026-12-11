@@ -198,7 +198,7 @@ export function chunkEvents(
  * (`document`), `op`, `version`, `source_hash`, `level`, `observed_at`, `since`, `poll_interval_s`,
  * `resync`. A read of the pipeline is a source event on every run (changed or not): a reader that
  * wants changes compares it with the read before it. A document delete is a `delete` step span
- * with no chunk ids.
+ * with no chunk ids (a delete with chunk ids deletes those chunks only).
  */
 export function sourceEvents(chain: LedgerContext): SQL {
   return sql`

@@ -33,6 +33,7 @@ export type C4ReasonCode =
 /** Why the state of C6 is what it is (`sourceReasonCode`). */
 export type C6ReasonCode =
   | "source_deleted"
+  | "chunk_deleted"
   | "hash_mismatch"
   | "hash_match"
   | "version_mismatch"
@@ -55,6 +56,7 @@ export type C6ReasonCode =
 /** The state each C6 reason implies; a pair outside this table is a bug. */
 export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
   source_deleted: "stale",
+  chunk_deleted: "stale",
   hash_mismatch: "stale",
   hash_match: "current",
   version_mismatch: "stale",
@@ -93,6 +95,8 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     multiple_indexes:
       "Two indexes disagree about the chunk, or about its source hash, at that time",
     source_deleted: "The source was deleted when the chunk was retrieved",
+    chunk_deleted:
+      "The chunk had been deleted from the index when it was retrieved",
     hash_mismatch:
       "The hash of the chunk differs from the source hash published at that time",
     hash_match:

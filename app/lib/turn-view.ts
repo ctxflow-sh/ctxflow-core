@@ -144,6 +144,9 @@ function flagOf(item: ContextItemView): ChunkFlag | null {
     if (l.sourceReasonCode === "source_deleted" || l.latest?.deleted === true) {
       return { tone: "attention", icon: Trash2, label: "Source deleted" };
     }
+    if (l.sourceReasonCode === "chunk_deleted") {
+      return { tone: "attention", icon: Trash2, label: "Chunk deleted" };
+    }
     const now = nowVersion(l);
     return {
       tone: "attention",

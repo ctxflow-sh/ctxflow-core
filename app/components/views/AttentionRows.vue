@@ -76,9 +76,7 @@ function rowOf(a: AttentionItem): Row {
         subject: documentName(a.sourceTitle, a.documentRef).label,
         code: isDerived(a),
         hint: a.documentRef,
-        what: a.deleted
-          ? "served a deleted document"
-          : "served an older version",
+        what: a.deleted ? "served deleted content" : "served an older version",
         count: plural(a.turns, "turn"),
         to: conversations({ issue: "stale", document: a.documentRef }),
       };
