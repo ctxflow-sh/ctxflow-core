@@ -26,6 +26,7 @@ import {
   type TurnNode,
   type VersionState,
 } from "#shared/provenance";
+import { MAX_RUN_CHILDREN } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
 import { latestVersionOf } from "../trace/sql";
 import { stableRef } from "../utils/ref";
@@ -104,8 +105,11 @@ async function stepsNaming(
   chain: LedgerContext,
   wanted: readonly Start[],
   directions: readonly ("input" | "output" | "document")[],
+  runs: readonly string[] | null,
 ): Promise<{ steps: WalkStep[]; cut: boolean }> {
   if (wanted.length === 0) return { steps: [], cut: false };
+  const inRuns =
+    runs === null ? sql`` : sql`and s.pipeline_ref in ${inList(runs)}`;
   const pairs = sql.join(
     [...new Map(wanted.map((w) => [`${w.kind}\0${w.ref}`, w])).values()].map(
       (w) => sql`(${w.kind}, ${w.ref})`,
@@ -118,7 +122,7 @@ async function stepsNaming(
       select distinct s.trace_id, s.span_id
       from span_artifact_ref r join span s on s.id = r.span_id
       where ${chainSql("r", chain)} and (r.artifact_kind, r.artifact_ref) in (${pairs})
-        and r.direction in ${inList(directions)}
+        and r.direction in ${inList(directions)} ${inRuns}
       order by s.trace_id, s.span_id
       limit ${MAX_HOP_SPANS + 1}`),
   );
@@ -402,6 +406,7 @@ async function walk(
   direction: "backward" | "forward",
   starts: readonly Start[],
   depth: number,
+  runs: readonly string[] | null,
 ): Promise<{ edges: WalkEdge[]; cut: boolean }> {
   const edges: WalkEdge[] = [];
   const seenEdge = new Set<string>();
@@ -414,7 +419,7 @@ async function walk(
   const walkStep = back ? walkBackward : walkForward;
   let spansCut = false;
   for (let d = 1; d <= depth && frontier.length > 0; d++) {
-    const found = await stepsNaming(tx, chain, frontier, named);
+    const found = await stepsNaming(tx, chain, frontier, named, runs);
     spansCut ||= found.cut;
     const next: Start[] = [];
     const level: WalkLevel = {
@@ -885,12 +890,13 @@ function foldExpandedOverCap(d: Draft): void {
   }
 }
 
-/** At most `MAX_PROVENANCE_NODES` nodes, the nearest to the start first. */
+/** At most `MAX_PROVENANCE_NODES` nodes: the structure (artifacts, groups, steps) nearest to the start first, then the turns that read it (a turn is a leaf: it never pushes a step out). */
 function capNodes(d: Draft): void {
   foldExpandedOverCap(d);
+  const leaf = (n: ProvenanceNode): number => (n.type === "turn" ? 1 : 0);
   const kept = new Set(
     [...d.nodes.values()]
-      .sort(compareNodes)
+      .sort((a, b) => leaf(a) - leaf(b) || compareNodes(a, b))
       .slice(0, MAX_PROVENANCE_NODES)
       .map((n) => n.id),
   );
@@ -1181,6 +1187,8 @@ interface Resolved {
   startsCut: number;
   /** The start read only part of the steps it needed (a run of more than `MAX_HOP_SPANS` steps). */
   stepsCut: boolean;
+  /** The runs whose steps the walk may take (a run start: the run and its child runs); null for every run. */
+  runs: readonly string[] | null;
   startMatch: ProvenanceGraph["start"]["match"];
   /** The turn that read the item (items only). */
   itemTurn: Omit<TurnNode, "depth"> | null;
@@ -1191,6 +1199,7 @@ interface Resolved {
 const NONE = {
   startsCut: 0,
   stepsCut: false,
+  runs: null,
   startMatch: null,
   itemTurn: null,
   readAt: null,
@@ -1444,6 +1453,33 @@ async function runStart(
   };
 }
 
+/** Levels of child runs a run graph follows. */
+const MAX_RUN_DEPTH = 5;
+
+/** `runRef` and its child runs (`pipeline_parent_ref`), a level at a time, at most `MAX_RUN_CHILDREN` of each level. */
+async function runFamily(
+  tx: TenantTx,
+  chain: LedgerContext,
+  runRef: string,
+): Promise<string[]> {
+  const family = new Set([runRef]);
+  let level = [runRef];
+  for (let d = 0; d < MAX_RUN_DEPTH && level.length > 0; d++) {
+    const rows = z.array(z.object({ pipeline_ref: z.string() })).parse(
+      await tx.execute(sql`
+        select pipeline_ref from span
+        where ${chainSql("span", chain)} and pipeline_parent_ref in ${inList(level)}
+          and pipeline_ref is not null
+        group by pipeline_ref
+        order by min(started_at) nulls last, pipeline_ref
+        limit ${MAX_RUN_CHILDREN}`),
+    );
+    level = rows.map((r) => r.pipeline_ref).filter((r) => !family.has(r));
+    for (const r of level) family.add(r);
+  }
+  return [...family];
+}
+
 /** The start nodes of a query by its kind: a read item, an artifact or a run. */
 async function resolveStart(
   tx: TenantTx,
@@ -1461,6 +1497,7 @@ async function resolveStart(
     starts: run.starts,
     startsCut: run.cut,
     stepsCut: run.stepsCut,
+    runs: await runFamily(tx, chain, query.run),
   };
 }
 
@@ -1560,7 +1597,14 @@ export async function readProvenance(
     };
   }
   // One level more than `depth` only tells `depthReached`; a limit hit there cuts nothing asked for.
-  const walked = await walk(tx, chain, direction, starts, query.depth + 1);
+  const walked = await walk(
+    tx,
+    chain,
+    direction,
+    starts,
+    query.depth + 1,
+    resolved.runs,
+  );
   const inDepth = walked.edges.filter((e) => e.depth <= query.depth);
   let hopsCut = inDepth.length > MAX_HOPS || walked.cut || resolved.stepsCut;
   const rows = inDepth.slice(0, MAX_HOPS);

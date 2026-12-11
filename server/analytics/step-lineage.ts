@@ -288,6 +288,47 @@ export function supersededSteps(
   return out;
 }
 
+/** The columns of a carrier that the run-root rule reads. */
+type RootCarrier = Pick<
+  StepRow,
+  | "trace_id"
+  | "span_id"
+  | "parent_span_id"
+  | "is_step"
+  | "status"
+  | "started_text"
+>;
+
+/**
+ * The failed run spans of one run that no later attempt took over. A run span is a carrier that is
+ * not a step and whose parent is not a carrier of the same run in its trace (the span of the
+ * `pipeline` block: a handled error of a span inside it is not a failure of the run). The run id may
+ * be reused by a later attempt: a failed run span is taken over by a run span of the same run that
+ * started later. `carriers` are all the carriers of the one run.
+ */
+export function failedRunSpans<T extends RootCarrier>(
+  carriers: readonly T[],
+): T[] {
+  const ids = new Set(carriers.map((c) => `${c.trace_id}\0${c.span_id}`));
+  const roots = carriers.filter(
+    (c) =>
+      !c.is_step &&
+      (c.parent_span_id === null ||
+        !ids.has(`${c.trace_id}\0${c.parent_span_id}`)),
+  );
+  return roots.filter(
+    (r) =>
+      r.status === "error" &&
+      !roots.some(
+        (o) =>
+          o !== r &&
+          o.started_text !== null &&
+          r.started_text !== null &&
+          o.started_text > r.started_text,
+      ),
+  );
+}
+
 /** The steps whose artifacts the retry and omission rules need: each failed step and the steps of its name in its run. */
 export function candidatesOf(steps: readonly LineageStep[]): number[] {
   const failed = new Set(

@@ -8,7 +8,7 @@ import { CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
 import type { PipelineRunSummary } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
-import { formatDateTime, formatSeconds } from "@/lib/format";
+import { formatDateTime, formatSpan } from "@/lib/format";
 
 defineProps<{
   rows: PipelineRunSummary[];
@@ -26,14 +26,14 @@ const nameOf = (r: PipelineRunSummary) =>
 const duration = (r: PipelineRunSummary): string =>
   r.open || r.endedAt === null
     ? "open"
-    : formatSeconds((Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 1000);
+    : (formatSpan(r.startedAt, r.endedAt) ?? "open");
 /** Failed wins over open: a failed step is what the reader needs first. */
 function statusOf(r: PipelineRunSummary) {
   if (r.status === "failed") {
     return {
       icon: CircleX,
       tone: "text-destructive",
-      word: `${r.failedSteps} failed`,
+      word: r.failedSteps > 0 ? `${r.failedSteps} failed` : "failed",
       key: "failed",
     };
   }

@@ -39,6 +39,7 @@ import {
   chainSql,
   declaredOfStep,
   edgeFacts,
+  failedRunSpans,
   inList,
   lineageStepOf,
   loadStepArtifacts,
@@ -100,6 +101,8 @@ interface RunFacts {
   open: boolean;
   traceCount: number;
   steps: StepRow[];
+  /** Run spans (not steps) that ended in error and that no later attempt of the run took over. */
+  failedRunSpans: number;
 }
 
 /** The run `ref` of each carrier row: the carriers grouped by `pipeline_ref`. */
@@ -139,6 +142,7 @@ function factsOf(rows: readonly StepRow[]): Map<string, RunFacts> {
       open: steps.some((s) => s.ended_text === null),
       traceCount: new Set(carriers.map((c) => c.trace_id)).size,
       steps,
+      failedRunSpans: failedRunSpans(carriers).length,
     });
   }
   return out;
@@ -208,7 +212,7 @@ async function readRunRows(
       ...f,
       parentName:
         f.parentRef === null ? null : (parentNames.get(f.parentRef) ?? null),
-      status: failed.length > 0 ? "failed" : "ok",
+      status: failed.length > 0 || f.failedRunSpans > 0 ? "failed" : "ok",
       failedSteps: failed.length,
       notThrough: new Set(
         lineage.flatMap((s) =>
@@ -317,8 +321,8 @@ interface ExactFilter {
   notThrough: boolean;
 }
 
-/** SQL failed-step count of a run's carriers, ignoring the retry rule (an upper bound of the failures: it counts a failed attempt that a later retry took over, and old versions of a span). */
-const RAW_FAILED = sql`count(*) filter (where ${STEP_SQL} and status = 'error')`;
+/** SQL count of the carriers of a run that ended in error, ignoring the retry and run-span rules (an upper bound of the failures: it counts a failed attempt that a later one took over, a handled error of a span inside the run, and old versions of a span). */
+const RAW_FAILED = sql`count(*) filter (where status = 'error')`;
 
 /** Adds the condition of one group (`groupBy` = `key`) to `having`, or to the exact filter for a status group. */
 function groupCondition(

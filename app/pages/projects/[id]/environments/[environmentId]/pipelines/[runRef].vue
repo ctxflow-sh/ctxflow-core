@@ -14,7 +14,7 @@ import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isAbort, isNotFound } from "@/lib/errors";
-import { formatDateTime, formatSeconds } from "@/lib/format";
+import { formatDateTime, formatSpan } from "@/lib/format";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
@@ -88,12 +88,9 @@ const unretried = computed(
     null,
 );
 const duration = computed(() =>
-  run.value === null || run.value === undefined || run.value.endedAt === null
+  run.value === null || run.value === undefined
     ? null
-    : formatSeconds(
-        (Date.parse(run.value.endedAt) - Date.parse(run.value.startedAt)) /
-          1000,
-      ),
+    : formatSpan(run.value.startedAt, run.value.endedAt),
 );
 const status = computed(() => {
   const r = run.value;
@@ -102,7 +99,7 @@ const status = computed(() => {
     return {
       icon: CircleX,
       tone: "text-destructive",
-      word: `${r.failedSteps} failed`,
+      word: r.failedSteps > 0 ? `${r.failedSteps} failed` : "failed",
     };
   if (r.open)
     return { icon: Hourglass, tone: "text-muted-foreground", word: "open" };
