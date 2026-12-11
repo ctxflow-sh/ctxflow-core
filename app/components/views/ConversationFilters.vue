@@ -143,6 +143,7 @@ const BUTTON =
       class="max-md:hidden"
       :active="filters.issue"
       :counts="issueCounts?.byKind ?? null"
+      :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
       :query="route.query"
     />
     <div class="flex flex-wrap items-center gap-2">
@@ -180,6 +181,7 @@ const BUTTON =
                 wrap
                 :active="filters.issue"
                 :counts="issueCounts?.byKind ?? null"
+                :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
                 :query="route.query"
               />
             </div>

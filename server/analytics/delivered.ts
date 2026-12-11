@@ -26,7 +26,7 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { presentSignals } from "./metrics";
 import { spanWindowFilters } from "./slice";
-import { windowTurnCtes } from "./turn-sql";
+import { callTurnOrder, windowTurnCtes } from "./turn-sql";
 
 /** Buckets of chunks per turn, in display order: the label and the inclusive bounds. */
 const BUCKETS = [
@@ -109,7 +109,7 @@ export async function readDelivered(
       from act a join turns t on t.trace_id = a.trace_id
       where a.tool_name is not null or a.tool_kind is not null
       order by a.trace_id, a.span_id,
-        (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
+        ${callTurnOrder("a", "t")}),
     -- One row per (turn, item, declared source).
     d as materialized (
       select distinct on (sm.trace_id, sm.turn_span, d1.item_ref, d1.source_id)

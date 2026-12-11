@@ -6,6 +6,7 @@
 import type { LocationQuery } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import type { OmissionCounts } from "#shared/agent-read";
+import type { OmissionKind } from "#shared/omissions";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
 import { TONE_TEXT } from "@/lib/state-tone";
 
@@ -13,6 +14,8 @@ const props = defineProps<{
   active: IssueSlug | null;
   /** Conversations per kind under the other filters; null while unknown (no counts, every chip enabled). */
   counts: OmissionCounts | null;
+  /** Kinds the environment cannot compute; their chips are disabled. A null count of any other kind shows no number. */
+  unavailable?: readonly OmissionKind[];
   /** Current query; the chips change `issue` only and keep the other filters. */
   query: LocationQuery;
   /** Wrap onto several lines (in the filters sheet) instead of scrolling sideways. */
@@ -61,7 +64,7 @@ const ACTIVE_RING: Record<string, string> = {
     >
     <template v-for="i in ISSUE_LIST" :key="i.slug">
       <span
-        v-if="counts !== null && counts[i.kind] === null"
+        v-if="unavailable?.includes(i.kind) === true"
         class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1 text-sm text-muted-foreground opacity-70"
         title="Not available in this environment"
         aria-disabled="true"
@@ -92,7 +95,7 @@ const ACTIVE_RING: Record<string, string> = {
         />
         {{ i.label }}
         <span
-          v-if="counts !== null"
+          v-if="counts !== null && counts[i.kind] !== null"
           class="tabular-nums"
           :class="
             (counts[i.kind] ?? 0) > 0

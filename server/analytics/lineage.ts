@@ -1377,6 +1377,15 @@ function toolSpansOf(chain: LedgerContext, query: C6Scope): SQL {
         ${inAgent}`;
 }
 
+/** The spans (alias `s`) the agent turns are read from: the slice window, in the traces of `newest`. */
+function turnScopeOf(chain: LedgerContext, query: C6Scope): SQL {
+  return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId}
+        and (${query.from ?? null}::timestamptz is null or s.received_at >= ${query.from ?? null}::timestamptz)
+        and (${query.to ?? null}::timestamptz is null or s.received_at < ${query.to ?? null}::timestamptz)
+        and s.trace_id in (select r.trace_id from newest r)`;
+}
+
 /**
  * The retrieved items of the slice: one per (turn, chunk), read from `span_document` of the tool
  * spans of the window, narrowed first by window and agent through the activity index. The turn of an
@@ -1398,7 +1407,7 @@ async function sliceItems(
       order by s.trace_id, s.span_id, s.seq desc),
     newest as materialized (
       select * from calls c order by c.started_at desc nulls last, c.id desc limit ${CALLS_PER_ITEM_BUDGET * limit + 1}),
-    ${turnOfRowsCtes("newest", "id")},
+    ${turnOfRowsCtes("newest", "id", turnScopeOf(chain, query))},
     items as (
       select distinct on (c.trace_id, c.turn_span, d.item_ref) c.trace_id, c.turn_span, d.item_ref, d.kind, d.verifiable,
              d.declared, (extract(epoch from c.started_at) * 1000000)::float8 as t,

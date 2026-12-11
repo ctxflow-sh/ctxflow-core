@@ -161,27 +161,33 @@ function consultedItems(
   extra?: SQL,
 ): SQL {
   const parts: SQL[] = [
-    sql`span.tenant_id = ${ctx.tenantId}`,
-    sql`span.project_id = ${projectId}`,
     sql`d.kind = 'chunk'`,
     sql`(span.tool_name is not null or span.tool_kind is not null)`,
   ];
-  if (query.environment === undefined) {
-    // Project-wide reads see live environments only: a deleted one is hidden.
-    parts.push(
-      sql`span.environment_id in ${liveEnvironmentIds(ctx.tenantId, projectId)}`,
+  // The part of the filter the agent turns of the same spans share (alias `span` or `s`).
+  const scope = (a: string): SQL[] => {
+    const c = (name: string) => sql.raw(`${a}.${name}`);
+    const out: SQL[] = [
+      sql`${c("tenant_id")} = ${ctx.tenantId}`,
+      sql`${c("project_id")} = ${projectId}`,
+    ];
+    out.push(
+      query.environment === undefined
+        ? // Project-wide reads see live environments only: a deleted one is hidden.
+          sql`${c("environment_id")} in ${liveEnvironmentIds(ctx.tenantId, projectId)}`
+        : sql`${c("environment_id")} = ${query.environment}`,
     );
-  } else {
-    parts.push(sql`span.environment_id = ${query.environment}`);
-  }
-  if (query.from !== undefined) {
-    parts.push(
-      sql`span.received_at >= ${query.from.toISOString()}::timestamptz`,
-    );
-  }
-  if (query.to !== undefined) {
-    parts.push(sql`span.received_at < ${query.to.toISOString()}::timestamptz`);
-  }
+    if (query.from !== undefined)
+      out.push(
+        sql`${c("received_at")} >= ${query.from.toISOString()}::timestamptz`,
+      );
+    if (query.to !== undefined)
+      out.push(
+        sql`${c("received_at")} < ${query.to.toISOString()}::timestamptz`,
+      );
+    return out;
+  };
+  parts.push(...scope("span"));
   if (asOf !== null) parts.push(sql`d.id <= ${asOf}`);
   if (extra !== undefined) parts.push(extra);
   const where = sql.join(parts, sql` and `);
@@ -194,7 +200,7 @@ function consultedItems(
         coalesce(span.started_at, span.received_at) as retrieved_at
       from span join span_document d on d.span_id = span.id
       where ${where}),
-    ${turnOfRowsCtes("ci_rows", "context_item_id")}
+    ${turnOfRowsCtes("ci_rows", "context_item_id", sql.join(scope("s"), sql` and `))}
     select environment_id, trace_id || '/' || coalesce(turn_span, '') as turn_id, context_item_id, kind,
       item_ref, source_id, source_version, retrieved_at,
       (context_item_id = min(context_item_id) over (partition by environment_id, trace_id, turn_span, item_ref,
