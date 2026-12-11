@@ -1,9 +1,14 @@
-/** Display helpers for the data views. Every time of day renders in UTC and says so (see `#shared/format-time`). */
+/** Display helpers for the data views. Every time of day renders in the viewer's zone and says which (see `#shared/format-time`). */
 
 import { displayName, type DisplayName } from "#shared/display-name";
 import type { VersionFacts } from "#shared/lineage";
 
-export { formatDate, formatDateTime, formatDay } from "#shared/format-time";
+export {
+  formatClock,
+  formatDate,
+  formatDateTime,
+  formatDay,
+} from "#shared/format-time";
 
 /**
  * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
@@ -100,15 +105,6 @@ export function statusHint(status: string | null): string | undefined {
 /** `0.84` for a 0..1 score. */
 export function formatScore(score: number | null): string {
   return score === null ? "n/a" : score.toFixed(2);
-}
-
-/** Time of day with the fraction of a second when present: `09:46:41.2 UTC`. */
-export function formatClock(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number): string => String(n).padStart(2, "0");
-  const base = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
-  const ms = d.getUTCMilliseconds();
-  return `${ms === 0 ? base : base + (ms / 1000).toString().slice(1)} UTC`;
 }
 
 /** Short form of a content hash for display; `none` when absent. */

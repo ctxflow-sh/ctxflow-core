@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Index view: renders one `IndexHealth` response (health of the index the agents retrieve from). */
 import { Database, RefreshCw } from "@lucide/vue";
+import { appliedRangeText } from "@/lib/range";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
@@ -26,7 +27,7 @@ const baselineDays = computed(
       class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
       data-testid="range-badge"
     >
-      <Badge variant="outline">{{ data.range.label }}</Badge>
+      <Badge variant="outline">{{ appliedRangeText(data.range) }}</Badge>
       <span class="font-mono">{{ formatDateTime(data.asOf) }}</span>
     </div>
 
@@ -197,7 +198,7 @@ const baselineDays = computed(
               >{{ data.daily.value.total }}</span
             >
             <Badge variant="soft" data-testid="daily-range">{{
-              data.daily.value.range.label
+              appliedRangeText(data.daily.value.range)
             }}</Badge>
           </div>
           <div

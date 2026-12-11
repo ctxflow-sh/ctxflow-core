@@ -6,6 +6,7 @@
  * from `md` and a card per document below it.
  */
 import { CircleHelp, PartyPopper } from "@lucide/vue";
+import { appliedRangeText } from "@/lib/range";
 import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
@@ -74,7 +75,7 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
         </button>
       </div>
       <Badge variant="outline" data-testid="range-badge">{{
-        data.range.label
+        appliedRangeText(data.range)
       }}</Badge>
     </div>
 

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * The From / To inputs of the conversations filter. A bound that is a full time (a link from
- * Usage) takes times (UTC), never a day mixed with a time.
+ * Usage) takes times (in the viewer's zone), never a day mixed with a time.
  */
+import { zoneLabel } from "#shared/format-time";
 import { fromLocalInput, toLocalInput } from "@/lib/range";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -52,6 +53,8 @@ const to = defineModel<string>("to", { required: true });
       class="h-9"
       data-testid="filter-to"
     />
-    <p v-if="timed" class="text-xs text-muted-foreground">Times are UTC.</p>
+    <p v-if="timed" class="text-xs text-muted-foreground">
+      Times are in your time zone ({{ zoneLabel(new Date()) }}).
+    </p>
   </div>
 </template>

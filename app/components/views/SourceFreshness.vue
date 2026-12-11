@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Sources view: renders one `SourceFreshness` response (each source against the index). */
 import { FolderSync } from "@lucide/vue";
+import { appliedRangeText } from "@/lib/range";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
@@ -97,7 +98,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
       class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
     >
       <Badge variant="outline" data-testid="range-badge">{{
-        data.range.label
+        appliedRangeText(data.range)
       }}</Badge>
       <InfoPopover
         label="the order"

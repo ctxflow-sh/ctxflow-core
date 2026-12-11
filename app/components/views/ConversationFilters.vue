@@ -60,7 +60,7 @@ const agentName = computed(() => {
 const rangeLabel = computed(() =>
   rangeText(filters.value.from, filters.value.to),
 );
-/** A bound is a full time (a link from Usage): the inputs then take times (UTC), never a day mixed with a time. */
+/** A bound is a full time (a link from Usage): the inputs then take times (in the viewer's zone), never a day mixed with a time. */
 const timed = computed(
   () => isTimeBound(filters.value.from) || isTimeBound(filters.value.to),
 );
