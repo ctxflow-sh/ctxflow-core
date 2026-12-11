@@ -292,7 +292,7 @@ function turnMarks(
 /**
  * Labels one trace (`spans`: the latest versions of its spans). Pure: no I/O, no clock.
  *
- * Value dimensions (conversation, run) use rules 0-3 over the carriers (spans with the column
+ * Value dimensions (conversation, run, end user) use rules 0-3 over the carriers (spans with the column
  * set). Span dimensions (step, turn) use the same rules over the marking spans: a step span
  * is `isStep`; a turn span is an agent span whose direct parent is not an agent or a tool
  * (P3), or, with activity and no such span, the trace itself (fallback turn).
@@ -331,6 +331,13 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     .map((s) => markOf(s, s.pipelineRef!));
   const runSet = markSet(runMarks);
   const run = new Map(spans.map((s) => [s.spanId, resolve(node(s), runSet)]));
+
+  // End user (value dimension, whole trace): the user is a property of the trace, so a span with
+  // no mark of its own takes the trace's user even when the mark sits on another service's span.
+  const userMarks = ordered
+    .filter((s) => s.endUserRef !== null)
+    .map((s) => markOf(s, s.endUserRef!));
+  const userSet = markSet(userMarks);
 
   // Conversation and turn, per segment under P1.
   const { marks: turnSpans, traceTurn } = turnMarks(spans, byId, byStart);
@@ -388,7 +395,8 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
     byStart,
     labels,
     counted,
-    convAll,
+    userSet,
+    node,
     turnSpans,
     stepTurns,
     traceTurn,
@@ -508,7 +516,12 @@ interface TurnsInput {
   byStart: (a: LabelSpan, b: LabelSpan) => number;
   labels: Map<string, SpanLabel>;
   counted: LabelSpan[];
-  convAll: Mark[];
+  userSet: MarkSet;
+  node: (s: LabelSpan) => {
+    id: string;
+    start: number | null;
+    end: number | null;
+  };
   turnSpans: LabelSpan[];
   stepTurns: LabelSpan[];
   traceTurn: boolean;
@@ -530,26 +543,19 @@ function extentOf(
   return { first, last };
 }
 
-/** The end user of a turn: that of its span, else that of the first span of its conversation that has one. */
-function endUserOf(
-  conv: Labeled,
-  own: LabelSpan,
-  convAll: Mark[],
-  byId: Map<string, LabelSpan>,
-): string | null {
-  if (conv.value === null) return own.endUserRef;
-  const carriers = convAll.filter((m) => m.value === conv.value);
-  for (const c of carriers) {
-    const u = byId.get(c.id)!.endUserRef;
-    if (u !== null) return u;
-  }
-  return own.endUserRef;
-}
-
 /** The turns of a trace, in the order of their spans. */
 function turnsOf(input: TurnsInput): TraceTurn[] {
-  const { spans, byId, times, byStart, labels, counted, convAll, traceTurn } =
-    input;
+  const {
+    spans,
+    byId,
+    times,
+    byStart,
+    labels,
+    counted,
+    userSet,
+    node,
+    traceTurn,
+  } = input;
   const countedByTurn = new Map<string, LabelSpan[]>();
   for (const s of counted) {
     const turnId = labels.get(s.spanId)!.turn.value;
@@ -578,7 +584,7 @@ function turnsOf(input: TurnsInput): TraceTurn[] {
       endedAt: span.last,
       status: t.status,
       conversation: label.conversation,
-      endUser: endUserOf(label.conversation, t, convAll, byId),
+      endUser: resolve(node(t), userSet).mark?.value ?? null,
       agent: t.agentName ?? t.agentKey,
       step: label.step,
       tokensIn: own ? t.llmTokensIn : sum(reporting.map((s) => s.llmTokensIn)),

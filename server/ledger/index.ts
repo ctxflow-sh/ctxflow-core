@@ -1,9 +1,9 @@
 /**
- * Evidence ledger (M05 T9, ADR-007). The only module that writes or reads evidence rows, so a
+ * Evidence ledger. The only module that writes or reads evidence rows, so a
  * mass store can replace Postgres behind `appendSpans` and `verifyChain` later. Appends are
  * serialized per chain (tenant, project, environment) by a row lock on the chain head.
  *
- * Retention (ADR-021) deletes a prefix of a chain (`server/retention/ledger.ts`) and stores the
+ * Retention deletes a prefix of a chain (`server/retention/ledger.ts`) and stores the
  * floor (`evidence_chain_floor`); `verifyChain` starts there. Resources and scopes are stored once
  * per UTC day (see `knownContent`), so a prefix cut at a day boundary keeps every remaining span
  * next to its resource and scope.
@@ -17,6 +17,7 @@ import {
   evidenceEvent,
 } from "../db/schema";
 import { countSpans } from "../limits/usage";
+import { endUserKeys } from "../semconv/dialects";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import {
   canonicalJson,
@@ -60,7 +61,7 @@ export type ChainVerification =
       ok: true;
       length: number;
       headHash: string | null;
-      /** `seq` of the floor a retention cut stored (ADR-021); null for a chain never cut. */
+      /** `seq` of the floor a retention cut stored; null for a chain never cut. */
       floor: number | null;
     }
   | { ok: false; seq: number; reason: string };
@@ -83,7 +84,7 @@ function utcDayStart(at: Date): Date {
 }
 
 /**
- * Payload of a tombstone (end-user erasure, ADR-021): what the database writes in place of the
+ * Payload of a tombstone (end-user erasure): what the database writes in place of the
  * payload of a span row (`ctxflow_erasure_step`, migration 0079). Never a hash input again: the
  * row is verified by its stored `hash`.
  */
@@ -98,14 +99,19 @@ const spanAttributesSchema = z.object({
 });
 const stringValueSchema = z.object({ stringValue: z.string() });
 
-/** Attributes that name an end user (ADR-021): the lookup of `end_user_trace` is made from them. */
-const END_USER_KEYS: ReadonlySet<string> = new Set(["user.id", "enduser.id"]);
+/**
+ * Attributes that name an end user: the lookup of `end_user_trace` is made from them. The same set
+ * the projection reads (`ctxflow.end_user.id` and every compat source of it), so search and erase
+ * find exactly the users the readers show. `ctxflow_trace_names_user` (SQL) lists the same keys.
+ */
+const END_USER_KEYS: ReadonlySet<string> = endUserKeys();
+const END_USER_KEY_LIST: readonly string[] = [...END_USER_KEYS];
 /** Longest user id the lookup keeps (the erasure search takes ids up to the same size). */
 const MAX_END_USER_BYTES = 1024;
 
 /**
  * Lookup rows of the spans of a batch: one per (user id, trace), with the first `seq` of the batch
- * that names the user in the trace. Reads only the span attributes `user.id` and `enduser.id`
+ * that names the user in the trace. Reads only the `END_USER_KEYS` span attributes
  * (string values); an empty batch result costs nothing. `firstSeq` is the `seq` of `spans[0]`.
  */
 function endUserRows(
@@ -118,10 +124,7 @@ function endUserRows(
     // Cheap test on the canonical text first: most spans name no user.
     if (
       event.traceId === null ||
-      !(
-        event.canonical.includes('"user.id"') ||
-        event.canonical.includes('"enduser.id"')
-      )
+      !END_USER_KEY_LIST.some((key) => event.canonical.includes(`"${key}"`))
     ) {
       return;
     }
@@ -354,7 +357,7 @@ export function appendSpans(
       }
       // Spans are the last events of the batch, in batch order.
       const first = seq - prepared.spans.length + 1;
-      // The trace lookup of the end users named in the spans (ADR-021), in the same transaction;
+      // The trace lookup of the end users named in the spans, in the same transaction;
       // a trigger adds the trace to a pending erasure of the user. Before the hooks, which read it.
       const users = endUserRows(ctx, prepared.spans, first);
       for (let i = 0; i < users.length; i += INSERT_BATCH) {
@@ -550,7 +553,7 @@ export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
 
 /**
  * Content hashes of the given resource and scope events that the chain received on the UTC day of
- * `receivedAt` (an event of an earlier day is not reused: day epoch, ADR-021). Must run under the
+ * `receivedAt` (an event of an earlier day is not reused: day epoch). Must run under the
  * head lock of the chain (see `appendSpans`).
  */
 async function knownContent(
@@ -586,7 +589,7 @@ export interface StoredContent {
 /**
  * The newest stored copy of each given content hash of one kind: one backward probe of
  * `evidence_event_content_idx` per hash, so the cost does not grow with the number of UTC days a
- * content was stored on (ADR-021). Every copy of a hash has the same payload. A hash with no copy
+ * content was stored on. Every copy of a hash has the same payload. A hash with no copy
  * is absent from the result.
  */
 export async function latestStoredContent(

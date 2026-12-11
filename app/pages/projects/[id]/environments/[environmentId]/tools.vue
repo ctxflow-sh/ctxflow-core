@@ -366,6 +366,14 @@ const conversationTo = (row: { conversationRef: string | null }) =>
           :class="callsStatus === 'pending' ? 'opacity-60' : ''"
         />
         <p
+          v-else-if="callsPage.nextCursor !== null"
+          class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+          data-testid="actions-empty-more"
+        >
+          No matching calls in this part of the range. Select Older to search
+          earlier calls.
+        </p>
+        <p
           v-else
           class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
           data-testid="actions-empty"
