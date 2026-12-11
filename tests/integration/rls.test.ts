@@ -7,7 +7,7 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import { pipelineBody } from "./pipeline-spans.ts";
+import { pipelineBody, requestBody, stepSpan } from "./pipeline-spans.ts";
 import {
   seedEnvironment,
   seedSession,
@@ -236,28 +236,78 @@ describe("RLS of the span read tables (real ingest of the spike fixture with its
   let va: Tenant;
   let vb: Tenant;
 
-  /** An embed step whose span has an event and a link: rows in the pair, event and link tables. */
-  const embed = (tenant: Tenant) =>
-    postTraces(
-      server,
-      tenant.secret,
-      pipelineBody({
-        name: "ingest.embed",
-        service: "embedder",
-        trace: 77,
-        span: 77,
-        at: "08:00:00",
-        ids: ["rls-1", "rls-2"],
-        hashes: ["aa".repeat(32), "bb".repeat(32)],
-      }),
-    );
+  /**
+   * Rows for every span table in one tenant: a plain span with an input text, an event and a link
+   * (`span_text`, `span_event`, `span_link`), and a step whose output declares the input it comes
+   * from (`span_artifact_ref`, `span_artifact_pair`).
+   */
+  const seedAll = async (tenant: Tenant) => {
+    const withEventAndLink = {
+      resourceSpans: [
+        {
+          resource: { attributes: [] },
+          scopeSpans: [
+            {
+              scope: { name: "it.rls" },
+              spans: [
+                {
+                  traceId: "0af7651916cd43dd8448eb211c80319c",
+                  spanId: "b7ad6b7169203331",
+                  name: "rls-rows",
+                  kind: 1,
+                  startTimeUnixNano: "1700000000000000000",
+                  endTimeUnixNano: "1700000001000000000",
+                  attributes: [
+                    {
+                      key: "input.value",
+                      value: { stringValue: "rls text" },
+                    },
+                  ],
+                  events: [
+                    { name: "rls.event", timeUnixNano: "1700000000500000000" },
+                  ],
+                  links: [
+                    {
+                      traceId: "1af7651916cd43dd8448eb211c80319c",
+                      spanId: "c7ad6b7169203331",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(
+      (await postTraces(server, tenant.secret, withEventAndLink)).status,
+    ).toBe(200);
+    expect(
+      (
+        await postTraces(
+          server,
+          tenant.secret,
+          requestBody(
+            "svc",
+            stepSpan({
+              name: "derive",
+              trace: 78,
+              span: 78,
+              inputs: [{ kind: "doc", id: "rls-d1", hash: "aa".repeat(32) }],
+              outputs: [{ kind: "chunk", id: "rls-c1", hash: "bb".repeat(32) }],
+              derived: [[0]],
+            }),
+          ),
+        )
+      ).status,
+    ).toBe(200);
+  };
 
   beforeAll(async () => {
     server = await startServer();
     va = await ingestFixture(admin, server, "ctxobs", { pipeline: true });
     vb = await ingestFixture(admin, server, "ctxobs", { pipeline: true });
-    for (const tenant of [va, vb])
-      expect((await embed(tenant)).status).toBe(200);
+    for (const tenant of [va, vb]) await seedAll(tenant);
   }, 300_000);
 
   afterAll(() => {
@@ -265,7 +315,7 @@ describe("RLS of the span read tables (real ingest of the spike fixture with its
   });
 
   it.each(spanTables)(
-    "%s has rows in both tenants (when the fixture makes any) and the app role reads only its own",
+    "%s has rows in both tenants and the app role reads only its own",
     async (table) => {
       const ownA = await rowsOf(table, va);
       const ownB = await rowsOf(table, vb);
@@ -284,11 +334,11 @@ describe("RLS of the span read tables (real ingest of the spike fixture with its
 
       const asA = await readView(table, va, va);
       expect(asA.rows).toBe(ownA);
-      expect(asA.tenants).toEqual(ownA === 0 ? [] : [va.tenantId]);
+      expect(asA.tenants).toEqual([va.tenantId]);
 
       const asB = await readView(table, vb, vb);
       expect(asB.rows).toBe(ownB);
-      expect(asB.tenants).toEqual(ownB === 0 ? [] : [vb.tenantId]);
+      expect(asB.tenants).toEqual([vb.tenantId]);
 
       // Tenant A with the project of tenant B: nothing of either tenant.
       expect(await readView(table, va, vb)).toEqual({ tenants: [], rows: 0 });
@@ -332,17 +382,60 @@ describe("RLS of the span read tables (real ingest of the spike fixture with its
       [other.environmentId, "cc".repeat(32)],
     ]);
 
-    // The API of each environment reads only its own spans.
+    // The API of each environment reads only its own spans, runs and provenance.
+    const apiOf = (t: Tenant) => `/api/environments/${t.environmentId}`;
     const count = async (t: Tenant) => {
       const cookie = await seedSession(admin, t);
       const page = await getJson<{ items: unknown[] }>(
         server,
         cookie,
-        `/api/environments/${t.environmentId}/spans?limit=100`,
+        `${apiOf(t)}/spans?limit=100`,
       );
       return page.items.length;
     };
     expect(await count(tenant)).toBe(1);
     expect(await count(other)).toBe(1);
+
+    // The same run id in both environments, with different steps and outputs.
+    const step = (name: string, trace: number, out: string) =>
+      stepSpan({
+        name,
+        trace,
+        span: trace,
+        pipeline: { id: "same-run" },
+        outputs: [{ kind: "chunk", id: out, hash: "dd".repeat(32) }],
+      });
+    const post = async (t: Tenant, ...spans: ReturnType<typeof step>[]) =>
+      expect(
+        (await postTraces(server, t.secret, requestBody("svc", ...spans)))
+          .status,
+      ).toBe(200);
+    await post(tenant, step("make", 41, "only-in-a"));
+    await post(
+      other,
+      step("make", 41, "only-in-b"),
+      step("pack", 42, "also-in-b"),
+    );
+    for (const [t, steps, mine, theirs] of [
+      [tenant, 1, "only-in-a", "only-in-b"],
+      [other, 2, "only-in-b", "only-in-a"],
+    ] as const) {
+      const cookie = await seedSession(admin, t);
+      const runs = await getJson<{
+        items: { ref: string; stepCount: number }[];
+      }>(server, cookie, `${apiOf(t)}/pipelines?limit=50`);
+      expect(runs.items.map((r) => [r.ref, r.stepCount])).toEqual([
+        ["same-run", steps],
+      ]);
+      const graph = JSON.stringify(
+        await getJson<unknown>(
+          server,
+          cookie,
+          `${apiOf(t)}/provenance?start=run&run=same-run`,
+        ),
+      );
+      expect(graph).toContain(mine);
+      expect(graph).not.toContain(theirs);
+    }
   }, 120_000);
 });

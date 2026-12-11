@@ -29,6 +29,7 @@ import {
   evidenceEvent,
   user,
 } from "../db/schema";
+import { windowTurnCtes } from "../analytics/turn-sql";
 import { projectEvents } from "../trace/project";
 import { innermostCode } from "../utils/db-errors";
 import {
@@ -106,6 +107,14 @@ export function listPendingErasures(scope: Scope): Promise<PendingErasureList> {
   );
 }
 
+interface FoundRow extends Record<string, unknown> {
+  env_id: string;
+  environment: string;
+  traces: number;
+  spans: number;
+  trace_ids: string[];
+}
+
 interface CountRow extends Record<string, unknown> {
   environment: string;
   traces: number;
@@ -139,42 +148,39 @@ export function searchEndUser(
               from environment e
               cross join lateral ctxflow_end_user_traces(e.tenant_id, e.project_id, e.id, ${userId}) as m(trace_id)
               where e.tenant_id = ${t} and e.project_id = ${p} and e.deleted_at is null`;
-      const rows = await tx.execute<CountRow>(sql`
+      const found_ = await tx.execute<FoundRow>(sql`
         with m as (${found}),
-        tr as (select env_id, env_name, count(*) as n from m group by env_id, env_name),
+        tr as (select env_id, env_name, count(*) as n, array_agg(trace_id) as trace_ids from m group by env_id, env_name),
         sp as (
           select m.env_id, count(*) as n from m
           join evidence_event v on v.tenant_id = ${t} and v.project_id = ${p}
             and v.environment_id = m.env_id and v.trace_id = m.trace_id and v.kind = 'span'
-          group by m.env_id),
-        pt as (
-          select m.env_id, m.trace_id,
-                 count(distinct s.span_id) filter (where s.turn_kind = 'agent') as agent_turns,
-                 coalesce(bool_or(s.turn_kind = 'agent' or s.llm_operation is not null
-                   or s.tool_name is not null or s.tool_kind is not null), false) as has_activity
-          from m
-          join span s on s.tenant_id = ${t} and s.project_id = ${p}
-            and s.environment_id = m.env_id and s.trace_id = m.trace_id
-          group by m.env_id, m.trace_id),
-        cv as (
-          select m.env_id, count(distinct s.conversation_key) as conversations from m
-          join span s on s.tenant_id = ${t} and s.project_id = ${p}
-            and s.environment_id = m.env_id and s.trace_id = m.trace_id
-          where s.conversation_key is not null
-          group by m.env_id),
-        tu as (
-          select pt.env_id,
-                 sum(pt.agent_turns + case when pt.agent_turns = 0 and pt.has_activity then 1 else 0 end) as turns,
-                 max(cv.conversations) as conversations
-          from pt left join cv using (env_id)
-          group by pt.env_id)
-        select tr.env_name as environment, tr.n::int as traces, coalesce(sp.n, 0)::int as spans,
-               coalesce(tu.conversations, 0)::int as conversations, coalesce(tu.turns, 0)::int as turns
-        from tr left join sp using (env_id) left join tu using (env_id)
+          group by m.env_id)
+        select tr.env_id, tr.env_name as environment, tr.n::int as traces, coalesce(sp.n, 0)::int as spans,
+               tr.trace_ids
+        from tr left join sp using (env_id)
         order by tr.env_name`);
+      // Turns and conversations by the shared rule of the conversation pages (`windowTurnCtes`: an
+      // agent under an agent or a tool is no turn; one conversation per trace), over the user's traces.
+      const rows: CountRow[] = [];
+      for (const f of found_) {
+        const [c] = await tx.execute<{
+          turns: number;
+          conversations: number;
+        }>(sql`
+          with ${windowTurnCtes({ tenantId: t, projectId: p, environmentId: f.env_id }, {}, f.trace_ids)}
+          select count(*)::int as turns, count(distinct conv)::int as conversations from tstat`);
+        rows.push({
+          environment: f.environment,
+          traces: f.traces,
+          spans: f.spans,
+          conversations: c?.conversations ?? 0,
+          turns: c?.turns ?? 0,
+        });
+      }
       return {
         userId,
-        rows: [...rows],
+        rows,
         pending: pending
           ? {
               userId,

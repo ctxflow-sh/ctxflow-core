@@ -55,6 +55,7 @@ import type {
   PipelineRunSummary,
 } from "../../shared/pipelines";
 import type { HealthSummary } from "../../shared/health";
+import type { TraceDetail } from "../../shared/trace-read";
 import type { ProvenanceGraph, ProvenanceNode } from "../../shared/provenance";
 
 let admin: postgres.Sql;
@@ -665,12 +666,31 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       cookie,
       `${api(tenant)}/pipelines/p-1`,
     );
-    // The HTTP call in the step outside the agents is a call of the step.
+    // The step lists the HTTP calls inside it: the one outside the agents (span 9) and the one
+    // under the tool of the researcher (span 4). Exactly these two.
     expect(
       run.steps
         .find((st) => st.name === "extract")
-        ?.calls.map((c) => c.span.spanRef),
-    ).toContain(stableRef(tenant.environmentId, traceOf(1), spanOf(9)));
+        ?.calls.map((c) => c.span.spanRef)
+        .sort(),
+    ).toEqual(
+      [4, 9]
+        .map((n) => stableRef(tenant.environmentId, traceOf(1), spanOf(n)))
+        .sort(),
+    );
+    // The trace has exactly the three agent turns: no trace-root turn.
+    const detail = await getJson<TraceDetail>(
+      server,
+      cookie,
+      `${api(tenant)}/traces/${stableRef(tenant.environmentId, traceOf(1))}`,
+    );
+    expect(detail.links.turns.map((t) => t.ref).sort()).toEqual(
+      [2, 6, 11].map((n) => `${traceOf(1)}-${spanOf(n)}`).sort(),
+    );
+    // The three agents name the same conversation (`gen_ai.conversation.id`).
+    expect(detail.links.turns.map((t) => t.conversationRef)).toEqual(
+      Array(3).fill(stableRef(tenant.environmentId, "conv-1")),
+    );
   });
 
   it("UC12: an outer agent that contains a step turn sums only its own LLM calls: neither a CHAIN's aggregate nor its own aggregate includes the step's tokens", async () => {

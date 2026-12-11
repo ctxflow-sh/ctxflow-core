@@ -585,6 +585,78 @@ describe("end-user erasure finds a user wherever the span names it", () => {
   }, 400_000);
 });
 
+describe("end-user erasure preview counts turns like the conversation pages", () => {
+  it("counts an agent under a tool under an agent as no turn of its own, and one conversation per trace", async () => {
+    const t = await seedTenant(admin, "erase-nested");
+    const cookie = await seedSession(admin, t);
+    const user = `erase-user-nest-${suffix}`;
+    // agent -> tool -> sub-agent in one trace, and a plain agent in a second trace.
+    await ingest(t, [
+      spansRequest(31, [
+        {
+          i: 1,
+          attrs: [
+            str("openinference.span.kind", "AGENT"),
+            str("user.id", user),
+            str("session.id", "conv-nest"),
+          ],
+        },
+        {
+          i: 2,
+          parent: 1,
+          attrs: [
+            str("openinference.span.kind", "TOOL"),
+            str("tool.name", "delegate"),
+          ],
+        },
+        {
+          i: 3,
+          parent: 2,
+          attrs: [
+            str("openinference.span.kind", "AGENT"),
+            str("session.id", "conv-nest"),
+          ],
+        },
+      ]),
+      spansRequest(32, [
+        {
+          i: 1,
+          attrs: [
+            str("openinference.span.kind", "AGENT"),
+            str("user.id", user),
+            str("session.id", "conv-nest"),
+          ],
+        },
+      ]),
+    ]);
+    const found = await post<EndUserSearchResult>(cookie, t, "search", user);
+    const [row] = found.body.rows;
+    // What the conversation API shows for the conversation of the user.
+    const list = (await (
+      await getRaw(
+        server,
+        cookie,
+        `/api/environments/${t.environmentId}/conversations?limit=100`,
+      )
+    ).json()) as { items: { ref: string }[] };
+    expect(list.items).toHaveLength(1);
+    const turns = (await (
+      await getRaw(
+        server,
+        cookie,
+        `/api/environments/${t.environmentId}/conversations/${list.items[0]?.ref}/turns`,
+      )
+    ).json()) as { items: unknown[] };
+    expect(row).toMatchObject({
+      traces: 2,
+      conversations: list.items.length,
+      turns: turns.items.length,
+    });
+    // The sub-agent under the tool is no turn: one turn per trace.
+    expect(turns.items).toHaveLength(2);
+  });
+});
+
 describe("end-user erasure and the label of a shared conversation", () => {
   it("shows a remaining user, never the erased one, and brings the label back on cancel", async () => {
     const t = await seedTenant(admin, "erase-shared");

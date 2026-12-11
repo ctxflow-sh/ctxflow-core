@@ -37,7 +37,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-/** Posts one span with an input text, so the environment has `span_text` rows,. */
+/** Posts one span with an input text, so the environment has `span_text` rows. */
 async function ingestText(t: Tenant, spanId: string): Promise<void> {
   const res = await postTraces(server, t.secret, {
     resourceSpans: [

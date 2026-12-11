@@ -49,7 +49,7 @@ async function eraseOne(d: Due, result: ErasureSweepResult): Promise<boolean> {
   while (!complete && !deadlineReached() && result.steps < MAX_STEPS_PER_RUN) {
     result.steps += 1;
     const [row] = await db.execute(
-      sql`select rows_done, complete, environment_ids from ctxflow_erasure_step(${d.id}, ${ERASURE_BATCH})`,
+      sql`select rows_done, complete from ctxflow_erasure_step(${d.id}, ${ERASURE_BATCH})`,
     );
     const s = stepRow.parse(row);
     result.rows += s.rows_done;

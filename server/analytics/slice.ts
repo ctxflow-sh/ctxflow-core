@@ -174,9 +174,3 @@ export async function requireAgent(
     throw createError({ statusCode: 404, statusMessage: "Agent not found" });
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Legacy: these read the derived tables (`principal`, `tool_call`) or take a view of them. The
-// readers of the turn, conversation and tool tasks still call them; each goes when its last
-// caller moves to `span`. New code uses the helpers above.
-// ---------------------------------------------------------------------------------------------
