@@ -659,6 +659,13 @@
       "when": 1798988900000,
       "tag": "0093_end_user_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798989000000,
+      "tag": "0094_drop_adapter_tables",
+      "breakpoints": true
     }
   ]
 }
