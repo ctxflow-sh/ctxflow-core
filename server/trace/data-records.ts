@@ -50,7 +50,7 @@ export interface DeclaredRecord {
 }
 
 /**
- * The records of a span by the C7 rules (D22), for readers and writers alike: one entry per valid
+ * The records of a span by the C7 rules, for readers and writers alike: one entry per valid
  * id; a repeated id keeps its first position; versions by position only when the lists match in
  * length. Empty when the span has no source or no list of ids.
  */

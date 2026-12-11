@@ -69,11 +69,11 @@ export function statusOfCode(code: number): "ok" | "error" | "unset" {
 
 export { DERIVED_URL_SOURCE_KEY } from "./derived-keys";
 
-/** Name of an MCP server that tells nothing about itself (D19). */
+/** Name of an MCP server that tells nothing about itself. */
 export const UNKNOWN_MCP_SERVER = "Unknown server";
 
 /**
- * Server of an MCP call by side (6-2, D19): a server span names itself by its `service.name`, a
+ * Server of an MCP call by side: a server span names itself by its `service.name`, a
  * client span by the address it called (`host[:port]`). Undefined for a client span with no
  * address: the paired server span, if any, decides.
  */

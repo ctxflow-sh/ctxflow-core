@@ -60,7 +60,7 @@ const spanPayloadSchema = z.object({
       }),
     )
     .default([]),
-  /** Not loaded by the normalizer (see `loadSpans`); the span append (`normalizeSpan`) reads them from the whole payload. */
+  /** Not loaded by `loadSpans`; the span append reads them from the whole payload. */
   events: z
     .array(
       z.object({
@@ -170,7 +170,7 @@ function anyValueToJson(value: PayloadAnyValue): JsonValue {
 /**
  * An artifact version a step names: its identity `(kind, ref)` and what tells its version (label,
  * else hash). `kind` is `document`, `chunk`, `record`, a kind a client declared, or `''` for a plain
- * value (7-2b), which `artifact_plain_match` matches at read time.
+ * value, which `artifact_plain_match` matches at read time.
  */
 export interface ArtifactRefDraft {
   kind: string;

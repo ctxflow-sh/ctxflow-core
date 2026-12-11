@@ -410,7 +410,7 @@ export function unpack(
     turnAdapter: isInvocation ? dialectOf(AGENT_OPERATION) : null,
     llmOperation: orNull(llmOperation),
     llmConfidence: llmOperation === undefined ? null : "declared",
-    // Existed for the dedup of the old normalizer; nothing reads it.
+    // Unused column: nothing reads it.
     transportDialect: null,
     llmProvider: textOf(a, LLM_PROVIDER),
     llmModel: textOf(a, LLM_MODEL),

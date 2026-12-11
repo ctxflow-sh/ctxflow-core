@@ -36,7 +36,7 @@ type SpanEventValues = Pick<
   | "attributes"
 >;
 
-export interface NormalizedSpan {
+export interface SpanParts {
   columns: SpanColumns;
   documents: SpanDocumentRow[];
   artifactRefs: ArtifactRefRow[];
@@ -46,7 +46,7 @@ export interface NormalizedSpan {
   events: SpanEventValues[];
 }
 
-/** What `normalizeSpan` reads: one span event with its resource and scope. */
+/** What `spanParts` reads: one span event with its resource and scope. */
 export interface SpanInput {
   span: SpanPayload;
   resource: ResourcePayload;
@@ -120,7 +120,7 @@ const eventRows = (span: SpanPayload): SpanEventValues[] =>
  * turn, the step a span is in, the conversation it inherits) is read from the columns, with `labelTrace`.
  * The links and events come from the ledger as they are.
  */
-export function normalizeSpan(input: SpanInput): NormalizedSpan {
+export function spanParts(input: SpanInput): SpanParts {
   const attributes = new Attributes(input.span.attributes);
   const resource = new Attributes(input.resource.attributes);
   const canonical = toCanonical(attributes, resource, input.scope.name);
