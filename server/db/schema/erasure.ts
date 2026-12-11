@@ -10,7 +10,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { environmentFk } from "./agent";
+import { environmentFk } from "./chain";
 import { project } from "./tenancy";
 
 /**

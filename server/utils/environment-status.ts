@@ -41,10 +41,13 @@ async function readIngestRows(
 ): Promise<ProjectIngestRows> {
   const [signalSets, keyRows] = await Promise.all([
     Promise.all(
-      environmentIds.map(async (id) => [
-        id,
-        await signalRows(tx, { tenantId, projectId, environmentId: id }),
-      ] as const),
+      environmentIds.map(
+        async (id) =>
+          [
+            id,
+            await signalRows(tx, { tenantId, projectId, environmentId: id }),
+          ] as const,
+      ),
     ),
     tx
       .select({
@@ -106,16 +109,16 @@ export async function readEnvironmentStatuses(
   }[]
 > {
   const envs = await tx
-      .select()
-      .from(environment)
-      .where(
-        and(
-          eq(environment.tenantId, ctx.tenantId),
-          eq(environment.projectId, projectId),
-          only === undefined ? undefined : eq(environment.id, only),
-        ),
-      )
-      .orderBy(asc(environment.createdAt));
+    .select()
+    .from(environment)
+    .where(
+      and(
+        eq(environment.tenantId, ctx.tenantId),
+        eq(environment.projectId, projectId),
+        only === undefined ? undefined : eq(environment.id, only),
+      ),
+    )
+    .orderBy(asc(environment.createdAt));
   const rows = await readIngestRows(
     tx,
     ctx.tenantId,

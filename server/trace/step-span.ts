@@ -23,13 +23,13 @@ import {
   STEP_OUTPUT_IDS,
   STEP_OUTPUT_KINDS,
 } from "../semconv/generated";
-import type { ArtifactRefDraft, Attributes, StepDraft } from "./types";
+import type { ArtifactRefDraft, Attributes } from "./types";
 
-/** What the wire of a generic step gives, ready for a `StepDraft`. */
+/** What the wire of a generic step gives, ready for the step columns of `span`. */
 export interface StepIO {
   inputs: ArtifactRefDraft[];
   outputs: ArtifactRefDraft[];
-  derivation: Extract<StepDraft["derivation"], "all" | "explicit">;
+  derivation: "all" | "explicit";
   pairs: { input: ArtifactRefDraft; output: ArtifactRefDraft }[];
   /** Keys of the lists left out, in reading order. */
   ignored: string[];

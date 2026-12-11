@@ -11,7 +11,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { chainKey, environmentFk } from "./agent";
+import { chainKey, environmentFk } from "./chain";
 import { organization } from "./auth";
 import { environment } from "./tenancy";
 

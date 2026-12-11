@@ -29,10 +29,7 @@ import {
   evidenceEvent,
   user,
 } from "../db/schema";
-import { requestNormalize } from "../normalize";
-import { lockChainCursor, resetChainIn } from "../normalize/reset";
 import { projectEvents } from "../trace/project";
-import { deleteDerivedOfTraces } from "./derived";
 import { innermostCode } from "../utils/db-errors";
 import {
   assertProjectInTenant,
@@ -220,26 +217,6 @@ export async function requestErasure(
           .select({ requestedAt: endUserErasure.requestedAt })
           .from(endUserErasure)
           .where(eq(endUserErasure.id, rows[0]?.erasure_id ?? ""));
-        // The derived rows of the affected traces (not of the environment) go in the same
-        // transaction, under the lock of the normalizer cursor.
-        for (const r of rows) {
-          const chain = { ...scope, environmentId: r.environment_id };
-          await lockChainCursor(tx, chain);
-          const traces = await tx
-            .select({ traceId: endUserErasureTrace.traceId })
-            .from(endUserErasureTrace)
-            .where(
-              and(
-                eq(endUserErasureTrace.erasureId, r.erasure_id),
-                eq(endUserErasureTrace.environmentId, r.environment_id),
-              ),
-            );
-          await deleteDerivedOfTraces(
-            tx,
-            chain,
-            traces.map((x) => x.traceId),
-          );
-        }
         return {
           environments: rows.map((r) => r.environment_id),
           requestedAt: row?.requestedAt ?? new Date(),
@@ -263,8 +240,8 @@ const REPROJECT_CHUNK = 100;
 
 /**
  * Cancels the pending erasure inside its grace period and before the sweep started: the data
- * comes back. The derived data of the affected environments is rebuilt from the ledger (which was
- * never touched), and only the affected traces are projected again (the projection cursor stays).
+ * comes back: only the affected traces are projected again from the ledger (which was never
+ * touched; the projection cursor stays).
  * 404 without a pending request, 409 once the grace period is over or the erase started.
  */
 export async function cancelErasure(
@@ -296,7 +273,6 @@ export async function cancelErasure(
         );
         for (const r of rows) {
           const chain = { ...scope, environmentId: r.environment_id };
-          await resetChainIn(tx, chain);
           await reproject(
             tx,
             chain,
@@ -311,9 +287,6 @@ export async function cancelErasure(
     );
   } catch (error) {
     throw mapDbError(error, "No pending erasure for this user.id");
-  }
-  for (const environmentId of environments) {
-    requestNormalize({ ...scope, environmentId });
   }
   return {
     userId,

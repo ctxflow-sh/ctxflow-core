@@ -14,7 +14,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { DeclaredC1 } from "../../semconv";
 import type { JsonValue } from "../../ledger";
-import { chainKey, confidence, environmentFk } from "./agent";
+import { chainKey, confidence, environmentFk } from "./chain";
 
 /**
  * The normalized span: one row per span event of the ledger (per `seq`), written in the transaction

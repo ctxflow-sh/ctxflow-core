@@ -3,16 +3,12 @@ import {
   DATA_RECORD_IDS,
   DATA_RECORD_VERSIONS,
   DATA_SOURCE,
-  SOURCE_ID,
-  SOURCE_VERSION,
 } from "../semconv/generated";
-import type { Attributes, ContextItemDraft, Provenance } from "./types";
+import type { Attributes } from "./types";
 
 /**
  * Reader of the C7 keys (`ctxflow.data.*`): the records a tool read, as `record` context items.
- * Shared by the `ctxflow` and `otel-genai` adapters: both see the same span, and the span
- * declares C7 for either (`declaresRecordRead` sets the tool call kind, `recordItems` the items).
- * Pure: attributes in, drafts out. A record is a source, an id and a version, never its content.
+ * Pure: attributes in, records out. A record is a source, an id and a version, never its content.
  */
 
 /** An id the app declared: text as is, an integer in decimal; anything else is not an id. */
@@ -34,11 +30,6 @@ function sourceOf(a: Attributes): string | undefined {
 function idListOf(a: Attributes): unknown[] | undefined {
   const ids = a.json(DATA_RECORD_IDS);
   return Array.isArray(ids) ? ids : undefined;
-}
-
-/** True when the span declares a usable record read: a source and a list of ids (it may be empty). */
-export function declaresRecordRead(a: Attributes): boolean {
-  return sourceOf(a) !== undefined && idListOf(a) !== undefined;
 }
 
 /**
@@ -86,37 +77,4 @@ export function declaredRecords(a: Attributes): {
     kind: kind === undefined || kind === "" ? undefined : kind,
     records,
   };
-}
-
-/**
- * One `record` item per valid id of the span, on the span's own tool call. `rank` is the
- * position in `record_ids` (holes where an element is not an id). `item_ref` and `source_id` are
- * `<source>/<id>`; no text hash, no content hash.
- */
-export function recordItems(
-  a: Attributes,
-  traceId: string,
-  spanId: string,
-  prov: Provenance,
-): ContextItemDraft[] {
-  const declared = declaredRecords(a);
-  if (declared === null) return [];
-  const { source, kind, records } = declared;
-  return records.map(({ id, position, version }) => {
-    const ref = `${source}/${id}`;
-    return {
-      traceId,
-      toolSpanRef: spanId,
-      rank: position,
-      kind: "record",
-      itemRef: ref,
-      declaredC1: {
-        [SOURCE_ID]: ref,
-        ...(version === undefined ? {} : { [SOURCE_VERSION]: version }),
-        [DATA_SOURCE]: source,
-        ...(kind === undefined ? {} : { [DATA_KIND]: kind }),
-      },
-      prov,
-    };
-  });
 }

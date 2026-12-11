@@ -28,50 +28,9 @@ export function tokenCount(n: number | undefined): number | undefined {
   return n !== undefined && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
 }
 
-/** What a span says about model usage: counts as reported (cache and reasoning ones are sub-counts) and the provider. */
-export interface UsageFields {
-  tokensIn?: number;
-  tokensOut?: number;
-  tokensCacheRead?: number;
-  tokensCacheWrite?: number;
-  tokensReasoning?: number;
-  provider?: string;
-}
-
-/** The usage fields that have a value. The argument is a typed literal, so a wrong field name fails the type check. */
-export function definedUsage(u: {
-  [K in keyof UsageFields]: UsageFields[K] | undefined;
-}): UsageFields {
-  return {
-    ...(u.tokensIn === undefined ? {} : { tokensIn: u.tokensIn }),
-    ...(u.tokensOut === undefined ? {} : { tokensOut: u.tokensOut }),
-    ...(u.tokensCacheRead === undefined
-      ? {}
-      : { tokensCacheRead: u.tokensCacheRead }),
-    ...(u.tokensCacheWrite === undefined
-      ? {}
-      : { tokensCacheWrite: u.tokensCacheWrite }),
-    ...(u.tokensReasoning === undefined
-      ? {}
-      : { tokensReasoning: u.tokensReasoning }),
-    ...(u.provider === undefined ? {} : { provider: u.provider }),
-  };
-}
-
 /** The string, or undefined when it is absent or empty. */
 export function nonEmpty(text: string | undefined): string | undefined {
   return text === undefined || text === "" ? undefined : text;
-}
-
-/** First non-empty value of the list. */
-export function firstNonEmpty(
-  ...texts: (string | undefined)[]
-): string | undefined {
-  for (const t of texts) {
-    const v = nonEmpty(t);
-    if (v !== undefined) return v;
-  }
-  return undefined;
 }
 
 /**
@@ -112,30 +71,6 @@ export function statusOfCode(code: number): "ok" | "error" | "unset" {
   return code === 2 ? "error" : "unset";
 }
 
-/** OTel span kind CLIENT. */
-const SPAN_KIND_CLIENT = 3;
-
-/**
- * A call that crosses a process boundary, so its other side is expected as a span of another
- * service: span kind CLIENT, or an MCP / RPC call (`mcp.*`, `jsonrpc.*`, `rpc.system`). An
- * INTERNAL in-process tool or retriever is not remote.
- */
-export function isRemoteCall(
-  spanKind: number,
-  attributeKeys: Iterable<string>,
-): boolean {
-  if (spanKind === SPAN_KIND_CLIENT) return true;
-  for (const key of attributeKeys) {
-    if (
-      key === "rpc.system" ||
-      key.startsWith("mcp.") ||
-      key.startsWith("jsonrpc.")
-    )
-      return true;
-  }
-  return false;
-}
-
 export { DERIVED_URL_SOURCE_KEY } from "./derived-keys";
 
 /** Name of an MCP server that tells nothing about itself (D19). */
@@ -161,22 +96,6 @@ export function mcpServerName(
   return port === undefined ? address : `${address}:${port}`;
 }
 
-/**
- * The best server name of several candidates of one call: the first real one, else "Unknown
- * server" when any candidate says so, else undefined (the call is not an MCP call).
- */
-export function pickServerName(
-  candidates: readonly (string | undefined)[],
-): string | undefined {
-  const named = candidates.find(
-    (c) => c !== undefined && c !== UNKNOWN_MCP_SERVER,
-  );
-  if (named !== undefined) return named;
-  return candidates.includes(UNKNOWN_MCP_SERVER)
-    ? UNKNOWN_MCP_SERVER
-    : undefined;
-}
-
 const ENCODER = new TextEncoder();
 const ELLIPSIS = "\u2026";
 
@@ -184,7 +103,7 @@ const ELLIPSIS = "\u2026";
  * `text` cut to at most `maxBytes` UTF-8 bytes at a code point boundary (a surrogate pair is never
  * split), with a trailing `…` when it was cut. Text that fits is returned as is.
  */
-export function clipUtf8(text: string, maxBytes: number): string {
+function clipUtf8(text: string, maxBytes: number): string {
   if (ENCODER.encode(text).length <= maxBytes) return text;
   const budget = maxBytes - ENCODER.encode(ELLIPSIS).length;
   let used = 0;

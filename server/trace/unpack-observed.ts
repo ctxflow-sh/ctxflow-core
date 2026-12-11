@@ -8,7 +8,6 @@
  */
 import type { span } from "../db/schema";
 import { boundKey } from "./keys";
-import { count } from "./metrics";
 import type { Attributes } from "./types";
 import { nonEmpty } from "./values";
 import {
@@ -185,7 +184,6 @@ export function observedColumns(
       return { ...NO_OBSERVED, ...(asIndex ? indexEvent(a) : sourceEvent(a)) };
     } catch (error) {
       if (!(error instanceof Malformed)) throw error;
-      count(`span_unpack_malformed_observer.${asIndex ? "index" : "source"}`);
       return NO_OBSERVED;
     }
   }

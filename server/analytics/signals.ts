@@ -8,7 +8,7 @@
  * - S1 turn: an activity span (agent turn, LLM call or tool call; index `span_activity_received_idx`).
  * - S2 identity: a span that names a conversation or an end user (partial indexes
  *   `span_conversation_idx`, `span_end_user_received_idx`).
- * - S3 tools: a tool call: kind `tool`, or kind `retrieval` with a name of its own (`isToolCall`).
+ * - S3 tools: a tool call: kind `tool`, or kind `retrieval` with a name of its own (`isToolCallSpan`).
  *   A tool name is only ever set together with a tool kind, so kind `tool` covers the null kind.
  * - S4 retrieval with ids: an identified document item (the span declared its id; a score or a
  *   record kind always come with one). `identified` is the rule M3 uses.

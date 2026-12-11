@@ -63,16 +63,10 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
-    // Sweep for chains the post-append hook missed (restart, failure), the text retention sweep
-    // (ADR-014), the purge of deleted environments, projects and organizations and the ledger
-    // retention sweep (ADR-021).
+    // The text retention sweep (ADR-014), the purge of deleted environments, projects and
+    // organizations and the ledger retention sweep (ADR-021).
     scheduledTasks: {
-      "* * * * *": [
-        "normalize:sweep",
-        "text:sweep",
-        "purge:sweep",
-        "ledger:sweep",
-      ],
+      "* * * * *": ["text:sweep", "purge:sweep", "ledger:sweep"],
     },
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
