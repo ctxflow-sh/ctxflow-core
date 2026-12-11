@@ -152,6 +152,9 @@ export const NO_RETRIEVAL_ROW = sql`(not t.has_retrieval and not t.has_unlinked
 export const NO_RETRIEVAL_CANDIDATE = sql`(not t.has_retrieval and not t.has_unlinked
   and (not t.trace_turn or t.has_client))`;
 
+/** Readers inside `withoutNestedLoops` per transaction. */
+const nestedLoopsOff = new WeakMap<TenantTx, number>();
+
 /**
  * Runs a WINDOW AGGREGATE over `windowTurnCtes` with nested loops off, then restores the setting.
  * With an agent filter the planner estimates about one row for `act` (the semi join on the agent's
@@ -166,8 +169,14 @@ export async function withoutNestedLoops<T>(
 ): Promise<T> {
   // `set local` ends with the transaction, and the setting is put back on after a good read; a
   // failed read leaves the transaction aborted, so no reset runs and the original error is kept.
-  await tx.execute(sql`set local enable_nestloop = off`);
+  // Readers that run together on one transaction share the setting: it goes off with the first and
+  // back on after the last, so none of them puts it back on under another one that still needs it.
+  const running = (nestedLoopsOff.get(tx) ?? 0) + 1;
+  nestedLoopsOff.set(tx, running);
+  if (running === 1) await tx.execute(sql`set local enable_nestloop = off`);
   const out = await read();
-  await tx.execute(sql`set local enable_nestloop = on`);
+  const left = (nestedLoopsOff.get(tx) ?? 1) - 1;
+  nestedLoopsOff.set(tx, left);
+  if (left === 0) await tx.execute(sql`set local enable_nestloop = on`);
   return out;
 }

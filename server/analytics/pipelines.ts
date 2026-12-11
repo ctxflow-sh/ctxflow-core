@@ -345,7 +345,7 @@ function encodeRunCursor(
 /** `%` and `_` of user text are plain characters in a `like` pattern. */
 const likeOf = (text: string): string => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
-/** The UTC day `YYYY-MM-DD` of a group key, or a 400. */
+/** The day `YYYY-MM-DD` of a group key, or a 400. */
 function validDay(key: string): string {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(key) ? Date.parse(key) : Number.NaN;
   if (Number.isNaN(day) || new Date(day).toISOString().slice(0, 10) !== key) {
@@ -374,6 +374,7 @@ function groupCondition(
   key: string,
   having: SQL[],
   exact: ExactFilter,
+  zone: string,
 ): void {
   switch (groupBy) {
     case "name":
@@ -387,7 +388,7 @@ function groupCondition(
     case "day": {
       const day = validDay(key);
       having.push(
-        sql`min(started_at) >= (${day}::date)::timestamp at time zone 'UTC' and min(started_at) < ((${day}::date + 1)::timestamp at time zone 'UTC')`,
+        sql`min(started_at) >= (${day}::date)::timestamp at time zone ${zone} and min(started_at) < ((${day}::date + 1)::timestamp at time zone ${zone})`,
       );
       break;
     }
@@ -481,7 +482,13 @@ function runConditions(
         and r.artifact_ref = ${query.artifactRef} and s.pipeline_ref is not null)`);
   }
   if (query.groupBy !== undefined && query.group !== undefined) {
-    groupCondition(query.groupBy, query.group, having, exact);
+    groupCondition(
+      query.groupBy,
+      query.group,
+      having,
+      exact,
+      query.tz ?? "UTC",
+    );
   }
   if (exact.status === "failed" || exact.notThrough) {
     // A failed lineage span of a worker carries no run mark: the runs of its trace may be failed too.
@@ -642,13 +649,30 @@ function groupLabel(groupBy: PipelineGroupBy, key: string): string {
   return EMPTY_LABELS[groupBy] ?? key;
 }
 
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** The calendar day `YYYY-MM-DD` of an ISO instant in an IANA zone. */
+function dayInZone(iso: string, zone: string): string {
+  let f = dayFormats.get(zone);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    dayFormats.set(zone, f);
+  }
+  return f.format(new Date(iso));
+}
+
 /** The group keys a run falls in: every worker of its steps, `failed` or `ok` and also `notThrough`, one of the others. */
-function keysOf(r: RunRow, groupBy: PipelineGroupBy): string[] {
+function keysOf(r: RunRow, groupBy: PipelineGroupBy, zone: string): string[] {
   switch (groupBy) {
     case "name":
       return [r.name ?? ""];
     case "day":
-      return [r.startedIso?.slice(0, 10) ?? ""];
+      return [r.startedIso === null ? "" : dayInZone(r.startedIso, zone)];
     case "worker":
       return r.workers;
     case "status":
@@ -689,7 +713,7 @@ async function listRunGroups(
   const groups = new Map<string, PipelineRunGroup>();
   for (const r of rows.values()) {
     if (!passes(r, conditions.exact)) continue;
-    for (const key of keysOf(r, groupBy)) {
+    for (const key of keysOf(r, groupBy, query.tz ?? "UTC")) {
       const known = groups.get(key) ?? {
         key,
         label: groupLabel(groupBy, key),
