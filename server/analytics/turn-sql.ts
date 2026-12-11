@@ -174,9 +174,13 @@ export async function withoutNestedLoops<T>(
   const running = (nestedLoopsOff.get(tx) ?? 0) + 1;
   nestedLoopsOff.set(tx, running);
   if (running === 1) await tx.execute(sql`set local enable_nestloop = off`);
-  const out = await read();
-  const left = (nestedLoopsOff.get(tx) ?? 1) - 1;
-  nestedLoopsOff.set(tx, left);
+  let out: T;
+  try {
+    out = await read();
+  } finally {
+    nestedLoopsOff.set(tx, (nestedLoopsOff.get(tx) ?? 1) - 1);
+  }
+  const left = nestedLoopsOff.get(tx) ?? 0;
   if (left === 0) await tx.execute(sql`set local enable_nestloop = on`);
   return out;
 }

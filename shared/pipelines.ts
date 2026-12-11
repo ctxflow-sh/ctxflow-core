@@ -35,8 +35,12 @@ export const MAX_FACET_VALUES = 300;
 export const PIPELINE_GROUP_BYS = ["name", "worker", "status", "day"] as const;
 export type PipelineGroupBy = (typeof PIPELINE_GROUP_BYS)[number];
 
-/** True for an IANA time zone name the runtime knows (`Europe/Madrid`, `UTC`). */
+/**
+ * True for an IANA time zone name the runtime knows (`Europe/Madrid`, `UTC`). A UTC offset such as
+ * `+01:00` is refused: the server reads zones with `Intl` only, and an offset is not a zone name.
+ */
 function isTimeZone(name: string): boolean {
+  if (/^[+-]/.test(name)) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: name });
     return true;

@@ -387,8 +387,11 @@ function groupCondition(
       break;
     case "day": {
       const day = validDay(key);
+      // The bounds come from `Intl`, the same zone data that names the groups: the database never sees the zone.
+      const from = firstInstantOfDay(day, zone);
+      const to = firstInstantOfDay(nextDayOf(day), zone);
       having.push(
-        sql`min(started_at) >= (${day}::date)::timestamp at time zone ${zone} and min(started_at) < ((${day}::date + 1)::timestamp at time zone ${zone})`,
+        sql`min(started_at) >= ${from}::timestamptz and min(started_at) < ${to}::timestamptz`,
       );
       break;
     }
@@ -664,6 +667,28 @@ function dayInZone(iso: string, zone: string): string {
     dayFormats.set(zone, f);
   }
   return f.format(new Date(iso));
+}
+
+/** `YYYY-MM-DD` of the day after `day`. */
+function nextDayOf(day: string): string {
+  return new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * The first instant (ISO) of the calendar day `day` in `zone`: the smallest instant whose day in the
+ * zone is `day` or later, found by bisection on `dayInZone`. A day with a DST change starts where the
+ * zone says it does, and a midnight that does not exist gives the first instant after it.
+ */
+function firstInstantOfDay(day: string, zone: string): string {
+  // The offset of any zone is within a day of UTC, so the start lies within 30 hours of UTC midnight.
+  let low = Date.parse(day) - 30 * 3_600_000;
+  let high = Date.parse(day) + 30 * 3_600_000;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (dayInZone(new Date(mid).toISOString(), zone) >= day) high = mid;
+    else low = mid + 1;
+  }
+  return new Date(low).toISOString();
 }
 
 /** The group keys a run falls in: every worker of its steps, `failed` or `ok` and also `notThrough`, one of the others. */
