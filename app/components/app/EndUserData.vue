@@ -24,15 +24,16 @@ import {
   type EndUserCounts,
   type PendingErasure,
 } from "@/lib/account-data";
+import { MAX_LABELED_TRACES } from "#shared/end-user-erasure";
 import { formatDay, plural } from "@/lib/format";
-import type { PendingErasureItem, SharedTurns } from "#shared/end-user-erasure";
+import type { PendingErasureItem, SharedData } from "#shared/end-user-erasure";
 
 const props = defineProps<{
   /** Result of the last search; `null` before any search. */
   result: {
     userId: string;
     rows: EndUserCounts[];
-    sharedTurns?: SharedTurns[];
+    shared: SharedData;
   } | null;
   searching?: boolean;
   erasing?: boolean;
@@ -75,13 +76,13 @@ const totals = computed(() => {
   };
 });
 const found = computed(() => totals.value.traces > 0);
-/** Turns of other users that the traces of this user also hold (erased with them). */
-const shared = computed(() => {
-  const list = props.result?.sharedTurns ?? [];
-  return {
-    list,
-    turns: list.reduce((a, g) => a + g.turns, 0),
-  };
+/** True when the traces hold more than this user's own turns (it is erased with them). */
+const hasShared = computed(() => {
+  const sh = props.result?.shared;
+  return (
+    sh !== undefined &&
+    (sh.users.length > 0 || sh.unresolvedTurns > 0 || sh.partial)
+  );
 });
 </script>
 
@@ -344,33 +345,59 @@ const shared = computed(() => {
           </li>
           <li>
             Their traces, turns and conversations disappear from every view at
-            once. Traces that hold no other user's turns do not touch other
-            users.
+            once. A trace is erased whole: anything else it holds is listed in
+            the warning below, when there is one.
           </li>
           <li>An audit record of this erasure is kept.</li>
         </ul>
         <div
-          v-if="shared.turns > 0"
+          v-if="hasShared"
           class="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-3"
           role="alert"
           data-testid="end-user-erase-shared"
         >
           <p class="font-medium" data-testid="end-user-erase-shared-text">
-            These traces also hold {{ plural(shared.turns, "turn") }} of other
-            users, which will be erased too:
+            These traces also hold more than this user's own turns. All of it
+            will be erased too:
           </p>
           <ul class="mt-1.5 list-disc space-y-1 pl-5">
             <li
-              v-for="g in shared.list"
-              :key="`${g.environment}-${g.userRef ?? ''}`"
-              :data-testid="`end-user-erase-shared-${g.environment}-${g.userRef ?? 'none'}`"
+              v-for="g in result.shared.users"
+              :key="`${g.environment}-${g.userRef}`"
+              :data-testid="`end-user-erase-shared-${g.environment}-${g.userRef}`"
             >
-              <span class="font-mono">{{ g.userRef ?? "No end user" }}</span>
-              ({{ g.environment }}): {{ plural(g.turns, "turn") }}
-              <template v-if="g.conversations.length > 0">
-                , conversations
-                <span class="font-mono">{{ g.conversations.join(", ") }}</span>
-              </template>
+              <span class="font-mono">{{ g.userRef }}</span>
+              ({{ g.environment }}):
+              {{
+                g.turns > 0
+                  ? plural(g.turns, "turn")
+                  : "marked on spans outside a turn"
+              }}<template v-if="g.conversations.length > 0"
+                >, conversations
+                <span class="font-mono">{{
+                  g.conversations.join(", ")
+                }}</span></template
+              >
+            </li>
+            <li
+              v-if="result.shared.usersMore > 0"
+              data-testid="end-user-erase-shared-more"
+            >
+              and {{ plural(result.shared.usersMore, "more end user") }}
+            </li>
+            <li
+              v-if="result.shared.unresolvedTurns > 0"
+              data-testid="end-user-erase-shared-unresolved"
+            >
+              {{ plural(result.shared.unresolvedTurns, "turn") }} resolve to no
+              end user (they can include this user's)
+            </li>
+            <li
+              v-if="result.shared.partial"
+              data-testid="end-user-erase-shared-partial"
+            >
+              Only the first {{ MAX_LABELED_TRACES }} traces per environment
+              were checked: there can be more.
             </li>
           </ul>
         </div>

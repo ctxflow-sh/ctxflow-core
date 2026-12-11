@@ -19,6 +19,7 @@ import type {
   EndUserCounts,
   MemberRow,
 } from "@/lib/account-data";
+import type { SharedData } from "#shared/end-user-erasure";
 import type { QuotaUsage } from "#shared/limits";
 
 /** Fixed clock so "2 min ago" is the same on every render. */
@@ -70,8 +71,20 @@ const twoOwners: MemberRow[] = [
   { id: "m3", userId: "u3", email: "marta@acme.io", role: "viewer" },
 ];
 
-const found: { userId: string; rows: EndUserCounts[] } = {
+const noShared = {
+  users: [],
+  usersMore: 0,
+  unresolvedTurns: 0,
+  partial: false,
+};
+
+const found: {
+  userId: string;
+  rows: EndUserCounts[];
+  shared: SharedData;
+} = {
   userId: "user_8f3a21",
+  shared: noShared,
   rows: [
     {
       environment: "production",
@@ -364,7 +377,10 @@ const noop = (): void => {};
       <div class="grid grid-cols-1 gap-8 xl:grid-cols-2">
         <EndUserData :result="null" can-erase />
         <EndUserData :result="found" can-erase />
-        <EndUserData :result="{ userId: 'user_000', rows: [] }" can-erase />
+        <EndUserData
+          :result="{ userId: 'user_000', rows: [], shared: noShared }"
+          can-erase
+        />
         <EndUserData :result="found" :can-erase="false" />
         <EndUserData
           :result="found"
