@@ -28,7 +28,7 @@ import {
 } from "#shared/provenance";
 import { MAX_RUN_CHILDREN } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
-import { latestVersionOf } from "../trace/sql";
+import { chainFilter, latestVersionOf } from "../trace/sql";
 import { stableRef } from "../utils/ref";
 import type { TenantTx } from "../utils/tenant";
 import { artifactStatesAt, liveVersionsOf } from "./artifact-state";
@@ -37,7 +37,6 @@ import { withoutJit } from "./lineage";
 import { isInstrumented } from "./pipelines";
 import { conversationRefOf, resolveTurnRef, turnRefOf } from "./refs";
 import {
-  chainSql,
   declaredOfStep,
   inList,
   ISO,
@@ -130,7 +129,7 @@ async function stepsNaming(
     await tx.execute(sql`
       select distinct s.trace_id, s.span_id
       from span_artifact_ref r join span s on s.id = r.span_id
-      where ${chainSql("r", chain)} and (r.artifact_kind, r.artifact_ref) in (${pairs})
+      where ${chainFilter("r", chain)} and (r.artifact_kind, r.artifact_ref) in (${pairs})
         and r.direction in ${inList(directions)} ${inRuns}
       order by s.trace_id, s.span_id
       limit ${MAX_HOP_SPANS + 1}`),
@@ -148,8 +147,13 @@ async function stepsNaming(
     ),
   );
   const wantedPairs = new Set(spans.map((s) => `${s.trace_id}/${s.span_id}`));
+  // Without a run filter only the rows with no mark need their trace's run.
   const ofRun = await runOfSpans(tx, chain, [
-    ...new Set(rows.map((r) => r.trace_id)),
+    ...new Set(
+      rows
+        .filter((r) => runs !== null || r.pipeline_ref === null)
+        .map((r) => r.trace_id),
+    ),
   ]);
   const inRun = (r: StepRow): boolean => {
     if (runs === null) return true;
@@ -1146,7 +1150,7 @@ async function readConsumers(
       latestVersionOf(
         sql`select s.*, d.item_ref, d.kind as doc_kind, d.content_hash, d.text_hash
             from span_document d join span s on s.id = d.span_id
-            where ${chainSql("d", chain)} and d.item_ref in ${inList(refs)}
+            where ${chainFilter("d", chain)} and d.item_ref in ${inList(refs)}
             order by s.trace_id, s.span_id, d.rank
             limit ${MAX_CONSUMERS * 4 + 1}`,
         sql`n.id, n.trace_id, n.span_id, n.item_ref, n.doc_kind as kind, n.content_hash, n.text_hash`,
@@ -1243,7 +1247,7 @@ async function isNamed(
 ): Promise<boolean> {
   const rows = await tx.execute(sql`
     select 1 as one from span_artifact_ref r
-    where ${chainSql("r", chain)} and r.artifact_kind = ${kind} and r.artifact_ref = ${ref} limit 1`);
+    where ${chainFilter("r", chain)} and r.artifact_kind = ${kind} and r.artifact_ref = ${ref} limit 1`);
   return rows.length > 0;
 }
 
@@ -1302,7 +1306,7 @@ async function itemStart(
   const [call] = itemSpanRows.parse(
     await tx.execute(
       latestVersionOf(
-        sql`select * from span where ${chainSql("span", chain)} and trace_id = ${turn.key.traceId} and span_ref = ${query.call}`,
+        sql`select * from span where ${chainFilter("span", chain)} and trace_id = ${turn.key.traceId} and span_ref = ${query.call}`,
         sql`n.id, n.started_at::text as started_text, ${ISO("n.started_at")} as started_iso`,
       ),
     ),
@@ -1313,7 +1317,7 @@ async function itemStart(
       select d.kind, d.item_ref, d.content_hash, d.text_hash,
              d.declared ->> 'ctxflow.source_version' as version
       from span_document d
-      where ${chainSql("d", chain)} and d.span_id = ${call.id} and d.rank = ${query.rank}`),
+      where ${chainFilter("d", chain)} and d.span_id = ${call.id} and d.rank = ${query.rank}`),
   );
   if (item === undefined) throw notFound("Item");
   const readAt = readAtOf(call);
@@ -1371,7 +1375,7 @@ async function artifactStart(
       await tx.execute(sql`
         select r.version_label, r.version_hash
         from span_artifact_ref r join span s on s.id = r.span_id
-        where ${chainSql("r", chain)} and r.artifact_kind = ${query.kind} and r.artifact_ref = ${query.ref}
+        where ${chainFilter("r", chain)} and r.artifact_kind = ${query.kind} and r.artifact_ref = ${query.ref}
         group by r.version_label, r.version_hash
         order by max(coalesce(s.ended_at, s.started_at)) desc nulls last, r.version_label nulls last, r.version_hash nulls last
         limit 500`),
@@ -1452,7 +1456,7 @@ async function runStart(
   direction: "backward" | "forward",
 ): Promise<{ starts: Start[]; cut: number; stepsCut: boolean }> {
   const known = await tx.execute(
-    sql`select 1 from span where ${chainSql("span", chain)} and pipeline_ref = ${runRef} limit 1`,
+    sql`select 1 from span where ${chainFilter("span", chain)} and pipeline_ref = ${runRef} limit 1`,
   );
   if (known.length === 0) throw notFound("Run");
   // The steps and lineage spans of the run's traces: a worker's spans carry no mark.
@@ -1517,7 +1521,7 @@ async function runFamily(
   const childrenOf = (parents: readonly string[], limit: number) =>
     tx.execute(sql`
       select pipeline_ref from span
-      where ${chainSql("span", chain)} and pipeline_parent_ref in ${inList(parents)}
+      where ${chainFilter("span", chain)} and pipeline_parent_ref in ${inList(parents)}
         and pipeline_ref is not null and pipeline_ref not in ${inList([...family])}
       group by pipeline_ref
       order by min(started_at) nulls last, pipeline_ref

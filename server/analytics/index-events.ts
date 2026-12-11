@@ -18,39 +18,12 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { LedgerContext } from "../ledger";
+import { chainFilter, latestSpan } from "../trace/sql";
 import type { TenantTx } from "../utils/tenant";
-
-/** The chain key of a table or view with the chain-key columns, as a filter on `alias`. */
-export function chainFilter(alias: string, chain: LedgerContext): SQL {
-  const a = sql.raw(alias);
-  return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
-}
-
-/**
- * A row `alias` of `span` that is the latest version of its span (the table keeps one row per
- * received event). One probe of `span_identity_idx`, so run it on rows that are already narrowed.
- * `anti` (default) is a `not exists`, which the planner may run as an anti join. `probe` is the same
- * test as a scalar subquery on the highest `seq`, which it always runs as one index probe per row:
- * for reads that run with nested loops off (`withoutNestedLoops`), where an anti join would scan
- * every span of the environment.
- */
-export function latestSpan(
-  alias: string,
-  chain: LedgerContext,
-  form: "anti" | "probe" = "anti",
-): SQL {
-  const a = sql.raw(alias);
-  if (form === "probe") {
-    return sql`${a}.seq >= (select max(l.seq) from span l where ${chainFilter("l", chain)}
-      and l.trace_id = ${a}.trace_id and l.span_id = ${a}.span_id)`;
-  }
-  return sql`not exists (select 1 from span l where ${chainFilter("l", chain)}
-    and l.trace_id = ${a}.trace_id and l.span_id = ${a}.span_id and l.seq > ${a}.seq)`;
-}
 
 /**
  * True when the environment has events of the pipeline (a chunk write or delete, or a source
- * read). They win over the observer's events (ADR-013). The chunk side probes `span_chunk`, which
+ * read). They win over the observer's events. The chunk side probes `span_chunk`, which
  * is small; the source side probes the documents a `parse` span names.
  */
 export async function pipelineWins(

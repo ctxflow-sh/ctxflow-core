@@ -17,7 +17,7 @@ import type { VersionFacts } from "#shared/lineage";
 import { NO_VERSION } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { chainFilter, latestSpan } from "./index-events";
+import { chainFilter, latestSpan } from "../trace/sql";
 
 /** `(a, b, c)` of bound values, for an `in` list. */
 export function inList(values: readonly (string | number)[]): SQL {

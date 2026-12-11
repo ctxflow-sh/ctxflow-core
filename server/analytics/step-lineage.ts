@@ -17,14 +17,8 @@ import {
   SOURCE_ID,
   SOURCE_VERSION,
 } from "../semconv/generated";
-import { latestVersionOf } from "../trace/sql";
+import { chainFilter, latestVersionOf } from "../trace/sql";
 import type { TenantTx } from "../utils/tenant";
-
-/** `<alias>.tenant_id = ... and project_id = ... and environment_id = ...`: the chain key of a table of the statement. */
-export function chainSql(alias: string, chain: LedgerContext): SQL {
-  const a = sql.raw(alias);
-  return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
-}
 
 /** SQL of a time column as ISO 8601 text with milliseconds, UTC (`column` is a fixed name of the statement, never input). */
 export const ISO = (column: string) =>
@@ -114,12 +108,12 @@ export async function loadStepArtifacts(
     tx.execute(sql`
       select r.span_id, r.direction, r.position, r.artifact_kind, r.artifact_ref, r.version_label, r.version_hash
       from span_artifact_ref r
-      where ${chainSql("r", chain)} and r.span_id in ${ids}
+      where ${chainFilter("r", chain)} and r.span_id in ${ids}
       order by r.span_id, r.direction, r.position`),
     tx.execute(sql`
       select p.span_id, p.input_position, p.output_position
       from span_artifact_pair p
-      where ${chainSql("p", chain)} and p.span_id in ${ids}`),
+      where ${chainFilter("p", chain)} and p.span_id in ${ids}`),
   ]);
   const of = (id: number): StepArtifacts => {
     const known = out.get(id) ?? {
@@ -435,7 +429,7 @@ export const LATEST_ONLY = sql`not exists (select 1 from span n where n.tenant_i
 /** The latest versions of the spans of `where` (a condition on `span`), as step rows. Narrow first: `where` must use an index. */
 export function stepRowsOf(chain: LedgerContext, where: SQL): SQL {
   return latestVersionOf(
-    sql`select * from span where ${chainSql("span", chain)} and ${where}`,
+    sql`select * from span where ${chainFilter("span", chain)} and ${where}`,
     STEP_COLUMNS,
   );
 }

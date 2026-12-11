@@ -68,8 +68,7 @@ import {
   spanWindowFilters,
   type SpanSlice,
 } from "./slice";
-import { activityPredicate, latestVersionOf } from "../trace/sql";
-import { latestSpan } from "./index-events";
+import { activityPredicate, latestSpan, latestVersionOf } from "../trace/sql";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */

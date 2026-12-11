@@ -50,7 +50,8 @@ import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { chainFilter, chunkEvents } from "./index-events";
+import { chainFilter } from "../trace/sql";
+import { chunkEvents } from "./index-events";
 import { isInstrumented, readRun, readRuns } from "./pipelines";
 
 const DAY_MS = 86_400_000;

@@ -30,6 +30,7 @@ import {
 } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
 import { spanLinkOf } from "../trace/refs";
+import { chainFilter } from "../trace/sql";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { turnRefOf } from "./refs";
@@ -37,7 +38,6 @@ import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces";
 import { readOperationViews } from "./turn-operations";
 import {
   candidatesOf,
-  chainSql,
   declaredOfStep,
   edgeFacts,
   inList,
@@ -79,7 +79,7 @@ export async function isInstrumented(
     .array(z.object({ found: z.boolean() }))
     .parse(
       await tx.execute(
-        sql`select (exists (select 1 from span where ${chainSql("span", chain)} and pipeline_ref is not null) or exists (select 1 from span_artifact_ref r where ${chainSql("r", chain)})) as found`,
+        sql`select (exists (select 1 from span where ${chainFilter("span", chain)} and pipeline_ref is not null) or exists (select 1 from span_artifact_ref r where ${chainFilter("r", chain)})) as found`,
       ),
     );
   return rows[0]?.found === true;
@@ -290,7 +290,7 @@ async function runNames(
     .parse(
       await tx.execute(sql`
         select pipeline_ref, min(pipeline_name) as name from span
-        where ${chainSql("span", chain)} and pipeline_ref in ${inList([...new Set(refs)])}
+        where ${chainFilter("span", chain)} and pipeline_ref in ${inList([...new Set(refs)])}
           and pipeline_name is not null
         group by pipeline_ref`),
     );
@@ -433,12 +433,12 @@ async function workerFailedRuns(
         select distinct s.pipeline_ref
         from (
           select distinct f.trace_id from span f
-          where ${chainSql("f", chain)}
+          where ${chainFilter("f", chain)}
             and f.status = 'error' and f.step_kind is not null and f.pipeline_ref is null
             ${andOf(windowWhere(query))}
         ) t
         join span s on s.trace_id = t.trace_id
-        where ${chainSql("s", chain)} and s.pipeline_ref is not null`),
+        where ${chainFilter("s", chain)} and s.pipeline_ref is not null`),
     )
     .map((r) => r.pipeline_ref);
   cache.set(key, refs);
@@ -477,7 +477,7 @@ function runConditions(
   if (query.artifactKind !== undefined && query.artifactRef !== undefined) {
     where.push(sql`pipeline_ref in (
       select s.pipeline_ref from span_artifact_ref r join span s on s.id = r.span_id
-      where ${chainSql("r", chain)} and r.artifact_kind = ${query.artifactKind}
+      where ${chainFilter("r", chain)} and r.artifact_kind = ${query.artifactKind}
         and r.artifact_ref = ${query.artifactRef} and s.pipeline_ref is not null)`);
   }
   if (query.groupBy !== undefined && query.group !== undefined) {
@@ -537,7 +537,7 @@ async function pageOfRuns(
     await tx.execute(sql`
       select pipeline_ref, (${ORDER_AT})::text as order_at
       from span
-      where ${chainSql("span", chain)} and pipeline_ref is not null
+      where ${chainFilter("span", chain)} and pipeline_ref is not null
         ${andOf([...windowWhere(query), ...conditions.where])}
       group by pipeline_ref
       ${havingSql}
@@ -746,7 +746,7 @@ export async function pipelineFacets(
   chain: LedgerContext,
 ): Promise<PipelineFacets> {
   const cap = sql`limit ${MAX_FACET_VALUES + 1}`;
-  const carriers = sql`${chainSql("span", chain)} and pipeline_ref is not null`;
+  const carriers = sql`${chainFilter("span", chain)} and pipeline_ref is not null`;
   const [names, workers, steps, kinds] = await Promise.all([
     distinctTexts(
       tx,
@@ -766,7 +766,7 @@ export async function pipelineFacets(
     distinctTexts(
       tx,
       sql`select distinct artifact_kind as value from span_artifact_ref r
-          where ${chainSql("r", chain)} and r.artifact_kind <> '' order by 1 ${cap}`,
+          where ${chainFilter("r", chain)} and r.artifact_kind <> '' order by 1 ${cap}`,
     ),
   ]);
   const cut = (v: string[]): string[] => v.slice(0, MAX_FACET_VALUES);
@@ -899,7 +899,7 @@ export async function readRun(
     .parse(
       await tx.execute(sql`
         select pipeline_ref from span
-        where ${chainSql("span", chain)} and pipeline_parent_ref = ${runRef}
+        where ${chainFilter("span", chain)} and pipeline_parent_ref = ${runRef}
           and pipeline_ref is not null and pipeline_ref <> ${runRef}
         group by pipeline_ref
         order by min(started_at) nulls last, pipeline_ref

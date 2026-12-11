@@ -14,7 +14,8 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { chainSql, inList } from "./step-lineage";
+import { chainFilter } from "../trace/sql";
+import { inList } from "./step-lineage";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** `select trace_id` of the traces that hold a span of the runs `runs` (a sub-select for `trace_id in`). */
@@ -22,7 +23,7 @@ export function tracesOfRunsSql(
   chain: LedgerContext,
   runs: readonly string[],
 ): SQL {
-  return sql`select t.trace_id from span t where ${chainSql("t", chain)} and t.pipeline_ref in ${inList(runs)}`;
+  return sql`select t.trace_id from span t where ${chainFilter("t", chain)} and t.pipeline_ref in ${inList(runs)}`;
 }
 
 /** The run of a span of one trace: its own mark, else the one the labeller gives it; null when none. */
@@ -54,7 +55,7 @@ export async function runOfSpans(
       cross join lateral (
         select latest.pipeline_ref from (
           select distinct on (s.span_id) s.pipeline_ref from span s
-          where ${chainSql("s", chain)} and s.trace_id = u.trace_id
+          where ${chainFilter("s", chain)} and s.trace_id = u.trace_id
           order by s.span_id, s.seq desc nulls last) latest
         where latest.pipeline_ref is not null) v
       group by u.trace_id`),

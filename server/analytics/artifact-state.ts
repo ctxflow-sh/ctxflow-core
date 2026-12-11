@@ -21,7 +21,8 @@ import { z } from "zod";
 import type { AtRead } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { chainSql, ISO, versionKeyOf } from "./step-lineage";
+import { chainFilter } from "../trace/sql";
+import { ISO, versionKeyOf } from "./step-lineage";
 
 /** Most artifacts judged in one read. */
 const MAX_JUDGED = 500;
@@ -82,15 +83,15 @@ async function writesOf(
              s.step_kind, (extract(epoch from coalesce(s.ended_at, s.started_at)) * 1000000)::bigint::text as micros,
              ${ISO("coalesce(s.ended_at, s.started_at)")} as iso, s.seq, s.span_ref, s.service_name as service
       from span_artifact_ref r
-      join span s on s.id = r.span_id and ${chainSql("s", chain)}
-      where ${chainSql("r", chain)} and (r.artifact_kind, r.artifact_ref) in (${pairs})
+      join span s on s.id = r.span_id and ${chainFilter("s", chain)}
+      where ${chainFilter("r", chain)} and (r.artifact_kind, r.artifact_ref) in (${pairs})
         and r.direction in ('input', 'output') and s.step_kind is not null
         and coalesce(s.ended_at, s.started_at) is not null
         and (r.direction = 'input' and s.step_kind = 'delete'
              or r.direction = 'output' and s.step_status is distinct from 'failed')
         and not exists (
           select 1 from span l
-          where ${chainSql("l", chain)} and l.trace_id = s.trace_id and l.span_id = s.span_id and l.seq > s.seq)`),
+          where ${chainFilter("l", chain)} and l.trace_id = s.trace_id and l.span_id = s.span_id and l.seq > s.seq)`),
   );
   for (const r of rows) {
     const key = `${r.kind}\0${r.ref}`;
