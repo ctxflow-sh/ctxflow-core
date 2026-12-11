@@ -27,6 +27,7 @@ import type {
   EndUserErasureResult,
   EndUserSearchResult,
   PendingErasureList,
+  SharedTurns,
 } from "#shared/end-user-erasure";
 import {
   endUserErasure,
@@ -34,8 +35,8 @@ import {
   evidenceEvent,
   user,
 } from "../db/schema";
-import { windowTurnCtes } from "../analytics/turn-sql";
 import { projectEvents } from "../trace/project";
+import { endUserTurns, type OtherTurn } from "./user-turns";
 import { innermostCode } from "../utils/db-errors";
 import {
   assertProjectInTenant,
@@ -120,6 +121,32 @@ interface FoundRow extends Record<string, unknown> {
   trace_ids: string[];
 }
 
+/** Conversation refs listed per shared-turn entry. */
+const SHARED_CONVERSATIONS_SHOWN = 5;
+
+/** Groups the turns of other users of one environment per user (null: no user). */
+function groupOtherTurns(
+  environment: string,
+  others: readonly OtherTurn[],
+): SharedTurns[] {
+  const groups = new Map<string | null, SharedTurns>();
+  for (const o of others) {
+    let g = groups.get(o.userRef);
+    if (!g) {
+      g = { environment, userRef: o.userRef, turns: 0, conversations: [] };
+      groups.set(o.userRef, g);
+    }
+    g.turns += 1;
+    if (
+      o.conversation !== null &&
+      !g.conversations.includes(o.conversation) &&
+      g.conversations.length < SHARED_CONVERSATIONS_SHOWN
+    )
+      g.conversations.push(o.conversation);
+  }
+  return [...groups.values()];
+}
+
 interface CountRow extends Record<string, unknown> {
   environment: string;
   traces: number;
@@ -130,8 +157,9 @@ interface CountRow extends Record<string, unknown> {
 
 /**
  * What exists for the user per environment: the traces found (or, while an erasure is pending,
- * the traces it hides), their spans in the ledger, and the turns and conversations derived from
- * them. A pending erasure has no turns and conversations left to count.
+ * the traces it hides) and, per turn, the user's own spans, turns and conversations. The turns of
+ * other users in the same traces are listed apart (`sharedTurns`): the erasure takes them too.
+ * While an erasure is pending the spans are those of the ledger and there are no turns to count.
  */
 export function searchEndUser(
   scope: Scope,
@@ -165,27 +193,42 @@ export function searchEndUser(
                tr.trace_ids
         from tr left join sp using (env_id)
         order by tr.env_name`);
-      // Turns and conversations by the shared rule of the conversation pages (`windowTurnCtes`: an
-      // agent under an agent or a tool is no turn; one conversation per trace), over the user's traces.
+      // Spans, turns and conversations are the user's own: per turn, by the shared rule of the
+      // conversation pages (`labelTrace`), on the candidate traces only. The traces and the
+      // pending count stay per trace (what the erasure takes). A pending erasure has deleted the
+      // `span` rows, so it has no turns to resolve.
       const rows: CountRow[] = [];
+      const sharedTurns: SharedTurns[] = [];
       for (const f of found_) {
-        const [c] = await tx.execute<{
-          turns: number;
-          conversations: number;
-        }>(sql`
-          with ${windowTurnCtes({ tenantId: t, projectId: p, environmentId: f.env_id }, {}, f.trace_ids)}
-          select count(*)::int as turns, count(distinct conv)::int as conversations from tstat`);
+        if (pending) {
+          rows.push({
+            environment: f.environment,
+            traces: f.traces,
+            spans: f.spans,
+            conversations: 0,
+            turns: 0,
+          });
+          continue;
+        }
+        const mine = await endUserTurns(
+          tx,
+          { tenantId: t, projectId: p, environmentId: f.env_id },
+          userId,
+          f.trace_ids,
+        );
         rows.push({
           environment: f.environment,
           traces: f.traces,
-          spans: f.spans,
-          conversations: c?.conversations ?? 0,
-          turns: c?.turns ?? 0,
+          spans: mine.spans,
+          conversations: mine.conversations,
+          turns: mine.turns,
         });
+        sharedTurns.push(...groupOtherTurns(f.environment, mine.others));
       }
       return {
         userId,
         rows,
+        sharedTurns,
         pending: pending
           ? {
               userId,

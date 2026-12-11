@@ -25,11 +25,15 @@ import {
   type PendingErasure,
 } from "@/lib/account-data";
 import { formatDay, plural } from "@/lib/format";
-import type { PendingErasureItem } from "#shared/end-user-erasure";
+import type { PendingErasureItem, SharedTurns } from "#shared/end-user-erasure";
 
 const props = defineProps<{
   /** Result of the last search; `null` before any search. */
-  result: { userId: string; rows: EndUserCounts[] } | null;
+  result: {
+    userId: string;
+    rows: EndUserCounts[];
+    sharedTurns?: SharedTurns[];
+  } | null;
   searching?: boolean;
   erasing?: boolean;
   /** A cancel of the pending erasure is running. */
@@ -71,6 +75,14 @@ const totals = computed(() => {
   };
 });
 const found = computed(() => totals.value.traces > 0);
+/** Turns of other users that the traces of this user also hold (erased with them). */
+const shared = computed(() => {
+  const list = props.result?.sharedTurns ?? [];
+  return {
+    list,
+    turns: list.reduce((a, g) => a + g.turns, 0),
+  };
+});
 </script>
 
 <template>
@@ -216,7 +228,8 @@ const found = computed(() => totals.value.traces > 0);
           The traces, turns and conversations of this user are hidden from every
           view now. The stored spans and their text are erased for good on
           {{ formatDay(pending.eraseAt) }}; until then you can cancel and they
-          come back. Other users are not affected.
+          come back. The erasure takes whole traces: if a trace of this user
+          also held turns of other users, those turns are hidden and erased too.
         </p>
         <div v-if="canErase">
           <Button
@@ -321,9 +334,9 @@ const found = computed(() => totals.value.traces > 0);
         <ul class="list-disc space-y-1.5 pl-5">
           <li>
             Whole traces where this user appears:
-            {{ plural(totals.traces, "trace") }} and
-            {{ plural(totals.spans, "span") }}, including spans of other parties
-            in the same traces.
+            {{ plural(totals.traces, "trace") }}, including spans of other
+            parties in the same traces. The counts above are this user's own
+            turns and spans.
           </li>
           <li>
             The evidence ledger keeps a tombstone per row, so the chain still
@@ -331,10 +344,36 @@ const found = computed(() => totals.value.traces > 0);
           </li>
           <li>
             Their traces, turns and conversations disappear from every view at
-            once; other users stay as they are.
+            once. Traces that hold no other user's turns do not touch other
+            users.
           </li>
           <li>An audit record of this erasure is kept.</li>
         </ul>
+        <div
+          v-if="shared.turns > 0"
+          class="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-3"
+          role="alert"
+          data-testid="end-user-erase-shared"
+        >
+          <p class="font-medium" data-testid="end-user-erase-shared-text">
+            These traces also hold {{ plural(shared.turns, "turn") }} of other
+            users, which will be erased too:
+          </p>
+          <ul class="mt-1.5 list-disc space-y-1 pl-5">
+            <li
+              v-for="g in shared.list"
+              :key="`${g.environment}-${g.userRef ?? ''}`"
+              :data-testid="`end-user-erase-shared-${g.environment}-${g.userRef ?? 'none'}`"
+            >
+              <span class="font-mono">{{ g.userRef ?? "No end user" }}</span>
+              ({{ g.environment }}): {{ plural(g.turns, "turn") }}
+              <template v-if="g.conversations.length > 0">
+                , conversations
+                <span class="font-mono">{{ g.conversations.join(", ") }}</span>
+              </template>
+            </li>
+          </ul>
+        </div>
         <p class="text-muted-foreground" data-testid="end-user-erase-grace">
           Grace period: the data is hidden at once and erased for good after
           {{ PURGE_GRACE_DAYS }} days. Until then the stored spans and text

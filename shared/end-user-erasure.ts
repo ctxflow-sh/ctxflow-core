@@ -20,6 +20,20 @@ const endUserCountsSchema = z.object({
   turns: z.number().int().nonnegative(),
 });
 
+/**
+ * Turns of other users that sit in the same traces as the user's turns. The erasure is per trace,
+ * so they are erased too. One entry per environment and user; `userRef` is null for turns that
+ * resolve to no user.
+ */
+const sharedTurnsSchema = z.object({
+  environment: z.string(),
+  userRef: z.string().nullable(),
+  turns: z.number().int().positive(),
+  /** Conversation refs of those turns (the first few). */
+  conversations: z.array(z.string()),
+});
+export type SharedTurns = z.infer<typeof sharedTurnsSchema>;
+
 /** An erasure inside its grace period: hidden now, erased for good at `eraseAt` (ISO time). */
 const pendingErasureSchema = z.object({
   userId: z.string(),
@@ -29,8 +43,17 @@ const pendingErasureSchema = z.object({
 /** Response of `POST /api/projects/:projectId/end-users/search`. */
 export const endUserSearchResultSchema = z.object({
   userId: z.string(),
-  /** One row per environment with data of the user; empty when nothing was found. */
+  /**
+   * One row per environment with data of the user; empty when nothing was found. `traces` are the
+   * traces the erasure takes; `spans`, `conversations` and `turns` are the user's own (their turns
+   * and the spans of those turns).
+   */
   rows: z.array(endUserCountsSchema),
+  /**
+   * Turns of other users in the same traces (erased with them); empty when the traces hold only
+   * this user's turns, and while an erasure is pending.
+   */
+  sharedTurns: z.array(sharedTurnsSchema),
   /** The pending erasure of this user, if any (its rows count what is hidden, not what is shown). */
   pending: pendingErasureSchema.nullable(),
 });
