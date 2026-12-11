@@ -54,6 +54,7 @@ const readRow = z.object({
   span_id: z.string(),
   tool_name: z.string().nullable(),
   started_at: z.string().nullable(),
+  version: z.string().nullable(),
 });
 
 /** The columns of a span the page reads around a write. */
@@ -208,7 +209,8 @@ export async function readRecordDetail(
       offset ${offset} limit ${query.limit + 1}`),
     tx.execute(sql`
       select (count(*) over ())::int as total, s.trace_id, s.span_id, s.tool_name,
-             ${isoSql("s.started_at")} as started_at
+             ${isoSql("s.started_at")} as started_at,
+             nullif(d.declared ->> 'ctxflow.source_version', '') as version
       from span_document d join span s on s.id = d.span_id
       where ${chainFilter("d", chain)} and d.kind = 'record' and d.item_ref = ${sourceId}
         and nullif(d.declared ->> 'ctxflow.data.source', '') is not distinct from ${source}::text
@@ -294,6 +296,7 @@ export async function readRecordDetail(
             turnSeq: null,
             tool: r.tool_name ?? "",
             readAt: new Date(readAt).toISOString(),
+            version: r.version,
           },
         ];
   });

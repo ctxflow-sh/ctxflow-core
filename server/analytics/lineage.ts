@@ -29,6 +29,7 @@ import type { LedgerContext } from "../ledger";
 import { boundKey } from "../trace/keys";
 import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
+import { chunkEvents as chunkEventsSql } from "./index-events";
 import { presentSignals } from "./metrics";
 import { agentTurnSpan, inTracesWhere } from "./slice";
 
@@ -526,16 +527,43 @@ function sourceCodeOf(
   return e.sourceHash === h ? "hash_match" : "hash_mismatch";
 }
 
-/** The row of one source at `cur` and `nxt` around the instant `tq`. */
+/** The index of the latest event after `tq`, or -1. */
+function latestAfter(
+  events: readonly { observedAt: number; seq: number }[],
+  tq: number,
+): number {
+  let best = -1;
+  events.forEach((e, i) => {
+    if (e.observedAt <= tq) return;
+    const b = best < 0 ? null : events[best]!;
+    if (
+      b === null ||
+      e.observedAt > b.observedAt ||
+      (e.observedAt === b.observedAt && e.seq > b.seq)
+    ) {
+      best = i;
+    }
+  });
+  return best;
+}
+
+/**
+ * The row of one source at `cur` and `nxt` around the instant `tq`. A record has only writes, and
+ * a write after the read is what changed it: the read is compared with the latest write after it,
+ * else with the latest write before it (`cur`).
+ */
 function sourceRowOf(
   name: string,
   list: readonly SourceEvt[],
   tq: number,
   codeOf: (e: SourceEvt) => SourceCode,
+  writesOnly: boolean,
 ): SourceRow {
   const { cur: ci, nxt: ni } = around(list, tq);
-  const cur = ci < 0 ? null : list[ci]!;
-  const nxt = ni < 0 ? null : list[ni]!;
+  const laterIndex = writesOnly ? latestAfter(list, tq) : -1;
+  const curIndex = laterIndex >= 0 ? laterIndex : ci;
+  const cur = curIndex < 0 ? null : list[curIndex]!;
+  const nxt = laterIndex >= 0 || ni < 0 ? null : list[ni]!;
   return {
     name,
     writer: (cur ?? nxt)?.sourceName ?? name,
@@ -566,7 +594,9 @@ function c6OfHash(
     );
   const codeOf = (e: SourceEvt): SourceCode => sourceCodeOf(e, h, effVersion);
   const rows: SourceRow[] = active
-    ? [...sources].map(([name, list]) => sourceRowOf(name, list, tq, codeOf))
+    ? [...sources].map(([name, list]) =>
+        sourceRowOf(name, list, tq, codeOf, subject.kind === "record"),
+      )
     : [];
   const base = combine(subject, env, rows, null, tq);
   const flips = rows
@@ -745,11 +775,9 @@ function lineageVerdict(
 // Loading the events from `span`
 // ---------------------------------------------------------------------------------------------
 
-/** One `span_chunk` row of an ingest step, as read by `loadIndexEvents`. */
+/** One index write or delete, as `chunkEvents` returns it. */
 type IndexWriteRow = {
   seq: number;
-  trace_id: string;
-  span_id: string;
   step_kind: string;
   service_name: string | null;
   chunk_id: string;
@@ -757,23 +785,8 @@ type IndexWriteRow = {
   source_id: string | null;
   source_version: string | null;
   source_hash: string | null;
+  key_seq: number | null;
 };
-
-/** The C1 keys of an index write: none for a delete, its own when it names a source, else those of the `ingest.chunk` span. */
-function mergedSourceKeys(
-  r: IndexWriteRow,
-  known: IndexWriteRow | undefined,
-): { id: string | null; version: string | null; hash: string | null } {
-  if (r.step_kind === "delete") return { id: null, version: null, hash: null };
-  if (r.source_id !== null) {
-    return { id: r.source_id, version: r.source_version, hash: r.source_hash };
-  }
-  return {
-    id: known?.source_id ?? null,
-    version: known?.source_version ?? null,
-    hash: known?.source_hash ?? null,
-  };
-}
 
 /** The operation of an index write: a delete, an update of a chunk already seen, else an insert. */
 function indexOpOf(stepKind: string, seen: boolean): IndexEvt["op"] {
@@ -802,41 +815,22 @@ async function loadIndexEvents(
     else out.set(e.chunkId, [e]);
   };
   if (!hasS9) return out;
+  // The same rule as every reader of the index events: `chunkEvents` completes the C1 keys of a
+  // write from the chunk span that named the chunk.
   const rows = await tx.execute<IndexWriteRow>(sql`
-    select distinct on (s.trace_id, s.span_id, c.chunk_id)
-           s.seq, s.trace_id, s.span_id, s.step_kind, s.service_name, c.chunk_id,
-           (extract(epoch from s.ended_at) * 1000000)::float8 as at,
-           s.step_source_id as source_id, s.step_version_label as source_version,
-           s.step_version_hash as source_hash
-    from span_chunk c join span s on s.id = c.span_id
-    where c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId}
-      and c.environment_id = ${chain.environmentId}
-      and c.chunk_id in (${sql.join(
-        ids.map((i) => sql`${i}`),
-        sql`, `,
-      )})
-      and s.step_kind in ('chunk', 'upsert', 'delete')
-    order by s.trace_id, s.span_id, c.chunk_id, s.seq desc`);
-  const chunkSpans = new Map<string, (typeof rows)[number]>();
-  for (const r of rows)
-    if (r.step_kind === "chunk")
-      chunkSpans.set(`${r.trace_id}\0${r.chunk_id}`, r);
+    select e.seq, e.step_kind, e.service_name, e.chunk_id, e.key_seq,
+           (extract(epoch from e.observed_at) * 1000000)::float8 as at,
+           e.source_id, e.source_version, e.source_hash
+    from (${chunkEventsSql(chain, { chunkIds: ids })}) e`);
   const seen = new Set<string>();
-  const writes = rows
-    .filter((r) => r.step_kind !== "chunk")
-    .sort((a, b) => a.at - b.at || a.seq - b.seq);
+  const writes = [...rows].sort((a, b) => a.at - b.at || a.seq - b.seq);
   for (const r of writes) {
-    const known =
-      r.step_kind === "upsert"
-        ? chunkSpans.get(`${r.trace_id}\0${r.chunk_id}`)
-        : undefined;
-    const merged = mergedSourceKeys(r, known);
     const key = r.chunk_id;
     const op = indexOpOf(r.step_kind, seen.has(key));
     if (op !== "delete") seen.add(key);
     push({
       seq: Number(r.seq),
-      extraSeqs: known === undefined ? [] : [known.seq],
+      extraSeqs: r.key_seq === null ? [] : [Number(r.key_seq)],
       indexName: r.service_name ?? "",
       chunkId: r.chunk_id,
       op,
@@ -844,9 +838,9 @@ async function loadIndexEvents(
       origin: "pipeline",
       observedAt: r.at,
       windowStart: r.at,
-      sourceId: merged.id === null ? null : boundKey(merged.id),
-      sourceVersion: merged.version,
-      sourceHash: merged.hash,
+      sourceId: r.source_id === null ? null : boundKey(r.source_id),
+      sourceVersion: r.source_version,
+      sourceHash: r.source_hash,
     });
   }
   return out;

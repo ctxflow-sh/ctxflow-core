@@ -227,7 +227,7 @@ async function readDaily(
     -- the window against this CTE is planned as a nested loop over CTE scans, quadratic.)
     with allh as materialized (
       select e.index_name, e.chunk_id, e.observed_at, e.seq, e.pos, e.op, e.resync, e.origin
-      from (${chunkEvents(chain, { upTo: win.to.toISOString() })}) e),
+      from (${chunkEvents(chain, { upTo: win.to.toISOString(), keys: false })}) e),
     h as materialized (
       select e.*, (lag(e.op) over (partition by e.index_name, e.chunk_id
                                    order by e.observed_at, e.seq, e.pos)) is not null as had_prior
