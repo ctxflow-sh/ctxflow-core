@@ -71,7 +71,7 @@ export async function pipelineWins(
  * The keys of an upsert come from the latest `chunk` span that declares the chunk id at or before
  * it, in any trace (`key_origin` `chunk`, `key_seq` that span); only when none does, from the
  * upsert (`write`). The writes are narrowed first; the chunk spans are read by the distinct chunk
- * ids left. `keys: false` reads none of this (no `key_origin`, no `key_seq`).
+ * ids left. `keys: false` reads none of this: the key columns, `key_origin` and `key_seq` are null.
  */
 export function chunkEvents(
   chain: LedgerContext,
@@ -136,11 +136,11 @@ export function chunkEvents(
            e.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
            case when e.text_hash is null then 'N1' else 'N2' end as level,
            false as resync, e.text_hash,
-           case when e.step_kind = 'delete' then null else e.own_source end as source_id,
-           case when e.step_kind = 'delete' then null else e.own_version end as source_version,
-           case when e.step_kind = 'delete' then null else e.own_hash end as source_hash,
-           case when e.step_kind = 'delete' then null else e.id_mode end as id_mode,
-           case when e.step_kind = 'delete' then null else e.own_chunker end as chunker_version,
+           null::text as source_id,
+           null::text as source_version,
+           null::text as source_hash,
+           null::text as id_mode,
+           null::text as chunker_version,
            null::text as key_origin,
            e.trace_id, e.span_id, e.step_kind, e.service_name, null::bigint as key_seq
     from (${writes}) e`;
@@ -159,7 +159,7 @@ export function chunkEvents(
     keyed as (
       -- The keys of the latest chunk span at or before each row of the same chunk. One text per
       -- chunk row: its time (microseconds) and seq, the length of each key, then the keys (safe
-      -- for any text). The order is the event time, then the receipt order.
+      -- for any text). The window is by event time only, so a chunk span at the same time as the row counts; the key text breaks a tie by seq.
       select r.*, max(case when r.step_kind = 'chunk'
                            then lpad((extract(epoch from r.observed_at) * 1000000)::bigint::text, 20, '0')
                                 || lpad(r.seq::text, 20, '0')
@@ -170,7 +170,7 @@ export function chunkEvents(
                                 || coalesce(r.own_source, '') || coalesce(r.own_version, '')
                                 || coalesce(r.own_hash, '') || coalesce(r.id_mode, '')
                                 || coalesce(r.own_chunker, '') end collate "C")
-                     over (partition by r.chunk_id order by r.observed_at, r.seq, r.pos) as kv
+                     over (partition by r.chunk_id collate "C" order by r.observed_at) as kv
       from raw r),
     sized as (
       select k.*, substr(k.kv, 41, 8)::int as ls, substr(k.kv, 49, 8)::int as lv,
