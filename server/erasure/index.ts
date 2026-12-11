@@ -23,10 +23,12 @@
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { graceEnd } from "#shared/purge";
-import type {
-  EndUserErasureResult,
-  EndUserSearchResult,
-  PendingErasureList,
+import {
+  SHARED_USERS_SHOWN,
+  type EndUserErasureResult,
+  type EndUserSearchResult,
+  type PendingErasureList,
+  type SharedUser,
 } from "#shared/end-user-erasure";
 import {
   endUserErasure,
@@ -34,8 +36,8 @@ import {
   evidenceEvent,
   user,
 } from "../db/schema";
-import { windowTurnCtes } from "../analytics/turn-sql";
 import { projectEvents } from "../trace/project";
+import { endUserTurns } from "./user-turns";
 import { innermostCode } from "../utils/db-errors";
 import {
   assertProjectInTenant,
@@ -116,7 +118,6 @@ interface FoundRow extends Record<string, unknown> {
   env_id: string;
   environment: string;
   traces: number;
-  spans: number;
   trace_ids: string[];
 }
 
@@ -130,8 +131,10 @@ interface CountRow extends Record<string, unknown> {
 
 /**
  * What exists for the user per environment: the traces found (or, while an erasure is pending,
- * the traces it hides), their spans in the ledger, and the turns and conversations derived from
- * them. A pending erasure has no turns and conversations left to count.
+ * the traces it hides) and, per turn, the user's own spans, turns and conversations. The turns of
+ * other users in the same traces, turns that resolve to no user and spans outside any turn are
+ * reported apart (`shared`): the erasure takes them too. While an erasure is pending there is
+ * nothing left to count.
  */
 export function searchEndUser(
   scope: Scope,
@@ -155,37 +158,63 @@ export function searchEndUser(
               where e.tenant_id = ${t} and e.project_id = ${p} and e.deleted_at is null`;
       const found_ = await tx.execute<FoundRow>(sql`
         with m as (${found}),
-        tr as (select env_id, env_name, count(*) as n, array_agg(trace_id) as trace_ids from m group by env_id, env_name),
-        sp as (
-          select m.env_id, count(*) as n from m
-          join evidence_event v on v.tenant_id = ${t} and v.project_id = ${p}
-            and v.environment_id = m.env_id and v.trace_id = m.trace_id and v.kind = 'span'
-          group by m.env_id)
-        select tr.env_id, tr.env_name as environment, tr.n::int as traces, coalesce(sp.n, 0)::int as spans,
-               tr.trace_ids
-        from tr left join sp using (env_id)
+        tr as (select env_id, env_name, count(*) as n, array_agg(trace_id) as trace_ids from m group by env_id, env_name)
+        select tr.env_id, tr.env_name as environment, tr.n::int as traces, tr.trace_ids
+        from tr
         order by tr.env_name`);
-      // Turns and conversations by the shared rule of the conversation pages (`windowTurnCtes`: an
-      // agent under an agent or a tool is no turn; one conversation per trace), over the user's traces.
+      // Spans, turns and conversations are the user's own: per turn, by the shared rule of the
+      // conversation pages (`labelTrace`), on the candidate traces only. The traces and the
+      // pending count stay per trace (what the erasure takes). A pending erasure has deleted the
+      // `span` rows, so it has no turns to resolve.
       const rows: CountRow[] = [];
+      const users: SharedUser[] = [];
+      let unresolvedTurns = 0;
+      let partial = false;
       for (const f of found_) {
-        const [c] = await tx.execute<{
-          turns: number;
-          conversations: number;
-        }>(sql`
-          with ${windowTurnCtes({ tenantId: t, projectId: p, environmentId: f.env_id }, {}, f.trace_ids)}
-          select count(*)::int as turns, count(distinct conv)::int as conversations from tstat`);
+        if (pending) {
+          rows.push({
+            environment: f.environment,
+            traces: f.traces,
+            spans: 0,
+            conversations: 0,
+            turns: 0,
+          });
+          continue;
+        }
+        const mine = await endUserTurns(
+          tx,
+          { tenantId: t, projectId: p, environmentId: f.env_id },
+          userId,
+          f.trace_ids,
+        );
         rows.push({
           environment: f.environment,
           traces: f.traces,
-          spans: f.spans,
-          conversations: c?.conversations ?? 0,
-          turns: c?.turns ?? 0,
+          spans: mine.spans,
+          conversations: mine.conversations,
+          turns: mine.turns,
         });
+        unresolvedTurns += mine.unresolvedTurns;
+        partial ||= mine.partial;
+        users.push(
+          ...mine.others.map((o) => ({ ...o, environment: f.environment })),
+        );
       }
+      users.sort(
+        (a, b) =>
+          b.turns - a.turns ||
+          a.userRef.localeCompare(b.userRef) ||
+          a.environment.localeCompare(b.environment),
+      );
       return {
         userId,
         rows,
+        shared: {
+          users: users.slice(0, SHARED_USERS_SHOWN),
+          usersMore: Math.max(0, users.length - SHARED_USERS_SHOWN),
+          unresolvedTurns,
+          partial,
+        },
         pending: pending
           ? {
               userId,
