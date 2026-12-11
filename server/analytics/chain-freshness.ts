@@ -16,7 +16,6 @@ import {
   type LinkReason,
 } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
-import { BLOCK_KIND } from "../trace/unpack-step";
 import type { TenantTx } from "../utils/tenant";
 import { artifactStatesAt, type StateNode } from "./artifact-state";
 import {
@@ -85,9 +84,7 @@ async function gapsOf(
     .array(stepRow)
     .parse(await tx.execute(stepRowsOf(chain, scopeSql)));
   const steps = rows
-    .filter(
-      (r) => r.is_step || (r.step_kind !== null && r.step_kind !== BLOCK_KIND),
-    )
+    .filter((r) => r.is_step || r.step_kind !== null)
     .map(lineageStepOf);
   const artifacts = await loadStepArtifacts(tx, chain, candidatesOf(steps));
   const superseded = supersededSteps(steps, artifacts);

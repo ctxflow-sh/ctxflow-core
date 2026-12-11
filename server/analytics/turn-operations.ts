@@ -34,7 +34,6 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { latestVersionOf } from "../trace/sql";
-import { BLOCK_KIND } from "../trace/unpack-step";
 import { isToolRowOf, twinClients } from "./call-pairing";
 import { inChain } from "./slice";
 import type { LabeledTrace } from "./trace-labels";
@@ -264,7 +263,7 @@ function recordWritesOf(
 
 /** The step a span is (a span with a step kind), or null. */
 function stepRowOf(r: SpanRow): TraceStepRow | null {
-  if (r.stepKind === null || r.stepKind === BLOCK_KIND) return null;
+  if (r.stepKind === null) return null;
   return {
     spanRef: r.spanId,
     parentSpanRef: r.parentSpanId,

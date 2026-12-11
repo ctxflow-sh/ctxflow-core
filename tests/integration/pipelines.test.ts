@@ -156,7 +156,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     expect(child?.parent_pipeline_ref).toBe("crm-sync-1");
     // `fetch` runs inside `lookup`.
     const fetch = steps.find((s) => s.name === "fetch");
-    expect(fetch?.parent_span_ref).toBe(replay.spanId("000000000000000f"));
+    expect(fetch?.parent_span_ref).toBe(replay.spanId("000000000000000d"));
 
     // Canonical assertion of 7-2a: embed derives by pairs, split by default.
     const edges = await edgesOf(tenant);
@@ -196,7 +196,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       select parent_span_id from span
       where environment_id = ${tenant.environmentId} and turn_kind = 'agent'`;
     expect(agents).toEqual([
-      { parent_span_id: replay.spanId("000000000000000f") },
+      { parent_span_id: replay.spanId("000000000000000d") },
     ]);
 
     // The retried ocr and the child run: the run is ok.

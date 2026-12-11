@@ -18,7 +18,6 @@ import {
   SOURCE_VERSION,
 } from "../semconv/generated";
 import { latestVersionOf } from "../trace/sql";
-import { BLOCK_KIND } from "../trace/unpack-step";
 import type { TenantTx } from "../utils/tenant";
 
 /** `<alias>.tenant_id = ... and project_id = ... and environment_id = ...`: the chain key of a table of the statement. */
@@ -287,23 +286,6 @@ export function supersededSteps(
     if (taken) out.add(step.rowId);
   }
   return out;
-}
-
-/**
- * The failed blocks of one run that count: the blocks (`step_kind = 'pipeline'`, the span of a `pipeline()`
- * block) of the run with the highest attempt, that ended in error. A block with no attempt is attempt 1.
- * Blocks of the same attempt are parts of one execution (a run split across processes): any failed part
- * fails it. A higher attempt replaces the earlier ones. `carriers` are all the carriers of the one run.
- */
-export function failedBlocks(
-  carriers: readonly Pick<StepRow, "step_kind" | "step_attempt" | "status">[],
-): number {
-  const blocks = carriers.filter((c) => c.step_kind === BLOCK_KIND);
-  const attemptOf = (c: { step_attempt: number | null }): number =>
-    c.step_attempt ?? 1;
-  const latest = Math.max(1, ...blocks.map(attemptOf));
-  return blocks.filter((c) => attemptOf(c) === latest && c.status === "error")
-    .length;
 }
 
 /** The steps whose artifacts the retry and omission rules need: each failed step and the steps of its name in its run. */

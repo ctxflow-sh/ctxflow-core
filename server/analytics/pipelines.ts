@@ -39,7 +39,6 @@ import {
   chainSql,
   declaredOfStep,
   edgeFacts,
-  failedBlocks,
   inList,
   lineageStepOf,
   loadStepArtifacts,
@@ -101,8 +100,8 @@ interface RunFacts {
   open: boolean;
   traceCount: number;
   steps: StepRow[];
-  /** Blocks of the latest attempt of the run that ended in error. */
-  failedBlocks: number;
+  /** Steps and lineage spans (`ingest.*`, `data.write`): what decides the status of the run. */
+  units: StepRow[];
 }
 
 /** The run `ref` of each carrier row: the carriers grouped by `pipeline_ref`. */
@@ -142,7 +141,7 @@ function factsOf(rows: readonly StepRow[]): Map<string, RunFacts> {
       open: steps.some((s) => s.ended_text === null),
       traceCount: new Set(carriers.map((c) => c.trace_id)).size,
       steps,
-      failedBlocks: failedBlocks(carriers),
+      units: carriers.filter((c) => c.is_step || c.step_kind !== null),
     });
   }
   return out;
@@ -190,10 +189,13 @@ async function readRunRows(
   const allSteps = [...facts.values()].flatMap((f) =>
     f.steps.map(lineageStepOf),
   );
-  const need = candidatesOf(allSteps);
+  const allUnits = [...facts.values()].flatMap((f) =>
+    f.units.map(lineageStepOf),
+  );
+  const need = candidatesOf(allUnits);
   const artifacts =
     need.length === 0 ? new Map() : await loadStepArtifacts(tx, chain, need);
-  const superseded = supersededSteps(allSteps, artifacts);
+  const superseded = supersededSteps(allUnits, artifacts);
   const notThrough = notThroughOf(allSteps, artifacts, superseded);
   const parentNames = await runNames(
     tx,
@@ -204,15 +206,15 @@ async function readRunRows(
   );
   for (const f of facts.values()) {
     const lineage = f.steps.map(lineageStepOf);
-    const failed = lineage.filter(
-      (s) => s.status === "failed" && !superseded.has(s.rowId),
-    );
+    const failed = f.units
+      .map(lineageStepOf)
+      .filter((s) => s.status === "failed" && !superseded.has(s.rowId));
     const names = [...new Set(f.steps.map((s) => s.step_name))];
     out.set(f.ref, {
       ...f,
       parentName:
         f.parentRef === null ? null : (parentNames.get(f.parentRef) ?? null),
-      status: failed.length > 0 || f.failedBlocks > 0 ? "failed" : "ok",
+      status: failed.length > 0 ? "failed" : "ok",
       failedSteps: failed.length,
       notThrough: new Set(
         lineage.flatMap((s) =>
@@ -321,8 +323,8 @@ interface ExactFilter {
   notThrough: boolean;
 }
 
-/** SQL count of the failed steps and failed blocks of a run, ignoring the retry and attempt rules (an upper bound of the failures: it counts a failed attempt that a later one took over, and old versions of a span). */
-const RAW_FAILED = sql`count(*) filter (where (${STEP_SQL} or step_kind = 'pipeline') and status = 'error')`;
+/** SQL count of the failed steps and lineage spans of a run, ignoring the retry and attempt rules (an upper bound of the failures: it counts a failed attempt that a later one took over, and old versions of a span). */
+const RAW_FAILED = sql`count(*) filter (where (${STEP_SQL} or step_kind is not null) and status = 'error')`;
 
 /** Adds the condition of one group (`groupBy` = `key`) to `having`, or to the exact filter for a status group. */
 function groupCondition(
