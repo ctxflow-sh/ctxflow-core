@@ -1,9 +1,9 @@
 /**
- * Evidence ledger (M05 T9, ADR-007). The only module that writes or reads evidence rows, so a
+ * Evidence ledger. The only module that writes or reads evidence rows, so a
  * mass store can replace Postgres behind `appendSpans` and `verifyChain` later. Appends are
  * serialized per chain (tenant, project, environment) by a row lock on the chain head.
  *
- * Retention (ADR-021) deletes a prefix of a chain (`server/retention/ledger.ts`) and stores the
+ * Retention deletes a prefix of a chain (`server/retention/ledger.ts`) and stores the
  * floor (`evidence_chain_floor`); `verifyChain` starts there. Resources and scopes are stored once
  * per UTC day (see `knownContent`), so a prefix cut at a day boundary keeps every remaining span
  * next to its resource and scope.
@@ -61,7 +61,7 @@ export type ChainVerification =
       ok: true;
       length: number;
       headHash: string | null;
-      /** `seq` of the floor a retention cut stored (ADR-021); null for a chain never cut. */
+      /** `seq` of the floor a retention cut stored; null for a chain never cut. */
       floor: number | null;
     }
   | { ok: false; seq: number; reason: string };
@@ -84,7 +84,7 @@ function utcDayStart(at: Date): Date {
 }
 
 /**
- * Payload of a tombstone (end-user erasure, ADR-021): what the database writes in place of the
+ * Payload of a tombstone (end-user erasure): what the database writes in place of the
  * payload of a span row (`ctxflow_erasure_step`, migration 0079). Never a hash input again: the
  * row is verified by its stored `hash`.
  */
@@ -357,7 +357,7 @@ export function appendSpans(
       }
       // Spans are the last events of the batch, in batch order.
       const first = seq - prepared.spans.length + 1;
-      // The trace lookup of the end users named in the spans (ADR-021), in the same transaction;
+      // The trace lookup of the end users named in the spans, in the same transaction;
       // a trigger adds the trace to a pending erasure of the user. Before the hooks, which read it.
       const users = endUserRows(ctx, prepared.spans, first);
       for (let i = 0; i < users.length; i += INSERT_BATCH) {
@@ -553,7 +553,7 @@ export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
 
 /**
  * Content hashes of the given resource and scope events that the chain received on the UTC day of
- * `receivedAt` (an event of an earlier day is not reused: day epoch, ADR-021). Must run under the
+ * `receivedAt` (an event of an earlier day is not reused: day epoch). Must run under the
  * head lock of the chain (see `appendSpans`).
  */
 async function knownContent(
@@ -589,7 +589,7 @@ export interface StoredContent {
 /**
  * The newest stored copy of each given content hash of one kind: one backward probe of
  * `evidence_event_content_idx` per hash, so the cost does not grow with the number of UTC days a
- * content was stored on (ADR-021). Every copy of a hash has the same payload. A hash with no copy
+ * content was stored on. Every copy of a hash has the same payload. A hash with no copy
  * is absent from the result.
  */
 export async function latestStoredContent(

@@ -57,12 +57,25 @@ export function isContentKey(key: string): boolean {
 
 /**
  * The attributes that name the end user: `ctxflow.end_user.id` and every compat source that maps to
- * it, in any dialect. One definition for the projection and for the end-user lookup of the ledger.
+ * it, in any dialect. Only plain copy rows are allowed: the end-user lookup of the ledger reads raw
+ * attributes. One definition for the projection and for the end-user lookup of the ledger.
  */
 export function endUserKeys(): ReadonlySet<string> {
   const keys = new Set<string>([END_USER_ID]);
-  for (const dialect of DIALECTS)
-    for (const row of dialect.compat)
-      if (row.target === END_USER_ID) keys.add(row.source);
+  for (const dialect of DIALECTS) {
+    for (const row of dialect.compat) {
+      if (row.target !== END_USER_ID) continue;
+      // The lookup reads raw span attributes: a row that does more would drift from the projection.
+      if (
+        row.from !== undefined ||
+        row.when !== undefined ||
+        row.transform !== undefined
+      )
+        throw new Error(
+          `${dialect.name}: the compat row "${row.source}" -> ${END_USER_ID} must be a plain span-attribute copy`,
+        );
+      keys.add(row.source);
+    }
+  }
   return keys;
 }
