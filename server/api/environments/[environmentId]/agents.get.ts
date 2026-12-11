@@ -22,7 +22,7 @@ const querySchema = z
  * Agents seen in a window (the options of the `agent` filter of the read API), by name: the
  * distinct agent id (`agent_name`, else `agent_key`) of the turn spans received in `[from, to)`; `from` defaults to
  * {@link DEFAULT_WINDOW_DAYS} days ago, `to` to open. An agent span under another agent or a tool
- * span is a sub-agent, not a turn (rule P3 of `labelTrace`): `agentTurnSpan` holds that rule.
+ * span is a sub-agent, not a turn (the one-hop sub-agent rule of `labelTrace`): `agentTurnSpan` holds that rule.
  */
 export default defineEventHandler(async (event): Promise<AgentRef[]> => {
   const ctx = await requirePermission(event, { environment: ["read"] });

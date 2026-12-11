@@ -1,7 +1,7 @@
 /**
- * OTLP trace ingestion (M05 T8): decode (protobuf or JSON), content split, semconv validation,
+ * OTLP trace ingestion: decode (protobuf or JSON), content split, semconv validation,
  * canonical ledger spans. Unknown `ctxflow.*` keys and attributes over a limit are left out and
- * counted (ADR-015, `limits.ts`). Pure functions; the HTTP route and the ledger call them.
+ * counted (`limits.ts`). Pure functions; the HTTP route and the ledger call them.
  */
 import validateAttributes from "../semconv/attributes.validator.generated.mjs";
 import type { JsonValue, LedgerBatch } from "../ledger";
@@ -158,7 +158,7 @@ function keptAttributes(
     split.push(...parts.content);
     return redactUrlAttributes(parts.kept, tally);
   });
-  // Hashes and URL parts of what was taken off (ADR-016), added after the caps: they are the core's, not the producer's.
+  // Hashes and URL parts of what was taken off, added after the caps: they are the core's, not the producer's.
   if (location === "span") {
     result.kept.push(
       ...derivedHashes(split),
@@ -352,20 +352,20 @@ export interface IngestBatch {
   batch: LedgerBatch;
   /** Texts per span; empty without text storage. */
   texts: SpanTexts[];
-  /** The attributes left out (unknown `ctxflow.*` keys, over a limit), ADR-015. */
+  /** The attributes left out (unknown `ctxflow.*` keys, over a limit). */
   ignored: IgnoredTally;
 }
 
 /**
  * Checks the whole request and returns what to append, or throws {@link Rejection} (400) or
  * {@link TooLarge} (413). The content of spans, events and links and the status message are taken
- * off the span; with `storeText` (ADR-014) they are returned as `texts`, without it they are
+ * off the span; with `storeText` they are returned as `texts`, without it they are
  * dropped and the span is accepted all the same. Content in a resource or scope is rejected
  * (they are shared by many spans and stored once). A known attribute with an invalid value, a bad
  * id or timestamp, or an unstorable string reject everything, so nothing is written. Unknown
  * `ctxflow.*` keys and keys over the length limit are left out first; every other attribute is
  * checked, then the ledger keeps at most the count and value limits. What is left out is counted
- * in `ignored` and never stored (ADR-015).
+ * in `ignored` and never stored.
  * Counts (spans, events, links) are capped first. Equal resources and scopes are deduplicated by the ledger (by content hash).
  */
 export function toLedgerBatch(

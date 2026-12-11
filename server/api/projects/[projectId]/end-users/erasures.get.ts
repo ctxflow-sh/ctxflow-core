@@ -6,7 +6,7 @@ import {
 import { listPendingErasures } from "../../../../erasure";
 
 /**
- * The pending erasures of a project (ADR-021), so one can be cancelled without searching for
+ * The pending erasures of a project, so one can be cancelled without searching for
  * its user again. Owner and admin only, like search and erase: it lists `user.id` values.
  */
 export default defineEventHandler(

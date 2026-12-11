@@ -40,7 +40,7 @@ export function agentIdSql(alias: string): SQL {
 /**
  * THE definition of "turn span of an agent", for every SQL read: an agent span (`turn_kind =
  * 'agent'`, the first term of index I1, `span_activity_received_idx`) whose direct parent is not an
- * agent or a tool span (rule P3 of `labelTrace`: that one is a sub-agent). With `agent`, only the
+ * agent or a tool span (the one-hop sub-agent rule of `labelTrace`: that one is a sub-agent). With `agent`, only the
  * agent with that id (`agentIdSql`). `alias` is the alias of the `span` row it tests.
  */
 export function agentTurnSpan(alias: string, agent?: string): SQL {

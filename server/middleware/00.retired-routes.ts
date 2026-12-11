@@ -1,6 +1,6 @@
 import { DOCS } from "#shared/docs";
 
-/** Endpoints of the retired edge worker (ADR-013): the adapter control plane and its signing key. */
+/** Endpoints of the retired edge worker: the adapter control plane and its signing key. */
 const RETIRED = [
   /^\/v1\/adapters(?:\/|$)/,
   /^\/api\/adapters(?:\/|$)/,
@@ -20,6 +20,6 @@ export default defineEventHandler((event) => {
   setResponseHeader(event, "cache-control", "no-store");
   return {
     statusCode: 410,
-    message: `The edge worker and its adapters are retired (ADR-013); see ${DOCS.home}`,
+    message: `The edge worker and its adapters are retired; see ${DOCS.home}`,
   };
 });

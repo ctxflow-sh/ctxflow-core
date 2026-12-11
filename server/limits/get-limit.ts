@@ -31,7 +31,7 @@ export const LIMIT_NAMES = Object.keys(CONFIG) as LimitName[];
 /**
  * Value of a named limit from the process environment (read at request time, so it also works on
  * Workers, where `vars` appear in `process.env`), or null when unset or empty (no value means
- * no limit). The code holds no figures (ADR-022 point 10). A value that is set and invalid throws,
+ * no limit). The code holds no figures. A value that is set and invalid throws,
  * unless `onInvalid` is `"unset"`, which reads it as no limit (fail-open: ingest uses it so a
  * configuration error never drops data; startup validation reports the error, see `assertLimits`).
  */

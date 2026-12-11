@@ -1,4 +1,4 @@
-/** The texts of a turn (ADR-014) matched to the rows the turn view shows. */
+/** The texts of a turn matched to the rows the turn view shows. */
 import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
 import type { TextValue, ToolCallText, TurnText } from "#shared/turn-text";
 import type { CallRow } from "@/lib/turn-view";

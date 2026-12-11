@@ -249,10 +249,10 @@ async function writeCsv(
 }
 
 /**
- * Exports a project (spec 0.4.0 "Exportación"). Default: NDJSON with a manifest, the ledger rows
+ * Exports a project. Default: NDJSON with a manifest, the ledger rows
  * and the text rows of each environment, and an `end` line with the counts. `format=csv&type=events|text`:
  * one table as CSV (RFC 4180, header row). Streamed page by page (1,000 rows, one short snapshot
- * transaction each), never buffered. The ledger is the source of truth; derived tables are not
+ * transaction each), never buffered. The ledger is the source of truth; the `span` tables are not
  * exported. Line contract: `shared/project-export.ts`.
  */
 export default defineEventHandler(async (event) => {

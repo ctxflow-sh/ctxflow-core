@@ -99,9 +99,9 @@ export interface EnvironmentStatus {
   kind: EnvironmentKind;
   /** Overall state: `rejected` and `no_key` come from the keys and cover both sides, else the agent's. */
   state: IngestState;
-  /** The agent's traces (S1). Never `silent` before its first trace. */
+  /** The agent's traces. Never `silent` before its first trace. */
   agent: SideStatus;
-  /** The instrumented ingestion (S9, S10); null when it never sent anything. */
+  /** The instrumented ingestion; null when it never sent anything. */
   ingestion: SideStatus | null;
   /** Same as `agent.lastEventAt`. */
   lastEventAt: string | null;

@@ -1,5 +1,5 @@
 /**
- * Raw facts the visible names are composed from (`displayName`, 5.1 spec section 7): what a
+ * Raw facts the visible names are composed from (`displayName`): what a
  * conversation was about, the number of a chunk in its document and the number of a version in its
  * source. Computed at read time from `span` and its child tables, one statement per page, scoped
  * to the page's conversations or sources, and only from event times with a tie-break on the value.
@@ -165,15 +165,15 @@ function versionKeySql(version: SQL, hash: SQL): SQL {
 }
 
 /**
- * Version series of the sources `sourceIds` (C1 `source_id`s), by source id, in one environment
- * (5.1 spec, D10). The series is the versions the ingestion read: the spans that name the source
+ * Version series of the sources `sourceIds` (C1 `source_id`s), by source id, in one environment.
+ * The series is the versions the ingestion read: the spans that name the source
  * (`span_artifact_ref`, of the kind the ids stand for) with the version and hash they declare,
  * keyed by `version`, else by `source_hash`, ordered by first event time then by value. A
  * retrieval adds no value (no index finds a retrieved item by its declared `source_id`). One window
  * statement scoped to those sources. A source never named has no entry; with no environment the
  * result is empty.
  *
- * `kind` is the kind of the items the ids stand for (D21): a `record` series reads the versions
+ * `kind` is the kind of the items the ids stand for: a `record` series reads the versions
  * of the records a write named, a `document` series the documents, so the same id as a document
  * and as a record never mixes.
  */

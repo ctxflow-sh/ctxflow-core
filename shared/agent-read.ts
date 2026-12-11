@@ -11,7 +11,7 @@ import type {
 import type { DeclaredOperation, OperationAccess } from "./operation-access";
 import type { SpanLink } from "./trace-read";
 
-/** The stored name of a tool call that names no tool (6-2, R5); every user-facing text says "Unnamed tool". */
+/** The stored name of a tool call that names no tool; every user-facing text says "Unnamed tool". */
 export const UNNAMED_TOOL = "unknown";
 
 /** Context items returned per tool call; more set `contextItemsTruncated`. */
@@ -256,11 +256,11 @@ export interface ToolCallView {
   contextItems: ContextItemView[];
   /** True when the call returned more than `MAX_ITEMS_PER_CALL` items (the first are shown). */
   contextItemsTruncated: boolean;
-  /** MCP server of the call (D19); null for a tool that is no MCP call. */
+  /** MCP server of the call; null for a tool that is no MCP call. */
   serverName: string | null;
-  /** What the tool did, observed in its child calls and `data.write` (D17); null before the replay of an old chain. */
+  /** What the tool did, observed in its child calls and `data.write`; null before the replay of an old chain. */
   access: OperationAccess | null;
-  /** What the tool said it does (`ctxflow.data.operation`), as declared; checked, not obeyed (D17). */
+  /** What the tool said it does (`ctxflow.data.operation`), as declared; checked, not obeyed. */
   declaredOperation: DeclaredOperation | null;
   /** The tool declared one thing and its calls did another: the UI says "declared read · observed write". */
   declaredMismatch: boolean;
@@ -297,7 +297,7 @@ export const neighboursQuerySchema = z.object({
   radius: z.coerce.number().int().min(1).max(20).default(10),
 });
 
-/** The step a turn runs in (7-3): a turn of an agent that ran inside a pipeline step has no conversation. */
+/** The step a turn runs in: a turn of an agent that ran inside a pipeline step has no conversation. */
 export interface TurnStepContext {
   /** Ref of the run page; null when the run has none (a step with no pipeline in a trace that has some). */
   runRef: string | null;
@@ -323,9 +323,9 @@ export interface TurnDetail extends TurnSummary {
   toolCalls: ToolCallView[];
   /** Calls and record writes that ran in no tool ("Outside a tool"). */
   outsideTool: CallActivity;
-  /** MCP protocol calls of the turn (D12). */
+  /** MCP protocol calls of the turn. */
   protocolCalls: ProtocolCalls;
-  /** HTTP transport of the model calls, folded under each (R2). */
+  /** HTTP transport of the model calls, folded under each. */
   modelTransport: ModelTransport[];
   /** Omissions of the turn, only of the kinds the environment can compute (see `Omission`). */
   omissions: Omission[];

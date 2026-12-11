@@ -1,5 +1,5 @@
 /**
- * Retention of the evidence ledger (ADR-021). `environment.ledger_retention_days` = N (null keeps
+ * Retention of the evidence ledger. `environment.ledger_retention_days` = N (null keeps
  * everything). For each environment with a retention, the cut `S` is the last `seq` before the
  * first event received at or after the UTC day boundary of (now - N days), so everything with
  * `seq <= S` was received before that boundary (the first `seq` that is not old ends the prefix,
@@ -14,7 +14,7 @@
  *    In the same transaction `ctxflow_end_user_trace_trim` (migration 0079) deletes the end-user
  *    lookup rows whose trace has no event left above the floor.
  *
- * Every read is computed from `span` at read time, so there is no derived row to settle: what the
+ * Every read is computed from `span` at read time, so nothing else needs to be settled: what the
  * retention deletes is what the reads stop seeing.
  *
  * The cut is found with the index `evidence_event_received_idx`: the first event received at or
@@ -39,7 +39,7 @@ import { rotatedNow } from "../utils/rotated";
 import { deadlineReached } from "../utils/request-scope";
 import { withTenant } from "../utils/tenant";
 
-/** Rows of a derived or side table one transaction deletes. */
+/** Rows of a table one transaction deletes. */
 const BATCH = 1000;
 /** Ledger events one `ctxflow_ledger_trim` call deletes (the function allows up to 10000). */
 const LEDGER_BATCH = 5000;
@@ -86,7 +86,7 @@ function dueCuts(tenantId: string): Promise<Cut[]> {
         .where(
           and(
             eq(environment.tenantId, tenantId),
-            // A deleted environment belongs to the purge (ADR-021).
+            // A deleted environment belongs to the purge.
             isNull(environment.deletedAt),
           ),
         );
@@ -188,7 +188,7 @@ async function trimLedgerBatch({ chain, upTo }: Cut): Promise<number> {
       const [row] = await tx.execute<{ n: number }>(
         sql`select ctxflow_ledger_trim(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}, ${upTo}::bigint, ${LEDGER_BATCH}::integer) as n`,
       );
-      // The end-user lookup rows of the traces the cut removed (ADR-021), in the same transaction.
+      // The end-user lookup rows of the traces the cut removed, in the same transaction.
       await tx.execute(
         sql`select ctxflow_end_user_trace_trim(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId})`,
       );

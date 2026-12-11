@@ -356,7 +356,7 @@ function notMeasuredOf(
 /**
  * Freshness of the context by turn: the turns of the range that got an item of a version already
  * replaced when it was read, over the turns with an item of known state, and per day. It reads the
- * `c6_slice` the stale tile already evaluated (one more pass over it), not the chain rule of 7-4:
+ * `c6_slice` the stale tile already evaluated (one more pass over it), not the chain rule:
  * that one walks the chain of one item at a time, so over a range it would cost a walk per item
  * for the same verdict (UC20: the two agree).
  */

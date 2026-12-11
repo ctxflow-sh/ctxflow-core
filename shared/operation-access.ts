@@ -1,5 +1,5 @@
 /**
- * Read or write of a call (6-2, D13) and the route template used to group calls (D16). Pure: the
+ * Read or write of a call and the route template used to group calls. Pure: the
  * mapping tables, the precedence and the template heuristic live here and nowhere else.
  *
  * Precedence per operation: `ctxflow.data.operation` declared on the span itself, then
@@ -7,7 +7,7 @@
  * `unknown`. A value outside the tables is ignored, never an error.
  */
 
-/** `access` of an operation as stored in `call_operation.access`. */
+/** `access` of an operation as stored in `span.app_access`. */
 export const ACCESS_VALUES = ["read", "write", "unknown"] as const;
 export type OperationAccess = (typeof ACCESS_VALUES)[number];
 /** What the app can declare with `ctxflow.data.operation`. */
@@ -30,7 +30,7 @@ export type AccessBasis = (typeof ACCESS_BASIS_VALUES)[number];
 type Protocol = "http" | "db" | "mcp";
 type GraphqlType = "query" | "mutation" | "subscription";
 
-/** `access` of an operation with no rule: shown, never hidden (D21). */
+/** `access` of an operation with no rule: shown, never hidden. */
 const UNKNOWN: OperationAccess = "unknown";
 
 /** The declared operation when the value is one of `read | write | update | delete`, else undefined. */
@@ -90,7 +90,7 @@ function accessOfHttpMethod(method: string | undefined): OperationAccess {
   return HTTP_WRITE.has(upper) ? "write" : UNKNOWN;
 }
 
-// The list of database verbs is a proposal of the spec (6-2, "Lectura o escritura").
+// The list of database verbs.
 const DB_READ: ReadonlySet<string> = new Set([
   "SELECT",
   "FIND",
@@ -163,7 +163,7 @@ function accessOfMcpMethod(method: string | undefined): OperationAccess {
 }
 
 /**
- * MCP methods of the protocol, grouped by turn in the UI (D12). `server/discover` and `subscriptions/listen`
+ * MCP methods of the protocol, grouped by turn in the UI. `server/discover` and `subscriptions/listen`
  * are in the 2026-07-28 schema (modelcontextprotocol repo, schema/draft/schema.ts).
  */
 const MCP_PROTOCOL_METHODS: ReadonlySet<string> = new Set([
@@ -179,7 +179,7 @@ const MCP_PROTOCOL_METHODS: ReadonlySet<string> = new Set([
   "subscriptions/listen",
 ]);
 
-/** True for an MCP protocol method (D12): `notifications/*` and the list above. */
+/** True for an MCP protocol method: `notifications/*` and the list above. */
 export function isMcpProtocolMethod(method: string | undefined): boolean {
   return (
     method !== undefined &&
@@ -196,7 +196,7 @@ export interface AccessInput {
   method: string | undefined;
 }
 
-/** Access and what decided it, by the precedence of D13. */
+/** Access and what decided it, by precedence. */
 export interface AccessResult {
   access: OperationAccess;
   basis: AccessBasis;
@@ -230,7 +230,7 @@ export function deriveAccess(input: AccessInput): AccessResult {
 }
 
 /**
- * Access of a tool (D17), from what its child calls did (`children`: the access of each child
+ * Access of a tool, from what its child calls did (`children`: the access of each child
  * operation, with `write` for every `data.write` under it). The declared operation of the tool is
  * checked, not obeyed: it counts only when there is nothing observed. `write` if any child writes;
  * else `read` if all read; with no child, `read` when the tool returned C7 records (it read them:
@@ -250,7 +250,7 @@ export function deriveToolAccess(
 }
 
 /**
- * The tool declared an operation and what it did is something else (D17): a declared `read` with
+ * The tool declared an operation and what it did is something else: a declared `read` with
  * an observed `write`, or a declared `write`, `update` or `delete` with an observed `read`. An
  * `unknown` observation proves nothing.
  */
@@ -278,7 +278,7 @@ const LONG_HEX = /^[0-9a-f]{16,}$/i;
 const BASE64URL = /^[A-Za-z0-9_-]{20,}$/;
 const SLUG_ID_PIECE = /^[a-z0-9]{16,}$/;
 
-/** True for a path segment that looks like an id (D16). Revisable once real routes are seen. */
+/** True for a path segment that looks like an id. Revisable once real routes are seen. */
 function isIdSegment(segment: string): boolean {
   if (NUMERIC.test(segment) || UUID.test(segment) || LONG_HEX.test(segment)) {
     return true;

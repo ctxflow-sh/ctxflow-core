@@ -22,7 +22,7 @@ const {
   older,
 } = await usePagedDataView<RecordsRead>(env, "records");
 
-// The records one by one need a window (D18): the range, at most the last 30 days.
+// The records one by one need a window: the range, at most the last 30 days.
 const versionsPager = useKeysetPager();
 const {
   data: versions,

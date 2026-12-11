@@ -22,7 +22,7 @@ import {
 const props = defineProps<{
   rows: CallRow[];
   defaultOpen?: string | null;
-  /** Input, result and error text of each call by row id (ADR-014); absent where text is not shown. */
+  /** Input, result and error text of each call by row id; absent where text is not shown. */
   texts?: TextsOf<Map<string, CallTexts>>;
 }>();
 

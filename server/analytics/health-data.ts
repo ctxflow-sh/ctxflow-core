@@ -1,5 +1,5 @@
 /**
- * The data side of Health (annex B of 7-3): what the ledger received, the pipeline runs, the
+ * The data side of Health: what the ledger received, the pipeline runs, the
  * artifacts and the chunk writes, over `from` (inclusive) and `to` (exclusive). Every figure reads
  * `span` and its child tables, except the API keys (`api_key`); the pipeline runs come from the run
  * readers of the pipelines page; a figure whose signal is missing is
@@ -9,9 +9,9 @@
  * Measured (2026-12-03, built server, `ctxflow_app`, one environment of 10 000 steps in 100 runs,
  * 29 800 edges and a ledger of 160 000 spans over 60 days; indexes as of 0069):
  *   `GET /api/environments/:id/health`  all time: 140-150 ms warm (230-260 ms the first call);
- *   range of 7 days: 70-80 ms. Under the 300 ms of annex B, so no index on `evidence_event.received_at`
+ *   range of 7 days: 70-80 ms. Under the 300 ms target, so no index on `evidence_event.received_at`
  *   was added and `l` (last run per pipeline) reads the run list once, unbounded.
- *   Annex A lists: filters, search, groups and facets of `GET .../pipelines` 30-45 ms warm (100 ms
+ *   The run list: filters, search, groups and facets of `GET .../pipelines` 30-45 ms warm (100 ms
  *   the first call); the slowest statement of that run was 16.5 ms.
  */
 import { and, desc, eq, isNotNull } from "drizzle-orm";

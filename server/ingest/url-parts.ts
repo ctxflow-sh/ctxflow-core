@@ -1,5 +1,5 @@
 /**
- * URL parts derived by the core (ADR-016): the ingest takes the full URL off the span (it is
+ * URL parts derived by the core: the ingest takes the full URL off the span (it is
  * content, it may carry a query or credentials), so the parts that are safe to show are made here,
  * before, and kept as standard attributes. Never the query, the fragment or the userinfo.
  */

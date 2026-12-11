@@ -1,17 +1,17 @@
 /**
- * App calls (D11): the HTTP, database and MCP calls of traces that run no turn and no step (a
+ * App calls: the HTTP, database and MCP calls of traces that run no turn and no step (a
  * step's own calls are in its run), which never create a turn. Grouped by (service, protocol, host,
  * route template) with counts and the median and p95 duration over the raw rows of the window. An
  * MCP client and server span that paired are one call. The JSON-RPC HTTP calls under an MCP call
  * are folded under it in the call list and are no call of their own. Reads `span` only (the
- * operation columns `app_*`); holds no content (AC12).
+ * operation columns `app_*`); holds no content.
  *
  * "In no turn and no step" is read per trace: the trace has no agent, LLM, tool or step span. The
  * window is on the arrival of the span (`received_at`), like every window read of `span`.
  *
  * Accepted simplifications of the rewrite on `span`: the `transport` of a group is always null (the
  * groups of HTTP calls folded under a model or MCP call are no longer listed apart: they are the
- * transport of the call in the rows); a duplicated call (K2, K3, K4) is not merged.
+ * transport of the call in the rows); a duplicated call is not merged.
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -38,7 +38,7 @@ import {
   type OperationRow,
 } from "./turn-operations";
 
-/** The host of a group: the MCP server by name (D19), else the address the span reported. */
+/** The host of a group: the MCP server by name, else the address the span reported. */
 const hostOf = (alias: string): SQL => {
   const a = sql.raw(alias);
   return sql`(case when ${a}.app_protocol = 'mcp' then coalesce(${a}.app_server, ${a}.app_host) else ${a}.app_host end)`;
@@ -176,7 +176,7 @@ export async function listAppCalls(
 const keyIs = (column: SQL, value: string | undefined): SQL =>
   value === undefined ? sql`${column} is null` : sql`${column} = ${value}`;
 
-/** The `id` of the latest version of each span among the rows `narrowed` selects (R0 `latestVersionOf`). */
+/** The `id` of the latest version of each span among the rows `narrowed` selects (`latestVersionOf`). */
 const latestIds = (narrowed: SQL): SQL => {
   const latest = latestVersionOf(narrowed, sql`n.id`);
   return sql`select n.id from (${latest}) n`;

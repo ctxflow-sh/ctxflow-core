@@ -5,7 +5,7 @@ import {
 } from "#shared/tenancy";
 import { project } from "../../../db/schema";
 
-/** Changes the text settings of a project (ADR-014): «Store text» and the retention in days. */
+/** Changes the text settings of a project: «Store text» and the retention in days. */
 export default defineEventHandler(async (event): Promise<ProjectSettings> => {
   const ctx = await requirePermission(event, { project: ["update"] });
   const projectId = getRouterParam(event, "projectId") ?? "";
