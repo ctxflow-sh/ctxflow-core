@@ -2,15 +2,15 @@
  * Refs of conversations and turns, the id in every URL. They are computed from the spans, with no
  * table behind them, so they are the same after any rebuild:
  * - a turn ref is `<trace id>-<turn span id>` (`turnRef`): the natural key of the turn;
- * - a conversation ref is the conversation key as base64url.
+ * - a conversation ref is `stableRef(environment id, conversation key)`, a hash (the key is never in a URL).
  * Reads resolve a ref inside the caller's tenant transaction, scoped to the environment, so a ref
  * of another environment or tenant finds nothing (404), same as one that is not there.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { conversation, span, turn } from "../db/schema";
+import { conversation, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TraceTurn } from "../trace/label";
-import { turnRef } from "../utils/ref";
+import { stableRef, turnRef } from "../utils/ref";
 import type { TenantTx } from "../utils/tenant";
 import { inChain } from "./slice";
 import { labelTraces, type LabeledTrace } from "./trace-labels";
@@ -33,33 +33,44 @@ export function parseTurnRef(ref: string): TurnKey | null {
   return m === null ? null : { traceId: m[1]!, spanId: m[2]! };
 }
 
-/** The ref of a conversation: its key as base64url (reversible, URL-safe, no table). */
-export const conversationRefOf = (key: string): string =>
-  Buffer.from(key, "utf8").toString("base64url");
-
-/** The conversation key a ref names, or null when the text is not a ref made by `conversationRefOf`. */
-export function parseConversationRef(ref: string): string | null {
-  const key = Buffer.from(ref, "base64url").toString("utf8");
-  return key !== "" && conversationRefOf(key) === ref ? key : null;
-}
+/** The ref of a conversation: a hash of its environment and key (`stableRef`), so a URL never shows the key. */
+export const conversationRefOf = (environmentId: string, key: string): string =>
+  stableRef(environmentId, key);
 
 /**
- * The conversation key of a ref, when the environment has a span with that key; null otherwise.
- * One probe of index `span_conversation_idx`.
+ * The conversation key a ref names, or null when the environment has none with that ref. A hash
+ * cannot be inverted, so it walks the distinct keys of the environment through
+ * `span_conversation_idx` (a skip scan: one index probe per key, no sort, no table read), hashes
+ * each in SQL with the formula of `stableRef` and stops at the first match. The cost is linear in
+ * the conversations of the environment; a ref that matches nothing walks them all.
  */
 export async function resolveConversationRef(
   tx: TenantTx,
   chain: LedgerContext,
   ref: string,
 ): Promise<string | null> {
-  const key = parseConversationRef(ref);
-  if (key === null) return null;
-  const [found] = await tx
-    .select({ one: sql<number>`1` })
-    .from(span)
-    .where(and(...inChain(span, chain), eq(span.conversationKey, key)))
-    .limit(1);
-  return found === undefined ? null : key;
+  const rows = await tx.execute<{ key: string }>(sql`
+    with recursive keys(key) as (
+      (select s.conversation_key from span s
+       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+         and s.environment_id = ${chain.environmentId} and s.conversation_key is not null
+       order by s.conversation_key limit 1)
+      union all
+      select (select s.conversation_key from span s
+              where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+                and s.environment_id = ${chain.environmentId}
+                and s.conversation_key > k.key
+              order by s.conversation_key limit 1)
+      from keys k where k.key is not null
+        and translate(encode(substring(sha256(convert_to(${chain.environmentId}, 'UTF8')
+          || decode('00', 'hex') || convert_to(k.key, 'UTF8')) from 1 for 16), 'base64'), '+/=', '-_') <> ${ref}
+    )
+    select key from keys
+    where key is not null
+      and translate(encode(substring(sha256(convert_to(${chain.environmentId}, 'UTF8')
+        || decode('00', 'hex') || convert_to(key, 'UTF8')) from 1 for 16), 'base64'), '+/=', '-_') = ${ref}
+    limit 1`);
+  return rows[0]?.key ?? null;
 }
 
 /** A resolved turn: its key and ref, the turn `labelTrace` found, and the trace it came from. */

@@ -743,7 +743,7 @@ async function traceLinks(
       conversationRef:
         t.conversation.value === null
           ? null
-          : conversationRefOf(t.conversation.value),
+          : conversationRefOf(chain.environmentId, t.conversation.value),
       seq: null,
     }));
   const stepSpans = trace.spans

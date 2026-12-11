@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import postgres from "postgres";
+import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   getJson,
@@ -670,9 +671,9 @@ describe("two dialects on the same turn (POST /v1/traces)", () => {
       select c.conversation_key as conversation, t.trace_id || '-' || t.root_span_id as turn
       from conversation c join turn t on t.conversation_id = c.id
       where c.environment_id = ${tenant.environmentId}`;
-    // A conversation ref is its key as base64url; a turn ref is `<trace>-<turn span>`.
+    // A conversation ref is a hash of the environment and its key; a turn ref is `<trace>-<turn span>`.
     expect(before.conversation.ref).toBe(
-      Buffer.from(migrated?.conversation ?? "", "utf8").toString("base64url"),
+      stableRef(tenant.environmentId, migrated?.conversation ?? ""),
     );
     expect(before.turn.ref).toBe(migrated?.turn);
 

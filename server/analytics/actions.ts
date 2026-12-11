@@ -878,7 +878,9 @@ export async function listActionCalls(
       userRef: call.user_ref,
       agentId,
       conversationRef:
-        conversationKey === null ? null : conversationRefOf(conversationKey),
+        conversationKey === null
+          ? null
+          : conversationRefOf(chain.environmentId, conversationKey),
       conversationKey,
       conversationTitle:
         conversationKey === null ? null : (titles.get(conversationKey) ?? null),

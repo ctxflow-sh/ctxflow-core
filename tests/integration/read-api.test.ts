@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   getJson,
@@ -76,9 +77,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     const row = rows[0];
     if (row === undefined) throw new Error(`no ${kind} for ${t.tenantId}`);
     const ref =
-      kind === "conversation"
-        ? Buffer.from(row.ref, "utf8").toString("base64url")
-        : row.ref;
+      kind === "conversation" ? stableRef(t.environmentId, row.ref) : row.ref;
     return { id: ref, ref };
   }
 

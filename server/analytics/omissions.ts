@@ -55,7 +55,6 @@ import {
   callKindOf,
   callNameOf,
   callsOfTurn,
-  conversationRefOfTurn,
   isToolCallSpan,
   loadDetailTraces,
   loadItems,
@@ -246,7 +245,7 @@ function omissionsOfTurn(
   const turnSpan = v.trace.byId.get(v.key.spanId);
   const base = {
     turnRef: v.ref,
-    conversationRef: conversationRefOfTurn(v),
+    conversationRef: v.conversationRef,
     agentId: v.agentId,
     occurredAt: new Date(
       v.turn.startedAt ?? v.turn.endedAt ?? turnSpan?.receivedAt ?? 0,

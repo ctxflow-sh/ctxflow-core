@@ -74,10 +74,10 @@ export interface IssueCounts {
 /**
  * A ref in a path: the id of a conversation or a turn, computed from the spans with no table
  * behind it (`server/analytics/refs.ts`). A turn ref is `<trace id>-<turn span id>`; a conversation
- * ref is its key as base64url, which is at most 1368 characters for a 1024-byte key. A numeric row
- * id is not a ref: it matches nothing here (404).
+ * ref is a hash of its environment and key (22 characters), so a URL never shows the key. A numeric
+ * row id is not a ref: it matches nothing here (404).
  */
-const ref = z.string().min(1).max(1400);
+const ref = z.string().min(1).max(128);
 
 /** Params of `GET /api/environments/:environmentId/conversations`. */
 export const environmentParamsSchema = z.object({
@@ -132,7 +132,7 @@ export const TOPICS_SHOWN = 2;
 export interface ConversationSummary {
   /** The conversation ref (the same as `ref`): a key for lists. */
   id: string;
-  /** Stable id for URLs and the read API paths: the conversation key as base64url. */
+  /** Stable id for URLs and the read API paths: a hash of the environment and the conversation key. */
   ref: string;
   /** The conversation id as emitted by the instrumentation. */
   key: string;
