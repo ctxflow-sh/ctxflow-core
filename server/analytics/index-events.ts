@@ -62,16 +62,18 @@ export async function pipelineWins(
 }
 
 /**
- * The chunk events of the environment, one row per chunk of a write or delete span. Columns: `seq`, `pos` (their order inside one time), `origin`, `index_name`,
- * `chunk_id`, `op` (a pipeline write is `insert`; a reader turns it into an update when the chunk
- * had an event before), `observed_at`, `since`, `poll_interval_s`, `level`, `resync`, `text_hash`,
- * `source_id`, `source_version`, `source_hash`, `id_mode`. A pipeline event is exact: no `since`, no
- * poll interval, never a baseline. A span that failed changed nothing: it is no event. The C1 keys
- * of a write are those the write span declares, else those of the `chunk` step span of the same
- * trace that named the chunk.
+ * The chunk events of the environment, one row per chunk of a write or delete span that did not
+ * fail. Columns: `seq`, `pos`, `origin`, `index_name`, `chunk_id`, `op` (a pipeline write is
+ * `insert`; a reader turns it into an update when the chunk had an event before), `observed_at`,
+ * `since`, `poll_interval_s`, `level`, `resync`, `text_hash`, `source_id`, `source_version`,
+ * `source_hash`, `id_mode`, and `trace_id`, `span_id`, `step_kind`, `service_name`, `key_seq`.
  *
- * `upTo` (exclusive) bounds the event time; `chunkIds` restricts to those chunks. Both narrow the
- * read before anything is computed.
+ * An upsert names chunk ids only, so a C1 key it lacks comes from the latest `chunk` step span
+ * (`key_seq`) of the same trace and chunk with a lower `seq`: every key when the upsert names no
+ * source, the missing ones when it names that span's source. One pass, no probe per chunk.
+ *
+ * `upTo` and `from` bound the event time, `received` the receipt time, `chunkIds` the chunks; the
+ * chunk spans are read with the upper bounds only (they come before the write).
  */
 export function chunkEvents(
   chain: LedgerContext,
@@ -96,45 +98,56 @@ export function chunkEvents(
           ids.map((i) => sql`${i}`),
           sql`, `,
         )})`;
+  const at = sql`coalesce(sp.ended_at, sp.started_at, sp.received_at)`;
   return sql`
-    select sp.seq, c.position as pos, 'pipeline'::text as origin,
-           coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
-           case when sp.step_kind = 'delete' then 'delete' else 'insert' end as op,
-           coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at,
-           null::timestamptz as since, null::float8 as poll_interval_s,
-           case when nullif(c.text_hash, '') is null then 'N1' else 'N2' end as level,
-           false as resync, nullif(c.text_hash, '') as text_hash,
-           case when sp.step_kind = 'delete' then null
-                else coalesce(nullif(sp.step_source_id, ''), nullif(k.step_source_id, '')) end as source_id,
-           case when sp.step_kind = 'delete' then null
-                else case when nullif(sp.step_source_id, '') is not null
-                          then nullif(sp.step_version_label, '')
-                          else nullif(k.step_version_label, '') end end as source_version,
-           case when sp.step_kind = 'delete' then null
-                else case when nullif(sp.step_source_id, '') is not null
-                          then nullif(sp.step_version_hash, '')
-                          else nullif(k.step_version_hash, '') end end as source_hash,
-           coalesce(sp.step_id_mode, k.step_id_mode) as id_mode
-    from span_chunk c join span sp on sp.id = c.span_id
-    left join lateral (
-      -- A write names only chunk ids (a vector store knows no source): the C1 keys are those of
-      -- the chunk step span of the same trace that named the chunk.
-      select ks.step_source_id, ks.step_version_label, ks.step_version_hash, ks.step_id_mode
-      from span_chunk kc join span ks on ks.id = kc.span_id
-      where sp.step_kind = 'upsert' and nullif(sp.step_source_id, '') is null
-        and ${chainFilter("kc", chain)} and kc.chunk_id = c.chunk_id
-        and ks.step_kind = 'chunk' and ks.trace_id = sp.trace_id and ks.status <> 'error'
-        and ${latestSpan("ks", chain)}
-      order by ks.seq desc limit 1) k on true
-    where ${chainFilter("c", chain)} and sp.step_kind in ('upsert', 'delete')
-      and sp.status <> 'error' ${pipelineIds}
-      and (${receivedFrom}::timestamptz is null or sp.received_at >= ${receivedFrom}::timestamptz)
-      and (${receivedTo}::timestamptz is null or sp.received_at < ${receivedTo}::timestamptz)
-      and (${upTo}::timestamptz is null
-           or coalesce(sp.ended_at, sp.started_at, sp.received_at) < ${upTo}::timestamptz)
-      and (${from}::timestamptz is null
-           or coalesce(sp.ended_at, sp.started_at, sp.received_at) >= ${from}::timestamptz)
-      and ${latestSpan("sp", chain)}
+    with raw as (
+      select sp.seq, c.position as pos, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
+             coalesce(nullif(sp.service_name, ''), 'pipeline') as index_name, c.chunk_id,
+             ${at} as observed_at, nullif(c.text_hash, '') as text_hash,
+             nullif(sp.step_source_id, '') as own_source, nullif(sp.step_version_label, '') as own_version,
+             nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode
+      from span_chunk c join span sp on sp.id = c.span_id
+      where ${chainFilter("c", chain)} and sp.step_kind in ('chunk', 'upsert', 'delete')
+        and sp.status <> 'error' ${pipelineIds}
+        and (${receivedTo}::timestamptz is null or sp.received_at < ${receivedTo}::timestamptz)
+        and (${upTo}::timestamptz is null or ${at} < ${upTo}::timestamptz)
+        and (sp.step_kind = 'chunk' or ${receivedFrom}::timestamptz is null
+             or sp.received_at >= ${receivedFrom}::timestamptz)
+        and (sp.step_kind = 'chunk' or ${from}::timestamptz is null or ${at} >= ${from}::timestamptz)
+        and ${latestSpan("sp", chain)}),
+    keyed as (
+      -- The keys of the latest chunk span at or before each row of the same trace and chunk.
+      -- One text per chunk row (its seq first, so the running max is the latest one): cheap to carry.
+      select r.*, max(case when r.step_kind = 'chunk'
+                           then lpad(r.seq::text, 20, '0') || chr(31) || coalesce(r.own_source, '') || chr(31)
+                                || coalesce(r.own_version, '') || chr(31) || coalesce(r.own_hash, '') || chr(31)
+                                || coalesce(r.id_mode, '') end collate "C")
+                     over (partition by r.trace_id, r.chunk_id order by r.seq) as kv
+      from raw r),
+    keys as (
+      select k.*, nullif(split_part(k.kv, chr(31), 2), '') as k_source,
+             nullif(split_part(k.kv, chr(31), 3), '') as k_version,
+             nullif(split_part(k.kv, chr(31), 4), '') as k_hash,
+             nullif(split_part(k.kv, chr(31), 5), '') as k_mode,
+             split_part(k.kv, chr(31), 1)::bigint as k_seq
+      from keyed k)
+    select e.seq, e.pos, 'pipeline'::text as origin, e.index_name, e.chunk_id,
+           case when e.step_kind = 'delete' then 'delete' else 'insert' end as op,
+           e.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
+           case when e.text_hash is null then 'N1' else 'N2' end as level,
+           false as resync, e.text_hash,
+           case when e.step_kind = 'delete' then null else coalesce(e.own_source, e.k_source) end as source_id,
+           case when e.step_kind = 'delete' then null
+                when e.own_version is not null then e.own_version
+                when e.own_source is null or e.own_source = e.k_source then e.k_version end as source_version,
+           case when e.step_kind = 'delete' then null
+                when e.own_hash is not null then e.own_hash
+                when e.own_source is null or e.own_source = e.k_source then e.k_hash end as source_hash,
+           coalesce(e.id_mode, e.k_mode) as id_mode,
+           e.trace_id, e.span_id, e.step_kind, e.service_name,
+           case when e.step_kind = 'upsert' and e.kv is not null then e.k_seq end as key_seq
+    from keys e
+    where e.step_kind <> 'chunk'
     `;
 }
 
