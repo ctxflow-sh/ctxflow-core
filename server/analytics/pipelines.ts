@@ -174,7 +174,10 @@ async function unmarkedUnitsOf(
   ]);
   for (const r of rows) {
     const run = ofRun.get(r.trace_id)?.(r.span_id) ?? null;
-    if (run !== null) out.set(run, [...(out.get(run) ?? []), r]);
+    // The run is the row's own, so that the retry rule (same run, same step) can take it over.
+    if (run !== null) {
+      out.set(run, [...(out.get(run) ?? []), { ...r, pipeline_ref: run }]);
+    }
   }
   return out;
 }
@@ -396,16 +399,15 @@ function groupCondition(
   }
 }
 
-/** Most traces of failed worker spans one read follows. */
-const MAX_WORKER_FAILED_TRACES = 2000;
-
 const workerFailedCache = new WeakMap<object, Map<string, string[]>>();
 
 /**
  * The runs that have a trace with a failed lineage span that carries no run mark (a worker's span)
  * in the window: an upper bound for the `failed` filter, since the exact status is read after. One
- * read per transaction and window. Narrow first (the failed spans of the window, `span_status_idx`),
- * then the runs of their traces (`span_identity_idx`).
+ * read per transaction and window, one statement and no cap: the failed spans of the window
+ * (`span_status_idx`), then the runs marked in their traces, joined on the trace (the planner picks
+ * a hash or a nested loop join by size). The window is not on the marked spans: the span that holds
+ * the mark can arrive outside it.
  */
 async function workerFailedRuns(
   tx: TenantTx,
@@ -421,27 +423,21 @@ async function workerFailedRuns(
   workerFailedCache.set(tx, cache);
   const known = cache.get(key);
   if (known !== undefined) return known;
-  const traces = z
-    .array(z.object({ trace_id: z.string() }))
+  const refs = z
+    .array(z.object({ pipeline_ref: z.string() }))
     .parse(
       await tx.execute(sql`
-        select distinct f.trace_id from span f where ${chainSql("f", chain)}
-          and f.status = 'error' and f.step_kind is not null and f.pipeline_ref is null
-          ${andOf(windowWhere(query))}
-        limit ${MAX_WORKER_FAILED_TRACES}`),
+        select distinct s.pipeline_ref
+        from (
+          select distinct f.trace_id from span f
+          where ${chainSql("f", chain)}
+            and f.status = 'error' and f.step_kind is not null and f.pipeline_ref is null
+            ${andOf(windowWhere(query))}
+        ) t
+        join span s on s.trace_id = t.trace_id
+        where ${chainSql("s", chain)} and s.pipeline_ref is not null`),
     )
-    .map((r) => r.trace_id);
-  const refs =
-    traces.length === 0
-      ? []
-      : z
-          .array(z.object({ pipeline_ref: z.string() }))
-          .parse(
-            await tx.execute(sql`
-              select distinct pipeline_ref from span where ${chainSql("span", chain)}
-                and trace_id in ${inList(traces)} and pipeline_ref is not null`),
-          )
-          .map((r) => r.pipeline_ref);
+    .map((r) => r.pipeline_ref);
   cache.set(key, refs);
   return refs;
 }
@@ -489,7 +485,7 @@ function runConditions(
     having.push(
       workerFailed.length === 0
         ? sql`${RAW_FAILED} > 0`
-        : sql`(${RAW_FAILED} > 0 or pipeline_ref in ${inList(workerFailed)})`,
+        : sql`(${RAW_FAILED} > 0 or pipeline_ref in (select u from unnest(${sql.param([...workerFailed])}::text[]) as u))`,
     );
   }
   return { where, having, exact };

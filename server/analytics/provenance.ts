@@ -1493,14 +1493,18 @@ async function runStart(
 /** Levels of child runs a run graph follows. */
 const MAX_RUN_DEPTH = 5;
 
-/** `runRef` and its child runs (`pipeline_parent_ref`), a level at a time, at most `MAX_RUN_CHILDREN` of each level. */
+/**
+ * `runRef` and its child runs (`pipeline_parent_ref`), a level at a time, at most `MAX_RUN_CHILDREN`
+ * of each level and `MAX_RUN_DEPTH` levels. `cut` says a limit left child runs out.
+ */
 async function runFamily(
   tx: TenantTx,
   chain: LedgerContext,
   runRef: string,
-): Promise<string[]> {
+): Promise<{ runs: string[]; cut: boolean }> {
   const family = new Set([runRef]);
   let level = [runRef];
+  let cut = false;
   for (let d = 0; d < MAX_RUN_DEPTH && level.length > 0; d++) {
     const rows = z.array(z.object({ pipeline_ref: z.string() })).parse(
       await tx.execute(sql`
@@ -1509,12 +1513,17 @@ async function runFamily(
           and pipeline_ref is not null
         group by pipeline_ref
         order by min(started_at) nulls last, pipeline_ref
-        limit ${MAX_RUN_CHILDREN}`),
+        limit ${MAX_RUN_CHILDREN + 1}`),
     );
-    level = rows.map((r) => r.pipeline_ref).filter((r) => !family.has(r));
+    cut ||= rows.length > MAX_RUN_CHILDREN;
+    level = rows
+      .slice(0, MAX_RUN_CHILDREN)
+      .map((r) => r.pipeline_ref)
+      .filter((r) => !family.has(r));
     for (const r of level) family.add(r);
   }
-  return [...family];
+  // Child runs are left when the last level still has a child run below it.
+  return { runs: [...family], cut: cut || level.length > 0 };
 }
 
 /** The start nodes of a query by its kind: a read item, an artifact or a run. */
@@ -1529,12 +1538,13 @@ async function resolveStart(
     return { ...NONE, starts: [await artifactStart(tx, chain, query)] };
   }
   const run = await runStart(tx, chain, query.run, direction);
+  const family = await runFamily(tx, chain, query.run);
   return {
     ...NONE,
     starts: run.starts,
     startsCut: run.cut,
-    stepsCut: run.stepsCut,
-    runs: await runFamily(tx, chain, query.run),
+    stepsCut: run.stepsCut || family.cut,
+    runs: family.runs,
   };
 }
 

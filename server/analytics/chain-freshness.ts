@@ -17,7 +17,7 @@ import {
 } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { tracesOfRunsSql } from "./run-traces";
+import { runOfSpans, tracesOfRunsSql } from "./run-traces";
 import { artifactStatesAt, type StateNode } from "./artifact-state";
 import {
   candidatesOf,
@@ -78,9 +78,20 @@ async function gapsOf(
   const rows = z
     .array(stepRow)
     .parse(await tx.execute(stepRowsOf(chain, scopeSql)));
+  // A worker's span carries no mark: its run is the one its trace gives it, so a later attempt can take it over.
+  const unmarked = rows.filter((r) => r.pipeline_ref === null);
+  const ofRun = await runOfSpans(tx, chain, [
+    ...new Set(unmarked.map((r) => r.trace_id)),
+  ]);
   const steps = rows
     .filter((r) => r.is_step || r.step_kind !== null)
-    .map(lineageStepOf);
+    .map((r) =>
+      lineageStepOf({
+        ...r,
+        pipeline_ref:
+          r.pipeline_ref ?? ofRun.get(r.trace_id)?.(r.span_id) ?? null,
+      }),
+    );
   const artifacts = await loadStepArtifacts(tx, chain, candidatesOf(steps));
   const superseded = supersededSteps(steps, artifacts);
   const missing = notThroughOf(steps, artifacts, superseded);

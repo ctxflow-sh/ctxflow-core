@@ -4,6 +4,11 @@
  * therefore resolved per trace: the traces of a run are the traces with a span that carries its
  * mark (`span_pipeline_idx`, index only), and a span of such a trace belongs to the run the labeller
  * gives it (`labelTrace`, the `run` dimension). Narrow first (the traces), then label.
+ *
+ * The rules, per trace: a span with a mark is that run (rule 0); an unmarked span of a trace with one
+ * run value is that run (rule 1); in a trace with several run values it takes the innermost marked
+ * span that contains it in time (rule 2); one that no marked span contains, for example an unmarked
+ * span that starts after every marked span has ended, has no run (rule 3).
  */
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -18,6 +23,14 @@ export function tracesOfRunsSql(
   runs: readonly string[],
 ): SQL {
   return sql`select t.trace_id from span t where ${chainSql("t", chain)} and t.pipeline_ref in ${inList(runs)}`;
+}
+
+/** `array['a', 'b']::text[]` of bound values (drizzle expands a JS array into a tuple). */
+function textArray(values: readonly string[]): SQL {
+  return sql`array[${sql.join(
+    values.map((v) => sql`${v}`),
+    sql`, `,
+  )}]::text[]`;
 }
 
 /** The run of a span of one trace: its own mark, else the one the labeller gives it; null when none. */
@@ -40,11 +53,19 @@ export async function runOfSpans(
   const out = new Map<string, RunOfSpan>();
   const unique = [...new Set(traceIds)];
   if (unique.length === 0) return out;
+  // One probe of `span_identity_idx` per trace (a lateral join, not an `in` list: a long list can
+  // flip the plan to a scan of every marked span of the environment); the latest version of each span.
   const rows = refRows.parse(
     await tx.execute(sql`
-      select trace_id, array_agg(distinct pipeline_ref) as refs from span
-      where ${chainSql("span", chain)} and trace_id in ${inList(unique)} and pipeline_ref is not null
-      group by trace_id`),
+      select u.trace_id, array_agg(distinct v.pipeline_ref) as refs
+      from unnest(${textArray(unique)}) as u(trace_id)
+      cross join lateral (
+        select latest.pipeline_ref from (
+          select distinct on (s.span_id) s.pipeline_ref from span s
+          where ${chainSql("s", chain)} and s.trace_id = u.trace_id
+          order by s.span_id, s.seq desc) latest
+        where latest.pipeline_ref is not null) v
+      group by u.trace_id`),
   );
   const many: string[] = [];
   const marked = new Set(rows.map((r) => r.trace_id));
