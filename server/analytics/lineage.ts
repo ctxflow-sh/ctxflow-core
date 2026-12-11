@@ -7,7 +7,7 @@
  * event that arrives late changes the verdict of the next call. Pure function of the database: the
  * caller opens the tenant transaction.
  */
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import {
   C6_REASON_STATE,
   c6Unavailable,
@@ -1198,6 +1198,48 @@ interface SliceItem extends LineageItem {
 /** The most items of a slice a C6 aggregate evaluates; the coverage says when the slice has more. */
 const MAX_C6_ITEMS = 20_000;
 
+/** A document item of a tool span, as the slice and probe queries return it. */
+type ItemRow = {
+  trace_id: string;
+  item_ref: string;
+  kind: string;
+  verifiable: boolean;
+  declared: Record<string, string> | null;
+  t: number | null;
+  started_at: string | null;
+};
+
+/** The slice item of a row of the slice or probe query. */
+function itemOf(r: ItemRow): SliceItem {
+  return {
+    kind: r.kind,
+    itemRef: r.item_ref,
+    verifiable: r.verifiable,
+    declared: r.declared,
+    t: r.t,
+    tOrigin: r.t === null ? null : "tool_call",
+    turn: r.trace_id,
+    occurredAt: r.started_at ?? "",
+  };
+}
+
+/** Narrows the span alias `s` to the tool spans of the scope: window, tool carrier and agent. */
+function toolSpansOf(chain: LedgerContext, query: C6Scope): SQL {
+  const from = query.from ?? null;
+  const to = query.to ?? null;
+  const { agent } = query;
+  const inAgent =
+    agent === undefined
+      ? sql``
+      : sql`and ${inTracesWhere(chain, {}, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, agent))}`;
+  return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId}
+        and (${from}::timestamptz is null or s.received_at >= ${from}::timestamptz)
+        and (${to}::timestamptz is null or s.received_at < ${to}::timestamptz)
+        and (s.tool_name is not null or s.tool_kind is not null)
+        ${inAgent}`;
+}
+
 /**
  * The retrieved items of the slice: one per (turn, chunk), read from `span_document` of the tool
  * spans of the window, narrowed first by window and agent through the activity index. The turn of an
@@ -1210,28 +1252,12 @@ async function sliceItems(
   query: C6Scope,
   limit: number,
 ): Promise<{ items: SliceItem[]; truncated: boolean }> {
-  const from = query.from ?? null;
-  const to = query.to ?? null;
-  const rows = await tx.execute<{
-    trace_id: string;
-    item_ref: string;
-    kind: string;
-    verifiable: boolean;
-    declared: Record<string, string> | null;
-    t: number | null;
-    started_at: string | null;
-    calls_cut: boolean;
-  }>(sql`
+  const rows = await tx.execute<ItemRow & { calls_cut: boolean }>(sql`
     with calls as materialized (
       select distinct on (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id,
              s.started_at
       from span s
-      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId}
-        and (${from}::timestamptz is null or s.received_at >= ${from}::timestamptz)
-        and (${to}::timestamptz is null or s.received_at < ${to}::timestamptz)
-        and (s.tool_name is not null or s.tool_kind is not null)
-        ${query.agent === undefined ? sql`` : sql`and ${inTracesWhere(chain, {}, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, query.agent))}`}
+      where ${toolSpansOf(chain, query)}
       order by s.trace_id, s.span_id, s.seq desc),
     newest as materialized (
       select * from calls c order by c.started_at desc nulls last, c.id desc limit ${CALLS_PER_ITEM_BUDGET * limit + 1}),
@@ -1247,16 +1273,7 @@ async function sliceItems(
   const truncated = rows.length > limit || rows.some((r) => r.calls_cut);
   return {
     truncated,
-    items: rows.slice(0, limit).map((r) => ({
-      kind: r.kind,
-      itemRef: r.item_ref,
-      verifiable: r.verifiable,
-      declared: r.declared,
-      t: r.t,
-      tOrigin: r.t === null ? null : "tool_call",
-      turn: r.trace_id,
-      occurredAt: r.started_at ?? "",
-    })),
+    items: rows.slice(0, limit).map(itemOf),
   };
 }
 
@@ -1372,41 +1389,17 @@ async function probeItems(
   query: C6Scope,
   limit: number,
 ): Promise<SliceItem[]> {
-  const from = query.from ?? null;
-  const to = query.to ?? null;
-  const rows = await tx.execute<{
-    trace_id: string;
-    item_ref: string;
-    kind: string;
-    verifiable: boolean;
-    declared: Record<string, string> | null;
-    t: number | null;
-    started_at: string | null;
-  }>(sql`
+  const rows = await tx.execute<ItemRow>(sql`
     select distinct on (s.trace_id, d.item_ref) s.trace_id, d.item_ref, d.kind, d.verifiable, d.declared,
            (extract(epoch from s.started_at) * 1000000)::float8 as t, s.started_at::text as started_at
     from (
       select s.id, s.trace_id, s.started_at, s.received_at from span s
-      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId}
-        and (${from}::timestamptz is null or s.received_at >= ${from}::timestamptz)
-        and (${to}::timestamptz is null or s.received_at < ${to}::timestamptz)
-        and (s.tool_name is not null or s.tool_kind is not null)
-        ${query.agent === undefined ? sql`` : sql`and ${inTracesWhere(chain, {}, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, query.agent))}`}
+      where ${toolSpansOf(chain, query)}
       order by s.received_at desc limit ${limit * 2}) s
     join span_document d on d.span_id = s.id
     order by s.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' is null), s.id
     limit ${limit + 1}`);
-  return rows.slice(0, limit).map((r) => ({
-    kind: r.kind,
-    itemRef: r.item_ref,
-    verifiable: r.verifiable,
-    declared: r.declared,
-    t: r.t,
-    tOrigin: r.t === null ? null : "tool_call",
-    turn: r.trace_id,
-    occurredAt: r.started_at ?? "",
-  }));
+  return rows.slice(0, limit).map(itemOf);
 }
 
 /**

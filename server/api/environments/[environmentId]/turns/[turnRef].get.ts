@@ -3,7 +3,6 @@ import {
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   MAX_ITEMS_PER_CALL,
-  turnParamsSchema,
   type ContextItemView,
   type ToolCallView,
   type TurnDetail,
@@ -35,7 +34,6 @@ import { readTurnCalls } from "../../../../analytics/turn-operations";
 import {
   agentRefOfTurn,
   loadItems,
-  loadTurn,
   parseMicros,
   toTurnSummary,
 } from "../../../../analytics/turns";
@@ -64,111 +62,97 @@ function seriesOf(
 
 /** One turn with its tool calls and the retrieved items they returned. */
 export default defineEventHandler(async (event): Promise<TurnDetail> => {
-  const ctx = await requirePermission(event, { environment: ["read"] });
-  const { environmentId, turnRef } = await getValidatedRouterParams(
-    event,
-    turnParamsSchema.parse,
-  );
-  const found = await withEnvironment(
-    ctx,
-    environmentId,
-    async (tx, chain) => {
-      const view = await loadTurn(tx, chain, turnRef);
-      if (view === null) return null;
-      const activity = await readTurnCalls(
+  const found = await readTurn(event, async (tx, chain, view) => {
+    const activity = await readTurnCalls(
+      tx,
+      chain,
+      view.trace,
+      view.key.spanId,
+      view.turn.step.value,
+    );
+    const calls = activity.calls.flatMap((c) => {
+      const span = view.trace.byId.get(c.id);
+      return span === undefined ? [] : [span];
+    });
+    const [items, { omissions, unavailable }, context] = await Promise.all([
+      loadItems(tx, calls, MAX_ITEMS_PER_CALL + 1),
+      turnOmissions(tx, chain, view),
+      conversationContext(tx, chain, view),
+    ]);
+    const kept = new Map(
+      [...items].map(([id, rows]) => [id, rows.slice(0, MAX_ITEMS_PER_CALL)]),
+    );
+    const flat = calls.flatMap((c) =>
+      (kept.get(c.spanId) ?? []).map((row) => ({ call: c, row })),
+    );
+    const sourceOf = (row: { declared: Record<string, string> | null }) =>
+      declaredOf(row.declared, DECLARED_SOURCE_ID);
+    // Titles and version series cover records too; only the chunk numbers are chunk-only. A record
+    // reads the series of `record` events and a document the one of `document` events.
+    const idsOf = (record: boolean) =>
+      flat.flatMap(({ row }) => {
+        const id = sourceOf(row);
+        return id !== null && (row.kind === "record") === record ? [id] : [];
+      });
+    const versions: VersionsByKind = {
+      document: await sourceVersions(tx, chain, idsOf(false), "document"),
+      record: await sourceVersions(tx, chain, idsOf(true), "record"),
+    };
+    const callStart = (c: (typeof calls)[number]) => parseMicros(c.startedAt);
+    const subjects: LineageItem[] = flat.map(({ call, row }) => {
+      const callT = callStart(call);
+      const t = callT ?? parseMicros(view.turn.startedAt);
+      return {
+        kind: row.kind,
+        itemRef: row.itemRef,
+        verifiable: row.verifiable,
+        declared: row.declared,
+        t,
+        tOrigin: t === null ? null : callT !== null ? "tool_call" : "turn",
+      };
+    });
+    const [titles, ordinals, evaluated] = await Promise.all([
+      sourceTitles(
         tx,
         chain,
-        view.trace,
-        view.key.spanId,
-        view.turn.step.value,
-      );
-      const calls = activity.calls.flatMap((c) => {
-        const span = view.trace.byId.get(c.id);
-        return span === undefined ? [] : [span];
-      });
-      const [items, { omissions, unavailable }, context] = await Promise.all([
-        loadItems(tx, calls, MAX_ITEMS_PER_CALL + 1),
-        turnOmissions(tx, chain, view),
-        conversationContext(tx, chain, view),
-      ]);
-      const kept = new Map(
-        [...items].map(([id, rows]) => [id, rows.slice(0, MAX_ITEMS_PER_CALL)]),
-      );
-      const flat = calls.flatMap((c) =>
-        (kept.get(c.spanId) ?? []).map((row) => ({ call: c, row })),
-      );
-      const sourceOf = (row: { declared: Record<string, string> | null }) =>
-        declaredOf(row.declared, DECLARED_SOURCE_ID);
-      // Titles and version series cover records too; only the chunk numbers are chunk-only. A record
-      // reads the series of `record` events and a document the one of `document` events.
-      const idsOf = (record: boolean) =>
-        flat.flatMap(({ row }) => {
-          const id = sourceOf(row);
-          return id !== null && (row.kind === "record") === record ? [id] : [];
-        });
-      const versions: VersionsByKind = {
-        document: await sourceVersions(tx, chain, idsOf(false), "document"),
-        record: await sourceVersions(tx, chain, idsOf(true), "record"),
-      };
-      const callStart = (c: (typeof calls)[number]) => parseMicros(c.startedAt);
-      const subjects: LineageItem[] = flat.map(({ call, row }) => {
-        const callT = callStart(call);
-        const t = callT ?? parseMicros(view.turn.startedAt);
-        return {
-          kind: row.kind,
-          itemRef: row.itemRef,
-          verifiable: row.verifiable,
-          declared: row.declared,
-          t,
-          tOrigin: t === null ? null : callT !== null ? "tool_call" : "turn",
-        };
-      });
-      const [titles, ordinals, evaluated] = await Promise.all([
-        sourceTitles(
-          tx,
-          chain,
-          flat.flatMap(({ row }) => sourceOf(row) ?? []),
-        ),
-        chunkOrdinals(
-          tx,
-          chain,
-          flat
-            .filter(({ row }) => row.identified && row.kind === "chunk")
-            .map(({ row }) => ({
-              sourceId: sourceOf(row),
-              itemRef: row.itemRef,
-            })),
-        ),
-        evaluateItems(tx, chain, subjects),
-      ]);
-      // The step the turn runs in: R2's reader of the run page, until it reads `span`.
-      const stepSpan = view.turn.step.value;
-      const step =
-        stepSpan === null
-          ? null
-          : await stepContextOf(tx, chain, view.key.traceId, stepSpan);
-      return {
-        view,
-        step,
-        activity,
-        calls,
-        items,
-        flat,
-        subjects,
-        evaluated,
-        omissions,
-        unavailable,
-        context,
-        versions,
-        titles,
-        ordinals,
-      };
-    },
-    { snapshot: true },
-  );
-  if (found === null) {
-    throw createError({ statusCode: 404, statusMessage: "Turn not found" });
-  }
+        flat.flatMap(({ row }) => sourceOf(row) ?? []),
+      ),
+      chunkOrdinals(
+        tx,
+        chain,
+        flat
+          .filter(({ row }) => row.identified && row.kind === "chunk")
+          .map(({ row }) => ({
+            sourceId: sourceOf(row),
+            itemRef: row.itemRef,
+          })),
+      ),
+      evaluateItems(tx, chain, subjects),
+    ]);
+    // The step the turn runs in: R2's reader of the run page, until it reads `span`.
+    const stepSpan = view.turn.step.value;
+    const step =
+      stepSpan === null
+        ? null
+        : await stepContextOf(tx, chain, view.key.traceId, stepSpan);
+    return {
+      environmentId: chain.environmentId,
+      view,
+      step,
+      activity,
+      calls,
+      items,
+      flat,
+      subjects,
+      evaluated,
+      omissions,
+      unavailable,
+      context,
+      versions,
+      titles,
+      ordinals,
+    };
+  });
   const {
     view,
     step,
@@ -225,7 +209,11 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
     // Low-confidence omissions are listed in `omissions` but never counted.
     countsByKind(found.omissions),
   );
-  const span = spanLinkOf(environmentId, view.key.traceId, view.key.spanId);
+  const span = spanLinkOf(
+    found.environmentId,
+    view.key.traceId,
+    view.key.spanId,
+  );
   return {
     ...toTurnSummary(view, found.context?.position ?? null, counts),
     span,

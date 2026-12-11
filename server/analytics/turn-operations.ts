@@ -19,8 +19,7 @@ import type {
   StepSummary,
   WriteStepView,
 } from "#shared/call-operations";
-import { UNNAMED_TOOL } from "#shared/agent-read";
-import type { SpanLink } from "#shared/trace-read";
+import { UNNAMED_TOOL, type ToolCallView } from "#shared/agent-read";
 import {
   ACCESS_BASIS_VALUES,
   ACCESS_VALUES,
@@ -46,30 +45,33 @@ export type SpanRow = typeof span.$inferSelect;
  * An operation (HTTP, database or MCP call, made or served) as the views show it. `traceRef` and
  * `spanRef` hold the raw trace and span ids (they feed `spanLinkOf`), `id` is the `span` row id.
  */
-export interface OperationRow {
-  id: number;
+export interface OperationRow extends Pick<
+  OperationView,
+  | "id"
+  | "protocol"
+  | "scheme"
+  | "host"
+  | "port"
+  | "target"
+  | "targetTemplate"
+  | "templateDerived"
+  | "system"
+  | "serverName"
+  | "statusCode"
+  | "status"
+  | "declaredOperation"
+  | "access"
+  | "accessBasis"
+  | "protocolCall"
+> {
   environmentId: string;
   traceRef: string;
   spanRef: string;
   serviceName: string | null;
   pairId: string | null;
   side: "client" | "server";
-  protocol: "http" | "db" | "mcp";
+  /** HTTP method, database operation or MCP method. */
   operation: string | null;
-  scheme: string | null;
-  host: string | null;
-  port: number | null;
-  target: string | null;
-  targetTemplate: string | null;
-  templateDerived: boolean;
-  system: string | null;
-  serverName: string | null;
-  statusCode: number | null;
-  status: "ok" | "error" | null;
-  declaredOperation: DeclaredOperation | null;
-  access: OperationAccess;
-  accessBasis: (typeof ACCESS_BASIS_VALUES)[number];
-  protocolCall: boolean;
   startedAt: Date;
   endedAt: Date | null;
 }
@@ -167,31 +169,13 @@ interface RecordWriteRow {
 }
 
 /** One tool span of a turn, as the turn page lists it. A client and a server row of one call are two. */
-interface TurnToolCall {
-  /** The span id of the call. */
-  id: string;
-  /** The hashed span ref (`span.span_ref`) of the row, the one `ActionCall.span.spanRef` and `?call=` carry. */
-  spanRef: string;
-  span: SpanLink;
-  toolName: string;
-  side: string;
-  kind: string | null;
-  /** A tool call by the one definition (kind `tool`, or a retrieval with a name of its own). */
-  tool: boolean;
-  status: string | null;
-  pairId: string | null;
-  /** Rows with the same key are one call: pair id, else the twin client row, else the enclosing tool of a generic retrieval. */
-  callKey: string;
-  remote: boolean;
-  startedAt: string | null;
-  endedAt: string | null;
-  serverName: string | null;
-  /** What the call did, observed in the operations inside it and its `data.write`; shared by the two rows of a call. */
+type TurnToolCall = Omit<
+  ToolCallView,
+  "contextItems" | "contextItemsTruncated" | "access"
+> & {
+  /** What the call did, observed in the operations inside it and its `data.write`. */
   access: OperationAccess;
-  declaredOperation: DeclaredOperation | null;
-  declaredMismatch: boolean;
-  activity: CallActivity;
-}
+};
 
 /** What `readTurnCalls` returns: the tool calls of a turn with their activity, and what ran outside them. */
 export interface TurnCallsRead {

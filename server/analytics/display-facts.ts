@@ -113,6 +113,16 @@ const versionRow = z.object({
 
 const titleRow = z.object({ source_key: z.string(), title: z.string() });
 
+/** The ledger chain of a scope that names an environment; null when it names none. */
+function chainOfScope(scope: VersionScope): LedgerContext | null {
+  if (scope.environmentId === null) return null;
+  return {
+    tenantId: scope.tenantId,
+    projectId: scope.projectId,
+    environmentId: scope.environmentId,
+  };
+}
+
 /**
  * The declared title of each source of `sourceIds` (C1 `source_id`s), by source id: the last
  * `ctxflow.source_title` a retrieval of one of its chunks declared (the chunks its ingestion spans
@@ -126,12 +136,8 @@ export async function sourceTitles(
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   const ids = [...new Set(sourceIds)];
-  if (ids.length === 0 || scope.environmentId === null) return result;
-  const chain: LedgerContext = {
-    tenantId: scope.tenantId,
-    projectId: scope.projectId,
-    environmentId: scope.environmentId,
-  };
+  const chain = chainOfScope(scope);
+  if (ids.length === 0 || chain === null) return result;
   const rows = await tx.execute(sql`
     select distinct on (k.source_id) k.source_id as source_key, t.title
     from (
@@ -179,12 +185,8 @@ export async function sourceVersions(
 ): Promise<Map<string, SourceVersions>> {
   const result = new Map<string, SourceVersions>();
   const ids = [...new Set(sourceIds)];
-  if (ids.length === 0 || scope.environmentId === null) return result;
-  const chain: LedgerContext = {
-    tenantId: scope.tenantId,
-    projectId: scope.projectId,
-    environmentId: scope.environmentId,
-  };
+  const chain = chainOfScope(scope);
+  if (ids.length === 0 || chain === null) return result;
   const rows = await tx.execute(sql`
     with seen as (
       select r.artifact_ref as source_key,
