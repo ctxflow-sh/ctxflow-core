@@ -7,7 +7,10 @@ import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import NeverRetrievedPanel from "@/components/views/NeverRetrievedPanel.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
+import { Button } from "@/components/ui/button";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { catalogTabOf } from "@/lib/catalog-tabs";
@@ -25,19 +28,19 @@ const slice = computed(() => ({
 }));
 
 const pager = useKeysetPager();
+const reads = useViewReads("Documents", env);
 const {
   data: page,
   error,
   refresh,
-} = await useFetch<DocumentsPage>(`/api/projects/${pid}/catalog/documents`, {
+} = useWindowRead<DocumentsPage>(reads, {
+  url: `/api/projects/${pid}/catalog/documents`,
   query: computed(() => ({ ...slice.value, cursor: pager.cursor.value })),
-  // The documents load only while their tab is open (the other tab has its own request).
-  immediate: tab.value === "consulted",
-  watch: false,
+  // The documents load only while their tab is open (the other tab has its own read).
+  enabled: () => tab.value === "consulted",
 });
-watch([tab, () => JSON.stringify([slice.value, pager.cursor.value])], () => {
-  if (tab.value === "consulted") void refresh();
-});
+reads.restorePoint(pager.snapshot, pager.restore);
+const loading = useViewLoading(reads);
 
 const available = computed(() => env.missing(["S4"]).length === 0);
 
@@ -98,6 +101,10 @@ function expand(doc: NonNullable<typeof open.value> | null): void {
   chunksCursor.value = null;
   if (doc !== null) void loadChunks(doc, null);
 }
+/** Asks again for the page of chunks that failed. */
+function retryChunks(): void {
+  if (open.value !== null) void loadChunks(open.value, chunksCursor.value);
+}
 function moreChunks(): void {
   if (open.value !== null && chunksCursor.value !== null) {
     void loadChunks(open.value, chunksCursor.value);
@@ -110,6 +117,7 @@ function older(): void {
 }
 /** A new range starts from the newest page with nothing expanded. */
 watch(env.rangeKey, () => {
+  if (env.restoring.value) return;
   expand(null);
   pager.reset();
 });
@@ -128,6 +136,7 @@ function changePage(move: () => void): void {
     <RangePicker
       :preset="env.rangePreset.value"
       :range="env.range.value"
+      v-bind="loading.picker.value"
       @select="env.setRange"
       @apply="env.setCustomRange"
     />
@@ -137,6 +146,7 @@ function changePage(move: () => void): void {
     />
     <EnvironmentGate
       :state="env.state.value"
+      :loading="loading"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
       :keys="env.keys.value"
@@ -144,9 +154,12 @@ function changePage(move: () => void): void {
     >
       <NeverRetrievedPanel
         v-if="tab === 'never-retrieved'"
+        :reads="reads"
+        v-bind="loading.region.value"
         :environment-id="env.environmentId"
         :range="env.range.value"
         :range-key="env.rangeKey.value"
+        :restoring="env.restoring.value"
       >
         <template #tabs
           ><CatalogTabs :current="tab" :query="route.query"
@@ -161,7 +174,8 @@ function changePage(move: () => void): void {
           testid="unavailable-catalog"
         />
         <ViewError v-else-if="error" what="the documents" @retry="refresh()" />
-        <template v-else-if="page">
+        <ListSkeleton v-else-if="loading.skeleton.value && !page" />
+        <BusyRegion v-else-if="page" v-bind="loading.region.value">
           <p
             v-if="page.items.length === 0"
             class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
@@ -186,24 +200,33 @@ function changePage(move: () => void): void {
               @expand="expand"
               @more-chunks="moreChunks"
             />
-            <p
+            <div
               v-if="chunksError"
-              class="pt-2 text-sm text-destructive"
+              class="flex items-center gap-3 pt-2 text-sm"
               data-testid="catalog-chunks-error"
             >
-              {{ chunksError }}
-            </p>
+              <span class="text-destructive">{{ chunksError }}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="catalog-chunks-retry"
+                @click="retryChunks"
+              >
+                Try again
+              </Button>
+            </div>
             <PaginationBar
               :shown="page.items.length"
               noun="documents"
               order="most retrieved first, unattributed last"
               :has-newer="pager.hasNewer.value"
               :has-older="page.nextCursor !== null"
+              :busy="loading.busy.value"
               @newer="changePage(pager.newer)"
               @older="older"
             />
           </template>
-        </template>
+        </BusyRegion>
       </template>
     </EnvironmentGate>
   </div>

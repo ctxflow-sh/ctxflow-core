@@ -236,3 +236,14 @@ export function appliedRangeText(range: {
 }): string {
   return rangeText(range.from ?? "", range.to ?? "") ?? range.label;
 }
+
+/** The range inside a sentence: `the last 90 days` for a preset, the dates for a custom range. */
+export function rangePhrase(
+  preset: RangePreset | "custom",
+  range: { from: string; to: string },
+): string {
+  if (preset === "custom") {
+    return rangeText(range.from, range.to) ?? "this range";
+  }
+  return `the last ${presetMs(preset) / 86_400_000} days`;
+}

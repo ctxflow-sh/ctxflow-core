@@ -3,6 +3,7 @@
 import type { EnvironmentCapabilities } from "#shared/capabilities";
 import EmptyProject from "@/components/views/EmptyProject.vue";
 import KeyRejection from "@/components/views/KeyRejection.vue";
+import ViewProgress from "@/components/views/ViewProgress.vue";
 import WaitingLine from "@/components/views/WaitingLine.vue";
 import { latestRejection } from "#shared/api-keys";
 import type { ApiKeySummary } from "~~/shared/tenancy";
@@ -14,6 +15,8 @@ const props = defineProps<{
   keysHref: string;
   /** Keys of the environment: a recent 401 is shown instead of only "waiting". */
   keys?: ApiKeySummary[];
+  /** The loading state of the view: a slow read shows its progress card above the view (with Cancel). */
+  loading?: ReturnType<typeof useViewLoading>;
 }>();
 defineEmits<{ check: [] }>();
 
@@ -40,5 +43,12 @@ const rejection = computed(() =>
     :caps="caps"
     @check="$emit('check')"
   />
-  <slot v-else />
+  <template v-else>
+    <ViewProgress
+      v-if="loading"
+      :card="loading.progressCard.value"
+      @cancel="loading.cancel()"
+    />
+    <slot />
+  </template>
 </template>

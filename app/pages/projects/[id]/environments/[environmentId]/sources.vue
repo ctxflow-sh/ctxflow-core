@@ -3,6 +3,8 @@
 import type { SourceFreshness as SourceFreshnessData } from "#shared/data-views";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import SourceFreshness from "@/components/views/SourceFreshness.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
@@ -10,25 +12,15 @@ import ViewHeader from "@/components/views/ViewHeader.vue";
 const env = await useEnvironmentView();
 useHead({ title: () => `Sources · ${env.environmentName} · ctxflow` });
 
-const pager = useKeysetPager();
+const reads = useViewReads("Sources", env);
 const {
   data: sources,
   error,
   refresh,
-} = await useFetch<SourceFreshnessData>(
-  `/api/environments/${encodeURIComponent(env.environmentId)}/data/sources`,
-  {
-    query: computed(() => ({ ...env.range.value, cursor: pager.cursor.value })),
-  },
-);
-// A new range starts again from the first page.
-watch(env.rangeKey, () => pager.reset());
-env.refreshWhenReady(refresh);
-
-function older(): void {
-  const next = sources.value?.nextCursor;
-  if (next) pager.older(next);
-}
+  pager,
+  older,
+} = usePagedDataView<SourceFreshnessData>(reads, env, "sources");
+const loading = useViewLoading(reads);
 </script>
 
 <template>
@@ -36,25 +28,30 @@ function older(): void {
     <RangePicker
       :preset="env.rangePreset.value"
       :range="env.range.value"
+      v-bind="loading.picker.value"
       @select="env.setRange"
       @apply="env.setCustomRange"
     />
     <ViewHeader title="Sources" />
     <EnvironmentGate
       :state="env.state.value"
+      :loading="loading"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
       :keys="env.keys.value"
       @check="env.recheck"
     >
       <ViewError v-if="error" what="the sources" @retry="refresh()" />
-      <SourceFreshness
-        v-else-if="sources"
-        :data="sources"
-        :has-newer="pager.hasNewer.value"
-        @newer="pager.newer"
-        @older="older"
-      />
+      <ListSkeleton v-else-if="loading.skeleton.value && !sources" />
+      <BusyRegion v-else-if="sources" v-bind="loading.region.value">
+        <SourceFreshness
+          :data="sources"
+          :has-newer="pager.hasNewer.value"
+          :busy="loading.busy.value"
+          @newer="pager.newer"
+          @older="older"
+        />
+      </BusyRegion>
     </EnvironmentGate>
   </div>
 </template>

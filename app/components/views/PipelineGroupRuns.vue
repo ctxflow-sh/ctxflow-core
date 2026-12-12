@@ -3,7 +3,9 @@
 import type { RouteLocationRaw } from "vue-router";
 import type { PipelineRunPage, PipelineRunSummary } from "#shared/pipelines";
 import PipelineRunList from "@/components/views/PipelineRunList.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
+import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 
 const props = defineProps<{
@@ -18,6 +20,7 @@ const {
   data: first,
   error,
   refresh,
+  status,
 } = useFetch<PipelineRunPage>(url, {
   query: computed(() => ({ ...props.query, limit: 20 })),
 });
@@ -32,6 +35,9 @@ watch(
   },
   { immediate: true },
 );
+/** The skeleton and the spinner wait like every loading part. */
+const waitingFirst = useAfterDelay(() => status.value === "pending");
+const loadingMore = useAfterDelay(() => loading.value);
 const rows = computed(() => [...(first.value?.items ?? []), ...more.value]);
 const loading = ref(false);
 const moreError = ref(false);
@@ -56,6 +62,7 @@ async function loadMore(): Promise<void> {
 <template>
   <div class="p-2" data-testid="pipeline-group-runs">
     <ViewError v-if="error" what="the runs of this group" @retry="refresh()" />
+    <ListSkeleton v-else-if="waitingFirst && !first" :rows="3" />
     <PipelineRunList v-else-if="rows.length > 0" :rows="rows" :row-to="rowTo" />
     <p v-else-if="first" class="p-2 text-sm text-muted-foreground">
       No runs in this group.
@@ -67,14 +74,29 @@ async function loadMore(): Promise<void> {
         :disabled="loading"
         data-testid="pipeline-group-more"
         @click="loadMore"
-        >Show more</Button
       >
-      <span
-        v-if="moreError"
-        class="text-sm text-destructive"
-        data-testid="pipeline-group-more-error"
-        >Could not load more runs.</span
-      >
+        <Loader2Icon
+          v-if="loadingMore"
+          class="animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        Show more
+      </Button>
+      <template v-if="moreError">
+        <span
+          class="text-sm text-destructive"
+          data-testid="pipeline-group-more-error"
+          >Could not load more runs.</span
+        >
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="pipeline-group-more-retry"
+          @click="loadMore"
+        >
+          Try again
+        </Button>
+      </template>
     </div>
   </div>
 </template>

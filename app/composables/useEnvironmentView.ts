@@ -1,5 +1,6 @@
 import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
 import { toast } from "vue-sonner";
+import type { LocationQuery } from "vue-router";
 import {
   noIgnoredAttributes,
   type EnvironmentCapabilities,
@@ -23,6 +24,13 @@ const floorToMinute = (ms: number): number => ms - (ms % 60_000);
 
 /** How often an environment without data looks for its first spans. */
 const POLL_MS = 5000;
+
+/** A range as the user left it: what `restoreRange` puts back. */
+export interface RangeSnapshot {
+  query: LocationQuery;
+  anchor: number;
+  cookie: unknown;
+}
 
 /** What the environment has received: no key traffic, a key but no span yet, or data. */
 export type EnvironmentState = "empty" | "waiting" | "ready";
@@ -170,6 +178,9 @@ export async function useEnvironmentView() {
     });
   }
 
+  /** True while `restoreRange` runs: a pager or a list must keep its position then. */
+  const restoring = ref(false);
+
   /** `?from=&to=` of the URL when both are valid and in order (a custom range); null otherwise. */
   const explicit = computed<{ from: string; to: string } | null>(() => {
     const from = isoBound(
@@ -232,6 +243,37 @@ export async function useEnvironmentView() {
     await navigateTo({ query: { ...queryWithoutRange(), range: preset } });
   }
 
+  /** The range as the user left it: URL query, anchor and remembered preset (see `restoreRange`). */
+  function rangeSnapshot(): RangeSnapshot {
+    return {
+      query: { ...route.query },
+      anchor: rangeAnchor.value,
+      cookie: rangeCookie.value,
+    };
+  }
+
+  /**
+   * Puts a range back as `rangeSnapshot` saw it: the URL is replaced (no new history entry), the
+   * anchor and the remembered preset return. `alsoRestore` runs first (a pager's position).
+   * The reads of the view must be held meanwhile (`ViewReads.hold`): this changes the range in
+   * several steps. `restoring` is true meanwhile (pagers must not reset).
+   */
+  async function restoreRange(
+    snapshot: RangeSnapshot,
+    alsoRestore?: () => void,
+  ): Promise<void> {
+    restoring.value = true;
+    try {
+      alsoRestore?.();
+      rangeCookie.value = snapshot.cookie;
+      rangeAnchor.value = snapshot.anchor;
+      await navigateTo({ query: snapshot.query }, { replace: true });
+      await nextTick();
+    } finally {
+      restoring.value = false;
+    }
+  }
+
   /**
    * Picks a custom range of whole days, `YYYY-MM-DD` both (the last day is included): written as
    * `?from&to` in the URL (cursors reset). Not remembered: the cookie keeps presets only.
@@ -286,6 +328,10 @@ export async function useEnvironmentView() {
     /** Visible reason when `callWindow` is shorter than the range picked (null otherwise). */
     callWindowNote,
     rangeKey,
+    rangeSnapshot,
+    restoreRange,
+    /** True while `restoreRange` runs: a pager must keep its position then. */
+    restoring,
     /** The picker's current choice; `custom` for a `?from&to` range. */
     rangePreset,
     setRange,

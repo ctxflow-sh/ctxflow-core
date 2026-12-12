@@ -4,7 +4,7 @@
  * range of whole days picked on a calendar. A preset applies at once; a custom range applies with
  * "Apply". The choice is the page's (`setRange`, `setCustomRange`).
  */
-import { ChevronDown } from "@lucide/vue";
+import { ChevronDown, Loader2Icon } from "@lucide/vue";
 import { parseDate, type DateValue } from "@internationalized/date";
 import { zoneLabel } from "#shared/format-time";
 import type { DateRange } from "reka-ui";
@@ -41,6 +41,10 @@ const props = defineProps<{
   preset: RangePreset | "custom";
   /** The applied range, ISO 8601 (for the dates on the button and the first dates of the form). */
   range: { from: string; to: string };
+  /** The view is reading for this range (after the first wait): the button shows a spinner. */
+  loading?: boolean;
+  /** What a long read is doing, said left of the button ("Reading the last 90 days…"). */
+  step?: string | null;
 }>();
 const emit = defineEmits<{
   select: [preset: RangePreset];
@@ -151,18 +155,34 @@ function apply(): void {
         :title="RECEIVED_HINT"
         >by time received</span
       >
+      <span
+        v-if="step"
+        class="hidden shrink-0 text-xs whitespace-nowrap text-muted-foreground md:inline"
+        role="status"
+        data-testid="range-step"
+        >{{ step }}</span
+      >
       <span :id="hintId" class="sr-only">{{ RECEIVED_HINT }}</span>
       <Popover v-model:open="open">
         <PopoverTrigger as-child>
           <button
             type="button"
-            class="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-sm whitespace-nowrap tabular-nums hover:bg-accent"
+            :class="[
+              'inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-sm whitespace-nowrap tabular-nums hover:bg-accent',
+              loading ? 'border-primary/50' : 'border-border',
+            ]"
+            :aria-busy="loading === true"
             :aria-describedby="hintId"
             :title="RECEIVED_HINT"
             data-testid="range-picker"
             :data-preset="preset"
           >
-            {{ triggerText
+            <Loader2Icon
+              v-if="loading"
+              class="size-3.5 animate-spin text-muted-foreground motion-reduce:animate-none"
+              aria-hidden="true"
+              data-testid="range-picker-loading"
+            />{{ triggerText
             }}<ChevronDown class="size-3.5 text-muted-foreground" />
           </button>
         </PopoverTrigger>

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /** Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped. */
 import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
+import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import AppCallGroups from "@/components/views/AppCallGroups.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import WindowNote from "@/components/views/WindowNote.vue";
@@ -14,14 +17,16 @@ import { rangeText } from "@/lib/range";
 const env = await useEnvironmentView();
 useHead({ title: () => `App calls · ${env.environmentName} · ctxflow` });
 
+const reads = useViewReads("App calls", env, { window: "calls" });
 const {
   data: page,
   error,
   refresh,
-} = await useFetch<AppCallsPage>(
-  `/api/environments/${encodeURIComponent(env.environmentId)}/data/app-calls`,
-  { query: computed(() => ({ ...env.callWindow.value })) },
-);
+} = useWindowRead<AppCallsPage>(reads, {
+  url: `/api/environments/${encodeURIComponent(env.environmentId)}/data/app-calls`,
+  query: computed(() => ({ ...env.callWindow.value })),
+});
+const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
 
 /** Groups read after the first page ("more", D1: none is out of reach); a new page of the first starts again. */
@@ -29,6 +34,7 @@ const further = ref<AppCallGroup[]>([]);
 const nextOffset = ref<number | null>(null);
 const loadingMore = ref(false);
 const moreFailed = ref(false);
+const loadingMoreLate = useAfterDelay(loadingMore);
 watch(
   page,
   (p) => {
@@ -77,6 +83,7 @@ async function loadMore(): Promise<void> {
     <RangePicker
       :preset="env.rangePreset.value"
       :range="env.range.value"
+      v-bind="loading.picker.value"
       @select="env.setRange"
       @apply="env.setCustomRange"
     />
@@ -87,14 +94,17 @@ async function loadMore(): Promise<void> {
     <WindowNote :note="env.callWindowNote.value" />
     <EnvironmentGate
       :state="env.state.value"
+      :loading="loading"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
       :keys="env.keys.value"
       @check="env.recheck"
     >
       <ViewError v-if="error" what="the app calls" @retry="refresh()" />
-      <div
+      <ListSkeleton v-else-if="loading.skeleton.value && !page" />
+      <BusyRegion
         v-else-if="page && shown"
+        v-bind="loading.region.value"
         class="flex flex-col gap-4"
         data-testid="app-calls-view"
       >
@@ -135,16 +145,28 @@ async function loadMore(): Promise<void> {
             data-testid="app-calls-more"
             @click="loadMore"
           >
+            <Loader2Icon
+              v-if="loadingMoreLate"
+              class="animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
             Show more groups
           </Button>
-          <span
-            v-if="moreFailed"
-            class="text-destructive"
-            data-testid="app-calls-more-error"
-            >The groups could not be loaded.</span
-          >
+          <template v-if="moreFailed">
+            <span class="text-destructive" data-testid="app-calls-more-error"
+              >The groups could not be loaded.</span
+            >
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="app-calls-more-retry"
+              @click="loadMore"
+            >
+              Try again
+            </Button>
+          </template>
         </div>
-      </div>
+      </BusyRegion>
     </EnvironmentGate>
   </div>
 </template>

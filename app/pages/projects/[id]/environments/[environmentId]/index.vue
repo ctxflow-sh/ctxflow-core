@@ -14,6 +14,8 @@ import HealthKpiGroup from "@/components/views/HealthKpiGroup.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import Sparkline from "@/components/views/Sparkline.vue";
 import StateCard from "@/components/views/StateCard.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import HealthSkeleton from "@/components/views/skeletons/HealthSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { SIGNAL_CATALOG } from "#shared/capabilities";
 import type { Figure, Ratio } from "#shared/data-views";
@@ -41,13 +43,16 @@ const env = await useEnvironmentView();
 useHead({ title: () => `Health · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
+const reads = useViewReads("Health", env);
 const {
   data: health,
   error,
   refresh,
-} = await useFetch<HealthSummary>(`/api/environments/${eid}/health`, {
+} = useWindowRead<HealthSummary>(reads, {
+  url: `/api/environments/${eid}/health`,
   query: env.range,
 });
+const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
 
 // The status the shell polls (same cache key), seeded by the environment row.
@@ -280,6 +285,7 @@ const alert = computed(() => {
     <RangePicker
       :preset="env.rangePreset.value"
       :range="env.range.value"
+      v-bind="loading.picker.value"
       @select="env.setRange"
       @apply="env.setCustomRange"
     />
@@ -313,13 +319,19 @@ const alert = computed(() => {
 
     <EnvironmentGate
       :state="env.state.value"
+      :loading="loading"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
       :keys="env.keys.value"
       @check="env.recheck"
     >
       <ViewError v-if="error" what="the health figures" @retry="refresh()" />
-      <div v-else-if="health" class="flex flex-col gap-4 sm:gap-5">
+      <HealthSkeleton v-else-if="loading.skeleton.value && !health" />
+      <BusyRegion
+        v-else-if="health"
+        v-bind="loading.region.value"
+        class="flex flex-col gap-4 sm:gap-5"
+      >
         <section
           v-if="emptyRange"
           class="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:px-5"
@@ -483,7 +495,7 @@ const alert = computed(() => {
             </li>
           </ul>
         </details>
-      </div>
+      </BusyRegion>
     </EnvironmentGate>
   </div>
 </template>

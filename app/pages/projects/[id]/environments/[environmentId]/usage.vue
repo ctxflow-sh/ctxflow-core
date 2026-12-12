@@ -6,6 +6,8 @@ import type { EnvironmentMetrics } from "#shared/metrics";
 import type { OmissionSummary } from "#shared/omissions";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import UsageOverview from "@/components/views/UsageOverview.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import UsageSkeleton from "@/components/views/skeletons/UsageSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
@@ -16,27 +18,30 @@ const env = await useEnvironmentView();
 useHead({ title: () => `Usage · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
+const reads = useViewReads("Usage", env);
 const {
   data: metrics,
   error: metricsError,
   refresh: refreshMetrics,
-} = await useFetch<EnvironmentMetrics>(`/api/environments/${eid}/metrics`, {
+} = useWindowRead<EnvironmentMetrics>(reads, {
+  url: `/api/environments/${eid}/metrics`,
   query: env.range,
 });
 const {
   data: omissions,
   error: omissionsError,
   refresh: refreshOmissions,
-} = await useFetch<OmissionSummary>(
-  `/api/environments/${eid}/omissions/summary`,
-  { query: env.range },
-);
+} = useWindowRead<OmissionSummary>(reads, {
+  url: `/api/environments/${eid}/omissions/summary`,
+  query: env.range,
+});
 
 const {
   data: delivered,
   error: deliveredError,
   refresh: refreshDelivered,
-} = await useFetch<Delivered>(`/api/environments/${eid}/data/delivered`, {
+} = useWindowRead<Delivered>(reads, {
+  url: `/api/environments/${eid}/data/delivered`,
   query: env.range,
 });
 
@@ -46,10 +51,13 @@ const {
   data: issueCounts,
   error: countsError,
   refresh: refreshCounts,
-} = await useFetch<IssueCounts>(
-  `/api/environments/${eid}/conversations/issue-counts`,
-  { query: computed(() => ({ ...env.range.value, dateMode: "active" })) },
-);
+} = useWindowRead<IssueCounts>(reads, {
+  url: `/api/environments/${eid}/conversations/issue-counts`,
+  query: computed(() => ({ ...env.range.value, dateMode: "active" })),
+  // The bars fill in when they arrive: the figures do not wait for them.
+  secondary: true,
+});
+const loading = useViewLoading(reads);
 
 env.refreshWhenReady(
   refreshMetrics,
@@ -79,6 +87,7 @@ const rangeLabel = computed(() => {
     <RangePicker
       :preset="env.rangePreset.value"
       :range="env.range.value"
+      v-bind="loading.picker.value"
       @select="env.setRange"
       @apply="env.setCustomRange"
     />
@@ -90,6 +99,7 @@ const rangeLabel = computed(() => {
     </ViewHeader>
     <EnvironmentGate
       :state="env.state.value"
+      :loading="loading"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
       :keys="env.keys.value"
@@ -100,19 +110,28 @@ const rangeLabel = computed(() => {
         what="the usage figures"
         @retry="retry"
       />
-      <UsageOverview
-        v-else-if="metrics && omissions && delivered"
-        :metrics="metrics"
-        :omissions="omissions"
-        :delivered="delivered"
-        :caps="env.caps.value"
-        :issue-counts="issueCounts ?? null"
-        :counts-failed="countsError !== undefined && countsError !== null"
-        :range="env.range.value"
-        :conversations-path="env.pathOf('conversations')"
-        :documents-path="env.pathOf('documents')"
-        @retry-counts="refreshCounts()"
+      <UsageSkeleton
+        v-else-if="
+          loading.skeleton.value && !(metrics && omissions && delivered)
+        "
       />
+      <BusyRegion
+        v-else-if="metrics && omissions && delivered"
+        v-bind="loading.region.value"
+      >
+        <UsageOverview
+          :metrics="metrics"
+          :omissions="omissions"
+          :delivered="delivered"
+          :caps="env.caps.value"
+          :issue-counts="issueCounts ?? null"
+          :counts-failed="countsError !== undefined && countsError !== null"
+          :range="env.range.value"
+          :conversations-path="env.pathOf('conversations')"
+          :documents-path="env.pathOf('documents')"
+          @retry-counts="refreshCounts()"
+        />
+      </BusyRegion>
     </EnvironmentGate>
   </div>
 </template>

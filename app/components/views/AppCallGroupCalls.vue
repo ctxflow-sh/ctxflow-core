@@ -4,6 +4,8 @@
  * Fetched when the group opens, a page at a time.
  */
 import type { AppCallGroup, AppCallRowsPage } from "#shared/data-views";
+import { Button } from "@/components/ui/button";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import OperationLine from "@/components/views/OperationLine.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 
@@ -15,7 +17,7 @@ const props = defineProps<{
 }>();
 
 const pager = useKeysetPager();
-const { data, error, status } = useFetch<AppCallRowsPage>(
+const { data, error, status, refresh } = useFetch<AppCallRowsPage>(
   () =>
     `/api/environments/${encodeURIComponent(props.environmentId)}/data/app-calls/calls`,
   {
@@ -31,6 +33,8 @@ const { data, error, status } = useFetch<AppCallRowsPage>(
     })),
   },
 );
+/** The skeleton and the pagination spinner wait like every loading part. */
+const loadingLate = useAfterDelay(() => status.value === "pending");
 watch(
   () => props.window,
   () => pager.reset(),
@@ -43,19 +47,22 @@ function older(): void {
 
 <template>
   <div data-testid="app-call-group-calls">
-    <p
+    <div
       v-if="error"
-      class="text-sm text-destructive"
+      class="flex items-center gap-3 text-sm"
       data-testid="app-call-group-error"
     >
-      The calls could not be loaded.
-    </p>
-    <p
-      v-else-if="status === 'pending' && !data"
-      class="text-sm text-muted-foreground"
-    >
-      Loading
-    </p>
+      <span class="text-destructive">The calls could not be loaded.</span>
+      <Button
+        variant="outline"
+        size="sm"
+        data-testid="app-call-group-retry"
+        @click="refresh()"
+      >
+        Try again
+      </Button>
+    </div>
+    <ListSkeleton v-else-if="loadingLate && !data" :rows="3" />
     <template v-else-if="data">
       <ul class="divide-y divide-border/60">
         <OperationLine v-for="c in data.items" :key="c.id" :op="c" show-time />
@@ -65,6 +72,7 @@ function older(): void {
         :shown="data.items.length"
         :has-newer="pager.hasNewer.value"
         :has-older="data.nextCursor !== null"
+        :busy="status === 'pending'"
         noun="calls"
         @newer="pager.newer"
         @older="older"

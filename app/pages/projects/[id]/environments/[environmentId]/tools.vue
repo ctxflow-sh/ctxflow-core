@@ -12,11 +12,14 @@ import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import ToolStatsTable from "@/components/views/ToolStatsTable.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
+import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { rangeText } from "@/lib/range";
@@ -69,20 +72,21 @@ if (
   setFilter({});
 }
 
+const reads = useViewReads("Tools", env, { window: "calls" });
 const {
   data: usersPage,
-  status: usersStatus,
   error: usersError,
   refresh: refreshUsers,
-} = await useFetch<ActionUsersPage>(`/api/environments/${eid}/actions/users`, {
+} = useWindowRead<ActionUsersPage>(reads, {
+  url: `/api/environments/${eid}/actions/users`,
   query: computed(() => ({ ...listRange.value, cursor: users.cursor.value })),
 });
 const {
   data: callsPage,
-  status: callsStatus,
   error: callsError,
   refresh: refreshCalls,
-} = await useFetch<ActionCallPage>(`/api/environments/${eid}/actions/calls`, {
+} = useWindowRead<ActionCallPage>(reads, {
+  url: `/api/environments/${eid}/actions/calls`,
   query: computed(() => ({
     ...listRange.value,
     cursor: calls.cursor.value,
@@ -95,9 +99,11 @@ const {
   data: toolStats,
   error: toolStatsError,
   refresh: refreshToolStats,
-} = await useFetch<ToolStatsPage>(`/api/environments/${eid}/actions/tools`, {
+} = useWindowRead<ToolStatsPage>(reads, {
+  url: `/api/environments/${eid}/actions/tools`,
   query: computed(() => ({ ...env.callWindow.value })),
 });
+const loading = useViewLoading(reads);
 /** The window the per-tool figures cover, as the API applied it. */
 const toolStatsWindow = computed(() =>
   toolStats.value === null || toolStats.value === undefined
@@ -110,6 +116,7 @@ const furtherTools = ref<ToolStatsPage["items"]>([]);
 const toolsNextOffset = ref<number | null>(null);
 const loadingTools = ref(false);
 const toolsMoreFailed = ref(false);
+const loadingToolsLate = useAfterDelay(loadingTools);
 watch(
   toolStats,
   (p) => {
@@ -151,7 +158,7 @@ async function loadMoreTools(): Promise<void> {
 }
 
 /** The summary only comes with the first page of users: later pages keep the one seen. */
-const summary = ref(usersPage.value?.summary ?? null);
+const summary = ref<ActionUsersPage["summary"] | null>(null);
 const requestFetch = useRequestFetch();
 /** A page opened on a later page of users (a reload, a link) has no summary: read it from the first page. */
 async function ensureSummary(): Promise<void> {
@@ -167,15 +174,19 @@ async function ensureSummary(): Promise<void> {
   );
   summary.value = first.summary;
 }
-await ensureSummary();
-watch(usersPage, (p) => {
-  if (p?.summary) summary.value = p.summary;
-  else void ensureSummary();
-});
+watch(
+  usersPage,
+  (p) => {
+    if (p?.summary) summary.value = p.summary;
+    else void ensureSummary();
+  },
+  { immediate: true },
+);
 
 env.refreshWhenReady(refreshUsers, refreshCalls, refreshToolStats);
 /** A new range starts both lists from their newest page. */
 watch(env.rangeKey, () => {
+  if (env.restoring.value) return;
   void router.replace({
     query: withoutParams([...calls.params, ...users.params]),
   });
@@ -216,6 +227,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
     <RangePicker
       :preset="env.rangePreset.value"
       :range="env.range.value"
+      v-bind="loading.picker.value"
       @select="env.setRange"
       @apply="env.setCustomRange"
     />
@@ -226,6 +238,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
     <WindowNote :note="env.callWindowNote.value" />
     <EnvironmentGate
       :state="env.state.value"
+      :loading="loading"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
       :keys="env.keys.value"
@@ -236,6 +249,9 @@ const conversationTo = (row: { conversationRef: string | null }) =>
         what="the actions"
         @retry="retry"
       />
+      <ListSkeleton
+        v-else-if="loading.skeleton.value && !(usersPage && callsPage)"
+      />
       <UnavailableBanner
         v-else-if="callsPage?.unavailable"
         what="Actions per user"
@@ -243,7 +259,10 @@ const conversationTo = (row: { conversationRef: string | null }) =>
         :reason="callsPage.unavailable"
         testid="unavailable-actions"
       />
-      <template v-else-if="usersPage && callsPage">
+      <BusyRegion
+        v-else-if="usersPage && callsPage"
+        v-bind="loading.region.value"
+      >
         <UnavailableBanner
           v-if="usersPage.unavailable"
           class="mb-6"
@@ -292,14 +311,28 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                 data-testid="tool-stats-more"
                 @click="loadMoreTools"
               >
+                <Loader2Icon
+                  v-if="loadingToolsLate"
+                  class="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
                 Show more tools
               </Button>
-              <span
-                v-if="toolsMoreFailed"
-                class="text-destructive"
-                data-testid="tool-stats-more-error"
-                >The tools could not be loaded.</span
-              >
+              <template v-if="toolsMoreFailed">
+                <span
+                  class="text-destructive"
+                  data-testid="tool-stats-more-error"
+                  >The tools could not be loaded.</span
+                >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="tool-stats-more-retry"
+                  @click="loadMoreTools"
+                >
+                  Try again
+                </Button>
+              </template>
             </div>
             <p
               v-if="toolStats.items.length === 0"
@@ -324,6 +357,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
             order="most calls first"
             :has-newer="users.hasNewer.value"
             :has-older="usersPage.nextCursor !== null"
+            :busy="loading.busy.value"
             @newer="users.newer"
             @older="usersPage.nextCursor && users.older(usersPage.nextCursor)"
           />
@@ -365,7 +399,6 @@ const conversationTo = (row: { conversationRef: string | null }) =>
           :rows="callsPage.items"
           :turn-to="turnTo"
           :conversation-to="conversationTo"
-          :class="callsStatus === 'pending' ? 'opacity-60' : ''"
         />
         <p
           v-else-if="callsPage.nextCursor !== null"
@@ -391,11 +424,11 @@ const conversationTo = (row: { conversationRef: string | null }) =>
           noun="tool calls"
           :has-newer="calls.hasNewer.value"
           :has-older="callsPage.nextCursor !== null"
+          :busy="loading.busy.value"
           @newer="calls.newer"
           @older="callsPage.nextCursor && calls.older(callsPage.nextCursor)"
         />
-        <span v-if="usersStatus === 'pending'" class="sr-only">Loading</span>
-      </template>
+      </BusyRegion>
     </EnvironmentGate>
   </div>
 </template>

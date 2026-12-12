@@ -29,6 +29,8 @@ defineProps<{
   page: RecordVersionsPage;
   /** Page above the current one exists. */
   hasNewer?: boolean;
+  /** A page is on its way (the pagination shows it). */
+  busy?: boolean;
 }>();
 defineEmits<{ newer: []; older: [] }>();
 </script>
@@ -110,6 +112,7 @@ defineEmits<{ newer: []; older: [] }>();
     </Table>
     <PaginationBar
       v-if="page.nextCursor !== null || hasNewer"
+      :busy="busy"
       class="border-t border-border px-4 pb-3"
       :shown="page.items.length"
       :has-newer="hasNewer ?? false"

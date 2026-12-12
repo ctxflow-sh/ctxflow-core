@@ -5,6 +5,7 @@
  * states here; an unavailable figure is the API's answer and renders as "n/a" with its reason.
  */
 import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
+import BusyRegion from "@/components/views/BusyRegion.vue";
 import NeverRetrievedView from "@/components/views/NeverRetrieved.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,24 +15,37 @@ const props = defineProps<{
   /** The range, ISO 8601. */
   range: { from: string; to: string };
   rangeKey: string;
+  /** The reads of the page this panel belongs to (its loading state). */
+  reads: ViewReads;
+  /** The page is busy (reads running) and dims the data it already shows. */
+  busy: boolean;
+  dimmed: boolean;
+  /** A range is being put back: the pager keeps its position. */
+  restoring: boolean;
 }>();
 
 const level = ref<NeverRetrievedLevel>("documents");
 const pager = useKeysetPager();
-const { data, error, refresh } = useFetch<NeverRetrieved>(
-  () =>
-    `/api/environments/${encodeURIComponent(props.environmentId)}/data/never-retrieved`,
-  {
-    query: computed(() => ({
-      ...props.range,
-      level: level.value,
-      cursor: pager.cursor.value,
-    })),
+const { data, error, refresh } = useWindowRead<NeverRetrieved>(props.reads, {
+  url: `/api/environments/${encodeURIComponent(props.environmentId)}/data/never-retrieved`,
+  query: computed(() => ({
+    ...props.range,
+    level: level.value,
+    cursor: pager.cursor.value,
+  })),
+});
+props.reads.restorePoint(
+  () => ({ position: pager.snapshot(), level: level.value }),
+  (state) => {
+    level.value = state.level;
+    pager.restore(state.position);
   },
 );
 
 /** A new range or level starts from the first page. */
-watch([() => props.rangeKey, level], () => pager.reset());
+watch([() => props.rangeKey, level], () => {
+  if (!props.restoring) pager.reset();
+});
 function older(): void {
   const next = data.value?.result.value?.page.nextCursor;
   if (next) pager.older(next);
@@ -40,16 +54,18 @@ defineExpose({ refresh });
 </script>
 
 <template>
-  <NeverRetrievedView
-    v-if="data"
-    v-model:level="level"
-    :data="data"
-    :has-newer="pager.hasNewer.value"
-    @newer="pager.newer()"
-    @older="older"
-  >
-    <template #tabs><slot name="tabs" /></template>
-  </NeverRetrievedView>
+  <BusyRegion v-if="data" :busy="busy" :dimmed="dimmed">
+    <NeverRetrievedView
+      v-model:level="level"
+      :data="data"
+      :has-newer="pager.hasNewer.value"
+      :busy="busy"
+      @newer="pager.newer()"
+      @older="older"
+    >
+      <template #tabs><slot name="tabs" /></template>
+    </NeverRetrievedView>
+  </BusyRegion>
   <div v-else class="flex flex-col gap-4">
     <slot name="tabs" />
     <ViewError

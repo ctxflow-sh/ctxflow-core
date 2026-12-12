@@ -1,3 +1,9 @@
+/** Where a keyset pager stands: the cursor of the page and the cursors that led to it. */
+export interface KeysetPosition {
+  cursor: string | undefined;
+  trail: (string | undefined)[];
+}
+
 /**
  * Newer / older navigation over a keyset (cursor) API: the cursor of the current page and the
  * cursors that led to it. `reset` goes back to the newest page (use it when a filter changes).
@@ -22,5 +28,14 @@ export function useKeysetPager() {
   }
   const hasNewer = computed(() => trail.value.length > 0);
 
-  return { cursor, hasNewer, older, newer, reset };
+  /** The position of the pager, to come back to it with `restore`. */
+  function snapshot(): KeysetPosition {
+    return { cursor: cursor.value, trail: [...trail.value] };
+  }
+  function restore(position: KeysetPosition): void {
+    cursor.value = position.cursor;
+    trail.value = [...position.trail];
+  }
+
+  return { cursor, hasNewer, older, newer, reset, snapshot, restore };
 }
