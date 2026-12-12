@@ -46,9 +46,10 @@ import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import {
   decodeCountCursor,
-  decodeJsonCursor,
+  decodeTimeCursor,
   encodeCountCursor,
-  validCursorTime,
+  encodeTimeCursor,
+  keysetAfter,
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import {
@@ -506,12 +507,8 @@ function isSide(side: string): side is ActionSide {
 
 /** The keyset position `[received_at text, span ref]` of the last call of a page (ref `""`: the end of a scanned range); throws 400 on any other cursor. */
 function decodeCallsCursor(cursor: string): { time: string; ref: string } {
-  const [time, ref] = decodeJsonCursor(cursor);
-  if (
-    typeof time !== "string" ||
-    !validCursorTime(time) ||
-    typeof ref !== "string"
-  ) {
+  const { time, key: ref } = decodeTimeCursor(cursor);
+  if (typeof ref !== "string") {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
   }
   // An empty ref is the boundary after a scanned range: every row strictly older than `time`.
@@ -759,8 +756,7 @@ function nextCallsCursor(
   last: { received_at: string; span_ref: string } | null,
   resume: KeysetPosition | null,
 ): string | null {
-  const cursorOf = (time: string, ref: string): string =>
-    Buffer.from(JSON.stringify([time, ref])).toString("base64url");
+  const cursorOf = encodeTimeCursor;
   if (last !== null) return cursorOf(last.received_at, last.span_ref);
   return resume === null ? null : cursorOf(resume.time, resume.ref);
 }
@@ -1008,7 +1004,11 @@ export async function listActionCalls(
     ...(at === null
       ? []
       : [
-          sql`(${span.receivedAt} < ${at.time}::timestamptz or (${span.receivedAt} = ${at.time}::timestamptz and ${span.spanRef} < ${at.ref}))`,
+          keysetAfter(
+            [sql`${span.receivedAt}`, sql`${span.spanRef}`],
+            [sql`${at.time}::timestamptz`, sql`${at.ref}`],
+            "desc",
+          ),
         ]),
     ...(query.agent === undefined
       ? []

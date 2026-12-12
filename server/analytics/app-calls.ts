@@ -26,7 +26,14 @@ import type {
 import { MAX_APP_CALL_GROUPS } from "#shared/data-views";
 import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { decodeCursor, encodeCursor } from "../utils/page";
+import {
+  decodeCursor,
+  decodeJsonCursor,
+  decodeTimeCursor,
+  encodeTimeCursor,
+  keysetAfter,
+  validCursorTime,
+} from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { activityPredicate, latestVersionOf } from "../trace/sql";
 import { inChain, spanWindowFilters } from "./slice";
@@ -183,6 +190,28 @@ const latestIds = (narrowed: SQL): SQL => {
 };
 
 /**
+ * The keyset position of a calls page: the arrival as Postgres prints it (microseconds) and the span id.
+ * A cursor of the old format (`ISO time|id`, milliseconds) is still read, so a page that was open at a
+ * deploy goes on.
+ */
+function decodeRowsCursor(cursor: string): { time: string; id: number } {
+  const [first] = decodeJsonCursor(cursor);
+  if (first === undefined) {
+    const old = decodeCursor(cursor, true);
+    const time = old.time?.toISOString().replace("T", " ").replace("Z", "+00");
+    if (time === undefined || !validCursorTime(time)) {
+      throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    }
+    return { time, id: old.id };
+  }
+  const { time, key } = decodeTimeCursor(cursor);
+  if (typeof key !== "number" || !Number.isSafeInteger(key) || key <= 0) {
+    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+  }
+  return { time, id: key };
+}
+
+/**
  * The calls of one group, newest first (keyset on arrival, id). A paired MCP call is one row: its
  * server span is merged into the client one (`operationViews`), and the HTTP calls inside it are
  * folded under it as its transport. A group of transport (`transport` in the query) no longer
@@ -198,7 +227,7 @@ export async function listAppCallRows(
     return { window, items: [], nextCursor: null };
   }
   const after =
-    query.cursor === undefined ? null : decodeCursor(query.cursor, true);
+    query.cursor === undefined ? null : decodeRowsCursor(query.cursor);
   // Narrow first: the rows of the group in the window, in traces with no agent, LLM or tool span;
   // then their latest version; then the per-row tests of app traffic; then the page.
   const narrowed = and(
@@ -210,21 +239,29 @@ export async function listAppCallRows(
     sql`not exists (select 1 from busy b where b.trace_id = ${span.traceId})`,
   );
   const keyset =
-    after === null || after.time === null
+    after === null
       ? sql`true`
-      : sql`(g.received_at < ${after.time.toISOString()}::timestamptz or (g.received_at = ${after.time.toISOString()}::timestamptz and g.id < ${after.id}))`;
-  const ids = z.array(z.object({ id: z.coerce.number() })).parse(
-    await tx.execute(sql`
+      : keysetAfter(
+          [sql`g.received_at`, sql`g.id`],
+          [sql`${after.time}::timestamptz`, sql`${after.id}`],
+          "desc",
+        );
+  const ids = z
+    .array(z.object({ id: z.coerce.number(), received_at: z.string() }))
+    .parse(
+      await tx.execute(sql`
         with busy as materialized (${busyTraces(chain, window)}),
         g as (${latestVersionOf(
           sql`select * from span where ${narrowed}`,
           sql`n.id, n.received_at, n.trace_id, n.span_id, n.parent_span_id, n.app_protocol, n.pair_id, n.app_side, n.started_at, n.ended_at`,
         )})
-        select g.id from g
+        select g.id, g.received_at::text as received_at from g
         where ${keyset} and ${appTraffic(chain, "g", true)}
         order by g.received_at desc, g.id desc
         limit ${query.limit + 1}`),
-  );
+    );
+  // The page order is the query's (arrival in microseconds, then id): a Date only holds milliseconds.
+  const rank = new Map(ids.map((r, i) => [r.id, i]));
   const found = (
     ids.length === 0
       ? []
@@ -237,11 +274,10 @@ export async function listAppCallRows(
               ids.map((r) => r.id),
             ),
           )
-  ).sort(
-    (x, y) => y.receivedAt.getTime() - x.receivedAt.getTime() || y.id - x.id,
-  );
+  ).sort((x, y) => (rank.get(x.id) ?? 0) - (rank.get(y.id) ?? 0));
   const page = found.slice(0, query.limit);
   const last = page.at(-1);
+  const lastAt = ids.find((r) => r.id === last?.id)?.received_at;
   const traces = [...new Set(page.map((r) => r.traceId))];
   const pairIds = [
     ...new Set(page.flatMap((r) => (r.pairId === null ? [] : [r.pairId]))),
@@ -312,8 +348,8 @@ export async function listAppCallRows(
     window,
     items,
     nextCursor:
-      found.length > query.limit && last
-        ? encodeCursor(last.receivedAt, last.id)
+      found.length > query.limit && last && lastAt !== undefined
+        ? encodeTimeCursor(lastAt, last.id)
         : null,
   };
 }

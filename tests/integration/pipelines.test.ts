@@ -2154,6 +2154,41 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     expect(detail.steps[0]?.callsTruncated).toBe(false);
   }, 120_000);
 
+  it("the calls of an App call group page through rows that arrive in the same millisecond with no row skipped or repeated", async () => {
+    const tenant = await seedTenant(admin, "pv-calls-us");
+    const cookie = await seedSession(admin, tenant);
+    const total = 9;
+    for (let n = 1; n <= total; n++) {
+      await sendSpans(
+        tenant,
+        httpSpan({ trace: n, span: n, from: 100, to: 300, url: "/v1/same-ms" }),
+      );
+    }
+    // Every row arrives in the same millisecond and differs only in microseconds.
+    await admin`update span set received_at = '2027-01-15 12:00:00.123000+00'::timestamptz + (id % 100) * interval '1 microsecond' where environment_id = ${tenant.environmentId}`;
+    const expected =
+      await admin`select trace_id from span where environment_id = ${tenant.environmentId}`;
+    expect(expected.length).toBe(total);
+    const window = "from=2027-01-15T00:00:00.000Z&to=2027-01-16T00:00:00.000Z";
+    const base = `${api(tenant)}/data/app-calls/calls?${window}&protocol=http&serviceName=svc&host=api.example.test&targetTemplate=${encodeURIComponent("/v1/same-ms")}&limit=2`;
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 2 * total; guard++) {
+      const page: AppCallRowsPage = await getJson<AppCallRowsPage>(
+        server,
+        cookie,
+        cursor === null ? base : `${base}&cursor=${encodeURIComponent(cursor)}`,
+      );
+      seen.push(...page.items.map((i) => i.traceId));
+      cursor = page.nextCursor;
+      if (cursor === null) break;
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect([...seen].sort()).toEqual(
+      expected.map((r) => String(r.trace_id)).sort(),
+    );
+  }, 120_000);
+
   it("the turn of an agent inside a step names its step and run; a tool call carries its span", async () => {
     const tenant = await seedTenant(admin, "pv-turn-step");
     const cookie = await seedSession(admin, tenant);
