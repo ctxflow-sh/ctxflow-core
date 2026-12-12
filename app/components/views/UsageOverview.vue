@@ -164,8 +164,12 @@ const partialIssues = computed(() =>
   ),
 );
 
+/** A figure with something to count: not unavailable, and not a 0 denominator that came with a reason. */
 const measured = (m: MetricResult): boolean =>
-  m.status !== "unavailable" && m.numerator !== null && m.denominator !== null;
+  m.status !== "unavailable" &&
+  m.numerator !== null &&
+  m.denominator !== null &&
+  !(m.denominator === 0 && m.reason !== null);
 const unavailableOf = (
   m: MetricResult,
 ): { reason: string | null } | undefined =>
