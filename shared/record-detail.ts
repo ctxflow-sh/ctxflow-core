@@ -15,7 +15,7 @@ export const MAX_RECORD_READS = 10;
 /**
  * Query of `GET /api/environments/:environmentId/data/record`. `source` is the declared data source
  * (empty: the record has none) and `id` the record id, both as stored: either may hold a `/`.
- * `cursor` and `limit` page the writes.
+ * `cursor` and `limit` page the writes (keyset: the cursor is opaque).
  */
 export const recordDetailQuerySchema = pageQuerySchema.extend({
   source: z.string().max(4096),
@@ -99,12 +99,8 @@ export interface RecordRead {
   version: string | null;
 }
 
-export interface RecordDetail {
-  environmentId: string;
-  /** `<source>/<id>`. */
-  sourceId: string;
-  source: string;
-  id: string;
+/** The facts of a record and its latest reads: computed on the first page of the writes only. */
+export interface RecordSummary {
   /** Version of the newest write; null when there is none or it named no version. */
   latestVersion: string | null;
   /** ISO 8601 of the newest write; null when the record was only read. */
@@ -112,6 +108,16 @@ export interface RecordDetail {
   /** ISO 8601 of the newest turn that read it; null when it was only written. */
   lastReadAt: string | null;
   writeCount: number;
-  versions: { items: RecordWrite[]; nextCursor: string | null };
   reads: { total: number; items: RecordRead[] };
+}
+
+export interface RecordDetail {
+  environmentId: string;
+  /** `<source>/<id>`. */
+  sourceId: string;
+  source: string;
+  id: string;
+  /** The facts and reads of the record; null on every page after the first (the page keeps the first one). */
+  summary: RecordSummary | null;
+  versions: { items: RecordWrite[]; nextCursor: string | null };
 }

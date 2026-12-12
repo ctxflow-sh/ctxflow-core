@@ -14,6 +14,7 @@ import { z } from "zod";
 import {
   MAX_RECORD_READS,
   type RecordDetail,
+  type RecordSummary,
   type RecordDetailQuery,
   type RecordRead,
   type RecordWrite,
@@ -23,7 +24,7 @@ import {
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
-import { nextOffsetCursor, offsetPosition } from "./data-views";
+import { decodeTimeCursor, encodeTimeCursor, keysetAfter } from "../utils/page";
 import { chainFilter, latestSpan } from "../trace/sql";
 import { isoSql, recordWrites } from "./index-events";
 import { MAX_TRACES_PER_LOAD, labelTraces } from "./trace-labels";
@@ -41,6 +42,9 @@ const writeRow = z.object({
   written_at: z.string(),
   trace_id: z.string(),
   span_id: z.string(),
+  at: z.string(),
+  id: z.coerce.number(),
+  pos: z.number().int(),
 });
 
 const summaryRow = z.object({
@@ -179,35 +183,44 @@ async function turnsOf(
   return out;
 }
 
-/**
- * One record by its data source (`""` for none) and id: its latest facts, a page of its writes
- * newest first and the turns that read it. `null` when nothing wrote or read it.
- */
-export async function readRecordDetail(
+/** The keyset position of a writes page: the write time as Postgres prints it (microseconds), the span row and its ref. */
+function decodeWritesCursor(cursor: string): {
+  time: string;
+  id: number;
+  pos: number;
+} {
+  const { time, key } = decodeTimeCursor(cursor);
+  const [id, pos] = typeof key === "string" ? key.split(".").map(Number) : [];
+  if (
+    id === undefined ||
+    pos === undefined ||
+    !Number.isSafeInteger(id) ||
+    id <= 0 ||
+    !Number.isSafeInteger(pos) ||
+    pos < 0
+  ) {
+    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+  }
+  return { time, id, pos };
+}
+
+/** The facts of the record and the turns that read it (first page only). */
+async function readSummary(
   tx: TenantTx,
   chain: LedgerContext,
-  query: RecordDetailQuery,
-): Promise<RecordDetail | null> {
-  const { asOf, offset } = offsetPosition(query.cursor);
-  const asOfIso = asOf.toISOString();
-  const source = query.source === "" ? null : query.source;
-  const sourceId = source === null ? query.id : `${source}/${query.id}`;
-  const writes = recordWrites(chain, { sourceId });
-  const [summary, writeRows, readRows] = await Promise.all([
+  sourceId: string,
+  source: string | null,
+): Promise<{
+  head: z.infer<typeof summaryRow>;
+  reads: z.infer<typeof readRow>[];
+}> {
+  const [summary, readRows] = await Promise.all([
     tx.execute(sql`
       select count(*)::int as writes,
-             (array_agg(se.version order by se.observed_at desc, se.seq desc))[1] as last_version,
+             (array_agg(se.version order by se.observed_at desc, se.id desc, se.pos desc))[1] as last_version,
              ${isoSql("max(se.observed_at)")} as last_written_at
-      from (${writes}) se
+      from (${recordWrites(chain, { sourceId })}) se
       where se.data_source is not distinct from ${source}::text`),
-    tx.execute(sql`
-      select se.version, se.source_name as writer, ${isoSql("se.observed_at")} as written_at,
-             se.trace_id, se.span_id
-      from (${writes}) se
-      where se.data_source is not distinct from ${source}::text
-        and se.observed_at <= ${asOfIso}::timestamptz
-      order by se.observed_at desc, se.seq desc
-      offset ${offset} limit ${query.limit + 1}`),
     tx.execute(sql`
       select (count(*) over ())::int as total, s.trace_id, s.span_id, s.tool_name,
              ${isoSql("s.started_at")} as started_at,
@@ -219,9 +232,56 @@ export async function readRecordDetail(
       order by s.started_at desc nulls last, s.seq desc
       limit ${MAX_RECORD_READS}`),
   ]);
-  const head = summaryRow.parse(summary[0]);
-  const reads = readRows.map((r) => readRow.parse(r));
-  if (head.writes === 0 && reads.length === 0) return null;
+  return {
+    head: summaryRow.parse(summary[0]),
+    reads: readRows.map((r) => readRow.parse(r)),
+  };
+}
+
+/**
+ * One record by its data source (`""` for none) and id: a page of its writes newest first and,
+ * on the first page only, its latest facts and the turns that read it. `null` when nothing wrote
+ * or read it (first page). The writes are paged by keyset on (time, span row, position): the
+ * writes of the record are narrowed by `span_artifact_ref_artifact_idx`, then sorted and cut.
+ */
+export async function readRecordDetail(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: RecordDetailQuery,
+): Promise<RecordDetail | null> {
+  const after =
+    query.cursor === undefined ? null : decodeWritesCursor(query.cursor);
+  const source = query.source === "" ? null : query.source;
+  const sourceId = source === null ? query.id : `${source}/${query.id}`;
+  const afterSql =
+    after === null
+      ? sql``
+      : sql`and ${keysetAfter(
+          [sql`se.observed_at`, sql`se.id`, sql`se.pos`],
+          [
+            sql`${after.time}::timestamptz`,
+            sql`${after.id}`,
+            sql`${after.pos}`,
+          ],
+          "desc",
+        )}`;
+  const [writeRows, first] = await Promise.all([
+    tx.execute(sql`
+      select se.version, se.source_name as writer, ${isoSql("se.observed_at")} as written_at,
+             se.trace_id, se.span_id, se.observed_at::text as at, se.id, se.pos
+      from (${recordWrites(chain, { sourceId })}) se
+      where se.data_source is not distinct from ${source}::text ${afterSql}
+      order by se.observed_at desc, se.id desc, se.pos desc
+      limit ${query.limit + 1}`),
+    after === null
+      ? readSummary(tx, chain, sourceId, source)
+      : Promise.resolve(null),
+  ]);
+  if (first !== null && first.head.writes === 0 && first.reads.length === 0) {
+    return null;
+  }
+  const head = first?.head ?? null;
+  const reads = first?.reads ?? [];
 
   const rows = writeRows.map((r) => writeRow.parse(r));
   const page = rows.slice(0, query.limit);
@@ -301,19 +361,29 @@ export async function readRecordDetail(
           },
         ];
   });
+  const last = page[page.length - 1];
+  const summary: RecordSummary | null =
+    head === null
+      ? null
+      : {
+          latestVersion: head.last_version,
+          lastWrittenAt: head.last_written_at,
+          lastReadAt: recentReads[0]?.readAt ?? null,
+          writeCount: head.writes,
+          reads: { total: reads[0]?.total ?? 0, items: recentReads },
+        };
   return {
     environmentId: chain.environmentId,
     sourceId,
     source: query.source,
     id: query.id,
-    latestVersion: head.last_version,
-    lastWrittenAt: head.last_written_at,
-    lastReadAt: recentReads[0]?.readAt ?? null,
-    writeCount: head.writes,
+    summary,
     versions: {
       items,
-      nextCursor: nextOffsetCursor(rows.length, query.limit, offset, asOf),
+      nextCursor:
+        rows.length > query.limit && last !== undefined
+          ? encodeTimeCursor(last.at, `${last.id}.${last.pos}`)
+          : null,
     },
-    reads: { total: reads[0]?.total ?? 0, items: recentReads },
   };
 }

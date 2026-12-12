@@ -661,7 +661,7 @@ export async function sourceFreshness(
 }
 
 /** Where an offset-paged read starts: the offset and instant of its cursor, else 0 and now. */
-export function offsetPosition(cursor: string | undefined): {
+function offsetPosition(cursor: string | undefined): {
   offset: number;
   asOf: Date;
 } {
@@ -670,7 +670,7 @@ export function offsetPosition(cursor: string | undefined): {
 }
 
 /** Cursor of the next offset page when the query fetched more than `limit` rows; else null. */
-export function nextOffsetCursor(
+function nextOffsetCursor(
   fetched: number,
   limit: number,
   offset: number,

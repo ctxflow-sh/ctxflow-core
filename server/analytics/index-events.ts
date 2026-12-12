@@ -261,7 +261,7 @@ export function sourceEvents(chain: LedgerContext): SQL {
 /**
  * The record writes of the environment, one row per record a `data.write` span wrote (its
  * `span_artifact_ref` outputs of kind `record`, named `<data source>/<record id>`). A write that
- * failed changed nothing. Columns: `seq`, `pos`, `trace_id`, `span_id`, `parent_span_id`,
+ * failed changed nothing. Columns: `id` (the span row), `seq`, `pos`, `trace_id`, `span_id`, `parent_span_id`,
  * `source_name` (the service that wrote), `data_source`, `source_id`, `record_id`, `version`,
  * `observed_at`.
  */
@@ -274,7 +274,7 @@ export function recordWrites(
       ? sql``
       : sql`and r.artifact_ref = ${options.sourceId}`;
   return sql`
-    select sp.seq, r.position as pos, sp.trace_id, sp.span_id, sp.parent_span_id,
+    select sp.id, sp.seq, r.position as pos, sp.trace_id, sp.span_id, sp.parent_span_id,
            coalesce(nullif(sp.service_name, ''), 'pipeline') as source_name,
            sp.obs_data_source as data_source, r.artifact_ref as source_id,
            case when starts_with(r.artifact_ref, sp.obs_data_source || '/')
