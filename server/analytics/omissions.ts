@@ -129,7 +129,12 @@ const countedOmission = (o: Pick<Omission, "confidence">): boolean =>
 
 const agentRetrievesMemo = new MemoKey<boolean>();
 
-/** Whether the agent has a retrieval call in any of its turns (a probe that stops at the first). */
+/**
+ * Whether the agent has a retrieval call in any of its turns (a probe that stops at the first). The
+ * retrieval check is a scalar subquery with `limit 1`, which the planner runs once per turn span of the
+ * agent and stops at the first hit: as an `exists` it joined the turns to the hash of every retrieval
+ * span of the environment first.
+ */
 async function agentRetrieves(
   tx: TenantTx,
   chain: LedgerContext,
@@ -143,9 +148,9 @@ async function agentRetrieves(
       select 1 from span t
       where t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
         and t.environment_id = ${chain.environmentId} and ${agentTurnSpan("t", agent)}
-        and exists (select 1 from span r where r.tenant_id = t.tenant_id and r.project_id = t.project_id
+        and (select 1 from span r where r.tenant_id = t.tenant_id and r.project_id = t.project_id
                       and r.environment_id = t.environment_id and r.trace_id = t.trace_id
-                      and r.tool_kind = 'retrieval')
+                      and r.tool_kind = 'retrieval' limit 1) is not null
       limit 1`);
       return rows.length > 0;
     },
