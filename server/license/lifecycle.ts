@@ -191,7 +191,7 @@ async function renewOnce(
  * renewal token, otherwise renew when due. A failed call closes the retry gate for an hour. Started on
  * demand by `syncLicenseInBackground`, never on a schedule.
  */
-export async function syncLicense(db: Db): Promise<LifecycleResult> {
+async function syncLicense(db: Db): Promise<LifecycleResult> {
   const snapshot = await loadSnapshot(db);
   if (retryGateClosed(snapshot)) {
     const status = statusOf(
