@@ -754,21 +754,28 @@ const keysetAfter = (tail: Candidate, at: string | null): Keyset => ({
   strict: true,
 });
 
-/** A slice is a page read: nested loops stay on, `act` is narrowed to its traces and carries every column the CTEs read, so nothing joins back to `span`. */
+/**
+ * A slice is a page read: `act` is narrowed to its traces and carries every column the CTEs read, so
+ * nothing joins back to `span`. The slice joins CTEs (`turns`, `calls`, `trace_facts`) that the planner
+ * estimates at one row; with nested loops on it scans each CTE once per row of the other (millions of
+ * rows rejected at 30 days, and it never ends on a big slice). Nested loops are off for this statement
+ * only: the joins are hash and merge joins on `trace_id`.
+ */
 async function candidatesOf(
   s: PageScan,
   traces: readonly string[],
   slice: SQL,
   keyset: Keyset | null,
 ): Promise<Candidate[]> {
-  return (
-    await s.tx.execute(sql`
+  const rows = await withoutNestedLoops(s.tx, () =>
+    s.tx.execute(sql`
         with ${windowTurnCtes(s.chain, s.query, traces)}
         select t.trace_id, t.turn_span, t.started_at::text as at from tstat t
         where (${sql.join(s.conditions, sql` or `)})${agentFilter("t", s.query)} and ${slice}${keysetOf(keyset, true)}
         order by t.started_at desc nulls last, t.trace_id desc, coalesce(t.turn_span, '') desc
-        limit 100`)
-  ).map((r) => candidateRow.parse(r));
+        limit 100`),
+  );
+  return rows.map((r) => candidateRow.parse(r));
 }
 
 /** The traces that have an activity span in the slice. */
