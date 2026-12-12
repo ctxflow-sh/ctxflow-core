@@ -42,7 +42,7 @@ function viewerZone(): string {
     : "UTC";
 }
 
-const env = await useEnvironmentView({ defaultRange: "all" });
+const env = await useEnvironmentView();
 useHead({ title: () => `Pipelines · ${env.environmentName} · ctxflow` });
 const eid = encodeURIComponent(env.environmentId);
 const route = useRoute();
@@ -204,7 +204,12 @@ const hasResults = computed(() =>
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader
       title="Pipelines"
       info="Runs of your data pipelines: the steps each ran, what failed, and the turns that received what they produced. A step with no pipeline id is in no run."

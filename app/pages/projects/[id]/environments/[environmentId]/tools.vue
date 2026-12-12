@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView({ defaultRange: "24h" });
+const env = await useEnvironmentView();
 useHead({ title: () => `Tools · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
@@ -41,10 +41,7 @@ const userInput = ref(user.value ?? "");
 watch(user, (v) => (userInput.value = v ?? ""));
 
 /** The range of the lists: the one of the call window, so the figures of the page agree. */
-const listRange = computed(() => ({
-  ...env.range.value,
-  from: env.callWindow.value.from,
-}));
+const listRange = computed(() => ({ ...env.callWindow.value }));
 
 const calls = useUrlCursor("cursor");
 const users = useUrlCursor("ucursor");
@@ -216,7 +213,12 @@ const conversationTo = (row: { conversationRef: string | null }) =>
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader
       title="Tools"
       info="Tool calls made on behalf of each end user. Identity is the user id as the agent sent it; it is not verified."

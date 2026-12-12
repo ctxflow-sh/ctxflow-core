@@ -6,7 +6,7 @@ import { CATALOG_TABS, type CatalogTab } from "@/lib/catalog-tabs";
 const props = defineProps<{
   /** The open tab. */
   current: CatalogTab;
-  /** Query of the page (the `?from=&to=` range) kept when the tab changes. */
+  /** Query of the page (the range) kept when the tab changes. */
   query?: Record<string, unknown>;
 }>();
 

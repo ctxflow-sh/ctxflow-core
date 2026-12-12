@@ -11,7 +11,7 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
 import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView({ defaultRange: "24h" });
+const env = await useEnvironmentView();
 useHead({ title: () => `App calls · ${env.environmentName} · ctxflow` });
 
 const {
@@ -74,7 +74,12 @@ async function loadMore(): Promise<void> {
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader
       title="App calls"
       info="HTTP, database and MCP calls your app made outside the turns of the agent, grouped by service, host and route."

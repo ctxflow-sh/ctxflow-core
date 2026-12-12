@@ -11,8 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 const props = defineProps<{
   environmentId: string;
-  /** The `?from=&to=` range, ISO 8601. */
-  range: { from?: string; to?: string };
+  /** The range, ISO 8601. */
+  range: { from: string; to: string };
   rangeKey: string;
 }>();
 

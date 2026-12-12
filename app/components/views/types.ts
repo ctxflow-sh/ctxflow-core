@@ -10,11 +10,7 @@ export interface ConversationFilters {
   principalRef: string;
   /** `AgentRef.id` of the agent; null for all. */
   agentId: string | null;
-  /** `YYYY-MM-DD`, inclusive; empty for no bound. */
-  from: string;
-  /** `YYYY-MM-DD`, inclusive; empty for no bound. */
-  to: string;
-  /** Whether the dates bound the first time the conversation was seen or any activity in it. */
+  /** Whether the range of the page bounds the first time the conversation was seen or any activity in it. */
   dateMode: "started" | "active";
   /** The Issues chip on (`?issue=`); null for all conversations. */
   issue: IssueSlug | null;

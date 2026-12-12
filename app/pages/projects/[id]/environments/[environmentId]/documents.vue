@@ -8,6 +8,7 @@ import NeverRetrievedPanel from "@/components/views/NeverRetrievedPanel.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import ViewError from "@/components/views/ViewError.vue";
+import RangePicker from "@/components/app/RangePicker.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { catalogTabOf } from "@/lib/catalog-tabs";
 import { errorMessage } from "@/lib/errors";
@@ -124,6 +125,12 @@ function changePage(move: () => void): void {
 
 <template>
   <div class="mx-auto max-w-6xl">
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader
       title="Documents"
       info="Which documents and chunks the agent was handed, and how often."

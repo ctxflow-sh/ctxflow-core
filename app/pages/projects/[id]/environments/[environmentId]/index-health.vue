@@ -4,6 +4,7 @@ import type { IndexHealth as IndexHealthData } from "#shared/data-views";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import IndexHealth from "@/components/views/IndexHealth.vue";
 import ViewError from "@/components/views/ViewError.vue";
+import RangePicker from "@/components/app/RangePicker.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const env = await useEnvironmentView();
@@ -22,6 +23,12 @@ env.refreshWhenReady(refresh);
 
 <template>
   <div class="mx-auto max-w-6xl">
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader title="Index" />
     <EnvironmentGate
       :state="env.state.value"

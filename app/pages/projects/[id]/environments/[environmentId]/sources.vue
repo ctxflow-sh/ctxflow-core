@@ -4,6 +4,7 @@ import type { SourceFreshness as SourceFreshnessData } from "#shared/data-views"
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import SourceFreshness from "@/components/views/SourceFreshness.vue";
 import ViewError from "@/components/views/ViewError.vue";
+import RangePicker from "@/components/app/RangePicker.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const env = await useEnvironmentView();
@@ -32,6 +33,12 @@ function older(): void {
 
 <template>
   <div class="mx-auto max-w-6xl">
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader title="Sources" />
     <EnvironmentGate
       :state="env.state.value"

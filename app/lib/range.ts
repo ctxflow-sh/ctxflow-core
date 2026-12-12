@@ -75,7 +75,7 @@ function isDayStart(value: string): boolean {
 }
 
 /** A time bound: neither a `YYYY-MM-DD` day nor the instant a day starts in the viewer's zone. */
-export function isTimeBound(value: string): boolean {
+function isTimeBound(value: string): boolean {
   return value !== "" && !isDay(value) && !isDayStart(value);
 }
 
@@ -97,7 +97,7 @@ export type BoundRole = "from" | "to";
  * The ISO instant the API applies for a bound: a day `from` is the start of that day in the viewer's
  * zone, a day `to` the start of the next one; a time goes as it is.
  */
-export function instantOf(value: string, role: BoundRole): string {
+function instantOf(value: string, role: BoundRole): string {
   if (!isDay(value)) return value;
   return startOfDay(role === "to" ? nextDay(value) : value);
 }
@@ -174,51 +174,58 @@ export function toLocalInput(value: string, role: BoundRole): string {
   return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}`;
 }
 
-/** The ISO (UTC) bound of a `datetime-local` value read in the viewer's zone; "" for an empty or invalid input. */
-export function fromLocalInput(value: string): string {
-  if (value === "") return "";
-  const at = new Date(isLocalZone() ? value : `${value}:00Z`);
-  return Number.isNaN(at.getTime())
-    ? ""
-    : at.toISOString().replace(".000Z", "Z");
-}
-
-/** Ranges of the range picker: the last 24 hours, 7 or 30 days, or all time (no bounds). */
-export const RANGE_PRESETS = ["24h", "7d", "30d", "all"] as const;
+/** Ranges of the range picker: the last 7, 30, 60 or 90 days. */
+export const RANGE_PRESETS = ["7d", "30d", "60d", "90d"] as const;
 export type RangePreset = (typeof RANGE_PRESETS)[number];
+
+/** The preset every view starts with. */
+export const DEFAULT_RANGE_PRESET: RangePreset = "30d";
 
 /** Label of each preset in the picker. */
 export const RANGE_PRESET_LABEL: Record<RangePreset, string> = {
-  "24h": "24 h",
   "7d": "7 d",
   "30d": "30 d",
-  all: "All time",
+  "60d": "60 d",
+  "90d": "90 d",
 };
 
-const PRESET_MS: Record<RangePreset, number | null> = {
-  "24h": 86_400_000,
+/** Longer name of each preset, for the picker list. */
+export const RANGE_PRESET_NAME: Record<RangePreset, string> = {
+  "7d": "7 days",
+  "30d": "30 days",
+  "60d": "2 months",
+  "90d": "3 months",
+};
+
+const PRESET_MS: Record<RangePreset, number> = {
   "7d": 7 * 86_400_000,
   "30d": 30 * 86_400_000,
-  all: null,
+  "60d": 60 * 86_400_000,
+  "90d": 90 * 86_400_000,
 };
 
-/** The preset `value` names; null when it names none. */
+/** The preset `value` names; null when it names none (an old `all` or `24h` included). */
 export function rangePresetOf(value: unknown): RangePreset | null {
   return RANGE_PRESETS.find((p) => p === value) ?? null;
 }
 
-/** Length of a preset in ms; null for all time. */
-export function presetMs(preset: RangePreset): number | null {
+/** Length of a preset in ms. */
+export function presetMs(preset: RangePreset): number {
   return PRESET_MS[preset];
 }
 
-/** `from` of a preset counted back from `anchorMs` (ISO 8601); undefined for all time. */
-export function presetFrom(
-  preset: RangePreset,
-  anchorMs: number,
-): string | undefined {
-  const ms = PRESET_MS[preset];
-  return ms === null ? undefined : new Date(anchorMs - ms).toISOString();
+/** `from` of a preset counted back from `anchorMs` (ISO 8601). */
+export function presetFrom(preset: RangePreset, anchorMs: number): string {
+  return new Date(anchorMs - PRESET_MS[preset]).toISOString();
+}
+
+/** Number of calendar days from the day `from` to the day `to`, both included (`YYYY-MM-DD`); 0 when not a valid range. */
+export function dayCount(from: string, to: string): number {
+  if (!isDay(from) || !isDay(to)) return 0;
+  const days =
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+    86_400_000;
+  return days < 0 ? 0 : days + 1;
 }
 
 /** The applied range of a data view as people read it, in the viewer's zone; the server label when it has no bounds. */

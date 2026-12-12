@@ -66,19 +66,22 @@ async function retry(): Promise<void> {
   ]);
 }
 
-/** The applied range: the bounds the query gave, else "All time". */
+/** The applied range, as the server answered it. */
 const rangeLabel = computed(() => {
-  const r = metrics.value?.range;
-  if (!r || (r.from === null && r.to === null)) return "All time";
-  const from = r.from === null ? "start" : formatDateTime(r.from);
-  const to = r.to === null ? "now" : formatDateTime(r.to);
-  return `${from} to ${to}`;
+  const from = metrics.value?.range.from ?? env.range.value.from;
+  const to = metrics.value?.range.to ?? env.range.value.to;
+  return `${formatDateTime(from)} to ${formatDateTime(to)}`;
 });
 </script>
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader title="Usage">
       <Badge variant="outline" data-testid="usage-range">{{
         rangeLabel

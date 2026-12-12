@@ -11,7 +11,7 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
 import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView({ defaultRange: "24h" });
+const env = await useEnvironmentView();
 useHead({ title: () => `Records · ${env.environmentName} · ctxflow` });
 
 const {
@@ -50,7 +50,12 @@ function olderVersions(): void {
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader title="Records" />
     <WindowNote :note="env.callWindowNote.value" />
     <EnvironmentGate

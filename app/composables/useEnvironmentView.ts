@@ -7,9 +7,10 @@ import {
 } from "#shared/capabilities";
 import { errorStatus, isNotFound } from "@/lib/errors";
 import {
+  DEFAULT_RANGE_PRESET,
+  fromDateInput,
   isoBound,
   presetFrom,
-  presetMs,
   rangePresetOf,
   type RangePreset,
 } from "@/lib/range";
@@ -29,15 +30,10 @@ export type EnvironmentState = "empty" | "waiting" | "ready";
 /**
  * Context of an environment-scoped data view (`/projects/:id/environments/:environmentId/...`):
  * route ids, the environment, its signals (views say what is missing instead of showing zeros),
- * the empty / waiting state and the optional `?from=&to=` range. Throws a 404 for an environment
+ * the empty / waiting state and the range (`?range=`, or `?from=&to=`). Throws a 404 for an environment
  * that is not in the caller's project.
  */
-export async function useEnvironmentView(
-  options: {
-    /** Range when neither the URL nor the user's last pick says one (most views: all time). */
-    defaultRange?: RangePreset;
-  } = {},
-) {
+export async function useEnvironmentView() {
   const route = useRoute();
   // The effect scope of the page is lost after the first await: keep it for what must die with the page.
   const scope = getCurrentScope();
@@ -52,7 +48,17 @@ export async function useEnvironmentView(
     sameSite: "lax",
     maxAge: 60 * 60 * 24 * 365,
   });
-  const rangeAnchor = useState("range-anchor", () => floorToMinute(Date.now()));
+  // The server render and the first client render share one anchor (the same slice). Each
+  // instance then keeps its own: a client navigation reads up to now, and the page it leaves, which
+  // stays mounted until the new one is ready, never sees its range change.
+  const sharedAnchor = useState("range-anchor", () =>
+    floorToMinute(Date.now()),
+  );
+  const rangeAnchor = ref(
+    import.meta.server || useNuxtApp().isHydrating
+      ? sharedAnchor.value
+      : floorToMinute(Date.now()),
+  );
 
   // All the fetches start before the first await: Nuxt loses its context after one in a composable.
   const [
@@ -152,55 +158,64 @@ export async function useEnvironmentView(
   function refreshWhenReady(...refreshers: (() => Promise<unknown>)[]): void {
     watch(state, (now, before) => {
       if (now === "ready" && before !== "ready") {
-        void Promise.all(refreshers.map((r) => r()));
+        // The first data is newer than the range the page asked for: move its end to now. That
+        // refetches every read whose query follows the range; when the range did not move (a
+        // custom one), the refreshers do it.
+        const before = rangeKey.value;
+        rangeAnchor.value = floorToMinute(Date.now());
+        if (rangeKey.value === before) {
+          void Promise.all(refreshers.map((r) => r()));
+        }
       }
     });
   }
 
-  /** `?from=&to=` of the URL when valid and not empty (a drill-down or hand-made range). */
-  const explicit = computed(() => {
+  /** `?from=&to=` of the URL when both are valid and in order (a custom range); null otherwise. */
+  const explicit = computed<{ from: string; to: string } | null>(() => {
     const from = isoBound(
       typeof route.query.from === "string" ? route.query.from : undefined,
     );
     const to = isoBound(
       typeof route.query.to === "string" ? route.query.to : undefined,
     );
-    // An invalid bound, or a range that is empty, is ignored: the API would answer 400.
+    // A half range, an invalid bound or an empty range is ignored: the API would answer 400.
     return from !== undefined &&
       to !== undefined &&
-      Date.parse(from) >= Date.parse(to)
-      ? { from: undefined, to: undefined }
-      : { from, to };
+      Date.parse(from) < Date.parse(to)
+      ? { from, to }
+      : null;
   });
   /**
    * The range picker: `?from&to` win (`custom`), else `?range=`, else the one the user picked last
-   * (cookie), else the page default.
+   * (cookie), else 30 days. A value that is not a preset (an old `all` or `24h`) counts as none.
    */
   const rangePreset = computed<RangePreset | "custom">(() => {
-    const e = explicit.value;
-    if (e.from !== undefined || e.to !== undefined) return "custom";
+    if (explicit.value !== null) return "custom";
     return (
       rangePresetOf(route.query.range) ??
       rangePresetOf(rangeCookie.value) ??
-      options.defaultRange ??
-      "all"
+      DEFAULT_RANGE_PRESET
     );
   });
-  /** Optional `from` / `to` of the page, ISO 8601, passed to the API as the slice. */
-  const range = computed(() => {
-    const preset = rangePreset.value;
-    return preset === "custom"
-      ? explicit.value
-      : { from: presetFrom(preset, rangeAnchor.value), to: undefined };
+  /** `from` and `to` of the page, ISO 8601, passed to the API as the slice: a preset ends at the anchor. */
+  const range = computed<{ from: string; to: string }>(() => {
+    if (explicit.value !== null) return explicit.value;
+    const preset = rangePresetOf(rangePreset.value) ?? DEFAULT_RANGE_PRESET;
+    // The end of the anchor's minute, so what arrived in that minute is inside the range; the
+    // preset lasts exactly its length.
+    const end = rangeAnchor.value + 60_000;
+    return {
+      from: presetFrom(preset, end),
+      to: new Date(end).toISOString(),
+    };
   });
 
-  /** Picks a preset: remembered for the next visits and written in the URL (cursors reset). */
-  async function setRange(preset: RangePreset): Promise<void> {
-    rangeCookie.value = preset;
-    rangeAnchor.value = floorToMinute(Date.now());
-    const query = Object.fromEntries(
+  /** The URL query without the range, the cursors and the trails: what a new range starts from. */
+  function queryWithoutRange(): Record<string, unknown> {
+    return Object.fromEntries(
       Object.entries(route.query).filter(
         ([key]) =>
+          key !== "range" &&
           key !== "from" &&
           key !== "to" &&
           key !== "cursor" &&
@@ -208,51 +223,46 @@ export async function useEnvironmentView(
           !key.endsWith("cursor"),
       ),
     );
-    await navigateTo({ query: { ...query, range: preset } });
+  }
+
+  /** Picks a preset: remembered for the next visits and written in the URL (cursors reset). */
+  async function setRange(preset: RangePreset): Promise<void> {
+    rangeCookie.value = preset;
+    rangeAnchor.value = floorToMinute(Date.now());
+    await navigateTo({ query: { ...queryWithoutRange(), range: preset } });
+  }
+
+  /**
+   * Picks a custom range of whole days, `YYYY-MM-DD` both (the last day is included): written as
+   * `?from&to` in the URL (cursors reset). Not remembered: the cookie keeps presets only.
+   */
+  async function setCustomRange(fromDay: string, toDay: string): Promise<void> {
+    const from = fromDateInput(fromDay, "from");
+    const to = fromDateInput(toDay, "to");
+    if (from === "" || to === "") return;
+    await navigateTo({ query: { ...queryWithoutRange(), from, to } });
   }
 
   /**
    * The range as the `from` and `to` the call views require: both bounds, at most 30 days
-   * apart. A preset ends now; all time, and a custom range that is longer, keep the last 30 days
-   * before their end.
+   * apart. A range that is longer keeps the last 30 days before its end.
    */
   const callWindow = computed(() => {
-    const preset = rangePreset.value;
-    const custom = preset === "custom" ? explicit.value : null;
-    const to = custom?.to ?? new Date(rangeAnchor.value).toISOString();
-    const ms = Math.min(
-      preset === "custom" ? MAX_WINDOW_MS : (presetMs(preset) ?? MAX_WINDOW_MS),
-      MAX_WINDOW_MS,
-    );
-    const floor = new Date(Date.parse(to) - ms).toISOString();
-    const from =
-      custom?.from !== undefined && Date.parse(custom.from) > Date.parse(floor)
-        ? custom.from
-        : floor;
-    return { from, to };
+    const { from, to } = range.value;
+    const floor = new Date(Date.parse(to) - MAX_WINDOW_MS).toISOString();
+    return { from: Date.parse(from) > Date.parse(floor) ? from : floor, to };
   });
 
-  /**
-   * Says it when `callWindow` cut the range the user asked for: all time, or a custom range
-   * longer than 30 days (an open end counts as longer). Null when the window is the range.
-   */
+  /** Says it when `callWindow` cut the range the user asked for (longer than 30 days); null otherwise. */
   const callWindowNote = computed<string | null>(() => {
-    const preset = rangePreset.value;
-    if (preset === "all") {
-      return "All time shows the last 30 days: the call views keep a window of 30 days at most.";
-    }
-    if (preset !== "custom") return null;
-    const { from, to } = explicit.value;
-    const end = to === undefined ? rangeAnchor.value : Date.parse(to);
-    return from === undefined || end - Date.parse(from) > MAX_WINDOW_MS
+    const { from, to } = range.value;
+    return Date.parse(to) - Date.parse(from) > MAX_WINDOW_MS
       ? "This range is longer than 30 days: the call views show the last 30 days of it."
       : null;
   });
 
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
-  const rangeKey = computed(
-    () => `${range.value.from ?? ""}|${range.value.to ?? ""}`,
-  );
+  const rangeKey = computed(() => `${range.value.from}|${range.value.to}`);
 
   return {
     projectId,
@@ -279,6 +289,7 @@ export async function useEnvironmentView(
     /** The picker's current choice; `custom` for a `?from&to` range. */
     rangePreset,
     setRange,
+    setCustomRange,
     /** True when every signal in `needs` is present. */
     has: (needs: readonly SignalId[]) => hasSignals(capabilities.value, needs),
     /** Signals of `needs` the environment lacks, with the integration that unlocks each. */

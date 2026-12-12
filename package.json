@@ -30,6 +30,7 @@
     "proto:compile": "pbjs -t static-module -w es6 --no-create --no-verify --no-delimited -o server/ingest/otlp.generated.js server/ingest/otlp.proto && pbts -o server/ingest/otlp.generated.d.ts server/ingest/otlp.generated.js"
   },
   "dependencies": {
+    "@internationalized/date": "^3.12.4",
     "@lucide/vue": "^1.77.0",
     "@tailwindcss/vite": "^4.3.5",
     "@vueuse/core": "^15.0.0",
