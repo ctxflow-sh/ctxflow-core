@@ -1,7 +1,6 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { limitCounter, usageCounter } from "../db/schema";
-import type { LedgerContext } from "../ledger";
-import { withTenant, type TenantTx } from "../utils/tenant";
+import { withTenant } from "../utils/tenant";
 import {
   nextUtcMonthStart,
   utcMonthStart,
@@ -9,34 +8,7 @@ import {
 } from "#shared/limits";
 import { getOrgLimit, orgEntitlements } from "../entitlements/resolve";
 import { logLine } from "../log";
-
-/** `YYYY-MM-DD` of a UTC instant, the value of a `date` column. */
-const dateOf = (at: Date): string => at.toISOString().slice(0, 10);
-
-/**
- * Adds `spans` to the month counter of a chain. Call it inside the append transaction, after the
- * head row is locked: the counter row is per environment, so the chain lock already serializes
- * its writers and the upsert adds no contention.
- */
-export async function countSpans(
-  tx: TenantTx,
-  ctx: LedgerContext,
-  at: Date,
-  spans: number,
-): Promise<void> {
-  await tx
-    .insert(usageCounter)
-    .values({ ...ctx, month: dateOf(utcMonthStart(at)), spans })
-    .onConflictDoUpdate({
-      target: [
-        usageCounter.tenantId,
-        usageCounter.projectId,
-        usageCounter.environmentId,
-        usageCounter.month,
-      ],
-      set: { spans: sql`${usageCounter.spans} + excluded.spans` },
-    });
-}
+import { dateOf } from "./counters";
 
 /** Spans an organization ingested in the UTC month of `at` (sum of its environment counters). */
 export function monthSpans(tenantId: string, at: Date): Promise<number> {
