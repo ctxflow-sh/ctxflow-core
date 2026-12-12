@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SignalUnlock } from "./data-views";
 
-/** Signals of core-architecture §2.5, in order. Single source: the `signal_kind` DB enum is built from it. */
+/** Signals, in order. Single source of the signal ids. */
 export const SIGNALS = [
   "S1",
   "S2",
@@ -17,17 +17,14 @@ export const SIGNALS = [
 ] as const;
 export type SignalId = (typeof SIGNALS)[number];
 
-/** Signals the normalizer derives from the canonical rows. */
-export const DERIVED_SIGNALS = ["S1", "S2", "S3", "S4", "S5", "S6"] as const;
-
-/** What each signal is and the integration that unlocks it (core-architecture §2.5). */
+/** What each signal is and the integration that unlocks it. */
 export const SIGNAL_CATALOG: Record<
   SignalId,
   {
     name: string;
     /** The integration that unlocks it; for a signal this version does not collect, the release that brings it. */
     unlockedBy: string;
-    /** False when this version of the core never records the signal (S7, S8, S11). */
+    /** False when this version of the core never records the signal. */
     collected: boolean;
   }
 > = {
@@ -56,7 +53,7 @@ export const SIGNAL_CATALOG: Record<
   S5: {
     collected: true,
     name: "Item metadata",
-    unlockedBy: "document.metadata on the retriever spans (C1 keys)",
+    unlockedBy: "document.metadata on the retriever spans (the source_id keys)",
   },
   S6: {
     collected: true,
@@ -74,13 +71,13 @@ export const SIGNAL_CATALOG: Record<
     collected: false,
     name: "Ingestion",
     unlockedBy:
-      "Not collected by this version as a signal of its own: the ingest.* spans of the ctxflow SDK count as index writes (S9) and source reads (S10)",
+      "Not collected by this version as a signal of its own: the ingest.* spans of the ctxflow SDK count as index writes and source reads",
   },
   S9: {
     collected: true,
     name: "Index writes",
     unlockedBy:
-      "ingest.upsert spans of the ctxflow SDK in your ingestion (chunk ids, C1, text hashes). An ingest.* span is a step with a known name; a generic step (ctxflow.step.name) does not count: it records derivation, not the state of an index",
+      "ingest.upsert spans of the ctxflow SDK in your ingestion (chunk ids, source ids, text hashes). An ingest.* span is a step with a known name; a generic step (ctxflow.step.name) does not count: it records derivation, not the state of an index",
   },
   S10: {
     collected: true,
@@ -92,7 +89,7 @@ export const SIGNAL_CATALOG: Record<
     collected: false,
     name: "Target system",
     unlockedBy:
-      "Not collected by this version: the target-system audit connector arrives with M16",
+      "Not collected by this version: there is no target-system connector",
   },
 };
 
@@ -108,9 +105,9 @@ interface SignalCoverage {
 }
 
 /**
- * `active`: arriving. `stopped`: S2-S6 seen, then silent while turns (S1) keep arriving (the last
+ * `active`: arriving. `stopped`: S2-S6 seen, then silent while turns keep arriving (the last
  * time it was seen is over 7 days before the last turn). `never_seen`: collected, never arrived.
- * `not_collected`: this version of the core never records it (S7, S8, S11).
+ * `not_collected`: this version of the core never records it.
  */
 export type SignalState = "active" | "stopped" | "never_seen" | "not_collected";
 
@@ -151,15 +148,15 @@ export interface SignalCapability {
 }
 
 /**
- * Why the ingest left an attribute out instead of rejecting the request (ADR-015): `unknown_key`, a
+ * Why the ingest left an attribute out instead of rejecting the request: `unknown_key`, a
  * `ctxflow.*` key this core does not know (an SDK newer than the core); `over_limit`, past a limit
- * of the ingest (attributes per list, key length, value size, array length).
+ * of the ingest (attributes per list, key length, value size, array length), or a URL attribute whose value is not a string.
  */
 export const IGNORED_ATTRIBUTE_REASONS = ["unknown_key", "over_limit"] as const;
 export type IgnoredAttributeReason = (typeof IGNORED_ATTRIBUTE_REASONS)[number];
 
 /**
- * Limits of the ingest past which an attribute is left out (ADR-015): attributes per list (span,
+ * Limits of the ingest past which an attribute is left out: attributes per list (span,
  * event, link, resource, scope; the OTel SDK default), characters of a key, characters of a string
  * of a value the ledger keeps, items of a list in such a value.
  */
@@ -239,6 +236,10 @@ export interface DerivedCapability {
   name: string;
   /** The group of the Data received page it belongs to. */
   side: "agent" | "ingestion";
+  /**
+   * Calls and record reads look only at the newest 5000 spans (or activity spans) of the
+   * environment: `false` means "not seen in the newest 5000", not "never seen".
+   */
   present: boolean;
   /** ISO 8601, event time of the latest row; null while absent or when the rows carry no time. */
   lastSeen: string | null;
@@ -252,7 +253,7 @@ export interface EnvironmentCapabilities {
   signals: SignalCapability[];
   /** Calls, record reads and record writes: derived rows, always the three of them. */
   derived: DerivedCapability[];
-  /** Attributes the ingest left out in the last {@link IGNORED_ATTRIBUTES_DAYS} days (ADR-015). */
+  /** Attributes the ingest left out in the last {@link IGNORED_ATTRIBUTES_DAYS} days. */
   ignoredAttributes: IgnoredAttributes;
 }
 

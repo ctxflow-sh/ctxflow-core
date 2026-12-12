@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * The chain of one item a turn received (spec 7-3): a right sheet with the provenance graph walked
+ * The chain of one item a turn received: a right sheet with the provenance graph walked
  * backward from the item. The turn stays behind it. The item is named by the turn, the span id of the
  * tool call and the rank, so a link to it survives a replay. An environment with no steps says how to
- * get the chain (P8) instead of drawing a graph of one node.
+ * get the chain instead of drawing a graph of one node.
  */
 import ChainFreshnessLine from "@/components/views/ChainFreshnessLine.vue";
 import NotInstrumented from "@/components/views/NotInstrumented.vue";

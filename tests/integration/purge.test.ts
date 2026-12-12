@@ -9,7 +9,6 @@ import {
   sendJson,
   runTaskUntil,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import type {
@@ -38,7 +37,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-/** Posts one span with an input text, so the environment has `span_text` rows, and waits for the normalizer. */
+/** Posts one span with an input text, so the environment has `span_text` rows. */
 async function ingestText(t: Tenant, spanId: string): Promise<void> {
   const res = await postTraces(server, t.secret, {
     resourceSpans: [
@@ -69,7 +68,6 @@ async function ingestText(t: Tenant, spanId: string): Promise<void> {
     ],
   });
   expect(res.status).toBe(200);
-  await waitNormalized(admin, t);
 }
 
 /**
@@ -130,12 +128,12 @@ async function rowsOf(environmentId: string): Promise<Record<string, number>> {
   return counts;
 }
 
-describe("purge (ADR-021): delete an environment with data", () => {
+describe("purge: delete an environment with data", () => {
   it("hides it at once, purges it after the grace period and leaves the others alone", async () => {
     // E1 and E2 of one project, both with data.
-    const e1 = await ingestFixture(admin, server, "ctxobs", { observe: true });
+    const e1 = await ingestFixture(admin, server, "ctxobs");
     const e2 = await seedEnvironment(admin, e1, "e2");
-    await ingestFixtureInto(admin, server, e2, "ctxobs", { observe: true });
+    await ingestFixtureInto(admin, server, e2, "ctxobs");
     await ingestText(e1, "00f067aa0ba902b7");
     await ingestText(e2, "00f067aa0ba902b8");
     const cookie = await seedSession(admin, e1);
@@ -146,8 +144,8 @@ describe("purge (ADR-021): delete an environment with data", () => {
       "evidence_event",
       "evidence_chain_head",
       "api_key",
-      "turn",
-      "span_projection",
+      "span",
+      "span_document",
       "span_text",
     ]) {
       expect(e1Before[table], table).toBeGreaterThan(0);
@@ -268,7 +266,7 @@ describe("purge (ADR-021): delete an environment with data", () => {
   }, 300_000);
 
   it("keeps the app role from writing deleted_at (no grace bypass)", async () => {
-    const t = await ingestFixture(admin, server, "ctxobs", { observe: true });
+    const t = await ingestFixture(admin, server, "ctxobs");
     const app = postgres(inject("appUrl"));
     const asApp = async <T>(
       fn: (tx: postgres.TransactionSql) => Promise<T>,

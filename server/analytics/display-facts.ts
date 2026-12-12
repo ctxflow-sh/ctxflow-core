@@ -1,23 +1,23 @@
 /**
- * Raw facts the visible names are composed from (`displayName`, 5.1 spec section 7): what a
+ * Raw facts the visible names are composed from (`displayName`): what a
  * conversation was about, the number of a chunk in its document and the number of a version in its
- * source. Computed at read time, one statement per page, scoped to the page's conversations or
- * sources, and only from event times (`tool_call.started_at`, `turn.started_at`,
- * `source_event.observed_at`) with a tie-break on the value: never `id` or `created_at`, which a
- * replay of the adapters rewrites. Nothing is stored. Pure functions of the database: the caller
- * opens the tenant transaction.
+ * source. Computed at read time from `span` and its child tables, one statement per page, scoped
+ * to the page's conversations or sources, and only from event times with a tie-break on the value.
+ * Nothing is stored. Pure functions of the database: the caller opens the tenant transaction.
+ *
+ * A document is reached through the spans that name it (`span_artifact_ref`, kind `document`): the
+ * parse, chunk and upsert spans of its ingestion. Their chunk ids (`span_chunk`) lead to the items
+ * a retrieval returned (`span_document`, by `item_ref`). A document that no ingestion span names
+ * has no title, no version series and no chunk numbers here: there is no index that finds it by the
+ * `source_id` a retrieved item declares (a jsonb key cannot use an index under row security).
  */
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { TOPICS_SHOWN, type ConversationTopics } from "#shared/agent-read";
 import type { VersionFacts } from "#shared/lineage";
 import { NO_VERSION } from "#shared/version-key";
-import { contextItem, sourceEvent, toolCall, turn } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { boundKey } from "../normalize/keys";
-import { liveEnvironmentIds } from "../utils/live-environment";
 import type { TenantTx } from "../utils/tenant";
-import { logicalCallKey } from "./slice";
+import { chainFilter, latestSpan } from "../trace/sql";
 
 /** `(a, b, c)` of bound values, for an `in` list. */
 export function inList(values: readonly (string | number)[]): SQL {
@@ -25,89 +25,6 @@ export function inList(values: readonly (string | number)[]): SQL {
     values.map((v) => sql`${v}`),
     sql`, `,
   )})`;
-}
-
-const topicRow = z.object({
-  kind: z.enum(["document", "tool"]),
-  conversation_id: z.coerce.number().int(),
-  name: z.string(),
-  total: z.number().int(),
-});
-
-/**
- * What each conversation of `ids` was about, by conversation id: the documents it retrieved
- * (chunks only, never records; turns that retrieved them desc, first retrieval, `source_id`) and the non-retrieval tools it
- * called (logical calls desc, name). One aggregate statement for the whole page.
- */
-export async function conversationTopics(
-  tx: TenantTx,
-  chain: LedgerContext,
-  ids: readonly number[],
-): Promise<Map<number, ConversationTopics>> {
-  const result = new Map<number, ConversationTopics>(
-    ids.map((id) => [
-      id,
-      { documents: [], documentCount: 0, tools: [], toolCount: 0 },
-    ]),
-  );
-  if (ids.length === 0) return result;
-  const inScope = sql`${turn.tenantId} = ${chain.tenantId}
-    and ${turn.projectId} = ${chain.projectId}
-    and ${turn.environmentId} = ${chain.environmentId}
-    and ${turn.conversationId} in ${inList(ids)}`;
-  const sourceId = sql`nullif(${contextItem.declaredC1} ->> 'ctxflow.source_id', '')`;
-  // A row of kind `tool` (or none): not a retrieval, not a rerank.
-  const plainTool = sql`coalesce(${toolCall.kind}, 'tool') = 'tool'`;
-  const rows = await tx.execute(sql`
-    with docs as (
-      select ${turn.conversationId} as conversation_id, ${sourceId} as name,
-        count(distinct ${turn.id}) as turns,
-        min(coalesce(${toolCall.startedAt}, ${turn.startedAt})) as first_at
-      from ${contextItem}
-      join ${toolCall} on ${toolCall.id} = ${contextItem.toolCallId}
-      join ${turn} on ${turn.id} = ${toolCall.turnId}
-      where ${inScope} and ${sourceId} is not null and ${contextItem.kind} = 'chunk'
-      group by 1, 2),
-    ranked_docs as (
-      select conversation_id, name,
-        row_number() over (partition by conversation_id
-          order by turns desc, first_at nulls last, name) as rn,
-        count(*) over (partition by conversation_id)::int as total
-      from docs),
-    calls as (
-      select ${turn.conversationId} as conversation_id,
-        min(${toolCall.toolName}) filter (where ${plainTool}) as name
-      from ${toolCall}
-      join ${turn} on ${turn.id} = ${toolCall.turnId}
-      where ${inScope}
-      group by ${turn.conversationId}, ${turn.id}, ${logicalCallKey}
-      -- A logical call with a retrieval row (a named retrieval tool, or the client side of one) is no topic tool.
-      having bool_or(${plainTool}) and not bool_or(${toolCall.kind} = 'retrieval')),
-    tools as (
-      select conversation_id, name, count(*) as n from calls group by 1, 2),
-    ranked_tools as (
-      select conversation_id, name,
-        row_number() over (partition by conversation_id order by n desc, name) as rn,
-        count(*) over (partition by conversation_id)::int as total
-      from tools)
-    select 'document' as kind, conversation_id, name, total, rn from ranked_docs
-      where rn <= ${TOPICS_SHOWN}
-    union all
-    select 'tool', conversation_id, name, total, rn from ranked_tools
-      where rn <= ${TOPICS_SHOWN}
-    order by 1, 2, 5`);
-  for (const row of rows.map((r) => topicRow.parse(r))) {
-    const topics = result.get(row.conversation_id);
-    if (topics === undefined) continue;
-    if (row.kind === "document") {
-      topics.documents.push(row.name);
-      topics.documentCount = row.total;
-    } else {
-      topics.tools.push(row.name);
-      topics.toolCount = row.total;
-    }
-  }
-  return result;
 }
 
 /** Key of a chunk in the maps of `chunkOrdinals`: its document (`''` when none) and its `item_ref`. */
@@ -129,10 +46,10 @@ export interface ChunkRef {
 
 /**
  * Number of each chunk of `refs` in its document, by `chunkKey`: the 1-based position of its
- * `item_ref` among the distinct `item_ref`s of the document in the environment, by first
- * retrieval (call start, else turn start; no time sorts last) then `item_ref`. One window
- * statement, scoped to the documents of `refs`. Items with no id of their own are not chunks of
- * the catalog (`identified`) and get no number; a record is no chunk and is never numbered.
+ * `item_ref` among the distinct retrieved `item_ref`s of the document in the environment, by first
+ * retrieval (span start) then `item_ref`. The chunks of a document are those its ingestion spans
+ * name (`span_artifact_ref` document, `span_chunk`). Items with no id of their own are not chunks
+ * of the catalog (`identified`) and get no number; a record is no chunk and is never numbered.
  */
 export async function chunkOrdinals(
   tx: TenantTx,
@@ -140,43 +57,35 @@ export async function chunkOrdinals(
   refs: readonly ChunkRef[],
 ): Promise<Map<string, number>> {
   const result = new Map<string, number>();
-  if (refs.length === 0) return result;
-  const sources = [...new Set(refs.map((r) => r.sourceId ?? ""))];
+  const sources = [
+    ...new Set(refs.flatMap((r) => (r.sourceId === null ? [] : [r.sourceId]))),
+  ];
+  if (sources.length === 0) return result;
   const itemRefs = [...new Set(refs.map((r) => r.itemRef))];
-  const sourceId = sql`coalesce(nullif(${contextItem.declaredC1} ->> 'ctxflow.source_id', ''), '')`;
   const rows = await tx.execute(sql`
     select source_id, item_ref, ordinal from (
       select source_id, item_ref,
         (row_number() over (partition by source_id order by first_at nulls last, item_ref))::int as ordinal
       from (
-        select ${sourceId} as source_id, ${contextItem.itemRef} as item_ref,
-          min(coalesce(${toolCall.startedAt}, ${turn.startedAt})) as first_at
-        from ${contextItem}
-        join ${toolCall} on ${toolCall.id} = ${contextItem.toolCallId}
-        join ${turn} on ${turn.id} = ${toolCall.turnId}
-        where ${contextItem.tenantId} = ${chain.tenantId}
-          and ${contextItem.projectId} = ${chain.projectId}
-          and ${contextItem.environmentId} = ${chain.environmentId}
-          and ${contextItem.identified}
-          and ${contextItem.kind} = 'chunk'
-          and ${contextItem.sourceMd5} in ${sql`(${sql.join(
-            sources.map((s) => sql`md5(${s})`),
-            sql`, `,
-          )})`}
-          and ${sourceId} in ${inList(sources)}
+        select k.source_id, k.chunk_id as item_ref, min(sp.started_at) as first_at
+        from (
+          select distinct r.artifact_ref as source_id, c.chunk_id
+          from span_artifact_ref r join span_chunk c on c.span_id = r.span_id
+          where ${chainFilter("r", chain)} and r.artifact_kind = 'document'
+            and r.artifact_ref in ${inList(sources)}) k
+        join span_document d on d.item_ref = k.chunk_id and ${chainFilter("d", chain)}
+          and d.identified and d.kind = 'chunk'
+        join span sp on sp.id = d.span_id and ${latestSpan("sp", chain)}
         group by 1, 2) g) w
     where item_ref in ${inList(itemRefs)}`);
   for (const row of rows.map((r) => ordinalRow.parse(r))) {
-    result.set(
-      chunkKey(row.source_id === "" ? null : row.source_id, row.item_ref),
-      row.ordinal,
-    );
+    result.set(chunkKey(row.source_id, row.item_ref), row.ordinal);
   }
   return result;
 }
 
-/** What a source id names: an original or a row (`source_event.kind`). */
-export type SourceEventKind = (typeof sourceEvent.$inferSelect)["kind"];
+/** What a source id names: an original or a row. */
+export type SourceEventKind = "document" | "record";
 
 /** Where to look for the versions of a source: the project and one environment. */
 export interface VersionScope {
@@ -204,11 +113,21 @@ const versionRow = z.object({
 
 const titleRow = z.object({ source_key: z.string(), title: z.string() });
 
+/** The ledger chain of a scope that names an environment; null when it names none. */
+function chainOfScope(scope: VersionScope): LedgerContext | null {
+  if (scope.environmentId === null) return null;
+  return {
+    tenantId: scope.tenantId,
+    projectId: scope.projectId,
+    environmentId: scope.environmentId,
+  };
+}
+
 /**
  * The declared title of each source of `sourceIds` (C1 `source_id`s), by source id: the last
- * `ctxflow.source_title` a retrieval declared for it (event time, then item ref), in one
- * environment or, with no environment, in the live environments of the project. A source that never declared one has
- * no entry. One statement scoped to those sources; never a computed name.
+ * `ctxflow.source_title` a retrieval of one of its chunks declared (the chunks its ingestion spans
+ * name), in one environment. Without an environment, or for a source no ingestion span names,
+ * there is no entry. One statement scoped to those sources; never a computed name.
  */
 export async function sourceTitles(
   tx: TenantTx,
@@ -217,32 +136,25 @@ export async function sourceTitles(
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   const ids = [...new Set(sourceIds)];
-  if (ids.length === 0) return result;
-  const byKey = new Map(ids.map((id) => [boundKey(id), id]));
-  const environment =
-    scope.environmentId === null
-      ? sql`${contextItem.environmentId} in ${liveEnvironmentIds(scope.tenantId, scope.projectId)}`
-      : sql`${contextItem.environmentId} = ${scope.environmentId}`;
+  const chain = chainOfScope(scope);
+  if (ids.length === 0 || chain === null) return result;
   const rows = await tx.execute(sql`
-    select distinct on (${contextItem.sourceKey}) ${contextItem.sourceKey} as source_key,
-      ${contextItem.declaredC1} ->> 'ctxflow.source_title' as title
-    from ${contextItem}
-    join ${toolCall} on ${toolCall.id} = ${contextItem.toolCallId}
-    join ${turn} on ${turn.id} = ${toolCall.turnId}
-    where ${contextItem.tenantId} = ${scope.tenantId}
-      and ${contextItem.projectId} = ${scope.projectId}
-      and ${environment}
-      and ${contextItem.sourceMd5} in ${sql`(${sql.join(
-        ids.map((id) => sql`md5(${id})`),
-        sql`, `,
-      )})`}
-      and ${contextItem.sourceKey} in ${inList([...byKey.keys()])}
-      and nullif(${contextItem.declaredC1} ->> 'ctxflow.source_title', '') is not null
-    order by ${contextItem.sourceKey},
-      coalesce(${toolCall.startedAt}, ${turn.startedAt}) desc nulls last, ${contextItem.itemRef} desc`);
+    select distinct on (k.source_id) k.source_id as source_key, t.title
+    from (
+      select distinct r.artifact_ref as source_id, c.chunk_id
+      from span_artifact_ref r join span_chunk c on c.span_id = r.span_id
+      where ${chainFilter("r", chain)} and r.artifact_kind = 'document'
+        and r.artifact_ref in ${inList(ids)}) k
+    cross join lateral (
+      select d.declared ->> 'ctxflow.source_title' as title, sp.started_at
+      from span_document d join span sp on sp.id = d.span_id
+      where ${chainFilter("d", chain)} and d.item_ref = k.chunk_id
+        and nullif(d.declared ->> 'ctxflow.source_title', '') is not null
+        and nullif(d.declared ->> 'ctxflow.source_id', '') = k.source_id
+      order by sp.started_at desc nulls last, d.item_ref desc limit 1) t
+    order by k.source_id, t.started_at desc nulls last, k.chunk_id desc`);
   for (const row of rows.map((r) => titleRow.parse(r))) {
-    const id = byKey.get(row.source_key);
-    if (id !== undefined) result.set(id, row.title);
+    result.set(row.source_key, row.title);
   }
   return result;
 }
@@ -253,16 +165,16 @@ function versionKeySql(version: SQL, hash: SQL): SQL {
 }
 
 /**
- * Version series of the sources `sourceIds` (C1 `source_id`s), by source id, in one environment
- * (5.1 spec, D10). The series is the versions the ingestion read: the `source_event` rows of the
- * lineage rule (`origin = 'pipeline'`, or any origin while the environment has no pipeline), keyed
- * by `version`, else by `source_hash`, ordered by first `observed_at` then by value. Retrievals add
- * no value; a source with no `source_event` in the environment takes its series from the values
- * its retrievals declared. One window statement scoped to those sources. A source never seen has
- * no entry; with no environment the result is empty.
+ * Version series of the sources `sourceIds` (C1 `source_id`s), by source id, in one environment.
+ * The series is the versions the ingestion read: the spans that name the source
+ * (`span_artifact_ref`, of the kind the ids stand for) with the version and hash they declare,
+ * keyed by `version`, else by `source_hash`, ordered by first event time then by value. A
+ * retrieval adds no value (no index finds a retrieved item by its declared `source_id`). One window
+ * statement scoped to those sources. A source never named has no entry; with no environment the
+ * result is empty.
  *
- * `kind` is the kind of the items the ids stand for (D21): a `record` series reads `record`
- * events and `record` items, a `document` series the `document` ones, so the same id as a document
+ * `kind` is the kind of the items the ids stand for: a `record` series reads the versions
+ * of the records a write named, a `document` series the documents, so the same id as a document
  * and as a record never mixes.
  */
 export async function sourceVersions(
@@ -273,45 +185,18 @@ export async function sourceVersions(
 ): Promise<Map<string, SourceVersions>> {
   const result = new Map<string, SourceVersions>();
   const ids = [...new Set(sourceIds)];
-  if (ids.length === 0 || scope.environmentId === null) return result;
-  const byKey = new Map(ids.map((id) => [boundKey(id), id]));
-  const keys = [...byKey.keys()];
+  const chain = chainOfScope(scope);
+  if (ids.length === 0 || chain === null) return result;
   const rows = await tx.execute(sql`
-    with ingested as (
-      select ${sourceEvent.sourceId} as source_key,
-        nullif(nullif(${sourceEvent.version}, ''), ${NO_VERSION}) as version,
-        nullif(${sourceEvent.sourceHash}, '') as hash,
-        ${sourceEvent.observedAt}::timestamptz as at
-      from ${sourceEvent}
-      where ${sourceEvent.tenantId} = ${scope.tenantId}
-        and ${sourceEvent.projectId} = ${scope.projectId}
-        and ${sourceEvent.environmentId} = ${scope.environmentId}
-        and ${sourceEvent.sourceId} in ${inList(keys)}
-        and ${sourceEvent.kind} = ${kind}
-        and (${sourceEvent.origin} = 'pipeline'
-          or not (select env_has_pipeline(${scope.tenantId}, ${scope.projectId}, ${scope.environmentId})))),
-    retrieved as (
-      select ${contextItem.sourceKey} as source_key,
-        nullif(nullif(${contextItem.declaredC1} ->> 'ctxflow.source_version', ''), ${NO_VERSION}) as version,
-        nullif(${contextItem.declaredC1} ->> 'ctxflow.source_hash', '') as hash,
-        coalesce(${toolCall.startedAt}, ${turn.startedAt}) as at
-      from ${contextItem}
-      join ${toolCall} on ${toolCall.id} = ${contextItem.toolCallId}
-      join ${turn} on ${turn.id} = ${toolCall.turnId}
-      where ${contextItem.tenantId} = ${scope.tenantId}
-        and ${contextItem.projectId} = ${scope.projectId}
-        and ${contextItem.environmentId} = ${scope.environmentId}
-        and ${contextItem.sourceMd5} in ${sql`(${sql.join(
-          ids.map((id) => sql`md5(${id})`),
-          sql`, `,
-        )})`}
-        and ${contextItem.sourceKey} in ${inList(keys)}
-        and (${contextItem.kind} = 'record') = ${kind === "record"}::boolean),
-    seen as (
-      select * from ingested
-      union all
-      select * from retrieved
-      where source_key not in (select source_key from ingested)),
+    with seen as (
+      select r.artifact_ref as source_key,
+        nullif(nullif(coalesce(nullif(r.version_label, ''), sp.step_version_label), ''), ${NO_VERSION}) as version,
+        nullif(coalesce(nullif(r.version_hash, ''), sp.step_version_hash), '') as hash,
+        coalesce(sp.ended_at, sp.started_at, sp.received_at) as at
+      from span_artifact_ref r join span sp on sp.id = r.span_id
+      where ${chainFilter("r", chain)} and r.artifact_kind = ${kind}
+        and r.artifact_ref in ${inList(ids)} and sp.status <> 'error'
+        and ${latestSpan("sp", chain)}),
     -- A hash-only event takes the version its hash belongs to in the same source; a hash under two
     -- versions belongs to the earliest.
     owner as (
@@ -337,18 +222,17 @@ export async function sourceVersions(
   const facts = new Map<string, Map<string, VersionFacts>>();
   const aliases = new Map<string, [string, VersionFacts][]>();
   for (const row of rows.map((r) => versionRow.parse(r))) {
-    const id = byKey.get(row.source_key);
-    if (id === undefined) continue;
     const fact: VersionFacts = {
       value: row.by_version ? row.val : null,
       versionOrdinal: row.ordinal,
       firstSeenAt: row.first_at?.toISOString() ?? null,
     };
-    const forSource = facts.get(id) ?? new Map<string, VersionFacts>();
+    const forSource =
+      facts.get(row.source_key) ?? new Map<string, VersionFacts>();
     forSource.set(row.val, fact);
-    facts.set(id, forSource);
-    aliases.set(id, [
-      ...(aliases.get(id) ?? []),
+    facts.set(row.source_key, forSource);
+    aliases.set(row.source_key, [
+      ...(aliases.get(row.source_key) ?? []),
       ...row.hashes.map((h): [string, VersionFacts] => [h, fact]),
     ]);
   }

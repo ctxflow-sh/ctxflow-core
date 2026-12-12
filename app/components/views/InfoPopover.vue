@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * An (i) button that opens the "why" and "how to fix" of an item. The explanation
- * and the guide link live here, never inline. `unlockedBy` gets its S9/S10 mentions linked.
+ * and the guide link live here, never inline. `unlockedBy` gets its index-writes and source-reads mentions linked.
  */
 import { BookOpen, Info } from "@lucide/vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";

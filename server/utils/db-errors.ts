@@ -52,15 +52,6 @@ export function innermostCode(error: unknown): string | undefined {
 }
 
 /**
- * True only for SQLSTATE classes 22 (data), 23 (integrity) and 54 (program limit): an allowlist, the
- * only errors that dead-letter an event. Any other error says nothing about the event and is rethrown.
- */
-export function isDataError(error: unknown): boolean {
-  const code = innermostCode(error);
-  return code !== undefined && /^(22|23|54)/.test(code);
-}
-
-/**
  * True when the error is the `member_keep_owner` trigger (migration 0074) refusing a change that
  * would leave an organization without an owner: check violation 23514 of that constraint, also
  * when wrapped.

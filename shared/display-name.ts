@@ -4,7 +4,7 @@ import { NO_VERSION } from "./version-key";
 
 /**
  * The one place that composes the visible name of a conversation, document, chunk, record or version
- * (5.1 spec, section 7). Pure and total: no data access, no clock, never throws, never returns an
+ * (`displayName`). Pure and total: no data access, no clock, never throws, never returns an
  * empty label, and never a uuid, a key or a hash. It runs in the view; the read API only carries
  * the raw facts below.
  */
@@ -71,7 +71,7 @@ interface VersionEntity {
 }
 
 /**
- * Facts of a pipeline run (7-3, E6): the declared name, else the names of its steps (`stepNames` out of
+ * Facts of a pipeline run: the declared name, else the names of its steps (`stepNames` out of
  * `stepNameCount`, the `PipelineRunSummary` fields), else the start time.
  */
 interface PipelineEntity {
@@ -92,9 +92,9 @@ interface StepEntity {
 }
 
 /**
- * Facts of an artifact that is no document, chunk or record (7-3, E6): a kind a client declared, or a
- * plain value. `ref` is the id the client gave; for a plain `value` it is the value itself (7-2a bounds
- * it), for a `value_hash` a sha256 that is never shown.
+ * Facts of an artifact that is no document, chunk or record: a kind a client declared, or a
+ * plain value. `ref` is the id the client gave; for a plain `value` it is the value itself (bounded),
+ * for a `value_hash` a sha256 that is never shown.
  */
 interface ArtifactEntity {
   kind: "artifact";
@@ -136,10 +136,10 @@ function validTime(iso: string | null): string | null {
   return iso !== null && !Number.isNaN(new Date(iso).getTime()) ? iso : null;
 }
 
-/** A version the reader understands as is: `v3`, `12`, `2.1.0`; not a hash or a timestamp (D6). */
+/** A version the reader understands as is: `v3`, `12`, `2.1.0`; not a hash or a timestamp. */
 const READABLE_VERSION = /^v?\d{1,5}(\.\d{1,5}){0,3}$/;
 
-/** A served value the ingestion never read has no number; the raw value stays in the tooltip and the detail (D10). */
+/** A served value the ingestion never read has no number; the raw value stays in the tooltip and the detail. */
 const NOT_READ = "version not read by the ingestion";
 
 function documentLabel(sdkTitle: string | null, sourceId: string | null) {
@@ -205,7 +205,7 @@ function chunkName(e: ChunkEntity): DisplayName {
 /**
  * `<data.source> · <id>`. The id is `sourceId` without the exact prefix `<dataSource>/`, never a
  * split on `/` (the source may have slashes). The one place a derived name shows the identity of
- * the item (D9, 6-1): the label of a record is its source and id. A declared title wins.
+ * the item: the label of a record is its source and id. A declared title wins.
  */
 function recordName(e: RecordEntity): DisplayName {
   const title = declared(e.sdkTitle);
@@ -288,7 +288,7 @@ function pipelineName(e: PipelineEntity): DisplayName {
   };
 }
 
-/** The longest plain value shown as a name (the bound of 7-2a). */
+/** The longest plain value shown as a name. */
 const MAX_PLAIN_VALUE = 256;
 
 function artifactName(e: ArtifactEntity): DisplayName {

@@ -1,6 +1,5 @@
 /** The scheduled tasks a test may run on demand. */
 const TASKS: ReadonlySet<string> = new Set([
-  "normalize:sweep",
   "text:sweep",
   "purge:sweep",
   "ledger:sweep",

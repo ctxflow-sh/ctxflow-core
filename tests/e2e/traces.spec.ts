@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { postTraces, waitNormalized } from "../integration/harness.ts";
-import { expect, test } from "./fixtures.ts";
+import { postTraces } from "../integration/harness.ts";
+import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 async function choose(
   control: Locator,
@@ -136,7 +136,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       (select count(*)::int from evidence_event where tenant_id = ${tenant.tenantId}
        and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId} and kind = 'span') as evidence,
       count(*)::int as projected, count(distinct trace_id)::int as traces
-    from span_projection where tenant_id = ${tenant.tenantId}
+    from span where tenant_id = ${tenant.tenantId}
       and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}`;
   expect(counts!.evidence).toBeGreaterThan(0);
   expect(counts!.projected).toBeGreaterThan(0);
@@ -151,10 +151,10 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       name: string;
     }[]
   >`
-    select trace_id, trace_ref, span_id, span_ref, service_name, name from span_projection p
+    select trace_id, trace_ref, span_id, span_ref, service_name, name from span p
     where tenant_id = ${tenant.tenantId} and project_id = ${tenant.projectId}
       and environment_id = ${tenant.environmentId} and service_name is not null
-      and (select count(*) from span_projection s where s.tenant_id = p.tenant_id
+      and (select count(*) from span s where s.tenant_id = p.tenant_id
         and s.project_id = p.project_id and s.environment_id = p.environment_id
         and s.trace_id = p.trace_id) >= 2
     order by trace_id, span_id limit 1`;
@@ -248,7 +248,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
         ),
     )
     .toEqual(orderedTraces.items.map((row) => row.traceRef));
-  await expect(nameHeader).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    nameHeader.locator("xpath=ancestor::*[@role='columnheader']"),
+  ).toHaveAttribute("aria-sort", "ascending");
   await expect(nameHeader).toHaveAttribute(
     "aria-label",
     /sorted asc.*sort desc/i,
@@ -597,7 +599,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   const secondRef = new URL(page.url()).hash.replace(/^#span-/, "");
   expect(secondRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
   const [second] = await admin<{ name: string }[]>`
-    select name from span_projection where tenant_id = ${tenant.tenantId}
+    select name from span where tenant_id = ${tenant.tenantId}
       and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}
       and trace_id = ${chosen!.trace_id} and span_ref = ${secondRef}`;
   expect(second).toBeTruthy();
@@ -649,7 +651,6 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     GANTT_TRACE,
   );
   expect(posted.status).toBe(200);
-  await waitNormalized(admin, tenant);
   const ganttRows = await admin<
     {
       name: string;
@@ -662,7 +663,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     }[]
   >`
     select name, span_ref, trace_ref, started_at, ended_at, duration_ms, status
-    from span_projection where tenant_id = ${tenant.tenantId}
+    from span where tenant_id = ${tenant.tenantId}
       and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}
       and trace_id = ${GANTT_TRACE_ID}`;
   const byName = new Map(ganttRows.map((r) => [r.name, r]));
@@ -871,18 +872,13 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       ]),
     );
     expect(posted.status).toBe(200);
-    await waitNormalized(admin, tenant);
     const [step] = await admin<
       { trace_ref: string; span_ref: string; run_ref: string }[]
     >`
-      select sp.trace_ref, sp.span_ref, p.ref as run_ref
-      from step s
-      join pipeline p on p.id = s.pipeline_id
-      join span_projection sp
-        on sp.tenant_id = s.tenant_id and sp.project_id = s.project_id
-       and sp.environment_id = s.environment_id
-       and sp.trace_id = s.trace_ref and sp.span_id = s.span_ref
-      where s.environment_id = ${tenant.environmentId} and s.trace_ref = ${stepTrace}`;
+      select trace_ref, span_ref, pipeline_ref as run_ref
+      from span
+      where environment_id = ${tenant.environmentId} and trace_id = ${stepTrace}
+        and step_kind is not null order by seq desc limit 1`;
     expect(step?.run_ref).toBeTruthy();
     // The API says the same before the browser does.
     const detail = (await (
@@ -940,13 +936,12 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       otlp(bigTrace, spans),
     );
     expect(posted.status).toBe(200);
-    await waitNormalized(admin, tenant);
     const [last] = await admin<
       { trace_ref: string; span_ref: string; name: string; n: number }[]
     >`
       select trace_ref, span_ref, name,
-        (select count(*)::int from span_projection where environment_id = ${tenant.environmentId} and trace_id = ${bigTrace}) as n
-      from span_projection
+        (select count(*)::int from span where environment_id = ${tenant.environmentId} and trace_id = ${bigTrace}) as n
+      from span
       where environment_id = ${tenant.environmentId} and trace_id = ${bigTrace}
       order by span_id desc limit 1`;
     expect(last?.n).toBe(1001);
@@ -980,24 +975,20 @@ test("a user explores received traces and spans on desktop and mobile", async ({
 
   await test.step("a Tools call opens its turn with the call open and its span", async () => {
     await page.goto(
-      `${envPath}/tools?from=2026-11-18T00:00:00Z&to=2026-11-19T00:00:00Z`,
+      `${envPath}/tools?${await receivedWindowQuery(admin, tenant)}`,
     );
     const row = page.getByTestId("action-row").first();
     await expect(row).toBeVisible();
     const turnHref =
       (await row.getByTestId("action-turn-link").getAttribute("href")) ?? "";
     const callId = new URL(turnHref, "http://x").searchParams.get("call") ?? "";
-    expect(callId).toMatch(/^\d+$/);
+    expect(callId).toMatch(/^[A-Za-z0-9_-]{22}$/);
     const [call] = await admin<
       { trace_ref: string; span_ref: string; name: string }[]
     >`
-      select sp.trace_ref, sp.span_ref, sp.name
-      from tool_call c join turn t on t.id = c.turn_id
-      join span_projection sp
-        on sp.tenant_id = t.tenant_id and sp.project_id = t.project_id
-       and sp.environment_id = t.environment_id
-       and sp.trace_id = t.trace_id and sp.span_id = c.span_ref
-      where c.id = ${callId} and t.environment_id = ${tenant.environmentId}`;
+      select trace_ref, span_ref, name from span
+      where environment_id = ${tenant.environmentId} and span_ref = ${callId}
+      order by seq desc limit 1`;
     expect(call?.span_ref).toBeTruthy();
     await expect(row.getByTestId("action-span-link")).toHaveAttribute(
       "href",

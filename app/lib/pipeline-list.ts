@@ -1,5 +1,5 @@
 /**
- * State of the pipeline run list that lives in the URL (7-3 annex): the text search and filters, and the
+ * State of the pipeline run list that lives in the URL: the text search and filters, and the
  * grouping. Pure; the page reads and writes the query.
  */
 import { PIPELINE_GROUP_BYS, type PipelineGroupBy } from "#shared/pipelines";

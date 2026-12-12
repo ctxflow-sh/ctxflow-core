@@ -11,12 +11,12 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { chainKey, environmentFk } from "./agent";
+import { chainKey, environmentFk } from "./chain";
 import { organization } from "./auth";
 import { environment } from "./tenancy";
 
 /**
- * Append-only evidence ledger (M05 T9). One chain per (tenant, project, environment); `seq` is
+ * Append-only evidence ledger. One chain per (tenant, project, environment); `seq` is
  * gapless per chain and `hash` = sha256(prev_hash || canonical_json(envelope)), the envelope
  * binding tenant, project, environment, seq, kind, received_at and payload (see
  * `server/ledger/canonical.ts`). `kind` is `span`, `resource` or `scope`: resource and scope
@@ -25,7 +25,7 @@ import { environment } from "./tenancy";
  * live in migration 0006_ledger_rls.sql, NOT here. Access only through `server/ledger/`.
  *
  * The foreign key to `environment` has no cascade: an environment with evidence cannot be
- * deleted. Retention (ADR-021) deletes the oldest rows through a privileged function and keeps
+ * deleted. Retention deletes the oldest rows through a privileged function and keeps
  * the floor in `evidence_chain_floor`.
  *
  * Day epoch: a resource or scope is reused only if the chain received it the same UTC day, so
@@ -38,9 +38,7 @@ export const evidenceEvent = pgTable(
     id: bigint("id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     seq: bigint("seq", { mode: "number" }).notNull(),
     kind: text("kind").notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true })
@@ -56,7 +54,7 @@ export const evidenceEvent = pgTable(
     hash: text("hash").notNull(),
     prevHash: text("prev_hash"),
     /**
-     * Set when the row is a tombstone (end-user erasure, ADR-021): `payload` is replaced and
+     * Set when the row is a tombstone (end-user erasure): `payload` is replaced and
      * `trace_id`, `span_id` and `event_time` are null; `hash`, `content_hash`, `seq` and
      * `received_at` stay, so the chain still links. Only `ctxflow_erasure_step` writes it.
      */
@@ -80,8 +78,8 @@ export const evidenceEvent = pgTable(
     ),
     /**
      * Lookup of a stored resource or scope by content, newest copy first (`seq` last, so the
-     * latest copy is one backward probe). Not unique: the content is stored once per UTC day
-     * (ADR-021), so the same content can appear on several days.
+     * latest copy is one backward probe). Not unique: the content is stored once per UTC day,
+     * so the same content can appear on several days.
      */
     index("evidence_event_content_idx")
       .on(
@@ -106,7 +104,7 @@ export const evidenceEvent = pgTable(
       table.projectId,
       table.traceId,
     ),
-    /** Normalizer: all spans of a trace in a chain, in `seq` order. */
+    /** Projection: all spans of a trace in a chain, in `seq` order. */
     index("evidence_event_chain_trace_seq_idx").on(
       table.tenantId,
       table.projectId,
@@ -121,9 +119,7 @@ export const evidenceEvent = pgTable(
 export const evidenceChainHead = pgTable(
   "evidence_chain_head",
   {
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     seq: bigint("seq", { mode: "number" }).notNull(),
     hash: text("hash"),
   },
@@ -144,7 +140,7 @@ export const evidenceChainHead = pgTable(
 );
 
 /**
- * Floor of a chain after a retention cut (ADR-021): the `seq` and `hash` of the last deleted
+ * Floor of a chain after a retention cut: the `seq` and `hash` of the last deleted
  * event, so the first remaining row (`prev_hash` = floor `hash`) still links to it, and the
  * `received_at` of that event. One row per chain, written only by `ctxflow_ledger_trim` (migration
  * 0076); the app role can only read it. Absent for a chain that never had a cut.

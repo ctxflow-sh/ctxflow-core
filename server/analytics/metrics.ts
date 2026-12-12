@@ -1,10 +1,12 @@
 /**
- * Environment analytics (M07 T6): M3, M4 and M5 of an environment, as numerator and denominator
- * (P8), from the SQL views of migration 0021 (derived tables only). A metric whose signals
- * (S1-S11, `environment_signal`) are missing is `unavailable`, never 0. Pure function of the
- * database: no state, the caller opens the tenant transaction (`withTenant`, with the project).
+ * Environment analytics: M3, M4 and M5 of an environment, as numerator and denominator, from
+ * `span` and its child tables (SQL over the window turn set of `turn-sql.ts`; C6 from
+ * `lineage.ts`). A metric whose signals (S1-S11, computed at read time by `signals.ts`) are
+ * missing is `unavailable`, never 0. Pure function of the database: no state, the caller opens
+ * the tenant transaction (`withTenant`, with the project).
  */
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
+import { z } from "zod";
 import {
   METRIC_CATALOG,
   METRIC_IDS,
@@ -19,10 +21,10 @@ import {
 } from "#shared/metrics";
 import { c6Unavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
+import type { SignalSeen } from "#shared/signal-capabilities";
 import { c6Aggregate, type C6Aggregate } from "./lineage";
-import { environmentSignal } from "../db/schema";
-import { inChain, sliceFilters } from "./slice";
-import { metricTurn } from "./views";
+import { probeArms, signalsOf, signalTimes, type SignalArms } from "./signals";
+import { agentFilter, windowTurnCtes, withoutNestedLoops } from "./turn-sql";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
@@ -32,42 +34,58 @@ interface Sum {
   denominator: number;
 }
 
-/** The metrics read from `metric_turn`; C6 has its own path (`c6Aggregate`). */
-const VIEW_METRIC_IDS = METRIC_IDS.filter((id) => id !== "C6");
+/** Row of the one statement that sums M3, M4 and M5. */
+const sumsRow = z.object({
+  m3_n: z.coerce.number(),
+  m3_d: z.coerce.number(),
+  m4_n: z.coerce.number(),
+  m4_d: z.coerce.number(),
+  m5_n: z.coerce.number(),
+  m5_d: z.coerce.number(),
+});
 
-/** Sums per metric id over the turns that match the filters. */
+/**
+ * Sums of M3, M4 and M5 over the turns of the slice, from `span` (see `windowTurnCtes` for the
+ * turn definition and its two bounded differences). M3 counts retrieval calls (a client and
+ * server pair once) with an identified item; M4 counts server-seen tool calls whose turn names a
+ * conversation and a user on its activity spans; M5 counts agent turns with no remote client call
+ * lacking a server twin and no unverifiable item.
+ */
 async function sums(
   tx: TenantTx,
   chain: LedgerContext,
   query: MetricsQuery,
 ): Promise<Map<string, Sum>> {
   const result = new Map<string, Sum>();
-  const view = metricTurn;
-  const filters = sliceFilters(view, chain, query);
-  // One plain aggregate with FILTER (no GROUP BY): no sort of the per-turn rows.
-  const picks = VIEW_METRIC_IDS;
-  const columns = Object.fromEntries(
-    picks.flatMap((id) => [
-      [
-        `${id}_n`,
-        sql<number>`coalesce(sum(${view.numerator}) filter (where ${view.metric} = ${id}), 0)::float8`,
-      ],
-      [
-        `${id}_d`,
-        sql<number>`coalesce(sum(${view.denominator}) filter (where ${view.metric} = ${id}), 0)::float8`,
-      ],
-    ]),
+  const rows = await withoutNestedLoops(tx, () =>
+    tx.execute(sql`
+    with ${windowTurnCtes(chain, query)},
+    m3 as (
+      select bool_or(exists (select 1 from span_document d where d.span_id = c.id and d.identified)) as has_items
+      from calls c where true${agentFilter("c", query)}
+      group by c.trace_id, c.turn_span, c.lkey having bool_or(c.kind = 'retrieval')),
+    m4 as (
+      select bool_or(t.has_conversation and t.has_user) as linked
+      from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
+      where true${agentFilter("c", query)}
+      group by c.trace_id, c.turn_span, c.lkey having bool_or(c.side = 'server') and bool_or(c.is_tool)),
+    -- Turns with an item that cannot be verified: found once from the calls, then joined.
+    unverified as (
+      select distinct c.trace_id, c.turn_span
+      from calls c join span_document d on d.span_id = c.id
+      where c.turn_span is not null and not d.verifiable),
+    m5 as (
+      select (not t.has_unlinked and u.trace_id is null) as ok
+      from tstat t left join unverified u on u.trace_id = t.trace_id and u.turn_span = t.turn_span
+      where not t.trace_turn${agentFilter("t", query)})
+    select (select count(*) filter (where has_items) from m3) as m3_n, (select count(*) from m3) as m3_d,
+           (select count(*) filter (where linked) from m4) as m4_n, (select count(*) from m4) as m4_d,
+           (select count(*) filter (where ok) from m5) as m5_n, (select count(*) from m5) as m5_d`),
   );
-  const [row] = await tx
-    .select(columns)
-    .from(view)
-    .where(and(...filters));
-  for (const id of picks) {
-    result.set(id, {
-      numerator: Number(row?.[`${id}_n`] ?? 0),
-      denominator: Number(row?.[`${id}_d`] ?? 0),
-    });
-  }
+  const row = sumsRow.parse(rows[0]);
+  result.set("M3", { numerator: row.m3_n, denominator: row.m3_d });
+  result.set("M4", { numerator: row.m4_n, denominator: row.m4_d });
+  result.set("M5", { numerator: row.m5_n, denominator: row.m5_d });
   return result;
 }
 
@@ -124,14 +142,21 @@ async function c6Result(
   const top = coverage.unknown[0];
   return {
     ...base,
-    status: left === 0 ? "available" : "partial",
+    status: left === 0 && !coverage.truncated ? "available" : "partial",
     numerator: stale,
     denominator,
     ratio: stale / denominator,
     reason:
-      left === 0
-        ? null
-        : `C6 is known for ${coverage.known} of ${coverage.total} items (${coverage.unknown.reduce((n, u) => n + u.count, 0)} unknown, ${coverage.ambiguous} ambiguous)`,
+      [
+        left === 0
+          ? null
+          : `The source state is known for ${coverage.known} of ${coverage.total} items (${coverage.unknown.reduce((n, u) => n + u.count, 0)} unknown, ${coverage.ambiguous} ambiguous)`,
+        coverage.truncated
+          ? `The range holds more retrieved items than the stale-context check evaluates: only the newest ${coverage.total} are counted`
+          : null,
+      ]
+        .filter((x) => x !== null)
+        .join(". ") || null,
     unlockedBy: top?.unlockedBy ?? null,
     coverage,
   };
@@ -198,69 +223,42 @@ export async function environmentMetrics(
   };
 }
 
-const signalsMemo = new MemoKey<SignalId[]>();
+const signalsMemo = new MemoKey<SignalArms>();
 const retrievalMemo = new MemoKey<boolean>();
 
-/**
- * The signals (S1-S11) present in the environment. Read once per transaction (the many helpers
- * of a request ask for it); each call gets its own set.
- */
+/** The signals (S1-S11) present in the environment, read once per transaction. */
 export async function presentSignals(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<Set<SignalId>> {
-  const signals = await signalsMemo.run(tx, chain.environmentId, async () =>
-    (
-      await tx
-        .select({ signal: environmentSignal.signal })
-        .from(environmentSignal)
-        .where(
-          and(
-            eq(environmentSignal.tenantId, chain.tenantId),
-            eq(environmentSignal.projectId, chain.projectId),
-            eq(environmentSignal.environmentId, chain.environmentId),
-          ),
-        )
-    ).map((r) => r.signal),
-  );
-  return new Set(signals);
+  return new Set(signalsOf(await signalArms(tx, chain)));
 }
+
+/** The probes of each signal that hold, read once per transaction like {@link presentSignals}. */
+const signalArms = (tx: TenantTx, chain: LedgerContext): Promise<SignalArms> =>
+  signalsMemo.run(tx, chain.environmentId, () => probeArms(tx, chain));
 
 /**
- * Every signal row of the environment `chain` (first and last seen, coverage), the input of
- * `buildCapabilities`.
+ * Every present signal of the environment `chain` with its first and last time seen, the input of
+ * `buildCapabilities`. Coverage is null: a ratio over the environment is an aggregate, not a probe.
  */
-export function signalRows(tx: TenantTx, chain: LedgerContext) {
-  return tx
-    .select({
-      signal: environmentSignal.signal,
-      firstSeen: environmentSignal.firstSeen,
-      lastSeen: environmentSignal.lastSeen,
-      num: environmentSignal.coverageNum,
-      den: environmentSignal.coverageDen,
-    })
-    .from(environmentSignal)
-    .where(and(...inChain(environmentSignal, chain)));
+export async function signalRows(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<SignalSeen[]> {
+  const times = await signalTimes(tx, chain, await signalArms(tx, chain));
+  return times.map((t) => ({ ...t, num: null, den: null }));
 }
 
-/** True when the environment has at least one retrieval call (any time, any agent). */
+/** True when the environment has at least one retrieval call (any time, any agent): a probe of index I1. */
 export function anyRetrievalCall(
   tx: TenantTx,
   chain: LedgerContext,
 ): Promise<boolean> {
   return retrievalMemo.run(tx, chain.environmentId, async () => {
-    const rows = await tx
-      .select({ turnId: metricTurn.turnId })
-      .from(metricTurn)
-      .where(
-        and(
-          eq(metricTurn.tenantId, chain.tenantId),
-          eq(metricTurn.projectId, chain.projectId),
-          eq(metricTurn.environmentId, chain.environmentId),
-          eq(metricTurn.metric, "M3"),
-        ),
-      )
-      .limit(1);
+    const rows = await tx.execute(sql`
+      select 1 from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
+        and environment_id = ${chain.environmentId} and tool_kind = 'retrieval' limit 1`);
     return rows.length > 0;
   });
 }

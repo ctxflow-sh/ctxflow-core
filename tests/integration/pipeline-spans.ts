@@ -49,8 +49,13 @@ export function doubleList(key: string, values: number[]) {
 
 /** Wall clock of the scenarios: `nano("08:10:05")` is 2027-01-15T08:10:05Z. */
 const DAY = "2027-01-15";
-export const nano = (time: string, plusMs = 0) =>
-  String(BigInt(Date.parse(`${DAY}T${time}Z`) + plusMs) * 1_000_000n);
+export const nano = (time: string, plusMs = 0, plusMicros = 0) =>
+  String(
+    // A full ISO date-time keeps its own date; a bare time is on `DAY`.
+    BigInt(Date.parse(time.includes("T") ? time : `${DAY}T${time}Z`) + plusMs) *
+      1_000_000n +
+      BigInt(plusMicros) * 1_000n,
+  );
 
 /** Trace id of the label `n`: the same label is the same trace in every call. */
 export const traceOf = (n: number) => n.toString(16).padStart(32, "a");
@@ -73,6 +78,8 @@ export interface PipelineSpan {
   span: number;
   /** End of the span (`HH:MM:SS`); it starts one second before. */
   at: string;
+  /** Microseconds added to the end (and the start) of the span. */
+  atMicros?: number;
   failed?: boolean;
   sourceId?: string;
   sourceVersion?: string;
@@ -101,9 +108,17 @@ export function pipelineBody(...spans: PipelineSpan[]) {
               parentSpanId: "",
               name: s.name,
               kind: 1,
-              startTimeUnixNano: nano(s.at, -1000),
-              endTimeUnixNano: nano(s.at),
+              startTimeUnixNano: nano(s.at, -1000, s.atMicros),
+              endTimeUnixNano: nano(s.at, 0, s.atMicros),
               attributes: [
+                ...(s.name.startsWith("ingest.")
+                  ? [
+                      attribute(
+                        "ctxflow.ingest.operation",
+                        s.name.slice("ingest.".length),
+                      ),
+                    ]
+                  : []),
                 ...(s.sourceId === undefined
                   ? []
                   : [attribute("ctxflow.source_id", s.sourceId)]),
@@ -122,6 +137,7 @@ export function pipelineBody(...spans: PipelineSpan[]) {
                 ...(s.record === undefined
                   ? []
                   : [
+                      attribute("ctxflow.data.operation", "write"),
                       attribute("ctxflow.data.source", s.record.source),
                       stringList("ctxflow.data.record_ids", s.record.ids),
                       stringList(
@@ -177,6 +193,7 @@ export function chunkReadBody(
             spans: [
               span(`a${label.padStart(15, "0")}`, "agent.turn", -1000, 3000, [
                 ...identity,
+                attribute("ctxflow.agent.operation", "invoke"),
               ]),
               span(
                 `b${label.padStart(15, "0")}`,
@@ -185,7 +202,8 @@ export function chunkReadBody(
                 2000,
                 [
                   ...identity,
-                  attribute("tool.name", "search"),
+                  attribute("ctxflow.tool.name", "search"),
+                  attribute("ctxflow.tool.kind", "retrieval"),
                   attribute("ctxflow.tool.status", "OK"),
                   stringList("ctxflow.retrieval.item_ids", ids),
                   stringList("ctxflow.retrieval.item_hashes", hashes),
@@ -269,7 +287,7 @@ export interface StepOptions extends Omit<SpanOptions, "name" | "attributes"> {
   extra?: KeyValue[];
 }
 
-/** The lists of one side, with the omission rules of 7-2a: kinds and hashes left out when all empty, basis always. */
+/** The lists of one side, with the omission rules of the SDK: kinds and hashes left out when all empty, basis always. */
 function sideLists(
   side: "input" | "output",
   items: StepArtifact[],
@@ -296,7 +314,7 @@ function sideLists(
   ];
 }
 
-/** A `step {name}` span as the 7-2a SDK writes it (inputs, outputs, derivation, attempt, pipeline keys). */
+/** A `step {name}` span as the SDK writes it (inputs, outputs, derivation, attempt, pipeline keys). */
 export function stepSpan(o: StepOptions): OtlpSpan {
   const derived = o.derived ?? [];
   const counts = (o.outputs ?? []).map((_, i) => derived[i]?.length ?? 0);
@@ -422,7 +440,11 @@ export const toolSpan = (
     ...o,
     name: "agent.tool_call",
     attributes: [
-      attribute("tool.name", o.tool),
+      attribute("ctxflow.tool.name", o.tool),
+      attribute(
+        "ctxflow.tool.kind",
+        o.items === undefined ? "tool" : "retrieval",
+      ),
       attribute("ctxflow.tool.status", "OK"),
       ...(o.items === undefined
         ? []
@@ -450,7 +472,7 @@ export const httpSpan = (o: Omit<SpanOptions, "name"> & { url?: string }) =>
   });
 
 /**
- * The spans of a trace with two steps and agents inside them (7-2b UC12, UC14): `extract` holds two
+ * The spans of a trace with two steps and agents inside them: `extract` holds two
  * sibling agents, each with a tool and an LLM call (the first tool returns two chunks and has an
  * HTTP call under it), and an HTTP call outside the agents; `answer` holds one agent with a tool
  * that returns a chunk. `withKeys: false` gives the same tree with no step or pipeline key.

@@ -19,7 +19,6 @@ import {
 import { projectionHook } from "../../trace/project";
 import { hardCap, monthSpans } from "../../limits";
 import { log } from "../../log";
-import { requestNormalize } from "../../normalize";
 import { projectStoresText, textHook } from "../../text/store";
 import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
 import { background, isWorkers } from "../../utils/request-scope";
@@ -157,10 +156,8 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
         ingest.batch,
         composeAppendHooks(textHook(chain, ingest), projectionHook(chain)),
       );
-      // Not awaited: normalization never delays or fails the OTLP response.
-      requestNormalize(chain);
     }
-    // Not awaited, at most one write a minute: what was left out is counted, never silent (ADR-015).
+    // Not awaited, at most one write a minute: what was left out is counted, never silent.
     recordIgnoredAttributes(chain, ingest.ignored);
   } catch (error) {
     if (error instanceof TooLarge || error instanceof LedgerLimitError) {

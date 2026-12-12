@@ -1,5 +1,5 @@
 /**
- * The "data side" views of an environment (M13): the contract of their endpoints, one definition
+ * The "data side" views of an environment: the contract of their endpoints, one definition
  * for the server and the web. Sections: base (figures, range, catalog), index health, sources.
  * Every figure is a `Figure<T>` with a `status`: a missing signal is `unavailable` with
  * `value: null`, never 0. Ratios are computed by the API (no arithmetic in the UI).
@@ -129,7 +129,7 @@ export const OBSERVER_DOCS = {
 } as const;
 
 const unlock = (id: SignalId): string =>
-  `${id} ${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
+  `${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
 export const S4_UNLOCK = unlock("S4");
 export const N2_UNLOCK =
   "ctxflow.source_hash on the source reads and on the chunks the ingestion writes (the ctxflow SDK sends both)";
@@ -238,7 +238,7 @@ export interface IndexCoverage {
 }
 
 /** `id_mode` of an index event; any other value is `unknown`. */
-export type IdMode = "default" | "deterministic" | "unknown";
+type IdMode = "default" | "deterministic" | "unknown";
 
 /** M2 for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
 export interface IdStabilityRow {
@@ -316,7 +316,7 @@ export interface SourceRow {
   lastChangedAt: string | null;
   /** When the observer first saw the source: the label of a baseline row. */
   firstObservedAt: string;
-  /** From the index (S9). */
+  /** From the index. */
   liveChunks: Figure<number>;
   /** The index holds the current `source_hash`; at N1 it is unknown. */
   indexUpToDate: Figure<boolean>;
@@ -342,7 +342,7 @@ export interface SourceFreshness {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Records: GET /api/environments/:environmentId/data/records?from&to&cursor&limit (6-1)
+// Records: GET /api/environments/:environmentId/data/records?from&to&cursor&limit
 // ---------------------------------------------------------------------------------------------
 
 export const recordsQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
@@ -353,7 +353,7 @@ interface RecordSourceRow {
   dataSource: string;
   /** Distinct records (`item_ref`) read from the source in the range. */
   records: number;
-  /** Distinct records a `data.write` wrote in the range, also when nothing read them (6-2, AC8). */
+  /** Distinct records a `data.write` wrote in the range, also when nothing read them. */
   written: number;
 }
 
@@ -368,7 +368,7 @@ export interface RecordsRead {
 
 /**
  * Query of `GET .../data/record-versions`: the records of the window one by one. `from` and `to`
- * are required, at most 30 days apart (D18); `source` keeps one data source.
+ * are required, at most 30 days apart; `source` keeps one data source.
  */
 export const recordVersionsQuerySchema = z
   .object({
@@ -379,7 +379,7 @@ export const recordVersionsQuerySchema = z
   .superRefine(checkWindow);
 export type RecordVersionsQuery = z.infer<typeof recordVersionsQuerySchema>;
 
-/** One record: when it was last read and its last written version, who wrote it and when (6-2, D7). */
+/** One record: when it was last read and its last written version, who wrote it and when. */
 interface RecordVersionRow {
   /** `<source>/<id>`. */
   sourceId: string;
@@ -406,7 +406,7 @@ export interface RecordVersionsPage {
 }
 
 // ---------------------------------------------------------------------------------------------
-// never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved` (M13 T3)
+// never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved`
 // ---------------------------------------------------------------------------------------------
 
 const NEVER_RETRIEVED_LEVELS = ["documents", "chunks"] as const;
@@ -426,7 +426,7 @@ export interface MatchGuard {
   /** Distinct retrieved `item_ref`s in the range that are chunk ids of the index, over all of them. Null when nothing was retrieved. */
   matchRate: Ratio | null;
   /**
-   * S4 coverage of the whole environment, NOT of the range: retrievals with ids, over retrievals.
+   * S4 coverage of the newest retrieval calls of the environment, NOT of the range: retrievals with ids, over retrievals.
    * Null when it has no denominator.
    */
   s4Coverage: Ratio | null;
@@ -526,13 +526,13 @@ export interface Delivered {
 }
 
 // ---------------------------------------------------------------------------------------------
-// App calls: GET /api/environments/:environmentId/data/app-calls (6-2 T13)
+// App calls: GET /api/environments/:environmentId/data/app-calls
 // ---------------------------------------------------------------------------------------------
 
 /** Groups listed per response, most calls first. */
 export const MAX_APP_CALL_GROUPS = 200;
 
-/** Query of the groups: `from` and `to` are required, at most 30 days apart (D18, AC11). */
+/** Query of the groups: `from` and `to` are required, at most 30 days apart. */
 export const appCallsQuerySchema = z
   .object({
     ...windowFields,
@@ -542,7 +542,7 @@ export const appCallsQuerySchema = z
   .superRefine(checkWindow);
 export type AppCallsQuery = z.infer<typeof appCallsQuerySchema>;
 
-/** One group of app traffic (R4, D11): the calls of traces with no turn, by service, protocol, host and template. */
+/** One group of app traffic: the calls of traces with no turn, by service, protocol, host and template. */
 export interface AppCallGroup {
   /** `service.name` of the calling app; null when the span said none. */
   serviceName: string | null;
@@ -552,12 +552,12 @@ export interface AppCallGroup {
   /** Route template, table or MCP resource; null when the call named none. */
   targetTemplate: string | null;
   /**
-   * Set when the group is transport (R2) that no call of the lists carries: `model` for the HTTP
+   * Set when the group is transport that no call of the lists carries: `model` for the HTTP
    * of a model call, `mcp` for the JSON-RPC of an MCP call. Transport of a listed call is folded
    * under it and counted nowhere else; this group keeps the rest visible.
    */
   transport: "model" | "mcp" | null;
-  /** The template was guessed from the path (D16): the UI marks it. */
+  /** The template was guessed from the path: the UI marks it. */
   templateDerived: boolean;
   calls: number;
   /** Null for a transport group: transport is no call of the app and is in no read or write count. */

@@ -6,7 +6,7 @@ import {
 import { environment } from "../../../../../db/schema";
 
 /**
- * Changes the settings of an environment (ADR-021): the days its ledger is kept, or null to keep
+ * Changes the settings of an environment: the days its ledger is kept, or null to keep
  * it forever. The scheduled task `ledger:sweep` deletes what is older.
  */
 export default defineEventHandler(

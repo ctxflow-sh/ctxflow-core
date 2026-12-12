@@ -1,5 +1,5 @@
 /**
- * Contract of `GET /api/environments/:environmentId/turns/:turnRef/text` (ADR-014, M13 T13): the
+ * Contract of `GET /api/environments/:environmentId/turns/:turnRef/text`: the
  * text of a turn where it helps (the prompt, the answer, the input and result of each tool call
  * and the text of each retrieved chunk), each with a state, so a missing text always says why.
  */
@@ -41,7 +41,7 @@ export interface ItemText {
 
 /** Text of a tool call (`ToolCallView.id`): its input, its result and its error message. */
 export interface ToolCallText {
-  toolCallId: number;
+  toolCallId: string;
   input: TextValue;
   output: TextValue;
   error: TextValue;

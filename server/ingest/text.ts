@@ -1,5 +1,5 @@
 /**
- * Text of a span as it is stored apart from the ledger (ADR-014): the content attributes that
+ * Text of a span as it is stored apart from the ledger: the content attributes that
  * `splitContent` took off the span, its events and links, and the status message, each as one
  * text with its size, under the caps below. Pure functions, no state.
  */

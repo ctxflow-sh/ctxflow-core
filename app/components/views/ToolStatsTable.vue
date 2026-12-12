@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Tools of the window one by one (6-2, AC9): calls, how many read, wrote or did something
+ * Tools of the window one by one: calls, how many read, wrote or did something
  * `unknown`, median and p95 duration, and the endpoints and tables each one reached behind a fold.
  * The tool without a name is one row, "Unnamed tool". A table from `md`; a card per tool below.
  */

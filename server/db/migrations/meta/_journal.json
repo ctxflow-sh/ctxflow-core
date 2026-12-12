@@ -582,6 +582,90 @@
       "when": 1798901400000,
       "tag": "0082_purge_now",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798987800000,
+      "tag": "0083_span_wide",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1798988000000,
+      "tag": "0084_span_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1798988100000,
+      "tag": "0085_span_wide_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1798988200000,
+      "tag": "0086_span_received_desc_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1798988300000,
+      "tag": "0087_span_rebuild_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798988400000,
+      "tag": "0088_span_marks_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798988500000,
+      "tag": "0089_span_step_kind_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798988600000,
+      "tag": "0090_span_user_and_conversation_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1798988700000,
+      "tag": "0091_span_conversation_ref",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1798988800000,
+      "tag": "0092_drop_normalizer",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1798988900000,
+      "tag": "0093_end_user_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798989000000,
+      "tag": "0094_drop_adapter_tables",
+      "breakpoints": true
     }
   ]
 }

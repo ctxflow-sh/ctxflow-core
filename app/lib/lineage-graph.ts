@@ -1,7 +1,7 @@
 /**
- * Lineage graph of a turn (spec 5-4): Source → Version served → Chunk → Retrieval → Answer. A record
- * a tool read (6-1) takes the place of a chunk: its source is the declared data source and its node
- * is a `record` node named `<source> · <id>` (D9), with no index to show (D17). A pure
+ * Lineage graph of a turn: Source → Version served → Chunk → Retrieval → Answer. A record
+ * a tool read takes the place of a chunk: its source is the declared data source and its node
+ * is a `record` node named `<source> · <id>`, with no index to show. A pure
  * projection of the calls of the turn (`callRows`), so every label and state is the one of the
  * chunk rows: the graph never composes a name or a state itself. `layoutGraph` turns the model
  * into pixels for either orientation. Nodes and edges are identified by id (`source_id`,
@@ -22,7 +22,7 @@ export type NodeState = C6State | "not_measured" | "failed";
 const COLUMNS = ["source", "version", "chunk", "retrieval", "answer"] as const;
 type Column = (typeof COLUMNS)[number];
 
-/** A chunk-level view paints at most this many nodes (spec 5-4, "Escala"). */
+/** A chunk-level view paints at most this many nodes. */
 const MAX_NODES = 40;
 /** Above this many chunks the chunks of each document are grouped. */
 const GROUP_ABOVE = 24;
@@ -117,7 +117,7 @@ function stateWord(state: C6State, deleted: boolean): string {
 interface ChunkEntry {
   row: ChunkRow;
   /** Ids of the retrieval calls that delivered it. */
-  calls: number[];
+  calls: string[];
   /** The rank it had in each of them. */
   ranks: number[];
   sourceKey: string;
@@ -365,7 +365,7 @@ function versionNode(
   if (first === undefined) return null;
   const unknownDoc = s.key === "";
   const label = first.row.servedVersion;
-  // A record has no index (D17): no index names on its version.
+  // A record has no index: no index names on its version.
   const indexes = isRecords(s)
     ? ""
     : [...new Set(v.chunks.flatMap((c) => c.row.item.lineage.indexNames))].join(

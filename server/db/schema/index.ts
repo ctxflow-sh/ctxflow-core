@@ -2,10 +2,7 @@
 export * from "./auth";
 export * from "./tenancy";
 export * from "./ledger";
-export * from "./agent";
-export * from "./artifact";
-export * from "./observe";
-export * from "./control";
+export * from "./chain";
 export * from "./text";
 export * from "./erasure";
 

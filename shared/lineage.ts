@@ -1,70 +1,62 @@
 import { SIGNAL_CATALOG } from "./capabilities";
 
 /**
- * Lineage of a retrieved context item (M12, core-architecture §4.3): was the chunk in the index
+ * Lineage of a retrieved context item: was the chunk in the index
  * at the time of the retrieval (C4) and was its source still the published one (C6). Computed at
  * read time from the observer events; every verdict that is not certain says so with a reason,
- * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the SQL view
- * `context_item_lineage` returns these codes and the API returns this shape.
+ * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the reader
+ * (`server/analytics/lineage.ts`) returns these codes and the API returns this shape.
  */
 
 /** C4: validity of the chunk in the index at t. */
-export const C4_VALIDITIES = [
-  "valid",
-  "not_valid",
-  "unknown",
-  "ambiguous",
-] as const;
+type C4Validity = "valid" | "not_valid" | "unknown" | "ambiguous";
 
 /** C6: state of the source of the item at t (`SourceState` of the semconv registry). */
-export const C6_STATES = ["current", "stale", "unknown", "ambiguous"] as const;
-export type C6State = (typeof C6_STATES)[number];
+export type C6State = "current" | "stale" | "unknown" | "ambiguous";
 
 /** Why the validity of C4 is what it is (`validityReasonCode`). */
-export const C4_REASON_CODES = [
-  "in_interval",
-  "deleted_before_t",
-  "not_indexed_yet",
-  "never_observed",
-  "no_index_signal",
-  "not_a_chunk",
-  "no_retrieval_time",
-  "within_poll_window",
-  "resync_gap",
-  "multiple_indexes",
-  "not_verifiable",
-  "content_mismatch",
-  "hash_ambiguous",
-] as const;
-export type C4ReasonCode = (typeof C4_REASON_CODES)[number];
+export type C4ReasonCode =
+  | "in_interval"
+  | "deleted_before_t"
+  | "not_indexed_yet"
+  | "never_observed"
+  | "no_index_signal"
+  | "not_a_chunk"
+  | "no_retrieval_time"
+  | "within_poll_window"
+  | "resync_gap"
+  | "multiple_indexes"
+  | "not_verifiable"
+  | "content_mismatch"
+  | "hash_ambiguous";
 
 /** Why the state of C6 is what it is (`sourceReasonCode`). */
-export const C6_REASON_CODES = [
-  "source_deleted",
-  "hash_mismatch",
-  "hash_match",
-  "version_mismatch",
-  "version_match",
-  "not_verifiable",
-  "content_mismatch",
-  "hash_ambiguous",
-  "within_poll_window",
-  "resync_gap",
-  "multiple_sources",
-  "multiple_indexes",
-  "no_source_id",
-  "no_item_hash",
-  "source_not_observed",
-  "source_level_n1",
-  "no_published_hash",
-  "no_source_signal",
-  "no_retrieval_time",
-] as const;
-export type C6ReasonCode = (typeof C6_REASON_CODES)[number];
+export type C6ReasonCode =
+  | "source_deleted"
+  | "chunk_deleted"
+  | "hash_mismatch"
+  | "hash_match"
+  | "version_mismatch"
+  | "version_match"
+  | "not_verifiable"
+  | "content_mismatch"
+  | "hash_ambiguous"
+  | "within_poll_window"
+  | "resync_gap"
+  | "multiple_sources"
+  | "multiple_indexes"
+  | "no_source_id"
+  | "no_item_hash"
+  | "source_not_observed"
+  | "source_level_n1"
+  | "no_published_hash"
+  | "no_source_signal"
+  | "no_retrieval_time";
 
 /** The state each C6 reason implies; a pair outside this table is a bug. */
 export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
   source_deleted: "stale",
+  chunk_deleted: "stale",
   hash_mismatch: "stale",
   hash_match: "current",
   version_mismatch: "stale",
@@ -93,7 +85,7 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
       "The chunk had been deleted from the index when it was retrieved",
     not_indexed_yet: "The chunk was not in the index yet when it was retrieved",
     never_observed: "No write of this chunk was seen before the retrieval",
-    no_index_signal: "The environment has no index events (S9)",
+    no_index_signal: "The environment has no index events",
     not_a_chunk: "The item is not a chunk, so it has no index entry",
     no_retrieval_time: "The retrieval has no start time",
     within_poll_window:
@@ -103,6 +95,8 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     multiple_indexes:
       "Two indexes disagree about the chunk, or about its source hash, at that time",
     source_deleted: "The source was deleted when the chunk was retrieved",
+    chunk_deleted:
+      "The chunk had been deleted from the index when it was retrieved",
     hash_mismatch:
       "The hash of the chunk differs from the source hash published at that time",
     hash_match:
@@ -126,23 +120,23 @@ export const LINEAGE_REASON_TEXT: Record<C4ReasonCode | C6ReasonCode, string> =
     source_level_n1:
       "The source read carries a version but no hash of the original",
     no_published_hash: "The source read carries no source hash to compare",
-    no_source_signal: "The environment has no source reads (S10)",
+    no_source_signal: "The environment has no source reads",
   };
 
 /** What the reader can do to turn an `unknown` verdict into a known one, by reason code. */
 export const LINEAGE_UNLOCKED_BY: Partial<
   Record<C4ReasonCode | C6ReasonCode, string>
 > = {
-  no_index_signal: `S9 ${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
-  no_source_signal: `S10 ${SIGNAL_CATALOG.S10.name}: ${SIGNAL_CATALOG.S10.unlockedBy}`,
+  no_index_signal: `${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
+  no_source_signal: `${SIGNAL_CATALOG.S10.name}: ${SIGNAL_CATALOG.S10.unlockedBy}`,
   never_observed:
-    "Ingestion with ctxflow-otel (S9) running when the chunk was written: only chunks written after it started can be judged",
+    "Ingestion with ctxflow-otel (index writes) running when the chunk was written: only chunks written after it started can be judged",
   no_retrieval_time: "A start time on the tool call or turn span",
   no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
   no_item_hash:
     "ctxflow.source_hash and ctxflow.source_version in document.metadata of the retriever spans (the ingestion writes them with ctxflow-otel)",
   source_not_observed:
-    "Ingestion with ctxflow-otel (S10) that read the source before the retrieval: only retrievals after its first read can be judged",
+    "Ingestion with ctxflow-otel (source reads) that read the source before the retrieval: only retrievals after its first read can be judged",
   source_level_n1:
     "ctxflow.source_hash on the source reads of the ingestion (the ctxflow SDK sends it)",
   no_published_hash:
@@ -150,14 +144,10 @@ export const LINEAGE_UNLOCKED_BY: Partial<
 };
 
 /** Who decided: `span` = the hash the agent saw, `index-c1` = the C1 of the index interval. */
-export const HASH_ORIGINS = ["span", "index-c1"] as const;
+type HashOrigin = "span" | "index-c1";
 
 /** `verified`: the C1 of the span equals the C1 of the index interval; `unresolved`: unknown. */
-export const LINEAGE_CONFIDENCES = [
-  "verified",
-  "observed",
-  "unresolved",
-] as const;
+type LineageConfidence = "verified" | "observed" | "unresolved";
 
 /** Level of an observer event: N1 (no hash of the original) or N2. */
 export const OBSERVER_LEVELS = ["N1", "N2"] as const;
@@ -182,7 +172,7 @@ export interface VersionFacts {
  * is context, not a verdict: C6 stays decided at t (`ItemLineage.sourceState`). The newest event
  * is taken across every source observer that names the source id (the verdict combines them too);
  * when two observers disagree, `latest` is simply the most recent observation, not a reconciliation.
- * Null without a source observer (S10) in the environment.
+ * Null without a source observer in the environment.
  */
 export interface LatestSource {
   /** Version of the source now; null when the observer sees none, or when it was deleted. */
@@ -207,7 +197,7 @@ export interface ItemLineage {
   /** Instant of the retrieval: the tool call start, else the turn start; null when neither exists. */
   t: string | null;
   tOrigin: "tool_call" | "turn" | null;
-  validity: (typeof C4_VALIDITIES)[number];
+  validity: C4Validity;
   validityReasonCode: C4ReasonCode;
   validityReason: string;
   /** Set when `validity` is `unknown` and an integration unlocks it. */
@@ -226,7 +216,7 @@ export interface ItemLineage {
     versionFacts: VersionFacts | null;
     level: ObserverLevel | null;
   };
-  hashOrigin: (typeof HASH_ORIGINS)[number] | null;
+  hashOrigin: HashOrigin | null;
   /**
    * The server looked the versions of this item up in the series of its source (it knew the
    * source). False: no lookup happened, so a null `versionFacts` (here, on `published`, on `latest`
@@ -235,8 +225,8 @@ export interface ItemLineage {
   versionsLookedUp: boolean;
   /** Source state now, read at query time; null = the source was never observed or has no id. */
   latest: LatestSource | null;
-  confidence: (typeof LINEAGE_CONFIDENCES)[number];
-  /** Observer events and ledger evidence that decide (`index_event.id`, `source_event.id`, `evidence_event.seq`). */
+  confidence: LineageConfidence;
+  /** Observer events and ledger evidence that decide (the `evidence_event.seq` of each span event). */
   indexNames: string[];
   indexEventIds: number[];
   sourceEventIds: number[];
@@ -244,7 +234,7 @@ export interface ItemLineage {
 }
 
 /**
- * How much of C6 is known in a slice, apart from the rate (core-architecture P8): the rate counts
+ * How much of C6 is known in a slice, apart from the rate: the rate counts
  * `current` and `stale` only, so the reader needs this to know what it leaves out.
  */
 export interface C6Coverage {
@@ -265,6 +255,8 @@ export interface C6Coverage {
   knownByLevel: Record<ObserverLevel, number>;
   /** Sources with at least one known item, over the sources the retrieved items name. */
   sources: { known: number; retrieved: number };
+  /** True when the slice held more items than the read evaluates: the newest ones are counted, the older ones are not. */
+  truncated: boolean;
 }
 
 /** Why C6 cannot be shown (no known item) and what unlocks it; null when it can. */

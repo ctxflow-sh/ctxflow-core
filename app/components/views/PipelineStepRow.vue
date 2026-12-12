@@ -15,7 +15,7 @@ import type { Component } from "vue";
 import type { StepView } from "#shared/pipelines";
 import { displayName, turnLabel } from "#shared/display-name";
 import OperationLine from "@/components/views/OperationLine.vue";
-import { formatClock, formatSeconds } from "@/lib/format";
+import { formatClock, formatSpan } from "@/lib/format";
 import { countsText } from "@/lib/pipeline-steps";
 import { spanTo } from "@/lib/trace-links";
 
@@ -60,9 +60,7 @@ function lookOf(s: StepView): Look {
     : { icon: CircleCheck, tone: "text-success", word: "ok", key: "ok" };
 }
 const duration = (s: StepView): string | null =>
-  s.endedAt === null
-    ? null
-    : formatSeconds((Date.parse(s.endedAt) - Date.parse(s.startedAt)) / 1000);
+  formatSpan(s.startedAt, s.endedAt);
 /** `1 document → 50 chunks`; a side with nothing is left out. */
 function flow(s: StepView): string {
   const from = countsText(s.inputs);

@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="N extends CanvasNode, E extends CanvasEdge">
 /**
- * The canvas of a graph (specs 5-4 and 7-3): nodes are HTML boxes over an SVG of edges, so they
+ * The canvas of a graph: nodes are HTML boxes over an SVG of edges, so they
  * keep native focus, names and truncation. The model places the nodes (`build`, told how much room
  * the box has); the canvas paints them, keeps one tab stop for the whole graph with the arrow keys
  * between nodes, and lets the box scroll sideways (reachable by keyboard) when the graph is wider.

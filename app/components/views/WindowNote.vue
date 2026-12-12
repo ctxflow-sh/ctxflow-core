@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A line that says the call window is shorter than the range picked (D18: 30 days at most). Nothing without a note. */
+/** A line that says the call window is shorter than the range picked (30 days at most). Nothing without a note. */
 defineProps<{ note: string | null }>();
 </script>
 

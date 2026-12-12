@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * End-user data of a project: search by `user.id`, see what exists per environment, erase it
+ * End-user data of a project: search by end-user ID, see what exists per environment, erase it
  * behind `ConfirmDialog`. Presentational: the parent runs the search and the erase.
  */
 import { Loader2Icon, SearchIcon } from "@lucide/vue";
@@ -24,12 +24,17 @@ import {
   type EndUserCounts,
   type PendingErasure,
 } from "@/lib/account-data";
+import { MAX_LABELED_TRACES } from "#shared/end-user-erasure";
 import { formatDay, plural } from "@/lib/format";
-import type { PendingErasureItem } from "#shared/end-user-erasure";
+import type { PendingErasureItem, SharedData } from "#shared/end-user-erasure";
 
 const props = defineProps<{
   /** Result of the last search; `null` before any search. */
-  result: { userId: string; rows: EndUserCounts[] } | null;
+  result: {
+    userId: string;
+    rows: EndUserCounts[];
+    shared: SharedData;
+  } | null;
   searching?: boolean;
   erasing?: boolean;
   /** A cancel of the pending erasure is running. */
@@ -71,14 +76,21 @@ const totals = computed(() => {
   };
 });
 const found = computed(() => totals.value.traces > 0);
+/** True when the traces hold more than this user's own turns (it is erased with them). */
+const hasShared = computed(() => {
+  const sh = props.result?.shared;
+  return (
+    sh !== undefined &&
+    (sh.users.length > 0 || sh.unresolvedTurns > 0 || sh.partial)
+  );
+});
 </script>
 
 <template>
   <div class="flex flex-col gap-4" data-testid="end-user-data">
     <p class="text-sm text-muted-foreground">
-      Find what a user left in this project by the
-      <code class="font-mono text-[13px]">user.id</code> your app sends, and
-      erase it on request.
+      Find what a user left in this project by the end-user ID your app sends,
+      and erase it on request.
     </p>
 
     <section
@@ -125,7 +137,7 @@ const found = computed(() => totals.value.traces > 0);
         <Table data-testid="pending-erasures-table">
           <TableHeader>
             <TableRow>
-              <TableHead>user.id</TableHead>
+              <TableHead>End-user ID</TableHead>
               <TableHead>Requested by</TableHead>
               <TableHead>Erased for good</TableHead>
               <TableHead class="text-right">Action</TableHead>
@@ -192,8 +204,8 @@ const found = computed(() => totals.value.traces > 0);
           class="text-xs text-muted-foreground"
           data-testid="end-user-id-help"
         >
-          The <code class="font-mono">user.id</code> your app sends, for example
-          an email or an internal id.
+          The end-user ID your app sends, for example an email or an internal
+          id.
         </p>
       </div>
       <Button
@@ -217,7 +229,8 @@ const found = computed(() => totals.value.traces > 0);
           The traces, turns and conversations of this user are hidden from every
           view now. The stored spans and their text are erased for good on
           {{ formatDay(pending.eraseAt) }}; until then you can cancel and they
-          come back. Other users are not affected.
+          come back. The erasure takes whole traces: if a trace of this user
+          also held turns of other users, those turns are hidden and erased too.
         </p>
         <div v-if="canErase">
           <Button
@@ -296,6 +309,14 @@ const found = computed(() => totals.value.traces > 0);
           </TableFooter>
         </Table>
       </div>
+      <p
+        v-if="result.shared.partial"
+        class="text-sm text-muted-foreground"
+        data-testid="end-user-counts-partial"
+      >
+        Spans, conversations and turns are at least these numbers: only the
+        first {{ MAX_LABELED_TRACES }} traces per environment were checked.
+      </p>
       <div class="flex justify-end">
         <Button
           variant="destructive"
@@ -322,9 +343,9 @@ const found = computed(() => totals.value.traces > 0);
         <ul class="list-disc space-y-1.5 pl-5">
           <li>
             Whole traces where this user appears:
-            {{ plural(totals.traces, "trace") }} and
-            {{ plural(totals.spans, "span") }}, including spans of other parties
-            in the same traces.
+            {{ plural(totals.traces, "trace") }}, including spans of other
+            parties in the same traces. The counts above are this user's own
+            turns and spans{{ result.shared.partial ? " (at least)" : "" }}.
           </li>
           <li>
             The evidence ledger keeps a tombstone per row, so the chain still
@@ -332,10 +353,62 @@ const found = computed(() => totals.value.traces > 0);
           </li>
           <li>
             Their traces, turns and conversations disappear from every view at
-            once; other users stay as they are.
+            once. A trace is erased whole: the turns and marks of other users in
+            these traces are listed below, when there are any.
           </li>
           <li>An audit record of this erasure is kept.</li>
         </ul>
+        <div
+          v-if="hasShared"
+          class="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-3"
+          role="alert"
+          data-testid="end-user-erase-shared"
+        >
+          <p class="font-medium" data-testid="end-user-erase-shared-text">
+            These traces also hold more than this user's own turns. All of it
+            will be erased too:
+          </p>
+          <ul class="mt-1.5 list-disc space-y-1 pl-5">
+            <li
+              v-for="g in result.shared.users"
+              :key="`${g.environment}-${g.userRef}`"
+              :data-testid="`end-user-erase-shared-${g.environment}-${g.userRef}`"
+            >
+              <span class="font-mono">{{ g.userRef }}</span>
+              ({{ g.environment }}):
+              {{
+                g.turns > 0
+                  ? plural(g.turns, "turn")
+                  : "marked on spans; no turn resolves to them"
+              }}<template v-if="g.conversations.length > 0"
+                >, conversations
+                <span class="font-mono">{{
+                  g.conversations.join(", ")
+                }}</span></template
+              >
+            </li>
+            <li
+              v-if="result.shared.usersMore > 0"
+              data-testid="end-user-erase-shared-more"
+            >
+              and {{ plural(result.shared.usersMore, "more end user") }}
+            </li>
+            <li
+              v-if="result.shared.unresolvedTurns > 0"
+              data-testid="end-user-erase-shared-unresolved"
+            >
+              {{ plural(result.shared.unresolvedTurns, "turn") }} resolve to no
+              end user (they can include this user's)
+            </li>
+            <li
+              v-if="result.shared.partial"
+              data-testid="end-user-erase-shared-partial"
+            >
+              Only the first {{ MAX_LABELED_TRACES }} traces per environment
+              were checked: there can be more.
+            </li>
+          </ul>
+        </div>
         <p class="text-muted-foreground" data-testid="end-user-erase-grace">
           Grace period: the data is hidden at once and erased for good after
           {{ PURGE_GRACE_DAYS }} days. Until then the stored spans and text

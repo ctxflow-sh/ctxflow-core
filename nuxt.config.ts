@@ -29,9 +29,9 @@ export default defineNuxtConfig({
   css: ["~/assets/css/main.css"],
   vite: { plugins: [tailwindcss()] },
   typescript: { strict: true, typeCheck: false },
-  // Dark is the brand-primary theme; the class goes on <html>.
+  // Follow the OS theme; dark is the brand-primary theme and the fallback. The class goes on <html>.
   colorMode: {
-    preference: "dark",
+    preference: "system",
     fallback: "dark",
     classSuffix: "",
     storageKey: "ctxflow-color-mode",
@@ -63,16 +63,10 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
-    // Sweep for chains the post-append hook missed (restart, failure), the text retention sweep
-    // (ADR-014), the purge of deleted environments, projects and organizations and the ledger
-    // retention sweep (ADR-021).
+    // The text retention sweep, the purge of deleted environments, projects and
+    // organizations and the ledger retention sweep.
     scheduledTasks: {
-      "* * * * *": [
-        "normalize:sweep",
-        "text:sweep",
-        "purge:sweep",
-        "ledger:sweep",
-      ],
+      "* * * * *": ["text:sweep", "purge:sweep", "ledger:sweep"],
     },
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.

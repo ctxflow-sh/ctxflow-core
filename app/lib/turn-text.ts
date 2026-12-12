@@ -1,4 +1,4 @@
-/** The texts of a turn (ADR-014) matched to the rows the turn view shows. */
+/** The texts of a turn matched to the rows the turn view shows. */
 import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
 import type { TextValue, ToolCallText, TurnText } from "#shared/turn-text";
 import type { CallRow } from "@/lib/turn-view";
@@ -51,8 +51,8 @@ const NOT_SHOWN: TextValue = { ...NOT_RECEIVED, state: "not_shown" };
 export function callTexts(
   text: TurnText,
   rows: readonly CallRow[],
-): Map<number, CallTexts> {
-  const byCall = new Map<number, ToolCallText>(
+): Map<string, CallTexts> {
+  const byCall = new Map<string, ToolCallText>(
     text.toolCalls.map((c) => [c.toolCallId, c]),
   );
   // A call past the cap of the response is "not shown", never "not received".

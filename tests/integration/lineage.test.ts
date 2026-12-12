@@ -4,7 +4,6 @@ import {
   getJson,
   postTraces,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
@@ -18,6 +17,11 @@ import type { ItemLineage } from "../../shared/lineage";
 import type { HealthSummary } from "../../shared/health";
 import type { EnvironmentMetrics, MetricResult } from "../../shared/metrics";
 import type { OmissionPage, OmissionSummary } from "../../shared/omissions";
+import {
+  pipelineBody,
+  type KeyValue,
+  type PipelineSpan,
+} from "./pipeline-spans.ts";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -42,203 +46,14 @@ function attribute(key: string, value: Attr) {
     : { key, value: { doubleValue: value } };
 }
 
-/** Wall clock of the scenario: `at("08:10:05")` is 2027-01-15T08:10:05Z. */
-const DAY = "2027-01-15";
-const at = (time: string) => `${DAY}T${time}.000000Z`;
-const nano = (time: string, plusMs = 0) =>
-  String(BigInt(Date.parse(`${DAY}T${time}Z`) + plusMs) * 1_000_000n);
-
-const H1 = "11".repeat(32);
-const H2 = "22".repeat(32);
-const H3 = "33".repeat(32);
-const H9 = "99".repeat(32);
-/** A source and chunk id the normalizer stores as `sha256:<hex>` (longer than 256 characters). */
-const LONG = "L".repeat(300);
-
 let spanCounter = 0;
 /** A unique 16-hex span id. */
 const spanId = () => (++spanCounter).toString(16).padStart(16, "0");
 
-interface Observed {
-  /** Observer event: `kind` picks the span name. */
-  kind: "index" | "source";
-  /** `index.change`: index name; `source.version`: source name. */
-  name: string;
-  key: string;
-  op: "insert" | "update" | "delete";
-  observedAt: string;
-  since?: string;
-  resync?: boolean;
-  hash?: string;
-  /** C1 `source_id` of an index event. */
-  sourceId?: string;
-  version?: string;
-  level?: "N1" | "N2";
-}
-
-/** OTLP request with the observer spans of `events`; `eventId` is unique per call of the test. */
-function observerBody(events: Observed[]) {
-  return {
-    resourceSpans: [
-      {
-        resource: {
-          attributes: [attribute("service.name", "ctxflow-edge-worker")],
-        },
-        scopeSpans: [
-          {
-            scope: { name: "ctxflow.edge.observe" },
-            spans: events.map((e) => {
-              const id = spanId();
-              const attrs: Record<string, Attr> = {
-                "ctxflow.observe.level": e.level ?? "N2",
-                "ctxflow.observe.op": e.op,
-                "ctxflow.observe.observed_at": e.observedAt,
-                "ctxflow.observe.poll_interval_s": 10,
-                "ctxflow.observe.config_version": "golden@1",
-                "ctxflow.observe.event_id": `ev-${id}`,
-                "ctxflow.observe.version": e.version ?? "v",
-                ...(e.since === undefined
-                  ? {}
-                  : { "ctxflow.observe.since": e.since }),
-                ...(e.resync === true
-                  ? { "ctxflow.observe.resync": true }
-                  : {}),
-                ...(e.hash === undefined
-                  ? {}
-                  : { "ctxflow.source_hash": e.hash }),
-                ...(e.kind === "index"
-                  ? {
-                      "ctxflow.observe.index": e.name,
-                      "ctxflow.observe.chunk_id": e.key,
-                      ...(e.sourceId === undefined
-                        ? {}
-                        : { "ctxflow.source_id": e.sourceId }),
-                    }
-                  : {
-                      "ctxflow.observe.source": e.name,
-                      "ctxflow.source_id": e.key,
-                    }),
-              };
-              return {
-                traceId: id.padStart(32, "b"),
-                spanId: id,
-                parentSpanId: "",
-                name: e.kind === "index" ? "index.change" : "source.version",
-                kind: 1,
-                startTimeUnixNano: nano("09:00:00"),
-                endTimeUnixNano: nano("09:00:00"),
-                attributes: Object.entries(attrs).map(([k, v]) =>
-                  attribute(k, v),
-                ),
-                status: { code: 0 },
-              };
-            }),
-          },
-        ],
-      },
-    ],
-  };
-}
-
-interface Retrieval {
-  /** Label of the turn, the key of the result. */
-  label: string;
-  /** Start of the retrieval tool call. */
-  t: string;
-  chunk: string;
-  /** C1 declared by the span. */
-  sourceId?: string;
-  sourceHash?: string;
-}
-
-/** The turn of one retrieval: the turn starts one second before `t`, the tool call at `t`. */
-function retrievalBody(r: Retrieval, trace: string) {
-  const metadata: Record<string, string> = {
-    ...(r.sourceId === undefined ? {} : { "ctxflow.source_id": r.sourceId }),
-    ...(r.sourceHash === undefined
-      ? {}
-      : { "ctxflow.source_hash": r.sourceHash }),
-  };
-  const span = (
-    id: string,
-    name: string,
-    kind: number,
-    from: number,
-    to: number,
-    attrs: Record<string, Attr>,
-    parent = "",
-  ) => ({
-    traceId: trace,
-    spanId: id,
-    parentSpanId: parent,
-    name,
-    kind,
-    startTimeUnixNano: nano(r.t, from),
-    endTimeUnixNano: nano(r.t, to),
-    attributes: Object.entries(attrs).map(([k, v]) => attribute(k, v)),
-    status: { code: 0 },
-  });
-  const turn = `a${trace.slice(1, 16)}`;
-  const call = `b${trace.slice(1, 16)}`;
-  const mcp = `c${trace.slice(1, 16)}`;
-  const retrieval = `d${trace.slice(1, 16)}`;
-  const identity = { "session.id": `s-${r.label}`, "user.id": "golden-user" };
-  return {
-    resourceSpans: [
-      {
-        resource: { attributes: [attribute("service.name", "golden-agent")] },
-        scopeSpans: [
-          {
-            scope: { name: "ctxflow-otel" },
-            spans: [
-              span(turn, "agent.turn", 1, -1000, 3000, identity),
-              span(
-                call,
-                "agent.tool_call",
-                1,
-                0,
-                2000,
-                {
-                  ...identity,
-                  "tool.name": "search",
-                  "ctxflow.tool.status": "OK",
-                },
-                turn,
-              ),
-              span(
-                mcp,
-                "mcp.tool search",
-                2,
-                100,
-                1900,
-                { "tool.name": "search", "ctxflow.action.status": "OK" },
-                call,
-              ),
-              span(
-                retrieval,
-                "retrieval",
-                1,
-                200,
-                1800,
-                {
-                  "retrieval.documents.0.document.id": r.chunk,
-                  "retrieval.documents.0.document.score": 0.9,
-                  ...(Object.keys(metadata).length === 0
-                    ? {}
-                    : {
-                        "retrieval.documents.0.document.metadata":
-                          JSON.stringify(metadata),
-                      }),
-                },
-                mcp,
-              ),
-            ],
-          },
-        ],
-      },
-    ],
-  };
-}
+/** Wall clock of the scenario: `nano("08:10:05")` is 2027-01-15T08:10:05Z. */
+const DAY = "2027-01-15";
+const nano = (time: string, plusMs = 0) =>
+  String(BigInt(Date.parse(`${DAY}T${time}Z`) + plusMs) * 1_000_000n);
 
 /** An OTLP string-array attribute. */
 function stringList(key: string, values: string[]) {
@@ -250,7 +65,7 @@ function stringList(key: string, values: string[]) {
   };
 }
 
-/** A `data.write` span of the pipeline: the writer declares the new version of its records (6-1). */
+/** A `data.write` span of the pipeline: the writer declares the new version of its records. */
 function recordWriteBody(
   source: string,
   ids: string[],
@@ -279,6 +94,7 @@ function recordWriteBody(
                 endTimeUnixNano: String(BigInt(nano(endsAt)) + endOffsetNs),
                 attributes: [
                   attribute("ctxflow.data.source", source),
+                  attribute("ctxflow.data.operation", "write"),
                   stringList("ctxflow.data.record_ids", ids),
                   stringList("ctxflow.data.record_versions", versions),
                 ],
@@ -341,7 +157,8 @@ function recordReadBody(
                 2000,
                 {
                   ...identity,
-                  "tool.name": "get_customer",
+                  "ctxflow.tool.name": "get_customer",
+                  "ctxflow.tool.kind": "tool",
                   "ctxflow.tool.status": "OK",
                   "ctxflow.data.kind": "api",
                   "ctxflow.data.source": source,
@@ -360,15 +177,190 @@ function recordReadBody(
   };
 }
 
-/** Posts the retrievals as one turn each and returns the turn id of each label. */
+/**
+ * The ref of the turn of the environment's trace that has retrieved items, else of its only trace
+ * (`<trace>-<turn span>`): the earliest root span, which is the turn span of these scenarios.
+ */
+async function onlyTurnRef(tenant: Tenant): Promise<string> {
+  const rows = await admin<{ ref: string }[]>`
+    select distinct on (s.trace_id) s.trace_id || '-' || s.span_id as ref from span s
+    where s.environment_id = ${tenant.environmentId}
+      and (not exists (select 1 from span_document d join span x on x.id = d.span_id
+                       where x.environment_id = s.environment_id and x.tool_kind = 'retrieval')
+        or s.trace_id in (select x.trace_id from span_document d join span x on x.id = d.span_id
+                          where x.environment_id = s.environment_id and x.tool_kind = 'retrieval'))
+    order by s.trace_id, (s.parent_span_id is not null), s.started_at, s.span_id`;
+  expect(rows).toHaveLength(1);
+  const [row] = rows;
+  if (row === undefined) throw new Error("no turn");
+  return row.ref;
+}
+
+/** `stale_context` omissions of the environment as `GET .../omissions` returns them. */
+async function staleOmissions(tenant: Tenant, cookie: string) {
+  return getJson<OmissionPage>(
+    server,
+    cookie,
+    `/api/environments/${tenant.environmentId}/omissions?kind=stale_context`,
+  );
+}
+
+const H1 = "11".repeat(32);
+const H2 = "22".repeat(32);
+const H3 = "33".repeat(32);
+const H9 = "99".repeat(32);
+/** A source and chunk id longer than 256 characters (bounded by the ingest). */
+const LONG = "L".repeat(300);
+const at = (time: string) => `${DAY}T${time}.000000Z`;
+
+/**
+ * One event of a source or of an index, written as an ingestion span of the pipeline: a source event
+ * is an `ingest.parse` (insert, update) or a chunk-less `ingest.delete` of the source, an index event
+ * is an `ingest.upsert` or `ingest.delete` that names the chunk. `since`, `resync` and `level` have
+ * no span form: they are kept in the scenarios but ignored here (the level follows the hash).
+ */
+interface IngestEvent {
+  kind: "index" | "source";
+  /** `index`: index name; `source`: source name. It is the `service.name` of the writer. */
+  name: string;
+  key: string;
+  op: "insert" | "update" | "delete";
+  observedAt: string;
+  since?: string;
+  resync?: boolean;
+  hash?: string;
+  /** C1 `source_id` of an index event. */
+  sourceId?: string;
+  version?: string;
+  level?: "N1" | "N2";
+}
+
+let eventCounter = 0;
+
+/** OTLP request with the pipeline spans of `events`. */
+function ingestBody(events: IngestEvent[]) {
+  return pipelineBody(
+    ...events.map((e): PipelineSpan => {
+      const n = ++eventCounter;
+      const common = {
+        service: e.name,
+        trace: n,
+        span: n,
+        at: e.observedAt,
+        ...(e.hash === undefined ? {} : { sourceHash: e.hash }),
+      };
+      if (e.kind === "source") {
+        return {
+          ...common,
+          name: e.op === "delete" ? "ingest.delete" : "ingest.parse",
+          sourceId: e.key,
+          sourceVersion: e.version ?? "v",
+        };
+      }
+      return {
+        ...common,
+        name: e.op === "delete" ? "ingest.delete" : "ingest.upsert",
+        ids: [e.key],
+        ...(e.sourceId === undefined ? {} : { sourceId: e.sourceId }),
+      };
+    }),
+  );
+}
+
+interface Retrieval {
+  /** Label of the turn, the key of the result. */
+  label: string;
+  /** Start of the retrieval tool call. */
+  t: string;
+  chunk: string;
+  /** C1 declared by the span. */
+  sourceId?: string;
+  sourceHash?: string;
+}
+
+/** The turn of one retrieval: the turn starts one second before `t`, the tool call at `t`. */
+function retrievalBody(r: Retrieval, trace: string) {
+  const metadata: Record<string, string> = {
+    ...(r.sourceId === undefined ? {} : { "ctxflow.source_id": r.sourceId }),
+    ...(r.sourceHash === undefined
+      ? {}
+      : { "ctxflow.source_hash": r.sourceHash }),
+  };
+  const identity = [
+    attribute("ctxflow.conversation.id", `s-${r.label}`),
+    attribute("ctxflow.end_user.id", "golden-user"),
+  ];
+  const span = (
+    id: string,
+    name: string,
+    from: number,
+    to: number,
+    attributes: KeyValue[],
+    parent = "",
+  ) => ({
+    traceId: trace,
+    spanId: id,
+    parentSpanId: parent,
+    name,
+    kind: 1,
+    startTimeUnixNano: nano(r.t, from),
+    endTimeUnixNano: nano(r.t, to),
+    attributes,
+    status: { code: 0 },
+  });
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [attribute("service.name", "golden-agent")] },
+        scopeSpans: [
+          {
+            scope: { name: "ctxflow-otel" },
+            spans: [
+              span(turnSpanOf(trace), "agent.turn", -1000, 3000, [
+                ...identity,
+                attribute("ctxflow.agent.operation", "invoke"),
+              ]),
+              span(
+                `b${trace.slice(-15)}`,
+                "agent.tool_call",
+                100,
+                2000,
+                [
+                  ...identity,
+                  attribute("ctxflow.tool.name", "search"),
+                  attribute("ctxflow.tool.kind", "retrieval"),
+                  attribute("ctxflow.tool.status", "OK"),
+                  stringList("ctxflow.retrieval.item_ids", [r.chunk]),
+                  ...(Object.keys(metadata).length === 0
+                    ? []
+                    : [
+                        stringList("ctxflow.retrieval.item_metadata", [
+                          JSON.stringify(metadata),
+                        ]),
+                      ]),
+                ],
+                turnSpanOf(trace),
+              ),
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** The span id of the turn of `trace`. */
+const turnSpanOf = (trace: string) => `a${trace.slice(-15)}`;
+
+/** Posts the retrievals as one turn each and returns the turn ref of each label. */
 async function ingestRetrievals(
   tenant: Tenant,
   retrievals: Retrieval[],
-): Promise<Map<string, number>> {
-  const traces = new Map<string, string>();
+): Promise<Map<string, string>> {
+  const refs = new Map<string, string>();
   for (const [i, r] of retrievals.entries()) {
     const trace = `7${String(i).padStart(31, "0")}`;
-    traces.set(r.label, trace);
+    refs.set(r.label, `${trace}-${turnSpanOf(trace)}`);
     const res = await postTraces(
       server,
       tenant.secret,
@@ -376,35 +368,20 @@ async function ingestRetrievals(
     );
     expect(res.status).toBe(200);
   }
-  await waitNormalized(admin, tenant);
-  const rows = await admin<{ id: number; session_key: string }[]>`
-    select t.id::int as id, c.conversation_key as session_key
-    from turn t join conversation c on c.id = t.conversation_id
-    where t.environment_id = ${tenant.environmentId}`;
-  return new Map(
-    rows.map((row) => [row.session_key.replace(/^s-/, ""), row.id]),
-  );
+  return refs;
 }
 
-/** The stable ref of a turn row, the id of the turn in the read API. */
-async function turnRefOf(turnId: number): Promise<string> {
-  const [row] = await admin<{ ref: string }[]>`
-    select ref from turn where id = ${turnId}`;
-  if (row === undefined) throw new Error(`no turn ${turnId}`);
-  return row.ref;
-}
-
-/** The lineage of the only context item of a turn, read from the turn detail over HTTP. */
+/** The lineage of the only retrieved item of a turn, read from the turn detail over HTTP. */
 async function lineageOf(
   tenant: Tenant,
   cookie: string,
-  turnId: number | undefined,
+  ref: string | undefined,
 ): Promise<ItemLineage> {
-  if (turnId === undefined) throw new Error("no turn");
+  if (ref === undefined) throw new Error("no turn");
   const detail = await getJson<TurnDetail>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/turns/${await turnRefOf(turnId)}`,
+    `/api/environments/${tenant.environmentId}/turns/${ref}`,
   );
   const items = detail.toolCalls.flatMap((c) => c.contextItems);
   expect(items).toHaveLength(1);
@@ -423,15 +400,6 @@ async function c6Of(tenant: Tenant, cookie: string): Promise<MetricResult> {
   const c6 = metrics.metrics.find((m) => m.id === "C6");
   if (c6 === undefined) throw new Error("C6 is not in the metrics");
   return c6;
-}
-
-/** `stale_context` omissions of the environment as `GET .../omissions` returns them. */
-async function staleOmissions(tenant: Tenant, cookie: string) {
-  return getJson<OmissionPage>(
-    server,
-    cookie,
-    `/api/environments/${tenant.environmentId}/omissions?kind=stale_context`,
-  );
 }
 
 /** The `stale_context` row of `GET .../omissions/summary`. */
@@ -455,10 +423,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const src = (
       name: string,
       key: string,
-      op: Observed["op"],
+      op: IngestEvent["op"],
       observedAt: string,
-      extra: Partial<Observed> = {},
-    ): Observed => ({
+      extra: Partial<IngestEvent> = {},
+    ): IngestEvent => ({
       kind: "source",
       name,
       key,
@@ -469,10 +437,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const idx = (
       name: string,
       key: string,
-      op: Observed["op"],
+      op: IngestEvent["op"],
       observedAt: string,
-      extra: Partial<Observed> = {},
-    ): Observed => ({
+      extra: Partial<IngestEvent> = {},
+    ): IngestEvent => ({
       kind: "index",
       name,
       key,
@@ -480,7 +448,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       observedAt: at(observedAt),
       ...extra,
     });
-    const observed: Observed[] = [
+    const observed: IngestEvent[] = [
       src("corpus", "doc-1", "insert", "08:00:00", {
         resync: true,
         hash: H1,
@@ -520,7 +488,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       }),
       idx("idx", "chunk-3", "insert", "08:00:00", { resync: true }),
       idx("idx", "chunk-3", "delete", "08:10:10", { since: at("08:10:00") }),
-      // Observer of "late-idx" starts at 08:30: before that nothing is known (never_observed).
+      // Events of "late-idx" start at 08:30: before that nothing is known (never_observed).
       idx("late-idx", "chunk-4", "insert", "08:30:00", {
         since: at("08:29:50"),
       }),
@@ -582,7 +550,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         sourceId: "doc-9",
         hash: H1,
       }),
-      // Keys the normalizer bounds (longer than 256 characters, or starting with "sha256:").
+      // Bounded keys (longer than 256 characters, or starting with "sha256:").
       src("corpus", LONG, "insert", "08:00:00", { resync: true, hash: H1 }),
       src("corpus", "sha256:prefixed", "insert", "08:00:00", {
         resync: true,
@@ -614,7 +582,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       idx("b", "chunk-2", "delete", "08:02:00", { since: at("08:01:50") }),
     ];
     expect(
-      (await postTraces(server, tenant.secret, observerBody(observed))).status,
+      (await postTraces(server, tenant.secret, ingestBody(observed))).status,
     ).toBe(200);
 
     const turns = await ingestRetrievals(tenant, [
@@ -704,7 +672,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       { label: "index-window", t: "08:10:05", chunk: "chunk-3" },
       { label: "index-deleted", t: "08:15:00", chunk: "chunk-3" },
       { label: "multi-index", t: "08:05:00", chunk: "chunk-2" },
-      { label: "observer-later", t: "08:05:00", chunk: "chunk-4" },
+      { label: "events-later", t: "08:05:00", chunk: "chunk-4" },
       { label: "not-indexed-yet", t: "08:05:00", chunk: "chunk-5" },
       {
         label: "conflicting-indexes",
@@ -830,13 +798,18 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       ["before-first", "unknown", "source_not_observed"],
       ["current", "current", "hash_match"],
       ["stale-hash", "stale", "hash_mismatch"],
-      ["window", "ambiguous", "within_poll_window"],
+      // No span form: a poll window (`since`) has no span form; an ingest event is exact, so at
+      // 08:10:05 the v2 read of 08:10:10 is not published yet and the item is current.
+      ["window", "current", "hash_match"],
       ["current-v3", "current", "hash_match"],
       ["stale-delete", "stale", "source_deleted"],
-      ["resync-gap", "ambiguous", "resync_gap"],
+      // No span form: a resync baseline has no span form (same as "window": the exact event is current).
+      ["resync-gap", "current", "hash_match"],
       ["multi-source", "ambiguous", "multiple_sources"],
       ["delete-wins", "stale", "source_deleted"],
-      ["n1", "unknown", "source_level_n1"],
+      // No span form: a level-N1 event is one with no source hash; a parse that declares only a
+      // version carries no hash to compare, so the reason is `no_published_hash`.
+      ["n1", "unknown", "no_published_hash"],
       ["no-item-hash", "unknown", "no_item_hash"],
       ["no-source-id", "unknown", "no_source_id"],
       ["index-hash", "current", "hash_match"],
@@ -876,7 +849,8 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     ).toEqual([
       ["current", "valid", "in_interval"],
       ["before-first", "unknown", "never_observed"],
-      ["index-window", "ambiguous", "within_poll_window"],
+      // No span form: no poll window in a span; the exact delete is at 08:10:10, after t.
+      ["index-window", "valid", "in_interval"],
       ["index-deleted", "not_valid", "deleted_before_t"],
       ["multi-index", "ambiguous", "multiple_indexes"],
     ]);
@@ -884,13 +858,13 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     // Before the first observation nothing is inferred; the proof of "not there yet" needs a watcher.
     expect(
       await Promise.all(
-        ["observer-later", "not-indexed-yet"].map(async (l) => {
+        ["events-later", "not-indexed-yet"].map(async (l) => {
           const i = await of(l);
           return [l, i.validity, i.validityReasonCode] as const;
         }),
       ),
     ).toEqual([
-      ["observer-later", "unknown", "never_observed"],
+      ["events-later", "unknown", "never_observed"],
       ["not-indexed-yet", "not_valid", "not_indexed_yet"],
     ]);
     // The future insert that proves the chunk was not there yet is in the evidence.
@@ -906,11 +880,13 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const hashWindow = await of("index-hash-window");
     expect(hashWindow).toMatchObject({
       validity: "valid",
-      sourceState: "ambiguous",
-      sourceReasonCode: "within_poll_window",
+      // No span form: no poll window in a span. The C1 change H1 -> H2 is at 08:05:10, after t
+      // (08:05:05), so the exact event in force at t is H1: current.
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
       hashOrigin: "index-c1",
     });
-    expect(hashWindow.indexEventIds).toHaveLength(2);
+    expect(hashWindow.indexEventIds).toHaveLength(1);
     expect(await of("no-published-hash")).toMatchObject({
       sourceState: "unknown",
       sourceReasonCode: "no_published_hash",
@@ -919,40 +895,45 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     // No hash from a future insert alone; a resync that changes the hash is a gap; a span whose
     // C1 contradicts the index interval is only observed.
     expect(await of("hash-before-observation")).toMatchObject({
-      validity: "ambiguous",
+      // No span form: the poll window (`since` 08:25:00) made it ambiguous; the exact insert is
+      // at 08:25:10, after t, so the chunk was not indexed yet.
+      validity: "not_valid",
       sourceState: "unknown",
       sourceReasonCode: "no_item_hash",
       hashOrigin: null,
     });
     expect(await of("hash-resync-gap")).toMatchObject({
-      sourceState: "ambiguous",
-      sourceReasonCode: "resync_gap",
+      // No span form: a resync baseline has no span form; the exact C1 at t (H1) matches.
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
     });
     expect(await of("c1-conflict-hash")).toMatchObject({
       sourceState: "stale",
       confidence: "observed",
     });
-    // doc-2 is in a resync gap at 08:05, still a known (not unresolved) verdict.
+    // No span form: doc-2 was in a resync gap at 08:05; the exact read in force at t matches (H1).
     expect(await of("c1-conflict-id")).toMatchObject({
-      sourceState: "ambiguous",
+      sourceState: "current",
       confidence: "observed",
     });
 
-    // One fallback rule: an unhashed interval next to a hashed event in its window is ambiguous
-    // (not a definitive verdict), and an interval of another source id gives no hash at all.
+    // No span form: "an unhashed interval next to a hashed event in its window is ambiguous" needs
+    // a poll window. With exact events the interval at t has no hash and the later hashed event is
+    // not in force yet, so there is no hash to compare. An interval of another source id gives no
+    // hash at all.
     const mixed = await of("unhashed-cur-hashed-nxt");
     expect(mixed).toMatchObject({
-      sourceState: "ambiguous",
-      sourceReasonCode: "within_poll_window",
+      sourceState: "unknown",
+      sourceReasonCode: "no_item_hash",
     });
-    expect(mixed.indexEventIds).toHaveLength(2);
+    expect(mixed.indexEventIds).toHaveLength(1);
     expect(await of("other-source-interval")).toMatchObject({
       sourceState: "unknown",
       sourceReasonCode: "no_item_hash",
       hashOrigin: null,
     });
 
-    // Keys bounded by the normalizer are found from the raw declared ids.
+    // Bounded keys are found from the raw declared ids.
     expect(await of("long-keys")).toMatchObject({
       validity: "valid",
       sourceState: "current",
@@ -962,44 +943,47 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       sourceState: "current",
       sourceReasonCode: "hash_match",
     });
-    // Ambiguity compares the combined outcome of all sources, not each source alone.
+    // No span form: the ambiguity of a change inside a poll window has no span form. The outcome
+    // is still combined over all sources: at t both read H1, so the item is current on 2 events.
     const changes = await of("combined-changes");
     expect(changes).toMatchObject({
-      sourceState: "ambiguous",
-      sourceReasonCode: "within_poll_window",
+      sourceState: "current",
+      sourceReasonCode: "hash_match",
     });
-    expect(changes.sourceEventIds).toHaveLength(3);
+    expect(changes.sourceEventIds).toHaveLength(2);
     expect(await of("combined-same")).toMatchObject({
       sourceState: "stale",
       sourceReasonCode: "source_deleted",
     });
 
-    // C6 over the 32 turns, one item each: 5 stale (3 deleted, 2 hash), 5 current, 9 ambiguous,
-    // 13 unknown. The rate counts the known ones only and the coverage says what is left out.
+    // C6 over the 32 turns, one item each: 6 stale (3 deleted, 1 chunk deleted, 2 hash), 11 current, 2 ambiguous
+    // (several sources, several indexes), 13 unknown. The rate counts the known ones only and the
+    // coverage says what is left out. The poll windows, resync gaps and the N1 level have no span
+    // form, so their items are decided by the exact events (current) or have no hash to compare;
+    // a delete carries no hash, so the 3 deleted sources are known at level N1.
     const c6 = await c6Of(tenant, cookie);
     expect(c6).toMatchObject({
       status: "partial",
-      numerator: 5,
-      denominator: 10,
-      ratio: 0.5,
+      numerator: 6,
+      denominator: 17,
+      ratio: 6 / 17,
       coverage: {
         total: 32,
-        known: 10,
-        ambiguous: 9,
-        knownByLevel: { N1: 0, N2: 10 },
-        sources: { known: 5, retrieved: 10 },
+        known: 17,
+        ambiguous: 2,
+        knownByLevel: { N1: 3, N2: 13 },
+        sources: { known: 7, retrieved: 10 },
         unknown: [
-          { reasonCode: "no_source_id", count: 6 },
-          { reasonCode: "no_item_hash", count: 3 },
+          { reasonCode: "no_source_id", count: 5 },
+          { reasonCode: "no_item_hash", count: 4 },
+          { reasonCode: "no_published_hash", count: 2 },
           { reasonCode: "source_not_observed", count: 2 },
-          { reasonCode: "no_published_hash", count: 1 },
-          { reasonCode: "source_level_n1", count: 1 },
         ],
       },
     });
     expect(c6.unlockedBy).toContain("ctxflow.source_id");
 
-    // Health's freshness by turn reads the same slice: one item per turn, so the same 5 of 10, over the
+    // Health's freshness by turn reads the same slice: one item per turn, so the same 6 of 17, over the
     // turns with an item of known state.
     const health = await getJson<HealthSummary>(
       server,
@@ -1007,8 +991,8 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       `/api/environments/${tenant.environmentId}/health`,
     );
     expect(health.data.freshness.value?.turns).toMatchObject({
-      numerator: 5,
-      denominator: 10,
+      numerator: 6,
+      denominator: 17,
     });
 
     // Omission: one `stale_context` per stale item, with the C6 reason and the deciding evidence.
@@ -1017,6 +1001,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     expect(
       before.items.map((o) => o.reasonCode).sort((a, b) => a.localeCompare(b)),
     ).toEqual([
+      "chunk_deleted",
       "hash_mismatch",
       "hash_mismatch",
       "source_deleted",
@@ -1026,12 +1011,12 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     for (const o of before.items) {
       expect(o.kind).toBe("stale_context");
       expect(o.subject).not.toBe("");
-      expect(o.evidence.contextItemIds).toHaveLength(1);
+      expect(o.evidence.contextItemRefs).toHaveLength(1);
       expect(o.evidence.toolCallIds).toHaveLength(1);
       expect(o.evidence.evidenceIds.length).toBeGreaterThan(2);
     }
     const staleTurn = before.items.find(
-      (o) => o.turnId === turns.get("stale-hash"),
+      (o) => o.turnRef === turns.get("stale-hash"),
     );
     expect(staleTurn).toMatchObject({
       reasonCode: "hash_mismatch",
@@ -1064,7 +1049,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         await postTraces(
           server,
           tenant.secret,
-          observerBody([
+          ingestBody([
             src("corpus", "doc-3", "insert", "08:01:00", {
               resync: true,
               hash: H2,
@@ -1073,7 +1058,6 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         )
       ).status,
     ).toBe(200);
-    await waitNormalized(admin, tenant);
     expect(await of("late")).toMatchObject({
       sourceState: "stale",
       sourceReasonCode: "hash_mismatch",
@@ -1081,11 +1065,11 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     // The metric and the omissions change on the same next query, with no recalculation.
     expect(await c6Of(tenant, cookie)).toMatchObject({
       status: "partial",
-      numerator: 6,
-      denominator: 11,
+      numerator: 7,
+      denominator: 18,
       coverage: {
-        known: 11,
-        sources: { known: 6, retrieved: 10 },
+        known: 18,
+        sources: { known: 8, retrieved: 10 },
         unknown: expect.not.arrayContaining([
           expect.objectContaining({
             reasonCode: "source_not_observed",
@@ -1094,11 +1078,11 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         ]),
       },
     });
-    expect(await staleSummary(tenant, cookie)).toMatchObject({ count: 6 });
+    expect(await staleSummary(tenant, cookie)).toMatchObject({ count: 7 });
     const after = await staleOmissions(tenant, cookie);
-    expect(after.items).toHaveLength(6);
+    expect(after.items).toHaveLength(7);
     expect(
-      after.items.find((o) => o.turnId === turns.get("late")),
+      after.items.find((o) => o.turnRef === turns.get("late")),
     ).toMatchObject({ reasonCode: "hash_mismatch", subject: "chunk-x" });
   }, 180_000);
 
@@ -1107,10 +1091,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const cookie = await seedSession(admin, tenant);
     const src = (
       key: string,
-      op: Observed["op"],
+      op: IngestEvent["op"],
       observedAt: string,
-      extra: Partial<Observed>,
-    ): Observed => ({
+      extra: Partial<IngestEvent>,
+    ): IngestEvent => ({
       kind: "source",
       name: "corpus",
       key,
@@ -1118,14 +1102,14 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       observedAt: at(observedAt),
       ...extra,
     });
-    const baseline = (key: string): Observed =>
+    const baseline = (key: string): IngestEvent =>
       src(key, "insert", "08:00:00", { resync: true, hash: H1, version: "v1" });
     expect(
       (
         await postTraces(
           server,
           tenant.secret,
-          observerBody([
+          ingestBody([
             // doc-a: v2 published at 08:10, so an item served H1 at 08:15 is stale by hash.
             baseline("doc-a"),
             src("doc-a", "update", "08:10:10", {
@@ -1217,7 +1201,8 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         hash: null,
         observedAt: observedAt("08:10:10"),
         deleted: true,
-        level: "N2",
+        // No span form: a pipeline delete carries no hash, so it is level N1.
+        level: "N1",
       },
     });
     // Current at t and changed afterwards: the mark stays current, `latest` is the later state.
@@ -1260,7 +1245,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         await postTraces(
           server,
           tenant.secret,
-          observerBody([
+          ingestBody([
             {
               kind: "source",
               name: "corpus",
@@ -1296,7 +1281,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     });
     const unavailable = {
       kind: "stale_context",
-      unlockedBy: expect.stringContaining("S10"),
+      unlockedBy: expect.stringContaining("source reads"),
     };
     expect((await staleOmissions(tenant, cookie)).unavailable).toEqual([
       expect.objectContaining(unavailable),
@@ -1317,7 +1302,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/turns/${turnId === undefined ? "" : await turnRefOf(turnId)}`,
+      `/api/environments/${tenant.environmentId}/turns/${turnId ?? ""}`,
     );
     expect(detail.unavailableOmissions).toEqual(
       expect.arrayContaining([expect.objectContaining(unavailable)]),
@@ -1354,16 +1339,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         )
       ).status,
     ).toBe(200);
-    await waitNormalized(admin, tenant);
-    const rows = await admin<{ id: number }[]>`
-      select id::int as id from turn where environment_id = ${tenant.environmentId}`;
-    expect(rows).toHaveLength(1);
-    const [row] = rows;
-    if (row === undefined) throw new Error("no turn");
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/turns/${await turnRefOf(row.id)}`,
+      `/api/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,
     );
     const lineages = Object.fromEntries(
       detail.toolCalls
@@ -1384,20 +1363,20 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     expect(stale.items[0]).toMatchObject({
       kind: "stale_context",
       reasonCode: "version_mismatch",
-      turnId: row?.id,
+      turnRef: detail.ref,
     });
 
-    // The provenance graph (7-1): the write is a step whose outputs are the record versions, and
-    // an item resolves to the version it declares when the graph has it.
+    // The provenance graph, on the span rows: the write is a step whose outputs are the record
+    // versions, and an item resolves to the version it declares when a step names it.
     const steps = await admin<{ name: string; status: string }[]>`
-      select name, status from step where environment_id = ${tenant.environmentId}`;
+      select coalesce(step_name, name) as name, step_status as status from span
+      where environment_id = ${tenant.environmentId} and step_kind is not null`;
     expect(steps).toEqual([{ name: "data.write", status: "ok" }]);
     const outputs = await admin<{ record: string; version_key: string }[]>`
-      select a.artifact_ref as record, v.version_key
-      from artifact_edge e
-      join artifact_version v on v.id = e.output_version_id
-      join artifact a on a.id = v.artifact_id
-      where e.environment_id = ${tenant.environmentId} order by 1`;
+      select r.artifact_ref as record, 'v:' || r.version_label as version_key
+      from span_artifact_ref r
+      where r.environment_id = ${tenant.environmentId} and r.direction = 'output'
+        and r.artifact_kind = 'record' order by 1`;
     expect(outputs).toEqual([
       { record: `${source}/1003`, version_key: "v:8" },
       { record: `${source}/1004`, version_key: "v:8" },
@@ -1406,13 +1385,14 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       { item_ref: string; in_graph: boolean; version_key: string | null }[]
     >`
       select i.item_ref,
-        exists (select 1 from artifact a where a.environment_id = i.environment_id
-          and a.kind = 'record' and a.artifact_ref = i.item_ref) as in_graph,
-        (select v.version_key from artifact_version v join artifact a on a.id = v.artifact_id
-          where a.environment_id = i.environment_id and a.kind = 'record'
-            and a.artifact_ref = i.item_ref
-            and v.version_key = 'v:' || (i.declared_c1 ->> 'ctxflow.source_version')) as version_key
-      from context_item i where i.environment_id = ${tenant.environmentId} order by 1`;
+        exists (select 1 from span_artifact_ref r where r.environment_id = x.environment_id
+          and r.artifact_kind = 'record' and r.artifact_ref = i.item_ref) as in_graph,
+        (select 'v:' || r.version_label from span_artifact_ref r
+          where r.environment_id = x.environment_id and r.direction = 'output'
+            and r.artifact_kind = 'record' and r.artifact_ref = i.item_ref
+            and r.version_label = (i.declared ->> 'ctxflow.source_version') limit 1) as version_key
+      from span_document i join span x on x.id = i.span_id
+      where x.environment_id = ${tenant.environmentId} order by 1`;
     expect(resolved).toEqual([
       { item_ref: `${source}/1003`, in_graph: true, version_key: null },
       { item_ref: `${source}/1004`, in_graph: true, version_key: "v:8" },
@@ -1453,16 +1433,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         )
       ).status,
     ).toBe(200);
-    await waitNormalized(admin, tenant);
-    const rows = await admin<{ id: number }[]>`
-      select id::int as id from turn where environment_id = ${tenant.environmentId}`;
-    expect(rows).toHaveLength(1);
-    const [row] = rows;
-    if (row === undefined) throw new Error("no turn");
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/turns/${await turnRefOf(row.id)}`,
+      `/api/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,
     );
     const lineages = Object.fromEntries(
       detail.toolCalls
@@ -1501,7 +1475,7 @@ function opSpan(
   };
 }
 
-describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () => {
+describe("operations of a turn (POST /v1/traces, GET .../turns/:id)", () => {
   it("shows the HTTP POST, DB UPDATE and MCP resources/read calls under their tool with the read/write mark, and an unnamed tool as unknown", async () => {
     const tenant = await seedTenant(admin, "turn-operations");
     const cookie = await seedSession(admin, tenant);
@@ -1526,7 +1500,8 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
                 opSpan(trace, turn, "", "agent.turn", 1, -1000, 3000, identity),
                 opSpan(trace, tool, turn, "agent.tool_call", 1, 0, 1000, {
                   ...identity,
-                  "tool.name": "update_order",
+                  "ctxflow.tool.name": "update_order",
+                  "ctxflow.tool.kind": "tool",
                 }),
                 // C-B: an HTTP POST client call of the tool.
                 opSpan(trace, post, tool, "POST", 3, 100, 220, {
@@ -1551,16 +1526,10 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
                   },
                 ),
                 // The tool with no name.
-                opSpan(
-                  trace,
-                  unnamed,
-                  turn,
-                  "agent.tool_call",
-                  1,
-                  1500,
-                  1600,
-                  identity,
-                ),
+                opSpan(trace, unnamed, turn, "agent.tool_call", 1, 1500, 1600, {
+                  ...identity,
+                  "ctxflow.tool.kind": "tool",
+                }),
               ],
             },
           ],
@@ -1582,14 +1551,10 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
       ],
     });
     expect(res.status).toBe(200);
-    await waitNormalized(admin, tenant);
-    const rows = await admin<{ ref: string }[]>`
-      select ref from turn where environment_id = ${tenant.environmentId}`;
-    expect(rows).toHaveLength(1);
     const detail = await getJson<TurnDetail>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/turns/${rows[0]?.ref}`,
+      `/api/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,
     );
     const tools = Object.fromEntries(
       detail.toolCalls.map((c) => [c.toolName, c]),
@@ -1629,7 +1594,7 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
       target: null,
       access: "read",
     });
-    // The tool did write: its own mark follows its calls (D17).
+    // The tool did write: its own mark follows its calls.
     expect(tools["update_order"]).toMatchObject({ access: "write" });
     // The tool with no name is a tool call, "unknown", with no operations of its own.
     expect(tools[UNNAMED_TOOL]?.activity.operations).toEqual([]);

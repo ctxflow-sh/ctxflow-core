@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * M13 card: 2-3-word title, (i), one big figure in its state colour, one sub-line (a link when
+ * Card: 2-3-word title, (i), one big figure in its state colour, one sub-line (a link when
  * there is a list behind the count) and a thin bar. Everything else lives behind the (i).
  */
 import { ArrowRight } from "@lucide/vue";

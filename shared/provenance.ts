@@ -1,5 +1,5 @@
 /**
- * Contract of the provenance graph (7-3, ADR-019): the chain of an item, an artifact or a pipeline run,
+ * Contract of the provenance graph: the chain of an item, an artifact or a pipeline run,
  * walked backward (where it came from) or forward (what came of it). One definition for the server and
  * the web: the response is a `ProvenanceGraph` and the query is `provenanceQuerySchema`. Nothing here
  * carries content: only ids, versions, declared names, counts and states.
@@ -18,7 +18,7 @@ export const MAX_EXPANDED_GROUP = 100;
 /** Group keys `expand` takes at once. */
 const MAX_EXPAND_KEYS = 8;
 
-const ref = z.string().min(1).max(200);
+const ref = z.string().min(1).max(256);
 
 /** `expand`: up to `MAX_EXPAND_KEYS` group keys, comma separated. */
 const expandField = z
@@ -42,10 +42,10 @@ const walkFields = {
 
 /**
  * Query of `GET /api/environments/:environmentId/provenance`. `start=item`: a context item of a turn
- * by `(turn, call, rank)`: the turn ref, the `span_ref` of its tool call (`ToolCallView.spanRef`) and
+ * by `(turn, call, rank)`: the turn ref, the hashed `spanRef` of its tool call (`ToolCallView.spanRef`, the `span_ref` column) and
  * the rank of the item. `start=run`: a run by its ref. `start=artifact`: an artifact by kind and ref
  * (`kind` is empty for a plain value) and, optionally, a version by `versionKey`; with no version,
- * every version of the artifact.
+ * the newest version the steps name.
  */
 export const provenanceQuerySchema = z.discriminatedUnion("start", [
   z.object({
@@ -73,21 +73,18 @@ export type ProvenanceQuery = z.infer<typeof provenanceQuerySchema>;
  */
 export type VersionState = "current" | "replaced" | "deleted" | "unknown";
 
-/** Freshness of a link or of a whole chain at the time the item was read (7-4); never `current` from `unknown`. */
-export const CHAIN_STATES = ["current", "stale", "unknown"] as const;
-type ChainState = (typeof CHAIN_STATES)[number];
+/** Freshness of a link or of a whole chain at the time the item was read; never `current` from `unknown`. */
+type ChainState = "current" | "stale" | "unknown";
 
-/** Why one version was judged as it was at the read (`artifact_state_at`). */
-export const LINK_REASONS = [
-  "latest_at_read",
-  "newer_version",
-  "deleted",
-  "no_version",
-  "not_written_before_read",
-  "unclear_later_write",
-  "no_retrieval_time",
-] as const;
-export type LinkReason = (typeof LINK_REASONS)[number];
+/** Why one version was judged as it was at the read (`artifactStatesAt`). */
+export type LinkReason =
+  | "latest_at_read"
+  | "newer_version"
+  | "deleted"
+  | "no_version"
+  | "not_written_before_read"
+  | "unclear_later_write"
+  | "no_retrieval_time";
 
 /** Why the whole chain of an item was judged as it was. */
 export type ChainReason =
@@ -127,7 +124,7 @@ export const MAX_CHAIN_NODES = 200;
 /** Most stale nodes and most gaps one chain lists. */
 export const MAX_CHAIN_LISTED = 10;
 
-/** How a context item was resolved to an artifact (contract C-1 of 7-1). */
+/** How a context item was resolved to an artifact. */
 export type ConsumptionMatch = "version" | "live" | "ambiguous" | "artifact";
 
 /** Facts a visible name is made of (`displayName`); null when unknown. */
@@ -170,7 +167,7 @@ export interface ArtifactNode {
   ambiguous: { candidates: number } | null;
   facts: ArtifactFacts;
   /**
-   * The state of this version when the item was read (7-4); null for any start but an item, and for a
+   * The state of this version when the item was read; null for any start but an item, and for a
    * node the verdict left out (it judges 200 nodes at most). The box shows the state NOW (`versionState`).
    */
   atRead: AtRead | null;
@@ -188,7 +185,7 @@ export interface AtRead {
   newerStepId: string | null;
 }
 
-/** The inputs of a failed step of the runs of the chain that did not get through (`step_omission`). */
+/** The inputs of a failed step of the runs of the chain that did not get through. */
 export interface ChainGap {
   /** `step:<id>`: the id of a step node. */
   stepId: string;
@@ -196,7 +193,7 @@ export interface ChainGap {
   notThrough: number;
 }
 
-/** Freshness of the chain of an item at the time it was read; only with `start=item` (7-4). */
+/** Freshness of the chain of an item at the time it was read; only with `start=item`. */
 export interface ChainFreshness {
   state: ChainState;
   reason: ChainReason;
@@ -301,8 +298,8 @@ export interface ProvenanceGraph {
     /** Nodes left out of the response (40 at most are sent), and run start artifacts beyond the 100 a run gives. */
     nodesCut: number;
   };
-  /** The environment has at least one step: false says the pipelines are not instrumented (P8). */
+  /** The environment has at least one step: false says the pipelines are not instrumented. */
   instrumented: boolean;
-  /** Freshness of the chain at the read; null for any start but an item, and for an item in no graph (7-4). */
+  /** Freshness of the chain at the read; null for any start but an item, and for an item in no graph. */
   chain: ChainFreshness | null;
 }

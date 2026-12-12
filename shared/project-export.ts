@@ -31,7 +31,7 @@ const exportEventLineSchema = z.object({
   prev_hash: z.string().nullable(),
   content_hash: z.string(),
   /**
-   * Set on a tombstone (end-user erasure, ADR-021): `payload` is `{"redacted": true}` and
+   * Set on a tombstone (end-user erasure): `payload` is `{"redacted": true}` and
    * `trace_id`, `span_id` and `event_time` are null; `hash`, `content_hash`, `seq` and
    * `received_at` are the original ones, so the chain still verifies. A row of an erasure that is
    * still in its grace period is exported the same way, with the time of the request.
@@ -39,7 +39,7 @@ const exportEventLineSchema = z.object({
   redacted_at: z.iso.datetime().nullable(),
 });
 
-/** One row of `span_text` (ADR-014). `value` is null once the text expired or was not kept. */
+/** One row of `span_text`. `value` is null once the text expired or was not kept. */
 const exportTextLineSchema = z.object({
   type: z.literal("text"),
   environment_id: z.string(),

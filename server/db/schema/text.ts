@@ -10,10 +10,11 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { chainKey } from "./chain";
 import { environment } from "./tenancy";
 
 /**
- * Text of the spans (ADR-014, M13 T13): the content attributes that the project lets in («Store
+ * Text of the spans: the content attributes that the project lets in («Store
  * text», on by default) are kept here, apart from the evidence ledger, so they can be deleted when
  * they expire without touching the hash chain. The ledger keeps the span without them (and the
  * hashes, ids and every other attribute). One row per content attribute of a span, its events, its
@@ -29,9 +30,7 @@ export const spanText = pgTable(
     id: bigint("id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     /** `evidence_event.seq` of the span the text came with (same chain). */
     seq: bigint("seq", { mode: "number" }).notNull(),
     traceId: text("trace_id").notNull(),

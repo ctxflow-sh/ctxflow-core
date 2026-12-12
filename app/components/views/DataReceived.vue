@@ -105,9 +105,9 @@ const DOT: Record<StateTone, string> = {
   failed: "bg-destructive",
   neutral: "border-2 border-muted-foreground/60",
 };
-/** Attributes the ingest left out in the period (ADR-015): one line, the why behind the (i). */
+/** Attributes the ingest left out in the period: one line, the why behind the (i). */
 const ignored = computed(() => props.caps.ignoredAttributes);
-const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items.`;
+const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items, or a URL attribute (url.full and the like) whose value is not a string.`;
 const IGNORED_REASON: Record<IgnoredAttributeReason, string> = {
   unknown_key: "unknown key",
   over_limit: "over a limit",
@@ -161,12 +161,6 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
             :code="s.signal"
             :testid="`received-info-${s.signal}`"
           >
-            <p
-              class="font-mono text-xs text-muted-foreground"
-              data-testid="received-code"
-            >
-              {{ s.signal }}
-            </p>
             <p v-if="s.coverage" data-testid="received-coverage">
               {{ s.coverage.numerator }} of {{ s.coverage.denominator }} carry
               it.
@@ -182,7 +176,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
               class="text-muted-foreground"
               data-testid="signal-first-seen"
             >
-              First seen {{ formatDateTime(s.firstSeen) }} UTC
+              First seen {{ formatDateTime(s.firstSeen) }}
             </p>
             <p
               v-if="s.emitsOnChange && s.state === 'active'"
@@ -302,7 +296,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           </li>
         </ul>
         <p v-if="ignored.lastSeen" class="text-muted-foreground">
-          Last counted {{ formatDateTime(ignored.lastSeen) }} UTC. They are not
+          Last counted {{ formatDateTime(ignored.lastSeen) }}. They are not
           stored.
         </p>
       </InfoPopover>
@@ -321,9 +315,8 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           data-testid="signal-not-collected"
           :data-signal="s.signal"
         >
-          <span class="font-medium">{{ s.name }}</span>
-          <span class="font-mono text-xs text-muted-foreground">
-            {{ s.signal }}</span>: {{ s.unlockedBy }}
+          <span class="font-medium">{{ s.name }}</span>:
+          {{ s.unlockedBy }}
         </p>
       </InfoPopover>
     </p>

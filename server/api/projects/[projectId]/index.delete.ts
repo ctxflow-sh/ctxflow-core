@@ -3,7 +3,7 @@ import { markDeleted } from "../../../purge";
 
 /**
  * Deletes a project with its environments: it disappears at once and its API keys stop working
- * (401); its data is purged after the grace period (ADR-021). 404 for a missing or deleted project.
+ * (401); its data is purged after the grace period. 404 for a missing or deleted project.
  */
 export default defineEventHandler(async (event): Promise<DeleteResult> => {
   const ctx = await requirePermission(event, { project: ["delete"] });

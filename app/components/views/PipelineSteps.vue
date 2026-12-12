@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The steps of a run (spec 7-3, design 06) in the view the reader chose: one row per step name or per
+ * The steps of a run in the view the reader chose: one row per step name or per
  * worker (`service.name`), each with its executions, failures and retries and opening to those executions,
  * or every step flat by start time. A row of a step is `PipelineStepRow`. Never content: names, counts and states.
  */

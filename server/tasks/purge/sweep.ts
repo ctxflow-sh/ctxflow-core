@@ -3,7 +3,7 @@ import { log } from "../../log";
 import { purgeDeleted } from "../../purge/sweep";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
-/** Scheduled sweep (see `nitro.scheduledTasks`): purges what was deleted, and erases the end-user data requested, more than 7 days ago (ADR-021). */
+/** Scheduled sweep (see `nitro.scheduledTasks`): purges what was deleted, and erases the end-user data requested, more than 7 days ago. */
 export default defineTask({
   meta: {
     description:

@@ -1,10 +1,6 @@
 import { z } from "zod";
-import {
-  pageQuerySchema,
-  type ConversationTopics,
-  type Page,
-} from "./agent-read";
-import { metricsQuerySchema } from "./metrics";
+import { pageQuerySchema, type Page } from "./agent-read";
+import { agentFilterSchema, metricsQuerySchema } from "./metrics";
 import {
   checkWindow,
   windowFields,
@@ -14,10 +10,10 @@ import type { OperationAccess } from "./operation-access";
 import type { SpanLink } from "./trace-read";
 
 /**
- * Actions per end user (M08 T3): the tool calls of the agent (kind `tool`, not retrieval or
+ * Actions per end user: the tool calls of the agent (kind `tool`, not retrieval or
  * rerank) grouped by the user the turn names (`user.id`, identity C3). One action is one logical
  * call: the client and the server call of one pair count once. A call whose turn names no user is
- * in the explicit "unattributed" bucket, never dropped. No verification semantics (M16): this is
+ * in the explicit "unattributed" bucket, never dropped. No verification semantics: this is
  * who the agent says it acted for, as received.
  */
 
@@ -70,8 +66,8 @@ interface UserActions extends ActionTotals {
 
 /**
  * Both endpoints say `unavailable` (reason with the integration that unlocks it, never a 0) when
- * tool calls (S3) are missing; the per-user views (`/users`, `/calls?user=` and
- * `/calls?unattributed=true`) also need identity (S2), like metric M4.
+ * tool calls are missing; the per-user views (`/users`, `/calls?user=` and
+ * `/calls?unattributed=true`) also need identity, like metric M4.
  */
 
 /** Calls and failures of one tool in the slice. */
@@ -108,9 +104,13 @@ export type ActionSide = "client" | "server";
 
 /** One logical tool call. */
 export interface ActionCall {
-  /** Smallest tool call id of the pair: stable, and the keyset tie-break. */
-  id: number;
-  /** The received span of the call, for the trace explorer. */
+  /**
+   * The hashed span ref (`span.span_ref`) of the call's head row (the client row of a pair): stable,
+   * and the keyset tie-break. It is also the value of `?call=` on the turn page, and it equals
+   * `span.spanRef` and the `spanRef` of the matching `TurnToolCall`.
+   */
+  id: string;
+  /** The head row of the call, for the trace explorer (`spanRef` is the hashed ref, as `id`). */
   span: SpanLink;
   toolName: string;
   /** `error` if either side failed, else `ok` if either succeeded, else the status as derived. */
@@ -119,28 +119,21 @@ export interface ActionCall {
   remote: boolean;
   /** Sides that reported it, `client` and/or `server`. */
   sides: ActionSide[];
-  /** The user id as received; null when the turn names none (unattributed). */
+  /** The user id as received; null when the call names none (unattributed). */
   userRef: string | null;
-  agentId: number | null;
-  conversationId: number | null;
-  /** Stable id of the conversation for links (`conversation.ref`); null with no conversation. */
+  /** The agent of the call's turn (`AgentRef.id`); null when the call is in no turn. */
+  agentId: string | null;
+  /** Stable id of the conversation for links; null with no conversation. */
   conversationRef: string | null;
-  turnId: number;
-  /** Stable id of the turn for links (`turn.ref`). */
-  turnRef: string;
-  /** Order of the turn inside its conversation (`turn.seq`), the number "Turn N" shows; null when it has none. */
-  turnSeq: number | null;
   /** The conversation id as emitted by the instrumentation; null with no conversation. */
   conversationKey: string | null;
-  /** Raw facts for the conversation name (`displayName`); null with no conversation. */
-  conversationTopics: ConversationTopics | null;
-  /** ISO 8601 first time the conversation was seen; null with no conversation. */
-  conversationFirstSeen: string | null;
-  /** Title the instrumentation declared for the conversation; always null until task 5-2. */
+  /** Title the instrumentation declared for the conversation; null when it declared none. */
   conversationTitle: string | null;
-  /** ISO 8601, event time of the turn. */
+  /** Stable id of the turn for links; null when the call is in no turn. */
+  turnRef: string | null;
+  /** ISO 8601, start of the call. */
   occurredAt: string;
-  /** What the call did, observed (D17): `write` if either side wrote. Null before the replay of an old chain. */
+  /** What the call did, observed: `write` if any operation inside it wrote. */
   access: OperationAccess | null;
   /** Milliseconds from the first start to the last end of the call's sides; null when no span reported them. */
   durationMs: number | null;
@@ -152,7 +145,7 @@ export interface ActionCallPage extends Page<ActionCall> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Tools: GET /api/environments/:environmentId/actions/tools?from&to&agent (6-2 T12)
+// Tools: GET /api/environments/:environmentId/actions/tools?from&to&agent
 // ---------------------------------------------------------------------------------------------
 
 /** Tools listed per response, most calls first. */
@@ -160,18 +153,18 @@ export const MAX_TOOLS = 200;
 /** Destinations listed per tool, most calls first; `targetCount` says how many there are. */
 export const MAX_TARGETS_PER_TOOL = 50;
 
-/** Query of the per-tool view: `from` and `to` are required and at most 30 days apart (D18, AC11). */
+/** Query of the per-tool view: `from` and `to` are required and at most 30 days apart. */
 export const toolStatsQuerySchema = z
   .object({
     ...windowFields,
-    agent: z.coerce.number().int().positive().optional(),
+    agent: agentFilterSchema,
     /** Tools to skip, most calls first: the next page of a list longer than {@link MAX_TOOLS} starts at `nextOffset`. */
     offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   })
   .superRefine(checkWindow);
 export type ToolStatsQuery = z.infer<typeof toolStatsQuerySchema>;
 
-/** An endpoint or table a tool reached: one line per distinct destination (D16 template, derived flag). */
+/** An endpoint or table a tool reached: one line per distinct destination (template, derived flag). */
 export interface ToolTarget {
   protocol: "http" | "db" | "mcp";
   /** HTTP method, database operation or MCP method. */
@@ -188,7 +181,7 @@ export interface ToolTarget {
   access: OperationAccess;
 }
 
-/** Median and 95th percentile of the duration of the calls (D22), in milliseconds; null with no duration. */
+/** Median and 95th percentile of the duration of the calls, in milliseconds; null with no duration. */
 interface DurationStats {
   medianMs: number | null;
   p95Ms: number | null;
@@ -199,12 +192,12 @@ const MAX_TARGETS_PAGE = 100;
 
 /**
  * Query of `GET .../actions/tools/targets`: the destinations of one tool, most calls first, a page
- * at a time. Same window rule as the per-tool view (D18): `from` and `to` required, at most 30 days.
+ * at a time. Same window rule as the per-tool view: `from` and `to` required, at most 30 days.
  */
 export const toolTargetsQuerySchema = z
   .object({
     ...windowFields,
-    agent: z.coerce.number().int().positive().optional(),
+    agent: agentFilterSchema,
     /** The tool name as stored (`unknown` for the unnamed tool). */
     toolName: z.string().min(1).max(4096),
     offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
@@ -228,7 +221,7 @@ export interface ToolTargetsPage {
 }
 
 interface ToolStats {
-  /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool" (R5). */
+  /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool". */
   toolName: string;
   calls: number;
   failures: number;
@@ -237,7 +230,7 @@ interface ToolStats {
   writes: number;
   unknown: number;
   duration: DurationStats;
-  /** Destinations the tool's operations reached; model transport is left out (R2). */
+  /** Destinations the tool's operations reached; model transport is left out. */
   targets: ToolTarget[];
   /** All distinct destinations; more than `targets` holds when the list was cut. */
   targetCount: number;

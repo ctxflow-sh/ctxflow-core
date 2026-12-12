@@ -88,7 +88,7 @@ const facts = computed(() => [
       >
       <NuxtLink
         v-if="run"
-        :to="pathOf(`pipelines/${run.runRef}`)"
+        :to="pathOf(`pipelines/${encodeURIComponent(run.runRef)}`)"
         class="rounded text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
         data-testid="span-run-link"
         >Open pipeline run</NuxtLink
