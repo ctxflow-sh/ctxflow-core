@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The answer in one line (M2): tokens out; the tokens in and the model live in the (i), the model
+ * The answer in one line: tokens out; the tokens in and the model live in the (i), the model
  * shows in the line only when it is known.
  */
 import { Bot, ChevronRight } from "@lucide/vue";

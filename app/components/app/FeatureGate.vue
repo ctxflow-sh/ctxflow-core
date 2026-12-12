@@ -5,6 +5,7 @@
  * nothing for any other error, so a page can pass every error it gets.
  */
 import { Gauge, Lock } from "@lucide/vue";
+import { Button } from "@/components/ui/button";
 import { gateReason } from "#shared/entitlements";
 
 const props = defineProps<{
@@ -12,7 +13,11 @@ const props = defineProps<{
   error: unknown;
   /** Display labels of features by name. */
   featureLabels?: Readonly<Record<string, string>>;
+  /** Whether the viewer can open the license page. */
+  canManage?: boolean;
 }>();
+
+const emit = defineEmits<{ open: [] }>();
 
 const reason = computed(() => gateReason(props.error));
 </script>
@@ -54,5 +59,16 @@ const reason = computed(() => gateReason(props.error));
         Existing data stays; you cannot add more until you are under the limit.
       </p>
     </template>
+    <Button
+      v-if="canManage"
+      variant="outline"
+      data-testid="feature-gate-cta"
+      @click="emit('open')"
+    >
+      View license
+    </Button>
+    <p v-else class="text-xs text-muted-foreground">
+      Ask an instance administrator to review the license.
+    </p>
   </div>
 </template>

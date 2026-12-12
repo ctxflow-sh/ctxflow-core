@@ -49,7 +49,7 @@ export async function seedTenant(
 export const AUTH_SECRET = "integration-test-secret-0123456789abcdef";
 
 /**
- * Inserts a member of the tenant (an owner unless `role` says otherwise) with a live session (as the superuser) and returns the `Cookie`
+ * Inserts a member of the tenant (an owner unless `role` says otherwise, with a random verified `email` unless given) with a live session (as the superuser) and returns the `Cookie`
  * header of that session: the token signed as Better Auth signs it (HMAC-SHA256, base64).
  */
 export async function seedSession(
@@ -57,12 +57,18 @@ export async function seedSession(
   tenant: Tenant,
   authSecret: string = AUTH_SECRET,
   role: OrgRole = "owner",
+  email: string = `it-${randomUUID()}@example.test`,
 ): Promise<string> {
   const id = randomUUID();
   const token = randomBytes(24).toString("base64url");
-  await admin`insert into "user" (id, name, email, email_verified) values (${`usr-${id}`}, 'it', ${`it-${id}@example.test`}, true)`;
-  await admin`insert into member (id, organization_id, user_id, role, created_at) values (${`mem-${id}`}, ${tenant.tenantId}, ${`usr-${id}`}, ${role}, now())`;
-  await admin`insert into session (id, expires_at, token, updated_at, user_id, active_organization_id) values (${`ses-${id}`}, now() + interval '1 day', ${token}, now(), ${`usr-${id}`}, ${tenant.tenantId})`;
+  // A given `email` is reused when its user exists, so one user can be a member of several tenants.
+  const [user] = await admin<
+    { id: string }[]
+  >`insert into "user" (id, name, email, email_verified) values (${`usr-${id}`}, 'it', ${email}, true)
+    on conflict (email) do update set email_verified = true returning id`;
+  const userId = user?.id ?? `usr-${id}`;
+  await admin`insert into member (id, organization_id, user_id, role, created_at) values (${`mem-${id}`}, ${tenant.tenantId}, ${userId}, ${role}, now())`;
+  await admin`insert into session (id, expires_at, token, updated_at, user_id, active_organization_id) values (${`ses-${id}`}, now() + interval '1 day', ${token}, now(), ${userId}, ${tenant.tenantId})`;
   const signature = createHmac("sha256", authSecret)
     .update(token)
     .digest("base64");

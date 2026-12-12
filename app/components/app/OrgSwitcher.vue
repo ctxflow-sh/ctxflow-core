@@ -23,6 +23,13 @@ const pageActive = computed(() =>
   ORGANIZATION_NAV.some((i) => i.id === props.activeItemId),
 );
 
+const { entitlements } = useEntitlements();
+const items = computed(() =>
+  ORGANIZATION_NAV.filter(
+    (i) => i.licenseOnly !== true || entitlements.value?.licenseSource === true,
+  ),
+);
+
 const { activeId, organizations, active, refresh } = useOrganizations();
 const { pending: pendingOrganizations } = usePendingOrganizations();
 
@@ -60,7 +67,7 @@ async function select(organizationId: string): Promise<void> {
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" class="w-56">
       <DropdownMenuItem
-        v-for="item in ORGANIZATION_NAV"
+        v-for="item in items"
         :key="item.id"
         as-child
         :data-testid="`nav-${item.id}`"

@@ -22,8 +22,8 @@
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
     "server/db/schema/*.ts": ["exports"],
-    "app/components/app/FeatureGate.vue": ["files"],
-    "app/composables/useEntitlements.ts": ["files"]
+    "shared/license.ts": ["exports", "types"],
+    "app/components/app/FeatureGate.vue": ["files"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",

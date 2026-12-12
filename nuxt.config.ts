@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
+import pkg from "./package.json" with { type: "json" };
 
 /** True only in the build the integration and e2e tests run against (tests/support/stack.ts). */
 const testBuild = process.env.CTXFLOW_TEST_BUILD === "1";
@@ -74,7 +75,11 @@ export default defineNuxtConfig({
     // Build-time switch for what exists only in the test build: a paid feature and three routes
     // (server/entitlements/test-feature.ts, server/ee, server/test-build). In any other build the constant is `false`,
     // that code is dropped, and `pnpm check:bundle` fails if its names are still in the output.
-    replace: { __CTXFLOW_TEST_BUILD__: JSON.stringify(testBuild) },
+    // `__CTXFLOW_VERSION__` is the version of package.json, inlined so the bundle does not carry the whole file.
+    replace: {
+      __CTXFLOW_TEST_BUILD__: JSON.stringify(testBuild),
+      __CTXFLOW_VERSION__: JSON.stringify(pkg.version),
+    },
     handlers: testBuild
       ? [
           {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { limitValueSchema } from "./license";
 
 /** A paid feature: a stable name and the label the UI shows. */
 const featureDefSchema = z.object({
@@ -50,11 +51,30 @@ function defineFeatures<const T extends readonly FeatureDef[]>(
  */
 export const FEATURES = defineFeatures([]);
 
-/** What the grant seam returns; limits with a name that is not a `LimitName` are dropped later. */
+/** The cert behind the entitlements of an organization: whose it is, its plan and its dates. */
+const entitlementLicenseSchema = z.object({
+  /** `instance` when the instance cert covers every org, `org` for the cert of this org. */
+  scope: z.enum(["instance", "org"]),
+  /** Plan name as written in the cert. */
+  plan: z.string(),
+  /** `active`, `grace` or `expired` (an expired cert gives no features: the plan is `free`). */
+  state: z.enum(["active", "grace", "expired"]),
+  /** Epoch seconds: end of the lease (instance cert) or of the paid period (org cert). */
+  exp: z.number(),
+  /** Epoch seconds: end of the subscription. */
+  subEnd: z.number(),
+});
+
+export type EntitlementLicense = z.infer<typeof entitlementLicenseSchema>;
+
+/** What the grant seam returns; limits with a name that is not a `LimitName` are dropped later. A `free` grant has no limits. */
 export const grantedEntitlementsSchema = z.object({
   plan: z.string().min(1),
   features: z.array(z.string()),
-  limits: z.record(z.string(), z.number().positive().finite()),
+  /** Limits the license sets: a value, or null for no limit; a name that is absent uses the configured value. */
+  limits: z.record(z.string(), limitValueSchema),
+  /** The cert the grant comes from (or the expired org cert behind a `free` grant); absent for none. */
+  license: entitlementLicenseSchema.nullish(),
 });
 
 export type GrantedEntitlements = z.infer<typeof grantedEntitlementsSchema>;
@@ -67,6 +87,13 @@ export const entitlementsResponseSchema = z.object({
   features: z.array(featureDefSchema),
   /** Named limits (`LimitName` of `shared/limits.ts`) that have a value; one that is absent has no limit. */
   limits: z.record(z.string(), z.number()),
+  /** The cert the plan comes from (or the last org cert, when it expired); null when there is none. */
+  license: entitlementLicenseSchema.nullable(),
+  /**
+   * Whether a license source is configured (a license key or server URL in the environment, or a
+   * cert of the instance or of this organization). The UI shows the license page and the plan only then.
+   */
+  licenseSource: z.boolean(),
 });
 
 export type EntitlementsResponse = z.infer<typeof entitlementsResponseSchema>;

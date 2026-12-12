@@ -1,10 +1,11 @@
 import type { EntitlementsResponse } from "#shared/entitlements";
 import { activeFeatures } from "../entitlements/catalog";
 import { getEntitlements } from "../entitlements/resolve";
+import { licenseSourceConfigured } from "../license/cache";
 
 /**
- * What the active organization may use: plan, the paid features that are on (with their labels)
- * and the limits. A limit that is absent has no limit.
+ * What the active organization may use: plan, the paid features that are on (with their
+ * labels), the limits and the cert they come from. A limit that is absent has no limit.
  */
 export default defineEventHandler(
   async (event): Promise<EntitlementsResponse> => {
@@ -17,6 +18,8 @@ export default defineEventHandler(
         label: labels.get(name) ?? name,
       })),
       limits: { ...ent.limits },
+      license: ent.license,
+      licenseSource: await licenseSourceConfigured(ent.license !== null),
     };
   },
 );

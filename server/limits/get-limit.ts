@@ -23,6 +23,24 @@ const CONFIG: Record<
     min: 1,
     rule: "a positive integer",
   },
+  "members.max": {
+    env: "CTXFLOW_LIMITS_MEMBERS_MAX",
+    integer: true,
+    min: 1,
+    rule: "a positive integer",
+  },
+  "projects.max": {
+    env: "CTXFLOW_LIMITS_PROJECTS_MAX",
+    integer: true,
+    min: 1,
+    rule: "a positive integer",
+  },
+  "retention.max_days": {
+    env: "CTXFLOW_LIMITS_RETENTION_MAX_DAYS",
+    integer: true,
+    min: 1,
+    rule: "a positive integer",
+  },
 };
 
 /** The limit names, to validate them all. */

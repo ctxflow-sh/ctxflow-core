@@ -4,22 +4,23 @@ import {
   utcMonthStart,
   usageSchema,
 } from "#shared/limits";
-import { dailyUsed, getLimit, hardCap, monthSpans } from "../limits";
+import { orgEntitlements } from "../entitlements/resolve";
+import { dailyUsed, hardCapOf, monthSpans } from "../limits";
 
-/** Span usage of the active organization this UTC month against its named limits (any member: `project:read` is held by every role). */
+/** Span usage of the active organization this UTC month against its effective limits (license first, then configuration; any member: `project:read` is held by every role). */
 export default defineEventHandler(async (event) => {
   const ctx = await requirePermission(event, { project: ["read"] });
   const now = new Date();
-  const quota = getLimit("spans.per_month", { onInvalid: "unset" });
+  const { limits } = await orgEntitlements(ctx.tenantId);
   return usageSchema.parse({
     month: utcMonthStart(now).toISOString().slice(0, 7),
     spans: await monthSpans(ctx.tenantId, now),
-    quota,
-    hardCap: hardCap(),
+    quota: limits["spans.per_month"] ?? null,
+    hardCap: hardCapOf(limits),
     resetsAt: nextUtcMonthStart(now).toISOString(),
     exports: {
       used: await dailyUsed(ctx.tenantId, "export.per_day", now),
-      limit: getLimit("export.per_day", { onInvalid: "unset" }),
+      limit: limits["export.per_day"] ?? null,
       resetsAt: nextUtcDayStart(now).toISOString(),
     },
   });

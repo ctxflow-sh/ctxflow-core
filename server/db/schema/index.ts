@@ -7,3 +7,4 @@ export * from "./text";
 export * from "./erasure";
 
 export * from "./trace";
+export * from "./license";

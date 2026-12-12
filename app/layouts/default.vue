@@ -3,7 +3,10 @@ import AppSidebar from "@/components/app/AppSidebar.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
 import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import LicenseBanner from "@/components/app/LicenseBanner.vue";
+import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentPath } from "@/lib/nav";
+import { GRACE_SECONDS } from "#shared/license";
 import { useEventListener } from "@vueuse/core";
 import type { QuotaUsage, Usage } from "#shared/limits";
 
@@ -21,6 +24,30 @@ watch(() => session.value?.session.activeOrganizationId, loadRole);
 // The projects first: without a project in the route the shell picks one from them, and the server needs it to render the sidebar.
 await useShellProjects();
 const shell = useShell();
+
+// The license notice is for instance admins only, and not on the license page (it has its own).
+const { status: license } = useLicenseStatus();
+const canManageLicense = useCanManageLicense();
+const route = useRoute();
+const licenseNotice = computed<{
+  kind: LicenseBannerKind;
+  date: string;
+} | null>(() => {
+  const s = license.value;
+  if (!canManageLicense.value || !s || route.path.startsWith("/license")) {
+    return null;
+  }
+  if (s.state === "active" && s.subEndWarning && s.subEnd !== null) {
+    return { kind: "sub_end", date: formatEpochDay(s.subEnd) };
+  }
+  if ((s.state === "grace" || s.state === "expired") && s.exp !== null) {
+    return {
+      kind: s.state,
+      date: formatEpochDay(s.exp + GRACE_SECONDS),
+    };
+  }
+  return null;
+});
 
 // Month usage for the volume banner: read on the client (it needs the active organization), again
 // when the organization changes, when the window regains focus and every few minutes. It is not
@@ -79,6 +106,12 @@ const barEnvironmentId = computed(() =>
         :now="shell.now.value"
         :keys-to="keysTo"
         @refresh-environments="shell.refreshEnvironments()"
+      />
+      <LicenseBanner
+        v-if="licenseNotice"
+        :kind="licenseNotice.kind"
+        :date="licenseNotice.date"
+        @action="navigateTo('/license')"
       />
       <div data-testid="app-shell" class="min-w-0 flex-1 p-4 sm:p-8">
         <VolumeBanner v-if="volume !== null" :usage="volume" class="mb-6" />

@@ -16,7 +16,7 @@ import {
   evidenceChainHead,
   evidenceEvent,
 } from "../db/schema";
-import { countSpans } from "../limits/usage";
+import { countSpans } from "../limits/counters";
 import { endUserKeys } from "../semconv/dialects";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import {

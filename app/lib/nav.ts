@@ -19,6 +19,7 @@ import {
   MessagesSquare,
   Radio,
   RefreshCw,
+  ShieldCheck,
   Settings,
   SlidersHorizontal,
   UserRound,
@@ -139,6 +140,8 @@ export function projectPath(projectId: string, segment: string): string {
 
 export interface LinkNavItem {
   id: string;
+  /** Listed only when the server reports a license source (`licenseSource` of `GET /api/entitlements`). */
+  licenseOnly?: boolean;
   href: string;
   label: string;
   icon: Component;
@@ -158,6 +161,13 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
     href: "/projects",
     label: "All projects",
     icon: FolderKanban,
+  },
+  {
+    id: "license",
+    href: "/license",
+    label: "License",
+    icon: ShieldCheck,
+    licenseOnly: true,
   },
 ];
 
@@ -200,6 +210,7 @@ export function activeNavId(
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";
+  if (path === "/license" || path.startsWith("/license/")) return "license";
   if (path === "/members" || path.startsWith("/members/")) return "members";
   if (path === "/" || path === "/projects" || path.startsWith("/projects/"))
     return "projects";
