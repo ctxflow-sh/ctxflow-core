@@ -18,7 +18,7 @@ export const SUB_END_WARNING_SECONDS = 30 * 24 * 60 * 60;
 /** Seconds between renewals of the cert (the lease lasts 30 days): 7 days. */
 export const RENEW_INTERVAL_SECONDS = 7 * 24 * 60 * 60;
 
-/** Seconds to wait after a failed call to the license server before the cron tries again: 1 hour. */
+/** Seconds to wait after a failed call to the license server before the next sync tries again: 1 hour. */
 export const RENEW_RETRY_SECONDS = 60 * 60;
 
 /** Clock skew (seconds) against the license server above which the instance warns: 5 minutes. */

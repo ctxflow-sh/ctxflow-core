@@ -2,11 +2,13 @@ import { eq, sql } from "drizzle-orm";
 import {
   RENEW_INTERVAL_SECONDS,
   RENEW_RETRY_SECONDS,
+  type CertPayload,
   type LicenseCallFailure,
   type LicenseStatus,
 } from "#shared/license";
 import { instance } from "../db/schema";
 import { log } from "../log";
+import { background } from "../utils/request-scope";
 import { dropLicenseCache } from "./cache";
 import { requestActivate, requestRenew, type ServerCall } from "./client";
 import { withLease } from "./lease";
@@ -51,7 +53,7 @@ function callFields(instanceId: string): {
   };
 }
 
-/** Records a failed call: the cron waits an hour from now before it tries again. */
+/** Records a failed call: the background sync waits an hour from now before it tries again. */
 async function markAttempt(db: Db): Promise<void> {
   await db
     .update(instance)
@@ -80,7 +82,7 @@ async function store(
   return { ok: false, reason: "bad_grant" };
 }
 
-/** True while the cron should leave the license server alone after a failed call. */
+/** True while the background sync should leave the license server alone after a failed call. */
 function retryGateClosed(snapshot: LicenseSnapshot): boolean {
   const last = snapshot.instance.lastAttemptAt;
   return (
@@ -91,7 +93,7 @@ function retryGateClosed(snapshot: LicenseSnapshot): boolean {
 export interface ActivateOptions {
   /**
    * Activate only when the instance has no valid cert with a renewal token (the env key at start and
-   * in the cron). Without it the call is an explicit request.
+   * in the background sync). Without it the call is an explicit request.
    */
   onlyIfNeeded?: boolean;
 }
@@ -136,8 +138,8 @@ function renewalDue(snapshot: LicenseSnapshot): boolean {
 }
 
 /**
- * Renews the cert with the stored renewal token. `force` is "Renew now"; without it (the cron) it renews
- * only when due. A failure keeps the cert and the token, and the cron tries again after an hour. A 410
+ * Renews the cert with the stored renewal token. `force` is "Renew now"; without it (the background sync) it
+ * renews only when due. A failure keeps the cert and the token, and the sync tries again after an hour. A 410
  * (cancelled) keeps the cert too: the state moves to grace and expired by time. Single-flight (lease).
  */
 export async function renewLicense(
@@ -185,8 +187,9 @@ async function renewOnce(
 }
 
 /**
- * One cycle of the cron: activate from `CTXFLOW_LICENSE_KEY` when the instance has no valid cert with a
- * renewal token, otherwise renew when due. A failed call closes the retry gate for an hour.
+ * One sync cycle: activate from `CTXFLOW_LICENSE_KEY` when the instance has no valid cert with a
+ * renewal token, otherwise renew when due. A failed call closes the retry gate for an hour. Started on
+ * demand by `syncLicenseInBackground`, never on a schedule.
  */
 export async function syncLicense(db: Db): Promise<LifecycleResult> {
   const snapshot = await loadSnapshot(db);
@@ -199,7 +202,7 @@ export async function syncLicense(db: Db): Promise<LifecycleResult> {
     return { ok: true, status, ran: false };
   }
   const result = await syncOnce(db);
-  // The retry gate is only for the cron: a failed call waits an hour, explicit requests never do.
+  // The retry gate is only for the background sync: a failed call waits an hour, explicit requests never do.
   if (
     !result.ok &&
     result.reason !== "busy" &&
@@ -232,7 +235,7 @@ let envActivation: Promise<void> | undefined;
 /**
  * Starts the activation from `CTXFLOW_LICENSE_KEY` once per process or isolate and returns it (undefined
  * when there is no key or it already started). It never throws and never blocks startup: if the license
- * server is down the cron tries again an hour later. On Workers it must run inside a request scope.
+ * server is down the background sync tries again an hour later. On Workers it must run inside a request scope.
  */
 export function startEnvActivation(): Promise<void> | undefined {
   const key = process.env.CTXFLOW_LICENSE_KEY?.trim();
@@ -253,4 +256,53 @@ export function startEnvActivation(): Promise<void> | undefined {
     }
   })();
   return envActivation;
+}
+
+/** How long a started sync blocks a new one on this node, in case it never settled (a cut `waitUntil`). */
+const SYNC_STALE_MS = 60_000;
+
+let syncStartedAt = 0;
+
+/** True when the stored license needs a call to the license server: a renewal is due, or the env key has no live cert. */
+function syncNeeded(
+  snapshot: LicenseSnapshot,
+  payload: CertPayload | null,
+): boolean {
+  const hasToken = (snapshot.license?.renewalToken ?? null) !== null;
+  if (hasToken && renewalDue(snapshot)) return true;
+  const key = process.env.CTXFLOW_LICENSE_KEY?.trim() ?? "";
+  if (key === "") return false;
+  const { state } = statusOf(snapshot, payload, nowSeconds());
+  return !(state === "active" || state === "grace") || !hasToken;
+}
+
+/**
+ * On-demand renewal. Called when a request reads the license state from the database (at most once
+ * per cache window): if the cert is due for renewal, or `CTXFLOW_LICENSE_KEY` is set and the instance
+ * has no live cert, starts `syncLicense` in the background (`waitUntil` of the request scope on
+ * Workers, fire and forget on Node). It never blocks or fails the request: errors are logged, the
+ * one-hour retry gate (`instance.last_attempt_at`) and the lease keep concurrent requests and nodes
+ * from calling the license server together, and a failure never deletes a valid cert.
+ */
+export function syncLicenseInBackground(
+  snapshot: LicenseSnapshot,
+  payload: CertPayload | null,
+): void {
+  if (Date.now() < syncStartedAt + SYNC_STALE_MS) return;
+  if (retryGateClosed(snapshot) || !syncNeeded(snapshot, payload)) return;
+  syncStartedAt = Date.now();
+  background(
+    (async () => {
+      try {
+        const result = await syncLicense(useDb());
+        if (!result.ok && result.reason !== "busy") {
+          log.warn("license.sync_failed", { reason: result.reason });
+        }
+      } catch (error) {
+        log.error("license.sync_failed", {}, error);
+      } finally {
+        syncStartedAt = 0;
+      }
+    })(),
+  );
 }

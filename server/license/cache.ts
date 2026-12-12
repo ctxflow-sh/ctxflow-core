@@ -1,6 +1,7 @@
 import { envSeconds } from "../utils/env";
 import type { CertPayload, LicenseStatus } from "#shared/license";
 import { activeKeyring } from "./keyring";
+import { syncLicenseInBackground } from "./lifecycle";
 import { loadSnapshot, nowSeconds, statusOf } from "./service";
 import type { LicenseSnapshot } from "./service";
 import { verifyCert } from "./verify";
@@ -52,7 +53,8 @@ async function payloadOf(
  * node and re-read from the database at most every `CTXFLOW_LICENSE_CACHE_SECONDS` (60). The signature is
  * verified again only when the stored cert changes; the state is recomputed from `exp` and the
  * clock on every call, so it moves to `grace` and `expired` without a read. The payload is null
- * without a valid cert.
+ * without a valid cert. Each read from the database may start the renewal of the cert in the
+ * background (`syncLicenseInBackground`); there is no scheduled renewal.
  */
 export async function getLicenseCert(): Promise<{
   status: LicenseStatus;
@@ -63,7 +65,9 @@ export async function getLicenseCert(): Promise<{
   const ttlMs = envSeconds("CTXFLOW_LICENSE_CACHE_SECONDS", 60) * 1000;
   if (cached === undefined || Date.now() - cached.at >= ttlMs) {
     const snapshot = await loadSnapshot(useDb());
-    cached = { at: Date.now(), snapshot, payload: await payloadOf(snapshot) };
+    const payload = await payloadOf(snapshot);
+    cached = { at: Date.now(), snapshot, payload };
+    syncLicenseInBackground(snapshot, payload);
   }
   return {
     status: statusOf(cached.snapshot, cached.payload, nowSeconds()),

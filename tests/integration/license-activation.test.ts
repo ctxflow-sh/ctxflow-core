@@ -124,7 +124,7 @@ beforeEach(async () => {
   await stub.control("/control/start").catch(() => undefined);
 });
 
-/** Stops every core a test started, so a leftover cron or env key cannot touch the next test. */
+/** Stops every core a test started, so a leftover background sync or env key cannot touch the next test. */
 afterEach(async () => {
   const stopped = servers.splice(0).map(
     (core) =>
@@ -425,13 +425,17 @@ describe("license activation and renewal (V2)", () => {
     );
     expect(seenByB.state).toBe("active");
 
-    // A renewal falls due: the cron of both nodes runs, one renews.
+    // A renewal falls due: a request on either node starts the renewal, and only one renews.
     expect(await callsTo("/v1/renew")).toHaveLength(1);
     await admin`update licensing.instance_license set last_renewed_at = now() - interval '8 days'`;
-    const deadline = Date.now() + 100_000;
+    const deadline = Date.now() + 30_000;
     for (;;) {
+      // Reading the status on both nodes is what starts the renewal on each.
+      await Promise.all([status(a), status(b)]);
       if ((await callsTo("/v1/renew")).length > 1) break;
-      if (Date.now() > deadline) throw new Error("the cron never renewed");
+      if (Date.now() > deadline) {
+        throw new Error("the on-demand renewal never ran");
+      }
       await sleep(1000);
     }
     await sleep(3000);
