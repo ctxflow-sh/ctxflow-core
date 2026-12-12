@@ -64,12 +64,11 @@ export function spanWindowFilters(
   chain: LedgerContext,
   query: Pick<MetricsQuery, "from" | "to">,
 ): SQL[] {
-  const filters = inChain(span, chain);
-  if (query.from !== undefined)
-    filters.push(gte(span.receivedAt, new Date(query.from)));
-  if (query.to !== undefined)
-    filters.push(lt(span.receivedAt, new Date(query.to)));
-  return filters;
+  return [
+    ...inChain(span, chain),
+    gte(span.receivedAt, new Date(query.from)),
+    lt(span.receivedAt, new Date(query.to)),
+  ];
 }
 
 /**
@@ -81,7 +80,7 @@ export function spanWindowFilters(
  */
 export function inTracesWhere(
   chain: LedgerContext,
-  query: Pick<MetricsQuery, "from" | "to">,
+  query: Partial<Pick<MetricsQuery, "from" | "to">>,
   traceId: SQL,
   matches: (alias: string) => SQL,
 ): SQL {
@@ -139,13 +138,8 @@ export async function requireAgent(
   agent: string,
   window: Pick<MetricsQuery, "from" | "to">,
 ): Promise<void> {
-  const bounds: SQL[] = [];
-  if (window.from !== undefined)
-    bounds.push(sql` and s.received_at >= ${window.from}::timestamptz`);
-  if (window.to !== undefined)
-    bounds.push(sql` and s.received_at < ${window.to}::timestamptz`);
   const found = await tx.execute(
-    sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}${sql.join(bounds)} and ${agentTurnSpan("s", agent)} limit 1`,
+    sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and s.received_at >= ${window.from}::timestamptz and s.received_at < ${window.to}::timestamptz and ${agentTurnSpan("s", agent)} limit 1`,
   );
   if (found.length === 0) {
     throw createError({ statusCode: 404, statusMessage: "Agent not found" });

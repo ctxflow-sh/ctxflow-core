@@ -572,7 +572,7 @@ export async function omissionSummary(
   if (stale !== null) counts.set("stale_context", stale.stale);
   return {
     environmentId: chain.environmentId,
-    range: { from: query.from ?? null, to: query.to ?? null },
+    range: { from: query.from, to: query.to },
     agentId: query.agent ?? null,
     kinds: OMISSION_KINDS.map((kind): OmissionKindSummary => {
       const spec = OMISSION_CATALOG[kind];
@@ -709,15 +709,7 @@ function candidateConditions(available: readonly OmissionKind[]): SQL[] {
 
 /** The SQL that narrows the spans to the environment and the window of the query. */
 function chainWhereOf(chain: LedgerContext, query: OmissionsQuery): SQL {
-  const from =
-    query.from === undefined
-      ? sql``
-      : sql` and s.received_at >= ${query.from}::timestamptz`;
-  const to =
-    query.to === undefined
-      ? sql``
-      : sql` and s.received_at < ${query.to}::timestamptz`;
-  return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}${from}${to}`;
+  return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and s.received_at >= ${query.from}::timestamptz and s.received_at < ${query.to}::timestamptz`;
 }
 
 /** The kinds the query asks for, split into the available ones and the unavailable ones with their reason. */

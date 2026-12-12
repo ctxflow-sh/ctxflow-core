@@ -1218,8 +1218,9 @@ export function toItemLineage(
 // C6 over a slice
 // ---------------------------------------------------------------------------------------------
 
-/** Scope of a C6 availability check: a slice (window, agent) of the environment. */
-export type C6Scope = Pick<MetricsQuery, "from" | "to" | "agent">;
+/** Scope of a C6 availability check: a slice (window, agent) of the environment; no window means the whole environment. */
+export type C6Scope = Partial<Pick<MetricsQuery, "from" | "to">> &
+  Pick<MetricsQuery, "agent">;
 
 /** Row of the grouped C6 aggregate. */
 interface C6Tally {

@@ -10,6 +10,7 @@ import type {
 } from "../../shared/end-user-erasure";
 import { exportLineSchema } from "../../shared/project-export";
 import {
+  WINDOW,
   getRaw,
   postTraces,
   sendJson,
@@ -163,7 +164,7 @@ async function conversations(cookie: string, t: Tenant): Promise<string[]> {
   const res = await getRaw(
     server,
     cookie,
-    `/api/environments/${t.environmentId}/conversations?limit=100`,
+    `/api/environments/${t.environmentId}/conversations?${WINDOW}&limit=100`,
   );
   expect(res.status).toBe(200);
   return ((await res.json()) as ConversationPage).items.map(
@@ -636,7 +637,7 @@ describe("end-user erasure preview counts turns like the conversation pages", ()
       await getRaw(
         server,
         cookie,
-        `/api/environments/${t.environmentId}/conversations?limit=100`,
+        `/api/environments/${t.environmentId}/conversations?${WINDOW}&limit=100`,
       )
     ).json()) as { items: { ref: string }[] };
     expect(list.items).toHaveLength(1);
@@ -681,7 +682,7 @@ describe("end-user erasure and the label of a shared conversation", () => {
     const filtered = await getRaw(
       server,
       cookie,
-      `/api/environments/${t.environmentId}/conversations?user=${alice}`,
+      `/api/environments/${t.environmentId}/conversations?${WINDOW}&user=${alice}`,
     );
     expect(((await filtered.json()) as ConversationPage).items).toEqual([]);
 

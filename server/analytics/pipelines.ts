@@ -68,6 +68,10 @@ import {
 } from "./trace-labels";
 import { withoutJit } from "./lineage";
 
+/** A pipelines query whose window is optional: the health summary also reads runs of the whole environment. */
+export type RunsQuery = Omit<PipelinesQuery, "from" | "to"> &
+  Partial<Pick<PipelinesQuery, "from" | "to">>;
+
 /** Most runs a grouped list reads (newest first); a longer window is cut and `groupsTruncated` says so. */
 const MAX_GROUP_RUNS = 2000;
 /** Runs one carrier read covers. */
@@ -432,7 +436,7 @@ const offCarrierCache = new WeakMap<object, Map<string, string[]>>();
 async function failedRunsOffCarrier(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
 ): Promise<string[]> {
   const wantsFailed =
     query.status === "failed" ||
@@ -479,7 +483,7 @@ async function failedRunsOffCarrier(
  */
 function runConditions(
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
   offCarrier: readonly string[],
 ): { where: SQL[]; having: SQL[]; exact: ExactFilter } {
   const where: SQL[] = [];
@@ -527,7 +531,7 @@ function runConditions(
 }
 
 /** The time window of the query, on `received_at` (the indexed column), as conditions on `span`. */
-function windowWhere(query: PipelinesQuery): SQL[] {
+function windowWhere(query: RunsQuery): SQL[] {
   const found: SQL[] = [];
   if (query.from !== undefined) {
     found.push(sql`received_at >= ${query.from}::timestamptz`);
@@ -551,7 +555,7 @@ const ORDER_AT = sql`coalesce(min(started_at), 'epoch'::timestamptz)`;
 async function pageOfRuns(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
   conditions: { where: SQL[]; having: SQL[] },
   after: { startedAt: string; ref: string } | null,
   limit: number | null,
@@ -609,7 +613,7 @@ function passingRuns(
 async function listRuns(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
 ): Promise<PipelineRunPage> {
   let after = query.cursor === undefined ? null : decodeRunCursor(query.cursor);
   const conditions = runConditions(
@@ -736,7 +740,7 @@ function keysOf(r: RunRow, groupBy: PipelineGroupBy, zone: string): string[] {
 async function listRunGroups(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
   groupBy: PipelineGroupBy,
 ): Promise<PipelineGroupPage> {
   const conditions = runConditions(
@@ -795,7 +799,7 @@ async function listRunGroups(
 export async function readRuns(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
 ): Promise<PipelineRunPage | PipelineGroupPage> {
   await withoutJit(tx);
   return query.groupBy !== undefined && query.group === undefined

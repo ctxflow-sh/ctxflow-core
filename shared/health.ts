@@ -202,8 +202,8 @@ export interface NotMeasured {
 /** Response of `GET /api/environments/:environmentId/health`. */
 export interface HealthSummary {
   environmentId: string;
-  /** The range applied (ISO 8601); null bounds are open (all time). */
-  range: { from: string | null; to: string | null };
+  /** The range applied (ISO 8601): `from` inclusive, `to` exclusive. */
+  range: { from: string; to: string };
   /** Turns in the range. */
   turns: number;
   /** ISO 8601: the newest turn of the environment, of all time (an empty range says when data last came). */

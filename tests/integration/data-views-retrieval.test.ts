@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  WINDOW,
   getJson,
   getRaw,
   postTraces,
@@ -200,16 +201,16 @@ async function ingest(tenant: Tenant, bodies: unknown[]): Promise<void> {
   }
 }
 
-/** `GET .../data/never-retrieved` as the signed-in user. */
+/** `GET .../data/never-retrieved?${query}` as the signed-in user; the window is `from`/`to` of the query. */
 function neverRetrieved(
   tenant: Tenant,
   cookie: string,
-  query = "",
+  query = WINDOW,
 ): Promise<NeverRetrieved> {
   return getJson<NeverRetrieved>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/data/never-retrieved${query}`,
+    `/api/environments/${tenant.environmentId}/data/never-retrieved?${query}`,
   );
 }
 
@@ -311,10 +312,10 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const docs = await neverRetrieved(a, cookieA);
     expect(docs.environmentId).toBe(a.environmentId);
     expect(docs.range).toEqual({
-      from: null,
-      to: null,
+      from: "1970-01-01T00:00:00.000Z",
+      to: "2100-01-01T00:00:00.000Z",
       defaulted: false,
-      label: "All time",
+      label: "1970-01-01 to 2100-01-01",
     });
     // Live in the range: c1 c2 c3 c4 c5 f1 (6). Retrieved: c1, c3. Never: c2 c4 c5 f1 (4).
     // Retrieved ids: c1, c3, ghost; 2 of 3 are chunk ids of the index. S4: 3 of 3 retrievals.
@@ -381,7 +382,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
       ].sort(bySource),
     );
 
-    const chunks = await neverRetrieved(a, cookieA, "?level=chunks");
+    const chunks = await neverRetrieved(a, cookieA, `${WINDOW}&level=chunks`);
     const page = chunks.result.value?.page;
     if (page?.level !== "chunks") throw new Error("no chunk page");
     const rows: NeverChunkRow[] = [...page.items].sort((x, y) =>
@@ -430,8 +431,8 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     do {
       const query: string =
         cursor === null
-          ? "?level=chunks&limit=3"
-          : `?level=chunks&limit=3&cursor=${cursor}`;
+          ? `${WINDOW}&level=chunks&limit=3`
+          : `${WINDOW}&level=chunks&limit=3&cursor=${cursor}`;
       const res = await neverRetrieved(a, cookieA, query);
       const page = res.result.value?.page;
       if (page?.level !== "chunks") throw new Error("no chunk page");
@@ -442,14 +443,14 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(pages).toBe(2);
     expect(seen.sort()).toEqual(["c2", "c4", "c5", "f1"]);
 
-    const docsFirst = await neverRetrieved(a, cookieA, "?limit=3");
+    const docsFirst = await neverRetrieved(a, cookieA, `${WINDOW}&limit=3`);
     expect(docsFirst.result.value?.page.items).toHaveLength(3);
     const next = docsFirst.result.value?.page.nextCursor;
     if (next === null || next === undefined) throw new Error("no cursor");
     const docsSecond = await neverRetrieved(
       a,
       cookieA,
-      `?limit=3&cursor=${next}`,
+      `${WINDOW}&limit=3&cursor=${next}`,
     );
     expect(docsSecond.result.value?.page.items).toHaveLength(1);
     expect(docsSecond.result.value?.page.nextCursor).toBeNull();
@@ -457,7 +458,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const bad = await getRaw(
       server,
       cookieA,
-      `/api/environments/${a.environmentId}/data/never-retrieved?cursor=nope`,
+      `/api/environments/${a.environmentId}/data/never-retrieved?${WINDOW}&cursor=nope`,
     );
     expect(bad.status).toBe(400);
     const badRange = await getRaw(
@@ -518,11 +519,11 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const crossTenant = await getRaw(
       server,
       cookieB,
-      `/api/environments/${a.environmentId}/data/never-retrieved`,
+      `/api/environments/${a.environmentId}/data/never-retrieved?${WINDOW}`,
     );
     expect(crossTenant.status).toBe(404);
     const anonymous = await fetch(
-      `${server.baseUrl}/api/environments/${a.environmentId}/data/never-retrieved`,
+      `${server.baseUrl}/api/environments/${a.environmentId}/data/never-retrieved?${WINDOW}`,
     );
     expect(anonymous.status).toBe(401);
   });
@@ -587,7 +588,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
       },
     ]);
     // Chunks keep the chunk-id rule: never = x2 y1 z1 z2 r1 (5 of 6), oldest first (y1 07:30, then 08:00).
-    const chunks = await neverRetrieved(t, cookie, "?level=chunks");
+    const chunks = await neverRetrieved(t, cookie, `${WINDOW}&level=chunks`);
     expect(chunks.result.value?.total).toEqual({
       numerator: 5,
       denominator: 6,
@@ -859,12 +860,22 @@ describe("never-retrieved range (POST /v1/traces, GET .../data/never-retrieved?f
   it("applies the range: a chunk deleted before `from` is not live in it, and retrievals received outside it do not count", async () => {
     // From `tStart` (after the index events and before every retrieval): c5 was deleted before it,
     // so live = c1 c2 c3 c4 f1 (5). Retrieved in range: c1, c3, ghost. Never: c2 c4 f1 (3).
-    const from = await neverRetrieved(t, cookie, `?from=${tStart}`);
+    const farTo = "2100-01-01T00:00:00.000Z";
+    const from = await neverRetrieved(t, cookie, `from=${tStart}&to=${farTo}`);
     expect(from.range.from).toBe(tStart);
-    expect(from.range.to).toBeNull();
+    expect(from.range.to).toBe(farTo);
     expect(from.range.label).toBe(
-      `${tStart.slice(0, 10)} ${tStart.slice(11, 16)} UTC to now`,
+      `${tStart.slice(0, 10)} ${tStart.slice(11, 16)} UTC to 2100-01-01`,
     );
+    // A half window is not a range: both bounds are required.
+    for (const half of [`from=${tStart}`, `to=${tMid}`]) {
+      const res = await getRaw(
+        server,
+        cookie,
+        `/api/environments/${t.environmentId}/data/never-retrieved?${half}`,
+      );
+      expect([half, res.status]).toEqual([half, 400]);
+    }
     expect(from.result.value?.total).toEqual({
       numerator: 3,
       denominator: 5,
@@ -873,7 +884,11 @@ describe("never-retrieved range (POST /v1/traces, GET .../data/never-retrieved?f
 
     // To `tMid` (exclusive): only c1 was retrieved, and its id is in the index (1 of 1), so the
     // figure is available. Live before it: c1 c2 c3 c4 c5 f1 (6); never: c2 c3 c4 c5 f1 (5).
-    const to = await neverRetrieved(t, cookie, `?to=${tMid}`);
+    const to = await neverRetrieved(
+      t,
+      cookie,
+      `from=1970-01-01T00:00:00Z&to=${tMid}`,
+    );
     expect(to.result.status).toBe("available");
     expect(to.result.reason).toBeNull();
     expect(to.result.value?.guard.complete).toBe(true);
@@ -890,7 +905,11 @@ describe("never-retrieved range (POST /v1/traces, GET .../data/never-retrieved?f
   });
 
   it("is unavailable, with no figure, when no chunk is live in the range", async () => {
-    const res = await neverRetrieved(t, cookie, `?to=${beforeIndex}`);
+    const res = await neverRetrieved(
+      t,
+      cookie,
+      `from=1970-01-01T00:00:00Z&to=${beforeIndex}`,
+    );
     expect(res.result.status).toBe("unavailable");
     expect(res.result.value).toBeNull();
     expect(res.result.reason).toContain("No live chunks");

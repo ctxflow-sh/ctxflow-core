@@ -5,6 +5,7 @@ import postgres from "postgres";
 import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  WINDOW,
   getJson,
   getRaw,
   ingestFixture,
@@ -169,7 +170,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       const metrics = await getJson<EnvironmentMetrics>(
         server,
         cookie,
-        `${base}/metrics`,
+        `${base}/metrics?${WINDOW}`,
       );
       // The spike pinned C6 from index and source events. C6 is
       // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (S10), and
@@ -210,7 +211,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       const summary = await getJson<OmissionSummary>(
         server,
         cookie,
-        `${base}/omissions/summary`,
+        `${base}/omissions/summary?${WINDOW}`,
       );
       for (const [kind, count] of Object.entries(usage.omissions)) {
         if (kind === "stale_context") {
@@ -256,7 +257,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
           await getJson<Page<ConversationSummary>>(
             server,
             cookie,
-            `${base}/conversations?limit=100`,
+            `${base}/conversations?${WINDOW}&limit=100`,
           )
         ).items.map((c) => [c.ref, c.key]),
       );
@@ -269,7 +270,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
         const page: OmissionPage = await getJson<OmissionPage>(
           server,
           cookie,
-          `${base}/omissions?limit=100${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
+          `${base}/omissions?${WINDOW}&limit=100${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
         );
         for (const o of page.items) {
           const key = keyOf.get(o.conversationRef ?? "");
@@ -545,7 +546,7 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
       await getJson<Page<ConversationSummary>>(
         server,
         cookie,
-        `${base}/conversations`,
+        `${base}/conversations?${WINDOW}`,
       )
     ).items;
     expect(conversation?.ref).toBe(

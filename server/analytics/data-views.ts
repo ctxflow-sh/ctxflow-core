@@ -59,8 +59,6 @@ import { spanWindowFilters } from "./slice";
 import type { TenantTx } from "../utils/tenant";
 
 const DAY_MS = 86_400_000;
-/** The series of changes per day shows the last 30 days when the query has no range. */
-const DEFAULT_SERIES_DAYS = 30;
 /** Longest series the page draws (one bar per day). */
 const MAX_SERIES_DAYS = 366;
 
@@ -193,23 +191,18 @@ const dailyRow = z.object({
   baselines: count,
 });
 
-/** The window of the daily series: the query's range, else the last 30 days (capped at 366). */
-function seriesWindow(
-  query: DataViewQuery,
-  now: Date,
-): { from: Date; to: Date; defaulted: boolean; capped: boolean } {
-  const tomorrow = new Date(Math.floor(now.getTime() / DAY_MS + 1) * DAY_MS);
-  const to = query.to === undefined ? tomorrow : new Date(query.to);
-  let from =
-    query.from === undefined
-      ? new Date(to.getTime() - DEFAULT_SERIES_DAYS * DAY_MS)
-      : new Date(query.from);
+/** The window of the daily series: the query's range, capped at the last 366 days of it. */
+function seriesWindow(query: DataViewQuery): {
+  from: Date;
+  to: Date;
+  capped: boolean;
+} {
+  const to = new Date(query.to);
+  let from = new Date(query.from);
   const earliest = new Date(to.getTime() - MAX_SERIES_DAYS * DAY_MS);
   const capped = from < earliest;
   if (capped) from = earliest;
-  const defaulted =
-    query.from === undefined || query.to === undefined || capped;
-  return { from, to, defaulted, capped };
+  return { from, to, capped };
 }
 
 /** Inserts, updates and deletes per UTC day over the series window; `resync` events apart. */
@@ -217,9 +210,8 @@ async function readDaily(
   tx: TenantTx,
   chain: LedgerContext,
   query: DataViewQuery,
-  now: Date,
 ): Promise<Figure<DailyChanges>> {
-  const win = seriesWindow(query, now);
+  const win = seriesWindow(query);
   const rows = await tx.execute(sql`
     -- A pipeline write is an insert: it is an update when the chunk had an event before it. The
     -- history up to the end of the window is read once and each chunk's events go through one
@@ -273,16 +265,14 @@ async function readDaily(
       baselines: row?.baselines ?? 0,
     });
   }
-  let label: string | undefined;
-  if (win.capped) label = `Last ${MAX_SERIES_DAYS} days (the series is capped)`;
-  else if (query.from === undefined && query.to === undefined) {
-    label = `Last ${DEFAULT_SERIES_DAYS} days (default for this series)`;
-  }
+  const label = win.capped
+    ? `Last ${MAX_SERIES_DAYS} days (the series is capped)`
+    : undefined;
   return available({
     range: appliedRange(
       win.from.toISOString(),
       win.to.toISOString(),
-      win.defaulted,
+      win.capped,
       label,
     ),
     total: days.reduce((n, d) => n + d.total, 0),
@@ -311,12 +301,11 @@ export async function indexHealth(
   await withoutJit(tx);
   const pipeline = await pipelineWins(tx, chain);
   const present = await documentSignals(tx, chain);
-  const now = new Date();
-  const asOf = query.to === undefined ? now : new Date(query.to);
+  const asOf = new Date(query.to);
   const base = {
     environmentId: chain.environmentId,
     asOf: asOf.toISOString(),
-    range: appliedRange(query.from ?? null, query.to ?? null),
+    range: appliedRange(query.from, query.to),
   };
   const noIndex = missingSignals(["S9"], present);
   if (noIndex !== null) {
@@ -334,7 +323,7 @@ export async function indexHealth(
     ...base,
     coverage: await readCoverage(tx, chain, to),
     idStability: idStability(),
-    daily: await readDaily(tx, chain, query, now),
+    daily: await readDaily(tx, chain, query),
     lag: noSource === null ? lag(pipeline) : na<LagStats>(noSource),
   };
 }
@@ -574,7 +563,7 @@ export async function sourceFreshness(
   const asOf = cursor?.asOf ?? (query.to ? new Date(query.to) : new Date());
   const base = {
     environmentId: chain.environmentId,
-    range: appliedRange(query.from ?? null, query.to ?? null),
+    range: appliedRange(query.from, query.to),
     sort: "deleted_indexed_first" as const,
   };
   const noSource = missingSignals(["S10"], present);
@@ -719,18 +708,12 @@ export async function recordsRead(
   query: RecordsQuery,
 ): Promise<RecordsRead> {
   const { asOf, offset } = offsetPosition(query.cursor);
-  const toMs = query.to === undefined ? asOf.getTime() : Date.parse(query.to);
+  const toMs = Date.parse(query.to);
   const floorMs = toMs - MAX_WINDOW_MS;
-  const fromMs =
-    query.from !== undefined && Date.parse(query.from) > floorMs
-      ? Date.parse(query.from)
-      : floorMs;
+  const fromMs = Math.max(Date.parse(query.from), floorMs);
   const from = new Date(fromMs).toISOString();
   const to = new Date(toMs).toISOString();
-  const defaulted =
-    query.from === undefined ||
-    query.to === undefined ||
-    from !== new Date(query.from).toISOString();
+  const defaulted = from !== new Date(query.from).toISOString();
   const rows = (
     await tx.execute(sql`
       with reads as (

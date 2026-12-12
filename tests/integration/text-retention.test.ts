@@ -4,6 +4,7 @@ import type { TurnDetail } from "../../shared/agent-read";
 import type { EnvironmentMetrics } from "../../shared/metrics";
 import type { TurnText } from "../../shared/turn-text";
 import {
+  WINDOW,
   getJson,
   ingestFixture,
   sendJson,
@@ -107,7 +108,7 @@ describe("text retention: the scheduled text:sweep", () => {
       metrics: await getJson<EnvironmentMetrics>(
         server,
         cookie,
-        `${base}/metrics`,
+        `${base}/metrics?${WINDOW}`,
       ),
       text: await getJson<TurnText>(
         server,

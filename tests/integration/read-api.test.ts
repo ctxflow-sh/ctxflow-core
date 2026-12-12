@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  WINDOW,
   getJson,
   getRaw,
   ingestFixture,
@@ -95,19 +96,41 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
 
   /** Environment reads, as paths for the environment `e` with a conversation and a turn of it. */
   const envPaths = (e: Tenant, conv: Row, turn: Row) => [
-    `/api/environments/${e.environmentId}/conversations`,
+    `/api/environments/${e.environmentId}/conversations?${WINDOW}`,
     `/api/environments/${e.environmentId}/conversations/${conv.ref}/turns`,
     `/api/environments/${e.environmentId}/turns/${turn.ref}`,
     `/api/environments/${e.environmentId}/capabilities`,
-    `/api/environments/${e.environmentId}/metrics`,
-    `/api/environments/${e.environmentId}/omissions`,
-    `/api/environments/${e.environmentId}/omissions/summary`,
+    `/api/environments/${e.environmentId}/metrics?${WINDOW}`,
+    `/api/environments/${e.environmentId}/omissions?${WINDOW}`,
+    `/api/environments/${e.environmentId}/omissions/summary?${WINDOW}`,
   ];
 
   it("answers 404 for every environment read of org B", async () => {
     for (const path of envPaths(b, convB, turnB)) {
       const res = await getRaw(server, cookieA, path);
       expect([path, res.status]).toEqual([path, 404]);
+    }
+  });
+
+  it("requires both bounds of the window on /metrics and /health", async () => {
+    const base = `/api/environments/${a.environmentId}`;
+    const from = "from=1970-01-01T00:00:00Z";
+    const to = "to=2100-01-01T00:00:00Z";
+    for (const endpoint of ["metrics", "health"]) {
+      for (const [label, query, status] of [
+        ["no bounds", "", 400],
+        ["only from", `?${from}`, 400],
+        ["only to", `?${to}`, 400],
+        ["both bounds", `?${from}&${to}`, 200],
+      ] as const) {
+        const path = `${base}/${endpoint}${query}`;
+        const res = await getRaw(server, cookieA, path);
+        expect([endpoint, label, res.status]).toEqual([
+          endpoint,
+          label,
+          status,
+        ]);
+      }
     }
   });
 
@@ -126,7 +149,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     const conversations = await getJson<Page<ConversationSummary>>(
       server,
       cookieA,
-      `${base}/conversations?limit=100`,
+      `${base}/conversations?${WINDOW}&limit=100`,
     );
     expect(conversations.items.length).toBeGreaterThan(0);
     expect(conversations.items.map((c) => c.id)).toContain(convA.id);
@@ -155,7 +178,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     const metrics = await getJson<EnvironmentMetrics>(
       server,
       cookieA,
-      `${base}/metrics`,
+      `${base}/metrics?${WINDOW}`,
     );
     expect(metrics.environmentId).toBe(a.environmentId);
     expect(metrics.metrics.some((m) => m.status === "available")).toBe(true);
@@ -163,13 +186,13 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     const omissions = await getJson<OmissionPage>(
       server,
       cookieA,
-      `${base}/omissions?limit=100`,
+      `${base}/omissions?${WINDOW}&limit=100`,
     );
     expect(omissions.items.length).toBeGreaterThan(0);
     const summary = await getJson<OmissionSummary>(
       server,
       cookieA,
-      `${base}/omissions/summary`,
+      `${base}/omissions/summary?${WINDOW}`,
     );
     expect(summary.kinds.some((k) => (k.count ?? 0) > 0)).toBe(true);
 

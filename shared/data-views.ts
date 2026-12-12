@@ -259,7 +259,7 @@ export interface DailyChange {
 }
 
 export interface DailyChanges {
-  /** The range of the series: the last 30 days when the query has none (`defaulted`). */
+  /** The range of the series: the query's range, cut to its last days when longer than the cap (`defaulted`). */
   range: AppliedRange;
   /** Changes of the whole series. */
   total: number;

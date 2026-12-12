@@ -536,11 +536,10 @@ const innermostUserSql = (
  * `agent_all` and `agent_turns` CTEs of `callsCtes`.
  */
 const rowAgentSql = (window: Pick<SpanSlice, "from" | "to">): SQL => {
-  const bounds: SQL[] = [];
-  if (window.from !== undefined)
-    bounds.push(sql` and a.received_at >= ${window.from}::timestamptz`);
-  if (window.to !== undefined)
-    bounds.push(sql` and a.received_at < ${window.to}::timestamptz`);
+  const bounds = [
+    sql` and a.received_at >= ${window.from}::timestamptz`,
+    sql` and a.received_at < ${window.to}::timestamptz`,
+  ];
   return sql`(
   select ${agentIdSql("t")}
   from (${latestVersionOf(
@@ -680,12 +679,8 @@ async function agentHeads(
   maxBatch: number = AGENT_MAX_BATCH,
 ): Promise<HeadsRead> {
   const inWindow = (alias: string): SQL[] => [
-    ...(window.from === undefined
-      ? []
-      : [sql`${sql.raw(alias)}.received_at >= ${window.from}::timestamptz`]),
-    ...(window.to === undefined
-      ? []
-      : [sql`${sql.raw(alias)}.received_at < ${window.to}::timestamptz`]),
+    sql`${sql.raw(alias)}.received_at >= ${window.from}::timestamptz`,
+    sql`${sql.raw(alias)}.received_at < ${window.to}::timestamptz`,
   ];
   const inChainOf = (alias: string): SQL => {
     const a = sql.raw(alias);

@@ -14,7 +14,6 @@ import {
   missingSignalsUnlockedBy,
   NO_RETRIEVAL_REASON,
   type EnvironmentMetrics,
-  type MetricId,
   type MetricResult,
   type MetricsQuery,
   type Unavailable,
@@ -87,20 +86,6 @@ async function sums(
   result.set("M4", { numerator: row.m4_n, denominator: row.m4_d });
   result.set("M5", { numerator: row.m5_n, denominator: row.m5_d });
   return result;
-}
-
-/** Why a metric has nothing to count: the filters when any is set, else the metric's own reason. */
-function emptyReasonOf(
-  spec: (typeof METRIC_CATALOG)[MetricId],
-  query: MetricsQuery,
-): string {
-  const filtered =
-    query.from !== undefined ||
-    query.to !== undefined ||
-    query.agent !== undefined;
-  return filtered
-    ? "Nothing to count for these filters"
-    : (spec.emptyReason ?? "Nothing to count yet");
 }
 
 /** The result of a metric that cannot be computed: no figures, never 0. */
@@ -210,14 +195,14 @@ export async function environmentMetrics(
       numerator,
       denominator,
       ratio: denominator === 0 ? null : numerator / denominator,
-      reason: denominator === 0 ? emptyReasonOf(spec, query) : null,
+      reason: denominator === 0 ? "Nothing to count for these filters" : null,
       unlockedBy: null,
       coverage: null,
     });
   }
   return {
     environmentId: chain.environmentId,
-    range: { from: query.from ?? null, to: query.to ?? null },
+    range: { from: query.from, to: query.to },
     agentId: query.agent ?? null,
     metrics,
   };

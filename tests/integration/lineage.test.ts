@@ -1,6 +1,8 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  RECENT_WINDOW,
+  WINDOW,
   getJson,
   postTraces,
   startServer,
@@ -196,12 +198,12 @@ async function onlyTurnRef(tenant: Tenant): Promise<string> {
   return row.ref;
 }
 
-/** `stale_context` omissions of the environment as `GET .../omissions` returns them. */
+/** `stale_context` omissions of the environment as `GET .../omissions?${WINDOW}` returns them. */
 async function staleOmissions(tenant: Tenant, cookie: string) {
   return getJson<OmissionPage>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/omissions?kind=stale_context`,
+    `/api/environments/${tenant.environmentId}/omissions?${WINDOW}&kind=stale_context`,
   );
 }
 
@@ -390,24 +392,24 @@ async function lineageOf(
   return item.lineage;
 }
 
-/** C6 of the environment as `GET .../metrics` returns it. */
+/** C6 of the environment as `GET .../metrics?${WINDOW}` returns it. */
 async function c6Of(tenant: Tenant, cookie: string): Promise<MetricResult> {
   const metrics = await getJson<EnvironmentMetrics>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/metrics`,
+    `/api/environments/${tenant.environmentId}/metrics?${WINDOW}`,
   );
   const c6 = metrics.metrics.find((m) => m.id === "C6");
   if (c6 === undefined) throw new Error("C6 is not in the metrics");
   return c6;
 }
 
-/** The `stale_context` row of `GET .../omissions/summary`. */
+/** The `stale_context` row of `GET .../omissions/summary?${WINDOW}`. */
 async function staleSummary(tenant: Tenant, cookie: string) {
   const summary = await getJson<OmissionSummary>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/omissions/summary`,
+    `/api/environments/${tenant.environmentId}/omissions/summary?${WINDOW}`,
   );
   const row = summary.kinds.find((k) => k.kind === "stale_context");
   if (row === undefined) throw new Error("no stale_context in the summary");
@@ -988,7 +990,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const health = await getJson<HealthSummary>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/health`,
+      `/api/environments/${tenant.environmentId}/health?${RECENT_WINDOW}`,
     );
     expect(health.data.freshness.value?.turns).toMatchObject({
       numerator: 6,
@@ -1035,7 +1037,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const conversations = await getJson<Page<ConversationSummary>>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/conversations`,
+      `/api/environments/${tenant.environmentId}/conversations?${WINDOW}`,
     );
     for (const c of conversations.items) {
       expect(c.omissionKindsUnavailable.map((k) => k.kind)).not.toContain(
@@ -1293,7 +1295,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const conversations = await getJson<Page<ConversationSummary>>(
       server,
       cookie,
-      `/api/environments/${tenant.environmentId}/conversations`,
+      `/api/environments/${tenant.environmentId}/conversations?${WINDOW}`,
     );
     expect(conversations.items).toHaveLength(1);
     expect(conversations.items[0]?.omissionKindsUnavailable).toEqual(

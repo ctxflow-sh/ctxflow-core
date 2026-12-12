@@ -2,6 +2,8 @@ import postgres from "postgres";
 import { stableRef } from "../../server/utils/ref";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  RECENT_WINDOW,
+  WINDOW,
   getJson,
   getRaw,
   postTraces,
@@ -85,13 +87,13 @@ const sendSpans = (tenant: Tenant, ...spans: OtlpSpan[]) =>
 const stepsOf = (tenant: Tenant) => stepsOfIn(admin, tenant);
 const edgesOf = (tenant: Tenant) => edgesOfIn(admin, tenant);
 
-/** Runs of the environment as the API lists them (`GET .../pipelines`), by ref. */
+/** Runs of the environment as the API lists them (`GET .../pipelines?${WINDOW}`), by ref. */
 async function runsOf(tenant: Tenant) {
   const cookie = await seedSession(admin, tenant);
   const page = await getJson<PipelineRunPage>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/pipelines?limit=50`,
+    `/api/environments/${tenant.environmentId}/pipelines?${WINDOW}&limit=50`,
   );
   return page.items
     .map((r) => ({
@@ -989,7 +991,7 @@ async function readTurnOf(
   const conversations = await getJson<Page<ConversationSummary>>(
     server,
     cookie,
-    `${api(tenant)}/conversations?limit=100`,
+    `${api(tenant)}/conversations?${WINDOW}&limit=100`,
   );
   const conversation = conversations.items.find((c) => c.key === `s-${label}`);
   if (conversation === undefined) throw new Error(`no conversation s-${label}`);
@@ -1250,13 +1252,13 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       ...["foo 1", "1", "2026-02-30 10:00:00+00"].map(
         (time) =>
           [
-            `${api(tenant)}/pipelines?cursor=${Buffer.from(JSON.stringify([time, "a".repeat(22)])).toString("base64url")}`,
+            `${api(tenant)}/pipelines?${WINDOW}&cursor=${Buffer.from(JSON.stringify([time, "a".repeat(22)])).toString("base64url")}`,
             400,
           ] as const,
       ),
       // A run ref is free text (the raw pipeline id): "x y" is a valid ref in a cursor.
       [
-        `${api(tenant)}/pipelines?cursor=${Buffer.from(JSON.stringify(["2026-11-18 18:24:05.729+00", "x y"])).toString("base64url")}`,
+        `${api(tenant)}/pipelines?${WINDOW}&cursor=${Buffer.from(JSON.stringify(["2026-11-18 18:24:05.729+00", "x y"])).toString("base64url")}`,
         200,
       ],
     ] as const) {
@@ -1431,7 +1433,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const list = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines?limit=50`,
+      `${api(tenant)}/pipelines?${WINDOW}&limit=50`,
     );
     expect(list.instrumented).toBe(true);
     const byName = new Map(
@@ -1464,7 +1466,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const failed = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines?status=failed`,
+      `${api(tenant)}/pipelines?${WINDOW}&status=failed`,
     );
     expect(failed.items.map((r) => r.name)).toEqual(["broken"]);
 
@@ -1475,7 +1477,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
         await getJson<PipelineRunPage>(
           server,
           cookie,
-          `${api(tenant)}/pipelines?limit=50&${query}`,
+          `${api(tenant)}/pipelines?${WINDOW}&limit=50&${query}`,
         )
       ).items
         .map(runName)
@@ -1521,12 +1523,12 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const svcFirst = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines?worker=svc&limit=3`,
+      `${api(tenant)}/pipelines?${WINDOW}&worker=svc&limit=3`,
     );
     const svcSecond = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines?worker=svc&limit=3&cursor=${svcFirst.nextCursor}`,
+      `${api(tenant)}/pipelines?${WINDOW}&worker=svc&limit=3&cursor=${svcFirst.nextCursor}`,
     );
     expect(svcFirst.items).toHaveLength(3);
     expect(svcSecond.items).toHaveLength(1);
@@ -1541,8 +1543,13 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       "groupBy=colour",
     ]) {
       expect(
-        (await getRaw(server, cookie, `${api(tenant)}/pipelines?${bad}`))
-          .status,
+        (
+          await getRaw(
+            server,
+            cookie,
+            `${api(tenant)}/pipelines?${WINDOW}&${bad}`,
+          )
+        ).status,
       ).toBe(400);
     }
     // The pickers come from the data.
@@ -1568,7 +1575,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
           await getJson<PipelineGroupPage>(
             server,
             cookie,
-            `${api(tenant)}/pipelines?${query}`,
+            `${api(tenant)}/pipelines?${WINDOW}&${query}`,
           )
         ).groups.map((g) => [g.key, [g.runs, g.failedRuns, g.notThroughRuns]]),
       );
@@ -1606,7 +1613,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const groupPaged = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines?groupBy=day&group=2027-01-15&limit=2`,
+      `${api(tenant)}/pipelines?${WINDOW}&groupBy=day&group=2027-01-15&limit=2`,
     );
     expect(groupPaged.items).toHaveLength(2);
     expect(groupPaged.nextCursor).not.toBeNull();
@@ -1636,7 +1643,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       const theirs = await getJson<PipelineRunPage>(
         server,
         otherCookie,
-        `${api(other)}/pipelines?${query}`,
+        `${api(other)}/pipelines?${WINDOW}&${query}`,
       );
       expect(theirs.items).toHaveLength(1);
       // The run ref is the raw pipeline id, so both environments have a run `pdf`: this one is its own
@@ -1647,7 +1654,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       await getJson<PipelineGroupPage>(
         server,
         otherCookie,
-        `${api(other)}/pipelines?groupBy=worker`,
+        `${api(other)}/pipelines?${WINDOW}&groupBy=worker`,
       ),
     ).toMatchObject({ groups: [{ key: "svc", runs: 1 }] });
     expect(
@@ -1733,7 +1740,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
         await getJson<PipelineRunPage>(
           server,
           cookie,
-          `${api(envB)}/pipelines?limit=50&${query}`,
+          `${api(envB)}/pipelines?${WINDOW}&limit=50&${query}`,
         )
       ).items
         .map(runName)
@@ -1754,12 +1761,12 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const first = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines?limit=2`,
+      `${api(tenant)}/pipelines?${WINDOW}&limit=2`,
     );
     const second = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines?limit=2&cursor=${first.nextCursor}`,
+      `${api(tenant)}/pipelines?${WINDOW}&limit=2&cursor=${first.nextCursor}`,
     );
     expect([...first.items, ...second.items].map((r) => r.ref)).toEqual(
       list.items.slice(0, 4).map((r) => r.ref),
@@ -1916,7 +1923,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const health = await getJson<HealthSummary>(
       server,
       cookie,
-      `${api(tenant)}/health`,
+      `${api(tenant)}/health?${RECENT_WINDOW}`,
     );
     const [ledger] = await admin<{ spans: number; traces: number }[]>`
       select count(*)::int as spans, count(distinct trace_id)::int as traces from evidence_event
@@ -1976,7 +1983,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const none = await getJson<PipelineRunPage>(
       server,
       plainCookie,
-      `${api(plain)}/pipelines`,
+      `${api(plain)}/pipelines?${WINDOW}`,
     );
     expect({ items: none.items, instrumented: none.instrumented }).toEqual({
       items: [],
@@ -1986,7 +1993,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const plainHealth = await getJson<HealthSummary>(
       server,
       plainCookie,
-      `${api(plain)}/health`,
+      `${api(plain)}/health?${RECENT_WINDOW}`,
     );
     expect(plainHealth.data.ingest.received.status).toBe("available");
     expect(plainHealth.data.ingest.lastReceived.ingestion).toBeNull();
@@ -2132,7 +2139,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const list = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines`,
+      `${api(tenant)}/pipelines?${WINDOW}`,
     );
     const run = list.items[0];
     if (run === undefined) throw new Error("run");
@@ -2154,7 +2161,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const list = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api(tenant)}/pipelines`,
+      `${api(tenant)}/pipelines?${WINDOW}`,
     );
     const run = list.items[0];
     if (run === undefined) throw new Error("run");
@@ -2671,7 +2678,11 @@ describe("freshness of the chain at the read and inputs that did not get through
     return { tenant, cookie };
   }
   const runsOfApi = (tenant: Tenant, cookie: string) =>
-    getJson<PipelineRunPage>(server, cookie, `${api(tenant)}/pipelines`);
+    getJson<PipelineRunPage>(
+      server,
+      cookie,
+      `${api(tenant)}/pipelines?${WINDOW}`,
+    );
 
   it("a failed ocr with no retry leaves p-3 not through, in the list, the run and a gap of the chain; a retry or a partial retry changes it", async () => {
     const open = await pdf2("pv-uc21-open");
@@ -2683,7 +2694,7 @@ describe("freshness of the chain at the read and inputs that did not get through
       getJson<PipelineRunPage>(
         server,
         open.cookie,
-        `${api(open.tenant)}/pipelines?groupBy=status&group=notThrough${query}`,
+        `${api(open.tenant)}/pipelines?${WINDOW}&groupBy=status&group=notThrough${query}`,
       );
     expect((await ntGroup("")).items.map((r) => r.name)).toEqual(["pdf2"]);
     expect(
@@ -2691,7 +2702,7 @@ describe("freshness of the chain at the read and inputs that did not get through
         await getJson<PipelineGroupPage>(
           server,
           open.cookie,
-          `${api(open.tenant)}/pipelines?groupBy=status`,
+          `${api(open.tenant)}/pipelines?${WINDOW}&groupBy=status`,
         )
       ).groups.find((g) => g.key === "notThrough"),
     ).toMatchObject({ runs: 1, failedRuns: 1, notThroughRuns: 1 });
@@ -2699,7 +2710,7 @@ describe("freshness of the chain at the read and inputs that did not get through
     const openHealth = await getJson<HealthSummary>(
       server,
       open.cookie,
-      `${api(open.tenant)}/health`,
+      `${api(open.tenant)}/health?${RECENT_WINDOW}`,
     );
     expect(openHealth.data.pipelines.notThrough).toMatchObject({
       status: "available",

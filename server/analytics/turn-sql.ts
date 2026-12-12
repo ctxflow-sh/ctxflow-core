@@ -36,11 +36,10 @@ export function windowTurnCtes(
   query: Pick<MetricsQuery, "from" | "to" | "agent">,
   traces?: readonly string[],
 ): SQL {
-  const window: SQL[] = [];
-  if (query.from !== undefined)
-    window.push(sql` and s.received_at >= ${query.from}::timestamptz`);
-  if (query.to !== undefined)
-    window.push(sql` and s.received_at < ${query.to}::timestamptz`);
+  const window = [
+    sql` and s.received_at >= ${query.from}::timestamptz`,
+    sql` and s.received_at < ${query.to}::timestamptz`,
+  ];
   const agent = query.agent;
   // A slice names its traces: the agent is then filtered on the turn rows, not narrowed again here.
   const candidate =

@@ -133,7 +133,7 @@ const dayRow = z.object({ day: z.string(), n: z.coerce.number() });
 const lastRow = z.object({ at: z.string().nullable() });
 
 /**
- * Turns in the range, and per UTC day for the sparkline (ending at `to`, else at the newest turn).
+ * Turns in the range, and per UTC day for the sparkline (ending at `to`).
  * Turns are those of `windowTurnCtes` (step turns are not counted); the range bounds the time the
  * spans were received, the days are the start of the turn.
  */
@@ -155,10 +155,8 @@ async function turnsOf(
     order by s.received_at desc limit 1`);
   const last = lastRow.parse(lastSpan ?? { at: null }).at;
   const lastTurnAt = last === null ? null : new Date(last);
-  // The sparkline ends at `to`; with only `from` (a preset), today; with no range, the newest turn.
-  let end = lastTurnAt ?? new Date();
-  if (query.to !== undefined) end = new Date(Date.parse(query.to) - 1);
-  else if (query.from !== undefined) end = new Date();
+  // The sparkline ends at the last instant of the range.
+  const end = new Date(Date.parse(query.to) - 1);
   const lastDay = Date.UTC(
     end.getUTCFullYear(),
     end.getUTCMonth(),
@@ -551,7 +549,7 @@ export async function environmentHealth(
 
   return {
     environmentId: chain.environmentId,
-    range: { from: query.from ?? null, to: query.to ?? null },
+    range: { from: query.from, to: query.to },
     turns: turns.total,
     lastTurnAt: turns.lastTurnAt?.toISOString() ?? null,
     tiles,

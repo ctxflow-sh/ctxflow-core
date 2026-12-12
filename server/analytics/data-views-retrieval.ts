@@ -116,8 +116,7 @@ const isRow = <T extends { key: string | null }>(
  * An item read by its text hash (the id did not match) is not resolved to a chunk.
  */
 function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
-  const from = query.from ?? null;
-  const to = query.to ?? null;
+  const { from, to } = query;
   const window = sql.join(spanWindowFilters(chain, query), sql` and `);
   return sql`
     ev as materialized (${chunkEvents(chain, { upTo: to })}),
@@ -128,8 +127,8 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
                   then e.observed_at end as stretch_mark,
              (e.op <> 'delete'
               and (lead(e.observed_at) over w is null or lead(e.observed_at) over w > e.observed_at)
-              and (${to}::timestamptz is null or e.observed_at < ${to}::timestamptz)
-              and (${from}::timestamptz is null or lead(e.observed_at) over w is null
+              and e.observed_at < ${to}::timestamptz
+              and (lead(e.observed_at) over w is null
                    or lead(e.observed_at) over w > ${from}::timestamptz)) as q
       from ev e
       window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.seq, e.pos)),
@@ -360,7 +359,7 @@ export async function readNeverRetrieved(
 ): Promise<NeverRetrieved> {
   const base = {
     environmentId: chain.environmentId,
-    range: appliedRange(query.from ?? null, query.to ?? null),
+    range: appliedRange(query.from, query.to),
   };
   const present = await presentSignals(tx, chain);
   const missing = NEEDS.filter((s) => !present.has(s));

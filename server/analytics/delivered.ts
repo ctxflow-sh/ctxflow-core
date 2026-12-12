@@ -76,7 +76,7 @@ export async function readDelivered(
 ): Promise<Delivered> {
   const base = {
     environmentId: chain.environmentId,
-    range: appliedRange(query.from ?? null, query.to ?? null),
+    range: appliedRange(query.from, query.to),
   };
   const present = await presentSignals(tx, chain);
   const missing = DATA_VIEW_CATALOG.delivered.requires.filter(

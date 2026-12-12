@@ -40,11 +40,7 @@ import {
   type PipelineRunCounts,
   type RunDuration,
 } from "#shared/health";
-import type {
-  PipelineGroupPage,
-  PipelineRunSummary,
-  PipelinesQuery,
-} from "#shared/pipelines";
+import type { PipelineGroupPage, PipelineRunSummary } from "#shared/pipelines";
 import { MAX_STEP_NOT_THROUGH } from "#shared/pipelines";
 import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
@@ -52,22 +48,14 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { chainFilter } from "../trace/sql";
 import { chunkEvents } from "./index-events";
-import { isInstrumented, readRun, readRuns } from "./pipelines";
+import { isInstrumented, readRun, readRuns, type RunsQuery } from "./pipelines";
 
 const DAY_MS = 86_400_000;
 
-/** `column` within the range (`from` inclusive, `to` exclusive); `true` when there is none. */
+/** `column` within the range (`from` inclusive, `to` exclusive). */
 function inRange(column: string, query: HealthQuery): SQL {
   const col = sql.raw(column);
-  const parts: SQL[] = [
-    ...(query.from === undefined
-      ? []
-      : [sql`${col} >= ${new Date(query.from).toISOString()}::timestamptz`]),
-    ...(query.to === undefined
-      ? []
-      : [sql`${col} < ${new Date(query.to).toISOString()}::timestamptz`]),
-  ];
-  return parts.length === 0 ? sql`true` : sql.join(parts, sql` and `);
+  return sql`${col} >= ${new Date(query.from).toISOString()}::timestamptz and ${col} < ${new Date(query.to).toISOString()}::timestamptz`;
 }
 
 /** The UTC day `YYYY-MM-DD` of a time column. */
@@ -79,21 +67,16 @@ const dayStart = (at: Date): number =>
   Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
 
 /**
- * The days of the series, oldest first: from the day the range starts to the day it ends (today when
- * it has no end), at most {@link KPI_SPARK_DAYS} (the last ones). A range with no start gets the maximum.
+ * The days of the series, oldest first: from the day the range starts to the day it ends, at most
+ * {@link KPI_SPARK_DAYS} (the last ones).
  */
 export function seriesDays(query: HealthQuery): string[] {
-  const last = dayStart(
-    query.to === undefined ? new Date() : new Date(Date.parse(query.to) - 1),
+  const last = dayStart(new Date(Date.parse(query.to) - 1));
+  const first = dayStart(new Date(Date.parse(query.from)));
+  const length = Math.min(
+    KPI_SPARK_DAYS,
+    Math.max(1, (last - first) / DAY_MS + 1),
   );
-  const first =
-    query.from === undefined
-      ? last
-      : dayStart(new Date(Date.parse(query.from)));
-  const length =
-    query.from === undefined
-      ? KPI_SPARK_DAYS
-      : Math.min(KPI_SPARK_DAYS, Math.max(1, (last - first) / DAY_MS + 1));
   return Array.from({ length }, (_, i) =>
     new Date(last - (length - 1 - i) * DAY_MS).toISOString().slice(0, 10),
   );
@@ -244,7 +227,7 @@ async function runCountsByDay(
   return new Map(runDayRows.parse(rows).map((r) => [r.day, r.runs]));
 }
 
-type RunRange = { from: string | undefined; to: string | undefined };
+type RunRange = { from: string; to: string };
 
 /** An unavailable figure with a reason and no docs link. */
 function noneFigure<T>(reason: string): Figure<T> {
@@ -256,7 +239,7 @@ async function pagedRuns(
   tx: TenantTx,
   chain: LedgerContext,
   range: RunRange,
-  extra: Partial<PipelinesQuery>,
+  extra: Partial<RunsQuery>,
 ): Promise<{ items: PipelineRunSummary[]; cut: boolean }> {
   const items: PipelineRunSummary[] = [];
   let cursor: string | undefined;
@@ -398,11 +381,11 @@ async function pipelineFigures(
   }
   const range = { from: query.from, to: query.to };
   // The runs of the range are those that started in [from, to), exactly.
-  const fromMs = query.from === undefined ? null : Date.parse(query.from);
-  const toMs = query.to === undefined ? null : Date.parse(query.to);
+  const fromMs = Date.parse(query.from);
+  const toMs = Date.parse(query.to);
   const startsInRange = (iso: string): boolean => {
     const t = Date.parse(iso);
-    return (fromMs === null || t >= fromMs) && (toMs === null || t < toMs);
+    return t >= fromMs && t < toMs;
   };
   const perDay = await runCountsByDay(tx, chain, query);
   const total = [...perDay.values()].reduce((n, c) => n + c, 0);
@@ -424,8 +407,6 @@ async function pipelineFigures(
   const sampleNote = `Read from ${sample.length} of the ${total} runs of the range (the newest).`;
   const { inputs, listCut } = await notThroughInputs(tx, chain, sample);
   const page = await readRuns(tx, chain, {
-    from: undefined,
-    to: undefined,
     limit: 1,
     groupBy: "name",
   });
@@ -584,9 +565,8 @@ async function chunkWrites(
   const events = chunkEvents(chain, {
     keys: false,
     received: {
-      from:
-        query.from === undefined ? null : new Date(query.from).toISOString(),
-      to: query.to === undefined ? null : new Date(query.to).toISOString(),
+      from: new Date(query.from).toISOString(),
+      to: new Date(query.to).toISOString(),
     },
   });
   const [row] = (
