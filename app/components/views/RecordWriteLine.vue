@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * One record a tool, or "Outside a tool", wrote (6-2): `wrote orders · 1003 v8`. It opens the write
+ * One record a tool, or "Outside a tool", wrote: `wrote orders · 1003 v8`. It opens the write
  * behind it: the `data.write` span (outcome, time, writer), the records that span wrote, the steps
- * around it and under it, a link to the span, the chain of the record version (7-3) and a link to the record page.
+ * around it and under it, a link to the span, the chain of the record version and a link to the record page.
  */
 import { ChevronRight } from "@lucide/vue";
 import type { RecordWriteView, StepSummary } from "#shared/call-operations";

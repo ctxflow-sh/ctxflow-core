@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The calls of one App calls group, newest first (6-2, D11): the real path, not the template.
+ * The calls of one App calls group, newest first: the real path, not the template.
  * Fetched when the group opens, a page at a time.
  */
 import type { AppCallGroup, AppCallRowsPage } from "#shared/data-views";

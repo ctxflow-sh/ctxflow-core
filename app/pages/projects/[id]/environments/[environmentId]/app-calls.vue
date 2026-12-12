@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped (6-2, D11). */
+/** Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped. */
 import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
 import { Button } from "@/components/ui/button";
 import AppCallGroups from "@/components/views/AppCallGroups.vue";

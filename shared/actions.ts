@@ -10,10 +10,10 @@ import type { OperationAccess } from "./operation-access";
 import type { SpanLink } from "./trace-read";
 
 /**
- * Actions per end user (M08 T3): the tool calls of the agent (kind `tool`, not retrieval or
+ * Actions per end user: the tool calls of the agent (kind `tool`, not retrieval or
  * rerank) grouped by the user the turn names (`user.id`, identity C3). One action is one logical
  * call: the client and the server call of one pair count once. A call whose turn names no user is
- * in the explicit "unattributed" bucket, never dropped. No verification semantics (M16): this is
+ * in the explicit "unattributed" bucket, never dropped. No verification semantics: this is
  * who the agent says it acted for, as received.
  */
 
@@ -66,8 +66,8 @@ interface UserActions extends ActionTotals {
 
 /**
  * Both endpoints say `unavailable` (reason with the integration that unlocks it, never a 0) when
- * tool calls (S3) are missing; the per-user views (`/users`, `/calls?user=` and
- * `/calls?unattributed=true`) also need identity (S2), like metric M4.
+ * tool calls are missing; the per-user views (`/users`, `/calls?user=` and
+ * `/calls?unattributed=true`) also need identity, like metric M4.
  */
 
 /** Calls and failures of one tool in the slice. */
@@ -133,7 +133,7 @@ export interface ActionCall {
   turnRef: string | null;
   /** ISO 8601, start of the call. */
   occurredAt: string;
-  /** What the call did, observed (D17): `write` if any operation inside it wrote. */
+  /** What the call did, observed: `write` if any operation inside it wrote. */
   access: OperationAccess | null;
   /** Milliseconds from the first start to the last end of the call's sides; null when no span reported them. */
   durationMs: number | null;
@@ -145,7 +145,7 @@ export interface ActionCallPage extends Page<ActionCall> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Tools: GET /api/environments/:environmentId/actions/tools?from&to&agent (6-2 T12)
+// Tools: GET /api/environments/:environmentId/actions/tools?from&to&agent
 // ---------------------------------------------------------------------------------------------
 
 /** Tools listed per response, most calls first. */
@@ -153,7 +153,7 @@ export const MAX_TOOLS = 200;
 /** Destinations listed per tool, most calls first; `targetCount` says how many there are. */
 export const MAX_TARGETS_PER_TOOL = 50;
 
-/** Query of the per-tool view: `from` and `to` are required and at most 30 days apart (D18, AC11). */
+/** Query of the per-tool view: `from` and `to` are required and at most 30 days apart. */
 export const toolStatsQuerySchema = z
   .object({
     ...windowFields,
@@ -164,7 +164,7 @@ export const toolStatsQuerySchema = z
   .superRefine(checkWindow);
 export type ToolStatsQuery = z.infer<typeof toolStatsQuerySchema>;
 
-/** An endpoint or table a tool reached: one line per distinct destination (D16 template, derived flag). */
+/** An endpoint or table a tool reached: one line per distinct destination (template, derived flag). */
 export interface ToolTarget {
   protocol: "http" | "db" | "mcp";
   /** HTTP method, database operation or MCP method. */
@@ -181,7 +181,7 @@ export interface ToolTarget {
   access: OperationAccess;
 }
 
-/** Median and 95th percentile of the duration of the calls (D22), in milliseconds; null with no duration. */
+/** Median and 95th percentile of the duration of the calls, in milliseconds; null with no duration. */
 interface DurationStats {
   medianMs: number | null;
   p95Ms: number | null;
@@ -192,7 +192,7 @@ const MAX_TARGETS_PAGE = 100;
 
 /**
  * Query of `GET .../actions/tools/targets`: the destinations of one tool, most calls first, a page
- * at a time. Same window rule as the per-tool view (D18): `from` and `to` required, at most 30 days.
+ * at a time. Same window rule as the per-tool view: `from` and `to` required, at most 30 days.
  */
 export const toolTargetsQuerySchema = z
   .object({
@@ -221,7 +221,7 @@ export interface ToolTargetsPage {
 }
 
 interface ToolStats {
-  /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool" (R5). */
+  /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool". */
   toolName: string;
   calls: number;
   failures: number;
@@ -230,7 +230,7 @@ interface ToolStats {
   writes: number;
   unknown: number;
   duration: DurationStats;
-  /** Destinations the tool's operations reached; model transport is left out (R2). */
+  /** Destinations the tool's operations reached; model transport is left out. */
   targets: ToolTarget[];
   /** All distinct destinations; more than `targets` holds when the list was cut. */
   targetCount: number;

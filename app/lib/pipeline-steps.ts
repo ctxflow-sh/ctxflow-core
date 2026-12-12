@@ -1,5 +1,5 @@
 /**
- * Helpers of the steps of a run (7-3): how they group for the view selector and the words for the counts of
+ * Helpers of the steps of a run: how they group for the view selector and the words for the counts of
  * artifacts a step took and made. Pure; the page owns the data.
  */
 import type { ArtifactCount, StepView } from "#shared/pipelines";

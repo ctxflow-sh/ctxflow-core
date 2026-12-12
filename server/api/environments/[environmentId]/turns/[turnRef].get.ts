@@ -130,7 +130,7 @@ export default defineEventHandler(async (event): Promise<TurnDetail> => {
       ),
       evaluateItems(tx, chain, subjects),
     ]);
-    // The step the turn runs in: R2's reader of the run page, until it reads `span`.
+    // The step the turn runs in, as the run page reader gives it.
     const stepSpan = view.turn.step.value;
     const step =
       stepSpan === null

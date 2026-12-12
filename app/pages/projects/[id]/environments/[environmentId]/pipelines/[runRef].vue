@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** One pipeline run: the graph of what came of it, down to the turns that received it, and below it its steps in the view the reader chose (7-3). */
+/** One pipeline run: the graph of what came of it, down to the turns that received it, and below it its steps in the view the reader chose. */
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import type { LocationQueryRaw } from "vue-router";
 import type { PipelineRunDetail } from "#shared/pipelines";

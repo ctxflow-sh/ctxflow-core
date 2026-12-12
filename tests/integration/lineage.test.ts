@@ -65,7 +65,7 @@ function stringList(key: string, values: string[]) {
   };
 }
 
-/** A `data.write` span of the pipeline: the writer declares the new version of its records (6-1). */
+/** A `data.write` span of the pipeline: the writer declares the new version of its records. */
 function recordWriteBody(
   source: string,
   ids: string[],
@@ -214,13 +214,12 @@ const LONG = "L".repeat(300);
 const at = (time: string) => `${DAY}T${time}.000000Z`;
 
 /**
- * One event of a source or of an index. These scenarios were first written for observer events
- * (ADR-013, retired); they are now driven by the ingestion spans of the pipeline: a source event is
- * an `ingest.parse` (insert, update) or a chunk-less `ingest.delete` of the source, an index event
+ * One event of a source or of an index, written as an ingestion span of the pipeline: a source event
+ * is an `ingest.parse` (insert, update) or a chunk-less `ingest.delete` of the source, an index event
  * is an `ingest.upsert` or `ingest.delete` that names the chunk. `since`, `resync` and `level` have
  * no span form: they are kept in the scenarios but ignored here (the level follows the hash).
  */
-interface Observed {
+interface IngestEvent {
   kind: "index" | "source";
   /** `index`: index name; `source`: source name. It is the `service.name` of the writer. */
   name: string;
@@ -239,7 +238,7 @@ interface Observed {
 let eventCounter = 0;
 
 /** OTLP request with the pipeline spans of `events`. */
-function ingestBody(events: Observed[]) {
+function ingestBody(events: IngestEvent[]) {
   return pipelineBody(
     ...events.map((e): PipelineSpan => {
       const n = ++eventCounter;
@@ -372,7 +371,7 @@ async function ingestRetrievals(
   return refs;
 }
 
-/** The lineage of the only context item of a turn, read from the turn detail over HTTP. */
+/** The lineage of the only retrieved item of a turn, read from the turn detail over HTTP. */
 async function lineageOf(
   tenant: Tenant,
   cookie: string,
@@ -424,10 +423,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const src = (
       name: string,
       key: string,
-      op: Observed["op"],
+      op: IngestEvent["op"],
       observedAt: string,
-      extra: Partial<Observed> = {},
-    ): Observed => ({
+      extra: Partial<IngestEvent> = {},
+    ): IngestEvent => ({
       kind: "source",
       name,
       key,
@@ -438,10 +437,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const idx = (
       name: string,
       key: string,
-      op: Observed["op"],
+      op: IngestEvent["op"],
       observedAt: string,
-      extra: Partial<Observed> = {},
-    ): Observed => ({
+      extra: Partial<IngestEvent> = {},
+    ): IngestEvent => ({
       kind: "index",
       name,
       key,
@@ -449,7 +448,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       observedAt: at(observedAt),
       ...extra,
     });
-    const observed: Observed[] = [
+    const observed: IngestEvent[] = [
       src("corpus", "doc-1", "insert", "08:00:00", {
         resync: true,
         hash: H1,
@@ -489,7 +488,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       }),
       idx("idx", "chunk-3", "insert", "08:00:00", { resync: true }),
       idx("idx", "chunk-3", "delete", "08:10:10", { since: at("08:10:00") }),
-      // Observer of "late-idx" starts at 08:30: before that nothing is known (never_observed).
+      // Events of "late-idx" start at 08:30: before that nothing is known (never_observed).
       idx("late-idx", "chunk-4", "insert", "08:30:00", {
         since: at("08:29:50"),
       }),
@@ -551,7 +550,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         sourceId: "doc-9",
         hash: H1,
       }),
-      // Keys the normalizer bounds (longer than 256 characters, or starting with "sha256:").
+      // Bounded keys (longer than 256 characters, or starting with "sha256:").
       src("corpus", LONG, "insert", "08:00:00", { resync: true, hash: H1 }),
       src("corpus", "sha256:prefixed", "insert", "08:00:00", {
         resync: true,
@@ -673,7 +672,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       { label: "index-window", t: "08:10:05", chunk: "chunk-3" },
       { label: "index-deleted", t: "08:15:00", chunk: "chunk-3" },
       { label: "multi-index", t: "08:05:00", chunk: "chunk-2" },
-      { label: "observer-later", t: "08:05:00", chunk: "chunk-4" },
+      { label: "events-later", t: "08:05:00", chunk: "chunk-4" },
       { label: "not-indexed-yet", t: "08:05:00", chunk: "chunk-5" },
       {
         label: "conflicting-indexes",
@@ -799,16 +798,16 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       ["before-first", "unknown", "source_not_observed"],
       ["current", "current", "hash_match"],
       ["stale-hash", "stale", "hash_mismatch"],
-      // Observer-only: a poll window (`since`) has no span form; an ingest event is exact, so at
+      // No span form: a poll window (`since`) has no span form; an ingest event is exact, so at
       // 08:10:05 the v2 read of 08:10:10 is not published yet and the item is current.
       ["window", "current", "hash_match"],
       ["current-v3", "current", "hash_match"],
       ["stale-delete", "stale", "source_deleted"],
-      // Observer-only: a resync baseline has no span form (same as "window": the exact event is current).
+      // No span form: a resync baseline has no span form (same as "window": the exact event is current).
       ["resync-gap", "current", "hash_match"],
       ["multi-source", "ambiguous", "multiple_sources"],
       ["delete-wins", "stale", "source_deleted"],
-      // Observer-only: a level-N1 event is one with no source hash; a parse that declares only a
+      // No span form: a level-N1 event is one with no source hash; a parse that declares only a
       // version carries no hash to compare, so the reason is `no_published_hash`.
       ["n1", "unknown", "no_published_hash"],
       ["no-item-hash", "unknown", "no_item_hash"],
@@ -850,7 +849,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     ).toEqual([
       ["current", "valid", "in_interval"],
       ["before-first", "unknown", "never_observed"],
-      // Observer-only: no poll window in a span; the exact delete is at 08:10:10, after t.
+      // No span form: no poll window in a span; the exact delete is at 08:10:10, after t.
       ["index-window", "valid", "in_interval"],
       ["index-deleted", "not_valid", "deleted_before_t"],
       ["multi-index", "ambiguous", "multiple_indexes"],
@@ -859,13 +858,13 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     // Before the first observation nothing is inferred; the proof of "not there yet" needs a watcher.
     expect(
       await Promise.all(
-        ["observer-later", "not-indexed-yet"].map(async (l) => {
+        ["events-later", "not-indexed-yet"].map(async (l) => {
           const i = await of(l);
           return [l, i.validity, i.validityReasonCode] as const;
         }),
       ),
     ).toEqual([
-      ["observer-later", "unknown", "never_observed"],
+      ["events-later", "unknown", "never_observed"],
       ["not-indexed-yet", "not_valid", "not_indexed_yet"],
     ]);
     // The future insert that proves the chunk was not there yet is in the evidence.
@@ -881,7 +880,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const hashWindow = await of("index-hash-window");
     expect(hashWindow).toMatchObject({
       validity: "valid",
-      // Observer-only: no poll window in a span. The C1 change H1 -> H2 is at 08:05:10, after t
+      // No span form: no poll window in a span. The C1 change H1 -> H2 is at 08:05:10, after t
       // (08:05:05), so the exact event in force at t is H1: current.
       sourceState: "current",
       sourceReasonCode: "hash_match",
@@ -896,7 +895,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     // No hash from a future insert alone; a resync that changes the hash is a gap; a span whose
     // C1 contradicts the index interval is only observed.
     expect(await of("hash-before-observation")).toMatchObject({
-      // Observer-only: the poll window (`since` 08:25:00) made it ambiguous; the exact insert is
+      // No span form: the poll window (`since` 08:25:00) made it ambiguous; the exact insert is
       // at 08:25:10, after t, so the chunk was not indexed yet.
       validity: "not_valid",
       sourceState: "unknown",
@@ -904,7 +903,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       hashOrigin: null,
     });
     expect(await of("hash-resync-gap")).toMatchObject({
-      // Observer-only: a resync baseline has no span form; the exact C1 at t (H1) matches.
+      // No span form: a resync baseline has no span form; the exact C1 at t (H1) matches.
       sourceState: "current",
       sourceReasonCode: "hash_match",
     });
@@ -912,13 +911,13 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       sourceState: "stale",
       confidence: "observed",
     });
-    // Observer-only: doc-2 was in a resync gap at 08:05; the exact read in force at t matches (H1).
+    // No span form: doc-2 was in a resync gap at 08:05; the exact read in force at t matches (H1).
     expect(await of("c1-conflict-id")).toMatchObject({
       sourceState: "current",
       confidence: "observed",
     });
 
-    // Observer-only: "an unhashed interval next to a hashed event in its window is ambiguous" needs
+    // No span form: "an unhashed interval next to a hashed event in its window is ambiguous" needs
     // a poll window. With exact events the interval at t has no hash and the later hashed event is
     // not in force yet, so there is no hash to compare. An interval of another source id gives no
     // hash at all.
@@ -934,7 +933,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       hashOrigin: null,
     });
 
-    // Keys bounded by the normalizer are found from the raw declared ids.
+    // Bounded keys are found from the raw declared ids.
     expect(await of("long-keys")).toMatchObject({
       validity: "valid",
       sourceState: "current",
@@ -944,7 +943,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       sourceState: "current",
       sourceReasonCode: "hash_match",
     });
-    // Observer-only: the ambiguity of a change inside a poll window has no span form. The outcome
+    // No span form: the ambiguity of a change inside a poll window has no span form. The outcome
     // is still combined over all sources: at t both read H1, so the item is current on 2 events.
     const changes = await of("combined-changes");
     expect(changes).toMatchObject({
@@ -959,8 +958,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
 
     // C6 over the 32 turns, one item each: 6 stale (3 deleted, 1 chunk deleted, 2 hash), 11 current, 2 ambiguous
     // (several sources, several indexes), 13 unknown. The rate counts the known ones only and the
-    // coverage says what is left out. Observer-only, against the observer version of this test (5
-    // current, 9 ambiguous, 10 known): the poll windows, resync gaps and the N1 level have no span
+    // coverage says what is left out. The poll windows, resync gaps and the N1 level have no span
     // form, so their items are decided by the exact events (current) or have no hash to compare;
     // a delete carries no hash, so the 3 deleted sources are known at level N1.
     const c6 = await c6Of(tenant, cookie);
@@ -1093,10 +1091,10 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const cookie = await seedSession(admin, tenant);
     const src = (
       key: string,
-      op: Observed["op"],
+      op: IngestEvent["op"],
       observedAt: string,
-      extra: Partial<Observed>,
-    ): Observed => ({
+      extra: Partial<IngestEvent>,
+    ): IngestEvent => ({
       kind: "source",
       name: "corpus",
       key,
@@ -1104,7 +1102,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       observedAt: at(observedAt),
       ...extra,
     });
-    const baseline = (key: string): Observed =>
+    const baseline = (key: string): IngestEvent =>
       src(key, "insert", "08:00:00", { resync: true, hash: H1, version: "v1" });
     expect(
       (
@@ -1203,7 +1201,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         hash: null,
         observedAt: observedAt("08:10:10"),
         deleted: true,
-        // Observer-only: a pipeline delete carries no hash, so it is level N1 (the observer's was N2).
+        // No span form: a pipeline delete carries no hash, so it is level N1.
         level: "N1",
       },
     });
@@ -1368,7 +1366,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       turnRef: detail.ref,
     });
 
-    // The provenance graph (7-1), on the span rows: the write is a step whose outputs are the record
+    // The provenance graph, on the span rows: the write is a step whose outputs are the record
     // versions, and an item resolves to the version it declares when a step names it.
     const steps = await admin<{ name: string; status: string }[]>`
       select coalesce(step_name, name) as name, step_status as status from span
@@ -1477,7 +1475,7 @@ function opSpan(
   };
 }
 
-describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () => {
+describe("operations of a turn (POST /v1/traces, GET .../turns/:id)", () => {
   it("shows the HTTP POST, DB UPDATE and MCP resources/read calls under their tool with the read/write mark, and an unnamed tool as unknown", async () => {
     const tenant = await seedTenant(admin, "turn-operations");
     const cookie = await seedSession(admin, tenant);
@@ -1596,7 +1594,7 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id, 6-2)", () =>
       target: null,
       access: "read",
     });
-    // The tool did write: its own mark follows its calls (D17).
+    // The tool did write: its own mark follows its calls.
     expect(tools["update_order"]).toMatchObject({ access: "write" });
     // The tool with no name is a tool call, "unknown", with no operations of its own.
     expect(tools[UNNAMED_TOOL]?.activity.operations).toEqual([]);

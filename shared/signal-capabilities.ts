@@ -1,8 +1,8 @@
 /**
- * Capabilities of an environment (core-architecture §2.5): S1-S11 with what the core has seen,
+ * Capabilities of an environment: S1-S11 with what the core has seen,
  * the state of each signal (`active`, `stopped`, `never_seen`, `not_collected`) and what it
  * unlocks, derived from the metric, omission and data view catalogs (one source, nothing written
- * by hand per signal). Pure function of the rows of `environment_signal`; the web mockups build
+ * by hand per signal). Pure function of the signals the core has seen; the web mockups build
  * their sample data with it too, so they have the shape of the real response.
  */
 import {
@@ -21,7 +21,7 @@ import {
 import { unlocksOf } from "./data-views";
 import { signalGuidePath } from "./docs";
 
-/** A row of `environment_signal`. */
+/** A signal the core has seen in an environment. */
 export interface SignalSeen {
   signal: SignalId;
   firstSeen: Date | null;

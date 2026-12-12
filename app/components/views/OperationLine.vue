@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One HTTP, database or MCP call (6-2): `POST /customers/1003 · api.example.com · 201 · 120 ms`,
+ * One HTTP, database or MCP call: `POST /customers/1003 · api.example.com · 201 · 120 ms`,
  * its access mark (`write`, with `by method` for an HTTP method that decided it), a declared operation,
  * a failed call and "server side, unpaired" for an MCP call seen only from its server. The
  * JSON-RPC transport of an MCP call is folded under it. Never content: the DTO carries none.

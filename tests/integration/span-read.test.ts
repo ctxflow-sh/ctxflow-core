@@ -75,9 +75,6 @@ interface Expected {
   retrieved_chunks: number;
   tool_calls_client: number;
   tool_calls_server: number;
-  /** Rows of the spike's observer tables (M12 T8); each one is an `index.change` / `source.version` span. */
-  index_events: number;
-  source_events: number;
 }
 
 type Unavailable = { unavailable: string };
@@ -91,7 +88,7 @@ interface Usage {
   omissions: Record<string, number | Unavailable>;
   /** Omission counts per conversation key and kind. */
   byConversation: Record<string, Partial<Record<OmissionKind, number>>>;
-  /** Spike split of the retrieved chunks by C6 state (M12 T8); absent when the DB has none. */
+  /** Spike split of the retrieved chunks by C6 state; absent when the DB has none. */
   c6Coverage?: {
     status: string;
     total: number;
@@ -138,10 +135,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
   const tenants = new Map<string, Tenant>();
   beforeAll(async () => {
     for (const name of cases)
-      tenants.set(
-        name,
-        await ingestFixture(admin, server, name, { observe: true }),
-      );
+      tenants.set(name, await ingestFixture(admin, server, name));
   }, 240_000);
 
   for (const name of cases) {
@@ -153,12 +147,12 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       return tenant;
     };
 
-    it(`${name}: ledger, conversations, turns and context items match the spike`, async () => {
+    it(`${name}: ledger, conversations, turns and retrieved items match the spike`, async () => {
       const [ledger] = await admin<
         { spans: number }[]
       >`select count(*)::int as spans from evidence_event where environment_id = ${tenantOf().environmentId} and kind = 'span'`;
-      // The ledger holds the spans of the conversations. The retired observer spans (ADR-013) were
-      // removed from the corpus, so the count is `want.spans` only (559 and 127).
+      // The ledger holds the spans of the conversations. The corpus holds no `index.change` or
+      // `source.version` spans, so the count is `want.spans` only (559 and 127).
       expect(ledger?.spans).toBe(want.spans);
       const got = await counts(tenantOf());
       expect(got.conversations).toBe(want.conversations);
@@ -168,7 +162,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
     });
 
-    it(`${name}: M3-M5 and the omissions without observers match the spike (HTTP API, signed-in user)`, async () => {
+    it(`${name}: M3-M5 and the omissions match the spike (HTTP API, signed-in user)`, async () => {
       const t = tenantOf();
       const cookie = await seedSession(admin, t);
       const base = `/api/environments/${t.environmentId}`;
@@ -177,7 +171,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
         cookie,
         `${base}/metrics`,
       );
-      // The spike pinned C6 from observer events, which have no producer any more (ADR-013). C6 is
+      // The spike pinned C6 from index and source events. C6 is
       // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (S10), and
       // its 71 retrieved items all have a known source state (current, N2) with none stale. The other
       // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it.
@@ -512,7 +506,7 @@ async function snapshot(cookie: string, t: Tenant, traceId: string) {
 }
 
 describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
-  it("a rebuild from the ledger (span projection dropped, then span:rebuild) reads the same as the incremental projection", async () => {
+  it("a rebuild from the ledger (span rows dropped, then span:rebuild) reads the same as the incremental ingest", async () => {
     const tenant = await seedTenant(admin, "dedup");
     expect(
       (
@@ -566,7 +560,7 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
     ).items;
     expect(turn?.ref).toBe(`${DEDUP_TRACE}-c000000000000001`);
 
-    // A rebuild from the ledger (the span projection dropped, then `span:rebuild`) reads the same.
+    // A rebuild from the ledger (the span rows dropped, then `span:rebuild`) reads the same.
     const incremental = await snapshot(cookie, tenant, DEDUP_TRACE);
     await admin`delete from span where environment_id = ${tenant.environmentId}`;
     await admin`delete from span_rebuild_cursor where environment_id = ${tenant.environmentId}`;
@@ -583,8 +577,7 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
 
 /**
  * The ingestion spans that make S9 (index writes) and S10 (source reads): a chunk written and
- * deleted, and a document read. They replace the observer spans (`index.change`, `source.version`,
- * ADR-013), which have no producer any more.
+ * deleted, and a document read. They are the only source of S9 and S10 (there are no `index.change` or `source.version` spans).
  */
 const ingestSpans: PipelineSpan[] = [
   {
@@ -725,7 +718,7 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
   }, 180_000);
 });
 
-describe("UC14: traces without a step keep the turns of today (7-2b)", () => {
+describe("traces without a step keep the turns of today", () => {
   /** Posts the spans of one trace as a request. */
   async function send(tenant: Tenant, ...spans: OtlpSpan[]): Promise<void> {
     const res = await postTraces(

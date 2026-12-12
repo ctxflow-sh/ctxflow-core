@@ -63,8 +63,8 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
-    // The text retention sweep (ADR-014), the purge of deleted environments, projects and
-    // organizations and the ledger retention sweep (ADR-021).
+    // The text retention sweep, the purge of deleted environments, projects and
+    // organizations and the ledger retention sweep.
     scheduledTasks: {
       "* * * * *": ["text:sweep", "purge:sweep", "ledger:sweep"],
     },

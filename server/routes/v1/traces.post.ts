@@ -157,7 +157,7 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
         composeAppendHooks(textHook(chain, ingest), projectionHook(chain)),
       );
     }
-    // Not awaited, at most one write a minute: what was left out is counted, never silent (ADR-015).
+    // Not awaited, at most one write a minute: what was left out is counted, never silent.
     recordIgnoredAttributes(chain, ingest.ignored);
   } catch (error) {
     if (error instanceof TooLarge || error instanceof LedgerLimitError) {

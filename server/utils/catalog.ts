@@ -40,12 +40,12 @@ export const countsSelect = sql`
   (count(*) filter (where first_in_turn))::int as retrieved,
   count(distinct turn_id)::int as turns,
   max(retrieved_at) as last_retrieved_at,
-  max(max(context_item_id)) over ()::text as as_of`;
+  max(max(document_id)) over ()::text as as_of`;
 
 /**
  * Wraps the grouped rows `groups` (columns `key_hash` and the counters, read from `ci`) into the
  * page query: keyset filter, sort, limit, and the versions of each row of the page (latest 20 by
- * retrieval time and their number). `ci` is the consulted items (`consultedItems`), evaluated
+ * retrieval time and their number). `ci` is the retrieved chunks (`retrievedChunks`), evaluated
  * once. `keyOf` is the expression over a `ci` row that equals the `key_hash` of its group. `tail` (a predicate over `g`)
  * marks the one group that sorts after all others whatever its count; it is never part of a cursor
  * (it is the last row of the last page), so every page after the first still includes it and the
@@ -132,7 +132,7 @@ export async function catalogRequest<
     projectId,
     query,
     after,
-    items: consultedItems(
+    items: retrievedChunks(
       ctx,
       projectId,
       query,
@@ -143,15 +143,15 @@ export async function catalogRequest<
 }
 
 /**
- * The consulted items of the catalog: one row per chunk a tool or retrieval span returned
+ * The retrieved chunks of the catalog: one row per chunk a tool or retrieval span returned
  * (`span_document`) in the live environments of the project (or the one asked for), in the window
  * of the range on the time the span was received. The catalog lists documents and their chunks: a
  * record is no chunk and is listed by the Records view. `first_in_turn` marks the row that counts
  * for the counters: a chunk counts once per turn (a trace) however many calls returned it.
- * Columns: `environment_id`, `turn_id` (the trace), `context_item_id` (the id of the row, for the
+ * Columns: `environment_id`, `turn_id` (the trace), `document_id` (the id of the row, for the
  * `asOf` bound), `kind`, `item_ref`, `source_id`, `source_version`, `retrieved_at`, `first_in_turn`.
  */
-function consultedItems(
+function retrievedChunks(
   ctx: TenantContext,
   projectId: string,
   query: z.infer<typeof catalogQuerySchema>,
@@ -185,7 +185,7 @@ function consultedItems(
   if (extra !== undefined) parts.push(extra);
   const where = sql.join(parts, sql` and `);
   return sql`
-    select span.environment_id, span.trace_id as turn_id, d.id as context_item_id, d.kind,
+    select span.environment_id, span.trace_id as turn_id, d.id as document_id, d.kind,
       d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
       nullif(d.declared ->> 'ctxflow.source_version', '') as source_version,
       coalesce(span.started_at, span.received_at) as retrieved_at,

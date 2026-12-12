@@ -50,11 +50,6 @@ export function contentKind(key: string): ContentKind | null {
   return kind;
 }
 
-/** True if the key carries content in any dialect (`drop` or `filter`). */
-export function isContentKey(key: string): boolean {
-  return contentKind(key) !== null;
-}
-
 /**
  * The attributes that name the end user: `ctxflow.end_user.id` and every compat source that maps to
  * it, in any dialect. Only plain copy rows are allowed: the end-user lookup of the ledger reads raw

@@ -25,11 +25,11 @@ import {
   spanEventSchema,
 } from "./types";
 import {
-  normalizeSpan,
+  spanParts,
   spanKindName,
   timestampOf,
-  type NormalizedSpan,
-} from "./normalize-span";
+  type SpanParts,
+} from "./span-parts";
 import { PROJECTION_TAG } from "./projection-tag";
 import { conversationRefOf, spanLinkOf } from "./refs";
 import type { TenantTx } from "../utils/tenant";
@@ -64,7 +64,7 @@ function duration(start: string, end: string): number | null {
   return Number(delta) / 1e6;
 }
 /**
- * The span events to project: tombstones (end-user erasure, ADR-021) have no payload, and the
+ * The span events to project: tombstones (end-user erasure) have no payload, and the
  * traces of a pending erasure stay hidden, so neither the append hook nor the rebuild brings
  * them back.
  */
@@ -137,7 +137,7 @@ export async function projectEvents(
       s = payload.span;
     if (!resource || !scope)
       throw new Error("trace projection: missing metadata");
-    const { columns, ...lists } = normalizeSpan({ span: s, resource, scope });
+    const { columns, ...lists } = spanParts({ span: s, resource, scope });
     const row: typeof span.$inferInsert = {
       ...chain,
       traceId: s.traceId,
@@ -188,10 +188,7 @@ const refreshed = Object.fromEntries(
     .map(([key, column]) => [key, sql.raw(`excluded."${column.name}"`)]),
 );
 /** A span ready to write: its row and the rows of its child tables. */
-type Projected = { row: typeof span.$inferInsert } & Omit<
-  NormalizedSpan,
-  "columns"
->;
+type Projected = { row: typeof span.$inferInsert } & Omit<SpanParts, "columns">;
 /** Rows per insert of a child table. */
 const CHILD_BATCH = 1000;
 /** Inserts `rows` into `table` in slices. */

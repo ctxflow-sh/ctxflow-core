@@ -817,7 +817,7 @@ function groupTurns(d: Draft, expand: readonly string[]): void {
   }
 }
 
-/** Siblings above the threshold become groups (7-3 E5). */
+/** Siblings above the threshold become groups. */
 function groupSiblings(d: Draft, expand: readonly string[]): void {
   groupArtifacts(d, expand);
   groupTurns(d, expand);

@@ -81,9 +81,9 @@ export interface CallRow {
   tool: boolean;
   chunks: ChunkRow[];
   truncated: boolean;
-  /** MCP server of the call (D19); null for a tool that is no MCP call. */
+  /** MCP server of the call; null for a tool that is no MCP call. */
   serverName: string | null;
-  /** What the tool did, observed (D17); null when no span says (an old chain). */
+  /** What the tool did, observed; null when no span says (an old chain). */
   access: OperationAccess | null;
   /** What the tool said it does; checked against `access`, never obeyed. */
   declaredOperation: DeclaredOperation | null;
@@ -433,7 +433,7 @@ export function formatMs(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
 }
 
-/** The name of a tool for people: the tool without a name is "Unnamed tool" (R5). */
+/** The name of a tool for people: the tool without a name is "Unnamed tool". */
 export function toolLabel(toolName: string): string {
   return toolName === UNNAMED_TOOL ? "Unnamed tool" : toolName;
 }
@@ -454,7 +454,7 @@ function methodTarget(method: string | null, target: string | null): string {
   return [method, target].filter((p) => p !== null).join(" ");
 }
 
-/** Parts of the line of an HTTP call; one with nothing at all reads `HTTP` (AC18). */
+/** Parts of the line of an HTTP call; one with nothing at all reads `HTTP`. */
 function httpParts(op: OperationView): string[] {
   const head = methodTarget(op.method, op.target);
   const host = hostPort(op.host, op.port);

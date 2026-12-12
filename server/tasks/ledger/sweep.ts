@@ -2,11 +2,11 @@ import { log } from "../../log";
 import { sweepLedgerRetention } from "../../retention/ledger";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
-/** Scheduled sweep (see `nitro.scheduledTasks`): applies the ledger retention of each environment (ADR-021). */
+/** Scheduled sweep (see `nitro.scheduledTasks`): applies the ledger retention of each environment. */
 export default defineTask({
   meta: {
     description:
-      "Delete the ledger and its derived rows older than the retention of their environment",
+      "Delete the ledger events and the span rows older than the retention of their environment",
   },
   async run() {
     try {

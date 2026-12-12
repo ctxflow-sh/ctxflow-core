@@ -1,5 +1,5 @@
 /**
- * Stable ids for URLs: opaque, derived from natural keys, and the same after the rows are derived
+ * Stable ids for URLs: opaque, derived from natural keys, and the same after the rows are written
  * again (replay), where a row id is new. `stableRef` is the formula
  * `base64url(sha256(scope || 0x00 || part1 || 0x00 || part2 ...))[0:16 bytes]`: no padding, no salt,
  * strings as UTF-8, `0x00` between the fields. THE FORMULA IS A CONTRACT: changing it breaks every

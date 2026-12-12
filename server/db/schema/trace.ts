@@ -17,7 +17,7 @@ import type { JsonValue } from "../../ledger";
 import { chainKey, confidence, environmentFk } from "./chain";
 
 /**
- * The normalized span: one row per span event of the ledger (per `seq`), written in the transaction
+ * The projected span: one row per span event of the ledger (per `seq`), written in the transaction
  * that appends it (`projectEvents`). A span that was received twice has two rows: a reader that
  * wants one row per span keeps the row with the highest `seq` of each span, inside its own query (a
  * `not exists` on a later `seq`, backed by `span_identity_idx`). The row holds the
@@ -88,7 +88,7 @@ export const span = pgTable(
     toolDeclaredOp: text("tool_declared_op"),
     toolStatus: text("tool_status"),
     toolConfidence: confidence("tool_confidence"),
-    /** Adapter of the best tool draft (the one `tool_call.adapter` would carry). */
+    /** Adapter of the best tool draft. */
     toolAdapter: text("tool_adapter"),
     /** The side is a default (the span says nothing): `dedup` takes it from the enclosing tool call. */
     toolSideInferred: boolean("tool_side_inferred"),
@@ -116,7 +116,7 @@ export const span = pgTable(
     appProtocolCall: boolean("app_protocol_call"),
     appGraphqlType: text("app_graphql_type"),
     appStatus: text("app_status"),
-    /** Adapter of the operation (`call_operation.adapter`). */
+    /** Adapter of the operation. */
     appAdapter: text("app_adapter"),
     // A step of a provenance graph (`ctxflow.step.*`, `ctxflow.pipeline.*`, the C1 keys of an `ingest.*`
     // span). The artifacts it names are in `span_artifact_ref`, the chunk ids in `span_chunk`.
@@ -134,7 +134,7 @@ export const span = pgTable(
     /** `ctxflow.source_version` and `ctxflow.source_hash` of the span, as the step keeps them. */
     stepVersionLabel: text("step_version_label"),
     stepVersionHash: text("step_version_hash"),
-    // The other keys a step declares (`StepDraft.declared`). The source id is bounded like `index_event.source_id`.
+    // The other keys a step declares (`StepDraft.declared`). The source id is bounded.
     stepSourceId: text("step_source_id"),
     stepIdMode: text("step_id_mode"),
     stepChunkerVersion: text("step_chunker_version"),
@@ -143,7 +143,7 @@ export const span = pgTable(
     stepIgnored: text("step_ignored").array(),
     // An observer event (`index.change`, `source.version`, `ctxflow.observe.*`) or a record write
     // (`data.write`, `ctxflow.data.*`). Times are event time, kept as text (microseconds survive).
-    /** `index_event`, `source_event` or `record_write`; null when the span reports none. */
+    /** `index_event`, `source_event` or `record_write` (the kind of the event); null when the span reports none. */
     obsKind: text("obs_kind"),
     obsOp: text("obs_op"),
     obsLevel: text("obs_level"),
@@ -397,7 +397,7 @@ export const spanChunk = pgTable(
   {
     ...spanChild,
     position: integer("position").notNull(),
-    /** Bounded like `index_event.chunk_id`: the two join on it. */
+    /** Bounded, like the chunk ids of the other span tables. */
     chunkId: text("chunk_id").notNull(),
     textHash: text("text_hash"),
   },

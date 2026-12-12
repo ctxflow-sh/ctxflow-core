@@ -21,7 +21,7 @@ const MAX_BUFFER = 16 * 1024 * 1024;
 const SOURCES = {
   ts: `${SRC}/generated/ts/semconv.ts`,
   schema: `${SRC}/src/ctxflow_semconv/schema/ctxflow-attributes.schema.json`,
-  // The golden of the rag-turn scenario of the SDK conformance (sdk-spec section 7.6).
+  // The golden of the rag-turn scenario of the SDK conformance.
   ragTurnGolden: "conformance/scenarios/rag-turn.golden.json",
   // The golden of the pipeline scenario (steps, nested pipelines, an agent turn inside a step).
   pipelineGolden: "conformance/scenarios/pipeline.golden.json",

@@ -12,7 +12,7 @@ import { environment } from "./tenancy";
  * FORCE) lives in the migrations, NOT here.
  */
 
-/** How sure a value is (core-architecture §4.3); the `*_confidence` columns of `span`. */
+/** How sure a value is; the `*_confidence` columns of `span`. */
 export const confidence = pgEnum("confidence", [
   "verified",
   "declared",

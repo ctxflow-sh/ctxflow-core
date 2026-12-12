@@ -1,5 +1,5 @@
 /**
- * Omission kinds this version computes (core-architecture §4, one taxonomy). A leaf module, so
+ * Omission kinds this version computes (one taxonomy). A leaf module, so
  * `agent-read` and `omissions` can both use it without importing each other.
  */
 export const OMISSION_KINDS = [

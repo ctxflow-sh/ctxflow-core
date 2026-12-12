@@ -3,7 +3,6 @@ export * from "./auth";
 export * from "./tenancy";
 export * from "./ledger";
 export * from "./chain";
-export * from "./control";
 export * from "./text";
 export * from "./erasure";
 

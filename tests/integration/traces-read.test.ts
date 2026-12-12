@@ -119,8 +119,8 @@ afterAll(async () => {
   await admin.end();
 });
 
-it("projects unknown OTLP spans atomically and returns safe resource/scope metadata", async () => {
-  const { tenant, cookie } = await setup("projection");
+it("stores unknown OTLP spans atomically and returns safe resource/scope metadata", async () => {
+  const { tenant, cookie } = await setup("unknown-spans");
   await upload(tenant, [
     makeSpan(1, 1, {
       attributes: [
@@ -460,7 +460,7 @@ it("returns observed trace detail for missing roots and bounds oversized trees",
   ).toBe(404);
 }, 120_000);
 
-it("isolates tenants, reads without projecting, and rebuilds the span rows in bounded batches", async () => {
+it("isolates tenants, reads write no span rows, rejects invalid reads without waiting for a rebuild, and rebuilds the span rows in bounded batches", async () => {
   const a = await setup("history-a");
   const b = await setup("history-b");
   await upload(

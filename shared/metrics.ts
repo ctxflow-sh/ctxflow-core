@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
 import type { C6Coverage } from "./lineage";
 
-/** Metrics of the environment analytics (M07, core-architecture P8). Single source of the wire contract. */
+/** Metrics of the environment analytics. Single source of the wire contract. */
 export const METRIC_IDS = ["M3", "M4", "M5", "C6"] as const;
 export type MetricId = (typeof METRIC_IDS)[number];
 

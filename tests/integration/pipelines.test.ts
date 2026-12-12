@@ -115,13 +115,13 @@ async function ignoredOf(tenant: Tenant): Promise<string> {
   return JSON.stringify(row?.ignored ?? {});
 }
 
-describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/traces)", () => {
-  it("UC8: the golden of the SDK pipeline scenario and the shapes of split, merge and embed, a failed ocr with its retry", async () => {
+describe("steps, pipelines and step turns from the SDK spans (POST /v1/traces)", () => {
+  it("the golden of the SDK pipeline scenario and the shapes of split, merge and embed, a failed ocr with its retry", async () => {
     const tenant = await seedTenant(admin, "pl-uc8");
     const replay = replayGolden(readGolden("pipeline"));
     await send(tenant, replay.body);
 
-    // AC2: every C8 key reached the ledger; none was counted as unknown.
+    // every C8 key reached the ledger; none was counted as unknown.
     const ignored = await ignoredOf(tenant);
     expect(ignored).not.toContain("ctxflow.step");
     expect(ignored).not.toContain("ctxflow.pipeline");
@@ -158,7 +158,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     const fetch = steps.find((s) => s.name === "fetch");
     expect(fetch?.parent_span_ref).toBe(replay.spanId("000000000000000d"));
 
-    // Canonical assertion of 7-2a: embed derives by pairs, split by default.
+    // Canonical assertion: embed derives by pairs, split by default.
     const edges = await edgesOf(tenant);
     expect(shapeOf(edges, "embed")).toEqual({
       inputs: 3,
@@ -190,8 +190,8 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       "plain:partial text of the first page",
     ]);
 
-    // The agent span inside `lookup` is an agent turn of the span projection, a child of that step. (The old
-    // normalizer reads `gen_ai.*` and no longer sees a turn in SDK spans, which carry `ctxflow.agent.*` only.)
+    // The agent span inside `lookup` is an agent turn, a child of that step. (SDK spans
+    // carry `ctxflow.agent.*` only, so the turn is read from those keys.)
     const agents = await admin<{ parent_span_id: string }[]>`
       select parent_span_id from span
       where environment_id = ${tenant.environmentId} and turn_kind = 'agent'`;
@@ -208,7 +208,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     expect(child2?.parent_ref).toBe("crm-sync-1");
   });
 
-  it("UC8: own spans: extract 1 to 3, merge 3 to 1, embed by pairs, an ocr that fails after declaring an output and is retried", async () => {
+  it("own spans: extract 1 to 3, merge 3 to 1, embed by pairs, an ocr that fails after declaring an output and is retried", async () => {
     const tenant = await seedTenant(admin, "pl-uc8b");
     const pipeline = { id: "pdf-1", name: "pdf" };
     const page = (n: number) => ({
@@ -281,7 +281,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       outputs: 3,
       pairs: 3,
     });
-    // AC6: the failed attempt keeps its input and its declared output; two attempts, two steps.
+    // the failed attempt keeps its input and its declared output; two attempts, two steps.
     const ocr = (await stepsOf(tenant)).filter((s) => s.name === "ocr");
     expect(ocr.map((s) => [s.attempt, s.status])).toEqual([
       [1, "failed"],
@@ -299,7 +299,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     });
   });
 
-  it("UC8: a decimal count in the derivation is refused (400), a whole double is read as an integer", async () => {
+  it("a decimal count in the derivation is refused (400), a whole double is read as an integer", async () => {
     const tenant = await seedTenant(admin, "pl-uc8c");
     const lists = (count: number) => [
       stringList("ctxflow.step.input_ids", ["a", "b"]),
@@ -332,7 +332,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     });
   });
 
-  it("UC9: CRM sync: dedup 3 to 2 drops one input; a record declared by a step and written by data.write is one artifact with two versions; a failed step fails the run, a retried one does not", async () => {
+  it("CRM sync: dedup 3 to 2 drops one input; a record declared by a step and written by data.write is one artifact with two versions; a failed step fails the run, a retried one does not", async () => {
     const tenant = await seedTenant(admin, "pl-uc9");
     const pipeline = { id: "crm-sync", name: "crm-sync" };
     const record = (n: number) => ({ kind: "record", id: `crm/100${n}` });
@@ -388,7 +388,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       }),
     );
 
-    // AC7: the inputs of dedup that no pair names, when every output derives explicitly.
+    // the inputs of dedup that no pair names, when every output derives explicitly.
     const dedup = (await edgesOf(tenant)).filter((e) => e.step === "dedup");
     const paired = new Set(
       dedup.filter((e) => e.output !== null).map((e) => e.input),
@@ -400,7 +400,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
         .filter((input) => !paired.has(input)),
     ).toEqual(["record:crm/1003"]);
 
-    // AC8: two versions of one record (the one the step declared has no version).
+    // two versions of one record (the one the step declared has no version).
     const versions = await admin<{ version_key: string }[]>`
       select distinct case when r.version_label is not null then 'v:' || r.version_label
           when r.version_hash is not null then 'h:' || r.version_hash else '' end as version_key
@@ -409,7 +409,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       order by 1`;
     expect(versions.map((v) => v.version_key)).toEqual(["", "v:8", "v:9"]);
 
-    // AC18: times from the steps, failed when a step failed and nothing retried it.
+    // times from the steps, failed when a step failed and nothing retried it.
     const [run] = await runsOf(tenant);
     expect(run).toMatchObject({
       pipeline_ref: "crm-sync",
@@ -450,7 +450,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     ).toBe("ok");
   });
 
-  it("UC10: an input nobody produces has no output row and no step is invented; an LLM call and an HTTP call in a step without an agent belong to the synthesized turn of the trace", async () => {
+  it("an input nobody produces has no output row and no step is invented; an LLM call and an HTTP call in a step without an agent belong to the synthesized turn of the trace", async () => {
     const tenant = await seedTenant(admin, "pl-uc10");
     await sendSpans(
       tenant,
@@ -490,7 +490,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     ]);
   });
 
-  it("UC11: nested pipelines in one trace, across traces in any arrival order, steps in steps, and ingest.run > ingest.document > ingest.chunk", async () => {
+  it("nested pipelines in one trace, across traces in any arrival order, steps in steps, and ingest.run > ingest.document > ingest.chunk", async () => {
     const tenant = await seedTenant(admin, "pl-uc11");
     // Same trace: the inner run names the outer one as its parent.
     await sendSpans(
@@ -619,7 +619,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     });
   });
 
-  it("UC12: a turn per agent inside each step, with its step; tool calls, items, tokens and operations on their own turn", async () => {
+  it("a turn per agent inside each step, with its step; tool calls, items, tokens and operations on their own turn", async () => {
     const tenant = await seedTenant(admin, "pl-uc12");
     await sendSpans(tenant, ...agentsInSteps(1, true));
     const cookie = await seedSession(admin, tenant);
@@ -656,7 +656,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       [["lookup", []]],
       [["search", ["c-3"]]],
     ]);
-    // AC21: an HTTP call under a tool is the tool's and its turn's; one in the step outside the agents has no turn.
+    // an HTTP call under a tool is the tool's and its turn's; one in the step outside the agents has no turn.
     expect(researcher.toolCalls[0]?.activity.operations).toHaveLength(1);
     expect(
       [researcher, writer, checker].flatMap((t) => t.outsideTool.operations),
@@ -693,7 +693,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     );
   });
 
-  it("UC12: an outer agent that contains a step turn sums only its own LLM calls: neither a CHAIN's aggregate nor its own aggregate includes the step's tokens", async () => {
+  it("an outer agent that contains a step turn sums only its own LLM calls: neither a CHAIN's aggregate nor its own aggregate includes the step's tokens", async () => {
     const tenant = await seedTenant(admin, "pl-uc12-usage");
     const tokens = (n: number) => [
       attribute("gen_ai.usage.input_tokens", n),
@@ -781,7 +781,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
     ]);
   }, 120_000);
 
-  it("UC13: malformed lists are left out and listed, attempt 0 is no attempt, a list over the limit is dropped and the truncation is kept", async () => {
+  it("malformed lists are left out and listed, attempt 0 is no attempt, a list over the limit is dropped and the truncation is kept", async () => {
     const tenant = await seedTenant(admin, "pl-uc13c");
     await sendSpans(
       tenant,
@@ -844,7 +844,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
       .toContain("ctxflow.step.output_ids");
   });
 
-  it("UC13: the arrival order changes nothing: a child pipeline resolves its parent and a retry pair supersedes the failed attempt, by natural keys", async () => {
+  it("the arrival order changes nothing: a child pipeline resolves its parent and a retry pair supersedes the failed attempt, by natural keys", async () => {
     const requests = (): OtlpSpan[][] => [
       [
         stepSpan({
@@ -943,7 +943,7 @@ describe("steps, pipelines and step turns from the 7-2a SDK spans (POST /v1/trac
 });
 
 // ---------------------------------------------------------------------------------------------
-// 7-3: the reads of the provenance graph and of the runs, over the HTTP API (POST /v1/traces, then GET)
+// The reads of the provenance graph and of the runs, over the HTTP API (POST /v1/traces, then GET)
 // ---------------------------------------------------------------------------------------------
 
 const api = (tenant: Tenant) => `/api/environments/${tenant.environmentId}`;
@@ -1010,13 +1010,13 @@ async function readTurnOf(
   return { turnRef: first.ref, call: call.spanRef };
 }
 
-describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forward walk, UC17 App calls", () => {
-  it("UC15: the chain of a retrieved chunk goes back to its document and step; no ingest.chunk gives an unobserved link; a record; a collision; an item with no id is in no chain", async () => {
+describe("provenance reads over HTTP: chain of an item, runs and forward walk, App calls", () => {
+  it("the chain of a retrieved chunk goes back to its document and step; no ingest.chunk gives an unobserved link; a record; a collision; an item with no id is in no chain", async () => {
     const tenant = await seedTenant(admin, "pv-uc15");
     const cookie = await seedSession(admin, tenant);
     const [H1, H2, H4] = ["1", "2", "4"].map(hex);
     const S1 = hex("a");
-    // The chunk is made in trace 1 (parse, chunk) and written in trace 2 (upsert), as in UC1 of 7-1.
+    // The chunk is made in trace 1 (parse, chunk) and written in trace 2 (upsert).
     await send(
       tenant,
       pipelineBody({
@@ -1073,7 +1073,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         hashes: [H2],
       }),
     );
-    // A record written by data.write; a chunk id live with two hashes in two indexes (UC3 of 7-1).
+    // A record written by data.write; a chunk id live with two hashes in two indexes.
     await send(
       tenant,
       pipelineBody({
@@ -1212,7 +1212,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
         .sort(),
     ).toEqual([`chunk:c-9@h:${H1}* (current)`, `chunk:c-9@h:${H2}* (current)`]);
     expect(c9.edges.filter((e) => e.kind === "consumption")).toHaveLength(2);
-    // AC8: each candidate node says how many candidates there are.
+    // each candidate node says how many candidates there are.
     expect(
       c9.nodes.flatMap((n) =>
         n.type === "artifact" && n.start ? [n.ambiguous] : [],
@@ -1267,7 +1267,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     }
   }, 240_000);
 
-  it("UC16: runs of a pipeline with a retried step, a child, a failed run and a run of a trace; the run graph forward, groups and limits; a replaced version", async () => {
+  it("runs of a pipeline with a retried step, a child, a failed run and a run of a trace; the run graph forward, groups and limits; a replaced version", async () => {
     const tenant = await seedTenant(admin, "pv-uc16");
     const cookie = await seedSession(admin, tenant);
     const hash = (i: number) => i.toString(16).padStart(64, "0");
@@ -1468,7 +1468,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     );
     expect(failed.items.map((r) => r.name)).toEqual(["broken"]);
 
-    // Search, filters, groups (7-3 annex): the same dataset. A run of a trace is named by its step.
+    // Search, filters, groups: the same dataset. A run of a trace is named by its step.
     const runName = (r: PipelineRunSummary) => r.name ?? r.stepNames[0];
     const names = async (query: string) =>
       (
@@ -1910,7 +1910,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     expect(graphShape(dropped).edges).toContain(
       `chunk:c-5@h:${hash(5)}* > step dedup [discarded]`,
     );
-    // Health, data side (7-3 annex B): each figure agrees with the view it links to or with the tables.
+    // Health, data side: each figure agrees with the view it links to or with the tables.
     await admin`update api_key set last_rejected_at = now(), last_rejection_reason = 'revoked'
       where id = ${tenant.keyId}`;
     const health = await getJson<HealthSummary>(
@@ -2016,7 +2016,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     ).toBe(404);
   }, 300_000);
 
-  it("UC15: a plain value between two steps joins them: the walk goes on in both directions and the bounds report no cut", async () => {
+  it("a plain value between two steps joins them: the walk goes on in both directions and the bounds report no cut", async () => {
     const tenant = await seedTenant(admin, "pv-uc15-plain");
     const cookie = await seedSession(admin, tenant);
     await sendSpans(
@@ -2083,7 +2083,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
     }
   }, 120_000);
 
-  it("UC17: a call inside a step is no App call; one in a trace with no step is; the step lists its own", async () => {
+  it("a call inside a step is no App call; one in a trace with no step is; the step lists its own", async () => {
     const tenant = await seedTenant(admin, "pv-uc17");
     const cookie = await seedSession(admin, tenant);
     await sendSpans(
@@ -2197,7 +2197,7 @@ describe("provenance reads over HTTP: UC15 chain of an item, UC16 runs and forwa
   }, 120_000);
 });
 
-describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that did not get through (UC21)", () => {
+describe("freshness of the chain at the read and inputs that did not get through", () => {
   const H1 = hex("1");
   const pipeline = { id: "pdf", name: "pdf" };
   const doc = { kind: "document", id: "d-1", hash: "D1" };
@@ -2319,7 +2319,7 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     return n;
   };
 
-  it("UC19: stale when a newer version of a link was written before the read, current when after; same ms, deleted, plain value, not comparable, cut, ambiguous and no item", async () => {
+  it("stale when a newer version of a link was written before the read, current when after; same ms, deleted, plain value, not comparable, cut, ambiguous and no item", async () => {
     // The base: nothing newer anywhere.
     const base = await scenario("pv-uc19-base");
     const g0 = await chainOf(base.tenant, base.cookie);
@@ -2509,7 +2509,7 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
     expect((await chainOf(amb.tenant, amb.cookie, "", "4")).chain).toBeNull();
   }, 600_000);
 
-  it("UC20: the two-hop chain of 7-1 agrees with C6, and an environment with no steps has no chain", async () => {
+  it("the two-hop chain agrees with C6, and an environment with no steps has no chain", async () => {
     const run = async (label: string, parseAgain: boolean) => {
       const tenant = await seedTenant(admin, label);
       const cookie = await seedSession(admin, tenant);
@@ -2673,12 +2673,12 @@ describe("7-4: freshness of the chain at the read (UC19, UC20) and inputs that d
   const runsOfApi = (tenant: Tenant, cookie: string) =>
     getJson<PipelineRunPage>(server, cookie, `${api(tenant)}/pipelines`);
 
-  it("UC21: a failed ocr with no retry leaves p-3 not through, in the list, the run and a gap of the chain; a retry or a partial retry changes it", async () => {
+  it("a failed ocr with no retry leaves p-3 not through, in the list, the run and a gap of the chain; a retry or a partial retry changes it", async () => {
     const open = await pdf2("pv-uc21-open");
     const list = await runsOfApi(open.tenant, open.cookie);
     const run = list.items.find((r) => r.name === "pdf2");
     expect(run).toMatchObject({ status: "failed", notThrough: 1 });
-    // The group of runs with inputs not through holds the run (7-3 annex).
+    // The group of runs with inputs not through holds the run.
     const ntGroup = (query: string) =>
       getJson<PipelineRunPage>(
         server,

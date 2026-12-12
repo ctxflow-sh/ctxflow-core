@@ -17,7 +17,7 @@ type Schema = Record<string, unknown>;
 
 /**
  * The attribute values: the registry schema without `propertyNames`. An unknown `ctxflow.*` key is
- * dropped at ingest (ADR-015), not rejected, so only the known keys are checked here.
+ * dropped at ingest, not rejected, so only the known keys are checked here.
  */
 function attributeValues(document: Schema): Schema {
   return Object.fromEntries(

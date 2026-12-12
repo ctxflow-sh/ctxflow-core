@@ -436,7 +436,7 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   });
 });
 
-describe("lineage tenant isolation (HTTP): observer events of another environment or tenant are never used", () => {
+describe("lineage tenant isolation (HTTP): ingest events of another environment or tenant are never used", () => {
   let a: Tenant;
   let cookieA: string;
   let turnRef: string;
@@ -447,7 +447,7 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
    * dated one millisecond before the retrieval of `item` (after the ingest events of its source): an `ingest.delete` of the chunk and
    * one of the source.
    */
-  async function observe(
+  async function postDeleteEvents(
     t: Tenant,
     chunk: string,
     sourceId: string,
@@ -525,14 +525,24 @@ describe("lineage tenant isolation (HTTP): observer events of another environmen
     const before = await lineage();
     const otherEnvironment = await seedEnvironment(admin, a, "lineage-other");
     const otherTenant = await seedTenant(admin, "lineage-foreign");
-    await observe(otherEnvironment, item.ref, item.sourceId, item.retrievedAt);
-    await observe(otherTenant, item.ref, item.sourceId, item.retrievedAt);
+    await postDeleteEvents(
+      otherEnvironment,
+      item.ref,
+      item.sourceId,
+      item.retrievedAt,
+    );
+    await postDeleteEvents(
+      otherTenant,
+      item.ref,
+      item.sourceId,
+      item.retrievedAt,
+    );
     expect(await lineage()).toEqual(before);
   });
 
   it("uses the events of its own environment (control: the same events, in A, are seen)", async () => {
     const before = await lineage();
-    await observe(a, item.ref, item.sourceId, item.retrievedAt);
+    await postDeleteEvents(a, item.ref, item.sourceId, item.retrievedAt);
     const after = await lineage();
     // A deletion between the last ingest event and the retrieval makes the item stale.
     expect(before.sourceState).toBe("current");

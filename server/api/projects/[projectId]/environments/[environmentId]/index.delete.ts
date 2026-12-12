@@ -3,7 +3,7 @@ import { markDeleted } from "../../../../../purge";
 
 /**
  * Deletes an environment: it disappears at once and its API keys stop working (401); its data is
- * purged after the grace period (ADR-021). 404 for an environment that is missing or deleted.
+ * purged after the grace period. 404 for an environment that is missing or deleted.
  */
 export default defineEventHandler(async (event) => {
   const ctx = await requirePermission(event, { environment: ["delete"] });

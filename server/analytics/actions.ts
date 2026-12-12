@@ -14,11 +14,11 @@
  * Calls whose user is unknown are the "unattributed" bucket. Pure function of the database: the
  * caller opens the tenant transaction.
  *
- * The agent of a call is the innermost agent turn span (`agentTurnSpan`, rule P3) of its trace that
+ * The agent of a call is the innermost agent turn span (`agentTurnSpan`, the one-hop sub-agent rule) of its trace that
  * contains it in time; the agent filter of every read here uses it, before any limit.
  *
  * Accepted simplifications of the rewrite on `span` (each one is a known loss, not a bug):
- * - K2, K3, K4 and the merge of same-name tool rows of the old `tool_call` reads are not rebuilt: a
+ * - the merge of duplicated calls and of same-name tool rows of the former per-tool reads is not rebuilt: a
  *   duplicated tool call can count twice;
  * - the call has no `turnSeq` (the turn is named by `turnRef`);
  * - the user of a call is read from the marks of the same window (aggregates) or trace (a page).
@@ -246,7 +246,7 @@ function callsCtes(
   }
   if (parts.agent !== undefined) {
     ctes.push(
-      // The agent turn spans of the range (latest version, rule P3), to give each call its agent.
+      // The agent turn spans of the range (latest version, the one-hop sub-agent rule), to give each call its agent.
       sql`agent_all as (${latestVersionOf(
         sql`select * from span where ${siblingsNarrow} and turn_kind = 'agent'`,
         sql`n.*`,

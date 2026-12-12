@@ -12,8 +12,8 @@ import { environment } from "../../../db/schema";
 /**
  * Signals S1-S11 of an environment: which ones the core has seen, when, with what coverage, their
  * state (`active`, `stopped`, `never_seen`, `not_collected`), the integration that unlocks the
- * ones that are not active, and what each one enables (core-architecture §2.5). Also the attributes
- * the ingest left out in the last 7 days (ADR-015), and the derived rows (calls, record reads and
+ * ones that are not active, and what each one enables. Also the attributes
+ * the ingest left out in the last 7 days, and the derived rows (calls, record reads and
  * record writes).
  */
 export default defineEventHandler(

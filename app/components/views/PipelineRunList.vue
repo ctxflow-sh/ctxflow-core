@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Pipeline runs as rows people can read (7-3, design 06): the name is the row link; the parent, the
+ * Pipeline runs as rows people can read: the name is the row link; the parent, the
  * traces are secondary text; then start, duration, steps and status (icon and
  * word). A table on desktop, a card per run on mobile, as the conversations list.
  */

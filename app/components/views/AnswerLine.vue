@@ -12,7 +12,7 @@ import type { TextsOf } from "@/lib/turn-text";
 
 defineProps<{
   turn: TurnDetail;
-  /** Prompt and answer text (ADR-014), behind the "Text" toggle; absent where text is not shown. */
+  /** Prompt and answer text, behind the "Text" toggle; absent where text is not shown. */
   texts?: TextsOf<{ prompt: TextValue; answer: TextValue }>;
 }>();
 

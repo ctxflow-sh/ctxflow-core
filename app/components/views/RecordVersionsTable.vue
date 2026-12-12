@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Records one by one (6-2, AC8): when each was last read, its last written version, who wrote it
+ * Records one by one: when each was last read, its last written version, who wrote it
  * and when. A record that was only written is a row, with no read. A table from `md`; a card below.
  */
 import PaginationBar from "@/components/views/PaginationBar.vue";

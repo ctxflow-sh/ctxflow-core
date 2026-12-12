@@ -1,5 +1,5 @@
 /**
- * Physical purge of what was deleted more than the grace period ago (ADR-021). No cross-tenant
+ * Physical purge of what was deleted more than the grace period ago. No cross-tenant
  * read of the app role: the database lists what is due and does each step itself, through two
  * SECURITY DEFINER functions owned by `ctxflow_purger` (migration 0075). A step locks the chain
  * and deletes at most `PURGE_BATCH` rows, so a big environment takes many short transactions,
