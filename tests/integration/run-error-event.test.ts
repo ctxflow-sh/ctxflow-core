@@ -13,6 +13,8 @@ import {
   requestBody,
   stepSpan,
   nano,
+  spanOf,
+  traceOf,
   type OtlpSpan,
 } from "./pipeline-spans.ts";
 import { seedSession, seedTenant } from "./seed.ts";
@@ -237,6 +239,7 @@ describe("a run-level error on the exception event", () => {
       cookie,
       `${api}/pipelines/solo-001`,
     );
+    expect(detail.status).toBe("failed");
     expect(detail.steps).toEqual([]);
     expect(detail.runErrors).toEqual([
       expect.objectContaining({
@@ -297,6 +300,8 @@ describe("a run-level error on the exception event", () => {
       cookie,
       `${api}/conversations/${found.ref}/turns`,
     );
-    expect(turns.items).toHaveLength(1);
+    expect(turns.items.map((t) => t.ref)).toEqual([
+      `${traceOf(1)}-${spanOf(2)}`,
+    ]);
   });
 });
