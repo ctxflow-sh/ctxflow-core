@@ -169,9 +169,9 @@ export async function useEnvironmentView() {
         // The first data is newer than the range the page asked for: move its end to now. That
         // refetches every read whose query follows the range; when the range did not move (a
         // custom one), the refreshers do it.
-        const before = rangeKey.value;
+        const keyBefore = rangeKey.value;
         rangeAnchor.value = floorToMinute(Date.now());
-        if (rangeKey.value === before) {
+        if (rangeKey.value === keyBefore) {
           void Promise.all(refreshers.map((r) => r()));
         }
       }

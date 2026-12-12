@@ -65,6 +65,7 @@ import { presentSignals, unavailableReason } from "./metrics";
 import {
   agentIdSql,
   agentTurnSpan,
+  isoWindow,
   spanSliceFilters,
   spanWindowFilters,
   traceIdsWhere,
@@ -1181,14 +1182,6 @@ const targetRowsJson = z.array(
   }),
 );
 
-/** The window of a per-tool read, as ISO strings. */
-function windowOfQuery(query: { from: string; to: string }) {
-  return {
-    from: new Date(query.from).toISOString(),
-    to: new Date(query.to).toISOString(),
-  };
-}
-
 /**
  * A tool row of the alias `alias` that can belong to a call named `toolName`: a row with that name, or
  * with no name for the unnamed tool (the call takes `UNNAMED_TOOL` when none of its rows has a name).
@@ -1290,7 +1283,7 @@ export async function listToolStats(
   chain: LedgerContext,
   query: ToolStatsQuery,
 ): Promise<ToolStatsPage> {
-  const window = windowOfQuery(query);
+  const window = isoWindow(query);
   const unavailable = await unavailableActions(tx, chain, false);
   if (unavailable !== null) {
     return { window, items: [], toolCount: 0, nextOffset: null, unavailable };
@@ -1365,7 +1358,7 @@ export async function listToolTargets(
   chain: LedgerContext,
   query: ToolTargetsQuery,
 ): Promise<ToolTargetsPage> {
-  const window = windowOfQuery(query);
+  const window = isoWindow(query);
   const rows = targetRowsJson.parse(
     await withoutNestedLoops(tx, () =>
       tx.execute(sql`

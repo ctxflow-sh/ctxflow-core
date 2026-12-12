@@ -42,7 +42,7 @@ import {
   latestVersionOf,
 } from "../trace/sql";
 import { withoutJit } from "./lineage";
-import { inChain, spanWindowFilters } from "./slice";
+import { inChain, isoWindow, spanWindowFilters } from "./slice";
 import { isTransportCarrierSql } from "./transport";
 import {
   operationRowOf,
@@ -105,11 +105,6 @@ const busyTraces = (
 ): SQL =>
   sql`select distinct trace_id from ${span} where ${and(...spanWindowFilters(chain, window))} and ${activityPredicate}`;
 
-const windowOf = (q: { from: string; to: string }) => ({
-  from: new Date(q.from).toISOString(),
-  to: new Date(q.to).toISOString(),
-});
-
 const groupRows = z.array(
   z.object({
     service_name: z.string().nullable(),
@@ -139,7 +134,7 @@ export async function listAppCalls(
   chain: LedgerContext,
   query: AppCallsQuery,
 ): Promise<AppCallsPage> {
-  const window = windowOf(query);
+  const window = isoWindow(query);
   await withoutJit(tx);
   const narrow = and(
     ...spanWindowFilters(chain, window),
@@ -251,7 +246,7 @@ export async function listAppCallRows(
   chain: LedgerContext,
   query: AppCallRowsQuery,
 ): Promise<AppCallRowsPage> {
-  const window = windowOf(query);
+  const window = isoWindow(query);
   if (query.transport !== undefined) {
     return { window, items: [], nextCursor: null };
   }

@@ -56,6 +56,17 @@ export function endUserSpan(alias: string, user: string): SQL {
   return sql`${col(alias, "end_user_ref")} = ${user}`;
 }
 
+/** The window of a query as ISO strings, the form its SQL binds. */
+export function isoWindow(query: { from: string; to: string }): {
+  from: string;
+  to: string;
+} {
+  return {
+    from: new Date(query.from).toISOString(),
+    to: new Date(query.to).toISOString(),
+  };
+}
+
 /**
  * Filters of `span` for the chain and the window of `query`: `from` inclusive and `to` exclusive
  * on `received_at`, the time the span arrived (every window index of `span` leads with it).
