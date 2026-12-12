@@ -55,11 +55,11 @@ import type { LedgerContext } from "../ledger";
 import { canReadKeys } from "../utils/environment-status";
 import type { TenantContext } from "../utils/require-permission";
 import type { TenantTx } from "../utils/tenant";
-import { indexHealth, sourceFreshness } from "./data-views";
+import { indexLag as readIndexLag, sourceFreshness } from "./data-views";
 import { readNeverRetrieved } from "./data-views-retrieval";
 import { readDelivered } from "./delivered";
 import { healthData, seriesDays } from "./health-data";
-import { c6Aggregate, type C6Aggregate } from "./lineage";
+import { c6Aggregate, withoutJit, type C6Aggregate } from "./lineage";
 import {
   anyRetrievalCall,
   environmentMetrics,
@@ -402,6 +402,8 @@ export async function environmentHealth(
   query: HealthQuery,
   ctx: Pick<TenantContext, "role">,
 ): Promise<HealthSummary> {
+  // Every statement below is a large aggregate or a probe: none gains from JIT compiling it.
+  await withoutJit(tx);
   const present = await presentSignals(tx, chain);
   const hasRetrieval = await anyRetrievalCall(tx, chain);
   const noRetrievalWhy = unavailableWhy(
@@ -435,10 +437,10 @@ export async function environmentHealth(
   // the ones that need nested loops (the default plan), then the window aggregates that run with
   // them off (`withoutNestedLoops`). Mixed, a reader of the first kind would run under the setting
   // of the second, and a plan with no nested loop turns a per-row probe into a scan of the table.
-  const [never, index, caps, sources, delivered, data, c6Slice] =
+  const [never, indexLagFigure, caps, sources, delivered, data, c6Slice] =
     await Promise.all([
       readNeverRetrieved(tx, chain, { ...query, level: "documents", limit: 1 }),
-      indexHealth(tx, chain, query),
+      readIndexLag(tx, chain),
       capabilitiesOf(tx, chain),
       sourcesKnown
         ? sourceFreshness(tx, chain, { ...query, limit: MAX_ATTENTION })
@@ -448,7 +450,7 @@ export async function environmentHealth(
       c6,
     ]);
   const [metrics, windowed] = await Promise.all([
-    environmentMetrics(tx, chain, query, c6Slice),
+    environmentMetrics(tx, chain, query, c6Slice, ["C6"]),
     windowFigures(tx, chain, query).then(async (w) => ({
       ...w,
       sparkline: await turnsOf(tx, chain, query, w.turns),
@@ -487,7 +489,7 @@ export async function environmentHealth(
         )
       : unavailable(retrievalFailedWhy.reason, retrievalFailedWhy.unlockedBy);
   const indexLag: Figure<Pick<LagStats, "medianS" | "p95S">> = mapFigure(
-    index.lag,
+    indexLagFigure,
     (v) => ({ medianS: v.medianS, p95S: v.p95S }),
   );
   const deliveredFigure = delivered.result;

@@ -289,6 +289,30 @@ const lag = (pipeline: boolean): Figure<LagStats> =>
     ? unavailable<LagStats>(PIPELINE_LAG, null)
     : unavailable<LagStats>(OBSERVER_NOT_READ, N2_UNLOCK, OBSERVER_DOCS.S10);
 
+/** The lag figure of the signals present: it needs S9 (index) and S10 (source), and is never measured from spans. */
+function lagFigure(
+  present: ReadonlySet<SignalId>,
+  pipeline: boolean,
+): Figure<LagStats> {
+  const noIndex = missingSignals(["S9"], present);
+  if (noIndex !== null)
+    return na<LagStats>(missingSignals(["S9", "S10"], present) ?? noIndex);
+  const noSource = missingSignals(["S10"], present);
+  return noSource === null ? lag(pipeline) : na<LagStats>(noSource);
+}
+
+/**
+ * Only the lag of the index (what the Health tile reads): the same figure as `indexHealth(...).lag`
+ * without its coverage and daily series, which read the chunk history and are not used there.
+ */
+export async function indexLag(
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<Figure<LagStats>> {
+  const present = await documentSignals(tx, chain);
+  return lagFigure(present, await pipelineWins(tx, chain));
+}
+
 /**
  * Health of the index of the environment `chain`: C1 coverage of the live chunks, ID stability,
  * changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive).
@@ -314,17 +338,16 @@ export async function indexHealth(
       coverage: { indexes: [], total: na<Ratio>(noIndex) },
       idStability: na<IdStabilityRow[]>(noIndex),
       daily: na<DailyChanges>(noIndex),
-      lag: na<LagStats>(missingSignals(["S9", "S10"], present) ?? noIndex),
+      lag: lagFigure(present, pipeline),
     };
   }
-  const noSource = missingSignals(["S10"], present);
   const to = asOf.toISOString();
   return {
     ...base,
     coverage: await readCoverage(tx, chain, to),
     idStability: idStability(),
     daily: await readDaily(tx, chain, query),
-    lag: noSource === null ? lag(pipeline) : na<LagStats>(noSource),
+    lag: lagFigure(present, pipeline),
   };
 }
 

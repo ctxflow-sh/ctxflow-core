@@ -14,6 +14,7 @@ import {
   missingSignalsUnlockedBy,
   NO_RETRIEVAL_REASON,
   type EnvironmentMetrics,
+  type MetricId,
   type MetricResult,
   type MetricsQuery,
   type Unavailable,
@@ -282,12 +283,16 @@ export async function environmentMetrics(
   query: MetricsQuery,
   /** C6 of the same slice when the caller already has it (it is not read again). */
   c6?: C6Aggregate,
+  /** The metrics to compute (all by default): the sums of M3-M5 are read only when one of them is asked for. */
+  only: readonly MetricId[] = METRIC_IDS,
 ): Promise<EnvironmentMetrics> {
   const present = await presentSignals(tx, chain);
   const hasRetrieval = await anyRetrievalCall(tx, chain);
-  const totals = await sums(tx, chain, query);
+  const totals = only.some((id) => id !== "C6")
+    ? await sums(tx, chain, query)
+    : new Map<string, Sum>();
   const metrics: MetricResult[] = [];
-  for (const id of METRIC_IDS) {
+  for (const id of METRIC_IDS.filter((m) => only.includes(m))) {
     const spec = METRIC_CATALOG[id];
     const base = {
       id,

@@ -40,7 +40,7 @@ import {
   type PipelineRunCounts,
   type RunDuration,
 } from "#shared/health";
-import type { PipelineGroupPage, PipelineRunSummary } from "#shared/pipelines";
+import type { PipelineRunSummary } from "#shared/pipelines";
 import { MAX_STEP_NOT_THROUGH } from "#shared/pipelines";
 import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
@@ -48,7 +48,13 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { chainFilter } from "../trace/sql";
 import { chunkEvents } from "./index-events";
-import { isInstrumented, readRun, readRuns, type RunsQuery } from "./pipelines";
+import {
+  isInstrumented,
+  readLastRuns,
+  readRun,
+  readRuns,
+  type RunsQuery,
+} from "./pipelines";
 
 const DAY_MS = 86_400_000;
 
@@ -83,7 +89,9 @@ export function seriesDays(query: HealthQuery): string[] {
 }
 
 const count = z.coerce.number();
-const dayRows = z.array(z.object({ day: z.string(), n: count }));
+const kindedDayRows = z.array(
+  z.object({ k: z.enum(["spans", "traces"]), day: z.string(), n: count }),
+);
 
 /** A count that the range may not hold, from a row set that has none for the day. */
 function perDay<T extends { day: string }, U>(
@@ -97,8 +105,9 @@ function perDay<T extends { day: string }, U>(
 
 /**
  * Spans received per UTC day of reception, and the traces seen in the range by the day of their first
- * span in it (a trace counts once, so the days add up to the total). Two statements: the spans are a
- * count, the traces a group by trace id (sorted as `C`, hex ids need no collation).
+ * span in it (a trace counts once, so the days add up to the total). One pass over the spans of the
+ * range: the spans are counted per (trace, day), the days sum those counts and the day of a trace's
+ * first span is its smallest day (sorted as `C`, hex ids need no collation).
  */
 async function ingestReceived(
   tx: TenantTx,
@@ -107,28 +116,29 @@ async function ingestReceived(
   days: readonly string[],
 ): Promise<Figure<IngestReceived>> {
   const win = (column: string) => inRange(column, query);
-  const [spans, traces, ever] = await Promise.all([
+  const [rows, ever] = await Promise.all([
     tx.execute(sql`
-      select to_char(d.day, 'YYYY-MM-DD') as day, d.n from (
-        select date_trunc('day', e.received_at at time zone 'UTC') as day, count(*)::int as n
+      with pt as materialized (
+        select e.trace_id collate "C" as trace_id,
+               date_trunc('day', e.received_at at time zone 'UTC') as day, count(*) as n
         from span e
         where ${chainFilter("e", chain)} and ${win("e.received_at")}
-        group by 1) d`),
-    tx.execute(sql`
-      select to_char(date_trunc('day', t.first_at at time zone 'UTC'), 'YYYY-MM-DD') as day, count(*)::int as n
-      from (select min(e.received_at) as first_at
-            from span e
-            where ${chainFilter("e", chain)} and ${win("e.received_at")}
-            group by e.trace_id collate "C") t
-      group by 1`),
+        group by 1, 2)
+      select 'spans' as k, to_char(p.day, 'YYYY-MM-DD') as day, sum(p.n)::bigint as n
+      from pt p group by p.day
+      union all
+      select 'traces', to_char(t.first_day, 'YYYY-MM-DD'), count(*)
+      from (select min(p.day) as first_day from pt p group by p.trace_id) t
+      group by t.first_day`),
     tx.execute(sql`
       select exists (select 1 from span e where ${chainFilter("e", chain)}
                      order by e.received_at limit 1) as found`),
   ]);
   if (z.array(z.object({ found: z.boolean() })).parse(ever)[0]?.found !== true)
     return unavailable("No span was received in this environment", null);
-  const spanDays = dayRows.parse(spans);
-  const traceDays = dayRows.parse(traces);
+  const parsed = kindedDayRows.parse(rows);
+  const spanDays = parsed.filter((r) => r.k === "spans");
+  const traceDays = parsed.filter((r) => r.k === "traces");
   const traceByDay = new Map(traceDays.map((r) => [r.day, r.n]));
   return available({
     spans: spanDays.reduce((n, r) => n + r.n, 0),
@@ -243,11 +253,14 @@ async function pagedRuns(
 ): Promise<{ items: PipelineRunSummary[]; cut: boolean }> {
   const items: PipelineRunSummary[] = [];
   let cursor: string | undefined;
+  // Without a status the list has no exact filter to read in rounds: the sample is one page. The
+  // internal page (RUN_SAMPLE rows) exceeds the public API cap of 50 on purpose: this is not an endpoint.
+  const pageSize = extra.status === undefined ? RUN_SAMPLE : RUN_PAGE;
   while (true) {
     const page = await readRuns(tx, chain, {
       ...range,
       ...extra,
-      limit: RUN_PAGE,
+      limit: pageSize,
       cursor,
     });
     if (!("items" in page)) throw new Error("expected a page of runs");
@@ -299,34 +312,28 @@ async function notThroughInputs(
   return { inputs: inputKeys.size, listCut };
 }
 
-/** The last run of each of the first pipeline groups, newest group first. */
+/** The last run of each of the first pipelines, newest first (`readLastRuns`: one read of the run groups). */
 async function lastRunsOf(
   tx: TenantTx,
   chain: LedgerContext,
-  groups: PipelineGroupPage["groups"],
-): Promise<PipelineLastRun[]> {
-  const lastRuns: PipelineLastRun[] = [];
-  for (const g of groups.slice(0, MAX_LAST_RUNS)) {
-    const page = await readRuns(tx, chain, {
-      limit: 1,
-      groupBy: "name",
-      group: g.key,
-    });
-    const run = "items" in page ? page.items[0] : undefined;
-    if (run === undefined) continue;
-    let status: PipelineLastRun["status"] = "ok";
-    if (run.status === "failed") status = "failed";
-    else if (run.open) status = "open";
-    lastRuns.push({
-      name: run.name,
-      runRef: run.ref,
-      stepNames: run.stepNames,
-      stepNameCount: run.stepNameCount,
-      startedAt: run.startedAt,
-      status,
-    });
-  }
-  return lastRuns;
+): Promise<{ runs: PipelineLastRun[]; groups: number }> {
+  const { runs, groups } = await readLastRuns(tx, chain, MAX_LAST_RUNS);
+  return {
+    groups,
+    runs: runs.map((run): PipelineLastRun => {
+      let status: PipelineLastRun["status"] = "ok";
+      if (run.status === "failed") status = "failed";
+      else if (run.open) status = "open";
+      return {
+        name: run.name,
+        runRef: run.ref,
+        stepNames: run.stepNames,
+        stepNameCount: run.stepNameCount,
+        startedAt: run.startedAt,
+        status,
+      };
+    }),
+  };
 }
 
 /** The failed-runs ratio figure; partial when the failed list was cut at the sample cap. */
@@ -406,20 +413,15 @@ async function pipelineFigures(
   const sampled = sample.length < total;
   const sampleNote = `Read from ${sample.length} of the ${total} runs of the range (the newest).`;
   const { inputs, listCut } = await notThroughInputs(tx, chain, sample);
-  const page = await readRuns(tx, chain, {
-    limit: 1,
-    groupBy: "name",
-  });
-  if (!("groups" in page)) throw new Error("expected the grouped runs");
-  const lastRuns = await lastRunsOf(tx, chain, page.groups);
+  const lastRuns = await lastRunsOf(tx, chain);
   return {
     runs,
     failedRuns: failedRunsFigure(failed, total, failedList.cut),
     notThrough: notThroughFigure(total, inputs, sampled, listCut, sampleNote),
     duration: durationFigure(sample, sampleNote, sampled),
     lastRuns: available({
-      runs: lastRuns,
-      more: Math.max(0, page.groups.length - lastRuns.length),
+      runs: lastRuns.runs,
+      more: Math.max(0, lastRuns.groups - lastRuns.runs.length),
     }),
   };
 }
