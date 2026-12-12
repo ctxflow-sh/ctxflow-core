@@ -164,9 +164,12 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
         (l.source_id is not null
           and l.source_id in (select source_id from seen_src)) as doc_retrieved
       from live0 l),
+    -- No join: the planner counts both CTEs as one row and would scan idx once per retrieved
+    -- id. The uncorrelated IN is a hashed subplan, linear in both.
     guard as (
-      select count(*)::int as retrieved, (count(i.chunk_id))::int as matched
-      from seen left join idx i on i.chunk_id = seen.item_ref)`;
+      select count(*)::int as retrieved,
+             (count(*) filter (where s.item_ref in (select chunk_id from idx)))::int as matched
+      from seen s)`;
 }
 
 type DocumentSql = Totals & {

@@ -381,7 +381,7 @@ function decodeSourcesCursor(cursor: string): { offset: number; asOf: Date } {
  */
 function sourcesQuery(
   chain: LedgerContext,
-  from: string | null,
+  from: string,
   at: string,
   hasIndex: boolean,
 ): SQL {
@@ -423,60 +423,54 @@ function sourcesQuery(
                  (lag(e.version) over w, lag(e.source_hash) over w, lag(e.op = 'delete') over w)) as chg
       from (select * from src union all select * from direct) e
       window w as (partition by e.source_name, e.source_id order by e.observed_at, e.seq)),
+    -- The last event of each source with its first read, its last change and whether it changed in
+    -- the range: window aggregates over the events, then the newest event of each source.
     last as materialized (
-      select distinct on (source_name, source_id) source_name, source_id, op, version,
-             source_hash, level, origin
-      from ev order by source_name, source_id, observed_at desc, seq desc),
-    agg as materialized (
-      select source_name, source_id, min(observed_at) as first_obs,
-             max(observed_at) filter (where not resync and chg) as last_changed,
-             coalesce(bool_or(not resync and chg and (${from}::timestamptz is null
-                                              or observed_at >= ${from}::timestamptz)), false)
-               as changed
-      from ev group by source_name, source_id),
-    live as materialized (
-      select ci.source_id, count(*)::int as chunks,
-             array_agg(distinct ci.source_hash) filter (where ci.source_hash is not null) as hashes,
-             coalesce(bool_or(ci.source_hash is null), false) as any_null,
+      select distinct on (e.source_name, e.source_id) e.source_name, e.source_id, e.op, e.version,
+             e.source_hash, e.level, e.origin, e.first_obs, e.last_changed, e.changed
+      from (select ev.*, min(ev.observed_at) over p as first_obs,
+                   max(ev.observed_at) filter (where not ev.resync and ev.chg) over p as last_changed,
+                   coalesce(bool_or(not ev.resync and ev.chg and ev.observed_at >= ${from}::timestamptz) over p, false)
+                     as changed
+            from ev window p as (partition by ev.source_name, ev.source_id)) e
+      order by e.source_name, e.source_id, e.observed_at desc, e.seq desc),
+    -- One group per source id: the sources named by it (lasts) and the facts of its live chunks.
+    -- Joining the two CTEs on the source id is planned as a nested loop over CTE scans (both are
+    -- estimated at one row), quadratic in the sources; grouping the union of both is linear.
+    grp as materialized (
+      select x.source_id,
+             count(*) filter (where x.tag = 'C')::int as chunks,
+             array_agg(distinct x.hash) filter (where x.tag = 'C' and x.hash is not null) as hashes,
+             coalesce(bool_or(x.hash is null) filter (where x.tag = 'C'), false) as any_null,
              -- Chunks only the pipeline wrote: it emits no delete for a chunk a re-ingestion
              -- replaced, so "up to date" is the newest write against the version read.
-             bool_and(ci.origin = 'pipeline') as all_pipeline,
-             (array_agg(ci.source_hash order by ci.observed_at desc, ci.seq desc))[1]
-               as newest_hash,
-             (array_agg(ci.source_version order by ci.observed_at desc, ci.seq desc))[1]
-               as newest_version
-      from cl ci
-      where ci.op <> 'delete' and ci.source_id is not null
-      group by ci.source_id),
-    -- The live chunks of the version the source has now: the same hash, else the same version.
-    live_v as materialized (
-      select ci.source_id, ci.source_version, ci.source_hash, count(*)::int as n
-      from cl ci
-      where ci.op <> 'delete' and ci.source_id is not null
-      group by 1, 2, 3),
-    cur as materialized (
-      select l.source_name, l.source_id, sum(g.n)::int as n
-      from last l
-      join live_v g on g.source_id = l.source_id
-        and case when l.source_hash is not null and g.source_hash is not null
-                   then g.source_hash = l.source_hash
-                 when l.version is not null and l.version <> 'unversioned'
-                      and g.source_version is not null and g.source_version <> 'unversioned'
-                   then g.source_version = l.version
-                 else true end
-      group by 1, 2),
+             bool_and(x.origin = 'pipeline') filter (where x.tag = 'C') as all_pipeline,
+             (array_agg(x.hash order by x.observed_at desc, x.seq desc)
+                filter (where x.tag = 'C'))[1] as newest_hash,
+             (array_agg(x.version order by x.observed_at desc, x.seq desc)
+                filter (where x.tag = 'C'))[1] as newest_version,
+             jsonb_agg(jsonb_build_object('h', x.hash, 'v', x.version)) filter (where x.tag = 'C') as live,
+             jsonb_agg(x.src_row) filter (where x.tag = 'L') as lasts
+      from (select 'C'::text as tag, ci.source_id, ci.source_hash as hash,
+                   ci.source_version as version, ci.origin, ci.observed_at, ci.seq, null::jsonb as src_row
+            from cl ci
+            where ci.op <> 'delete' and ci.source_id is not null
+            union all
+            select 'L', l.source_id, null, null, null, null, null, to_jsonb(l) from last l) x
+      group by x.source_id),
     s as (
       select l.source_name, l.source_id, l.op, l.version, l.source_hash as hash, l.level,
-             a.first_obs, a.last_changed, a.changed,
-             -- The chunks of the version the source has now; the index still holds an older version of
-             -- a source it is behind on, so those are the chunks it has.
-             case when l.op = 'delete' then coalesce(v.chunks, 0)
-                  else coalesce(u.n, v.chunks, 0) end as chunks,
-             (l.op = 'delete' and coalesce(v.chunks, 0) > 0) as deleted_indexed,
-             case when l.op = 'delete' then coalesce(v.chunks, 0) = 0
+             l.first_obs, l.last_changed, l.changed,
+             -- The chunks of the version the source has now: the live chunks with the same hash, else
+             -- the same version (all of them when neither is known). The index still holds an older
+             -- version of a source it is behind on, so then those are the chunks it has.
+             case when l.op = 'delete' then v.chunks
+                  else coalesce(u.n, v.chunks) end as chunks,
+             (l.op = 'delete' and v.chunks > 0) as deleted_indexed,
+             case when l.op = 'delete' then v.chunks = 0
                   when not ${hasIndex}::boolean then null
                   when l.origin = 'pipeline' and coalesce(v.all_pipeline, false) then
-                    case when coalesce(v.chunks, 0) = 0 then false
+                    case when v.chunks = 0 then false
                          when l.source_hash is not null and v.newest_hash is not null
                            then v.newest_hash = l.source_hash
                          when l.version is not null and l.version <> 'unversioned'
@@ -485,12 +479,12 @@ function sourcesQuery(
                            then v.newest_version = l.version
                          else null end
                   when l.source_hash is null then null
-                  when coalesce(v.chunks, 0) = 0 then false
+                  when v.chunks = 0 then false
                   when v.any_null then null
                   else v.hashes = array[l.source_hash] end as up_to_date,
              case when l.op = 'delete' or not ${hasIndex}::boolean then null
                   when l.origin = 'pipeline' and coalesce(v.all_pipeline, false) then
-                    case when coalesce(v.chunks, 0) = 0 then null
+                    case when v.chunks = 0 then null
                          when (l.source_hash is not null and v.newest_hash is not null)
                               or (l.version is not null and l.version <> 'unversioned'
                                   and v.newest_version is not null
@@ -498,10 +492,19 @@ function sourcesQuery(
                          else 'pipeline_no_hash' end
                   when l.source_hash is null then 'source_n1'
                   when v.any_null then 'index_no_hash' end as unknown_why
-      from last l
-      join agg a using (source_name, source_id)
-      left join live v on v.source_id = l.source_id
-      left join cur u on u.source_name = l.source_name and u.source_id = l.source_id),
+      from grp v
+      cross join lateral jsonb_to_recordset(v.lasts) as l(
+        source_name text, source_id text, op text, version text, source_hash text, level text,
+        origin text, first_obs timestamptz, last_changed timestamptz, changed boolean)
+      cross join lateral (
+        select nullif(count(*), 0)::int as n
+        from jsonb_to_recordset(v.live) as c(h text, v text)
+        where case when l.source_hash is not null and c.h is not null
+                     then c.h = l.source_hash
+                   when l.version is not null and l.version <> 'unversioned'
+                        and c.v is not null and c.v <> 'unversioned'
+                     then c.v = l.version
+                   else true end) u),
     ranked as materialized (
       select s.*, row_number() over (
         order by case when s.deleted_indexed then 0 when s.up_to_date is false and s.op <> 'delete'
@@ -560,7 +563,7 @@ export async function sourceFreshness(
   const present = await documentSignals(tx, chain);
   const cursor =
     query.cursor === undefined ? null : decodeSourcesCursor(query.cursor);
-  const asOf = cursor?.asOf ?? (query.to ? new Date(query.to) : new Date());
+  const asOf = cursor?.asOf ?? new Date(query.to);
   const base = {
     environmentId: chain.environmentId,
     range: appliedRange(query.from, query.to),
@@ -582,12 +585,7 @@ export async function sourceFreshness(
   }
   const noIndex = missingSignals(["S9"], present);
   const hasIndex = noIndex === null;
-  const cte = sourcesQuery(
-    chain,
-    query.from ?? null,
-    asOf.toISOString(),
-    hasIndex,
-  );
+  const cte = sourcesQuery(chain, query.from, asOf.toISOString(), hasIndex);
   const offset = cursor?.offset ?? 0;
   // One statement: the totals and the page read the same materialized `ranked`.
   const parts = await tx.execute(sql`${cte}
