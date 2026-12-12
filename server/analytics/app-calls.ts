@@ -13,7 +13,7 @@
  * groups of HTTP calls folded under a model or MCP call are no longer listed apart: they are the
  * transport of the call in the rows); a duplicated call is not merged.
  */
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {
   AppCallGroup,
@@ -35,7 +35,13 @@ import {
   validCursorTime,
 } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
-import { activityPredicate, latestVersionOf } from "../trace/sql";
+import {
+  activityOf,
+  activityPredicate,
+  chainFilter,
+  latestVersionOf,
+} from "../trace/sql";
+import { withoutJit } from "./lineage";
 import { inChain, spanWindowFilters } from "./slice";
 import { isTransportCarrierSql } from "./transport";
 import {
@@ -52,28 +58,44 @@ const hostOf = (alias: string): SQL => {
 };
 
 /**
- * The span is app traffic: an operation that is not the server half of a pair, in a trace with no
- * agent, LLM, tool or step span, and (for an HTTP call) not under an MCP call span (its transport).
- * `alias` is the alias of the span row it tests; the chain is bound once. With `activityDone` the
- * caller has already left out the traces that have agent, LLM or tool spans (one window read of
- * index I1), so only the step and transport tests, which run per remaining row, are left.
+ * The spans `x` of the trace of the row `alias` that make the trace no app traffic: a step span, and
+ * with `window` also an agent, LLM or tool span received in it (without it the caller has already
+ * left out those traces). A probe of `span_identity_idx`, so run it on rows already narrowed.
+ */
+const traceProbe = (
+  chain: LedgerContext,
+  alias: string,
+  window?: { from: string; to: string },
+): SQL => {
+  const step = sql`(x.step_name is not null and (x.step_kind is null or x.step_kind = 'generic'))`;
+  const busy =
+    window === undefined
+      ? sql`false`
+      : sql`(x.received_at >= ${window.from}::timestamptz and x.received_at < ${window.to}::timestamptz and ${activityOf("x")})`;
+  return sql`select 1 as hit from span x where ${chainFilter("x", chain)} and x.trace_id = ${sql.raw(alias)}.trace_id and (${step} or ${busy})`;
+};
+
+/** The span `x` that carries the HTTP call `alias` (its parent is a model or MCP call): the call is its transport. */
+const carrierProbe = (chain: LedgerContext, alias: string): SQL => {
+  const a = sql.raw(alias);
+  return sql`select 1 as hit from span x where ${chainFilter("x", chain)} and x.trace_id = ${a}.trace_id
+    and x.span_id = ${a}.parent_span_id and ${isTransportCarrierSql("x")}`;
+};
+
+/**
+ * The row `alias` of `span` (already an operation of a group, see `inGroup`) is app traffic: not the
+ * server half of a pair, in a trace with no agent, LLM or tool span received in `window` and no step
+ * span, and (for an HTTP call) not under an MCP call span (its transport).
  */
 function appTraffic(
   chain: LedgerContext,
   alias: string,
-  activityDone = false,
+  window: { from: string; to: string },
 ): SQL {
   const a = sql.raw(alias);
-  const same = sql`x.tenant_id = ${chain.tenantId} and x.project_id = ${chain.projectId} and x.environment_id = ${chain.environmentId} and x.trace_id = ${a}.trace_id`;
-  const activity = activityDone
-    ? sql`x.step_name is not null and (x.step_kind is null or x.step_kind = 'generic')`
-    : sql`x.turn_kind = 'agent' or x.llm_operation is not null or x.tool_name is not null or x.tool_kind is not null
-           or (x.step_name is not null and (x.step_kind is null or x.step_kind = 'generic'))`;
-  return sql`(${a}.app_protocol is not null
-    and (${a}.pair_id is null or ${a}.app_side is distinct from 'server')
-    and not exists (select 1 from span x where ${same} and (${activity}))
-    and not (${a}.app_protocol = 'http' and exists (select 1 from span x where ${same}
-      and x.span_id = ${a}.parent_span_id and ${isTransportCarrierSql("x")})))`;
+  return sql`((${a}.pair_id is null or ${a}.app_side is distinct from 'server')
+    and not exists (${traceProbe(chain, alias, window)})
+    and not (${a}.app_protocol = 'http' and exists (${carrierProbe(chain, alias)})))`;
 }
 
 /** Traces with an agent, LLM or tool span in the window: index I1 only, no heap. */
@@ -118,6 +140,7 @@ export async function listAppCalls(
   query: AppCallsQuery,
 ): Promise<AppCallsPage> {
   const window = windowOf(query);
+  await withoutJit(tx);
   const narrow = and(
     ...spanWindowFilters(chain, window),
     sql`${span.appProtocol} in ('http', 'db', 'mcp')`,
@@ -125,16 +148,22 @@ export async function listAppCalls(
   const rows = groupRows.parse(
     await tx.execute(sql`
       with busy as materialized (${busyTraces(chain, window)}),
-      a as (
-        select distinct on (trace_id, span_id)
-               trace_id, span_id, parent_span_id, service_name, app_protocol, app_host, app_server,
-               app_target_template, app_template_derived, app_access, app_status, app_side,
-               pair_id, started_at, ended_at
+      ids as materialized (
+        select distinct on (trace_id, span_id) id
         from ${span}
         where ${narrow}
           and not exists (select 1 from busy b where b.trace_id = ${span.traceId})
         order by trace_id, span_id, seq desc),
-      f as (select a.* from a where ${appTraffic(chain, "a", true)})
+      f as (
+        select a.service_name, a.app_protocol, a.app_host, a.app_server, a.app_target_template,
+               a.app_template_derived, a.app_access, a.app_status, a.started_at, a.ended_at
+        from ids
+        join ${span} a on a.id = ids.id and ${chainFilter("a", chain)}
+        left join lateral (${traceProbe(chain, "a")} limit 1) step on true
+        left join lateral (
+          ${carrierProbe(chain, "a")} and a.app_protocol = 'http' limit 1) carrier on true
+        where (a.pair_id is null or a.app_side is distinct from 'server')
+          and step.hit is null and carrier.hit is null)
       select f.service_name as service_name, f.app_protocol as protocol, ${hostOf("f")} as host,
              f.app_target_template as target_template,
              coalesce(bool_or(f.app_template_derived), false) as template_derived,
@@ -226,23 +255,27 @@ export async function listAppCallRows(
   if (query.transport !== undefined) {
     return { window, items: [], nextCursor: null };
   }
+  await withoutJit(tx);
   const after =
     query.cursor === undefined ? null : decodeRowsCursor(query.cursor);
-  // Narrow first: the rows of the group in the window, in traces with no agent, LLM or tool span;
-  // then their latest version; then the per-row tests of app traffic; then the page.
-  const narrowed = and(
-    ...spanWindowFilters(chain, window),
-    eq(span.appProtocol, query.protocol),
-    keyIs(sql`${span.serviceName}`, query.serviceName),
-    keyIs(hostOf("span"), query.host),
-    keyIs(sql`${span.appTargetTemplate}`, query.targetTemplate),
-    sql`not exists (select 1 from busy b where b.trace_id = ${span.traceId})`,
-  );
+  // Narrow first: the rows of the group in the window, newest first from the cursor (index range on the
+  // arrival), each one the latest version of its span among those rows. The per-trace tests (no agent,
+  // LLM or tool span in the window, no step) and the per-row tests of app traffic run as index probes on
+  // the rows in order, so the page stops after `limit + 1` rows of app traffic.
+  const inGroup = (alias: string): SQL => {
+    const a = sql.raw(alias);
+    const service = keyIs(sql`${a}.service_name`, query.serviceName);
+    const host = keyIs(hostOf(alias), query.host);
+    const template = keyIs(sql`${a}.app_target_template`, query.targetTemplate);
+    return sql`${chainFilter(alias, chain)}
+      and ${a}.received_at >= ${window.from}::timestamptz and ${a}.received_at < ${window.to}::timestamptz
+      and ${a}.app_protocol = ${query.protocol} and ${service} and ${host} and ${template}`;
+  };
   const keyset =
     after === null
       ? sql`true`
       : keysetAfter(
-          [sql`g.received_at`, sql`g.id`],
+          [sql`s.received_at`, sql`s.id`],
           [sql`${after.time}::timestamptz`, sql`${after.id}`],
           "desc",
         );
@@ -250,14 +283,12 @@ export async function listAppCallRows(
     .array(z.object({ id: z.coerce.number(), received_at: z.string() }))
     .parse(
       await tx.execute(sql`
-        with busy as materialized (${busyTraces(chain, window)}),
-        g as (${latestVersionOf(
-          sql`select * from span where ${narrowed}`,
-          sql`n.id, n.received_at, n.trace_id, n.span_id, n.parent_span_id, n.app_protocol, n.pair_id, n.app_side, n.started_at, n.ended_at`,
-        )})
-        select g.id, g.received_at::text as received_at from g
-        where ${keyset} and ${appTraffic(chain, "g", true)}
-        order by g.received_at desc, g.id desc
+        select s.id, s.received_at::text as received_at from span s
+        where ${inGroup("s")} and ${keyset}
+          and not exists (select 1 from span y where ${inGroup("y")}
+            and y.trace_id = s.trace_id and y.span_id = s.span_id and y.seq > s.seq)
+          and ${appTraffic(chain, "s", window)}
+        order by s.received_at desc, s.id desc
         limit ${query.limit + 1}`),
     );
   // The page order is the query's (arrival in microseconds, then id): a Date only holds milliseconds.
