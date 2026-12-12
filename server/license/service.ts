@@ -72,6 +72,44 @@ export async function readInstanceId(db: Db): Promise<string | null> {
   return row?.id ?? null;
 }
 
+/** True when the environment names a license source: a license key or an explicit license server URL. */
+export function licenseEnvConfigured(): boolean {
+  return (
+    (process.env.CTXFLOW_LICENSE_KEY?.trim() ?? "") !== "" ||
+    (process.env.CTXFLOW_LICENSE_SERVER_URL?.trim() ?? "") !== ""
+  );
+}
+
+/** The snapshot of an instance that never stored a license: no id yet (`""`), no clock reading, no cert. */
+const EMPTY_SNAPSHOT: LicenseSnapshot = {
+  instance: {
+    singleton: true,
+    id: "",
+    maxSeenNow: 0,
+    lockUntil: null,
+    lockOwner: null,
+    createdAt: new Date(0),
+    lastAttemptAt: null,
+    clockSkewSeconds: null,
+  },
+  license: null,
+};
+
+/**
+ * Reads the license state for the hot path. With a license source in the environment, or a stored
+ * cert, it is `loadSnapshot` (the clock reading is raised). With neither it only reads: it creates
+ * no row and writes nothing, and an instance that never stored a license has the empty snapshot.
+ */
+export async function readSnapshot(db: Db): Promise<LicenseSnapshot> {
+  if (licenseEnvConfigured()) return loadSnapshot(db);
+  const [license] = await db.select().from(instanceLicense);
+  if (license !== undefined) {
+    return { instance: await touchInstance(db, nowSeconds()), license };
+  }
+  const [row] = await db.select().from(instance);
+  return row === undefined ? EMPTY_SNAPSHOT : { instance: row, license: null };
+}
+
 /** Reads (and touches) the instance row and the stored license. */
 export async function loadSnapshot(db: Db): Promise<LicenseSnapshot> {
   const row = await touchInstance(db, nowSeconds());

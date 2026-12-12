@@ -89,6 +89,11 @@ export const entitlementsResponseSchema = z.object({
   limits: z.record(z.string(), z.number()),
   /** The cert the plan comes from (or the last org cert, when it expired); null when there is none. */
   license: entitlementLicenseSchema.nullable(),
+  /**
+   * Whether a license source is configured (a license key or server URL in the environment, or a
+   * cert of the instance or of this organization). The UI shows the license page and the plan only then.
+   */
+  licenseSource: z.boolean(),
 });
 
 export type EntitlementsResponse = z.infer<typeof entitlementsResponseSchema>;

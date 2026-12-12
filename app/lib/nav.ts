@@ -140,6 +140,8 @@ export function projectPath(projectId: string, segment: string): string {
 
 export interface LinkNavItem {
   id: string;
+  /** Listed only when the server reports a license source (`licenseSource` of `GET /api/entitlements`). */
+  licenseOnly?: boolean;
   href: string;
   label: string;
   icon: Component;
@@ -160,7 +162,13 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
     label: "All projects",
     icon: FolderKanban,
   },
-  { id: "license", href: "/license", label: "License", icon: ShieldCheck },
+  {
+    id: "license",
+    href: "/license",
+    label: "License",
+    icon: ShieldCheck,
+    licenseOnly: true,
+  },
 ];
 
 /** Account links, in the user menu of the sidebar footer. */

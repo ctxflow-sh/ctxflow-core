@@ -1,5 +1,6 @@
 import { licenseStatusReducedSchema } from "#shared/license";
-import { getLicenseStatus } from "../../license/cache";
+import { dropLicenseCache, getLicenseStatus } from "../../license/cache";
+import { nowSeconds, touchInstance } from "../../license/service";
 
 /**
  * License status of the instance: state, plan, features, `exp`, `sub_end`, `instance_id`, the last
@@ -10,8 +11,16 @@ import { getLicenseStatus } from "../../license/cache";
  */
 export default defineEventHandler(async (event) => {
   const { user } = await requireSession(event);
-  const status = await getLicenseStatus();
-  if (isInstanceAdmin(user)) return { ...status, canManage: true as const };
+  let status = await getLicenseStatus();
+  if (isInstanceAdmin(user)) {
+    // An instance that never stored a license has no id yet: an admin looking at the page creates it.
+    if (status.instanceId === "") {
+      await touchInstance(useDb(), nowSeconds());
+      dropLicenseCache();
+      status = await getLicenseStatus();
+    }
+    return { ...status, canManage: true as const };
+  }
   return {
     ...licenseStatusReducedSchema.parse(status),
     canManage: false as const,

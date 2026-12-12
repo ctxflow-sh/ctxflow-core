@@ -2,7 +2,12 @@ import { envSeconds } from "../utils/env";
 import type { CertPayload, LicenseStatus } from "#shared/license";
 import { activeKeyring } from "./keyring";
 import { syncLicenseInBackground } from "./lifecycle";
-import { loadSnapshot, nowSeconds, statusOf } from "./service";
+import {
+  licenseEnvConfigured,
+  nowSeconds,
+  readSnapshot,
+  statusOf,
+} from "./service";
 import type { LicenseSnapshot } from "./service";
 import { verifyCert } from "./verify";
 
@@ -64,7 +69,7 @@ export async function getLicenseCert(): Promise<{
 }> {
   const ttlMs = envSeconds("CTXFLOW_LICENSE_CACHE_SECONDS", 60) * 1000;
   if (cached === undefined || Date.now() - cached.at >= ttlMs) {
-    const snapshot = await loadSnapshot(useDb());
+    const snapshot = await readSnapshot(useDb());
     const payload = await payloadOf(snapshot);
     cached = { at: Date.now(), snapshot, payload };
     syncLicenseInBackground(snapshot, payload);
@@ -79,4 +84,12 @@ export async function getLicenseCert(): Promise<{
 /** The license status alone (see `getLicenseCert`). */
 export async function getLicenseStatus(): Promise<LicenseStatus> {
   return (await getLicenseCert()).status;
+}
+
+/** True when a license key or server URL is set, the instance holds a cert, or the org does (`orgHasCert`). */
+export async function licenseSourceConfigured(
+  orgHasCert: boolean,
+): Promise<boolean> {
+  if (orgHasCert || licenseEnvConfigured()) return true;
+  return (await getLicenseStatus()).state !== "unlicensed";
 }

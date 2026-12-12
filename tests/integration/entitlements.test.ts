@@ -153,6 +153,7 @@ describe("entitlements over HTTP", () => {
       features: [],
       limits: {},
       license: null,
+      licenseSource: false,
     });
     expect(await entitlements(limited, limitedCookie)).toEqual({
       plan: "free",
@@ -163,6 +164,7 @@ describe("entitlements over HTTP", () => {
         "export.per_day": 3,
       },
       license: null,
+      licenseSource: false,
     });
   });
 
@@ -294,6 +296,7 @@ const FREE: EntitlementsResponse = {
   features: [],
   limits: { "export.per_day": 7 },
   license: null,
+  licenseSource: true,
 };
 const PAID_FEATURES = [{ name: FEATURE, label: "Test paid feature" }];
 
@@ -326,6 +329,7 @@ describe("entitlements with a license cert over HTTP", () => {
         exp: expect.any(Number),
         subEnd: expect.any(Number),
       },
+      licenseSource: true,
     });
   });
 
@@ -363,6 +367,7 @@ describe("entitlements with a license cert over HTTP", () => {
         exp: expect.any(Number),
         subEnd: expect.any(Number),
       },
+      licenseSource: true,
     });
     expect(await licensed(cookieB)).toEqual(FREE);
   });

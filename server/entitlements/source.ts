@@ -131,7 +131,8 @@ export async function grantedEntitlements(
   if (payload !== null && isLive(payload, now, maxSeenNow)) {
     return fromCert(payload, now, maxSeenNow);
   }
-  if (tenantId === null) return null;
+  // No instance row: nothing was ever licensed here, so no org cert can be stored.
+  if (tenantId === null || status.instanceId === "") return null;
   const orgCert = await orgCertOf(tenantId, status.instanceId);
   if (orgCert === null) return null;
   if (isLive(orgCert, now, maxSeenNow))

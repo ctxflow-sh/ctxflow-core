@@ -1,6 +1,7 @@
 import type { EntitlementsResponse } from "#shared/entitlements";
 import { activeFeatures } from "../entitlements/catalog";
 import { getEntitlements } from "../entitlements/resolve";
+import { licenseSourceConfigured } from "../license/cache";
 
 /**
  * What the active organization may use: plan, the paid features that are on (with their
@@ -18,6 +19,7 @@ export default defineEventHandler(
       })),
       limits: { ...ent.limits },
       license: ent.license,
+      licenseSource: await licenseSourceConfigured(ent.license !== null),
     };
   },
 );

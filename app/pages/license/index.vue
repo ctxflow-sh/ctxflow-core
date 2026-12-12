@@ -114,7 +114,7 @@ const refreshOrg = () =>
       @renew="renew"
     />
     <OrgPlanPanel
-      v-if="entitlements"
+      v-if="entitlements?.licenseSource"
       :entitlements="entitlements"
       :can-refresh="canRefreshOrg"
       :busy="busy"
