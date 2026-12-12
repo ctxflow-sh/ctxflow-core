@@ -4,6 +4,100 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- **One wide `span` table.** Ingest writes the ledger and, in the same transaction, one `span` row
+  per received span event, with typed columns for what the span says about itself (conversation,
+  model and tokens, tool, HTTP, database or MCP call, pipeline step, status and confidence of each
+  part, OTLP times with microseconds). Lists live in the child tables `span_document`,
+  `span_artifact_ref`, `span_artifact_pair`, `span_chunk`, `span_link` and `span_event`. Child rows
+  go with their span, so the ledger retention and the end-user erasure need no step of their own.
+  Migrations `0083` to `0091`.
+- **Read-time model.** Every reader narrows first (tenant, environment, window, filters, page) and
+  then applies the rules per trace. Turns, conversations, tool and app calls, pipeline runs,
+  provenance, Health, sources, records and the catalog are computed from `span` when a page asks;
+  no entity table or view holds them. A turn and a pipeline step are traces; conversation and
+  pipeline are marks that a span carries and a step inherits.
+- **`pnpm span:rebuild`.** A command that projects the ledger into `span` and its child tables
+  again, in short batches that run next to ingest. Options: `--environment <id>`, `--project <id>`,
+  `--all`, `--dry-run`, `--batch-size <n>`. A new cursor per chain (`span_rebuild_cursor`) records
+  the projection version; reads report `indexing` (`ready` or `building`) and never project.
+- **Core-owned dialects.** The core reads the OpenTelemetry core and GenAI conventions, OpenInference,
+  OpenLLMetry and Langfuse attributes through one compatibility table per dialect
+  (`server/semconv/dialects`) and one unpacker, into the `ctxflow.*` attributes. A span that
+  carries a `ctxflow.*` attribute never reads a compat row. Semantic conventions synced to `0.5.0a0`.
+- **Cache and reasoning tokens.** Usage carries the cache and reasoning token sub-counts and the
+  provider.
+- **Application calls through `ctxflow.call.*`.** Call failure reads `ctxflow.call.status`; client
+  and server calls pair without a pair id; HTTP target rows skip MCP spans.
+- **Microsecond times.** Span times are returned with microseconds, and a time below 1 ms since the
+  epoch is stored as null.
+- **Local time.** The web app shows times in the viewer's time zone and groups days by the viewer's
+  local day.
+
+### Changed
+
+- **Ingest redacts URLs.** The full URL (`url.full`, `url.original`) is not stored; the core keeps
+  only scheme, host, explicit port and path as standard attributes, never the query, fragment or
+  userinfo.
+- **End-user search, export and erasure** find users sent as `ctxflow.end_user.id` and as the
+  attribute keys of each dialect (migration `0093`). Counts are per turn, and the erase dialog lists
+  the other users of the shared traces.
+- **Pipelines.** A run is resolved per trace; an exception event that carries the run id fails the
+  run, and the run detail links the span.
+- **Knowledge.** A delete with chunk ids is a chunk delete; without ids it is a document delete. A
+  read of a chunk deleted before the read is stale. Live chunks are counted for the current version.
+- **Faster reads.** Trace lists page by a bounded walk or a lateral per trace; Health reads its
+  window in one pass; new partial indexes on `span` serve the conversation, pipeline, step kind,
+  end user and received-time reads (migrations `0086`, `0088`, `0089`, `0090`, `0091`).
+- **Theme.** The web app follows the OS theme (dark stays the fallback).
+- **Scheduled tasks.** `normalize:sweep` is gone; `text:sweep`, `purge:sweep` and `ledger:sweep`
+  remain.
+- **Source cleanup.** Comments, docs and test titles describe the `span` model; two unused fixture
+  scripts and the helper only they used are deleted.
+
+### Removed
+
+- **The normalizer and the derived model.** `server/normalize`, its adapters, the entity tables, the
+  SQL views and the functions that read them are gone (migration `0092`). The `normalize:*` tasks
+  and the observer event model are retired.
+- **The adapter tables.** `adapter` and `adapter_version` are dropped (migration `0094`).
+- **Numeric id URLs.** The old numeric `/conversations/<n>` and `/turns/<n>` URLs are not redirected;
+  they answer 404 like any unknown ref. A bare 32-hex trace id URL still redirects (302) to the
+  earliest turn of that trace.
+
+### Fixed
+
+- A reader keeps the latest version of each span inside its own query.
+- Span times are read at the millisecond floor, and the append failure log is capped.
+- Health counts runs and logical calls at the exact range bounds, and the nested-loop planner flag
+  no longer leaks between concurrent readers.
+- A turn ref of a trace turn appears in failed tool rows; the turn page opens a call by its hashed
+  span ref.
+- The span list cursor is correct on exhausted rounds, and an active conversation uses the end of its
+  carrier spans.
+
+### Upgrade notes
+
+- **Back up first.** Migrations `0092` and `0094` are one way. `0092` drops the normalizer: the
+  derived tables, the views and the SQL functions that read them, and the enum types only they used,
+  with no backfill. `0094` drops `adapter` and `adapter_version` and the trigger function only they
+  used. To go back, restore a backup taken before the migrations. `0091` and `0093` only add an
+  index and replace a function.
+- Migrations `0083` to `0094` apply with the normal flow (`bootstrap-roles`, then `migrate`; the
+  deployment kit runs both on every `up`). The new columns of `span` are null for spans projected
+  before this release.
+- **Rebuild after every instance runs 0.5.0.** An instance of the old code writes rows the old way.
+  Then run `pnpm span:rebuild` from a checkout of this release, with `CTXFLOW_DATABASE_URL` set
+  (it reads `.env`). Without `--all` it rebuilds the chains that are behind their ledger head, were
+  written by another projection version, or have an unfinished run; every chain written before this
+  release has no projection version, so it is re-projected. Use `--dry-run` to list what it would do.
+  Nothing runs it by itself. Reads work while it runs, and may show `indexing: building`.
+  The container image does not include the command.
+- Run `pnpm span:rebuild --all` again after any release that changes the projection code.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added
