@@ -40,9 +40,14 @@ DROP FUNCTION IF EXISTS env_has_pipeline(text,text,text) CASCADE;--> statement-b
 DROP FUNCTION IF EXISTS env_has_s10(text,text,text,text) CASCADE;--> statement-breakpoint
 DROP FUNCTION IF EXISTS item_event_kind(text) CASCADE;--> statement-breakpoint
 DROP FUNCTION IF EXISTS bound_key(text) CASCADE;--> statement-breakpoint
+-- The chain scanner functions belong to ctxflow_chain_scanner (0010, 0019, 0075). The owner role holds that
+-- role with SET but without INHERIT, so only the function owner can drop them where the schema has another
+-- owner (Neon): drop them as that role.
+SET LOCAL ROLE ctxflow_chain_scanner;--> statement-breakpoint
 DROP FUNCTION IF EXISTS ctxflow_pending_chains(integer) CASCADE;--> statement-breakpoint
 DROP FUNCTION IF EXISTS ctxflow_stale_chains(text,integer) CASCADE;--> statement-breakpoint
 DROP FUNCTION IF EXISTS ctxflow_blocked_chains(integer) CASCADE;--> statement-breakpoint
+RESET ROLE;--> statement-breakpoint
 -- Same owner and grants as before (CREATE OR REPLACE keeps them): it runs as its owner.
 GRANT CREATE ON SCHEMA public TO ctxflow_purger;--> statement-breakpoint
 SET LOCAL ROLE ctxflow_purger;--> statement-breakpoint
