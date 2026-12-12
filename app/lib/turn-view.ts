@@ -63,7 +63,7 @@ type CallStatus = "ok" | "failed" | "unknown";
 
 /** One logical call: the client and server spans of a remote call are one row. */
 export interface CallRow {
-  id: number;
+  id: string;
   name: string;
   status: CallStatus;
   /** Milliseconds; null when a span has no times. */
@@ -81,9 +81,9 @@ export interface CallRow {
   tool: boolean;
   chunks: ChunkRow[];
   truncated: boolean;
-  /** MCP server of the call (D19); null for a tool that is no MCP call. */
+  /** MCP server of the call; null for a tool that is no MCP call. */
   serverName: string | null;
-  /** What the tool did, observed (D17); null when no span says (an old chain). */
+  /** What the tool did, observed; null when no span says (an old chain). */
   access: OperationAccess | null;
   /** What the tool said it does; checked against `access`, never obeyed. */
   declaredOperation: DeclaredOperation | null;
@@ -122,16 +122,18 @@ export function nowVersion(l: ContextItemView["lineage"]): string | null {
 
 /**
  * The source moved since the retrieval: the chunk is stale, the source was deleted, or its
- * version now differs from the served one. The detail of a row and the lineage graph say so.
+ * version now differs from the served one (with another content hash, when both are known). The detail of a row and the lineage graph say so.
  */
 export function sourceMoved(r: ChunkRow): boolean {
   const l = r.item.lineage;
   if (l.latest === null) return false;
+  if (l.sourceState === "stale" || l.latest.deleted) return true;
+  // The same content hash is the same source: a new version label alone is no change.
+  const servedHash = r.item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  if (servedHash !== null && servedHash === l.latest.hash) return false;
   return (
-    l.sourceState === "stale" ||
-    l.latest.deleted ||
-    (declaredVersion(l.latest.version) !== null &&
-      declaredVersion(l.latest.version) !== r.versionRaw)
+    declaredVersion(l.latest.version) !== null &&
+    declaredVersion(l.latest.version) !== r.versionRaw
   );
 }
 
@@ -141,6 +143,9 @@ function flagOf(item: ContextItemView): ChunkFlag | null {
   if (l.sourceState === "stale") {
     if (l.sourceReasonCode === "source_deleted" || l.latest?.deleted === true) {
       return { tone: "attention", icon: Trash2, label: "Source deleted" };
+    }
+    if (l.sourceReasonCode === "chunk_deleted") {
+      return { tone: "attention", icon: Trash2, label: "Chunk deleted" };
     }
     const now = nowVersion(l);
     return {
@@ -224,10 +229,13 @@ function durationOf(spans: ToolCallView[]): number | null {
   return Number.isNaN(start) || Number.isNaN(end) ? null : end - start;
 }
 
-/** Failed when any span ended in error; unknown when no span reports a status. */
+/** Failed when a tool row ended in error (a generic retrieval inside the call does not fail it); unknown when no span reports a status. */
 function statusOf(spans: ToolCallView[]): CallStatus {
-  if (spans.some((s) => s.status === "error")) return "failed";
-  return spans.some((s) => s.status !== null) ? "ok" : "unknown";
+  const judged = spans.some((s) => s.tool)
+    ? spans.filter((s) => s.tool)
+    : spans;
+  if (judged.some((s) => s.status === "error")) return "failed";
+  return judged.some((s) => s.status !== null) ? "ok" : "unknown";
 }
 
 /** The row that names a call: tool rows before the others, a named row before an unnamed one, the server side first, then the first. */
@@ -261,10 +269,7 @@ function activityOf(spans: ToolCallView[]): CallActivity {
 export function callRows(turn: TurnDetail): CallRow[] {
   const groups: ToolCallView[][] = [];
   for (const c of turn.toolCalls) {
-    const pair =
-      c.pairId === null
-        ? undefined
-        : groups.find((g) => g[0]?.pairId === c.pairId);
+    const pair = groups.find((g) => g[0]?.callKey === c.callKey);
     if (pair) pair.push(c);
     else groups.push([c]);
   }
@@ -290,8 +295,12 @@ export function callRows(turn: TurnDetail): CallRow[] {
           spans.some((s) => s.kind === "retrieval"),
         chunks: withItems.contextItems.map((item) => chunkRowOf(item)),
         truncated: withItems.contextItemsTruncated,
+        // The server row names itself; a client row that knows no address says "Unknown server".
         serverName:
-          spans.find((s) => s.serverName !== null)?.serverName ?? null,
+          (
+            spans.find((s) => s.side === "server" && s.serverName !== null) ??
+            spans.find((s) => s.serverName !== null)
+          )?.serverName ?? null,
         access: accessOf(spans),
         declaredOperation:
           spans.find((s) => s.declaredOperation !== null)?.declaredOperation ??
@@ -424,7 +433,7 @@ export function formatMs(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
 }
 
-/** The name of a tool for people: the tool without a name is "Unnamed tool" (R5). */
+/** The name of a tool for people: the tool without a name is "Unnamed tool". */
 export function toolLabel(toolName: string): string {
   return toolName === UNNAMED_TOOL ? "Unnamed tool" : toolName;
 }
@@ -445,7 +454,7 @@ function methodTarget(method: string | null, target: string | null): string {
   return [method, target].filter((p) => p !== null).join(" ");
 }
 
-/** Parts of the line of an HTTP call; one with nothing at all reads `HTTP` (AC18). */
+/** Parts of the line of an HTTP call; one with nothing at all reads `HTTP`. */
 function httpParts(op: OperationView): string[] {
   const head = methodTarget(op.method, op.target);
   const host = hostPort(op.host, op.port);

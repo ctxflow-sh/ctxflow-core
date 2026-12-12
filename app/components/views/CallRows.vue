@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Tool calls of a turn in the chunk-row language: `name · duration`, a failed call
+ * Tool calls of a turn in the chunk-row language (M2): `name · duration`, a failed call
  * marked `Failed` in red; a call that went well carries no mark. Where it ran, the error message and the span ids live in the expandable detail.
  */
 import { ChevronRight, Wrench } from "@lucide/vue";
@@ -21,9 +21,9 @@ import {
 
 const props = defineProps<{
   rows: CallRow[];
-  defaultOpen?: number | null;
+  defaultOpen?: string | null;
   /** Input, result and error text of each call by row id; absent where text is not shown. */
-  texts?: TextsOf<Map<number, CallTexts>>;
+  texts?: TextsOf<Map<string, CallTexts>>;
 }>();
 
 /** One text of a call: undefined while loading, null when the texts failed to load. */
@@ -37,18 +37,18 @@ function textOf(
 }
 
 const pathOf = useEnvPathOf();
-const open = ref(new Set<number>());
+const open = ref(new Set<string>());
 const uid = useId();
-const detailId = (id: number): string => `call-detail-${uid}-${id}`;
+const detailId = (id: string): string => `call-detail-${uid}-${id}`;
 
-/** Opens the row of a call id; either span of a client and server pair matches. */
+/** Opens the row of a call by its hashed `spanRef` (`?call=`); either span of a client and server pair matches. */
 watch(
   () => props.defaultOpen,
   async (id) => {
     const row =
       id === null || id === undefined
         ? undefined
-        : props.rows.find((r) => r.spans.some((s) => s.id === id));
+        : props.rows.find((r) => r.spans.some((s) => s.spanRef === id));
     if (row === undefined) return;
     open.value = new Set(open.value).add(row.id);
     if (!import.meta.client) return;
@@ -59,7 +59,7 @@ watch(
   },
   { immediate: true },
 );
-function toggle(id: number): void {
+function toggle(id: string): void {
   const next = new Set(open.value);
   if (next.has(id)) next.delete(id);
   else next.add(id);

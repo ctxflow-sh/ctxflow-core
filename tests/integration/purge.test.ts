@@ -7,8 +7,8 @@ import {
   ingestFixtureInto,
   postTraces,
   sendJson,
+  runTaskUntil,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import type {
@@ -27,8 +27,6 @@ import {
 let admin: postgres.Sql;
 let server: RunningServer;
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   server = await startServer();
@@ -39,7 +37,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-/** Posts one span with an input text, so the environment has `span_text` rows, and waits for the normalizer. */
+/** Posts one span with an input text, so the environment has `span_text` rows. */
 async function ingestText(t: Tenant, spanId: string): Promise<void> {
   const res = await postTraces(server, t.secret, {
     resourceSpans: [
@@ -70,7 +68,6 @@ async function ingestText(t: Tenant, spanId: string): Promise<void> {
     ],
   });
   expect(res.status).toBe(200);
-  await waitNormalized(admin, t);
 }
 
 /**
@@ -134,9 +131,9 @@ async function rowsOf(environmentId: string): Promise<Record<string, number>> {
 describe("purge: delete an environment with data", () => {
   it("hides it at once, purges it after the grace period and leaves the others alone", async () => {
     // E1 and E2 of one project, both with data.
-    const e1 = await ingestFixture(admin, server, "ctxobs", { observe: true });
+    const e1 = await ingestFixture(admin, server, "ctxobs");
     const e2 = await seedEnvironment(admin, e1, "e2");
-    await ingestFixtureInto(admin, server, e2, "ctxobs", { observe: true });
+    await ingestFixtureInto(admin, server, e2, "ctxobs");
     await ingestText(e1, "00f067aa0ba902b7");
     await ingestText(e2, "00f067aa0ba902b8");
     const cookie = await seedSession(admin, e1);
@@ -147,8 +144,8 @@ describe("purge: delete an environment with data", () => {
       "evidence_event",
       "evidence_chain_head",
       "api_key",
-      "turn",
-      "span_projection",
+      "span",
+      "span_document",
       "span_text",
     ]) {
       expect(e1Before[table], table).toBeGreaterThan(0);
@@ -220,15 +217,11 @@ describe("purge: delete an environment with data", () => {
 
     // Past the grace period (the test sets the time; the 7 days are in the database).
     await admin`update environment set deleted_at = now() - interval '8 days' where id = ${e1.environmentId}`;
-    // The sweep runs every minute.
-    const deadline = Date.now() + 150_000;
-    for (;;) {
+    await runTaskUntil(server, "purge:sweep", async () => {
       const [row] = await admin<{ n: number }[]>`
         select count(*)::int as n from environment where id = ${e1.environmentId}`;
-      if (row?.n === 0) break;
-      if (Date.now() > deadline) throw new Error("the purge sweep did not run");
-      await sleep(1000);
-    }
+      return row?.n === 0;
+    });
 
     // Every table is empty for E1, E2 is as it was, and the audit says what happened.
     const e1After = await rowsOf(e1.environmentId);
@@ -273,7 +266,7 @@ describe("purge: delete an environment with data", () => {
   }, 300_000);
 
   it("keeps the app role from writing deleted_at (no grace bypass)", async () => {
-    const t = await ingestFixture(admin, server, "ctxobs", { observe: true });
+    const t = await ingestFixture(admin, server, "ctxobs");
     const app = postgres(inject("appUrl"));
     const asApp = async <T>(
       fn: (tx: postgres.TransactionSql) => Promise<T>,

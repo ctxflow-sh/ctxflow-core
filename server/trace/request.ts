@@ -1,77 +1,70 @@
 import { safeTarget } from "../../shared/operation-access";
-import type { Attributes } from "../normalize/types";
-import { nonEmpty } from "../normalize/values";
+import {
+  CALL_OPERATION,
+  CALL_PROTOCOL,
+  CALL_STATUS_CODE,
+  CALL_TARGET,
+  CALL_TARGET_TEMPLATE,
+  CTXFLOW_TOOL_NAME,
+} from "../semconv/generated";
+import type { Attributes } from "./types";
+import { nonEmpty } from "./values";
 
 /** Longest route or path kept. */
 const MAX_TARGET = 1024;
 const MCP_TOOLS_CALL = "tools/call";
 
-/** The safe facts of an incoming request, as stored on `span_projection`. */
+/**
+ * The safe facts of an incoming request, as stored in the `app_*` columns of `span`. For an MCP
+ * request `appTarget` is the tool of a `tools/call`.
+ */
 export interface RequestFacts {
-  httpMethod: string | null;
-  httpTarget: string | null;
-  httpStatusCode: number | null;
-  mcpMethod: string | null;
-  mcpTool: string | null;
+  appProtocol: "http" | "mcp" | null;
+  appOperation: string | null;
+  appTarget: string | null;
+  appStatusCode: number | null;
 }
 
 const NONE: RequestFacts = {
-  httpMethod: null,
-  httpTarget: null,
-  httpStatusCode: null,
-  mcpMethod: null,
-  mcpTool: null,
+  appProtocol: null,
+  appOperation: null,
+  appTarget: null,
+  appStatusCode: null,
 };
 
-/** Non-empty string attribute of the first key that has one (new key first). */
-function first(attrs: Attributes, ...keys: string[]): string | undefined {
-  for (const key of keys) {
-    const v = nonEmpty(attrs.string(key));
-    if (v !== undefined) return v;
-  }
-  return undefined;
-}
-
-/** Tool of an MCP `tools/call` server span: `gen_ai.tool.name`, else the span name `tools/call <tool>`. */
-function toolOf(spanName: string, attrs: Attributes): string | undefined {
-  const named = first(attrs, "gen_ai.tool.name");
-  if (named !== undefined) return named;
-  const mark = `${MCP_TOOLS_CALL} `;
-  return spanName.startsWith(mark)
-    ? nonEmpty(spanName.slice(mark.length).trim())
-    : undefined;
-}
+const text = (attrs: Attributes, key: string): string | undefined =>
+  nonEmpty(attrs.string(key));
 
 /**
- * What a SERVER span says about the request it serves: the HTTP method, the route template (else
- * the path, query and fragment cut off) and the status code; for an MCP server span the method and,
- * for `tools/call`, the tool. Nothing else is read: no URL with its query, no header, no argument.
- * Other span kinds give nothing.
+ * What a SERVER span says about the request it serves, from the `ctxflow.call.*` attributes: the HTTP method, the
+ * route template (else the path, query and fragment cut off) and the status code; for an MCP server span the method
+ * and, for `tools/call`, the tool (`ctxflow.tool.name`; the span name is never read). Nothing else is read: no URL
+ * with its query, no header, no argument. Other span kinds give nothing.
  */
-export function requestOf(
-  kind: string,
-  spanName: string,
-  attrs: Attributes,
-): RequestFacts {
+export function requestOf(kind: string, attrs: Attributes): RequestFacts {
   if (kind !== "server") return NONE;
-  const mcpMethod = first(attrs, "mcp.method.name");
-  if (mcpMethod !== undefined) {
+  const protocol = text(attrs, CALL_PROTOCOL);
+  const method = text(attrs, CALL_OPERATION);
+  if (protocol === "mcp" && method !== undefined) {
     const tool =
-      mcpMethod === MCP_TOOLS_CALL ? toolOf(spanName, attrs) : undefined;
-    return { ...NONE, mcpMethod, mcpTool: tool ?? null };
+      method === MCP_TOOLS_CALL ? text(attrs, CTXFLOW_TOOL_NAME) : undefined;
+    return {
+      ...NONE,
+      appProtocol: "mcp",
+      appOperation: method,
+      appTarget: tool ?? null,
+    };
   }
-  const method = first(attrs, "http.request.method", "http.method");
-  if (method === undefined) return NONE;
-  const raw = first(attrs, "http.route", "url.path", "http.target");
+  if (protocol !== "http" || method === undefined) return NONE;
+  const raw = text(attrs, CALL_TARGET_TEMPLATE) ?? text(attrs, CALL_TARGET);
   const target = raw === undefined ? undefined : nonEmpty(safeTarget(raw));
-  const code =
-    attrs.number("http.response.status_code") ??
-    attrs.number("http.status_code");
+  const code = attrs.number(CALL_STATUS_CODE);
   return {
     ...NONE,
-    httpMethod: method.toUpperCase().slice(0, 16),
-    httpTarget: target === undefined ? null : target.slice(0, MAX_TARGET),
-    httpStatusCode:
+    appProtocol: "http",
+    appOperation: method.toUpperCase().slice(0, 16),
+    appTarget: target === undefined ? null : target.slice(0, MAX_TARGET),
+    appStatusCode:
       code !== undefined && Number.isInteger(code) && code >= 100 && code <= 599
         ? code
         : null,

@@ -1,8 +1,8 @@
 /**
- * Contract of the calls the read API shows (6-2): the HTTP, database and MCP operations of a turn,
- * the records a tool wrote, and the window every aggregate takes (D18). One definition for the
+ * Contract of the calls the read API shows: the HTTP, database and MCP operations of a turn,
+ * the records a tool wrote, and the window every aggregate takes. One definition for the
  * server and the web: the types are inferred from the schemas. Nothing here carries content: no
- * query, fragment, userinfo, SQL, arguments or results (AC12).
+ * query, fragment, userinfo, SQL, arguments or results.
  */
 import { z } from "zod";
 import type { SpanLink } from "./trace-read";
@@ -23,21 +23,21 @@ export interface OperationView {
    * one line with both; one side alone is "server side, unpaired" or its client twin missing.
    */
   sides: ("client" | "server")[];
-  /** The client and the server span are one call (R3). False for a call seen from one side only. */
+  /** The client and the server span are one call. False for a call seen from one side only. */
   paired: boolean;
-  /** HTTP method, database operation or MCP method (the column is `call_operation.operation`). */
+  /** HTTP method, database operation or MCP method (the `span.app_operation` column). */
   method: string | null;
   scheme: string | null;
   host: string | null;
   port: number | null;
   /** Real path, table or MCP resource, without query or fragment. */
   target: string | null;
-  /** Grouping key of `target`; `templateDerived` says it was guessed from the path (D16). */
+  /** Grouping key of `target`; `templateDerived` says it was guessed from the path. */
   targetTemplate: string | null;
   templateDerived: boolean;
   /** Database system (`db.system.name`). */
   system: string | null;
-  /** MCP server (D19). */
+  /** MCP server. */
   serverName: string | null;
   statusCode: number | null;
   status: "ok" | "error" | null;
@@ -46,7 +46,7 @@ export interface OperationView {
   access: OperationAccess;
   /** What decided `access`; `method` is what the UI shows as "by method". */
   accessBasis: AccessBasis;
-  /** An MCP protocol method (`initialize`, `ping`...): grouped per turn (D12). */
+  /** An MCP protocol method (`initialize`, `ping`...): grouped per turn. */
   protocolCall: boolean;
   /** ISO 8601. */
   startedAt: string;
@@ -57,7 +57,7 @@ export interface OperationView {
   transport: OperationView[];
 }
 
-/** A record a `data.write` declared as written: "wrote <source> · <id> v8" (D6, D7). */
+/** A record a `data.write` declared as written: "wrote <source> · <id> v8". */
 export interface RecordWriteView {
   /** The record as `<source>/<id>` (the id of the source event). */
   sourceId: string;
@@ -115,9 +115,9 @@ export interface ProtocolCalls {
   operations: OperationView[];
 }
 
-/** The HTTP transport of one model call, folded under it (R2). */
+/** The HTTP transport of one model call, folded under it. */
 export interface ModelTransport {
-  /** Span id of the model call (`call_operation.llm_call_ref`). */
+  /** Span id of the model call. */
   llmCallRef: string;
   /** The received span of the model call, for the trace explorer. */
   llmCall: SpanLink;
@@ -125,14 +125,14 @@ export interface ModelTransport {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Window of the aggregates (D18)
+// Window of the aggregates
 // ---------------------------------------------------------------------------------------------
 
 /** Longest window an aggregate takes. The UI defaults to the last 24 hours. */
 const MAX_WINDOW_DAYS = 30;
 export const MAX_WINDOW_MS = MAX_WINDOW_DAYS * 24 * 3_600_000;
 
-/** `from` inclusive and `to` exclusive, both required, at most 30 days apart (AC11). */
+/** `from` inclusive and `to` exclusive, both required, at most 30 days apart. */
 export const windowFields = {
   from: z.iso.datetime({ offset: true }),
   to: z.iso.datetime({ offset: true }),

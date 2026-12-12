@@ -41,7 +41,7 @@ export interface ItemText {
 
 /** Text of a tool call (`ToolCallView.id`): its input, its result and its error message. */
 export interface ToolCallText {
-  toolCallId: number;
+  toolCallId: string;
   input: TextValue;
   output: TextValue;
   error: TextValue;

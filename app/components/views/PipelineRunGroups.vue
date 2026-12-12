@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The grouped run list (7-3 annex): one row per group with its runs, failed runs, runs with inputs not
+ * The grouped run list: one row per group with its runs, failed runs, runs with inputs not
  * through and the start of its newest run. A group opens to its runs. A run can be in several worker groups.
  */
 import { ChevronRight } from "@lucide/vue";

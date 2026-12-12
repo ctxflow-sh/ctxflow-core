@@ -41,6 +41,7 @@ export default defineEventHandler(
     return {
       impact: total,
       blockedBy: found.blocking.map((o) => ({
+        id: o.id,
         organization: o.name,
         members: o.members,
         others: o.others,

@@ -10,12 +10,19 @@ import { GRACE_SECONDS } from "#shared/license";
 import { useEventListener } from "@vueuse/core";
 import type { QuotaUsage, Usage } from "#shared/limits";
 
+/** Moves focus to the main region (an in-page anchor alone would not move it with a client router). */
+function focusMain(): void {
+  document.getElementById("main-content")?.focus();
+}
+
 const session = useSession();
 const { load: loadRole } = useOrgRole();
 // Roles are read after hydration and again whenever the active org changes.
 onMounted(loadRole);
 watch(() => session.value?.session.activeOrganizationId, loadRole);
 
+// The projects first: without a project in the route the shell picks one from them, and the server needs it to render the sidebar.
+await useShellProjects();
 const shell = useShell();
 
 // The license notice is for instance admins only, and not on the license page (it has its own).
@@ -79,12 +86,19 @@ const barEnvironmentId = computed(() =>
 
 <template>
   <SidebarProvider>
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+      data-testid="skip-link"
+      @click.prevent="focusMain"
+      >Skip to content</a
+    >
     <AppSidebar :shell="shell" />
-    <!-- SidebarInset is the page <main>: no nested main. -->
-    <SidebarInset class="min-w-0">
+    <!-- SidebarInset is the page <main> (skip-link target): no nested main. -->
+    <SidebarInset id="main-content" tabindex="-1" class="min-w-0 outline-none">
       <ContextBar
         :organization="shell.organization.value?.name ?? null"
-        :project="shell.project.value ?? null"
+        :project="shell.onProject.value ? (shell.project.value ?? null) : null"
         :projects="shell.projects.value ?? []"
         :environments="shell.environments.value ?? []"
         :environment-id="barEnvironmentId"

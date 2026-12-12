@@ -45,7 +45,6 @@ defineProps<{
           :key="m.signal"
           :data-testid="`unlock-${m.signal}`"
         >
-          <span class="font-mono text-xs">{{ m.signal }}</span>
           {{ m.name }}:
           <span class="text-muted-foreground">{{ m.unlockedBy }}</span>
         </li>

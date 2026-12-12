@@ -60,7 +60,7 @@ withDefaults(
       >
         <span
           class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground"
-          >{{ m.signal }} {{ m.name }}</span
+          >{{ m.name }}</span
         >
         <span class="text-muted-foreground"
           >unlocked by

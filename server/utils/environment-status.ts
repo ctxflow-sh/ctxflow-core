@@ -11,7 +11,8 @@ import {
   type EnvironmentStatus,
 } from "#shared/environment-status";
 import type { ApiKeySummary } from "#shared/tenancy";
-import { apiKey, environment, environmentSignal } from "../db/schema";
+import { signalRows } from "../analytics/metrics";
+import { apiKey, environment } from "../db/schema";
 import { apiKeySummaryColumns, toApiKeySummary } from "./api-key";
 import type { TenantTx } from "./tenant";
 
@@ -27,33 +28,27 @@ function push<T>(map: Map<string, T[]>, id: string, item: T): void {
   else list.push(item);
 }
 
-/** Signals and keys of the project's environments in two queries (`environmentId` narrows to one). */
+/**
+ * Signals and keys of the project's environments (`environmentId` narrows to one). The signals are
+ * the read-time probes of `span` (`signalRows`), one set per environment; the keys are one query.
+ */
 async function readIngestRows(
   tx: TenantTx,
   tenantId: string,
   projectId: string,
+  environmentIds: readonly string[],
   environmentId?: string,
 ): Promise<ProjectIngestRows> {
-  const [signalRows, keyRows] = await Promise.all([
-    tx
-      .select({
-        environmentId: environmentSignal.environmentId,
-        signal: environmentSignal.signal,
-        firstSeen: environmentSignal.firstSeen,
-        lastSeen: environmentSignal.lastSeen,
-        num: environmentSignal.coverageNum,
-        den: environmentSignal.coverageDen,
-      })
-      .from(environmentSignal)
-      .where(
-        and(
-          eq(environmentSignal.tenantId, tenantId),
-          eq(environmentSignal.projectId, projectId),
-          environmentId === undefined
-            ? undefined
-            : eq(environmentSignal.environmentId, environmentId),
-        ),
+  const [signalSets, keyRows] = await Promise.all([
+    Promise.all(
+      environmentIds.map(
+        async (id) =>
+          [
+            id,
+            await signalRows(tx, { tenantId, projectId, environmentId: id }),
+          ] as const,
       ),
+    ),
     tx
       .select({
         environmentId: apiKey.environmentId,
@@ -70,9 +65,7 @@ async function readIngestRows(
         ),
       ),
   ]);
-  const signals = new Map<string, SignalSeen[]>();
-  for (const { environmentId: id, ...seen } of signalRows)
-    push(signals, id, seen);
+  const signals = new Map<string, SignalSeen[]>(signalSets);
   const keys = new Map<string, ApiKeySummary[]>();
   for (const { environmentId: id, ...row } of keyRows)
     push(keys, id, toApiKeySummary(row));
@@ -115,20 +108,24 @@ export async function readEnvironmentStatuses(
     status: EnvironmentStatus;
   }[]
 > {
-  const [envs, rows] = await Promise.all([
-    tx
-      .select()
-      .from(environment)
-      .where(
-        and(
-          eq(environment.tenantId, ctx.tenantId),
-          eq(environment.projectId, projectId),
-          only === undefined ? undefined : eq(environment.id, only),
-        ),
-      )
-      .orderBy(asc(environment.createdAt)),
-    readIngestRows(tx, ctx.tenantId, projectId, only),
-  ]);
+  const envs = await tx
+    .select()
+    .from(environment)
+    .where(
+      and(
+        eq(environment.tenantId, ctx.tenantId),
+        eq(environment.projectId, projectId),
+        only === undefined ? undefined : eq(environment.id, only),
+      ),
+    )
+    .orderBy(asc(environment.createdAt));
+  const rows = await readIngestRows(
+    tx,
+    ctx.tenantId,
+    projectId,
+    envs.map((e) => e.id),
+    only,
+  );
   const now = Date.now();
   return envs.map((env) => ({
     id: env.id,

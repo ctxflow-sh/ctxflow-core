@@ -4,6 +4,7 @@ import {
   getRaw,
   postTraces,
   sendJson,
+  runTaskUntil,
   startServer,
   type RunningServer,
 } from "./harness.ts";
@@ -24,8 +25,6 @@ afterAll(async () => {
 });
 
 const AUTH = "/api/auth";
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 const OTLP = {
   resourceSpans: [
     {
@@ -178,13 +177,14 @@ describe("L3 sole owner with other members", () => {
     );
     const info = (await impact.json()) as {
       blockedBy: {
+        id: string;
         organization: string;
         members: number;
         others: Record<string, number>;
       }[];
     };
     expect(info.blockedBy).toEqual([
-      { organization: "l3", members: 3, others: { viewer: 2 } },
+      { id: t.tenantId, organization: "l3", members: 3, others: { viewer: 2 } },
     ]);
 
     const requested = await requestAccountDelete(owner.cookie);
@@ -247,7 +247,7 @@ async function rowsOfTenant(tenantId: string): Promise<Record<string, number>> {
   return counts;
 }
 
-/** The rows of a tenant that no background job changes (the normalizer adds derived ones). */
+/** The rows of a tenant that no background job changes (background jobs add derived ones). */
 async function stableRows(tenantId: string): Promise<Record<string, number>> {
   const all = await rowsOfTenant(tenantId);
   return Object.fromEntries(
@@ -430,14 +430,11 @@ describe("L5 delete the organization", () => {
     await admin`update organization_deletion set requested_at = now() - interval '8 days' where tenant_id = ${a.tenantId}`;
     await admin`update environment set deleted_at = now() - interval '8 days' where tenant_id = ${a.tenantId}`;
     await admin`update project set deleted_at = now() - interval '8 days' where tenant_id = ${a.tenantId}`;
-    const deadline = Date.now() + 240_000;
-    for (;;) {
+    await runTaskUntil(server, "purge:sweep", async () => {
       const [row] = await admin<{ n: number }[]>`
         select count(*)::int as n from organization where id = ${a.tenantId}`;
-      if (row?.n === 0) break;
-      if (Date.now() > deadline) throw new Error("the purge sweep did not run");
-      await sleep(1000);
-    }
+      return row?.n === 0;
+    });
     const after = await rowsOfTenant(a.tenantId);
     expect(
       Object.values(after).every((n) => n === 0),

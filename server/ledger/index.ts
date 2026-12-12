@@ -8,7 +8,7 @@
  * per UTC day (see `knownContent`), so a prefix cut at a day boundary keeps every remaining span
  * next to its resource and scope.
  */
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   endUserTrace,
@@ -17,6 +17,7 @@ import {
   evidenceEvent,
 } from "../db/schema";
 import { countSpans } from "../limits/usage";
+import { endUserKeys } from "../semconv/dialects";
 import { withTenant, type TenantTx } from "../utils/tenant";
 import {
   canonicalJson,
@@ -98,14 +99,19 @@ const spanAttributesSchema = z.object({
 });
 const stringValueSchema = z.object({ stringValue: z.string() });
 
-/** Attributes that name an end user: the lookup of `end_user_trace` is made from them. */
-const END_USER_KEYS: ReadonlySet<string> = new Set(["user.id", "enduser.id"]);
+/**
+ * Attributes that name an end user: the lookup of `end_user_trace` is made from them. The same set
+ * the projection reads (`ctxflow.end_user.id` and every compat source of it), so search and erase
+ * find exactly the users the readers show. `ctxflow_trace_names_user` (SQL) lists the same keys.
+ */
+const END_USER_KEYS: ReadonlySet<string> = endUserKeys();
+const END_USER_KEY_LIST: readonly string[] = [...END_USER_KEYS];
 /** Longest user id the lookup keeps (the erasure search takes ids up to the same size). */
 const MAX_END_USER_BYTES = 1024;
 
 /**
  * Lookup rows of the spans of a batch: one per (user id, trace), with the first `seq` of the batch
- * that names the user in the trace. Reads only the span attributes `user.id` and `enduser.id`
+ * that names the user in the trace. Reads only the `END_USER_KEYS` span attributes
  * (string values); an empty batch result costs nothing. `firstSeq` is the `seq` of `spans[0]`.
  */
 function endUserRows(
@@ -118,10 +124,7 @@ function endUserRows(
     // Cheap test on the canonical text first: most spans name no user.
     if (
       event.traceId === null ||
-      !(
-        event.canonical.includes('"user.id"') ||
-        event.canonical.includes('"enduser.id"')
-      )
+      !END_USER_KEY_LIST.some((key) => event.canonical.includes(`"${key}"`))
     ) {
       return;
     }
@@ -373,56 +376,6 @@ export function appendSpans(
       return { appended: rows.length, headSeq: seq };
     },
     { projectId: ctx.projectId },
-  );
-}
-
-/** Most spans {@link traceSpanTree} reads of one trace. */
-const MAX_TRACE_SPANS = 50_000;
-
-/** A span of a trace: its parent (`""` for a root) and whether it carries one of the marks. */
-export interface TraceSpanNode {
-  parent: string;
-  marked: boolean;
-}
-
-/**
- * Every span of a trace with its parent, read on `tx` (inside the caller's `withTenant` /
- * `withEnvironment`), by the chain-trace index. A span is `marked` when one of its attributes is
- * a string `key` with one of the `values` of a mark. At most {@link MAX_TRACE_SPANS}.
- */
-export async function traceSpanTree(
-  tx: TenantTx,
-  ctx: LedgerContext,
-  traceId: string,
-  marks: readonly { key: string; values: readonly string[] }[],
-): Promise<Map<string, TraceSpanNode>> {
-  const pairs = marks.flatMap((m) => m.values.map((v) => `${m.key}=${v}`));
-  const rows = await tx
-    .select({
-      spanId: evidenceEvent.spanId,
-      parent: sql<string>`coalesce(${evidenceEvent.payload} -> 'span' ->> 'parentSpanId', '')`,
-      marked: sql<boolean>`exists (select 1
-        from jsonb_array_elements(${evidenceEvent.payload} -> 'span' -> 'attributes') a
-        where (a ->> 'key') || '=' || (a -> 'value' ->> 'stringValue')
-              = any (${sql.param(pairs)}::text[]))`,
-    })
-    .from(evidenceEvent)
-    .where(
-      and(
-        chainFilterEvent(ctx),
-        eq(evidenceEvent.traceId, traceId),
-        eq(evidenceEvent.kind, "span"),
-        isNull(evidenceEvent.redactedAt),
-      ),
-    )
-    .orderBy(asc(evidenceEvent.seq))
-    .limit(MAX_TRACE_SPANS);
-  return new Map(
-    rows.flatMap((r) =>
-      r.spanId === null
-        ? []
-        : [[r.spanId, { parent: r.parent, marked: r.marked }]],
-    ),
   );
 }
 

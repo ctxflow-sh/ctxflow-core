@@ -30,7 +30,7 @@ import {
 const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */
   issueCounts: IssueCounts | null;
-  agents: { id: number; name: string | null; serviceName: string }[];
+  agents: { id: string; name: string | null; serviceName: string }[];
   /** Filters that cannot be applied because their signal is absent (e.g. end user without S2). */
   disabled?: { user?: boolean };
 }>();
@@ -60,7 +60,7 @@ const agentName = computed(() => {
 const rangeLabel = computed(() =>
   rangeText(filters.value.from, filters.value.to),
 );
-/** A bound is a full time (a link from Usage): the inputs then take times (UTC), never a day mixed with a time. */
+/** A bound is a full time (a link from Usage): the inputs then take times (in the viewer's zone), never a day mixed with a time. */
 const timed = computed(
   () => isTimeBound(filters.value.from) || isTimeBound(filters.value.to),
 );
@@ -143,6 +143,7 @@ const BUTTON =
       class="max-md:hidden"
       :active="filters.issue"
       :counts="issueCounts?.byKind ?? null"
+      :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
       :query="route.query"
     />
     <div class="flex flex-wrap items-center gap-2">
@@ -180,6 +181,7 @@ const BUTTON =
                 wrap
                 :active="filters.issue"
                 :counts="issueCounts?.byKind ?? null"
+                :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
                 :query="route.query"
               />
             </div>
@@ -193,7 +195,9 @@ const BUTTON =
                 placeholder="usr_4821"
                 class="h-9 font-mono text-[13px]"
                 :disabled="disabled?.user"
-                :title="disabled?.user ? 'Needs S2 Identity' : undefined"
+                :title="
+                  disabled?.user ? 'Needs the session and user ids' : undefined
+                "
                 data-testid="filter-user"
                 @blur="applyUser"
                 @keydown.enter.prevent="applyUser"
@@ -259,7 +263,9 @@ const BUTTON =
               type="button"
               :class="BUTTON"
               :disabled="disabled?.user"
-              :title="disabled?.user ? 'Needs S2 Identity' : undefined"
+              :title="
+                disabled?.user ? 'Needs the session and user ids' : undefined
+              "
               data-testid="filter-user-button"
             >
               User<ChevronDown class="size-3.5" aria-hidden="true" />

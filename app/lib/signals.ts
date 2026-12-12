@@ -85,7 +85,7 @@ export const SIGNAL_SUBJECT: Record<SignalId, string> = {
 };
 
 /**
- * Groups not-available items by the signal they miss (R4 H10): one group per signal, in signal
+ * Groups not-available items by the signal they miss: one group per signal, in signal
  * order, and an item that misses several signals is in each of them. An item with no missing
  * signal is in no group: it keeps its own explanation.
  */

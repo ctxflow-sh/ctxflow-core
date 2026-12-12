@@ -1,22 +1,19 @@
-import { and, asc, eq, gt, or, sql } from "drizzle-orm";
 import {
   conversationParamsSchema,
   pageQuerySchema,
   type Page,
   type TurnSummary,
 } from "#shared/agent-read";
-import { turn } from "../../../../../db/schema";
-import { conversationIdByRef } from "../../../../../analytics/refs";
+import { conversationFacts } from "../../../../../analytics/conversations";
 import {
   conversationOmissionKinds,
+  countsByKind,
   omissionCountsOf,
-  turnOmissionCounts,
 } from "../../../../../analytics/omissions";
+import { resolveConversationRef } from "../../../../../analytics/refs";
+import { toTurnSummary } from "../../../../../analytics/turns";
 
-const EPOCH = new Date(0);
-const startedKey = sql`coalesce(${turn.startedAt}, ${EPOCH.toISOString()}::timestamptz)`;
-
-/** Turns of a conversation in time order (keyset on started_at, id). */
+/** Turns of a conversation in time order. The cursor is the ref of the last turn of the previous page. */
 export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
   const ctx = await requirePermission(event, { environment: ["read"] });
   const { environmentId, conversationRef } = await getValidatedRouterParams(
@@ -27,52 +24,15 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
     event,
     pageQuerySchema.parse,
   );
-  const after = cursor === undefined ? null : decodeCursor(cursor, false);
   const found = await withEnvironment(ctx, environmentId, async (tx, chain) => {
-    const conversationId = await conversationIdByRef(
-      tx,
-      chain,
-      conversationRef,
+    const key = await resolveConversationRef(tx, chain, conversationRef);
+    if (key === null) return null;
+    const { available } = await conversationOmissionKinds(tx, chain);
+    const facts = (await conversationFacts(tx, chain, [key], available)).get(
+      key,
     );
-    if (conversationId === null) return null;
-    const scope = and(
-      eq(turn.tenantId, chain.tenantId),
-      eq(turn.projectId, chain.projectId),
-      eq(turn.environmentId, chain.environmentId),
-      eq(turn.conversationId, conversationId),
-    );
-    // The page and the signals are independent reads: queued together.
-    const rowsQuery = tx
-      .select()
-      .from(turn)
-      .where(
-        and(
-          scope,
-          after
-            ? or(
-                sql`${startedKey} > ${(after.time ?? EPOCH).toISOString()}::timestamptz`,
-                and(
-                  sql`${startedKey} = ${(after.time ?? EPOCH).toISOString()}::timestamptz`,
-                  gt(turn.id, after.id),
-                ),
-              )
-            : sql`true`,
-        ),
-      )
-      .orderBy(asc(startedKey), asc(turn.id))
-      .limit(limit + 1);
-    const [rows, { available }] = await Promise.all([
-      rowsQuery,
-      conversationOmissionKinds(tx, chain),
-    ]);
-    // Same kinds as the conversation list, so the icons of a conversation add up to its tabs.
-    const counts = await turnOmissionCounts(
-      tx,
-      chain,
-      rows.slice(0, limit).map((r) => r.id),
-      available,
-    );
-    return { rows, counts, available: new Set(available) };
+    if (facts === undefined || facts.turns.length === 0) return null;
+    return { facts, available: new Set(available) };
   });
   if (found === null) {
     throw createError({
@@ -80,18 +40,30 @@ export default defineEventHandler(async (event): Promise<Page<TurnSummary>> => {
       statusMessage: "Conversation not found",
     });
   }
-  const page = found.rows.slice(0, limit);
+  const { facts, available } = found;
+  const start =
+    cursor === undefined
+      ? 0
+      : facts.turns.findIndex((t) => t.ref === cursor) + 1;
+  if (cursor !== undefined && start === 0) {
+    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+  }
+  const page = facts.turns.slice(start, start + limit);
   const last = page.at(-1);
   return {
-    items: page.map((r) =>
+    items: page.map((t, n) =>
       toTurnSummary(
-        r,
-        omissionCountsOf(found.available, found.counts.get(r.id)),
+        t,
+        start + n + 1,
+        omissionCountsOf(
+          available,
+          countsByKind(facts.omissions.get(t.ref) ?? []),
+        ),
       ),
     ),
     nextCursor:
-      found.rows.length > limit && last
-        ? encodeCursor(last.startedAt, last.id)
+      last !== undefined && start + limit < facts.turns.length
+        ? last.ref
         : null,
   };
 });

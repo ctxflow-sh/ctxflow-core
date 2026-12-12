@@ -32,7 +32,6 @@ defineProps<{ signals: StoppedSignal[] }>();
         :code="s.signal"
         :testid="`stopped-info-${s.signal}`"
       >
-        <p class="font-mono text-xs text-muted-foreground">{{ s.signal }}</p>
         <p>
           Not seen for {{ s.daysAgo }} days while turns keep arriving. Check the
           instrumentation of the agent.

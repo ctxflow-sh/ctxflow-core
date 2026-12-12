@@ -2,7 +2,7 @@
 /**
  * One row per chunk delivered to the model: `# · document · chunk N · version · score · source mark`.
  * A record a tool read is a row of the same shape named `<source> · <id>`, with no chunk number
- * and no index row (D9, D17: a record has no index).
+ * and no index row (a record has no index).
  * The reason sentence, the served → now line, the evidence ids and the chunk id live in the
  * expandable detail. An unknown source state is a quiet icon in the row; the detail says why.
  */

@@ -28,7 +28,7 @@ export type EnvironmentState = "empty" | "waiting" | "ready";
 
 /**
  * Context of an environment-scoped data view (`/projects/:id/environments/:environmentId/...`):
- * route ids, the environment, its signals (P8: views say what is missing instead of showing zeros),
+ * route ids, the environment, its signals (views say what is missing instead of showing zeros),
  * the empty / waiting state and the optional `?from=&to=` range. Throws a 404 for an environment
  * that is not in the caller's project.
  */
@@ -56,7 +56,11 @@ export async function useEnvironmentView(
 
   // All the fetches start before the first await: Nuxt loses its context after one in a composable.
   const [
-    { data: environments, error: environmentsError },
+    {
+      data: environments,
+      error: environmentsError,
+      reload: reloadEnvironments,
+    },
     { data: caps, error: capsError, refresh: refreshCaps },
     { data: keys, refresh: refreshKeys },
   ] = await Promise.all([
@@ -67,30 +71,24 @@ export async function useEnvironmentView(
       default: () => [],
     }),
   ]);
+  const notFound = () =>
+    createError({
+      statusCode: 404,
+      statusMessage: "Environment not found",
+      fatal: true,
+    });
   // A missing project or environment is a 404; any other failure is an error the user can retry.
   for (const failure of [environmentsError.value, capsError.value]) {
     if (failure === undefined || failure === null) continue;
-    if (isNotFound(failure)) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: "Environment not found",
-        fatal: true,
-      });
-    }
+    if (isNotFound(failure)) throw notFound();
     throw createError({
       statusCode: errorStatus(failure) ?? 502,
       statusMessage: "Could not load the environment",
       fatal: true,
     });
   }
-  const environment = environments.value?.find((e) => e.id === environmentId);
-  if (environment === undefined) {
-    throw createError({
-      statusCode: 404,
-      statusMessage: "Environment not found",
-      fatal: true,
-    });
-  }
+  const first = environments.value?.find((e) => e.id === environmentId);
+  if (first === undefined) throw notFound();
   if (caps.value === null || caps.value === undefined) {
     throw createError({
       statusCode: 502,
@@ -99,6 +97,10 @@ export async function useEnvironmentView(
     });
   }
   activeEnvironment.set({ projectId, environmentId });
+  // Follows the shared environments key, so a rename (or any refresh) reaches the views at once.
+  const current = computed(
+    () => environments.value?.find((e) => e.id === environmentId) ?? first,
+  );
 
   const capabilities = computed<EnvironmentCapabilities>(
     () =>
@@ -210,7 +212,7 @@ export async function useEnvironmentView(
   }
 
   /**
-   * The range as the `from` and `to` the call views require (D18): both bounds, at most 30 days
+   * The range as the `from` and `to` the call views require: both bounds, at most 30 days
    * apart. A preset ends now; all time, and a custom range that is longer, keep the last 30 days
    * before their end.
    */
@@ -231,7 +233,7 @@ export async function useEnvironmentView(
   });
 
   /**
-   * Says it when `callWindow` cut the range the user asked for (D18): all time, or a custom range
+   * Says it when `callWindow` cut the range the user asked for: all time, or a custom range
    * longer than 30 days (an open end counts as longer). Null when the window is the range.
    */
   const callWindowNote = computed<string | null>(() => {
@@ -255,8 +257,16 @@ export async function useEnvironmentView(
   return {
     projectId,
     environmentId,
-    environment,
-    environmentName: environment.name,
+    /** The environment row, always the latest one of the shared environments key. */
+    get environment() {
+      return current.value;
+    },
+    /** Current name of the environment (changes after a rename). */
+    get environmentName(): string {
+      return current.value.name;
+    },
+    /** Reads the project's environments again into the shared key (after a rename). */
+    reloadEnvironments,
     caps: capabilities,
     state,
     /** API keys of the environment (empty without `apiKey:read`): the gate reads their last 401. */

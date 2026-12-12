@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** P8: the environment never sent a pipeline step, so there is no chain to show; says how to get one. */
+/** The environment never sent a pipeline step, so there is no chain to show; says how to get one. */
 import { DOCS } from "#shared/docs";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 

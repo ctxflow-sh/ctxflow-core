@@ -5,7 +5,7 @@ import type { SpanLink } from "#shared/trace-read";
 export type PathOf = (segment: string) => string;
 
 /** The trace explorer page of a trace (hashed ref). */
-export function traceTo(pathOf: PathOf, traceRef: string): string {
+function traceTo(pathOf: PathOf, traceRef: string): string {
   return pathOf(`traces/${traceRef}`);
 }
 

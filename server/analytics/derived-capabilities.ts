@@ -1,26 +1,19 @@
 /**
  * Capabilities with no S-signal of their own (`DERIVED_CAPABILITIES`): whether the environment has
  * calls, record reads or record writes, and the time of the latest one. Each is one bounded read
- * (`max()` on the index of the call times, or the newest row of its kind) under the caller's tenant
- * transaction. Pure function of the database.
+ * (the newest span of its kind among the newest {@link RECENT_SPANS} spans, so "absent" means "not
+ * seen recently") under the caller's tenant transaction. Pure function of the database.
  */
-import { and, desc, eq, max, sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import {
   DERIVED_CAPABILITIES,
   DERIVED_CAPABILITY_IDS,
   type DerivedCapability,
   type DerivedCapabilityId,
 } from "#shared/capabilities";
-import {
-  callOperation,
-  contextItem,
-  sourceEvent,
-  toolCall,
-  turn,
-} from "../db/schema";
 import type { LedgerContext } from "../ledger";
+import { activityPredicate } from "../trace/sql";
 import type { TenantTx } from "../utils/tenant";
-import { inChain } from "./slice";
 
 /** The result of one read: whether there is a row, and the time of the latest one when it has one. */
 interface Seen {
@@ -28,56 +21,71 @@ interface Seen {
   lastSeen: Date | null;
 }
 
-/** Latest call (HTTP, database or MCP), turn or not. */
-async function callsSeen(tx: TenantTx, chain: LedgerContext): Promise<Seen> {
-  const [row] = await tx
-    .select({ at: max(callOperation.startedAt) })
-    .from(callOperation)
-    .where(and(...inChain(callOperation, chain)));
-  return { present: row?.at != null, lastSeen: row?.at ?? null };
-}
+/** How many of the newest spans a recent-window probe looks at. */
+const RECENT_SPANS = 5000;
 
 /**
- * Newest record item a tool call returned, by the time of the read: the call's start, else the
- * turn's (row ids are new after a replay). The `kind` filter is a literal, not a parameter, so the
- * partial index `context_item_record_idx` serves it.
+ * The newest span of the environment that matches `where` among its newest {@link RECENT_SPANS}
+ * spans (all spans, or only the activity spans when `activityOnly`), and its event time (start,
+ * else end, else receipt). The window is read in receipt order through an index (`span_received_desc_idx`,
+ * `span_activity_received_idx`) and `where` runs over those rows only, so an environment with no
+ * match costs one bounded read, never a scan of the environment. "Absent" therefore means "not
+ * seen in the newest {@link RECENT_SPANS} spans", not "never seen".
  */
-async function recordReadsSeen(
+async function newestSpan(
   tx: TenantTx,
   chain: LedgerContext,
+  where: SQL,
+  activityOnly = false,
 ): Promise<Seen> {
-  const readAt = sql`coalesce(${toolCall.startedAt}, ${turn.startedAt})`;
-  const [row] = await tx
-    .select({ call: toolCall.startedAt, turn: turn.startedAt })
-    .from(contextItem)
-    .innerJoin(toolCall, eq(toolCall.id, contextItem.toolCallId))
-    .innerJoin(turn, eq(turn.id, toolCall.turnId))
-    .where(
-      and(...inChain(contextItem, chain), sql`${contextItem.kind} = 'record'`),
-    )
-    .orderBy(desc(readAt))
-    .limit(1);
+  const [row] = await tx.execute<{ at: string | Date }>(sql`
+    select coalesce(w.started_at, w.ended_at, w.received_at) as at
+    from (
+      select s.id, s.started_at, s.ended_at, s.received_at, s.app_protocol, s.tool_name, s.tool_kind
+      from span s
+      where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+        and s.environment_id = ${chain.environmentId}
+        ${activityOnly ? sql`and ${activityPredicate}` : sql``}
+      order by s.received_at desc limit ${RECENT_SPANS}) w
+    where ${where}
+    order by w.received_at desc limit 1`);
   return row === undefined
-    ? { present: false, lastSeen: null }
-    : { present: true, lastSeen: row.call ?? row.turn };
-}
-
-/** Latest `record` source event (a `data.write` span); the literal `kind` uses `source_event_record_idx`. */
-async function recordWritesSeen(
-  tx: TenantTx,
-  chain: LedgerContext,
-): Promise<Seen> {
-  const [row] = await tx
-    .select({ at: max(sourceEvent.observedAt) })
-    .from(sourceEvent)
-    .where(
-      and(...inChain(sourceEvent, chain), sql`${sourceEvent.kind} = 'record'`),
-    );
-  // `observed_at` is read as text: a Date is made of it here.
-  return row?.at == null
     ? { present: false, lastSeen: null }
     : { present: true, lastSeen: new Date(row.at) };
 }
+
+/** Latest call (HTTP, database or MCP), turn or not, among the newest spans. */
+const callsSeen = (tx: TenantTx, chain: LedgerContext): Promise<Seen> =>
+  newestSpan(tx, chain, sql`w.app_protocol is not null`);
+
+/** Newest tool span that returned a `record` item, among the newest activity spans. */
+const recordReadsSeen = (tx: TenantTx, chain: LedgerContext): Promise<Seen> =>
+  newestSpan(
+    tx,
+    chain,
+    sql`(w.tool_name is not null or w.tool_kind is not null) and exists (
+      select 1 from span_document d where d.span_id = w.id and d.kind = 'record')`,
+    true,
+  );
+
+/** Newest successful `data.write` span that wrote records (`step_kind` index). */
+const recordWritesSeen = async (
+  tx: TenantTx,
+  chain: LedgerContext,
+): Promise<Seen> => {
+  const [row] = await tx.execute<{ at: string | Date }>(sql`
+    select coalesce(s.started_at, s.ended_at, s.received_at) as at
+    from span s
+    where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
+      and s.environment_id = ${chain.environmentId}
+      and s.step_kind = 'data-write' and s.status <> 'error' and exists (
+        select 1 from span_artifact_ref r where r.span_id = s.id
+          and r.artifact_kind = 'record' and r.direction = 'output')
+    order by s.received_at desc limit 1`);
+  return row === undefined
+    ? { present: false, lastSeen: null }
+    : { present: true, lastSeen: new Date(row.at) };
+};
 
 /** Calls, record reads and record writes of the environment, in the order of the catalog. */
 export async function derivedCapabilities(

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The provenance graph (spec 7-3, design 06): artifacts, the steps that made them and the turns that
+ * The provenance graph: artifacts, the steps that made them and the turns that
  * received them, on the shared canvas. Confidence is a stroke (solid declared, dashed matched, dotted
  * not observed) with a label, a state is an icon and a word: never colour alone. The steps list below
  * is the text equivalent and the detail of the selected node sits between. It only shows the graph it

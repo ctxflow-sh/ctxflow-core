@@ -1,5 +1,5 @@
 /**
- * Projection of a `ProvenanceGraph` (7-3) into what the canvas draws: one node model per API node
+ * Projection of a `ProvenanceGraph` into what the canvas draws: one node model per API node
  * (the label is the visible name of `displayName`, never an id), one edge model per API edge, and
  * a pixel layout with one column per step of the chain (sources on the left, the turn on the right).
  * A cycle (a step that outputs the version it takes, as an embed or upsert does) is cut at its back

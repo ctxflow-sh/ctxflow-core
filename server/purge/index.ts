@@ -10,13 +10,16 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   graceEnd,
+  purgeNowStatusSchema,
   restoreStatusSchema,
   type PendingDeletion,
   type PurgeIds,
+  type PurgeNowStatus,
   type PurgeScope,
   type RestoreStatus,
 } from "#shared/purge";
 import { withTenant, type TenantTx } from "../utils/tenant";
+import { kickPurgeSweep } from "./kick";
 
 /** When the physical purge may start for something deleted now. */
 export interface MarkedDeleted {
@@ -32,6 +35,7 @@ const NOT_FOUND = {
 
 const markedRow = z.object({ at: z.coerce.date().nullable() });
 const restoredRow = z.object({ status: restoreStatusSchema });
+const expeditedRow = z.object({ status: purgeNowStatusSchema });
 
 /** The ids the function takes: the project and environment are null when the scope has none. */
 function argsOf(scope: PurgeScope, ids: PurgeIds[PurgeScope]) {
@@ -150,15 +154,76 @@ export function restoreDeleted<S extends PurgeScope>(
   });
 }
 
+/**
+ * `purgeNow` on a transaction where `app.tenant_id` is already set: marks the pending deletion to be purged
+ * now (`ctxflow_expedite_deletion`) and returns its status without throwing. Idempotent.
+ */
+export async function expediteDeletionIn<S extends PurgeScope>(
+  tx: TenantTx,
+  scope: S,
+  ids: PurgeIds[S],
+  expeditedBy: string,
+): Promise<PurgeNowStatus> {
+  const { projectId, environmentId } = argsOf(scope, ids);
+  const [row] = await tx.execute(
+    sql`select ctxflow_expedite_deletion(${scope}, ${ids.tenantId}, ${projectId}, ${environmentId}, ${expeditedBy}) as status`,
+  );
+  return expeditedRow.parse(row).status;
+}
+
+const PURGE_NOW_ERRORS: Record<
+  Exclude<PurgeNowStatus, "expedited">,
+  (scope: PurgeScope) => ReturnType<typeof createError>
+> = {
+  forbidden: RESTORE_ERRORS.forbidden,
+  not_pending: RESTORE_ERRORS.not_pending,
+  parent_deleted: (scope) =>
+    createError({
+      statusCode: 409,
+      statusMessage:
+        scope === "environment"
+          ? "The project of this environment is deleted: delete the project now instead"
+          : "The organization of this project is deleted: delete the organization now instead",
+    }),
+};
+
+/** Throws the HTTP error of a status that is not `expedited`. */
+export function assertExpedited(scope: PurgeScope, status: PurgeNowStatus) {
+  if (status !== "expedited") throw PURGE_NOW_ERRORS[status](scope);
+}
+
+/**
+ * "Delete now": marks a pending deletion to be purged without waiting for the grace period and
+ * starts the sweep (`kickPurgeSweep`); the minute cron picks it up if the kick fails. Irreversible:
+ * a restore answers 409 afterwards. Same ids as `markDeleted`. 404 when not pending, 409 when the
+ * parent is deleted too. The caller checks the role (the roles that may delete; owner for an
+ * organization, checked in the database).
+ */
+export async function purgeNow<S extends PurgeScope>(
+  scope: S,
+  ids: PurgeIds[S],
+  expeditedBy: string,
+): Promise<void> {
+  await withTenant({ tenantId: ids.tenantId }, async (tx) => {
+    assertExpedited(
+      scope,
+      await expediteDeletionIn(tx, scope, ids, expeditedBy),
+    );
+  });
+  kickPurgeSweep();
+}
+
 const pendingRow = z.object({
   id: z.string(),
   name: z.string(),
   deleted_at: z.coerce.date(),
+  purging: z.boolean(),
 });
 
 /**
  * The environments of a project, or the projects of the tenant, in their grace period whose
- * purge has not started: what `restoreDeleted` can bring back.
+ * purge has not started: what `restoreDeleted` can bring back. Also the ones "Delete now" was
+ * confirmed for, flagged `purging`, until they are gone.
  */
 export function listPendingDeletions(
   scope: "environment" | "project",
@@ -167,7 +232,7 @@ export function listPendingDeletions(
 ): Promise<PendingDeletion[]> {
   return withTenant({ tenantId }, async (tx) => {
     const rows = await tx.execute(
-      sql`select id, name, deleted_at from ctxflow_pending_deletions(${scope}, ${tenantId}, ${projectId})`,
+      sql`select id, name, deleted_at, purging from ctxflow_pending_deletions(${scope}, ${tenantId}, ${projectId})`,
     );
     return rows.map((raw) => {
       const row = pendingRow.parse(raw);
@@ -176,6 +241,7 @@ export function listPendingDeletions(
         name: row.name,
         deletedAt: row.deleted_at.toISOString(),
         purgeAfter: graceEnd(row.deleted_at).toISOString(),
+        purging: row.purging,
       };
     });
   });

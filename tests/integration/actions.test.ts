@@ -4,7 +4,6 @@ import {
   getJson,
   postTraces,
   startServer,
-  waitNormalized,
   type RunningServer,
 } from "./harness.ts";
 import {
@@ -107,7 +106,7 @@ function remoteTurn(
       kind: 1,
       from: 0,
       to: 9_000,
-      attrs: identity,
+      attrs: { ...identity, "ctxflow.agent.operation": "invoke" },
     },
   ];
   calls.forEach((c, i) => {
@@ -122,7 +121,8 @@ function remoteTurn(
         to: 1_000 * (i + 1) + 800,
         attrs: {
           ...identity,
-          "tool.name": c.tool,
+          "ctxflow.tool.name": c.tool,
+          "ctxflow.tool.kind": "tool",
           "ctxflow.tool.status": c.status,
         },
       },
@@ -133,7 +133,11 @@ function remoteTurn(
         kind: 2,
         from: 1_000 * (i + 1) + 100,
         to: 1_000 * (i + 1) + 700,
-        attrs: { "tool.name": c.tool, "ctxflow.action.status": c.status },
+        attrs: {
+          "ctxflow.tool.name": c.tool,
+          "ctxflow.tool.kind": "tool",
+          "ctxflow.action.status": c.status,
+        },
       },
     );
   });
@@ -173,7 +177,11 @@ function localTurn(n: number, hour: number, userId: string, session: string) {
         kind: 1,
         from: 1_000,
         to: 2_000,
-        attrs: { "openinference.span.kind": "TOOL", "tool.name": "lookup" },
+        attrs: {
+          "openinference.span.kind": "TOOL",
+          "ctxflow.tool.name": "lookup",
+          "ctxflow.tool.kind": "tool",
+        },
       },
     ],
   );
@@ -188,7 +196,8 @@ async function ingest(t: Tenant, bodies: unknown[]): Promise<void> {
   for (const body of bodies) {
     expect((await postTraces(server, t.secret, body)).status).toBe(200);
   }
-  await waitNormalized(admin, t);
+  // Windows read the arrival of a span: make it the event time, as for spans that arrive as they end.
+  await admin`update span set received_at = coalesce(started_at, received_at) where environment_id = ${t.environmentId}`;
 }
 
 /** GET as `cookie`; the status and the JSON body (no throw on a non-2xx). */
@@ -221,10 +230,17 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       // no user: 1 remote call at hour 2
       remoteTurn(3, 2, nobody, [{ tool: "search_docs", status: "OK" }]),
     ]);
+    // Another service name: agents are named by their service, so tenant B has an agent A lacks.
+    const ofB = (body: unknown): unknown =>
+      JSON.parse(
+        JSON.stringify(body).replaceAll('"act-agent"', '"act-agent-b"'),
+      );
     await ingest(b, [
-      remoteTurn(5, 0, { "user.id": "mallory", "session.id": "m" }, [
-        { tool: "x", status: "OK" },
-      ]),
+      ofB(
+        remoteTurn(5, 0, { "user.id": "mallory", "session.id": "m" }, [
+          { tool: "x", status: "OK" },
+        ]),
+      ),
     ]);
     // Same tenant and project, other environments: one with another user, one with no identity.
     staging = await seedEnvironment(admin, a, "staging");
@@ -334,7 +350,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     ]);
     const [first] = aliceCalls.items;
     expect(first?.sides).toEqual(["client"]);
-    expect(first?.conversationId).not.toBeNull();
+    expect(first?.conversationRef).not.toBeNull();
     expect(aliceCalls.items[2]?.sides).toEqual(["client", "server"]);
 
     const pageOne = await getJson<ActionCallPage>(
@@ -359,7 +375,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       ["search_docs", null],
     ]);
 
-    // `from` is inclusive and `to` exclusive on the event time of the turn: hours 1 and 2 only.
+    // `from` is inclusive and `to` exclusive on the arrival of the span: hours 1 and 2 only.
     const from = new Date(Number(T0 + HOUR)).toISOString();
     const to = new Date(Number(T0 + 3n * HOUR)).toISOString();
     const ranged = await getJson<ActionUsersPage>(
@@ -393,14 +409,15 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     }
     // An agent of another tenant is a 404, not an empty page.
     const [agentOfB] = await admin<
-      { id: number }[]
-    >`select id::int from agent where environment_id = ${b.environmentId}`;
+      { id: string }[]
+    >`select coalesce(agent_name, agent_key) as id from span where environment_id = ${b.environmentId} and turn_kind = 'agent' and coalesce(agent_name, agent_key) is not null limit 1`;
     expect(agentOfB).toBeDefined();
+    const agentParam = encodeURIComponent(agentOfB?.id ?? "");
     expect(
-      (await get(cookieA, `${base(a)}/users?agent=${agentOfB?.id}`)).status,
+      (await get(cookieA, `${base(a)}/users?agent=${agentParam}`)).status,
     ).toBe(404);
     expect(
-      (await get(cookieA, `${base(a)}/calls?agent=${agentOfB?.id}`)).status,
+      (await get(cookieA, `${base(a)}/calls?agent=${agentParam}`)).status,
     ).toBe(404);
   });
 
@@ -439,7 +456,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     );
     expect(users.items).toEqual([]);
     expect(users.unattributed).toBeNull();
-    expect(users.unavailable).toContain("S2");
+    expect(users.unavailable).toContain("Identity");
     expect(users.unavailable).toContain("session.id");
     for (const q of ["user=x", "unattributed=true"]) {
       const calls = await getJson<ActionCallPage>(
@@ -447,7 +464,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
         cookieA,
         `${base(anonymous)}/calls?${q}`,
       );
-      expect(calls.unavailable).toContain("S2");
+      expect(calls.unavailable).toContain("Identity");
     }
     // Without a user filter the calls only need S3.
     const all = await getJson<ActionCallPage>(

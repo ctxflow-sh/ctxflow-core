@@ -1,74 +1,83 @@
 /**
- * Pipeline runs (7-3): the list, the detail of one run with its steps, and the step context of a turn.
- * A run is a `pipeline` the application declared or the steps of a trace with none (view
- * `pipeline_run_list`). Reads derived tables only; holds no content. Every query pins the chain key.
+ * Pipeline runs: the list, the detail of one run with its steps, and the step context of a turn.
+ * A run is a `pipeline_ref` value: its carriers are the spans that hold it, a step is a carrier with
+ * `step_name` (see `STEP_SQL`). Everything is read from `span` and its child tables, narrowing first
+ * (the page of runs of a window, then the carriers of those runs) and computing after. Holds no
+ * content. Every query pins the chain key.
  */
-import { and, inArray, sql, type SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { TurnStepContext } from "#shared/agent-read";
+import type { OperationView } from "#shared/call-operations";
 import {
+  MAX_FACET_VALUES,
   MAX_RUN_CHILDREN,
+  MAX_RUN_GROUPS,
   MAX_RUN_STEPS,
   MAX_STEP_CALLS,
   MAX_STEP_NOT_THROUGH,
   RUN_STEP_NAMES_SHOWN,
-  type ArtifactCount,
   type NotThroughInput,
-  MAX_FACET_VALUES,
-  MAX_RUN_GROUPS,
   type PipelineFacets,
   type PipelineGroupBy,
   type PipelineGroupPage,
   type PipelineRunDetail,
+  type PipelineRunError,
   type PipelineRunGroup,
   type PipelineRunPage,
   type PipelineRunSummary,
   type PipelinesQuery,
   type StepView,
 } from "#shared/pipelines";
-import { callOperation } from "../db/schema";
 import type { LedgerContext } from "../ledger";
+import { spanLinkOf } from "../trace/refs";
+import { chainFilter } from "../trace/sql";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
-import { spanLinkOf, traceRefOf } from "../trace/refs";
 import type { TenantTx } from "../utils/tenant";
-import { inList } from "./display-facts";
+import { turnRefOf } from "./refs";
+import {
+  runErrorsOf,
+  runOfSpans,
+  runsWithErrorEvents,
+  tracesOfRunsSql,
+  withRun,
+} from "./run-traces";
+import { readOperationViews } from "./turn-operations";
+import {
+  candidatesOf,
+  declaredOfStep,
+  edgeFacts,
+  inList,
+  lineageStepOf,
+  loadStepArtifacts,
+  notThroughOf,
+  LATEST_ONLY,
+  STEP_SQL,
+  stepRow,
+  stepRowsOf,
+  supersededSteps,
+  type LineageStep,
+  type NotThrough,
+  type StepArtifacts,
+  type StepRow,
+} from "./step-lineage";
+import {
+  labelTraces,
+  MAX_TRACES_PER_LOAD,
+  type LabeledTrace,
+} from "./trace-labels";
 import { withoutJit } from "./lineage";
-import { inChain } from "./slice";
-import { operationViews } from "./turn-operations";
 
-const runRows = z.array(
-  z.object({
-    run_ref: z.string(),
-    kind: z.enum(["declared", "trace"]),
-    name: z.string().nullable(),
-    parent_ref: z.string().nullable(),
-    parent_name: z.string().nullable(),
-    started_at: z.string(),
-    started_at_iso: z.string(),
-    ended_at: z.string().nullable(),
-    open: z.boolean(),
-    status: z.enum(["ok", "failed"]),
-    step_count: z.number(),
-    failed_steps: z.number(),
-    trace_count: z.number(),
-    not_through: z.number(),
-  }),
-);
+/** Most runs a grouped list reads (newest first); a longer window is cut and `groupsTruncated` says so. */
+const MAX_GROUP_RUNS = 2000;
+/** Runs one carrier read covers. */
+const RUNS_PER_READ = 200;
+/** Rounds of a list with a filter that needs the exact status of each run, before it hands back a short page. */
+const MAX_LIST_ROUNDS = 8;
+/** Most traces whose turns a run detail labels (the rest of its steps list no turns). */
+const MAX_LABELED_TRACES = 500;
 
-/** `<alias>.tenant_id = ... and project_id = ... and environment_id = ...`: the chain key of a table of the statement. */
-export function chainSql(alias: string, chain: LedgerContext): SQL {
-  const a = sql.raw(alias);
-  return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
-}
-
-/** `array[1, null, 3]::bigint[]` of ids, null for an unknown version, as parameters. */
-export const arraySql = (values: readonly (number | null)[]): SQL =>
-  sql`array[${sql.join(
-    values.map((v) => (v === null ? sql`null::bigint` : sql`${v}::bigint`)),
-    sql`, `,
-  )}]::bigint[]`;
-
-/** True when the environment has at least one step: a client with none is not instrumented (P8). */
+/** True when the environment has a pipeline run or a span that names an artifact (`ingest.*` included): a client with none is not instrumented. */
 export async function isInstrumented(
   tx: TenantTx,
   chain: LedgerContext,
@@ -77,118 +86,257 @@ export async function isInstrumented(
     .array(z.object({ found: z.boolean() }))
     .parse(
       await tx.execute(
-        sql`select exists (select 1 from step s where ${chainSql("s", chain)}) as found`,
+        sql`select (exists (select 1 from span where ${chainFilter("span", chain)} and pipeline_ref is not null) or exists (select 1 from span_artifact_ref r where ${chainFilter("r", chain)})) as found`,
       ),
     );
   return rows[0]?.found === true;
 }
 
-const RUN_COLUMNS = sql`p.run_ref, p.kind, p.name, p.parent_ref, p.parent_name, p.started_at::text as started_at,
-  to_char(p.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as started_at_iso,
-  to_char(p.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as ended_at,
-  p.open, p.status, p.step_count::int as step_count, p.failed_steps::int as failed_steps,
-  p.trace_count::int as trace_count,
-  (coalesce(d.n, 0) + coalesce(t.n, 0))::int as not_through`;
+const smallest = (values: readonly (string | null)[]): string | null =>
+  values.reduce<string | null>((a, b) => {
+    if (b === null) return a;
+    return a === null || b < a ? b : a;
+  }, null);
 
-/**
- * The runs `page` selects (rows of `pipeline_run_list` as `r`, already filtered and limited) with the
- * inputs of their failed steps that did not get through (7-4, `step_omission`): one aggregate per kind of
- * run, left-joined, over the steps of the page only. A declared run joins by pipeline, a run of a
- * trace by trace; no run has a subquery of its own. `order` is the order of the output.
- */
-function runsWithNotThrough(
-  chain: LedgerContext,
-  page: SQL,
-  order: SQL,
-  columns: SQL = RUN_COLUMNS,
-): SQL {
-  const entry = sql`count(distinct o.input_artifact_id::text || ':' || coalesce(o.input_version_id::text, ''))::int`;
-  return sql`
-    with p as materialized (${page})
-    select ${columns}
-    from p
-    left join (
-      select o.pipeline_id, ${entry} as n
-      from step_omission o
-      where ${chainSql("o", chain)} and o.pipeline_id in (select pipeline_id from p where failed_steps > 0)
-      group by o.pipeline_id) d on d.pipeline_id = p.pipeline_id
-    left join (
-      select o.trace_ref, ${entry} as n
-      from step_omission o
-      where ${chainSql("o", chain)} and o.pipeline_id is null
-        and o.trace_ref in (select trace_ref from p where failed_steps > 0)
-      group by o.trace_ref) t on t.trace_ref = p.trace_ref
-    order by ${order}`;
+/** What the carriers of one run say about it, before the lineage rules. */
+interface RunFacts {
+  ref: string;
+  name: string | null;
+  parentRef: string | null;
+  startedText: string | null;
+  startedIso: string | null;
+  endedIso: string | null;
+  open: boolean;
+  traceCount: number;
+  steps: StepRow[];
+  /** Steps and lineage spans (`ingest.*`, `data.write`): what decides the status of the run. */
+  units: StepRow[];
 }
 
-/** Distinct step names of each run by first start, at most `RUN_STEP_NAMES_SHOWN`, and how many there are. */
-export async function stepNamesOf(
-  tx: TenantTx,
-  chain: LedgerContext,
-  refs: readonly string[],
-): Promise<Map<string, { names: string[]; count: number }>> {
-  const out = new Map<string, { names: string[]; count: number }>();
-  if (refs.length === 0) return out;
-  const rows = z
-    .array(z.object({ run_ref: z.string(), name: z.string() }))
-    .parse(
-      await tx.execute(sql`
-        select coalesce(p.ref, s.trace_ref) as run_ref, s.name
-        from step s
-        left join pipeline p on p.tenant_id = s.tenant_id and p.project_id = s.project_id
-                            and p.environment_id = s.environment_id and p.id = s.pipeline_id
-        where ${chainSql("s", chain)}
-          and (p.ref in ${inList(refs)} or (s.pipeline_id is null and s.trace_ref in ${inList(refs)}))
-        group by 1, 2
-        order by min(s.started_at), s.name`),
-    );
+/** The run `ref` of each carrier row: the carriers grouped by `pipeline_ref`. */
+function factsOf(rows: readonly StepRow[]): Map<string, RunFacts> {
+  const by = new Map<string, StepRow[]>();
   for (const r of rows) {
-    const known = out.get(r.run_ref) ?? { names: [], count: 0 };
-    if (known.names.length < RUN_STEP_NAMES_SHOWN) known.names.push(r.name);
-    known.count += 1;
-    out.set(r.run_ref, known);
+    if (r.pipeline_ref === null) continue;
+    by.set(r.pipeline_ref, [...(by.get(r.pipeline_ref) ?? []), r]);
+  }
+  const out = new Map<string, RunFacts>();
+  for (const [ref, carriers] of by) {
+    const steps = carriers
+      .filter((c) => c.is_step)
+      .sort(
+        (a, b) =>
+          (a.started_text ?? "").localeCompare(b.started_text ?? "", "en") ||
+          a.span_id.localeCompare(b.span_id, "en"),
+      );
+    const timed = carriers.filter((c) => c.started_text !== null);
+    const first = timed.reduce<StepRow | null>(
+      (a, c) => (a === null || c.started_text! < a.started_text! ? c : a),
+      null,
+    );
+    const ended = carriers.filter((c) => c.ended_text !== null);
+    const last = ended.reduce<StepRow | null>(
+      (a, c) => (a === null || c.ended_text! > a.ended_text! ? c : a),
+      null,
+    );
+    const parent = smallest(carriers.map((c) => c.pipeline_parent_ref));
+    out.set(ref, {
+      ref,
+      name: smallest(carriers.map((c) => c.pipeline_name)),
+      parentRef: parent === ref ? null : parent,
+      startedText: first?.started_text ?? null,
+      startedIso: first?.started_iso ?? null,
+      endedIso: last?.ended_iso ?? null,
+      open: steps.some((s) => s.ended_text === null),
+      traceCount: new Set(carriers.map((c) => c.trace_id)).size,
+      steps,
+      units: carriers.filter((c) => c.is_step || c.step_kind !== null),
+    });
   }
   return out;
 }
 
-function summaryOf(
+/**
+ * The lineage spans (`ingest.*`, `data.write`) of the traces of the runs `refs` that carry no run
+ * mark (a worker's spans), by the run each belongs to. They decide the status of the run like the
+ * marked ones do. Narrow first (the traces of the runs, `span_pipeline_idx`), then label.
+ */
+async function unmarkedUnitsOf(
+  tx: TenantTx,
   chain: LedgerContext,
-  r: z.infer<typeof runRows>[number],
-  names: Map<string, { names: string[]; count: number }>,
-): PipelineRunSummary {
-  const step = names.get(r.run_ref);
+  refs: readonly string[],
+): Promise<Map<string, StepRow[]>> {
+  const out = new Map<string, StepRow[]>();
+  const rows = z.array(stepRow).parse(
+    await tx.execute(
+      stepRowsOf(
+        chain,
+        sql`trace_id in (${tracesOfRunsSql(chain, refs)})
+          and pipeline_ref is null and step_kind is not null and ${LATEST_ONLY}`,
+      ),
+    ),
+  );
+  if (rows.length === 0) return out;
+  const ofRun = await runOfSpans(tx, chain, [
+    ...new Set(rows.map((r) => r.trace_id)),
+  ]);
+  for (const r of withRun(rows, ofRun)) {
+    // The run is the row's own, so that the retry rule (same run, same step) can take it over.
+    if (r.pipeline_ref !== null) {
+      out.set(r.pipeline_ref, [...(out.get(r.pipeline_ref) ?? []), r]);
+    }
+  }
+  return out;
+}
+
+/** A run with the figures the lineage rules give it. */
+interface RunRow extends RunFacts {
+  parentName: string | null;
+  status: "ok" | "failed";
+  failedSteps: number;
+  /** Errors raised in the run outside a step: they fail the run and no later attempt takes them over. */
+  runErrors: PipelineRunError[];
+  notThrough: number;
+  stepNames: string[];
+  stepNameCount: number;
+  workers: string[];
+  lineage: LineageStep[];
+  artifacts: ReadonlyMap<number, StepArtifacts>;
+  superseded: ReadonlySet<number>;
+  notThroughBy: ReadonlyMap<number, NotThrough[]>;
+}
+
+/**
+ * The runs `refs` with their steps, status, failures and inputs not through: the carriers of those
+ * runs (latest versions, by index `span_pipeline_idx`), then the artifacts of the failed steps and
+ * of the steps that may have taken them over. `refs` is a page already narrowed.
+ */
+async function readRunRows(
+  tx: TenantTx,
+  chain: LedgerContext,
+  refs: readonly string[],
+): Promise<Map<string, RunRow>> {
+  const out = new Map<string, RunRow>();
+  if (refs.length === 0) return out;
+  const facts = new Map<string, RunFacts>();
+  for (let i = 0; i < refs.length; i += RUNS_PER_READ) {
+    const chunk = refs.slice(i, i + RUNS_PER_READ);
+    const rows = z
+      .array(stepRow)
+      .parse(
+        await tx.execute(
+          stepRowsOf(
+            chain,
+            sql`pipeline_ref in ${inList(chunk)} and ${LATEST_ONLY}`,
+          ),
+        ),
+      );
+    const chunkFacts = factsOf(rows);
+    for (const [ref, units] of await unmarkedUnitsOf(tx, chain, chunk)) {
+      chunkFacts.get(ref)?.units.push(...units);
+    }
+    for (const [ref, f] of chunkFacts) facts.set(ref, f);
+  }
+  const allSteps = [...facts.values()].flatMap((f) =>
+    f.steps.map(lineageStepOf),
+  );
+  const allUnits = [...facts.values()].flatMap((f) =>
+    f.units.map(lineageStepOf),
+  );
+  const need = candidatesOf(allUnits);
+  const artifacts =
+    need.length === 0 ? new Map() : await loadStepArtifacts(tx, chain, need);
+  const superseded = supersededSteps(allUnits, artifacts);
+  const notThrough = notThroughOf(allSteps, artifacts, superseded);
+  const runErrors = await runErrorsOf(tx, chain, [...facts.keys()]);
+  const parentNames = await runNames(
+    tx,
+    chain,
+    [...facts.values()].flatMap((f) =>
+      f.parentRef === null ? [] : [f.parentRef],
+    ),
+  );
+  for (const f of facts.values()) {
+    const lineage = f.steps.map(lineageStepOf);
+    const failed = f.units
+      .map(lineageStepOf)
+      .filter((s) => s.status === "failed" && !superseded.has(s.rowId));
+    const names = [...new Set(f.steps.map((s) => s.step_name))];
+    const errors = runErrors.get(f.ref) ?? [];
+    out.set(f.ref, {
+      ...f,
+      parentName:
+        f.parentRef === null ? null : (parentNames.get(f.parentRef) ?? null),
+      status: failed.length > 0 || errors.length > 0 ? "failed" : "ok",
+      failedSteps: failed.length,
+      runErrors: errors,
+      notThrough: new Set(
+        lineage.flatMap((s) =>
+          (notThrough.get(s.rowId) ?? []).map(
+            (n) => `${n.kind}\0${n.ref}\0${n.versionKey}`,
+          ),
+        ),
+      ).size,
+      stepNames: names.slice(0, RUN_STEP_NAMES_SHOWN),
+      stepNameCount: names.length,
+      workers: [...new Set(f.steps.map((s) => s.service_name ?? ""))],
+      lineage,
+      artifacts,
+      superseded,
+      notThroughBy: notThrough,
+    });
+  }
+  return out;
+}
+
+/** The names of the runs `refs`: the smallest name any of their carriers gives. One probe of `span_pipeline_idx` per run. */
+async function runNames(
+  tx: TenantTx,
+  chain: LedgerContext,
+  refs: readonly string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (refs.length === 0) return out;
+  const rows = z
+    .array(z.object({ pipeline_ref: z.string(), name: z.string() }))
+    .parse(
+      await tx.execute(sql`
+        select pipeline_ref, min(pipeline_name) as name from span
+        where ${chainFilter("span", chain)} and pipeline_ref in ${inList([...new Set(refs)])}
+          and pipeline_name is not null
+        group by pipeline_ref`),
+    );
+  for (const r of rows) out.set(r.pipeline_ref, r.name);
+  return out;
+}
+
+function summaryOf(r: RunRow): PipelineRunSummary {
   return {
-    ref: r.run_ref,
-    kind: r.kind,
-    // The ref of a run of a trace is the raw trace id.
-    traceRef:
-      r.kind === "trace" ? traceRefOf(chain.environmentId, r.run_ref) : null,
+    ref: r.ref,
     name: r.name,
-    parentRef: r.parent_ref,
-    parentName: r.parent_name,
-    startedAt: r.started_at_iso,
-    endedAt: r.ended_at,
+    parentRef: r.parentRef,
+    parentName: r.parentName,
+    startedAt: r.startedIso ?? "",
+    endedAt: r.endedIso,
     open: r.open,
     status: r.status,
-    stepCount: r.step_count,
-    failedSteps: r.failed_steps,
-    traceCount: r.trace_count,
-    stepNames: step?.names ?? [],
-    stepNameCount: step?.count ?? 0,
-    notThrough: r.not_through,
+    stepCount: r.steps.length,
+    failedSteps: r.failedSteps,
+    traceCount: r.traceCount,
+    stepNames: r.stepNames,
+    stepNameCount: r.stepNameCount,
+    notThrough: r.notThrough,
   };
 }
 
-/** A run ref: the 22 base64url characters of `pipeline.ref`, or the 32 hex characters of a trace id. */
-const RUN_REF = /^(?:[A-Za-z0-9_-]{22}|[0-9a-f]{32})$/;
-
-/** Keyset position of a page of runs: the exact start time (text, microseconds) and the ref of the last one. */
+/** Keyset position of a page of runs: the order time (text, microseconds) and the ref of the last one. */
 function decodeRunCursor(cursor: string): { startedAt: string; ref: string } {
   const [startedAt, ref] = decodeJsonCursor(cursor);
   if (
     typeof startedAt !== "string" ||
     typeof ref !== "string" ||
-    !RUN_REF.test(ref) ||
+    ref === "" ||
+    ref.length > 400 ||
     !validCursorTime(startedAt)
   ) {
     throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
@@ -196,21 +344,20 @@ function decodeRunCursor(cursor: string): { startedAt: string; ref: string } {
   return { startedAt, ref };
 }
 
+/** The cursor text of a keyset position, `null` when there is no next page. */
+function encodeRunCursor(
+  at: { startedAt: string; ref: string } | null,
+): string | null {
+  if (at === null) return null;
+  return Buffer.from(JSON.stringify([at.startedAt, at.ref])).toString(
+    "base64url",
+  );
+}
+
 /** `%` and `_` of user text are plain characters in a `like` pattern. */
 const likeOf = (text: string): string => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
-/**
- * The run `r` (a row of `pipeline_run_list`) has a step with `cond` (a condition on `s`). Two hashed
- * sub-selects by run key, never a join by `or`: a declared run is its pipeline's steps, a run of a trace its trace's.
- */
-function hasStep(chain: LedgerContext, cond: SQL): SQL {
-  return sql`(r.pipeline_id in (select s.pipeline_id from step s where ${chainSql("s", chain)}
-                                  and s.pipeline_id is not null and ${cond})
-      or (r.pipeline_id is null and r.trace_ref in (select s.trace_ref from step s where ${chainSql("s", chain)}
-                                  and s.pipeline_id is null and ${cond})))`;
-}
-
-/** The UTC day `YYYY-MM-DD` of a group key, or a 400. */
+/** The day `YYYY-MM-DD` of a group key, or a 400. */
 function validDay(key: string): string {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(key) ? Date.parse(key) : Number.NaN;
   if (Number.isNaN(day) || new Date(day).toISOString().slice(0, 10) !== key) {
@@ -219,147 +366,295 @@ function validDay(key: string): string {
   return key;
 }
 
-/** Conditions of the query on the rows `r` of `pipeline_run_list`: range, status, search and filters (not the group). */
-function runFilters(chain: LedgerContext, query: PipelinesQuery): SQL[] {
-  const found: SQL[] = [];
-  if (query.status !== undefined) found.push(sql`r.status = ${query.status}`);
-  if (query.from !== undefined) {
-    found.push(sql`r.started_at >= ${query.from}::timestamptz`);
-  }
-  if (query.to !== undefined) {
-    found.push(sql`r.started_at < ${query.to}::timestamptz`);
-  }
-  if (query.q !== undefined) {
-    const like = likeOf(query.q);
-    found.push(sql`(r.name ilike ${like} or r.run_ref ilike ${like})`);
-  }
-  if (query.name !== undefined) found.push(sql`r.name = ${query.name}`);
-  if (query.worker !== undefined) {
-    found.push(hasStep(chain, sql`s.service_name = ${query.worker}`));
-  }
-  if (query.step !== undefined) {
-    found.push(hasStep(chain, sql`s.name = ${query.step}`));
-  }
-  if (query.artifactKind !== undefined && query.artifactRef !== undefined) {
-    const versions = sql`select v.id from artifact_version v
-      join artifact a on a.tenant_id = v.tenant_id and a.project_id = v.project_id
-                     and a.environment_id = v.environment_id and a.id = v.artifact_id
-      where ${chainSql("a", chain)} and a.kind = ${query.artifactKind} and a.artifact_ref = ${query.artifactRef}`;
-    found.push(
-      hasStep(
-        chain,
-        sql`s.id in (
-          select e.step_id from artifact_edge e where ${chainSql("e", chain)} and e.input_version_id in (${versions})
-          union
-          select e.step_id from artifact_edge e where ${chainSql("e", chain)} and e.output_version_id in (${versions}))`,
-      ),
-    );
-  }
-  return found;
-}
-
-/** The condition that a run `r` is in the group `key` of `groupBy`. */
-function inGroup(
-  chain: LedgerContext,
-  groupBy: PipelineGroupBy,
-  key: string,
-): SQL {
-  switch (groupBy) {
-    case "name":
-      return sql`coalesce(r.name, '') = ${key}`;
-    case "worker":
-      return hasStep(chain, sql`coalesce(s.service_name, '') = ${key}`);
-    case "day": {
-      const day = validDay(key);
-      return sql`r.started_at >= (${day}::date)::timestamp at time zone 'UTC'
-        and r.started_at < ((${day}::date + 1)::timestamp at time zone 'UTC')`;
-    }
-    case "status":
-      if (key === "failed") return sql`r.status = 'failed'`;
-      // Inputs not through come only from a failed run: the exact cut is `not_through > 0` in `listRuns`.
-      if (key === "notThrough") return sql`r.status = 'failed'`;
-      if (key === "ok") return sql`r.status = 'ok'`;
-      throw createError({ statusCode: 400, statusMessage: "Invalid group" });
-  }
-}
-
 const AND = sql` and `;
 const NOTHING = sql``;
 const andOf = (conditions: SQL[]): SQL =>
   conditions.length === 0 ? NOTHING : sql`and ${sql.join(conditions, AND)}`;
 
+/** What the page query cannot decide from the carriers alone and the rows must be checked for. */
+interface ExactFilter {
+  status?: "ok" | "failed";
+  notThrough: boolean;
+}
+
+/** SQL count of the failed steps and lineage spans of a run, ignoring the retry and attempt rules (an upper bound of the failures: it counts a failed attempt that a later one took over, and old versions of a span). */
+const RAW_FAILED = sql`count(*) filter (where (${STEP_SQL} or step_kind is not null) and status = 'error')`;
+
+/** Adds the condition of one group (`groupBy` = `key`) to `having`, or to the exact filter for a status group. */
+function groupCondition(
+  groupBy: PipelineGroupBy,
+  key: string,
+  having: SQL[],
+  exact: ExactFilter,
+  zone: string,
+): void {
+  switch (groupBy) {
+    case "name":
+      having.push(sql`coalesce(min(pipeline_name), '') = ${key}`);
+      break;
+    case "worker":
+      having.push(
+        sql`bool_or(${STEP_SQL} and coalesce(service_name, '') = ${key})`,
+      );
+      break;
+    case "day": {
+      const day = validDay(key);
+      // The bounds come from `Intl`, the same zone data that names the groups: the database never sees the zone.
+      const from = firstInstantOfDay(day, zone);
+      const to = firstInstantOfDay(nextDayOf(day), zone);
+      having.push(
+        sql`min(started_at) >= ${from}::timestamptz and min(started_at) < ${to}::timestamptz`,
+      );
+      break;
+    }
+    case "status":
+      if (key === "ok") exact.status = "ok";
+      else if (key === "failed") exact.status = "failed";
+      else if (key === "notThrough") exact.notThrough = true;
+      else {
+        throw createError({ statusCode: 400, statusMessage: "Invalid group" });
+      }
+      break;
+  }
+}
+
+const offCarrierCache = new WeakMap<object, Map<string, string[]>>();
+
 /**
- * The runs of the environment, newest first (keyset on start time, ref), by start time in `from` .. `to`,
- * narrowed by the filters; with `groupBy` and `group`, the runs of that group.
+ * The runs that fail without a failed carrier: a trace with a failed lineage span that carries no
+ * run mark (a worker's span) in the window, or a run-level error event (`runsWithErrorEvents`). An
+ * upper bound for the `failed` filter, since the exact status is read after. One
+ * read per transaction and window, one statement and no cap: the failed spans of the window
+ * (`span_status_idx`), then the runs marked in their traces, joined on the trace (the planner picks
+ * a hash or a nested loop join by size). The window is not on the marked spans: the span that holds
+ * the mark can arrive outside it.
+ */
+async function failedRunsOffCarrier(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: PipelinesQuery,
+): Promise<string[]> {
+  const wantsFailed =
+    query.status === "failed" ||
+    (query.groupBy === "status" && query.group === "failed");
+  if (!wantsFailed) return [];
+  const key = `${query.from ?? ""}|${query.to ?? ""}`;
+  const cache = offCarrierCache.get(tx) ?? new Map<string, string[]>();
+  offCarrierCache.set(tx, cache);
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const marked = z
+    .array(z.object({ pipeline_ref: z.string() }))
+    .parse(
+      await tx.execute(sql`
+        select distinct s.pipeline_ref
+        from (
+          select distinct f.trace_id from span f
+          where ${chainFilter("f", chain)}
+            and f.status = 'error' and f.step_kind is not null and f.pipeline_ref is null
+            ${andOf(windowWhere(query))}
+        ) t
+        join span s on s.trace_id = t.trace_id
+        where ${chainFilter("s", chain)} and s.pipeline_ref is not null`),
+    )
+    .map((r) => r.pipeline_ref);
+  const refs = [
+    ...new Set([
+      ...marked,
+      ...(await runsWithErrorEvents(tx, chain, {
+        from: query.from,
+        to: query.to,
+      })),
+    ]),
+  ];
+  cache.set(key, refs);
+  return refs;
+}
+
+/**
+ * The conditions of the query on the aggregates of one run (`having`), the conditions on its rows
+ * (`where`) and what is left to check once the run is read (`exact`). Status is exact only after the
+ * retry rule: SQL keeps the runs that may match for `failed` (an upper bound); `ok` has no SQL
+ * bound, because a run with a failed attempt that a retry took over is `ok`.
+ */
+function runConditions(
+  chain: LedgerContext,
+  query: PipelinesQuery,
+  offCarrier: readonly string[],
+): { where: SQL[]; having: SQL[]; exact: ExactFilter } {
+  const where: SQL[] = [];
+  const having: SQL[] = [];
+  const exact: ExactFilter = { notThrough: false };
+  if (query.status !== undefined) exact.status = query.status;
+  if (query.name !== undefined)
+    having.push(sql`min(pipeline_name) = ${query.name}`);
+  if (query.q !== undefined) {
+    const like = likeOf(query.q);
+    having.push(
+      sql`(min(pipeline_name) ilike ${like} or pipeline_ref ilike ${like})`,
+    );
+  }
+  if (query.worker !== undefined) {
+    having.push(sql`bool_or(${STEP_SQL} and service_name = ${query.worker})`);
+  }
+  if (query.step !== undefined) {
+    having.push(sql`bool_or(${STEP_SQL} and step_name = ${query.step})`);
+  }
+  if (query.artifactKind !== undefined && query.artifactRef !== undefined) {
+    where.push(sql`pipeline_ref in (
+      select s.pipeline_ref from span_artifact_ref r join span s on s.id = r.span_id
+      where ${chainFilter("r", chain)} and r.artifact_kind = ${query.artifactKind}
+        and r.artifact_ref = ${query.artifactRef} and s.pipeline_ref is not null)`);
+  }
+  if (query.groupBy !== undefined && query.group !== undefined) {
+    groupCondition(
+      query.groupBy,
+      query.group,
+      having,
+      exact,
+      query.tz ?? "UTC",
+    );
+  }
+  if (exact.status === "failed" || exact.notThrough) {
+    // A failed lineage span of a worker carries no run mark, and a run-level error is an event of an unmarked span: the runs they name may be failed too.
+    having.push(
+      offCarrier.length === 0
+        ? sql`${RAW_FAILED} > 0`
+        : sql`(${RAW_FAILED} > 0 or pipeline_ref in (select u from unnest(${sql.param([...offCarrier])}::text[]) as u))`,
+    );
+  }
+  return { where, having, exact };
+}
+
+/** The time window of the query, on `received_at` (the indexed column), as conditions on `span`. */
+function windowWhere(query: PipelinesQuery): SQL[] {
+  const found: SQL[] = [];
+  if (query.from !== undefined) {
+    found.push(sql`received_at >= ${query.from}::timestamptz`);
+  }
+  if (query.to !== undefined)
+    found.push(sql`received_at < ${query.to}::timestamptz`);
+  return found;
+}
+
+const pageRows = z.array(
+  z.object({ pipeline_ref: z.string(), order_at: z.string() }),
+);
+
+/** The order key of a run in the page query: the first start of its carriers, `epoch` when none has one. */
+const ORDER_AT = sql`coalesce(min(started_at), 'epoch'::timestamptz)`;
+
+/**
+ * Narrow: the runs of the window newest first, by the first start of their carriers (index
+ * `span_pipeline_received_idx`), with the filters on their aggregates. Compute nothing else.
+ */
+async function pageOfRuns(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: PipelinesQuery,
+  conditions: { where: SQL[]; having: SQL[] },
+  after: { startedAt: string; ref: string } | null,
+  limit: number | null,
+): Promise<{ ref: string; orderAt: string }[]> {
+  const having = [...conditions.having];
+  if (after !== null) {
+    having.push(
+      sql`(${ORDER_AT}, pipeline_ref) < (${after.startedAt}::timestamptz, ${after.ref})`,
+    );
+  }
+  const havingSql =
+    having.length === 0 ? NOTHING : sql`having ${sql.join(having, AND)}`;
+  const limitSql = limit === null ? NOTHING : sql`limit ${limit}`;
+  const rows = pageRows.parse(
+    await tx.execute(sql`
+      select pipeline_ref, (${ORDER_AT})::text as order_at
+      from span
+      where ${chainFilter("span", chain)} and pipeline_ref is not null
+        ${andOf([...windowWhere(query), ...conditions.where])}
+      group by pipeline_ref
+      ${havingSql}
+      order by ${ORDER_AT} desc, pipeline_ref desc
+      ${limitSql}`),
+  );
+  return rows.map((r) => ({ ref: r.pipeline_ref, orderAt: r.order_at }));
+}
+
+/** True when the run passes the filters that need its steps read. */
+const passes = (r: RunRow, exact: ExactFilter): boolean =>
+  (exact.status === undefined || r.status === exact.status) &&
+  (!exact.notThrough || r.notThrough > 0);
+
+/** The runs of a read that exist and pass the exact filters, with their order time. */
+function passingRuns(
+  refs: readonly { ref: string; orderAt: string }[],
+  rows: ReadonlyMap<string, RunRow>,
+  exact: ExactFilter,
+): { row: RunRow; orderAt: string }[] {
+  const found: { row: RunRow; orderAt: string }[] = [];
+  for (const r of refs) {
+    const row = rows.get(r.ref);
+    if (row !== undefined && passes(row, exact)) {
+      found.push({ row, orderAt: r.orderAt });
+    }
+  }
+  return found;
+}
+
+/**
+ * The runs of the environment, newest first (keyset on the order time and ref), whose carriers
+ * arrived in `from` .. `to`, narrowed by the filters; with `groupBy` and `group`, the runs of that
+ * group. A filter on the exact status of a run (the retry rule) reads runs in rounds until the page
+ * is full.
  */
 async function listRuns(
   tx: TenantTx,
   chain: LedgerContext,
   query: PipelinesQuery,
 ): Promise<PipelineRunPage> {
-  const after =
-    query.cursor === undefined ? null : decodeRunCursor(query.cursor);
-  const conditions = runFilters(chain, query);
-  if (query.groupBy !== undefined && query.group !== undefined) {
-    conditions.push(inGroup(chain, query.groupBy, query.group));
-  }
-  if (after !== null) {
-    conditions.push(
-      sql`(r.started_at, r.run_ref) < (${after.startedAt}::timestamptz, ${after.ref})`,
+  let after = query.cursor === undefined ? null : decodeRunCursor(query.cursor);
+  const conditions = runConditions(
+    chain,
+    query,
+    await failedRunsOffCarrier(tx, chain, query),
+  );
+  const needsRows =
+    conditions.exact.status !== undefined || conditions.exact.notThrough;
+  const take = query.limit + 1;
+  const found: { row: RunRow; orderAt: string }[] = [];
+  let more = false;
+  for (let round = 0; round < MAX_LIST_ROUNDS; round++) {
+    const batch = needsRows ? Math.max(take * 2, 50) : take;
+    const refs = await pageOfRuns(tx, chain, query, conditions, after, batch);
+    const rows = await readRunRows(
+      tx,
+      chain,
+      refs.map((r) => r.ref),
     );
+    found.push(...passingRuns(refs, rows, conditions.exact));
+    const last = refs.at(-1);
+    if (last === undefined || refs.length < batch) {
+      more = false;
+      break;
+    }
+    after = { startedAt: last.orderAt, ref: last.ref };
+    more = true;
+    if (found.length >= take || !needsRows) break;
   }
-  // The runs with inputs not through are read once: every failed run's omissions, then the cut and the page.
-  const byNotThrough =
-    query.groupBy === "status" && query.group === "notThrough";
-  const cap = byNotThrough ? NOTHING : sql`limit ${query.limit + 1}`;
-  const select = sql`
-    select r.* from pipeline_run_list r
-    where ${chainSql("r", chain)} ${andOf(conditions)}
-    order by r.started_at desc, r.run_ref desc
-    ${cap}`;
-  const withNotThrough = runsWithNotThrough(
-    chain,
-    select,
-    sql`p.started_at desc, p.run_ref desc`,
-  );
-  const [rows, instrumented] = await Promise.all([
-    tx.execute(
-      byNotThrough
-        ? sql`select * from (${withNotThrough}) x where x.not_through > 0
-              order by x.started_at desc, x.run_ref desc limit ${query.limit + 1}`
-        : withNotThrough,
-    ),
-    isInstrumented(tx, chain),
-  ]);
-  const found = runRows.parse(rows);
   const page = found.slice(0, query.limit);
-  const names = await stepNamesOf(
-    tx,
-    chain,
-    page.map((r) => r.run_ref),
-  );
   const last = page.at(-1);
+  // A full page continues after its last run. A short page that ran out of rounds continues after
+  // the last run read (found or not), so no run is skipped.
+  let cursorAt = more ? after : null;
+  if (found.length > query.limit && last !== undefined) {
+    cursorAt = { startedAt: last.orderAt, ref: last.row.ref };
+  }
+  const instrumented = await isInstrumented(tx, chain);
   return {
-    items: page.map((r) => summaryOf(chain, r, names)),
-    nextCursor:
-      found.length > query.limit && last !== undefined
-        ? Buffer.from(JSON.stringify([last.started_at, last.run_ref])).toString(
-            "base64url",
-          )
-        : null,
+    items: page.map((p) => summaryOf(p.row)),
+    nextCursor: encodeRunCursor(cursorAt),
     instrumented,
   };
 }
-
-const groupRows = z.array(
-  z.object({
-    key: z.string(),
-    runs: z.number(),
-    failed_runs: z.number(),
-    not_through_runs: z.number(),
-    last_started_at: z.string(),
-  }),
-);
 
 const STATUS_LABELS: Record<string, string> = {
   failed: "Failed",
@@ -379,11 +674,64 @@ function groupLabel(groupBy: PipelineGroupBy, key: string): string {
   return EMPTY_LABELS[groupBy] ?? key;
 }
 
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** The calendar day `YYYY-MM-DD` of an ISO instant in an IANA zone. */
+function dayInZone(iso: string, zone: string): string {
+  let f = dayFormats.get(zone);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    dayFormats.set(zone, f);
+  }
+  return f.format(new Date(iso));
+}
+
+/** `YYYY-MM-DD` of the day after `day`. */
+function nextDayOf(day: string): string {
+  return new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+}
+
 /**
- * The runs the filters select, grouped by `groupBy` (newest group first, at most `MAX_RUN_GROUPS`): the
- * runs, those with a failed step and those with inputs not through, and the start of the newest. Every run
- * with its not-through inputs is read, as there is no page to limit it to. A run falls in the `worker`
- * groups of all its steps, in the `failed` or `ok` group and also in `notThrough` when it has such inputs, and in one group of the others.
+ * The first instant (ISO) of the calendar day `day` in `zone`: the smallest instant whose day in the
+ * zone is `day` or later, found by bisection on `dayInZone`. A day with a DST change starts where the
+ * zone says it does, and a midnight that does not exist gives the first instant after it.
+ */
+function firstInstantOfDay(day: string, zone: string): string {
+  // The offset of any zone is within a day of UTC, so the start lies within 30 hours of UTC midnight.
+  let low = Date.parse(day) - 30 * 3_600_000;
+  let high = Date.parse(day) + 30 * 3_600_000;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (dayInZone(new Date(mid).toISOString(), zone) >= day) high = mid;
+    else low = mid + 1;
+  }
+  return new Date(low).toISOString();
+}
+
+/** The group keys a run falls in: every worker of its steps, `failed` or `ok` and also `notThrough`, one of the others. */
+function keysOf(r: RunRow, groupBy: PipelineGroupBy, zone: string): string[] {
+  switch (groupBy) {
+    case "name":
+      return [r.name ?? ""];
+    case "day":
+      return [r.startedIso === null ? "" : dayInZone(r.startedIso, zone)];
+    case "worker":
+      return r.workers;
+    case "status":
+      return r.notThrough > 0 ? [r.status, "notThrough"] : [r.status];
+  }
+}
+
+/**
+ * The runs the filters select, grouped by `groupBy` (newest group first, at most `MAX_RUN_GROUPS`):
+ * the runs, those with a failed step and those with inputs not through, and the start of the
+ * newest. It reads at most `MAX_GROUP_RUNS` runs, newest first; a longer window sets
+ * `groupsTruncated`.
  */
 async function listRunGroups(
   tx: TenantTx,
@@ -391,49 +739,55 @@ async function listRunGroups(
   query: PipelinesQuery,
   groupBy: PipelineGroupBy,
 ): Promise<PipelineGroupPage> {
-  const columns = sql`p.run_ref, p.pipeline_id, p.trace_ref, p.name, p.started_at, p.status,
-    (coalesce(d.n, 0) + coalesce(t.n, 0))::int as not_through`;
-  const runs = runsWithNotThrough(
+  const conditions = runConditions(
     chain,
-    sql`select r.* from pipeline_run_list r where ${chainSql("r", chain)} ${andOf(runFilters(chain, query))}`,
-    sql`p.started_at desc`,
-    columns,
+    query,
+    await failedRunsOffCarrier(tx, chain, query),
   );
-  const keyed: Record<PipelineGroupBy, SQL> = {
-    name: sql`select coalesce(runs.name, '') as key, runs.* from runs`,
-    day: sql`select to_char(runs.started_at at time zone 'UTC', 'YYYY-MM-DD') as key, runs.* from runs`,
-    status: sql`select runs.status as key, runs.* from runs
-      union all select 'notThrough', runs.* from runs where runs.not_through > 0`,
-    worker: sql`select w.worker as key, runs.* from runs
-      join (select distinct coalesce(s.pipeline_id::text, s.trace_ref) as run_key, coalesce(s.service_name, '') as worker
-            from step s where ${chainSql("s", chain)}) w
-        on w.run_key = coalesce(runs.pipeline_id::text, runs.trace_ref)`,
-  };
-  const [rows, instrumented] = await Promise.all([
-    tx.execute(sql`
-      with runs as (${runs})
-      select k.key, count(*)::int as runs,
-             (count(*) filter (where k.status = 'failed'))::int as failed_runs,
-             (count(*) filter (where k.not_through > 0))::int as not_through_runs,
-             ${ISO("max(k.started_at)")} as last_started_at
-      from (${keyed[groupBy]}) k
-      group by k.key
-      order by max(k.started_at) desc, k.key
-      limit ${MAX_RUN_GROUPS + 1}`),
-    isInstrumented(tx, chain),
-  ]);
-  const found = groupRows.parse(rows);
+  const refs = await pageOfRuns(
+    tx,
+    chain,
+    query,
+    conditions,
+    null,
+    MAX_GROUP_RUNS + 1,
+  );
+  const rows = await readRunRows(
+    tx,
+    chain,
+    refs.slice(0, MAX_GROUP_RUNS).map((r) => r.ref),
+  );
+  const groups = new Map<string, PipelineRunGroup>();
+  for (const r of rows.values()) {
+    if (!passes(r, conditions.exact)) continue;
+    for (const key of keysOf(r, groupBy, query.tz ?? "UTC")) {
+      const known = groups.get(key) ?? {
+        key,
+        label: groupLabel(groupBy, key),
+        runs: 0,
+        failedRuns: 0,
+        notThroughRuns: 0,
+        lastStartedAt: "",
+      };
+      known.runs += 1;
+      if (r.status === "failed") known.failedRuns += 1;
+      if (r.notThrough > 0) known.notThroughRuns += 1;
+      if ((r.startedIso ?? "") > known.lastStartedAt) {
+        known.lastStartedAt = r.startedIso ?? "";
+      }
+      groups.set(key, known);
+    }
+  }
+  const ordered = [...groups.values()].sort(
+    (a, b) =>
+      b.lastStartedAt.localeCompare(a.lastStartedAt, "en") ||
+      a.key.localeCompare(b.key, "en"),
+  );
   return {
-    groups: found.slice(0, MAX_RUN_GROUPS).map((g): PipelineRunGroup => ({
-      key: g.key,
-      label: groupLabel(groupBy, g.key),
-      runs: g.runs,
-      failedRuns: g.failed_runs,
-      notThroughRuns: g.not_through_runs,
-      lastStartedAt: g.last_started_at,
-    })),
-    groupsTruncated: found.length > MAX_RUN_GROUPS,
-    instrumented,
+    groups: ordered.slice(0, MAX_RUN_GROUPS),
+    groupsTruncated:
+      ordered.length > MAX_RUN_GROUPS || refs.length > MAX_GROUP_RUNS,
+    instrumented: await isInstrumented(tx, chain),
   };
 }
 
@@ -463,26 +817,27 @@ export async function pipelineFacets(
   chain: LedgerContext,
 ): Promise<PipelineFacets> {
   const cap = sql`limit ${MAX_FACET_VALUES + 1}`;
+  const carriers = sql`${chainFilter("span", chain)} and pipeline_ref is not null`;
   const [names, workers, steps, kinds] = await Promise.all([
     distinctTexts(
       tx,
-      sql`select distinct p.name as value from pipeline p
-          where ${chainSql("p", chain)} and p.name is not null order by 1 ${cap}`,
+      sql`select distinct pipeline_name as value from span
+          where ${carriers} and pipeline_name is not null order by 1 ${cap}`,
     ),
     distinctTexts(
       tx,
-      sql`select distinct s.service_name as value from step s
-          where ${chainSql("s", chain)} and s.service_name is not null order by 1 ${cap}`,
+      sql`select distinct service_name as value from span
+          where ${carriers} and ${STEP_SQL} and service_name is not null order by 1 ${cap}`,
     ),
     distinctTexts(
       tx,
-      sql`select distinct s.name as value from step s
-          where ${chainSql("s", chain)} order by 1 ${cap}`,
+      sql`select distinct step_name as value from span
+          where ${carriers} and ${STEP_SQL} order by 1 ${cap}`,
     ),
     distinctTexts(
       tx,
-      sql`select distinct a.kind as value from artifact a
-          where ${chainSql("a", chain)} and a.kind <> '' order by 1 ${cap}`,
+      sql`select distinct artifact_kind as value from span_artifact_ref r
+          where ${chainFilter("r", chain)} and r.artifact_kind <> '' order by 1 ${cap}`,
     ),
   ]);
   const cut = (v: string[]): string[] => v.slice(0, MAX_FACET_VALUES);
@@ -497,267 +852,107 @@ export async function pipelineFacets(
   };
 }
 
-/** The columns of a `step` row as the reads select them (times as ISO text, `superseded` from `step_superseded`). */
-export const stepRowShape = z.object({
-  id: z.coerce.number(),
-  trace_ref: z.string(),
-  span_ref: z.string(),
-  name: z.string(),
-  status: z.enum(["ok", "failed"]),
-  attempt: z.number().nullable(),
-  started_at: z.string(),
-  ended_at: z.string().nullable(),
-  service_name: z.string().nullable(),
-  declared: z.record(z.string(), z.unknown()).nullable(),
-  superseded: z.boolean(),
-});
-
-const stepRows = z.array(
-  stepRowShape.extend({ parent_span_ref: z.string().nullable() }),
-);
-
-/** SQL of a time column as ISO 8601 text with milliseconds, UTC (`column` is a fixed name of the statement, never input). */
-export const ISO = (column: string) =>
-  sql.raw(
-    `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+/** The steps that contain `step` in time inside one trace: the innermost, or null at the top. */
+function enclosingStep(
+  step: StepRow,
+  same: readonly StepRow[],
+): StepRow | null {
+  if (step.started_text === null || step.ended_text === null) return null;
+  const containers = same.filter(
+    (x) =>
+      x.span_id !== step.span_id &&
+      x.started_text !== null &&
+      x.ended_text !== null &&
+      x.started_text <= step.started_text! &&
+      x.ended_text >= step.ended_text!,
   );
-
-/** The declared keys of a step that are text (the contract carries text only). */
-export function declaredText(
-  declared: Record<string, unknown> | null,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(declared ?? {}).flatMap(([key, value]) =>
-      typeof value === "string" ? [[key, value] as const] : [],
-    ),
+  return (
+    containers.sort(
+      (a, b) =>
+        b.started_text!.localeCompare(a.started_text!, "en") ||
+        a.ended_text!.localeCompare(b.ended_text!, "en") ||
+        a.span_id.localeCompare(b.span_id, "en"),
+    )[0] ?? null
   );
 }
 
-/** Counts of artifacts by kind on each side of each step, and the inputs each step dropped. */
-async function stepEdgeFacts(
+/** The labelled traces of the steps, at most `MAX_LABELED_TRACES`. */
+async function labelStepTraces(
   tx: TenantTx,
   chain: LedgerContext,
-  stepIds: readonly number[],
-): Promise<{
-  inputs: Map<number, ArtifactCount[]>;
-  outputs: Map<number, ArtifactCount[]>;
-  discarded: Map<number, number>;
-}> {
-  const inputs = new Map<number, ArtifactCount[]>();
-  const outputs = new Map<number, ArtifactCount[]>();
-  const discarded = new Map<number, number>();
-  if (stepIds.length === 0) return { inputs, outputs, discarded };
-  const [counts, drops] = await Promise.all([
-    tx.execute(sql`
-      select r.step_id, case when r.output_artifact_id is null then 'in' else 'out' end as side,
-             coalesce(a.kind, '') as kind, count(*)::int as n
-      from artifact_edge_resolved r
-      left join artifact a on a.tenant_id = r.tenant_id and a.project_id = r.project_id
-                          and a.environment_id = r.environment_id
-                          and a.id = coalesce(r.input_artifact_id, r.output_artifact_id)
-      where ${chainSql("r", chain)} and r.step_id in ${inList(stepIds)}
-        and (r.input_artifact_id is null or r.output_artifact_id is null)
-      group by 1, 2, 3
-      order by 1, 2, 3`),
-    tx.execute(sql`
-      select e.step_id, count(*)::int as n
-      from artifact_edge e
-      where ${chainSql("e", chain)} and e.step_id in ${inList(stepIds)}
-        and e.output_version_id is null and e.input_version_id is not null
-        and exists (select 1 from artifact_edge p where ${chainSql("p", chain)} and p.step_id = e.step_id
-                      and p.input_version_id is not null and p.output_version_id is not null)
-        and not exists (select 1 from artifact_edge o where ${chainSql("o", chain)} and o.step_id = e.step_id
-                          and o.input_version_id is null and o.output_version_id is not null
-                          and not exists (select 1 from artifact_edge p2 where ${chainSql("p2", chain)}
-                                and p2.step_id = e.step_id and p2.output_version_id = o.output_version_id
-                                and p2.input_version_id is not null))
-        and not exists (select 1 from artifact_edge p3 where ${chainSql("p3", chain)} and p3.step_id = e.step_id
-                          and p3.input_version_id = e.input_version_id and p3.output_version_id is not null)
-      group by 1`),
-  ]);
-  for (const r of z
-    .array(
-      z.object({
-        step_id: z.coerce.number(),
-        side: z.enum(["in", "out"]),
-        kind: z.string(),
-        n: z.number(),
-      }),
-    )
-    .parse(counts)) {
-    const into = r.side === "in" ? inputs : outputs;
-    into.set(r.step_id, [
-      ...(into.get(r.step_id) ?? []),
-      { kind: r.kind, count: r.n },
-    ]);
-  }
-  for (const r of z
-    .array(z.object({ step_id: z.coerce.number(), n: z.number() }))
-    .parse(drops)) {
-    discarded.set(r.step_id, r.n);
-  }
-  return { inputs, outputs, discarded };
-}
-
-/** Turns of the agents that ran inside each step, by `trace/span` of the step. */
-async function stepTurns(
-  tx: TenantTx,
-  chain: LedgerContext,
-  steps: readonly { trace_ref: string; span_ref: string }[],
-): Promise<Map<string, StepView["turns"]>> {
-  const out = new Map<string, StepView["turns"]>();
-  if (steps.length === 0) return out;
-  const rows = z
-    .array(
-      z.object({
-        trace_id: z.string(),
-        step_span_ref: z.string(),
-        ref: z.string(),
-        seq: z.number().nullable(),
-        agent_name: z.string().nullable(),
-      }),
-    )
-    .parse(
-      await tx.execute(sql`
-        select t.trace_id, t.step_span_ref, t.ref, t.seq, coalesce(a.name, a.service_name) as agent_name
-        from turn t
-        left join agent a on a.tenant_id = t.tenant_id and a.project_id = t.project_id
-                         and a.environment_id = t.environment_id and a.id = t.agent_id
-        where ${chainSql("t", chain)}
-          and t.trace_id in ${inList([...new Set(steps.map((s) => s.trace_ref))])}
-          and t.step_span_ref in ${inList([...new Set(steps.map((s) => s.span_ref))])}
-        order by t.started_at nulls last, t.id`),
+  steps: readonly StepRow[],
+): Promise<Map<string, LabeledTrace>> {
+  const traceIds = [...new Set(steps.map((s) => s.trace_id))].slice(
+    0,
+    MAX_LABELED_TRACES,
+  );
+  const traces = new Map<string, LabeledTrace>();
+  for (let i = 0; i < traceIds.length; i += MAX_TRACES_PER_LOAD) {
+    const loaded = await labelTraces(
+      tx,
+      chain,
+      traceIds.slice(i, i + MAX_TRACES_PER_LOAD),
     );
-  for (const r of rows) {
-    const key = `${r.trace_id}/${r.step_span_ref}`;
-    out.set(key, [
-      ...(out.get(key) ?? []),
-      { ref: r.ref, seq: r.seq, agentName: r.agent_name },
-    ]);
+    for (const [id, t] of loaded) traces.set(id, t);
   }
-  return out;
-}
-
-/** HTTP, database and MCP calls that ran in a step and belong to no turn, by `trace/span` of the step. */
-async function stepCalls(
-  tx: TenantTx,
-  chain: LedgerContext,
-  steps: readonly { trace_ref: string; span_ref: string }[],
-): Promise<Map<string, { calls: StepView["calls"]; truncated: boolean }>> {
-  const out = new Map<
-    string,
-    { calls: StepView["calls"]; truncated: boolean }
-  >();
-  if (steps.length === 0) return out;
-  const ids = z.array(z.object({ id: z.coerce.number() })).parse(
-    await tx.execute(sql`
-        select id from (
-          select c.id, row_number() over (partition by c.trace_ref, c.step_span_ref order by c.started_at, c.id) as rn
-          from call_operation c
-          where ${chainSql("c", chain)} and c.turn_id is null and not c.model_transport and not c.mcp_transport
-            and c.trace_ref in ${inList([...new Set(steps.map((s) => s.trace_ref))])}
-            and c.step_span_ref in ${inList([...new Set(steps.map((s) => s.span_ref))])}
-        ) x
-        where rn <= ${MAX_STEP_CALLS + 1}`),
-  );
-  if (ids.length === 0) return out;
-  const rows = await tx
-    .select()
-    .from(callOperation)
-    .where(
-      and(
-        ...inChain(callOperation, chain),
-        inArray(
-          callOperation.id,
-          ids.map((r) => r.id),
-        ),
-      ),
-    );
-  const wanted = new Set(steps.map((s) => `${s.trace_ref}/${s.span_ref}`));
-  for (const { view, row } of operationViews(rows)) {
-    const key = `${row.traceRef}/${row.stepSpanRef}`;
-    if (!wanted.has(key)) continue;
-    const known = out.get(key) ?? { calls: [], truncated: false };
-    if (known.calls.length >= MAX_STEP_CALLS) known.truncated = true;
-    else known.calls.push(view);
-    out.set(key, known);
-  }
-  return out;
+  return traces;
 }
 
 /**
- * The inputs each failed step did not get through (`step_omission`): at most `MAX_STEP_NOT_THROUGH` by
- * kind and id, and how many there are. An input is the artifact and its version, never its content.
+ * Most steps of a run detail whose calls are read. Each step is one read of the application spans
+ * of its trace, so a run of thousands of steps would run thousands of reads. The steps after the
+ * first `MAX_CALL_STEPS` list no calls and are not marked as truncated.
  */
-async function stepNotThrough(
+const MAX_CALL_STEPS = 100;
+
+/** HTTP, database and MCP calls of each step that belong to no turn, by `trace/span` of the step. */
+async function stepCalls(
   tx: TenantTx,
   chain: LedgerContext,
-  stepIds: readonly number[],
-): Promise<Map<number, { inputs: NotThroughInput[]; count: number }>> {
-  const out = new Map<number, { inputs: NotThroughInput[]; count: number }>();
-  if (stepIds.length === 0) return out;
-  const rows = z
-    .array(
-      z.object({
-        step_id: z.coerce.number(),
-        kind: z.string(),
-        artifact_ref: z.string(),
-        version_label: z.string().nullable(),
-        total: z.number(),
-      }),
-    )
-    .parse(
-      await tx.execute(sql`
-        select x.step_id, a.kind, a.artifact_ref, v.version_label, x.total
-        from (
-          select o.step_id, o.input_artifact_id, o.input_version_id,
-                 row_number() over (partition by o.step_id order by o.input_artifact_id, o.input_version_id nulls first) as rn,
-                 count(*) over (partition by o.step_id)::int as total
-          from (select distinct step_id, input_artifact_id, input_version_id
-                from step_omission o
-                where ${chainSql("o", chain)} and o.step_id in ${inList(stepIds)}) o
-        ) x
-        join artifact a on ${chainSql("a", chain)} and a.id = x.input_artifact_id
-        left join artifact_version v on ${chainSql("v", chain)} and v.id = x.input_version_id
-        where x.rn <= ${MAX_STEP_NOT_THROUGH}
-        order by x.step_id, x.rn`),
+  steps: readonly StepRow[],
+  traces: ReadonlyMap<string, LabeledTrace>,
+): Promise<Map<string, { calls: OperationView[]; truncated: boolean }>> {
+  const out = new Map<string, { calls: OperationView[]; truncated: boolean }>();
+  for (const s of steps.slice(0, MAX_CALL_STEPS)) {
+    const trace = traces.get(s.trace_id);
+    if (trace === undefined) continue;
+    const { operations, truncated } = await readOperationViews(
+      tx,
+      chain,
+      s.trace_id,
+      { stepSpanId: s.span_id, trace },
+      MAX_STEP_CALLS,
     );
-  for (const r of rows) {
-    const known = out.get(r.step_id) ?? { inputs: [], count: r.total };
-    known.inputs.push({
-      kind: r.kind,
-      ref: r.artifact_ref,
-      versionLabel: r.version_label,
-    });
-    out.set(r.step_id, known);
+    out.set(`${s.trace_id}/${s.span_id}`, { calls: operations, truncated });
   }
   return out;
 }
 
-/** The steps of a run, oldest first, one past the cap so the caller can tell it cut them. */
-async function runStepRows(
-  tx: TenantTx,
-  chain: LedgerContext,
-  kind: "declared" | "trace",
-  runRef: string,
-): Promise<z.infer<typeof stepRows>> {
-  return stepRows.parse(
-    await tx.execute(
-      sql`
-      select s.id, s.trace_ref, s.span_ref, s.name, s.status, s.attempt, ${ISO("s.started_at")} as started_at,
-             ${ISO("s.ended_at")} as ended_at, s.service_name, s.parent_span_ref, s.declared,
-             (sup.step_id is not null) as superseded
-      from step s
-      left join pipeline p on p.tenant_id = s.tenant_id and p.project_id = s.project_id
-                          and p.environment_id = s.environment_id and p.id = s.pipeline_id
-      left join step_superseded sup on sup.tenant_id = s.tenant_id and sup.project_id = s.project_id
-                                   and sup.environment_id = s.environment_id and sup.step_id = s.id
-      where ${chainSql("s", chain)}
-        and ${kind === "declared" ? sql`p.ref = ${runRef}` : sql`s.pipeline_id is null and s.trace_ref = ${runRef}`}
-      order by s.started_at, s.span_ref
-      limit ${MAX_RUN_STEPS + 1}`,
-    ),
-  );
+/** Turns of the agents that ran inside each step, by `trace/span` of the step. */
+function stepTurns(
+  traces: ReadonlyMap<string, LabeledTrace>,
+): Map<string, StepView["turns"]> {
+  const out = new Map<string, StepView["turns"]>();
+  for (const trace of traces.values()) {
+    const turns = [...trace.labels.turns].sort(
+      (a, b) =>
+        (a.startedAt ?? "").localeCompare(b.startedAt ?? "", "en") ||
+        a.turnSpanId.localeCompare(b.turnSpanId, "en"),
+    );
+    for (const t of turns) {
+      if (t.step.value === null) continue;
+      const key = `${trace.traceId}/${t.step.value}`;
+      out.set(key, [
+        ...(out.get(key) ?? []),
+        {
+          ref: turnRefOf({ traceId: trace.traceId, spanId: t.turnSpanId }),
+          seq: null,
+          agentName: t.agent,
+        },
+      ]);
+    }
+  }
+  return out;
 }
 
 /** The run `runRef` with its children and steps; null when the environment has no such run. */
@@ -767,134 +962,118 @@ export async function readRun(
   runRef: string,
 ): Promise<PipelineRunDetail | null> {
   await withoutJit(tx);
-  const found = runRows.parse(
-    await tx.execute(
-      runsWithNotThrough(
-        chain,
-        sql`select r.* from pipeline_run_list r
-            where ${chainSql("r", chain)} and r.run_ref = ${runRef}`,
-        sql`p.run_ref`,
-      ),
-    ),
-  );
-  const run = found[0];
+  const runs = await readRunRows(tx, chain, [runRef]);
+  const run = runs.get(runRef);
   if (run === undefined) return null;
-  const [childRows, allSteps] = await Promise.all([
-    tx.execute(
-      runsWithNotThrough(
-        chain,
-        sql`select r.* from pipeline_run_list r
-            where ${chainSql("r", chain)} and r.parent_ref = ${runRef}
-            order by r.started_at, r.run_ref
-            limit ${MAX_RUN_CHILDREN}`,
-        sql`p.started_at, p.run_ref`,
-      ),
-    ),
-    runStepRows(tx, chain, run.kind, runRef),
-  ]);
-  const children = runRows.parse(childRows);
+  const childRefs = z
+    .array(z.object({ pipeline_ref: z.string() }))
+    .parse(
+      await tx.execute(sql`
+        select pipeline_ref from span
+        where ${chainFilter("span", chain)} and pipeline_parent_ref = ${runRef}
+          and pipeline_ref is not null and pipeline_ref <> ${runRef}
+        group by pipeline_ref
+        order by min(started_at) nulls last, pipeline_ref
+        limit ${MAX_RUN_CHILDREN}`),
+    )
+    .map((r) => r.pipeline_ref);
+  const children = await readRunRows(tx, chain, childRefs);
+  const allSteps = run.steps;
   const steps = allSteps.slice(0, MAX_RUN_STEPS);
-  const [names, facts, turns, calls, notThrough] = await Promise.all([
-    stepNamesOf(tx, chain, [runRef, ...children.map((c) => c.run_ref)]),
-    stepEdgeFacts(
-      tx,
-      chain,
-      steps.map((s) => s.id),
-    ),
-    stepTurns(tx, chain, steps),
-    stepCalls(tx, chain, steps),
-    stepNotThrough(
-      tx,
-      chain,
-      steps.map((s) => s.id),
-    ),
-  ]);
+  const own = await loadStepArtifacts(
+    tx,
+    chain,
+    steps.map((s) => s.id),
+  );
+  const traces = await labelStepTraces(tx, chain, steps);
+  const turns = stepTurns(traces);
+  const calls = await stepCalls(tx, chain, steps, traces);
+  const byTrace = new Map<string, StepRow[]>();
+  for (const s of allSteps) {
+    byTrace.set(s.trace_id, [...(byTrace.get(s.trace_id) ?? []), s]);
+  }
   return {
-    ...summaryOf(chain, run, names),
-    children: children.map((c) => summaryOf(chain, c, names)),
+    ...summaryOf(run),
+    children: childRefs.flatMap((ref) => {
+      const c = children.get(ref);
+      return c === undefined ? [] : [summaryOf(c)];
+    }),
+    runErrors: run.runErrors,
     stepsTruncated: allSteps.length > MAX_RUN_STEPS,
     steps: steps.map((s): StepView => {
-      const key = `${s.trace_ref}/${s.span_ref}`;
+      const lineage = run.lineage.find((l) => l.rowId === s.id)!;
+      const facts = edgeFacts(lineage, own.get(s.id));
+      const notThrough = run.notThroughBy.get(s.id) ?? [];
+      const parent = enclosingStep(s, byTrace.get(s.trace_id) ?? []);
       return {
-        name: s.name,
-        status: s.status,
-        superseded: s.superseded,
-        attempt: s.attempt,
-        startedAt: s.started_at,
-        endedAt: s.ended_at,
+        name: s.step_name,
+        status: lineage.status,
+        superseded: run.superseded.has(s.id),
+        attempt: s.step_attempt,
+        startedAt: s.started_iso ?? "",
+        endedAt: s.ended_iso,
         serviceName: s.service_name,
         runRef,
-        traceId: s.trace_ref,
-        spanId: s.span_ref,
-        span: spanLinkOf(chain.environmentId, s.trace_ref, s.span_ref),
-        declared: declaredText(s.declared),
-        parentSpanRef: s.parent_span_ref,
-        inputs: facts.inputs.get(s.id) ?? [],
-        outputs: facts.outputs.get(s.id) ?? [],
-        discarded: facts.discarded.get(s.id) ?? 0,
-        turns: turns.get(key) ?? [],
-        calls: calls.get(key)?.calls ?? [],
-        callsTruncated: calls.get(key)?.truncated ?? false,
-        notThrough: notThrough.get(s.id)?.inputs ?? [],
-        notThroughCount: notThrough.get(s.id)?.count ?? 0,
+        traceId: s.trace_id,
+        spanId: s.span_id,
+        span: spanLinkOf(chain.environmentId, s.trace_id, s.span_id),
+        declared: declaredOfStep(s),
+        parentSpanRef: parent?.span_id ?? null,
+        inputs: facts.inputs,
+        outputs: facts.outputs,
+        discarded: facts.discarded,
+        turns: turns.get(`${s.trace_id}/${s.span_id}`) ?? [],
+        calls: calls.get(`${s.trace_id}/${s.span_id}`)?.calls ?? [],
+        callsTruncated:
+          calls.get(`${s.trace_id}/${s.span_id}`)?.truncated ?? false,
+        notThrough: notThrough
+          .slice(0, MAX_STEP_NOT_THROUGH)
+          .map((n): NotThroughInput => ({
+            kind: n.kind,
+            ref: n.ref,
+            versionLabel: n.versionLabel,
+            versionKey: n.versionKey,
+          })),
+        notThroughCount: notThrough.length,
       };
     }),
   };
 }
 
 /**
- * SQL of the run ref of a step `s` joined to its pipeline `p` (left join): the pipeline ref, else
- * the raw trace id when the trace declares no pipeline and has an ingestion step (a run of a trace,
- * as `pipeline_run_list` says), else null (the step has no run page).
- */
-export function stepRunRefSql(chain: LedgerContext): SQL {
-  return sql`case when p.id is not null then p.ref
-                    when not exists (select 1 from step x where ${chainSql("x", chain)}
-                                       and x.trace_ref = s.trace_ref and x.pipeline_id is not null)
-                     and exists (select 1 from step i where ${chainSql("i", chain)}
-                                   and i.trace_ref = s.trace_ref
-                                   and i.kind not in ('data-write', 'generic'))
-                      then s.trace_ref end`;
-}
-
-/**
- * The step a turn runs in: its name and status, and the run page it belongs to (null when it has none).
- * `stepSpanRef` is `turn.step_span_ref`; the step is found by `(trace, span)` inside the chain key.
+ * The step a turn runs in: its name and status, and the run page it belongs to (null when it has
+ * none). `stepSpanId` is the span id of the step span of the turn (`TraceTurn.step.value`).
  */
 export async function stepContextOf(
   tx: TenantTx,
   chain: LedgerContext,
   traceId: string,
-  stepSpanRef: string,
+  stepSpanId: string,
 ): Promise<TurnStepContext | null> {
   const rows = z
-    .array(
-      z.object({
-        name: z.string(),
-        status: z.enum(["ok", "failed"]),
-        attempt: z.number().nullable(),
-        run_ref: z.string().nullable(),
-        run_name: z.string().nullable(),
-      }),
-    )
+    .array(stepRow)
     .parse(
-      await tx.execute(sql`
-        select s.name, s.status, s.attempt,
-               ${stepRunRefSql(chain)} as run_ref,
-               p.name as run_name
-        from step s
-        left join pipeline p on p.tenant_id = s.tenant_id and p.project_id = s.project_id
-                            and p.environment_id = s.environment_id and p.id = s.pipeline_id
-        where ${chainSql("s", chain)} and s.trace_ref = ${traceId} and s.span_ref = ${stepSpanRef}`),
+      await tx.execute(
+        stepRowsOf(
+          chain,
+          sql`trace_id = ${traceId} and span_id = ${stepSpanId}`,
+        ),
+      ),
     );
   const s = rows[0];
-  return s === undefined
-    ? null
-    : {
-        runRef: s.run_ref,
-        runName: s.run_name,
-        stepName: s.name,
-        stepStatus: s.status,
-        attempt: s.attempt,
-      };
+  if (s === undefined) return null;
+  const trace = (await labelTraces(tx, chain, [traceId])).get(traceId);
+  const runRef =
+    trace?.labels.spans.get(stepSpanId)?.run.value ?? s.pipeline_ref;
+  const runName =
+    runRef === null
+      ? null
+      : ((await runNames(tx, chain, [runRef])).get(runRef) ?? null);
+  return {
+    runRef,
+    runName,
+    stepName: s.step_name,
+    stepStatus: s.status === "error" ? "failed" : "ok",
+    attempt: s.step_attempt,
+  };
 }

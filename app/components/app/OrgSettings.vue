@@ -2,6 +2,7 @@
 /** Organization settings page: rename, members link and the danger zone. Presentational. */
 import { ArrowRightIcon, UsersIcon } from "@lucide/vue";
 import DangerZone from "@/components/app/DangerZone.vue";
+import RenameForm from "@/components/app/RenameForm.vue";
 import type { DeleteImpact } from "@/lib/account-data";
 import { plural } from "@/lib/format";
 
@@ -31,7 +32,14 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
     <div>
       <h1 class="text-2xl font-semibold tracking-[-0.02em]">Organization</h1>
       <p class="text-sm text-muted-foreground">
-        Name, team and deletion of this organization.
+        <template v-if="canManage"
+          >Name, team and deletion of this organization.</template
+        ><template v-else
+          ><strong class="font-medium text-foreground" data-testid="org-name">{{
+            name
+          }}</strong
+          >. Only an owner or admin can change its settings.</template
+        >
       </p>
     </div>
 
@@ -53,6 +61,14 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
       />
     </NuxtLink>
 
+    <RenameForm
+      v-if="canManage"
+      scope="organization"
+      :name="name"
+      :renaming="renaming"
+      @rename="(n) => $emit('rename', n)"
+    />
+
     <DangerZone
       v-model:open="confirmOpen"
       scope="organization"
@@ -61,9 +77,7 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
       :now="now"
       :can-manage="canManage"
       :can-delete="canDelete"
-      :renaming="renaming"
       :deleting="deleting"
-      @rename="(n) => $emit('rename', n)"
       @delete="$emit('delete')"
     />
   </section>

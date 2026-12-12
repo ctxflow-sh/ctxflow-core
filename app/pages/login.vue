@@ -9,7 +9,51 @@ useHead({ title: "Sign in · ctxflow" });
 const route = useRoute();
 const { data: providers } = await useFetch("/api/auth-providers");
 
+const { data: legal, error: legalError } = await useFetch("/api/legal");
+// Fail closed: without the terms settings the page cannot tell whether acceptance is required.
+const legalFailed = computed(() => legalError.value != null);
+const termsUrl = legal.value?.termsUrl ?? "";
+const privacyUrl = legal.value?.privacyUrl ?? "";
+const termsVersion = legal.value?.termsVersion ?? "";
+
+/** localStorage key holding the terms version the user accepted in this browser. */
+const TERMS_KEY = "ctxflow-terms-accepted";
+const accepted = ref(false);
+
+// Client only: ticked iff the stored version is the configured one.
+onMounted(() => {
+  try {
+    accepted.value =
+      termsUrl !== "" && localStorage.getItem(TERMS_KEY) === termsVersion;
+  } catch {
+    // Storage unavailable (privacy mode): the box starts unticked.
+  }
+});
+
+/** Remembers the accepted version; a storage failure never blocks sign-in. */
+function rememberTerms(): void {
+  if (termsUrl === "" || !accepted.value) return;
+  try {
+    localStorage.setItem(TERMS_KEY, termsVersion);
+  } catch {
+    // Ignore: the box is just unticked on the next visit.
+  }
+}
+
 const next = computed(() => safeNext(route.query.next));
+
+/** Organization of the invitation behind `?next=/accept-invitation/<id>`; without it the page stays generic. */
+const invitationId = computed(
+  () => /^\/accept-invitation\/([A-Za-z0-9_-]{16,64})$/.exec(next.value)?.[1],
+);
+const { data: invitationPreview } = useFetch<{ organizationName: string }>(
+  () => `/api/invitation-preview/${invitationId.value}`,
+  {
+    key: "login-invitation-preview",
+    immediate: invitationId.value !== undefined,
+    watch: false,
+  },
+);
 
 const pending = ref(false);
 const sent = ref(false);
@@ -25,6 +69,7 @@ const OAUTH_UNVERIFIED = new Set([
   "account_not_linked",
 ]);
 const error = computed(() => {
+  if (legalFailed.value) return "load_failed";
   if (failure.value !== undefined) return failure.value;
   const code = route.query.error;
   if (typeof code !== "string") return undefined;
@@ -54,6 +99,8 @@ async function run(
 }
 
 async function onMagicLink(email: string): Promise<void> {
+  rememberTerms();
+  sent.value = false;
   const authClient = useAuthClient();
   sent.value = await run(
     () =>
@@ -68,6 +115,7 @@ async function onMagicLink(email: string): Promise<void> {
 
 /** Starts the OAuth flow of a configured social provider. */
 async function onSocial(provider: "google" | "github"): Promise<void> {
+  rememberTerms();
   const authClient = useAuthClient();
   await run(
     () =>
@@ -83,11 +131,15 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
 
 <template>
   <LoginForm
+    v-model:accepted="accepted"
     :error="error"
     :sent="sent"
-    :pending="pending"
+    :pending="pending || legalFailed"
+    :terms-url="termsUrl"
+    :privacy-url="privacyUrl"
     :google-enabled="providers?.google ?? false"
     :github-enabled="providers?.github ?? false"
+    :join-organization="invitationPreview?.organizationName"
     @magic-link="onMagicLink"
     @google="onSocial('google')"
     @github="onSocial('github')"

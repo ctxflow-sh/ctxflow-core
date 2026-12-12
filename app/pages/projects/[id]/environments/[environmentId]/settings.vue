@@ -2,6 +2,7 @@
 /** Settings of an environment: ledger retention, rename and delete (owner and admin). */
 import { toast } from "vue-sonner";
 import DangerZone from "@/components/app/DangerZone.vue";
+import RenameForm from "@/components/app/RenameForm.vue";
 import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import type { DeleteResult } from "#shared/purge";
 import type { EnvironmentSettings } from "#shared/tenancy";
@@ -14,10 +15,7 @@ const { can } = useOrgRole();
 const now = useClientNow();
 const base = `/api/projects/${encodeURIComponent(env.projectId)}/environments/${encodeURIComponent(env.environmentId)}`;
 const canManage = computed(() => can({ environment: ["delete"] }));
-const { impact, open: deleteOpen } = useDeleteImpact(
-  `${base}/delete-impact`,
-  canManage,
-);
+const { impact, open: deleteOpen } = useDeleteImpact(`${base}/delete-impact`);
 const renaming = ref(false);
 
 /* Ledger retention: days, or null to keep the evidence forever. */
@@ -50,6 +48,7 @@ async function rename(name: string): Promise<void> {
   try {
     await $fetch(base, { method: "PATCH", body: { name } });
     toast.success("Environment renamed.");
+    await env.reloadEnvironments();
     await refreshNuxtData();
   } catch (e) {
     toast.error(errorMessage(e, "Could not rename the environment."));
@@ -61,6 +60,7 @@ async function rename(name: string): Promise<void> {
 const { deleting, remove } = useConfirmedDelete({
   request: () => $fetch<DeleteResult>(base, { method: "DELETE" }),
   label: "Environment",
+  scope: "environment",
   cancelHint: "from the project page",
   open: deleteOpen,
   then: async () => {
@@ -103,6 +103,13 @@ const { deleting, remove } = useConfirmedDelete({
         @save="saveRetention"
       />
     </section>
+    <RenameForm
+      v-if="canManage"
+      scope="environment"
+      :name="env.environmentName"
+      :renaming="renaming"
+      @rename="rename"
+    />
     <DangerZone
       v-if="now !== null"
       v-model:open="deleteOpen"
@@ -111,9 +118,7 @@ const { deleting, remove } = useConfirmedDelete({
       :impact="impact ?? null"
       :now="now"
       :can-manage="canManage"
-      :renaming="renaming"
       :deleting="deleting"
-      @rename="rename"
       @delete="remove"
     />
   </div>

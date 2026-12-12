@@ -1,6 +1,6 @@
 /**
- * Shapes the graph canvas (`GraphCanvas.vue`) draws, shared by the lineage graph of a turn (5-4) and
- * the provenance graph (7-3). A graph model places its nodes and edges in pixels (`CanvasLayout`);
+ * Shapes the graph canvas (`GraphCanvas.vue`) draws, shared by the lineage graph of a turn and
+ * the provenance graph. A graph model places its nodes and edges in pixels (`CanvasLayout`);
  * the canvas only paints, moves the focus and animates.
  */
 

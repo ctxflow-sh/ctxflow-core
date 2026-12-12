@@ -1,5 +1,4 @@
-// Core-facing surface of the generated semantic conventions.
-// Code uses the TS data below; content-keys.json is kept for parity with other consumers and tools.
+// Core-facing surface of the generated semantic conventions (ctxflow's own registry) and of the dialects.
 
 import {
   CHUNKER_VERSION,
@@ -17,10 +16,12 @@ export {
   FILTER_ALLOWED_KEYS,
   FILTER_ALLOWED_KEY_PATTERNS,
   SEMCONV_VERSION,
-  contentKind,
   isGatedKey,
 } from "./generated";
-export type { ContentKind } from "./generated";
+// The content keys of the external conventions (and the table that maps them to `ctxflow.*`) are the
+// core's own: see `dialects/`.
+export { contentKind } from "./dialects";
+export type { ContentKind } from "./dialects";
 
 /** C1 (source identity and version) keys a context item can declare about the content it got, plus the C7 source and kind of a record. */
 const C1_KEYS = [

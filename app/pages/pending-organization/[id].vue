@@ -6,8 +6,9 @@
  */
 import { toast } from "vue-sonner";
 import OrgPendingBanner from "@/components/app/OrgPendingBanner.vue";
+import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
 import { errorMessage } from "@/lib/errors";
-import type { RestoreResult } from "#shared/purge";
+import type { PurgeNowResult, RestoreResult } from "#shared/purge";
 
 definePageMeta({ layout: "auth" });
 useHead({ title: "Pending deletion · ctxflow" });
@@ -26,10 +27,38 @@ const {
 const organization = computed(() =>
   pendingOrganizations.value.find((o) => o.id === id),
 );
+const now = useClientNow();
 const { restoring, cancel } = useCancelDeletion({
   noun: "organization",
   who: "owners",
 });
+
+/* "Delete now": owners only, as the cancel (the list holds only organizations the user owns; the database checks). */
+const purgeNow = usePurgeNow({
+  noun: "organization",
+  who: "owners",
+  impactUrl: (orgId) =>
+    `/api/organization/pending-impact?organizationId=${encodeURIComponent(orgId)}`,
+  // Only this page's organization: the purge of another one must not move this page.
+  items: () => pendingOrganizations.value.filter((o) => o.id === id),
+  refresh: refreshPending,
+  // The organization is gone: leave the page the way an organization delete does.
+  onGone: async () => {
+    await loadSession();
+    await refreshOrganizations();
+    await navigateTo(hasActiveOrganization.value ? "/projects" : "/onboarding");
+    await refreshNuxtData();
+  },
+});
+const purging = computed(() => purgeNow.purging.value.has(id));
+function purge(): Promise<void> {
+  return purgeNow.confirm(() =>
+    $fetch<PurgeNowResult>("/api/organization/purge", {
+      method: "POST",
+      body: { organizationId: id },
+    }),
+  );
+}
 
 async function cancelDeletion(): Promise<void> {
   const restored = await cancel(id, () =>
@@ -71,7 +100,10 @@ async function cancelDeletion(): Promise<void> {
       :name="organization.name"
       :purge-after="organization.purgeAfter"
       :busy="restoring.size > 0"
+      can-purge
+      :purging="purging"
       @cancel="cancelDeletion"
+      @purge="purgeNow.ask({ id, name: organization.name })"
     />
     <p
       v-else-if="pendingLoaded"
@@ -80,6 +112,17 @@ async function cancelDeletion(): Promise<void> {
     >
       This organization is not pending deletion, or only its owners can see it.
     </p>
+    <PurgeNowDialog
+      v-model:open="purgeNow.open.value"
+      noun="organization"
+      :name="purgeNow.target.value?.name ?? ''"
+      lost="its projects, data and invitations"
+      :loading="purgeNow.submitting.value"
+      :impact="purgeNow.impact.value"
+      :impact-state="purgeNow.impactState.value"
+      :now="now"
+      @confirm="purge"
+    />
     <NuxtLink
       v-if="hasActiveOrganization"
       to="/projects"

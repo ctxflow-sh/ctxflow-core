@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Sources view: renders one `SourceFreshness` response (each source against the index). */
 import { FolderSync } from "@lucide/vue";
+import { appliedRangeText } from "@/lib/range";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
@@ -97,7 +98,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
       class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
     >
       <Badge variant="outline" data-testid="range-badge">{{
-        data.range.label
+        appliedRangeText(data.range)
       }}</Badge>
       <InfoPopover
         label="the order"
@@ -169,7 +170,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
               <span class="inline-flex items-center gap-1"
                 >Index<InfoPopover
                   label="Index"
-                  text="Observer level of each source: N1 sees versions only, N2 also sees content hashes."
+                  text="Level reported by the retired observers (older data only): N1 saw versions only, N2 also saw content hashes."
                   testid="sources-levels-info"
                   ><ul class="flex flex-col gap-1" data-testid="sources-levels">
                     <li

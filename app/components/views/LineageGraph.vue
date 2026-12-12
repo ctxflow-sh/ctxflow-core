@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The lineage of the context of a turn as a graph (spec 5-4): Source → Version served → Chunk →
+ * The lineage of the context of a turn as a graph: Source → Version served → Chunk →
  * Retrieval → Answer. It augments the chunk list, which stays below as the text equivalent. Nodes
  * are HTML boxes over an SVG of edges, so they keep native focus, names and truncation. A stale
  * node differs by shape (double border and an icon) and by its word, not only by colour; red is
@@ -183,8 +183,7 @@ onBeforeUnmount(() => clearTimeout(timer));
       </button>
       <InfoPopover
         label="the lineage graph"
-        text="Each line goes from a document to the version the agent was served, to the chunk it received. Whether the model used a chunk in its answer is not collected in this version (S7)."
-        code="S7"
+        text="Each line goes from a document to the version the agent was served, to the chunk it received. Whether the model used a chunk in its answer is not collected in this version."
         testid="lineage-graph-info"
       />
     </div>

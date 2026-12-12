@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Search and filters of the pipeline run list (7-3 annex): a text search on the pipeline name and the run
+ * Search and filters of the pipeline run list: a text search on the pipeline name and the run
  * id, pickers for pipeline, worker and step whose values come from the environment's data, an artifact
  * picker (kind and id), and one removable chip per active filter. It holds no state of its own beyond the
  * text being typed: every change goes out as the whole filter state.

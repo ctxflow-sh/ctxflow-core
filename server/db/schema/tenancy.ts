@@ -202,7 +202,7 @@ export const purgeAudit = pgTable(
   (table) => [
     check(
       "purge_audit_event_ck",
-      sql`${table.event} in ('requested', 'purged', 'cancelled')`,
+      sql`${table.event} in ('requested', 'purged', 'cancelled', 'expedited')`,
     ),
     check(
       "purge_audit_scope_ck",

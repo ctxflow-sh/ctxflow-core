@@ -4,6 +4,102 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- **One wide `span` table.** Ingest writes the ledger and, in the same transaction, one `span` row
+  per received span event, with typed columns for what the span says about itself (conversation,
+  model and tokens, tool, HTTP, database or MCP call, pipeline step, status and confidence of each
+  part, OTLP times with microseconds). Lists live in the child tables `span_document`,
+  `span_artifact_ref`, `span_artifact_pair`, `span_chunk`, `span_link` and `span_event`. Child rows
+  go with their span, so the ledger retention and the end-user erasure need no step of their own.
+  Migrations `0083` to `0091`.
+- **Read-time model.** Every reader narrows first (tenant, environment, window, filters, page) and
+  then applies the rules per trace. Turns, conversations, tool and app calls, pipeline runs,
+  provenance, Health, sources, records and the catalog are computed from `span` when a page asks;
+  no entity table or view holds them. A turn and a pipeline step are traces; conversation and
+  pipeline are marks that a span carries and a step inherits.
+- **`pnpm span:rebuild`.** A command that projects the ledger into `span` and its child tables
+  again, in short batches that run next to ingest. Options: `--environment <id>`, `--project <id>`,
+  `--all`, `--dry-run`, `--batch-size <n>`. A new cursor per chain (`span_rebuild_cursor`) records
+  the projection version; reads report `indexing` (`ready` or `building`) and never project.
+- **Core-owned dialects.** The core reads the OpenTelemetry core and GenAI conventions, OpenInference,
+  OpenLLMetry and Langfuse attributes through one compatibility table per dialect
+  (`server/semconv/dialects`) and one unpacker, into the `ctxflow.*` attributes. A span that
+  carries a `ctxflow.*` attribute never reads a compat row. Semantic conventions synced to `0.5.0a0`.
+- **Cache and reasoning tokens.** Usage carries the cache and reasoning token sub-counts and the
+  provider.
+- **Application calls through `ctxflow.call.*`.** Call failure reads `ctxflow.call.status`; client
+  and server calls pair without a pair id; HTTP target rows skip MCP spans.
+- **Microsecond times.** Span times are returned with microseconds, and a time below 1 ms since the
+  epoch is stored as null.
+- **Local time.** The web app shows times in the viewer's time zone and groups days by the viewer's
+  local day.
+
+### Changed
+
+- **Ingest redacts URLs.** The full URL (`url.full`, `url.original`) is not stored; the core keeps
+  only scheme, host, explicit port and path as standard attributes, never the query, fragment or
+  userinfo.
+- **End-user search, export and erasure** find users sent as `ctxflow.end_user.id` and as the
+  attribute keys of each dialect (migration `0093`). Counts are per turn, and the erase dialog lists
+  the other users of the shared traces.
+- **Pipelines.** A run is resolved per trace; an exception event that carries the run id fails the
+  run, and the run detail links the span.
+- **Knowledge.** A delete with chunk ids is a chunk delete; without ids it is a document delete. A
+  read of a chunk deleted before the read is stale. Live chunks are counted for the current version.
+- **Faster reads.** Trace lists page by a bounded walk or a lateral per trace; Health reads its
+  window in one pass; new partial indexes on `span` serve the conversation, pipeline, step kind,
+  end user and received-time reads (migrations `0086`, `0088`, `0089`, `0090`, `0091`).
+- **Theme.** The web app follows the OS theme (dark stays the fallback).
+- **Scheduled tasks.** `normalize:sweep` is gone; `text:sweep`, `purge:sweep` and `ledger:sweep`
+  remain.
+- **Source cleanup.** Comments, docs and test titles describe the `span` model; two unused fixture
+  scripts and the helper only they used are deleted.
+
+### Removed
+
+- **The normalizer and the derived model.** `server/normalize`, its adapters, the entity tables, the
+  SQL views and the functions that read them are gone (migration `0092`). The `normalize:*` tasks
+  and the observer event model are retired.
+- **The adapter tables.** `adapter` and `adapter_version` are dropped (migration `0094`).
+- **Numeric id URLs.** The old numeric `/conversations/<n>` and `/turns/<n>` URLs are not redirected;
+  they answer 404 like any unknown ref. A bare 32-hex trace id URL still redirects (302) to the
+  earliest turn of that trace.
+
+### Fixed
+
+- A reader keeps the latest version of each span inside its own query.
+- Span times are read at the millisecond floor, and the append failure log is capped.
+- Health counts runs and logical calls at the exact range bounds, and the nested-loop planner flag
+  no longer leaks between concurrent readers.
+- A turn ref of a trace turn appears in failed tool rows; the turn page opens a call by its hashed
+  span ref.
+- The span list cursor is correct on exhausted rounds, and an active conversation uses the end of its
+  carrier spans.
+
+### Upgrade notes
+
+- **Back up first.** Migrations `0092` and `0094` are one way. `0092` drops the normalizer: the
+  derived tables, the views and the SQL functions that read them, and the enum types only they used,
+  with no backfill. `0094` drops `adapter` and `adapter_version` and the trigger function only they
+  used. To go back, restore a backup taken before the migrations. `0091` and `0093` only add an
+  index and replace a function.
+- Migrations `0083` to `0094` apply with the normal flow (`bootstrap-roles`, then `migrate`; the
+  deployment kit runs both on every `up`). The new columns of `span` are null for spans projected
+  before this release.
+- **Rebuild after every instance runs 0.5.0.** An instance of the old code writes rows the old way.
+  Then run `pnpm span:rebuild` from a checkout of this release, with `CTXFLOW_DATABASE_URL` set
+  (it reads `.env`). Without `--all` it rebuilds the chains that are behind their ledger head, were
+  written by another projection version, or have an unfinished run; every chain written before this
+  release has no projection version, so it is re-projected. Use `--dry-run` to list what it would do.
+  Nothing runs it by itself. Reads work while it runs, and may show `indexing: building`.
+  The container image does not include the command.
+- Run `pnpm span:rebuild --all` again after any release that changes the projection code.
+
+## [0.4.0] - 2026-12-07
+
 ### Added
 
 - **Organization members and roles.** `/members` changes roles (`owner`, `admin`, `member`, `viewer`),
@@ -39,18 +135,86 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   No value means no limit. Over the quota the app shows a banner; at the hard cap `POST /v1/traces`
   answers 429 with `Retry-After`; over the daily export limit the export answers 429. Invalid values
   stop the boot on Node. `GET /api/usage` returns the month usage.
+- **Terms acceptance on sign-in.** `/login` shows a mandatory "I agree to the Terms of Service and the Privacy Policy" checkbox when
+  `CTXFLOW_LEGAL_TERMS_URL` is set; the sign-in buttons stay disabled until it is ticked. The browser
+  remembers the accepted `CTXFLOW_LEGAL_TERMS_VERSION`. With no terms URL there is no checkbox.
+- **Delete now.** An environment, project or organization pending deletion can be purged at once
+  instead of waiting for the end of the 7 days: `POST /api/projects/:projectId/purge`,
+  `POST /api/projects/:projectId/environments/:environmentId/purge` and `POST /api/organization/purge`,
+  with the same roles as the delete (owner only for the organization). The confirmation shows what
+  goes (`GET .../pending-impact` for the same three targets) and that no one can restore it. A purge
+  that started cannot be cancelled; the item shows "Deleting now" until it is gone, also after a reload.
+- **Invitation on sign-in.** A sign-in page opened from an invitation link names the organization.
+  New public route `GET /api/invitation-preview/:id`: the organization name of a pending, unexpired
+  invitation, and the same 404 for any other id.
 
 ### Changed
 
+- **Sidebar without an environment.** Pages such as Projects, Members, Organization and Account now
+  keep the full navigation, using the last environment you used or the project's first one. The
+  header shows the project on project pages.
+- **Roles in the UI.** End-user data is only open to owners and admins; other roles see a short
+  no-access note instead of a form that fails. Danger zones are hidden for roles that cannot act,
+  read-only settings say who can change them, and a permission error reads "You don't have
+  permission to do this." instead of "Forbidden".
+- **Rename.** After renaming an environment, project or organization, Save turns off, the tab title
+  and the delete confirmation use the new name, renaming back to the old name saves, and focus
+  stays on the name field.
+- **Readable validation errors.** A form the server rejects shows the field and the rule (for
+  example "Ledger retention days: must be at most 3650") instead of "Validation Error". The
+  ledger and text retention fields check their range as you type, say it next to the field, and
+  treat an empty field as invalid.
+- **Compact sidebar.** The footer is one row with your email that opens a menu (Account, Docs,
+  theme, Sign out on its own). Organization settings, Members and All projects moved into the
+  organization menu, and Project settings into the environment menu. The Knowledge group folds,
+  open when you are on one of its views, so the whole environment menu fits on a short screen.
+- **Invitations on onboarding.** A user with a pending invitation who signs in at `/login` sees it
+  on the onboarding page (organization and role, Accept or Decline) before the form to set up a
+  separate organization.
+- **Pending erasures list.** The end-users page lists the project's pending erasures (user id, who
+  asked, when it is erased for good) with Cancel, so an erasure can be cancelled without searching
+  for its id again. New read route `GET /api/projects/:projectId/end-users/erasures`, for the same
+  roles that can erase.
+- **Roles.** Each role in the member and invite selectors has a one-line description of what it
+  allows, and making someone an owner asks for confirmation first.
+- **Sign-in terms.** The terms checkbox sits right above the sign-in button with a larger target.
+  Signing in without it says so next to the box instead of doing nothing. The "check your inbox"
+  message replaces the form in place, with a way back to use a different email.
+- **Pending deletion.** A pending environment, project or organization carries a "Pending deletion"
+  badge, the time left and the purge date. The delete confirmation and the toast say who can cancel
+  during the 7 days, a zero count reads "no spans", and the organization delete counts you as "You".
+- **Keyboard and screen readers.** Confirmations of destructive actions are alert dialogs with a
+  description; Enter confirms the owner role from the keyboard; focus returns to the control that
+  opened a dialog; the onboarding role choice moves with the arrow keys; headings follow their order;
+  repeated controls have distinct names. Empty names, accepting an invitation, leaving an
+  organization and a permission error after a role change each get a message. Name and Save of the
+  organization, project and environment moved out of the danger zone.
+- **Loading.** Settings, members and account pages show skeletons while they load, the organization
+  name no longer flashes a placeholder, the organization list is fetched once per page, and the
+  delete impact loads only when its dialog opens. Dates on `/projects` read like "6 Dec 2026".
+- **Project page.** The page has three tabs: Environments, Export and Project settings (`?tab=`).
+  Environments lists one compact row per environment (ingest status, active keys, Open, and a menu with
+  Settings, Keys and Copy id) instead of a table with every view link, and one API keys section with an
+  environment selector (tabs, or a select on narrow screens and past four environments; `?env=<slug>`)
+  instead of one key card per environment at the bottom of the page. A project with no data yet shows
+  three getting-started steps. The create key dialog names its environment.
 - The resource and scope rows of the ledger are stored once per UTC day instead of once per chain,
   so a retention cut never removes what a later span references. The content index of
   `evidence_event` is no longer unique.
 - A fifth database role, `ctxflow_purger`, owns the functions that delete evidence. The app role still
   has no `UPDATE`, `DELETE` or `TRUNCATE` on the ledger. Better Auth's own organization delete is
   off, and `delete-user` is on.
+- Internal: a feature catalog and route gating layer for features that need an entitlement. No
+  route is gated today; the runtime limits still come from `CTXFLOW_LIMITS_*`.
+
+### Fixed
+
+- `pnpm semconv:sync <ref>` passes the ref to the sync script instead of `schemas:compile`.
 
 ### Upgrade notes
 
+- Ingest no longer reads `user.id` or `enduser.id` from resource attributes. Send them as span
+  attributes, or end-user search and erasure will not find those traces.
 - `NUXT_DATABASE_URL` is now `CTXFLOW_DATABASE_URL`; rename it in your environment before you upgrade.
   The server on Node refuses to start without it. On Workers the connection still comes from the
   Hyperdrive binding.
@@ -63,8 +227,8 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - Run the role bootstrap before the migrations: `bootstrap-roles` (or `sh docker/initdb/01-roles.sh`)
   creates `ctxflow_purger`; migration `0075` fails with a clear message when it is missing. The
   deployment kit does this on every `up`.
-- Migrations `0073` to `0079` (`0078` adds the organization delete marker, `0079` the end-user
-  erasure). Two of them need a maintenance window on a big ledger: `0076` replaces an index of
+- Migrations `0073` to `0082` (`0078` adds the organization delete marker, `0079` the end-user
+  erasure, `0080` the cancel of a deletion, `0082` Delete now). Two of them need a maintenance window on a big ledger: `0076` replaces an index of
   `evidence_event`, which blocks ingest of the busiest chains while it builds; `0079` backfills the
   end-user lookup from the whole ledger and creates an index without `CONCURRENTLY`, holding locks
   for the length of the scan.

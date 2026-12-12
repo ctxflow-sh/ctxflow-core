@@ -1,26 +1,108 @@
-/** UTC time formatters shared by the views and by `displayName`, so server and client agree. */
+/**
+ * Time formatters shared by the views and by `displayName`. One rule for the whole UI: a time of
+ * day shows in the viewer's time zone with a short zone label (`09:41 CET`). The server does not
+ * know the zone, so the server render and the first client render use UTC and say `UTC`; once the
+ * app is mounted (`markClientZone`) the same calls, which read a reactive flag, render local time.
+ * Whole days (`15 Nov`) are days of the same zone, and a day filter sends the instants that day
+ * starts and ends in it. Only the server's daily buckets stay UTC days, and say so.
+ */
+import { ref } from "vue";
 
-const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "2-digit",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
+const localZone = ref(false);
 
-/** `22 Nov, 09:41` (UTC) from an ISO 8601 string. */
-export function formatDateTime(iso: string): string {
-  return DATE_TIME.format(new Date(iso));
+/** Switches every time-of-day formatter to the viewer's zone; called once, after the app mounts. */
+export function markClientZone(): void {
+  localZone.value = true;
 }
 
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "numeric",
-  month: "short",
-});
+/** True when times render in the viewer's zone (after mount), false for UTC. */
+export function isLocalZone(): boolean {
+  return localZone.value;
+}
 
-/** `15 Nov` (UTC) from an ISO 8601 string. */
+/** The IANA zone the formatters use: `undefined` is the viewer's zone, `"UTC"` before mount. */
+function activeZone(): "UTC" | undefined {
+  return localZone.value ? undefined : "UTC";
+}
+
+const cache = new Map<string, Intl.DateTimeFormat>();
+
+/** A cached `en-GB` formatter for the active zone. */
+function formatter(
+  key: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const zone = activeZone();
+  const id = `${key}|${zone ?? "local"}`;
+  let f = cache.get(id);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat("en-GB", { ...options, timeZone: zone });
+    cache.set(id, f);
+  }
+  return f;
+}
+
+/** Short zone label of the active zone at `at`: `UTC`, `CET`, `GMT+9`. */
+export function zoneLabel(at: Date): string {
+  return (
+    formatter("zone", { timeZoneName: "short" })
+      .formatToParts(at)
+      .find((p) => p.type === "timeZoneName")?.value ?? "UTC"
+  );
+}
+
+/** `22 Nov` of an instant in the active zone. */
+export function dayMonthOf(at: Date): string {
+  return formatDay(at.toISOString());
+}
+/** `09:41` of an instant in the active zone. */
+export function hourMinuteOf(at: Date): string {
+  return formatter("hourMinute", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+}
+
+/** `22 Nov, 09:41 CET` from an ISO 8601 string. */
+export function formatDateTime(iso: string): string {
+  const at = new Date(iso);
+  const text = formatter("dateTime", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+  return `${text} ${zoneLabel(at)}`;
+}
+
+/** Hours, minutes and seconds in the active zone, with the fraction of a second when present: `09:46:41.2 CET`. */
+export function formatClock(iso: string): string {
+  const at = new Date(iso);
+  const base = formatter("clock", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+  const ms = at.getUTCMilliseconds();
+  const frac = ms === 0 ? "" : (ms / 1000).toString().slice(1);
+  return `${base}${frac} ${zoneLabel(at)}`;
+}
+
+/** `15 Nov` from an ISO 8601 string: the day in the viewer's zone (UTC before hydration). */
 export function formatDay(iso: string): string {
-  return DAY.format(new Date(iso));
+  return formatter("day", { day: "numeric", month: "short" }).format(
+    new Date(iso),
+  );
+}
+
+/** `15 Nov 2026` from an ISO 8601 string: the day in the viewer's zone (UTC before hydration). */
+export function formatDate(iso: string): string {
+  return formatter("date", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(iso));
 }

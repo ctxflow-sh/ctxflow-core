@@ -2,6 +2,7 @@
 /** Settings of the active organization: rename (owner and admin) and delete (owner). */
 import { toast } from "vue-sonner";
 import OrgSettings from "@/components/app/OrgSettings.vue";
+import SettingsSkeleton from "@/components/app/SettingsSkeleton.vue";
 import { errorMessage } from "@/lib/errors";
 import type { DeleteOrganizationResult } from "#shared/purge";
 
@@ -24,28 +25,31 @@ const { data: organization, refresh } = useAsyncData(
 const canDelete = computed(() => can({ organization: ["delete"] }));
 const { impact, open: confirmOpen } = useDeleteImpact(
   "/api/organization/delete-impact",
-  canDelete,
 );
 
 const renaming = ref(false);
 async function rename(name: string): Promise<void> {
   renaming.value = true;
-  const { error } = await useAuthClient().organization.update({
-    data: { name },
-  });
-  renaming.value = false;
-  if (error) {
-    toast.error(errorMessage(error, "Could not rename the organization."));
-    return;
+  try {
+    const { error } = await useAuthClient().organization.update({
+      data: { name },
+    });
+    if (error) {
+      toast.error(errorMessage(error, "Could not rename the organization."));
+      return;
+    }
+    toast.success("Organization renamed.");
+    await Promise.all([refresh(), refreshOrganizations()]);
+  } finally {
+    renaming.value = false;
   }
-  toast.success("Organization renamed.");
-  await Promise.all([refresh(), refreshOrganizations()]);
 }
 
 const { deleting, remove } = useConfirmedDelete<DeleteOrganizationResult>({
   request: () =>
     $fetch<DeleteOrganizationResult>("/api/organization", { method: "DELETE" }),
   label: "Organization",
+  scope: "organization",
   cancelHint: "from the organization menu or the setup page",
   open: confirmOpen,
   then: async (result) => {
@@ -73,4 +77,5 @@ const { deleting, remove } = useConfirmedDelete<DeleteOrganizationResult>({
     @rename="rename"
     @delete="remove"
   />
+  <SettingsSkeleton v-else />
 </template>

@@ -2,9 +2,17 @@ import { z } from "zod";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
 import type { C6Coverage } from "./lineage";
 
-/** Metrics of the environment analytics (M07, core-architecture P8). Single source of the wire contract. */
+/** Metrics of the environment analytics. Single source of the wire contract. */
 export const METRIC_IDS = ["M3", "M4", "M5", "C6"] as const;
 export type MetricId = (typeof METRIC_IDS)[number];
+
+/** The one plain name of each trace-quality metric, on every page and in the API labels (the ids `M3`..`C6` stay in the API and the code). */
+export const METRIC_NAME: Record<MetricId, string> = {
+  M3: "Retrievals with IDs",
+  M4: "Tool calls linked",
+  M5: "Turns rebuilt",
+  C6: "Stale context",
+};
 
 /** What one metric is: its text, the unit of its numerator and denominator, and the signals it needs. */
 interface MetricSpec {
@@ -22,15 +30,15 @@ interface MetricSpec {
 /** Catalog of the metrics. */
 export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
   M3: {
-    label: "Retrieval calls with identified items",
-    unit: "retrieval calls",
+    label: METRIC_NAME.M3,
+    unit: "retrieval calls and record reads",
     definition:
-      "Retrieval calls that returned at least one item with an id, over all retrieval calls. A client and a server call of one retrieval count once and their items may be on either.",
+      "Retrieval calls and record reads that returned at least one item with an id, over all of them. A client and a server call of one retrieval count once and their items may be on either.",
     requires: [],
     needsRetrieval: true,
   },
   M4: {
-    label: "Tool calls attributed to a user and a conversation",
+    label: METRIC_NAME.M4,
     unit: "tool calls",
     definition:
       "Tool calls seen by the server (a client and server pair counts once; a tool that returns retrieved items is a tool call) whose turn names a conversation and a user, over all of them.",
@@ -39,17 +47,17 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
       "No server tool calls seen. Tools that run inside the agent have no server span, so there is nothing to attribute.",
   },
   M5: {
-    label: "Turns reconstructed",
+    label: METRIC_NAME.M5,
     unit: "turns",
     definition:
       "Agent turns whose remote client tool calls (span kind CLIENT, MCP or RPC) all have a server twin and whose context items are all resolved, over all agent turns. In-process tools need no twin.",
     requires: ["S1", "S3"],
   },
   C6: {
-    label: "Retrieved context whose source was no longer the published one",
+    label: METRIC_NAME.C6,
     unit: "retrieved items",
     definition:
-      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index writes and source reads (S9, S10).",
+      "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved (stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index writes and source reads.",
     requires: ["S4", "S10"],
   },
 };
@@ -72,12 +80,17 @@ export const RANGE_ORDER_ISSUE = {
   path: ["from"],
 };
 
+/**
+ * The `agent` filter: the id of an agent as the agents list names it (`AgentRef.id`), which is the
+ * agent name (`gen_ai.agent.name`) of its turn spans, else their agent key. An agent has no row of its own, so the id is that text.
+ */
+export const agentFilterSchema = z.string().min(1).max(1024).optional();
+
 /** Query of `GET /api/environments/:environmentId/metrics`: `from` inclusive, `to` exclusive. */
 export const metricsQuerySchema = z
   .object({
     ...rangeFields,
-    /** Id of the agent (`agent.id` of the conversations list). */
-    agent: z.coerce.number().int().positive().optional(),
+    agent: agentFilterSchema,
   })
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
@@ -111,7 +124,8 @@ export interface EnvironmentMetrics {
   environmentId: string;
   /** The filters applied (ISO 8601 times, event time of the turn). */
   range: { from: string | null; to: string | null };
-  agentId: number | null;
+  /** The `agent` filter as given (the agent's id); null when none. */
+  agentId: string | null;
   metrics: MetricResult[];
 }
 
@@ -128,17 +142,13 @@ export interface Unavailable {
 /** The integrations that unlock the signals in `missing`, one per line of text. */
 export function missingSignalsUnlockedBy(missing: readonly SignalId[]): string {
   return missing
-    .map(
-      (s) => `${s} ${SIGNAL_CATALOG[s].name}: ${SIGNAL_CATALOG[s].unlockedBy}`,
-    )
+    .map((s) => `${SIGNAL_CATALOG[s].name}: ${SIGNAL_CATALOG[s].unlockedBy}`)
     .join("; ");
 }
 
 /** Reason text of a metric that needs signals the environment lacks. */
 export function missingSignalsReason(missing: readonly SignalId[]): string {
   return `Needs ${missing
-    .map(
-      (s) => `${s} ${SIGNAL_CATALOG[s].name} (${SIGNAL_CATALOG[s].unlockedBy})`,
-    )
+    .map((s) => `${SIGNAL_CATALOG[s].name} (${SIGNAL_CATALOG[s].unlockedBy})`)
     .join("; ")}`;
 }

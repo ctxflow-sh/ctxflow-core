@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * What a tool call, or "Outside a tool", did (6-2): its operations in order and the records it
- * wrote (`wrote orders · 1003 v8`, each opens its write). Always visible: no call is hidden behind a fold (D1).
+ * What a tool call, or "Outside a tool", did: its operations in order and the records it
+ * wrote (`wrote orders · 1003 v8`, each opens its write). Always visible: no call is hidden behind a fold.
  */
 import type { CallActivity, RecordWriteView } from "#shared/call-operations";
 import OperationLine from "@/components/views/OperationLine.vue";

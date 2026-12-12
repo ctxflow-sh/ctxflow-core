@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** One pipeline run: the graph of what came of it, down to the turns that received it, and below it its steps in the view the reader chose (7-3). */
+/** One pipeline run: the graph of what came of it, down to the turns that received it, and below it its steps in the view the reader chose. */
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import type { LocationQueryRaw } from "vue-router";
 import type { PipelineRunDetail } from "#shared/pipelines";
@@ -14,9 +14,9 @@ import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isAbort, isNotFound } from "@/lib/errors";
-import { formatDateTime, formatSeconds } from "@/lib/format";
+import { formatDateTime, formatSpan } from "@/lib/format";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
-import { traceTo } from "@/lib/trace-links";
+import { spanTo } from "@/lib/trace-links";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",
@@ -79,7 +79,8 @@ const stepViewTabs = computed(() =>
 const base = ref<ProvenanceStart | null>({ start: "run", run: runRef });
 const chain = useProvenanceGraph(view.environmentId, base, "forward");
 const turnTo = (ref: string): string => view.pathOf(`turns/${ref}`);
-const runTo = (ref: string): string => view.pathOf(`pipelines/${ref}`);
+const runTo = (ref: string): string =>
+  view.pathOf(`pipelines/${encodeURIComponent(ref)}`);
 
 /** A failed step no later attempt took over: the one alert of the page. */
 const unretried = computed(
@@ -88,12 +89,9 @@ const unretried = computed(
     null,
 );
 const duration = computed(() =>
-  run.value === null || run.value === undefined || run.value.endedAt === null
+  run.value === null || run.value === undefined
     ? null
-    : formatSeconds(
-        (Date.parse(run.value.endedAt) - Date.parse(run.value.startedAt)) /
-          1000,
-      ),
+    : formatSpan(run.value.startedAt, run.value.endedAt),
 );
 const status = computed(() => {
   const r = run.value;
@@ -102,7 +100,7 @@ const status = computed(() => {
     return {
       icon: CircleX,
       tone: "text-destructive",
-      word: `${r.failedSteps} failed`,
+      word: r.failedSteps > 0 ? `${r.failedSteps} failed` : "failed",
     };
   if (r.open)
     return { icon: Hourglass, tone: "text-muted-foreground", word: "open" };
@@ -172,7 +170,6 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
               >· {{ run.traceCount }}
               {{ run.traceCount === 1 ? "trace" : "traces" }}</span
             >
-            <span v-if="run.kind === 'trace'">· run of a trace</span>
             <span v-if="run.parentRef !== null"
               >· child of
               <NuxtLink
@@ -185,15 +182,6 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
             <span class="inline-flex items-center gap-1"
               >· id <CopyId :value="run.ref" label="run id" testid="run-id"
             /></span>
-            <span v-if="run.traceRef !== null"
-              >·
-              <NuxtLink
-                :to="traceTo(view.pathOf, run.traceRef)"
-                class="text-primary underline-offset-2 hover:underline"
-                data-testid="run-trace-link"
-                >View trace</NuxtLink
-              ></span
-            >
           </p>
         </header>
         <AlertLine v-if="unretried" tone="failed">
@@ -211,6 +199,27 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
               {{ unretried.notThroughCount === 1 ? "input" : "inputs" }} did not
               get through.</span
             ></template
+          >
+        </AlertLine>
+        <AlertLine
+          v-if="run.runErrors.length > 0"
+          tone="failed"
+          data-testid="alert-run-error"
+        >
+          An error was raised in the run outside a step<template
+            v-if="run.runErrors[0]?.type"
+            >: {{ run.runErrors[0].type }}</template
+          ><template v-if="run.runErrors[0]?.message">
+            · {{ run.runErrors[0].message }}</template
+          ><template v-if="run.runErrors.length > 1">
+            (and {{ run.runErrors.length - 1 }} more)</template
+          >.
+          <NuxtLink
+            v-if="run.runErrors[0]"
+            :to="spanTo(view.pathOf, run.runErrors[0].span)"
+            class="underline underline-offset-2"
+            data-testid="run-error-span"
+            >View the span</NuxtLink
           >
         </AlertLine>
         <section class="flex flex-col gap-2" data-testid="run-graph">
@@ -280,7 +289,9 @@ const childName = (c: PipelineRunDetail["children"][number]): string =>
               >
               <span class="ml-2 text-muted-foreground">{{
                 c.status === "failed"
-                  ? `${c.failedSteps} failed`
+                  ? c.failedSteps > 0
+                    ? `${c.failedSteps} failed`
+                    : "failed"
                   : c.open
                     ? "open"
                     : "ok"

@@ -9,6 +9,8 @@ Open `<core>/login`. Three ways:
 - **Email link**: enter your email. You receive a link that works once and expires in 5 minutes.
 - **Google** and **GitHub**: each shown only when the operator configured it (see Operator notes).
 
+The operator can require terms acceptance: with `CTXFLOW_LEGAL_TERMS_URL` set (and the other `CTXFLOW_LEGAL_*` variables), you tick "I agree to the Terms of Service and the Privacy Policy" before you can sign in.
+
 ## 2. Create your organization
 
 On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours).
@@ -89,7 +91,7 @@ Everything the web views show is also available through the API. Every read endp
 
 ### Authentication
 
-The API uses your browser session cookie. Read tokens for scripts are not available yet (planned). Until then:
+The API uses your browser session cookie. Read tokens for scripts are not available. Use one of these:
 
 - **In the browser** (simplest): sign in, open any page of `<core>`, open the developer console and call `fetch` with the same session, for example `await (await fetch("/api/environments/<environmentId>/metrics")).json()`.
 - **With `curl`**: the cookie is HttpOnly, so the console cannot read it. Copy it from the developer tools (Application, Cookies, `<core>`). The name depends on the protocol: `better-auth.session_token` over `http`, `__Secure-better-auth.session_token` over `https`. Send it as `-H "Cookie: <cookie name>=<cookie value>"`.
@@ -107,7 +109,7 @@ curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
 
 ### When data appears
 
-Data is not instant. The SDK (or the collector) sends spans after the turn ends. Then ctxflow ingests them and the normalizer builds turns in the background: normally within a few seconds of ingestion; a periodic sweep runs every minute and picks up whatever the first pass missed. So expect up to about a minute after the agent finishes before conversations and turns are complete.
+Data is not instant. The SDK (or the collector) sends spans after the turn ends. Then ctxflow ingests them: the same request writes them to the ledger and to the `span` tables. Conversations and turns are not stored: they are computed when you read, so they show as soon as the spans are ingested. Expect a few seconds after the agent finishes, because the sender exports in batches.
 
 To check what has arrived, ask the capabilities endpoint. It lists signals S1 to S11, plus calls, record reads and record writes (`derived`). An empty environment has every signal `present: false`, and each missing signal says what unlocks it (`unlockedBy`) and where the guide explains it (`docsPath`):
 

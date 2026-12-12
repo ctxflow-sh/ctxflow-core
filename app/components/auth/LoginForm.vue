@@ -4,12 +4,14 @@
  * in-flight, error and "link sent" states. The parent wires the events to the
  * auth backend.
  */
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { emailError } from "@/lib/validation";
 
 type LoginErrorCode =
   | "cancelled"
@@ -17,7 +19,8 @@ type LoginErrorCode =
   | "email_failed"
   | "rate_limited"
   | "expired"
-  | "unverified_email";
+  | "unverified_email"
+  | "load_failed";
 
 const props = withDefaults(
   defineProps<{
@@ -29,6 +32,12 @@ const props = withDefaults(
     error?: string;
     /** The magic link was sent. */
     sent?: boolean;
+    /** Terms of Service URL. Empty: no acceptance checkbox. */
+    termsUrl?: string;
+    /** Privacy Policy URL. Empty: the label links only the terms. */
+    privacyUrl?: string;
+    /** Organization of the invitation that led here: the page says the user signs in to join it. */
+    joinOrganization?: string;
   }>(),
   {
     googleEnabled: false,
@@ -36,8 +45,14 @@ const props = withDefaults(
     pending: false,
     error: undefined,
     sent: false,
+    termsUrl: "",
+    privacyUrl: "",
+    joinOrganization: undefined,
   },
 );
+
+/** The terms are accepted. Only meaningful (and required) when `termsUrl` is set. */
+const accepted = defineModel<boolean>("accepted", { default: false });
 
 const emit = defineEmits<{
   google: [];
@@ -46,6 +61,7 @@ const emit = defineEmits<{
 }>();
 
 const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
+  load_failed: "Could not load the sign-in page. Please reload.",
   cancelled: "Sign-in was cancelled. Please try again.",
   failed: "Sign-in failed. Please try again.",
   email_failed:
@@ -65,20 +81,60 @@ const errorMessage = computed(() => {
     ? ERROR_MESSAGES[props.error as LoginErrorCode]
     : "Something went wrong during sign-in. Please try again.";
 });
-/** `local@name.tld` shape: no whitespace, one `@`, a dot inside the domain (linear, no regex backtracking). */
-function looksLikeEmail(text: string): boolean {
-  const [local, domain, ...rest] = text.split("@");
-  if (/\s/.test(text) || !local || domain === undefined || rest.length > 0)
-    return false;
-  return domain.slice(1, -1).includes(".");
-}
+const EMAIL_ID = "magic-link-email";
+const TERMS_ID = "login-terms";
+const TERMS_ERROR_ID = "login-terms-error";
+const termsRequired = computed(() => props.termsUrl !== "");
+const termsOk = computed(() => !termsRequired.value || accepted.value);
+const canSend = computed(() => email.value.trim() !== "" && !props.pending);
+/** Shown after a submit with an invalid email; cleared when the user types again. */
+const emailInvalid = ref(false);
+const EMAIL_ERROR_ID = "login-email-error";
+watch(email, () => (emailInvalid.value = false));
 
-const canSend = computed(
-  () => looksLikeEmail(email.value.trim()) && !props.pending,
+/** The user went back from the "link sent" message to the form (email kept). */
+const backToForm = ref(false);
+const showSent = computed(() => props.sent && !backToForm.value);
+watch(
+  () => props.sent,
+  (value) => {
+    if (value) backToForm.value = false;
+  },
 );
 
+function useAnotherEmail(): void {
+  backToForm.value = true;
+  void nextTick(() => document.getElementById(EMAIL_ID)?.focus());
+}
+
+/** The user tried to continue without the terms: show the inline warning. */
+const termsWarning = ref(false);
+watch(accepted, (value) => {
+  if (value) termsWarning.value = false;
+});
+
+/** True when the terms are accepted; otherwise shows the warning and focuses the checkbox. */
+function ensureTerms(): boolean {
+  if (termsOk.value) return true;
+  termsWarning.value = true;
+  document.getElementById(TERMS_ID)?.focus();
+  return false;
+}
+
 function submit(): void {
-  if (canSend.value) emit("magicLink", email.value.trim());
+  if (!canSend.value) return;
+  if (emailError(email.value.trim()) !== null) {
+    emailInvalid.value = true;
+    document.getElementById(EMAIL_ID)?.focus();
+    return;
+  }
+  if (ensureTerms()) emit("magicLink", email.value.trim());
+}
+
+function social(provider: "google" | "github"): void {
+  if (!ensureTerms()) return;
+  if (provider === "google") emit("google");
+  else emit("github");
 }
 </script>
 
@@ -89,7 +145,13 @@ function submit(): void {
   >
     <div class="mb-8 flex flex-col items-center gap-4">
       <CtxflowLockup :size="22" />
-      <p class="text-sm text-muted-foreground">Sign in to continue</p>
+      <p class="text-sm text-muted-foreground" data-testid="login-lead">
+        {{
+          joinOrganization
+            ? `Sign in to join ${joinOrganization}`
+            : "Sign in to continue"
+        }}
+      </p>
     </div>
 
     <div
@@ -102,15 +164,6 @@ function submit(): void {
       {{ errorMessage }}
     </div>
 
-    <div
-      v-if="sent"
-      role="status"
-      data-testid="login-sent"
-      class="mb-6 rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success"
-    >
-      Check your inbox. We sent a sign-in link to your email.
-    </div>
-
     <template v-if="hasSocial">
       <div class="mb-6 space-y-3">
         <Button
@@ -119,7 +172,7 @@ function submit(): void {
           class="w-full bg-secondary"
           data-testid="login-google"
           :disabled="pending"
-          @click="emit('google')"
+          @click="social('google')"
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" class="size-4">
             <path
@@ -147,7 +200,7 @@ function submit(): void {
           class="w-full bg-secondary"
           data-testid="login-github"
           :disabled="pending"
-          @click="emit('github')"
+          @click="social('github')"
         >
           <svg
             aria-hidden="true"
@@ -169,27 +222,112 @@ function submit(): void {
       </div>
     </template>
 
-    <form class="space-y-3" @submit.prevent="submit">
-      <Label for="magic-link-email" class="sr-only">Email</Label>
-      <Input
-        id="magic-link-email"
-        v-model="email"
-        type="email"
-        name="email"
-        placeholder="you@example.com"
-        autocomplete="email"
-        data-testid="login-email"
-        :disabled="pending"
-      />
-      <Button
-        type="submit"
-        class="w-full"
-        data-testid="login-submit"
-        :disabled="!canSend"
+    <!-- Form and success message share one grid cell: the card keeps its height on success. -->
+    <div class="grid">
+      <div
+        v-if="showSent"
+        role="status"
+        data-testid="login-sent"
+        class="col-start-1 row-start-1 self-center rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success"
       >
-        Email me a link
-      </Button>
-    </form>
+        <p>Check your inbox. We sent a sign-in link to your email.</p>
+        <Button
+          type="button"
+          variant="link"
+          class="h-auto p-0 text-xs text-success"
+          data-testid="login-sent-back"
+          @click="useAnotherEmail"
+        >
+          Use a different email
+        </Button>
+      </div>
+      <form
+        class="col-start-1 row-start-1 space-y-3"
+        novalidate
+        :class="{ invisible: showSent }"
+        :inert="showSent"
+        @submit.prevent="submit"
+      >
+        <Label :for="EMAIL_ID" class="sr-only">Email</Label>
+        <Input
+          :id="EMAIL_ID"
+          v-model="email"
+          type="email"
+          name="email"
+          placeholder="you@example.com"
+          autocomplete="email"
+          data-testid="login-email"
+          :aria-invalid="emailInvalid"
+          :aria-describedby="emailInvalid ? EMAIL_ERROR_ID : undefined"
+          :disabled="pending"
+        />
+        <p
+          v-if="emailInvalid"
+          :id="EMAIL_ERROR_ID"
+          role="alert"
+          class="text-sm text-destructive"
+          data-testid="login-email-error"
+        >
+          {{ emailError(email.trim()) }}
+        </p>
+        <div v-if="termsRequired" class="pt-1">
+          <Label
+            :for="TERMS_ID"
+            class="min-h-6 items-start gap-3 py-1 text-xs font-normal leading-relaxed text-muted-foreground"
+          >
+            <Checkbox
+              :id="TERMS_ID"
+              v-model="accepted"
+              class="mt-0.5"
+              data-testid="login-terms-checkbox"
+              :disabled="pending"
+              :aria-invalid="termsWarning"
+              :aria-describedby="termsWarning ? TERMS_ERROR_ID : undefined"
+            />
+            <span>
+              I agree to the
+              <a
+                :href="termsUrl"
+                target="_blank"
+                rel="noopener"
+                class="text-foreground underline"
+                data-testid="login-terms-link"
+                @click.stop
+                >Terms of Service</a
+              >
+              <template v-if="privacyUrl !== ''">
+                and the
+                <a
+                  :href="privacyUrl"
+                  target="_blank"
+                  rel="noopener"
+                  class="text-foreground underline"
+                  data-testid="login-privacy-link"
+                  @click.stop
+                  >Privacy Policy</a
+                ></template
+              ></span
+            >
+          </Label>
+          <p
+            v-if="termsWarning"
+            :id="TERMS_ERROR_ID"
+            data-testid="login-terms-error"
+            class="mt-1 text-xs text-destructive"
+          >
+            Accept the terms to continue.
+          </p>
+        </div>
+        <Button
+          type="submit"
+          class="w-full"
+          data-testid="login-magic-link-submit"
+          :disabled="!canSend"
+        >
+          Email me a link
+        </Button>
+      </form>
+    </div>
 
     <p class="mt-6 text-center text-xs text-muted-foreground">
       Secure, encrypted sign-in. No password required.

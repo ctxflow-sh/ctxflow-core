@@ -46,7 +46,7 @@ export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
   stale_context: {
     label: "Retrieved context from a stale source",
     definition:
-      "A retrieved item whose source was deleted, or had another hash than the item, when it was retrieved (C6 stale). One per turn and item. The reason says which: `source_deleted` or `hash_mismatch`. Items whose source state is unknown or ambiguous are not counted. Needs at least one item with a known state in the slice, else it is unavailable, never 0.",
+      "A retrieved item whose source was deleted, or had another hash than the item, when it was retrieved (stale). One per turn and item. The reason says which: `source_deleted`, `chunk_deleted` or `hash_mismatch`. Items whose source state is unknown or ambiguous are not counted. Needs at least one item with a known state in the slice, else it is unavailable, never 0.",
     requires: ["S4", "S10"],
     needsKnownC6: true,
   },
@@ -58,22 +58,23 @@ export const omissionsQuerySchema = metricsQuerySchema.and(
 );
 export type OmissionsQuery = z.infer<typeof omissionsQuerySchema>;
 
-/** The ids that prove an omission: derived rows and the ledger events behind them. */
+/** What proves an omission: the spans of the calls, the items and the ledger events behind them. */
 interface OmissionEvidence {
-  toolCallIds: number[];
-  contextItemIds: number[];
-  /** `evidence_event.seq` of those rows and of the turn, sorted, without repeats. */
+  /** Span ids of the tool calls the omission is about. */
+  toolCallIds: string[];
+  /** Refs of the retrieved items the omission is about (`stale_context`). */
+  contextItemRefs: string[];
+  /** Ledger `seq` of the spans of the turn and of those calls, sorted, without repeats. */
   evidenceIds: number[];
 }
 
 export interface Omission {
-  turnId: number;
-  /** Stable id of the turn for links (`turn.ref`). */
+  /** Stable id of the turn for links (`<trace id>-<turn span id>`). */
   turnRef: string;
-  conversationId: number | null;
-  /** Stable id of the conversation for links (`conversation.ref`); null with no conversation. */
+  /** Stable id of the conversation for links; null with no conversation. */
   conversationRef: string | null;
-  agentId: number | null;
+  /** The agent id of the turn (`AgentRef.id`); null when it names none. */
+  agentId: string | null;
   /** ISO 8601, event time of the turn. */
   occurredAt: string;
   kind: OmissionKind;
@@ -83,7 +84,7 @@ export interface Omission {
   reasonCode: string;
   /** The same reason for people. */
   reason: string;
-  /** `low`: listed here but not counted anywhere (see `OMISSION_CONFIDENCES`). */
+  /** `low`: listed here but not counted anywhere (see `OmissionConfidence`). */
   confidence: OmissionConfidence;
   evidence: OmissionEvidence;
 }
@@ -119,6 +120,7 @@ export interface OmissionKindSummary {
 export interface OmissionSummary {
   environmentId: string;
   range: { from: string | null; to: string | null };
-  agentId: number | null;
+  /** The `agent` filter as given (the agent's id); null when none. */
+  agentId: string | null;
   kinds: OmissionKindSummary[];
 }

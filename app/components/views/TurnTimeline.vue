@@ -45,7 +45,7 @@ const props = defineProps<{
   /** Ref of a chunk open on load (deep link). */
   openChunk?: string | null;
   /** Id of a call open on load (deep link). */
-  openCall?: number | null;
+  openCall?: string | null;
   /** The texts of the turn: undefined while loading, null when they failed; absent: not shown. */
   text?: { value: TurnText | null | undefined };
 }>();
@@ -164,7 +164,7 @@ const failedOthers = computed(() =>
 const hasChunks = computed(() =>
   retrievals.value.some((r) => r.chunks.length > 0),
 );
-/** HTTP calls that carried model calls, folded in one line (R2). */
+/** HTTP calls that carried model calls, folded in one line. */
 const modelTransportCalls = computed(() =>
   props.turn.modelTransport.reduce((n, m) => n + m.operations.length, 0),
 );

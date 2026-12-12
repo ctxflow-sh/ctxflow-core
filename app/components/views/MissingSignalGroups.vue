@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One quiet line per missing signal for the not-available items of a surface (R4 H10). The rule
+ * One quiet line per missing signal for the not-available items of a surface. The rule
  * lives in `groupBySignal` and `MissingSignalGroup`; every surface (usage metric cards, omissions
  * by kind, turn steps, the omission list of a turn) renders its groups through this component.
  */

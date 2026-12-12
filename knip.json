@@ -6,6 +6,7 @@
     "server/middleware/**/*.ts",
     "server/plugins/**/*.ts",
     "server/tasks/**/*.ts",
+    "server/cli/*.ts",
     "scripts/*.ts",
     "workers/entry.ts",
     "tests/**/*.ts"

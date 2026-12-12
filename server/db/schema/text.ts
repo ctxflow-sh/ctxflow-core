@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { chainKey } from "./chain";
 import { environment } from "./tenancy";
 
 /**
@@ -29,9 +30,7 @@ export const spanText = pgTable(
     id: bigint("id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     /** `evidence_event.seq` of the span the text came with (same chain). */
     seq: bigint("seq", { mode: "number" }).notNull(),
     traceId: text("trace_id").notNull(),

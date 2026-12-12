@@ -30,7 +30,7 @@ import {
 } from "@lucide/vue";
 import { DOCS } from "#shared/docs";
 
-export interface EnvironmentNavItem {
+interface EnvironmentNavItem {
   /** Stable id: the sidebar marks exactly one item active, by id. */
   id: string;
   /** Last path segment of the view; empty for Health, the environment root. */
@@ -42,6 +42,8 @@ export interface EnvironmentNavItem {
 export interface EnvironmentNavGroup {
   /** Null for the first group, which has no heading. */
   label: string | null;
+  /** Shown as a disclosure: closed unless its active view is inside (or the user opens it). */
+  collapsible?: boolean;
   items: readonly EnvironmentNavItem[];
 }
 
@@ -75,6 +77,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
   },
   {
     label: "Knowledge",
+    collapsible: true,
     items: [
       {
         id: "documents",
@@ -109,7 +112,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
 ];
 
 /** Every view of an environment, flat (project page links, active-item lookup). */
-export const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
+const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
   ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items);
 
 export interface ProjectNavItem {
@@ -135,24 +138,33 @@ export function projectPath(projectId: string, segment: string): string {
   return `/projects/${encodeURIComponent(projectId)}/${segment}`;
 }
 
-export interface OrganizationNavItem {
+export interface LinkNavItem {
   id: string;
   href: string;
   label: string;
   icon: Component;
 }
 
-/** Organization links of the sidebar footer. */
-export const ORGANIZATION_NAV: readonly OrganizationNavItem[] = [
-  { id: "members", href: "/members", label: "Members", icon: Users },
+/** Organization pages, in the menu of the organization switcher. */
+export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
   {
     id: "organization",
     href: "/organization",
-    label: "Organization",
+    label: "Organization settings",
     icon: Settings,
   },
-  { id: "projects", href: "/projects", label: "Projects", icon: FolderKanban },
+  { id: "members", href: "/members", label: "Members", icon: Users },
+  {
+    id: "projects",
+    href: "/projects",
+    label: "All projects",
+    icon: FolderKanban,
+  },
   { id: "license", href: "/license", label: "License", icon: ShieldCheck },
+];
+
+/** Account links, in the user menu of the sidebar footer. */
+export const ACCOUNT_NAV: readonly LinkNavItem[] = [
   { id: "account", href: "/account", label: "Account", icon: UserRound },
   { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
@@ -169,7 +181,8 @@ export function environmentPath(
 
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the organization page, else null. Turns belong to Conversations, unless the page says
+ * else the project page (End-user data), else the organization or account page, else "projects"
+ * (the list and the project pages), else null. Turns belong to Conversations, unless the page says
  * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */
 export function activeNavId(
@@ -184,12 +197,12 @@ export function activeNavId(
     if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
-  if (path === "/license" || path.startsWith("/license/")) return "license";
   const projectPage = /^\/projects\/[^/]+\/([^/]+)/.exec(path);
   const projectItem = PROJECT_NAV.find((i) => i.segment === projectPage?.[1]);
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";
+  if (path === "/license" || path.startsWith("/license/")) return "license";
   if (path === "/members" || path.startsWith("/members/")) return "members";
   if (path === "/" || path === "/projects" || path.startsWith("/projects/"))
     return "projects";

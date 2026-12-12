@@ -7,6 +7,7 @@ import {
   getJson,
   ingestFixture,
   sendJson,
+  runTaskUntil,
   startServer,
   type RunningServer,
 } from "./harness.ts";
@@ -14,8 +15,6 @@ import { seedSession } from "./seed.ts";
 
 let admin: postgres.Sql;
 let server: RunningServer;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Attribute = { key: string; value: { stringValue?: string } };
 type Request = {
@@ -72,7 +71,6 @@ afterAll(async () => {
 describe("text retention: the scheduled text:sweep", () => {
   it("deletes expired text and leaves metrics and lineage intact", async () => {
     const tenant = await ingestFixture(admin, server, "ctxobs", {
-      observe: true,
       transform: addText,
     });
     const cookie = await seedSession(admin, tenant);
@@ -86,12 +84,13 @@ describe("text retention: the scheduled text:sweep", () => {
     expect(settings.status).toBe(200);
 
     // Two turns with retrieved items: the text of the first expires, the second keeps it.
-    const turns = await admin<{ id: number; ref: string; trace_id: string }[]>`
-      select t.id::int as id, t.ref, t.trace_id from turn t
-      where t.tenant_id = ${tenant.tenantId}
-        and exists (select 1 from tool_call c join context_item i on i.tool_call_id = c.id
-                    where c.turn_id = t.id)
-      order by t.id limit 2`;
+    const turns = await admin<{ ref: string; trace_id: string }[]>`
+      select distinct on (t.trace_id) t.trace_id || '-' || t.span_id as ref, t.trace_id
+      from span t
+      where t.tenant_id = ${tenant.tenantId} and t.turn_kind = 'agent'
+        and exists (select 1 from span c join span_document d on d.span_id = c.id
+                    where c.trace_id = t.trace_id and c.tenant_id = t.tenant_id)
+      order by t.trace_id, t.started_at limit 2`;
     const [expiring, kept] = turns;
     if (expiring === undefined || kept === undefined) {
       throw new Error(
@@ -142,6 +141,7 @@ describe("text retention: the scheduled text:sweep", () => {
     expect(items.length).toBeGreaterThan(0);
     expect(items.every((i) => i.content.state === "stored")).toBe(true);
     expect(before.keptText.prompt.state).toBe("stored");
+    // The ingest spans of the fixture give a known source state to the retrieved items.
     expect(
       before.turn.toolCalls.some((c) =>
         c.contextItems.some((i) => i.lineage.sourceState !== "unknown"),
@@ -159,12 +159,7 @@ describe("text retention: the scheduled text:sweep", () => {
           where tenant_id = ${tenant.tenantId} and trace_id <> ${kept.trace_id}
             and value is not null`
       )[0]?.n ?? 0;
-    // The sweep runs every minute.
-    const deadline = Date.now() + 150_000;
-    while ((await live()) > 0) {
-      if (Date.now() > deadline) throw new Error("the text sweep did not run");
-      await sleep(1000);
-    }
+    await runTaskUntil(server, "text:sweep", async () => (await live()) === 0);
 
     const after = await read();
     expect(after.text.prompt.state).toBe("expired");

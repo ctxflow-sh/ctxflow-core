@@ -11,16 +11,22 @@ import * as schema from "../db/schema";
 import type { TenantTx } from "../utils/tenant";
 import {
   graceEnd,
+  type DeleteImpact,
   type PendingOrganization,
+  type PurgeNowStatus,
   type RestoreStatus,
 } from "#shared/purge";
 import {
+  assertExpedited,
   assertRestored,
+  expediteDeletionIn,
   markDeletedIn,
   notFoundError,
   restoreDeletedIn,
   type MarkedDeleted,
 } from "./index";
+import { pendingImpact } from "./impact";
+import { kickPurgeSweep } from "./kick";
 
 type Db = PostgresJsDatabase<typeof schema>;
 
@@ -101,6 +107,20 @@ export async function deleteOrganizationIn(
   return marked;
 }
 
+/** Runs `fn` in a transaction with `app.tenant_id` set to an organization the session may not have active. */
+function inOrganization<T>(
+  db: Db,
+  organizationId: string,
+  fn: (tx: TenantTx) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
+    );
+    return fn(tx);
+  });
+}
+
 /**
  * Undoes the delete of an organization inside its grace period (`restoreDeleted` for an
  * organization the session may not have active, since a deleted one never is). Removes the
@@ -115,24 +135,63 @@ export async function restoreOrganization(
   organizationId: string,
   cancelledBy: string,
 ): Promise<void> {
-  const status: RestoreStatus = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('app.tenant_id', ${organizationId}, true)`,
-    );
-    return restoreDeletedIn(
+  const status: RestoreStatus = await inOrganization(db, organizationId, (tx) =>
+    restoreDeletedIn(
       tx,
       "organization",
       { tenantId: organizationId },
       cancelledBy,
-    );
-  });
+    ),
+  );
   assertRestored("organization", status);
+}
+
+/**
+ * "Delete now" for an organization pending deletion (`purgeNow` for an organization the session
+ * may not have active). Sets `app.tenant_id` itself. 404 when it is not marked deleted; 403
+ * unless `expeditedBy` is an owner (checked in the database, in the same transaction). Starts the
+ * sweep; irreversible.
+ */
+export async function purgeOrganizationNow(
+  db: Db,
+  organizationId: string,
+  expeditedBy: string,
+): Promise<void> {
+  const status: PurgeNowStatus = await inOrganization(
+    db,
+    organizationId,
+    (tx) =>
+      expediteDeletionIn(
+        tx,
+        "organization",
+        { tenantId: organizationId },
+        expeditedBy,
+      ),
+  );
+  assertExpedited("organization", status);
+  kickPurgeSweep();
+}
+
+/**
+ * What "Delete now" takes with an organization that is pending deletion, with its members by role
+ * (`pendingImpact`). Sets `app.tenant_id` itself. 404 when it is not pending (or the user is not a
+ * member), 403 unless `userId` is an owner (checked in the database).
+ */
+export function pendingOrganizationImpact(
+  db: Db,
+  organizationId: string,
+  userId: string,
+): Promise<DeleteImpact> {
+  return inOrganization(db, organizationId, (tx) =>
+    pendingImpact(tx, "organization", { tenantId: organizationId }, userId),
+  );
 }
 
 const pendingRow = z.object({
   id: z.string(),
   name: z.string(),
   requested_at: z.coerce.date(),
+  purging: z.boolean(),
 });
 
 /**
@@ -144,7 +203,7 @@ export async function listPendingOrganizations(
   userId: string,
 ): Promise<PendingOrganization[]> {
   const rows = await db.execute(
-    sql`select id, name, requested_at from ctxflow_pending_organizations(${userId})`,
+    sql`select id, name, requested_at, purging from ctxflow_pending_organizations(${userId})`,
   );
   return rows.map((raw) => {
     const row = pendingRow.parse(raw);
@@ -153,6 +212,7 @@ export async function listPendingOrganizations(
       name: row.name,
       requestedAt: row.requested_at.toISOString(),
       purgeAfter: graceEnd(row.requested_at).toISOString(),
+      purging: row.purging,
     };
   });
 }

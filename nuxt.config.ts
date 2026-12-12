@@ -30,9 +30,9 @@ export default defineNuxtConfig({
   css: ["~/assets/css/main.css"],
   vite: { plugins: [tailwindcss()] },
   typescript: { strict: true, typeCheck: false },
-  // Dark is the brand-primary theme; the class goes on <html>.
+  // Follow the OS theme; dark is the brand-primary theme and the fallback. The class goes on <html>.
   colorMode: {
-    preference: "dark",
+    preference: "system",
     fallback: "dark",
     classSuffix: "",
     storageKey: "ctxflow-color-mode",
@@ -64,23 +64,16 @@ export default defineNuxtConfig({
   },
   nitro: {
     experimental: { tasks: true },
-    // Sweep for chains the post-append hook missed (restart, failure), the text retention sweep
-    //, the purge of deleted environments, projects and organizations and the ledger
-    // retention sweep, and the license renewal.
+    // The text retention sweep, the purge of deleted environments, projects and
+    // organizations and the ledger retention sweep.
     scheduledTasks: {
-      "* * * * *": [
-        "normalize:sweep",
-        "text:sweep",
-        "purge:sweep",
-        "ledger:sweep",
-        "license:renew",
-      ],
+      "* * * * *": ["text:sweep", "purge:sweep", "ledger:sweep"],
     },
     // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
     // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
     cloudflare: { deployConfig: true, nodeCompat: true },
-    // Build-time switch for what exists only in the test build: a paid feature and two routes
-    // (server/entitlements/test-feature.ts, server/ee). In any other build the constant is `false`,
+    // Build-time switch for what exists only in the test build: a paid feature and three routes
+    // (server/entitlements/test-feature.ts, server/ee, server/test-build). In any other build the constant is `false`,
     // that code is dropped, and `pnpm check:bundle` fails if its names are still in the output.
     // `__CTXFLOW_VERSION__` is the version of package.json, inlined so the bundle does not carry the whole file.
     replace: {
@@ -101,6 +94,13 @@ export default defineNuxtConfig({
             method: "get",
             handler: fileURLToPath(
               new URL("./server/ee/test-limit-route.ts", import.meta.url),
+            ),
+          },
+          {
+            route: "/api/_test/tasks/:name",
+            method: "post",
+            handler: fileURLToPath(
+              new URL("./server/test-build/run-task-route.ts", import.meta.url),
             ),
           },
         ]

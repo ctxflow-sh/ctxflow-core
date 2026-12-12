@@ -8,7 +8,7 @@ export const projectParamsSchema = z.object({ projectId: z.string().min(1) });
 /** Filters of the catalog endpoints: an environment of the project and a retrieval time window. */
 export const catalogQuerySchema = pageQuerySchema.extend({
   environment: z.string().min(1).optional(),
-  /** Inclusive. Retrieval time is the start of the turn (the creation time of the item if the turn has no start). */
+  /** Inclusive. Retrieval time is the time the span that returned the item was received. */
   from: z.coerce.date().optional(),
   /** Exclusive. */
   to: z.coerce.date().optional(),

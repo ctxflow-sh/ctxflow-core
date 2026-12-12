@@ -12,7 +12,7 @@
 # ctxflow: owner of the database and its tables, runs migrations; NOSUPERUSER NOBYPASSRLS.
 # ctxflow_app: used by the app; owns nothing; its grants come from the migrations.
 # ctxflow_key_resolver: NOLOGIN BYPASSRLS, owns the API key lookup function only.
-# ctxflow_chain_scanner: NOLOGIN BYPASSRLS, owns the pending-chains function of the normalizer only.
+# ctxflow_chain_scanner: NOLOGIN BYPASSRLS, owns the chain-scan function of the span rebuild only.
 # ctxflow_purger: NOLOGIN BYPASSRLS, owns the functions that delete evidence: the purge of deleted environments, projects and organizations and the ledger retention trim.
 # Connection: the libpq environment (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE; preferred,
 # nothing in argv), or CTXFLOW_ADMIN_URL (a postgres:// URL, passwords %-encoded; visible in argv), or

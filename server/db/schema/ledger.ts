@@ -11,7 +11,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { chainKey, environmentFk } from "./agent";
+import { chainKey, environmentFk } from "./chain";
 import { organization } from "./auth";
 import { environment } from "./tenancy";
 
@@ -38,9 +38,7 @@ export const evidenceEvent = pgTable(
     id: bigint("id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     seq: bigint("seq", { mode: "number" }).notNull(),
     kind: text("kind").notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true })
@@ -80,8 +78,8 @@ export const evidenceEvent = pgTable(
     ),
     /**
      * Lookup of a stored resource or scope by content, newest copy first (`seq` last, so the
-     * latest copy is one backward probe). Not unique: the content is stored once per UTC day
-     *, so the same content can appear on several days.
+     * latest copy is one backward probe). Not unique: the content is stored once per UTC day,
+     * so the same content can appear on several days.
      */
     index("evidence_event_content_idx")
       .on(
@@ -106,7 +104,7 @@ export const evidenceEvent = pgTable(
       table.projectId,
       table.traceId,
     ),
-    /** Normalizer: all spans of a trace in a chain, in `seq` order. */
+    /** Projection: all spans of a trace in a chain, in `seq` order. */
     index("evidence_event_chain_trace_seq_idx").on(
       table.tenantId,
       table.projectId,
@@ -121,9 +119,7 @@ export const evidenceEvent = pgTable(
 export const evidenceChainHead = pgTable(
   "evidence_chain_head",
   {
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    environmentId: text("environment_id").notNull(),
+    ...chainKey,
     seq: bigint("seq", { mode: "number" }).notNull(),
     hash: text("hash"),
   },

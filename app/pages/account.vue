@@ -2,6 +2,8 @@
 /** The signed-in account: delete it (confirmed by email), confirmed by a link sent to the user's email. */
 import { toast } from "vue-sonner";
 import AccountSettings from "@/components/app/AccountSettings.vue";
+import SettingsSkeleton from "@/components/app/SettingsSkeleton.vue";
+import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errors";
 import { accountDeleteImpactSchema } from "#shared/purge";
 
@@ -11,9 +13,9 @@ const session = useSession();
 const now = useClientNow();
 const email = computed(() => session.value?.user.email ?? "");
 
-const { data, refresh } = useFetch("/api/account/delete-impact", {
+// Read on the server (no browser request on load): `blockedBy` decides at once whether the button is on; opening the dialog reads it again.
+const { data, error, refresh } = useFetch("/api/account/delete-impact", {
   key: "account-delete-impact",
-  server: false,
   transform: (raw) => accountDeleteImpactSchema.parse(raw),
 });
 const confirmOpen = ref(false);
@@ -45,7 +47,21 @@ async function requestDelete(): Promise<void> {
     :impact="data.impact"
     :now="now"
     :blocked-by="data.blockedBy"
+    :active-organization-id="session?.session.activeOrganizationId"
     :deleting="deleting"
     @delete="requestDelete"
   />
+  <section
+    v-else-if="error"
+    class="mx-auto flex max-w-3xl flex-col items-start gap-3"
+    data-testid="account-error"
+  >
+    <p role="alert" class="text-sm text-destructive">
+      {{ errorMessage(error, "Could not load the account.") }}
+    </p>
+    <Button variant="outline" data-testid="account-retry" @click="refresh()"
+      >Retry</Button
+    >
+  </section>
+  <SettingsSkeleton v-else />
 </template>

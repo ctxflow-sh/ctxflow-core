@@ -1,21 +1,43 @@
 <script setup lang="ts">
 /**
- * App navigation: organization switcher, one project and environment switcher with its status
- * glyph, the views of that environment in three groups, and the organization links with the user
- * in the footer. Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is
- * a sheet opened from the context bar.
+ * App navigation: organization switcher (with the organization pages), one project and
+ * environment switcher with its status glyph (and the project pages), the views of that
+ * environment in three groups, and a one-row user menu in the footer (account, docs, theme, sign
+ * out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
+ * opened from the context bar.
  */
 import { toast } from "vue-sonner";
-import { LogOut } from "@lucide/vue";
 import {
+  Check,
+  ChevronRight,
+  ChevronsUpDown,
+  LogOut,
+  Moon,
+  Sun,
+} from "@lucide/vue";
+import {
+  CollapsibleContent,
+  CollapsibleRoot,
+  CollapsibleTrigger,
+} from "reka-ui";
+import {
+  ACCOUNT_NAV,
   ENVIRONMENT_NAV_GROUPS,
-  ORGANIZATION_NAV,
   PROJECT_NAV,
   environmentPath,
   projectPath,
+  type EnvironmentNavGroup,
 } from "@/lib/nav";
 import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
 import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import {
@@ -49,9 +71,34 @@ watch(
   },
 );
 
+const { isDark, toggle: toggleTheme } = useThemeToggle();
 const { can } = useOrgRole();
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
+/** Groups the user opened or closed by hand, by label; the rest follow the active item. */
+const groupOpen = ref(new Map<string, boolean>());
+function isGroupOpen(group: EnvironmentNavGroup): boolean {
+  if (!group.collapsible) return true;
+  const manual = groupOpen.value.get(group.label ?? "");
+  return manual ?? group.items.some((i) => i.id === props.shell.activeId.value);
+}
+/** A closed group that holds the active view: its trigger stands in for the hidden item. */
+function hiddenActive(group: EnvironmentNavGroup): boolean {
+  return (
+    !isGroupOpen(group) &&
+    group.items.some((i) => i.id === props.shell.activeId.value)
+  );
+}
+// Going to a view inside a group (an internal link) drops the manual state: the group follows the active item again.
+watch(
+  () => props.shell.activeId.value,
+  (id) => {
+    for (const group of ENVIRONMENT_NAV_GROUPS) {
+      if (group.items.some((i) => i.id === id))
+        groupOpen.value.delete(group.label ?? "");
+    }
+  },
+);
 /** Link of an environment view; null while no environment is known. */
 function hrefOf(segment: string): string | null {
   if (projectId.value === null || environmentId.value === null) return null;
@@ -72,12 +119,14 @@ async function signOut(): Promise<void> {
 
 <template>
   <Sidebar collapsible="icon" data-testid="sidebar">
-    <SidebarHeader class="border-b border-sidebar-border">
+    <SidebarHeader
+      class="border-b border-sidebar-border p-1 group-data-[collapsible=icon]:p-2"
+    >
       <NuxtLink
         to="/"
         aria-label="ctxflow"
         data-testid="sidebar-logo-link"
-        class="flex h-10 items-center px-2 transition-opacity hover:opacity-80"
+        class="flex h-8 items-center px-2 transition-opacity hover:opacity-80"
       >
         <CtxflowLockup
           :size="18"
@@ -93,7 +142,9 @@ async function signOut(): Promise<void> {
     <SidebarContent>
       <SidebarGroup class="gap-1.5">
         <SidebarMenu>
-          <SidebarMenuItem><OrgSwitcher /></SidebarMenuItem>
+          <SidebarMenuItem
+            ><OrgSwitcher :active-item-id="shell.activeId.value"
+          /></SidebarMenuItem>
           <SidebarMenuItem
             v-if="
               shell.project.value &&
@@ -118,47 +169,78 @@ async function signOut(): Promise<void> {
         <SidebarGroup
           v-for="group in ENVIRONMENT_NAV_GROUPS"
           :key="group.label ?? 'observe'"
-          class="py-1"
+          class="py-0"
         >
-          <SidebarGroupLabel
-            v-if="group.label"
-            class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
-            >{{ group.label }}</SidebarGroupLabel
+          <CollapsibleRoot
+            class="group/collapsible"
+            :open="isGroupOpen(group)"
+            @update:open="groupOpen.set(group.label ?? '', $event)"
           >
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem v-for="item in group.items" :key="item.id">
-                <SidebarMenuButton
-                  as-child
-                  :is-active="item.id === shell.activeId.value"
-                  :tooltip="item.label"
+            <CollapsibleTrigger
+              v-if="group.collapsible && group.label"
+              as-child
+            >
+              <SidebarGroupLabel
+                as="button"
+                type="button"
+                :data-testid="`nav-group-${group.label.toLowerCase()}`"
+                :data-active="hiddenActive(group)"
+                class="h-6 w-full cursor-pointer justify-between group-data-[collapsible=icon]:hidden data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase hover:text-foreground"
+              >
+                {{ group.label
+                }}<span v-if="hiddenActive(group)" class="sr-only"
+                  >(current section)</span
                 >
-                  <NuxtLink
-                    :to="hrefOf(item.segment) ?? '/'"
-                    :aria-current="
-                      item.id === shell.activeId.value ? 'page' : undefined
-                    "
-                    :data-testid="`nav-${item.id}`"
-                  >
-                    <component :is="item.icon" />
-                    <span>{{ item.label }}</span>
-                  </NuxtLink>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
+                <ChevronRight
+                  class="transition-transform group-data-[state=open]/collapsible:rotate-90"
+                />
+              </SidebarGroupLabel>
+            </CollapsibleTrigger>
+            <SidebarGroupLabel
+              v-else-if="group.label"
+              class="h-6 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase group-data-[collapsible=icon]:hidden"
+              >{{ group.label }}</SidebarGroupLabel
+            >
+            <CollapsibleContent
+              force-mount
+              class="data-[state=closed]:hidden group-data-[collapsible=icon]:block!"
+            >
+              <SidebarGroupContent>
+                <SidebarMenu class="gap-0.5">
+                  <SidebarMenuItem v-for="item in group.items" :key="item.id">
+                    <SidebarMenuButton
+                      as-child
+                      :is-active="item.id === shell.activeId.value"
+                      :tooltip="item.label"
+                    >
+                      <NuxtLink
+                        :to="hrefOf(item.segment) ?? '/'"
+                        :aria-current="
+                          item.id === shell.activeId.value ? 'page' : undefined
+                        "
+                        :data-testid="`nav-${item.id}`"
+                      >
+                        <component :is="item.icon" />
+                        <span>{{ item.label }}</span>
+                      </NuxtLink>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </CollapsibleContent>
+          </CollapsibleRoot>
         </SidebarGroup>
       </template>
       <SidebarGroup
         v-if="projectId !== null && can({ project: ['erase'] })"
-        class="py-1"
+        class="py-0"
       >
         <SidebarGroupLabel
-          class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
+          class="h-6 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase group-data-[collapsible=icon]:hidden"
           >Project</SidebarGroupLabel
         >
         <SidebarGroupContent>
-          <SidebarMenu>
+          <SidebarMenu class="gap-0.5">
             <SidebarMenuItem v-for="item in PROJECT_NAV" :key="item.id">
               <SidebarMenuButton
                 as-child
@@ -181,44 +263,67 @@ async function signOut(): Promise<void> {
         </SidebarGroupContent>
       </SidebarGroup>
     </SidebarContent>
-    <SidebarFooter class="border-t border-sidebar-border">
+    <SidebarFooter
+      class="border-t border-sidebar-border p-1 group-data-[collapsible=icon]:p-2"
+    >
       <SidebarMenu>
-        <SidebarMenuItem v-for="item in ORGANIZATION_NAV" :key="item.id">
-          <SidebarMenuButton
-            as-child
-            size="sm"
-            :is-active="item.id === shell.activeId.value"
-            :tooltip="item.label"
-          >
-            <NuxtLink
-              :to="item.href"
-              :aria-current="
-                item.id === shell.activeId.value && route.path !== '/'
-                  ? 'page'
-                  : undefined
-              "
-              :data-testid="`nav-${item.id}`"
-            >
-              <component :is="item.icon" />
-              <span>{{ item.label }}</span>
-            </NuxtLink>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
         <SidebarMenuItem>
-          <SidebarMenuButton
-            size="sm"
-            tooltip="Sign out"
-            data-testid="sign-out"
-            @click="signOut"
-          >
-            <LogOut />
-            <span class="flex min-w-0 flex-col text-left leading-tight">
-              <span class="truncate text-xs" data-testid="user-email">{{
-                session?.user.email
-              }}</span>
-              <span class="text-[11px] text-muted-foreground">Sign out</span>
-            </span>
-          </SidebarMenuButton>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <SidebarMenuButton
+                tooltip="Account"
+                data-testid="user-menu"
+                :is-active="shell.activeId.value === 'account'"
+              >
+                <Avatar class="size-5 shrink-0">
+                  <AvatarFallback class="text-[10px] uppercase">{{
+                    session?.user.email.slice(0, 1)
+                  }}</AvatarFallback>
+                </Avatar>
+                <span
+                  class="min-w-0 flex-1 truncate text-xs"
+                  data-testid="user-email"
+                  >{{ session?.user.email }}</span
+                >
+                <ChevronsUpDown class="ml-auto" />
+              </SidebarMenuButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side="top"
+              align="start"
+              class="w-(--reka-dropdown-menu-trigger-width) min-w-56"
+            >
+              <DropdownMenuItem
+                v-for="item in ACCOUNT_NAV"
+                :key="item.id"
+                as-child
+                :data-testid="`nav-${item.id}`"
+              >
+                <NuxtLink
+                  :to="item.href"
+                  :aria-current="
+                    item.id === shell.activeId.value ? 'page' : undefined
+                  "
+                  ><component :is="item.icon" />{{ item.label
+                  }}<Check
+                    v-if="item.id === shell.activeId.value"
+                    class="ml-auto"
+                /></NuxtLink>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                data-testid="theme-menu-item"
+                @select="toggleTheme"
+              >
+                <Sun v-if="isDark" /><Moon v-else />{{
+                  isDark ? "Light theme" : "Dark theme"
+                }}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem data-testid="sign-out" @select="signOut">
+                <LogOut />Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </SidebarMenuItem>
       </SidebarMenu>
     </SidebarFooter>

@@ -2,6 +2,7 @@
 /** Projects of the active organization, with create for roles that may. */
 import { toast } from "vue-sonner";
 import PendingDeletion from "@/components/app/PendingDeletion.vue";
+import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,14 +15,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
+import { formatDate } from "@/lib/format";
+import { requiredError } from "@/lib/validation";
 import type {
   PendingDeletion as PendingItem,
+  PurgeNowResult,
   RestoreResult,
 } from "#shared/purge";
 
 useHead({ title: "Projects · ctxflow" });
 
 const { can } = useOrgRole();
+const now = useClientNow();
 const { data: projects, refresh } = await useFetch("/api/projects");
 
 /* Projects deleted in the last days: they stay listed until they are purged. */
@@ -50,11 +55,35 @@ function cancelDeletion(project: PendingItem): Promise<boolean> {
   );
 }
 
+/* "Delete now": irreversible, confirmed by typing the name; the row shows "Purging…" until it is gone. */
+const purgeNow = usePurgeNow({
+  noun: "project",
+  who: "owners and admins",
+  impactUrl: (id) => `/api/projects/${encodeURIComponent(id)}/pending-impact`,
+  items: () => deletedProjects.value,
+  refresh: refreshDeleted,
+  onGone: () => Promise.all([refresh(), refreshNuxtData(SHELL_PROJECTS_KEY)]),
+});
+function purge(): Promise<void> {
+  return purgeNow.confirm((id) =>
+    $fetch<PurgeNowResult>(`/api/projects/${encodeURIComponent(id)}/purge`, {
+      method: "POST",
+    }),
+  );
+}
+
 const name = ref("");
 const pending = ref(false);
+/** Shown after a submit with an empty name; cleared when the user types again. */
+const nameInvalid = ref(false);
+watch(name, () => (nameInvalid.value = false));
 
 async function create(): Promise<void> {
-  if (name.value.trim() === "" || pending.value) return;
+  if (pending.value) return;
+  if (requiredError(name.value.trim(), "a project name") !== null) {
+    nameInvalid.value = true;
+    return;
+  }
   pending.value = true;
   try {
     const created = await $fetch("/api/projects", {
@@ -85,26 +114,36 @@ async function create(): Promise<void> {
 
     <form
       v-if="can({ project: ['create'] })"
-      class="flex items-end gap-3"
+      class="flex flex-col gap-1.5"
+      novalidate
       @submit.prevent="create"
     >
-      <div class="flex flex-1 flex-col gap-1.75">
-        <Label for="project-name">New project</Label>
-        <Input
-          id="project-name"
-          v-model="name"
-          placeholder="support-agent"
-          data-testid="project-name"
-          :disabled="pending"
-        />
+      <div class="flex items-end gap-3">
+        <div class="flex flex-1 flex-col gap-1.75">
+          <Label for="project-name">New project</Label>
+          <Input
+            id="project-name"
+            v-model="name"
+            placeholder="support-agent"
+            data-testid="project-name"
+            :aria-invalid="nameInvalid"
+            :aria-describedby="nameInvalid ? 'project-name-error' : undefined"
+            :disabled="pending"
+          />
+        </div>
+        <Button type="submit" data-testid="project-create" :disabled="pending">
+          Create project
+        </Button>
       </div>
-      <Button
-        type="submit"
-        data-testid="project-create"
-        :disabled="pending || name.trim() === ''"
+      <p
+        v-if="nameInvalid"
+        id="project-name-error"
+        role="alert"
+        class="text-sm text-destructive"
+        data-testid="project-name-error"
       >
-        Create project
-      </Button>
+        Enter a project name.
+      </p>
     </form>
 
     <div class="rounded-xl border border-border bg-card">
@@ -142,29 +181,43 @@ async function create(): Promise<void> {
             </TableCell>
             <TableCell class="font-mono text-[13px]">{{ p.slug }}</TableCell>
             <TableCell class="text-right text-muted-foreground">{{
-              new Date(p.createdAt).toLocaleDateString()
+              formatDate(p.createdAt)
             }}</TableCell>
           </TableRow>
           <TableRow
             v-for="p in deletedProjects"
             :key="p.id"
-            class="text-muted-foreground"
+            class="bg-destructive/5 text-muted-foreground"
             :data-testid="`project-pending-${p.id}`"
           >
-            <TableCell>{{ p.name }}</TableCell>
-            <TableCell colspan="2">
+            <TableCell colspan="3">
               <PendingDeletion
                 :name="p.name"
                 :purge-after="p.purgeAfter"
                 :testid="`project-cancel-deletion-${p.id}`"
+                lost="its environments, data and API keys"
                 :can-cancel="canRestore"
+                :can-purge="canRestore"
+                :purging="purgeNow.purging.value.has(p.id)"
                 :busy="restoring.size > 0"
                 @cancel="cancelDeletion(p)"
+                @purge="purgeNow.ask(p)"
               />
             </TableCell>
           </TableRow>
         </TableBody>
       </Table>
     </div>
+    <PurgeNowDialog
+      v-model:open="purgeNow.open.value"
+      noun="project"
+      :name="purgeNow.target.value?.name ?? ''"
+      lost="its environments, data and API keys"
+      :loading="purgeNow.submitting.value"
+      :impact="purgeNow.impact.value"
+      :impact-state="purgeNow.impactState.value"
+      :now="now"
+      @confirm="purge"
+    />
   </section>
 </template>

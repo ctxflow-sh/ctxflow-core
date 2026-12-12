@@ -19,6 +19,7 @@ import type {
   EndUserCounts,
   MemberRow,
 } from "@/lib/account-data";
+import type { SharedData } from "#shared/end-user-erasure";
 import type { QuotaUsage } from "#shared/limits";
 
 /** Fixed clock so "2 min ago" is the same on every render. */
@@ -26,7 +27,7 @@ const NOW = Date.parse("2026-12-05T12:00:00Z");
 
 /** Organization delete: the only scope where members lose access. */
 const orgImpact: DeleteImpact = {
-  membersLosingAccess: { viewer: 3, admin: 1 },
+  membersLosingAccess: { owner: 1, viewer: 3, admin: 1 },
   projects: 2,
   environments: 5,
   spans: 1_284_310,
@@ -70,8 +71,20 @@ const twoOwners: MemberRow[] = [
   { id: "m3", userId: "u3", email: "marta@acme.io", role: "viewer" },
 ];
 
-const found: { userId: string; rows: EndUserCounts[] } = {
+const noShared = {
+  users: [],
+  usersMore: 0,
+  unresolvedTurns: 0,
+  partial: false,
+};
+
+const found: {
+  userId: string;
+  rows: EndUserCounts[];
+  shared: SharedData;
+} = {
   userId: "user_8f3a21",
+  shared: noShared,
   rows: [
     {
       environment: "production",
@@ -230,14 +243,16 @@ const noop = (): void => {};
           :now="NOW"
         />
       </div>
-      <h3 class="mt-3 text-sm font-medium">DangerZone · read-only member</h3>
+      <h3 class="mt-3 text-sm font-medium">
+        DangerZone · admin (cannot delete)
+      </h3>
       <div class="max-w-xl">
         <DangerZone
           scope="project"
           name="checkout-agent"
           :impact="impact"
           :now="NOW"
-          :can-manage="false"
+          :can-delete="false"
         />
       </div>
     </div>
@@ -316,7 +331,7 @@ const noop = (): void => {};
             email="ana@acme.io"
             :impact="accountImpact"
             :now="NOW"
-            :blocked-by="[{ organization: 'Acme', members: 5 }]"
+            :blocked-by="[{ id: 'org-1', organization: 'Acme', members: 5 }]"
           />
         </div>
       </div>
@@ -362,7 +377,10 @@ const noop = (): void => {};
       <div class="grid grid-cols-1 gap-8 xl:grid-cols-2">
         <EndUserData :result="null" can-erase />
         <EndUserData :result="found" can-erase />
-        <EndUserData :result="{ userId: 'user_000', rows: [] }" can-erase />
+        <EndUserData
+          :result="{ userId: 'user_000', rows: [], shared: noShared }"
+          can-erase
+        />
         <EndUserData :result="found" :can-erase="false" />
         <EndUserData
           :result="found"

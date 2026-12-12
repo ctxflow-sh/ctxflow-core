@@ -1,5 +1,5 @@
 {
-  "id": "c9a04f05-52f2-46f3-87da-cb4d4c69ec83",
+  "id": "dcb8654b-9a96-4106-99f5-b0b17d1b961c",
   "prevId": "52cf8223-7950-4ed1-9a83-0aab2eb80570",
   "version": "7",
   "dialect": "postgresql",
@@ -6338,7 +6338,7 @@
       "checkConstraints": {
         "purge_audit_event_ck": {
           "name": "purge_audit_event_ck",
-          "value": "\"purge_audit\".\"event\" in ('requested', 'purged', 'cancelled')"
+          "value": "\"purge_audit\".\"event\" in ('requested', 'purged', 'cancelled', 'expedited')"
         },
         "purge_audit_scope_ck": {
           "name": "purge_audit_scope_ck",
@@ -8686,144 +8686,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.instance": {
-      "name": "instance",
-      "schema": "",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "max_seen_now": {
-          "name": "max_seen_now",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lock_until": {
-          "name": "lock_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lock_owner": {
-          "name": "lock_owner",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "instance_singleton_ck": {
-          "name": "instance_singleton_ck",
-          "value": "\"instance\".\"singleton\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.instance_license": {
-      "name": "instance_license",
-      "schema": "",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "cert_raw": {
-          "name": "cert_raw",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "license_id": {
-          "name": "license_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iat": {
-          "name": "iat",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "renewal_token": {
-          "name": "renewal_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "instance_license_singleton_ck": {
-          "name": "instance_license_singleton_ck",
-          "value": "\"instance_license\".\"singleton\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.license_iat_seen": {
-      "name": "license_iat_seen",
-      "schema": "",
-      "columns": {
-        "license_id": {
-          "name": "license_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "max_iat": {
-          "name": "max_iat",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

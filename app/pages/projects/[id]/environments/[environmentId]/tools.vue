@@ -40,7 +40,7 @@ const unattributed = computed(
 const userInput = ref(user.value ?? "");
 watch(user, (v) => (userInput.value = v ?? ""));
 
-/** The range of the lists: the one of the call window, so the figures of the page agree (D18). */
+/** The range of the lists: the one of the call window, so the figures of the page agree. */
 const listRange = computed(() => ({
   ...env.range.value,
   from: env.callWindow.value.from,
@@ -203,8 +203,8 @@ function clearFilter(): void {
   setFilter({});
 }
 
-/** The turn page opens the call (`?call=`): the id of an action is a tool call id. */
-const turnTo = (row: { turnRef: string; id: number }) => ({
+/** The turn page opens the call (`?call=`): the id of an action is the hashed span ref of its head row (`TurnToolCall.spanRef`). */
+const turnTo = (row: { turnRef: string; id: string }) => ({
   path: env.pathOf(`turns/${row.turnRef}`),
   query: { call: String(row.id) },
 });
@@ -365,6 +365,14 @@ const conversationTo = (row: { conversationRef: string | null }) =>
           :conversation-to="conversationTo"
           :class="callsStatus === 'pending' ? 'opacity-60' : ''"
         />
+        <p
+          v-else-if="callsPage.nextCursor !== null"
+          class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+          data-testid="actions-empty-more"
+        >
+          No matching calls in this part of the range. Select Older to search
+          earlier calls.
+        </p>
         <p
           v-else
           class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"

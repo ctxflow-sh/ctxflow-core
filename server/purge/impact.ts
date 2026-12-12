@@ -8,8 +8,8 @@ import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { countByRole } from "#shared/access";
 import type { DeleteImpact, PurgeIds, PurgeScope } from "#shared/purge";
-import { member, project } from "../db/schema";
-import type { TenantTx } from "../utils/tenant";
+import { invitation, member, project } from "../db/schema";
+import { withTenant, type TenantTx } from "../utils/tenant";
 import { notFoundError } from "./index";
 
 const countsRow = z.object({
@@ -126,4 +126,75 @@ export async function membersByRole(
     .from(member)
     .where(eq(member.organizationId, organizationId));
   return countByRole(rows.map((r) => r.role));
+}
+
+/** Pending invitations of an organization: the delete cancels them. */
+export async function pendingInvitationCount(
+  tx: TenantTx,
+  organizationId: string,
+): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(invitation)
+    .where(
+      and(
+        eq(invitation.organizationId, organizationId),
+        eq(invitation.status, "pending"),
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+const pendingImpactRow = z.object({
+  status: z.enum(["ok", "forbidden", "not_pending"]),
+  projects: z.coerce.number().nullable(),
+  environments: z.coerce.number().nullable(),
+  spans: z.coerce.number().nullable(),
+  active_keys: z.coerce.number().nullable(),
+  last_ingest: z.coerce.date().nullable(),
+});
+
+/**
+ * What a "Delete now" takes with it, for something that is pending deletion (`deleteImpact` cannot
+ * see it: the row policies hide it). Counts only, from `ctxflow_pending_impact` (`tx` has
+ * `app.tenant_id` set). `userId` matters for an organization only, where the database checks that it
+ * is an owner. 404 when nothing is pending there, 403 for a member who is not an owner. For an
+ * organization, `membersLosingAccess` is read here, after that check.
+ */
+export async function pendingImpact(
+  tx: TenantTx,
+  scope: PurgeScope,
+  ids: PurgeIds[PurgeScope],
+  userId: string | null,
+): Promise<DeleteImpact> {
+  const projectId = "projectId" in ids ? ids.projectId : null;
+  const environmentId = "environmentId" in ids ? ids.environmentId : null;
+  const [raw] = await tx.execute(
+    sql`select * from ctxflow_pending_impact(${scope}, ${ids.tenantId}, ${projectId}, ${environmentId}, ${userId})`,
+  );
+  const row = pendingImpactRow.parse(raw);
+  if (row.status === "forbidden") {
+    throw createError({ statusCode: 403, statusMessage: "Forbidden" });
+  }
+  if (row.status === "not_pending") throw notFoundError(scope);
+  return {
+    projects: row.projects,
+    environments: row.environments,
+    spans: row.spans ?? 0,
+    activeApiKeys: row.active_keys ?? 0,
+    lastIngestAt: row.last_ingest?.toISOString() ?? null,
+    ...(scope === "organization"
+      ? { membersLosingAccess: await membersByRole(tx, ids.tenantId) }
+      : {}),
+  };
+}
+
+/** `pendingImpact` of a project or an environment of the caller's tenant, in its own read-only transaction. */
+export function pendingImpactIn(
+  scope: "project" | "environment",
+  ids: PurgeIds["project"] | PurgeIds["environment"],
+): Promise<DeleteImpact> {
+  return withTenant(ids, (tx) => pendingImpact(tx, scope, ids, null), {
+    snapshot: true,
+  });
 }

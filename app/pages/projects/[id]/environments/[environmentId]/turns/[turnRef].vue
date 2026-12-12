@@ -35,7 +35,7 @@ if (isNotFound(error.value)) {
   });
 }
 const turn = computed(() => detail.value ?? null);
-/** The turn of a pipeline step goes back to its run, and the sidebar marks Pipelines (7-3, E7). */
+/** The turn of a pipeline step goes back to its run, and the sidebar marks Pipelines. */
 const step = computed(() => detail.value?.step ?? null);
 const navOverride = useNavOverride();
 // With `immediate` and the path of this page: a page that leaves later cannot clear the override of the one that arrives.
@@ -112,12 +112,9 @@ const summary = computed(() =>
         noRetrievalLow: lowNoRetrieval(turn.value) !== null,
       }),
 );
-/** Deep links: `?chunk=<ref>` opens a chunk row, `?call=<id>` a tool row. */
+/** Deep links: `?chunk=<ref>` opens a chunk row, `?call=<spanRef>` (the hashed span ref of the call) a tool row. */
 const openChunk = computed(() => queryString(route.query.chunk));
-const openCall = computed(() => {
-  const n = Number(queryString(route.query.call));
-  return Number.isInteger(n) && n > 0 ? n : null;
-});
+const openCall = computed(() => queryString(route.query.call));
 function queryString(v: unknown): string | null {
   return typeof v === "string" && v !== "" ? v : null;
 }

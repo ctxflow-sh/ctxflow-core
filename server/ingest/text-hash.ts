@@ -4,7 +4,7 @@
  * takes the text off the span, so the hash is made here, before, and kept as a derived attribute.
  */
 import { createHash } from "node:crypto";
-import { DERIVED_HASH_PREFIX } from "../normalize/values";
+import { DERIVED_HASH_PREFIX } from "../trace/values";
 import type { KeyValue } from "./otlp-schema";
 
 /** Unicode `White_Space` as an explicit class (`\s` differs between regex engines). */

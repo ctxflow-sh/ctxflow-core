@@ -58,7 +58,11 @@ const collectorVars = computed(() => collectorSnippet(origin, props.secret));
             >Collector guide</NuxtLink
           >
         </p>
-        <CodeBlock :code="collectorVars" :testid="`key-snippet-${slug}`" />
+        <CodeBlock
+          :code="collectorVars"
+          :testid="`key-snippet-${slug}`"
+          label="Copy the collector settings"
+        />
       </TabsContent>
       <TabsContent value="direct" class="flex min-w-0 flex-col gap-2">
         <p class="text-sm text-muted-foreground">
@@ -74,6 +78,7 @@ const collectorVars = computed(() => collectorSnippet(origin, props.secret));
         <CodeBlock
           :code="directSnippet"
           :testid="`key-snippet-direct-${slug}`"
+          label="Copy the SDK settings"
         />
         <AgentPrompt />
       </TabsContent>

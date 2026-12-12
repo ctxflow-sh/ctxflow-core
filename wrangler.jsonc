@@ -16,7 +16,7 @@
   // Run the Worker next to the database (Neon, AWS eu-central-1), not next to the user: a request makes
   // many sequential database round trips and one user round trip. See README "Run on Cloudflare Workers".
   "placement": { "region": "aws:eu-central-1" },
-  // The sweeps (`nitro.scheduledTasks` in nuxt.config.ts: normalize, text retention, purge, ledger retention and license renewal). Keep both in sync.
+  // The sweeps (`nitro.scheduledTasks` in nuxt.config.ts: text retention, purge and ledger retention). Keep both in sync.
   "triggers": { "crons": ["* * * * *"] },
   "hyperdrive": [
     {
@@ -36,5 +36,9 @@
     "CTXFLOW_MAIL_TRANSPORT": "cloudflare",
     "CTXFLOW_MAIL_FROM": "ctxflow <no-reply@ctxflow.sh>",
     "CTXFLOW_INGEST_STALE_HOURS": "24",
+    // Sign-in terms shown on /login (read at runtime). Bump the version with each new terms text.
+    "CTXFLOW_LEGAL_TERMS_URL": "https://ctxflow.sh/terms",
+    "CTXFLOW_LEGAL_PRIVACY_URL": "https://ctxflow.sh/privacy",
+    "CTXFLOW_LEGAL_TERMS_VERSION": "2026-12-05",
   },
 }

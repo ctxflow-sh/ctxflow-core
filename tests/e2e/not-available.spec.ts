@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { DOCS } from "../../shared/docs.ts";
 import { LINEAGE_REASON_TEXT } from "../../shared/lineage.ts";
-import { waitNormalized } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -173,12 +172,12 @@ test("views say what is not available and which integration unlocks it, never a 
       body: JSON.stringify(AGENT_ONLY_TRACE),
     });
     expect(res.status).toBe(200);
-    await waitNormalized(admin, tenant);
     await seed.signIn(context, tenant);
     await page.goto("/");
     const unlockedBy = await unlockedByApi(page, tenant);
     const [turn] = await admin<{ id: string }[]>`
-      select id::text from turn where environment_id = ${tenant.environmentId}`;
+      select distinct trace_id || '-' || span_id as id from span
+      where environment_id = ${tenant.environmentId} and turn_kind = 'agent'`;
     expect(turn).toBeDefined();
 
     // Conversations: S2 is missing, so the list says so instead of "No conversations yet".
@@ -269,16 +268,20 @@ test("views say what is not available and which integration unlocks it, never a 
 
   await test.step("an environment that lost item metadata keeps what it has and names the rest", async () => {
     const tenant = await seed.ingestedTenant("ctxobs");
-    // S9 and S10 are deleted too: the seed has no observer events, and this makes "no S10" explicit.
-    await admin`delete from environment_signal
-      where environment_id = ${tenant.environmentId} and signal in ('S5', 'S9', 'S10')`;
+    // S5, S9 and S10 are lost: the items keep no declared keys and no span is a step.
+    await admin`update span_document set declared = null
+      where environment_id = ${tenant.environmentId}`;
+    await admin`update span set step_kind = null
+      where environment_id = ${tenant.environmentId} and step_kind is not null`;
     await seed.signIn(context, tenant);
     await page.goto("/");
     const unlockedBy = await unlockedByApi(page, tenant);
     const [turn] = await admin<{ id: string }[]>`
-      select t.id::text from turn t join tool_call c on c.turn_id = t.id
-      join context_item i on i.tool_call_id = c.id
-      where t.environment_id = ${tenant.environmentId} order by t.id limit 1`;
+      select a.trace_id || '-' || a.span_id as id from span a
+      where a.environment_id = ${tenant.environmentId} and a.turn_kind = 'agent'
+        and exists (select 1 from span_document d join span s on s.id = d.span_id
+          where s.environment_id = a.environment_id and s.trace_id = a.trace_id)
+      order by a.trace_id, a.span_id limit 1`;
 
     await page.goto(viewPath(tenant, "usage"));
     // Usage: M3 and the delivered chunks are still figures; C6 (needs S10) folds into one collapsed
@@ -290,7 +293,9 @@ test("views say what is not available and which integration unlocks it, never a 
     await expect(
       page.getByTestId("card-m3").getByTestId("card-value"),
     ).toBeVisible();
-    await expect(page.getByTestId("card-m3")).toContainText(/\d+ of \d+ calls/);
+    await expect(page.getByTestId("card-m3")).toContainText(
+      /\d+ of \d+ retrieval calls/,
+    );
     await expect(page.getByTestId("card-delivered")).toHaveAttribute(
       "data-status",
       "available",
@@ -318,7 +323,7 @@ test("views say what is not available and which integration unlocks it, never a 
     // Turn: the chunks stay, and the page names S5.
     await page.goto(viewPath(tenant, `turns/${turn?.id}`));
     await expect(page.getByTestId("chunk-row").first()).toBeVisible();
-    // Lineage: every chunk is unknown (no source observer), with S10 and S9 as what unlocks it.
+    // Lineage: every chunk is unknown (the items declare no source id), with the key and S9 as what unlocks it.
     const rows = await page.getByTestId("chunk-row").all();
     for (const row of rows) {
       await expect(row).toHaveAttribute("data-state", "unknown");
@@ -329,13 +334,13 @@ test("views say what is not available and which integration unlocks it, never a 
       await row.getByTestId("chunk-toggle").click();
       await expect(row.getByTestId("chunk-reason")).toHaveAttribute(
         "data-reason",
-        "no_source_signal",
+        "no_source_id",
       );
       await expect(row.getByTestId("chunk-reason")).toContainText(
-        LINEAGE_REASON_TEXT.no_source_signal,
+        LINEAGE_REASON_TEXT.no_source_id,
       );
       await expect(row.getByTestId("chunk-unlocked-by")).toContainText(
-        unlockedBy("S10"),
+        "ctxflow.source_id",
       );
       await expect(row.getByTestId("chunk-index-unlocked-by")).toContainText(
         unlockedBy("S9"),
@@ -357,7 +362,6 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   page,
   context,
   seed,
-  admin,
   baseURL,
 }) => {
   const tenant = await seed.emptyTenant("e2e-data-views");
@@ -370,7 +374,6 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
     body: JSON.stringify(AGENT_ONLY_TRACE),
   });
   expect(res.status).toBe(200);
-  await waitNormalized(admin, tenant);
   await seed.signIn(context, tenant);
   await page.goto("/");
   const unlockedBy = await unlockedByApi(page, tenant);
@@ -430,7 +433,6 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   page,
   context,
   seed,
-  admin,
   baseURL,
 }) => {
   const tenant = await seed.emptyTenant("e2e-index-sources");
@@ -443,7 +445,6 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
     body: JSON.stringify(AGENT_ONLY_TRACE),
   });
   expect(res.status).toBe(200);
-  await waitNormalized(admin, tenant);
   await seed.signIn(context, tenant);
   await page.goto("/");
   const api = `/api/environments/${tenant.environmentId}`;

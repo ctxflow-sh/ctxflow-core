@@ -12,6 +12,8 @@ defineProps<{
   now: number;
   /** Organizations where the user is the only owner and others are members. */
   blockedBy?: BlockedOrganization[];
+  /** Id of the active organization, to link to its Members page. */
+  activeOrganizationId?: string | null;
   deleting?: boolean;
 }>();
 defineEmits<{ delete: [] }>();
@@ -39,6 +41,7 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
       :impact="impact"
       :now="now"
       :blocked-by="blockedBy"
+      :active-organization-id="activeOrganizationId"
       :deleting="deleting"
       @delete="$emit('delete')"
     />

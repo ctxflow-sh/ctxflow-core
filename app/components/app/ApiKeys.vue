@@ -27,7 +27,12 @@ const props = defineProps<{
   environmentId: string;
   /** Slug of the environment, used in test ids. */
   slug: string;
+  /** Name of the environment, said in the create dialog. */
+  environmentName?: string;
+  /** Inside the keys section of the project page: no own title, the tab names the environment. */
+  embedded?: boolean;
 }>();
+const emit = defineEmits<{ changed: [] }>();
 
 const { can } = useOrgRole();
 const base = computed(
@@ -57,6 +62,7 @@ async function create(): Promise<void> {
     createOpen.value = false;
     name.value = "";
     await refresh();
+    emit("changed");
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the API key."));
   } finally {
@@ -74,6 +80,7 @@ async function revoke(): Promise<void> {
     });
     revokeTarget.value = null;
     await refresh();
+    emit("changed");
   } catch (e) {
     toast.error(errorMessage(e, "Could not revoke the API key."));
   } finally {
@@ -85,7 +92,7 @@ async function revoke(): Promise<void> {
 <template>
   <div class="flex flex-col gap-3" :data-testid="`keys-${slug}`">
     <div class="flex items-center gap-3">
-      <h3 class="text-sm font-medium">API keys</h3>
+      <h3 v-if="!embedded" class="text-sm font-medium">API keys</h3>
       <NuxtLink
         :to="environmentPath(projectId, environmentId, 'keys')"
         class="ml-auto text-sm text-primary underline-offset-4 hover:underline"
@@ -106,6 +113,11 @@ async function revoke(): Promise<void> {
       :keys="keys ?? []"
       :can-rotate="false"
       :can-revoke="can({ apiKey: ['revoke'] })"
+      :empty-text="
+        environmentName
+          ? `No keys in ${environmentName} yet. Create one to send traces here.`
+          : undefined
+      "
       :data-testid="`key-list-${slug}`"
       @revoke="
         (k: ApiKeySummary) => (revokeTarget = { id: k.id, name: k.name })
@@ -116,7 +128,11 @@ async function revoke(): Promise<void> {
       <DialogContent>
         <form class="flex flex-col gap-4" @submit.prevent="create">
           <DialogHeader>
-            <DialogTitle>Create API key</DialogTitle>
+            <DialogTitle>{{
+              environmentName
+                ? `Create API key in ${environmentName}`
+                : "Create API key"
+            }}</DialogTitle>
             <DialogDescription>
               The key sends data to this environment only.
             </DialogDescription>

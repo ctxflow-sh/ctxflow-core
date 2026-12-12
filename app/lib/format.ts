@@ -1,9 +1,14 @@
-/** Display helpers for the data views. All times render in UTC so server and client agree. */
+/** Display helpers for the data views. Every time of day renders in the viewer's zone and says which (see `#shared/format-time`). */
 
 import { displayName, type DisplayName } from "#shared/display-name";
 import type { VersionFacts } from "#shared/lineage";
 
-export { formatDateTime, formatDay } from "#shared/format-time";
+export {
+  formatClock,
+  formatDate,
+  formatDateTime,
+  formatDay,
+} from "#shared/format-time";
 
 /**
  * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
@@ -63,6 +68,20 @@ export function formatSpan(
   return ms < 60_000 ? formatDuration(from, to) : formatSeconds(ms / 1000);
 }
 
+/**
+ * Time left until an ISO 8601 purge time: `6 days left`, `5 hours left`, `Purge due`. Rounds up, so
+ * "1 day left" means less than 24 hours but more than none; null `now` (before mount) gives null.
+ */
+export function formatTimeLeft(iso: string, now: number | null): string | null {
+  if (now === null) return null;
+  const ms = new Date(iso).getTime() - now;
+  if (ms <= 0) return "Purge due";
+  const hours = Math.ceil(ms / 3_600_000);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} left`;
+  const days = Math.ceil(ms / 86_400_000);
+  return `${days} ${days === 1 ? "day" : "days"} left`;
+}
+
 /** `62 %` from a 0..1 ratio, rounded; null in, null out (callers show "not available"). */
 export function formatRatio(ratio: number | null): string | null {
   return ratio === null ? null : `${Math.round(ratio * 100)} %`;
@@ -86,15 +105,6 @@ export function statusHint(status: string | null): string | undefined {
 /** `0.84` for a 0..1 score. */
 export function formatScore(score: number | null): string {
   return score === null ? "n/a" : score.toFixed(2);
-}
-
-/** Time of day in UTC with the fraction of a second when present: `09:46:41.2`. */
-export function formatClock(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number): string => String(n).padStart(2, "0");
-  const base = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
-  const ms = d.getUTCMilliseconds();
-  return ms === 0 ? base : base + (ms / 1000).toString().slice(1);
 }
 
 /** Short form of a content hash for display; `none` when absent. */

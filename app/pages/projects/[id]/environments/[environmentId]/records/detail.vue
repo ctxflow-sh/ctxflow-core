@@ -11,6 +11,7 @@ import CopyId from "@/components/app/CopyId.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import ProvenanceSheet from "@/components/views/ProvenanceSheet.vue";
+import { Badge } from "@/components/ui/badge";
 import RecordWriteCard from "@/components/views/RecordWriteCard.vue";
 import StatTile from "@/components/views/StatTile.vue";
 import ViewError from "@/components/views/ViewError.vue";
@@ -193,6 +194,12 @@ const at = (iso: string | null): string =>
                 >{{ turnLabel(r.turnSeq) }}</NuxtLink
               >
               <span>{{ r.tool }}</span>
+              <Badge
+                v-if="r.version !== null"
+                variant="secondary"
+                data-testid="record-read-version"
+                >{{ writtenVersion(r.version) }}</Badge
+              >
               <span class="text-xs text-muted-foreground">{{
                 formatDateTime(r.readAt)
               }}</span>

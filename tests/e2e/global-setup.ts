@@ -17,9 +17,8 @@ export const E2E_INSTANCE_ADMIN_EMAIL = "e2e-instance-admin@example.test";
 
 /**
  * Real Postgres (compose project `ctxflow-e2e-<pid>`, or the `CTXFLOW_E2E_*_URL` database in CI),
- * migrated, the app built, the license-server stub, and the built server started with a generated
- * auth secret against that stub. Returns the teardown: stops the server and the stub and removes the
- * database.
+ * migrated, the app built, and the built server started with a generated auth secret. Returns the
+ * teardown: stops the server and removes the database.
  */
 export default async function globalSetup(
   _config: FullConfig,
@@ -31,6 +30,9 @@ export default async function globalSetup(
     const authSecret = randomBytes(32).toString("hex");
     const server = await startBuiltServer(stack.appUrl, authSecret, {
       CTXFLOW_TRUSTED_IP_HEADER: "x-ctxflow-e2e-client-ip",
+      CTXFLOW_LEGAL_TERMS_URL: "https://ctxflow.sh/terms",
+      CTXFLOW_LEGAL_PRIVACY_URL: "https://ctxflow.sh/privacy",
+      CTXFLOW_LEGAL_TERMS_VERSION: "2026-12-05",
       CTXFLOW_INSTANCE_ADMINS: E2E_INSTANCE_ADMIN_EMAIL,
       CTXFLOW_TEST_PUBLIC_KEYS: JSON.stringify([
         { alg: "Ed25519", kid: stub.kid, publicKey: stub.publicKey },

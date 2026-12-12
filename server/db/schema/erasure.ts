@@ -10,7 +10,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { environmentFk } from "./agent";
+import { environmentFk } from "./chain";
 import { project } from "./tenancy";
 
 /**
@@ -60,8 +60,8 @@ export const endUserErasure = pgTable(
 );
 
 /**
- * The traces of a pending erasure, per environment: the normalizer and the projection backfill
- * skip them, and the sweep tombstones their ledger rows. Rows exist only while the erasure is
+ * The traces of a pending erasure, per environment: the span projection (append and rebuild)
+ * skips them, and the sweep tombstones their ledger rows. Rows exist only while the erasure is
  * pending; written only by the definer functions.
  */
 export const endUserErasureTrace = pgTable(
@@ -93,7 +93,7 @@ export const endUserErasureTrace = pgTable(
  * Lookup of the traces where a span names an end user: one row per (`user.id` or
  * `enduser.id` value, trace, environment), written by `appendSpans` in the append transaction for
  * every span that carries the attribute. Search, erase request and sweep find the traces of a user
- * here, whatever the attribute's position in the trace and whatever the normalizer derived.
+ * here, whatever the attribute's position in the trace and whatever the projection derived.
  * `first_seq` is the first ledger `seq` that named the user in the trace; retention deletes rows
  * whose trace is cut away (`ctxflow_end_user_trace_trim`). The app role can only insert and read;
  * rows go with their environment (cascade), the trim and the erasure sweep.
