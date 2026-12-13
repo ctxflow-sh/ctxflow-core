@@ -128,7 +128,11 @@ export const orgContract = {
     .meta({ status: "done" })
     .input(noInput)
     .output(deleteOrganizationResultSchema)
-    .errors({ ...tenantErrors, VALIDATION: errors.VALIDATION }),
+    .errors({
+      ...tenantErrors,
+      NOT_FOUND: errors.NOT_FOUND,
+      VALIDATION: errors.VALIDATION,
+    }),
   restore: route({
     method: "POST",
     path: "/organization/restore",

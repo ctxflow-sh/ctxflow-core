@@ -148,16 +148,17 @@ export const orgRouter = {
   },
   delete: os.org.delete
     .use(permission({ organization: ["delete"] }))
-    .handler(async ({ context }) => {
+    .handler(async ({ context, errors }) => {
       const ctx = context.tenant;
       const db = useDb();
-      const { purgeAfter } = await deleteOrganization(
-        db,
-        ctx.tenantId,
-        ctx.userId,
+      // 404 when the organization is already marked deleted (double submit, race).
+      const { purgeAfter } = await viaH3(errors, () =>
+        deleteOrganization(db, ctx.tenantId, ctx.userId),
       );
       // `deleteOrganization` already moved this session (and every other member's) on.
-      const { session: current } = await requireSession(context.event);
+      const { session: current } = await viaH3(errors, () =>
+        requireSession(context.event),
+      );
       const [moved] = await db
         .select({ activeOrganizationId: sessionTable.activeOrganizationId })
         .from(sessionTable)
