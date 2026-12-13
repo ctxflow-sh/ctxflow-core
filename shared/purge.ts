@@ -27,7 +27,7 @@ export interface PurgeIds {
 }
 
 /** Response of the delete routes: when the data is erased for good. */
-const deleteResultSchema = z.object({
+export const deleteResultSchema = z.object({
   /** ISO 8601 time at which `purge:sweep` may start. */
   purgeAfter: z.iso.datetime(),
   graceDays: z.number().int(),
