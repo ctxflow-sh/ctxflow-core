@@ -37,22 +37,22 @@ const disabled = computed(
     props.longWindow === true &&
     !entries.value.some((option) => INDEXED_SORTS.includes(option.value)),
 );
-const label = computed(() =>
-  active.value
+const label = computed(() => {
+  const text = active.value
     ? `${active.value.header} sorted ${active.value.direction}; activate to sort ${next.value?.direction}`
-    : `Sort by ${entries.value[0]?.header}, ${next.value?.direction}`,
-);
+    : `Sort by ${entries.value[0]?.header}, ${next.value?.direction}`;
+  return disabled.value ? `${text}. ${LONG_WINDOW_SORT_HINT}` : text;
+});
 </script>
 <template>
   <button
     type="button"
-    class="inline-flex min-w-0 items-center gap-1 rounded text-left hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    class="inline-flex min-w-0 items-center gap-1 rounded text-left enabled:hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
     :class="[
       active ? 'font-medium text-foreground' : '',
       disabled ? 'cursor-not-allowed text-muted-foreground/60' : '',
     ]"
     :disabled="disabled"
-    :aria-disabled="disabled"
     :title="disabled ? LONG_WINDOW_SORT_HINT : undefined"
     :data-testid="`sort-header-${type}-${field}`"
     :aria-label="label"
