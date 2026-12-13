@@ -207,9 +207,10 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     .first()
     .getAttribute("data-trace-ref");
   const traceRequestUrls: string[] = [];
-  page.on("request", (request) => {
+  const observeTrace = (request: import("@playwright/test").Request) => {
     if (isTraceResponse(request.url())) traceRequestUrls.push(request.url());
-  });
+  };
+  page.on("request", observeTrace);
   const olderResponse = page.waitForResponse((response) =>
     isTraceResponse(response.url()),
   );
@@ -234,6 +235,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     firstRef!,
   );
   expect.soft(traceRequestUrls.length).toBe(requestsBeforeNewer);
+  page.off("request", observeTrace);
   expect
     .soft(await page.getByText(/^Received .+ – .+/).textContent())
     .toBe(firstWindowText);

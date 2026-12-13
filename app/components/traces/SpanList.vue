@@ -9,6 +9,8 @@ import { formatDateTime } from "@/lib/format";
 import { rememberTraceList } from "./list-state";
 const props = defineProps<{
   sort: string;
+  /** The window is longer than the sorts that no index serves accept. */
+  longWindow: boolean;
   rows: SpanSummary[];
   base: string;
   query: Record<string, string>;
@@ -29,6 +31,7 @@ defineEmits<{ sort: [value: string] }>();
         field="name"
         :current="sort"
         :options="SPAN_SORT_OPTIONS"
+        :long-window="longWindow"
         @sort="$emit('sort', $event)"
       />
       <SortableHeader
@@ -36,6 +39,7 @@ defineEmits<{ sort: [value: string] }>();
         field="service"
         :current="sort"
         :options="SPAN_SORT_OPTIONS"
+        :long-window="longWindow"
         @sort="$emit('sort', $event)"
       />
       <SortableHeader
@@ -43,6 +47,7 @@ defineEmits<{ sort: [value: string] }>();
         field="received"
         :current="sort"
         :options="SPAN_SORT_OPTIONS"
+        :long-window="longWindow"
         @sort="$emit('sort', $event)"
       />
       <SortableHeader
@@ -50,6 +55,7 @@ defineEmits<{ sort: [value: string] }>();
         field="duration"
         :current="sort"
         :options="SPAN_SORT_OPTIONS"
+        :long-window="longWindow"
         @sort="$emit('sort', $event)"
       />
       <SortableHeader
@@ -57,6 +63,7 @@ defineEmits<{ sort: [value: string] }>();
         field="status"
         :current="sort"
         :options="SPAN_SORT_OPTIONS"
+        :long-window="longWindow"
         @sort="$emit('sort', $event)"
       /><span>Trace</span>
     </div>

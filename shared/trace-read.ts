@@ -140,6 +140,9 @@ export const MAX_TRACE_WINDOW_MS = 366 * 86400000;
  * the code `sort_window_too_long`; lift it only when an index serves the sort.
  */
 export const MAX_UNINDEXED_SORT_WINDOW_MS = 86400000;
+/** Said wherever a sort is unavailable for a window longer than `MAX_UNINDEXED_SORT_WINDOW_MS`. */
+export const LONG_WINDOW_SORT_HINT =
+  "Other sorts need a range of 1 day or less.";
 /** The sorts that follow the received-time index. */
 export const INDEXED_SORTS: readonly string[] = ["newest", "oldest"];
 export type TraceSort = (typeof TRACE_SORT_OPTIONS)[number]["value"];

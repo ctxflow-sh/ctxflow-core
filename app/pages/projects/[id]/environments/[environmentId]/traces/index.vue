@@ -2,6 +2,7 @@
 import type { SpanPage, TracePage } from "#shared/trace-read";
 import {
   INDEXED_SORTS,
+  LONG_WINDOW_SORT_HINT,
   MAX_TRACE_WINDOW_MS,
   MAX_UNINDEXED_SORT_WINDOW_MS,
   tracesQuerySchema,
@@ -464,7 +465,7 @@ const order = computed(
             v-if="longForSort"
             class="pb-2 text-xs text-muted-foreground"
             data-testid="trace-sort-hint"
-            >Other sorts need a range of 1 day or less.</span
+            >{{ LONG_WINDOW_SORT_HINT }}</span
           ><label class="space-y-1 text-sm"
             ><span class="block">Rows per page</span
             ><select
@@ -503,7 +504,7 @@ const order = computed(
         }}
       </p>
       <Alert
-        v-if="page?.indexing.state === 'building'"
+        v-if="!windowTooLong && page?.indexing.state === 'building'"
         status="warning"
         data-testid="trace-indexing"
         ><AlertTitle>Older telemetry is not indexed yet</AlertTitle
@@ -548,12 +549,14 @@ const order = computed(
             :base="base"
             :query="stringQuery"
             :sort="query.sort ?? 'newest'"
+            :long-window="longForSort"
             @sort="change('sort', $event)" /><SpanList
             v-else
             :rows="spanRows"
             :base="base"
             :query="stringQuery"
             :sort="query.sort ?? 'newest'"
+            :long-window="longForSort"
             @sort="change('sort', $event)" /><PaginationBar
             :shown="page.items.length"
             :noun="tab"
