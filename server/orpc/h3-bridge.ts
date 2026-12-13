@@ -6,7 +6,7 @@
  * route is gone the helpers throw declared errors themselves and this file is deleted.
  *
  * Mapped by HTTP status (and the `data.code` the helpers set):
- *   400 VALIDATION (issues of a zod error, else none) · 401 UNAUTHORIZED · 403 FORBIDDEN ·
+ *   400 `sort_window_too_long` SORT_WINDOW_TOO_LONG · 400 VALIDATION (issues of a zod error, else none) · 401 UNAUTHORIZED · 403 FORBIDDEN ·
  *   404 NOT_FOUND · 409 NO_ACTIVE_ORGANIZATION (`no_active_organization`) or CONFLICT ·
  *   410 GONE · 413 PAYLOAD_TOO_LARGE · 429 RATE_LIMITED ·
  *   403 `feature_not_licensed` LICENSE_REQUIRED · 409 `limit_reached` LIMIT_EXCEEDED.
@@ -39,6 +39,7 @@ export interface BridgeErrors {
   PAYLOAD_TOO_LARGE?: Raise;
   RATE_LIMITED?: Raise;
   VALIDATION?: RaiseWith<{ issues: PublicIssue[] }>;
+  SORT_WINDOW_TOO_LONG?: RaiseWith<{ code: "sort_window_too_long" }>;
   LICENSE_REQUIRED?: RaiseWith<{ feature: string }>;
   LIMIT_EXCEEDED?: RaiseWith<{ limit: string; max: number }>;
 }
@@ -87,6 +88,13 @@ function errorFor(errors: BridgeErrors, error: H3Error): Error | undefined {
   if (gate.success) return gateError(errors, gate.data, message);
   switch (error.statusCode) {
     case 400:
+      // The old trace reader's refusal of a slow sort: the client reads `data.code`.
+      if (dataCode(error.data) === "sort_window_too_long") {
+        return errors.SORT_WINDOW_TOO_LONG?.({
+          message,
+          data: { code: "sort_window_too_long" },
+        });
+      }
       return errors.VALIDATION?.({
         message,
         data: { issues: issuesOf(error.data) },
