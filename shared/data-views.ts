@@ -6,9 +6,13 @@
  */
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
-import type { VersionFacts } from "./lineage";
+import { OBSERVER_LEVELS, versionFactsSchema } from "./lineage";
 import { signalGuidePath } from "./docs";
-import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
+import {
+  SIGNAL_CATALOG,
+  type SignalId,
+  type SignalUnlock,
+} from "./capabilities";
 import {
   METRIC_CATALOG,
   RANGE_ORDER_ISSUE,
@@ -17,10 +21,10 @@ import {
 } from "./metrics";
 import { OMISSION_CATALOG } from "./omissions";
 import {
+  appliedWindowSchema,
   checkWindow,
+  operationViewSchema,
   windowFields,
-  type AppliedWindow,
-  type OperationView,
 } from "./call-operations";
 
 // ---------------------------------------------------------------------------------------------
@@ -29,48 +33,56 @@ import {
 
 export type DataStatus = "available" | "partial" | "unavailable";
 
-/** A figure of a data view: the value only when it is known, the cause and the unlock when not. */
-export type Figure<T> =
-  | {
-      status: "available";
-      value: T;
-      reason: null;
-      unlockedBy: null;
-      docsPath: null;
-    }
-  | {
-      status: "partial";
-      value: T;
-      reason: string;
-      unlockedBy: string | null;
-      docsPath: string | null;
-    }
-  | {
-      status: "unavailable";
-      value: null;
-      reason: string;
+/**
+ * The schema of a `Figure` of `value`: the value only when it is known, the cause and the unlock
+ * when not.
+ */
+export function figureSchema<S extends z.ZodType>(value: S) {
+  return z.discriminatedUnion("status", [
+    z.object({
+      status: z.literal("available"),
+      value,
+      reason: z.null(),
+      unlockedBy: z.null(),
+      docsPath: z.null(),
+    }),
+    z.object({
+      status: z.literal("partial"),
+      value,
+      reason: z.string(),
+      unlockedBy: z.string().nullable(),
+      docsPath: z.string().nullable(),
+    }),
+    z.object({
+      status: z.literal("unavailable"),
+      value: z.null(),
+      reason: z.string(),
       /** Null when nothing unlocks it (e.g. no live chunks yet): the figure is empty, not missing. */
-      unlockedBy: string | null;
-      docsPath: string | null;
-    };
+      unlockedBy: z.string().nullable(),
+      docsPath: z.string().nullable(),
+    }),
+  ]);
+}
+
+/** A figure of a data view: the value only when it is known, the cause and the unlock when not. */
+export type Figure<T> = z.infer<ReturnType<typeof figureSchema<z.ZodType<T>>>>;
 
 /** Numerator, denominator and ratio, all computed by the API (no arithmetic in the UI). */
-export interface Ratio {
-  numerator: number;
-  denominator: number;
-  ratio: number;
-}
+export const ratioSchema = z.object({
+  numerator: z.number(),
+  denominator: z.number(),
+  ratio: z.number(),
+});
+export type Ratio = z.infer<typeof ratioSchema>;
 
 /** The range the API applied, echoed back. `defaulted` is true when the server chose it. */
-export interface AppliedRange {
-  from: string | null;
-  to: string | null;
-  defaulted: boolean;
-  label: string;
-}
-
-/** Level of an observer: N1 sees versions only, N2 also sees content hashes. */
-type ObserverLevel = "N1" | "N2";
+const appliedRangeSchema = z.object({
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  defaulted: z.boolean(),
+  label: z.string(),
+});
+export type AppliedRange = z.infer<typeof appliedRangeSchema>;
 
 /** An `available` figure: the value, no reason. */
 export function available<T>(value: T): Figure<T> {
@@ -205,11 +217,7 @@ export function appliedRange(
 }
 
 /** What a signal enables, derived from the three catalogs (one source, nothing written by hand). */
-export interface SignalUnlock {
-  kind: "metric" | "omission" | "view";
-  id: string;
-  label: string;
-}
+export type { SignalUnlock } from "./capabilities";
 
 /** Metrics, omission kinds and views whose catalog `requires` the signal. */
 export function unlocksOf(signal: SignalId): SignalUnlock[] {
@@ -230,67 +238,79 @@ export function unlocksOf(signal: SignalId): SignalUnlock[] {
 // ---------------------------------------------------------------------------------------------
 
 /** C1 coverage of one index: live chunks with `source_id` and `source_version`, over live chunks. */
-export interface IndexCoverage {
-  indexName: string;
-  level: ObserverLevel;
-  liveChunks: number;
-  coverage: Figure<Ratio>;
-}
+const indexCoverageSchema = z.object({
+  indexName: z.string(),
+  level: z.enum(OBSERVER_LEVELS),
+  liveChunks: z.number().int(),
+  coverage: figureSchema(ratioSchema),
+});
+export type IndexCoverage = z.infer<typeof indexCoverageSchema>;
 
 /** `id_mode` of an index event; any other value is `unknown`. */
-type IdMode = "default" | "deterministic" | "unknown";
+const idModeSchema = z.enum(["default", "deterministic", "unknown"]);
 
 /** M2 for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
-export interface IdStabilityRow {
-  idMode: IdMode;
-  stability: Figure<Ratio>;
-}
+const idStabilityRowSchema = z.object({
+  idMode: idModeSchema,
+  stability: figureSchema(ratioSchema),
+});
+export type IdStabilityRow = z.infer<typeof idStabilityRowSchema>;
 
-export interface DailyChange {
+const dailyChangeSchema = z.object({
   /** UTC day, `YYYY-MM-DD`. */
-  day: string;
-  inserts: number;
-  updates: number;
-  deletes: number;
+  day: z.string(),
+  inserts: z.number().int(),
+  updates: z.number().int(),
+  deletes: z.number().int(),
   /** `inserts + updates + deletes`, computed by the API. */
-  total: number;
+  total: z.number().int(),
   /** `resync` baselines: not changes, counted apart. */
-  baselines: number;
-}
+  baselines: z.number().int(),
+});
+export type DailyChange = z.infer<typeof dailyChangeSchema>;
 
-export interface DailyChanges {
+const dailyChangesSchema = z.object({
   /** The range of the series: the query's range, cut to its last days when longer than the cap (`defaulted`). */
-  range: AppliedRange;
+  range: appliedRangeSchema,
   /** Changes of the whole series. */
-  total: number;
+  total: z.number().int(),
   /** Largest `total` of a day, to scale the bars. */
-  peak: number;
-  days: DailyChange[];
-}
+  peak: z.number().int(),
+  days: z.array(dailyChangeSchema),
+});
+export type DailyChanges = z.infer<typeof dailyChangesSchema>;
 
-export interface LagStats {
+export const lagStatsSchema = z.object({
   /** Null when no change was measured yet (all are pending). */
-  medianS: number | null;
-  p95S: number | null;
-  maxS: number | null;
+  medianS: z.number().nullable(),
+  p95S: z.number().nullable(),
+  maxS: z.number().nullable(),
   /** Changes whose lag was measured. */
-  measured: number;
+  measured: z.number().int(),
   /** Changes with no matching index event yet, and the age of the oldest. */
-  pending: { count: number; oldestAgeS: number | null };
+  pending: z.object({
+    count: z.number().int(),
+    oldestAgeS: z.number().nullable(),
+  }),
   /** Largest sum of the two polling windows of a measured change: how far a lag can be off. */
-  uncertaintyS: number;
-}
+  uncertaintyS: z.number(),
+});
+export type LagStats = z.infer<typeof lagStatsSchema>;
 
-export interface IndexHealth {
-  environmentId: string;
+export const indexHealthSchema = z.object({
+  environmentId: z.string(),
   /** Instant the "now" figures are computed at (`to`, or the query time). */
-  asOf: string;
-  range: AppliedRange;
-  coverage: { indexes: IndexCoverage[]; total: Figure<Ratio> };
-  idStability: Figure<IdStabilityRow[]>;
-  daily: Figure<DailyChanges>;
-  lag: Figure<LagStats>;
-}
+  asOf: z.string(),
+  range: appliedRangeSchema,
+  coverage: z.object({
+    indexes: z.array(indexCoverageSchema),
+    total: figureSchema(ratioSchema),
+  }),
+  idStability: figureSchema(z.array(idStabilityRowSchema)),
+  daily: figureSchema(dailyChangesSchema),
+  lag: figureSchema(lagStatsSchema),
+});
+export type IndexHealth = z.infer<typeof indexHealthSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Sources: GET /api/environments/:environmentId/data/sources?from&to&cursor&limit
@@ -299,47 +319,50 @@ export interface IndexHealth {
 export const sourcesQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
 export type SourcesQuery = z.infer<typeof sourcesQuerySchema>;
 
-export interface SourceRow {
-  sourceName: string;
-  sourceId: string;
+const sourceRowSchema = z.object({
+  sourceName: z.string(),
+  sourceId: z.string(),
   /** Title the instrumentation declared for the document; null when none. */
-  sourceTitle: string | null;
+  sourceTitle: z.string().nullable(),
   /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1; null when the observer sent none. */
-  version: string | null;
+  version: z.string().nullable(),
   /** Facts of the version the observer read (by `version`, else by hash); null when the ingestion never read it. */
-  versionFacts: VersionFacts | null;
+  versionFacts: versionFactsSchema.nullable(),
   /** Null at N1. */
-  hash: string | null;
-  level: ObserverLevel;
-  op: "insert" | "update" | "delete";
+  hash: z.string().nullable(),
+  level: z.enum(OBSERVER_LEVELS),
+  op: z.enum(["insert", "update", "delete"]),
   /** Last event that is not a `resync`; null when only baselines exist. */
-  lastChangedAt: string | null;
+  lastChangedAt: z.string().nullable(),
   /** When the observer first saw the source: the label of a baseline row. */
-  firstObservedAt: string;
+  firstObservedAt: z.string(),
   /** From the index. */
-  liveChunks: Figure<number>;
+  liveChunks: figureSchema(z.number()),
   /** The index holds the current `source_hash`; at N1 it is unknown. */
-  indexUpToDate: Figure<boolean>;
+  indexUpToDate: figureSchema(z.boolean()),
   /** Last source event is a delete and live chunks > 0. */
-  deletedStillIndexed: Figure<boolean>;
-}
+  deletedStillIndexed: figureSchema(z.boolean()),
+});
+export type SourceRow = z.infer<typeof sourceRowSchema>;
 
-export interface SourcesTotals {
-  observed: Figure<number>;
-  changedInRange: Figure<number>;
-  deletedStillIndexed: Figure<number>;
-  indexBehind: Figure<number>;
-}
+const sourcesTotalsSchema = z.object({
+  observed: figureSchema(z.number()),
+  changedInRange: figureSchema(z.number()),
+  deletedStillIndexed: figureSchema(z.number()),
+  indexBehind: figureSchema(z.number()),
+});
+export type SourcesTotals = z.infer<typeof sourcesTotalsSchema>;
 
-export interface SourceFreshness {
-  environmentId: string;
-  range: AppliedRange;
+export const sourceFreshnessSchema = z.object({
+  environmentId: z.string(),
+  range: appliedRangeSchema,
   /** Order applied: deleted-with-chunks first, index-behind second, then `lastChangedAt` desc. */
-  sort: "deleted_indexed_first";
-  totals: SourcesTotals;
-  items: SourceRow[];
-  nextCursor: string | null;
-}
+  sort: z.literal("deleted_indexed_first"),
+  totals: sourcesTotalsSchema,
+  items: z.array(sourceRowSchema),
+  nextCursor: z.string().nullable(),
+});
+export type SourceFreshness = z.infer<typeof sourceFreshnessSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Records: GET /api/environments/:environmentId/data/records?from&to&cursor&limit
@@ -349,22 +372,23 @@ export const recordsQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
 export type RecordsQuery = z.infer<typeof recordsQuerySchema>;
 
 /** A data source (C7 `ctxflow.data.source`) and the distinct records its tool reads returned. */
-interface RecordSourceRow {
-  dataSource: string;
+const recordSourceRowSchema = z.object({
+  dataSource: z.string(),
   /** Distinct records (`item_ref`) read from the source in the range. */
-  records: number;
+  records: z.number().int(),
   /** Distinct records a `data.write` wrote in the range, also when nothing read them. */
-  written: number;
-}
+  written: z.number().int(),
+});
 
 /** Response of `GET .../data/records`: the records read in the range, by data source. */
-export interface RecordsRead {
-  environmentId: string;
-  range: AppliedRange;
+export const recordsReadSchema = z.object({
+  environmentId: z.string(),
+  range: appliedRangeSchema,
   /** Most records first, then the source name. */
-  items: RecordSourceRow[];
-  nextCursor: string | null;
-}
+  items: z.array(recordSourceRowSchema),
+  nextCursor: z.string().nullable(),
+});
+export type RecordsRead = z.infer<typeof recordsReadSchema>;
 
 /**
  * Query of `GET .../data/record-versions`: the records of the window one by one. `from` and `to`
@@ -380,30 +404,31 @@ export const recordVersionsQuerySchema = z
 export type RecordVersionsQuery = z.infer<typeof recordVersionsQuerySchema>;
 
 /** One record: when it was last read and its last written version, who wrote it and when. */
-interface RecordVersionRow {
+const recordVersionRowSchema = z.object({
   /** `<source>/<id>`. */
-  sourceId: string;
+  sourceId: z.string(),
   /** The declared data source and the record id, as stored: either may hold a `/`. */
-  source: string;
-  id: string;
+  source: z.string(),
+  id: z.string(),
   /** ISO 8601 of the latest turn that read it in the window; null when it was only written. */
-  lastReadAt: string | null;
-  reads: number;
+  lastReadAt: z.string().nullable(),
+  reads: z.number().int(),
   /** Version of the latest write in the window; null when none, or when the write named no version. */
-  lastWrittenVersion: string | null;
+  lastWrittenVersion: z.string().nullable(),
   /** ISO 8601 `observed_at` of the latest write; null when it was never written in the window. */
-  lastWrittenAt: string | null;
+  lastWrittenAt: z.string().nullable(),
   /** The writer, `service.name` of the `data.write` span: also an ETL job outside any turn. */
-  writer: string | null;
-  writes: number;
-}
+  writer: z.string().nullable(),
+  writes: z.number().int(),
+});
 
-export interface RecordVersionsPage {
-  window: AppliedWindow;
+export const recordVersionsPageSchema = z.object({
+  window: appliedWindowSchema,
   /** Latest activity (read or write) first, then the source id. */
-  items: RecordVersionRow[];
-  nextCursor: string | null;
-}
+  items: z.array(recordVersionRowSchema),
+  nextCursor: z.string().nullable(),
+});
+export type RecordVersionsPage = z.infer<typeof recordVersionsPageSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved`
@@ -422,108 +447,125 @@ export const neverRetrievedQuerySchema = pageQuerySchema
 export type NeverRetrievedQuery = z.infer<typeof neverRetrievedQuerySchema>;
 
 /** The guard against a false 0: do the retrieved ids exist in the index? Null: nothing to measure. */
-export interface MatchGuard {
+const matchGuardSchema = z.object({
   /** Distinct retrieved `item_ref`s in the range that are chunk ids of the index, over all of them. Null when nothing was retrieved. */
-  matchRate: Ratio | null;
+  matchRate: ratioSchema.nullable(),
   /**
    * S4 coverage of the newest retrieval calls of the environment, NOT of the range: retrievals with ids, over retrievals.
    * Null when it has no denominator.
    */
-  s4Coverage: Ratio | null;
+  s4Coverage: ratioSchema.nullable(),
   /** Both rates are 100 % (or null): the list is exact. The figure is `partial` otherwise. */
-  complete: boolean;
-}
+  complete: z.boolean(),
+});
+export type MatchGuard = z.infer<typeof matchGuardSchema>;
 
 /**
  * A document (`source_id`, across the indexes of the environment) with live chunks nobody retrieved. A document that a
  * retrieved item declares by `source_id` is retrieved and is not listed.
  */
-export interface NeverDocumentRow {
+const neverDocumentRowSchema = z.object({
   /** Null is the "unknown source" row: live chunks that declare no `source_id`. */
-  sourceId: string | null;
+  sourceId: z.string().nullable(),
   /** Title the instrumentation declared for the document; null when none. */
-  sourceTitle: string | null;
+  sourceTitle: z.string().nullable(),
   /** Indexes the document has live chunks in; its counts add them up. */
-  indexCount: number;
-  liveChunks: number;
-  neverRetrievedChunks: number;
+  indexCount: z.number().int(),
+  liveChunks: z.number().int(),
+  neverRetrievedChunks: z.number().int(),
   /** Every live chunk of the document was never retrieved (`neverRetrievedChunks` = `liveChunks`). */
-  fullyNeverRetrieved: boolean;
+  fullyNeverRetrieved: z.boolean(),
   /** Oldest "in the index since" of its chunks (first event seen). */
-  inIndexSince: string;
-}
+  inIndexSince: z.string(),
+});
+export type NeverDocumentRow = z.infer<typeof neverDocumentRowSchema>;
 
-export interface NeverChunkRow {
-  chunkId: string;
-  indexName: string;
-  sourceId: string | null;
+const neverChunkRowSchema = z.object({
+  chunkId: z.string(),
+  indexName: z.string(),
+  sourceId: z.string().nullable(),
   /** Title the instrumentation declared for the chunk's document; null when none. */
-  sourceTitle: string | null;
-  version: string | null;
-  inIndexSince: string;
-}
+  sourceTitle: z.string().nullable(),
+  version: z.string().nullable(),
+  inIndexSince: z.string(),
+});
+export type NeverChunkRow = z.infer<typeof neverChunkRowSchema>;
 
-export type NeverRetrievedItems =
-  | { level: "documents"; items: NeverDocumentRow[]; nextCursor: string | null }
-  | { level: "chunks"; items: NeverChunkRow[]; nextCursor: string | null };
+const neverRetrievedItemsSchema = z.discriminatedUnion("level", [
+  z.object({
+    level: z.literal("documents"),
+    items: z.array(neverDocumentRowSchema),
+    nextCursor: z.string().nullable(),
+  }),
+  z.object({
+    level: z.literal("chunks"),
+    items: z.array(neverChunkRowSchema),
+    nextCursor: z.string().nullable(),
+  }),
+]);
+export type NeverRetrievedItems = z.infer<typeof neverRetrievedItemsSchema>;
 
-export interface NeverRetrievedContent {
-  guard: MatchGuard;
+const neverRetrievedContentSchema = z.object({
+  guard: matchGuardSchema,
   /** Never retrieved live chunks over live chunks in the range. */
-  total: Ratio;
-  page: NeverRetrievedItems;
-}
+  total: ratioSchema,
+  page: neverRetrievedItemsSchema,
+});
+export type NeverRetrievedContent = z.infer<typeof neverRetrievedContentSchema>;
 
 /** Response of `GET .../data/never-retrieved`. */
-export interface NeverRetrieved {
-  environmentId: string;
-  range: AppliedRange;
-  result: Figure<NeverRetrievedContent>;
-}
+export const neverRetrievedSchema = z.object({
+  environmentId: z.string(),
+  range: appliedRangeSchema,
+  result: figureSchema(neverRetrievedContentSchema),
+});
+export type NeverRetrieved = z.infer<typeof neverRetrievedSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // delivered: `GET /api/environments/:environmentId/data/delivered`
 // ---------------------------------------------------------------------------------------------
 
 /** Turns that were delivered a number of chunks in the range `label` (`0`, `1`, `2-3`, `4-6`, `7+`). */
-interface DeliveredBucket {
-  label: string;
-  turns: number;
-}
+const deliveredBucketSchema = z.object({
+  label: z.string(),
+  turns: z.number().int(),
+});
 
 /** A document (C1 `source_id`) and how many times its chunks were delivered. */
-interface DeliveredDocument {
-  sourceId: string;
+const deliveredDocumentSchema = z.object({
+  sourceId: z.string(),
   /** Title the instrumentation declared for the document; null when none. */
-  sourceTitle: string | null;
+  sourceTitle: z.string().nullable(),
   /** Distinct (turn, chunk) pairs of the document. */
-  delivered: number;
+  delivered: z.number().int(),
   /** Distinct turns that were delivered one of its chunks. */
-  turns: number;
-}
+  turns: z.number().int(),
+});
 
 /** Most documents {@link DeliveredContent.topDocuments} lists. */
 export const DELIVERED_TOP_DOCUMENTS = 5;
 
-export interface DeliveredContent {
+const deliveredContentSchema = z.object({
   /** Items delivered in the range (chunks and records; the field keeps its name `chunks`): distinct (turn, item) pairs. */
-  chunks: number;
+  chunks: z.number().int(),
   /** Turns in the range, with or without delivered chunks. */
-  turns: number;
+  turns: z.number().int(),
   /** Items over turns; null when the range has no turn. */
-  perTurn: number | null;
+  perTurn: z.number().nullable(),
   /** Turns by chunks delivered, in bucket order; the buckets add up to `turns`. */
-  distribution: DeliveredBucket[];
+  distribution: z.array(deliveredBucketSchema),
   /** Documents with most chunks delivered, at most {@link DELIVERED_TOP_DOCUMENTS}; chunks with no `source_id` are not listed. */
-  topDocuments: DeliveredDocument[];
-}
+  topDocuments: z.array(deliveredDocumentSchema),
+});
+export type DeliveredContent = z.infer<typeof deliveredContentSchema>;
 
 /** Response of `GET .../data/delivered`. */
-export interface Delivered {
-  environmentId: string;
-  range: AppliedRange;
-  result: Figure<DeliveredContent>;
-}
+export const deliveredSchema = z.object({
+  environmentId: z.string(),
+  range: appliedRangeSchema,
+  result: figureSchema(deliveredContentSchema),
+});
+export type Delivered = z.infer<typeof deliveredSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // App calls: GET /api/environments/:environmentId/data/app-calls
@@ -543,42 +585,44 @@ export const appCallsQuerySchema = z
 export type AppCallsQuery = z.infer<typeof appCallsQuerySchema>;
 
 /** One group of app traffic: the calls of traces with no turn, by service, protocol, host and template. */
-export interface AppCallGroup {
+const appCallGroupSchema = z.object({
   /** `service.name` of the calling app; null when the span said none. */
-  serviceName: string | null;
-  protocol: "http" | "db" | "mcp";
+  serviceName: z.string().nullable(),
+  protocol: z.enum(["http", "db", "mcp"]),
   /** HTTP host, database server address or MCP server; null when unknown. */
-  host: string | null;
+  host: z.string().nullable(),
   /** Route template, table or MCP resource; null when the call named none. */
-  targetTemplate: string | null;
+  targetTemplate: z.string().nullable(),
   /**
    * Set when the group is transport that no call of the lists carries: `model` for the HTTP
    * of a model call, `mcp` for the JSON-RPC of an MCP call. Transport of a listed call is folded
    * under it and counted nowhere else; this group keeps the rest visible.
    */
-  transport: "model" | "mcp" | null;
+  transport: z.enum(["model", "mcp"]).nullable(),
   /** The template was guessed from the path: the UI marks it. */
-  templateDerived: boolean;
-  calls: number;
+  templateDerived: z.boolean(),
+  calls: z.number().int(),
   /** Null for a transport group: transport is no call of the app and is in no read or write count. */
-  reads: number | null;
-  writes: number | null;
-  unknown: number | null;
-  errors: number;
-  medianMs: number | null;
-  p95Ms: number | null;
+  reads: z.number().int().nullable(),
+  writes: z.number().int().nullable(),
+  unknown: z.number().int().nullable(),
+  errors: z.number().int(),
+  medianMs: z.number().nullable(),
+  p95Ms: z.number().nullable(),
   /** ISO 8601 start of the latest call. */
-  lastAt: string;
-}
+  lastAt: z.string(),
+});
+export type AppCallGroup = z.infer<typeof appCallGroupSchema>;
 
-export interface AppCallsPage {
-  window: AppliedWindow;
-  items: AppCallGroup[];
+export const appCallsPageSchema = z.object({
+  window: appliedWindowSchema,
+  items: z.array(appCallGroupSchema),
   /** Distinct groups in the window; more than `items` holds when the list was cut. */
-  groupCount: number;
+  groupCount: z.number().int(),
   /** `offset` of the next page of groups; null on the last one. */
-  nextOffset: number | null;
-}
+  nextOffset: z.number().int().nullable(),
+});
+export type AppCallsPage = z.infer<typeof appCallsPageSchema>;
 
 /**
  * Query of `GET .../data/app-calls/calls`: the calls of one group, newest first. The four group
@@ -599,13 +643,15 @@ export const appCallRowsQuerySchema = z
 export type AppCallRowsQuery = z.infer<typeof appCallRowsQuerySchema>;
 
 /** One call of a group, with the service that made it and its trace. */
-export interface AppCallRow extends OperationView {
-  serviceName: string | null;
-  traceId: string;
-}
+const appCallRowSchema = operationViewSchema.extend({
+  serviceName: z.string().nullable(),
+  traceId: z.string(),
+});
+export type AppCallRow = z.infer<typeof appCallRowSchema>;
 
-export interface AppCallRowsPage {
-  window: AppliedWindow;
-  items: AppCallRow[];
-  nextCursor: string | null;
-}
+export const appCallRowsPageSchema = z.object({
+  window: appliedWindowSchema,
+  items: z.array(appCallRowSchema),
+  nextCursor: z.string().nullable(),
+});
+export type AppCallRowsPage = z.infer<typeof appCallRowsPageSchema>;

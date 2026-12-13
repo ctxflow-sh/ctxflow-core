@@ -188,10 +188,11 @@ export const traceRefParamsSchema = z.object({
   traceRef: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
 });
 /** The pair of hashed refs that opens one received span in the trace explorer. */
-export interface SpanLink {
-  traceRef: string;
-  spanRef: string;
-}
+export const spanLinkSchema = z.object({
+  traceRef: z.string(),
+  spanRef: z.string(),
+});
+export type SpanLink = z.infer<typeof spanLinkSchema>;
 /** Query of the trace detail: `span` is a span that must be among the spans returned. */
 export const traceDetailQuerySchema = z.object({
   span: z
@@ -201,25 +202,30 @@ export const traceDetailQuerySchema = z.object({
 });
 export type SpansQuery = z.infer<typeof spansQuerySchema>;
 export type TracesQuery = z.infer<typeof tracesQuerySchema>;
-export type TraceIndexing = { state: "ready" | "building" };
-export type TraceWindow = { from: string; to: string };
-export interface SpanSummary {
-  traceRef: string;
-  spanRef: string;
-  traceId: string;
-  spanId: string;
-  parentSpanId: string | null;
-  name: string;
-  kind: string;
-  serviceName: string | null;
-  scopeName: string | null;
-  scopeVersion: string | null;
-  startedAt: string | null;
-  endedAt: string | null;
-  receivedAt: string;
-  durationMs: number | null;
-  status: string;
-}
+const traceIndexingSchema = z.object({
+  state: z.enum(["ready", "building"]),
+});
+export type TraceIndexing = z.infer<typeof traceIndexingSchema>;
+const traceWindowSchema = z.object({ from: z.string(), to: z.string() });
+export type TraceWindow = z.infer<typeof traceWindowSchema>;
+export const spanSummarySchema = z.object({
+  traceRef: z.string(),
+  spanRef: z.string(),
+  traceId: z.string(),
+  spanId: z.string(),
+  parentSpanId: z.string().nullable(),
+  name: z.string(),
+  kind: z.string(),
+  serviceName: z.string().nullable(),
+  scopeName: z.string().nullable(),
+  scopeVersion: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  endedAt: z.string().nullable(),
+  receivedAt: z.string(),
+  durationMs: z.number().nullable(),
+  status: z.string(),
+});
+export type SpanSummary = z.infer<typeof spanSummarySchema>;
 export interface TraceSummary {
   traceRef: string;
   traceId: string;
@@ -236,12 +242,13 @@ export interface TraceSummary {
   /** Title of the trace: its root span's name, else its earliest span's. */
   name: string;
 }
-export interface SpanPage {
-  items: SpanSummary[];
-  nextCursor: string | null;
-  indexing: TraceIndexing;
-  window: TraceWindow;
-}
+export const spanPageSchema = z.object({
+  items: z.array(spanSummarySchema),
+  nextCursor: z.string().nullable(),
+  indexing: traceIndexingSchema,
+  window: traceWindowSchema,
+});
+export type SpanPage = z.infer<typeof spanPageSchema>;
 export interface TracePage {
   items: TraceSummary[];
   nextCursor: string | null;

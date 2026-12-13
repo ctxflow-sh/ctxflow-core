@@ -11,7 +11,7 @@
 export const ACCESS_VALUES = ["read", "write", "unknown"] as const;
 export type OperationAccess = (typeof ACCESS_VALUES)[number];
 /** What the app can declare with `ctxflow.data.operation`. */
-const DECLARED_OPERATION_VALUES = [
+export const DECLARED_OPERATION_VALUES = [
   "read",
   "write",
   "update",
@@ -25,7 +25,7 @@ export const ACCESS_BASIS_VALUES = [
   "method",
   "none",
 ] as const;
-export type AccessBasis = (typeof ACCESS_BASIS_VALUES)[number];
+type AccessBasis = (typeof ACCESS_BASIS_VALUES)[number];
 
 type Protocol = "http" | "db" | "mcp";
 type GraphqlType = "query" | "mutation" | "subscription";

@@ -5,57 +5,60 @@
  * query, fragment, userinfo, SQL, arguments or results.
  */
 import { z } from "zod";
-import type { SpanLink } from "./trace-read";
-import type {
-  AccessBasis,
-  DeclaredOperation,
-  OperationAccess,
+import { spanLinkSchema, type SpanLink } from "./trace-read";
+import {
+  ACCESS_BASIS_VALUES,
+  ACCESS_VALUES,
+  DECLARED_OPERATION_VALUES,
 } from "./operation-access";
 
 /** One operation of a turn: an HTTP, database or MCP call, or the pair of an MCP call. */
-export interface OperationView {
-  id: number;
+export const operationViewSchema = z.object({
+  id: z.number().int(),
   /** The received span of the call, for the trace explorer. */
-  span: SpanLink;
-  protocol: "http" | "db" | "mcp";
+  span: spanLinkSchema,
+  protocol: z.enum(["http", "db", "mcp"]),
   /**
    * Sides that reported it, `client` first. An MCP call whose client and server spans paired is
    * one line with both; one side alone is "server side, unpaired" or its client twin missing.
    */
-  sides: ("client" | "server")[];
+  sides: z.array(z.enum(["client", "server"])),
   /** The client and the server span are one call. False for a call seen from one side only. */
-  paired: boolean;
+  paired: z.boolean(),
   /** HTTP method, database operation or MCP method (the `span.app_operation` column). */
-  method: string | null;
-  scheme: string | null;
-  host: string | null;
-  port: number | null;
+  method: z.string().nullable(),
+  scheme: z.string().nullable(),
+  host: z.string().nullable(),
+  port: z.number().int().nullable(),
   /** Real path, table or MCP resource, without query or fragment. */
-  target: string | null;
+  target: z.string().nullable(),
   /** Grouping key of `target`; `templateDerived` says it was guessed from the path. */
-  targetTemplate: string | null;
-  templateDerived: boolean;
+  targetTemplate: z.string().nullable(),
+  templateDerived: z.boolean(),
   /** Database system (`db.system.name`). */
-  system: string | null;
+  system: z.string().nullable(),
   /** MCP server. */
-  serverName: string | null;
-  statusCode: number | null;
-  status: "ok" | "error" | null;
+  serverName: z.string().nullable(),
+  statusCode: z.number().int().nullable(),
+  status: z.enum(["ok", "error"]).nullable(),
   /** `ctxflow.data.operation` of the call itself (`update`, `delete` stay visible). */
-  declaredOperation: DeclaredOperation | null;
-  access: OperationAccess;
+  declaredOperation: z.enum(DECLARED_OPERATION_VALUES).nullable(),
+  access: z.enum(ACCESS_VALUES),
   /** What decided `access`; `method` is what the UI shows as "by method". */
-  accessBasis: AccessBasis;
+  accessBasis: z.enum(ACCESS_BASIS_VALUES),
   /** An MCP protocol method (`initialize`, `ping`...): grouped per turn. */
-  protocolCall: boolean;
+  protocolCall: z.boolean(),
   /** ISO 8601. */
-  startedAt: string;
-  endedAt: string | null;
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
   /** Milliseconds between the two; null when the span has no end. */
-  durationMs: number | null;
+  durationMs: z.number().nullable(),
   /** The JSON-RPC HTTP calls under this MCP call (its transport), folded here, never counted as calls of the tool. */
-  transport: OperationView[];
-}
+  get transport() {
+    return z.array(operationViewSchema);
+  },
+});
+export type OperationView = z.infer<typeof operationViewSchema>;
 
 /** A record a `data.write` declared as written: "wrote <source> · <id> v8". */
 export interface RecordWriteView {
@@ -160,7 +163,8 @@ export function checkWindow(
 }
 
 /** The window as the API applied it, echoed back (ISO 8601). */
-export interface AppliedWindow {
-  from: string;
-  to: string;
-}
+export const appliedWindowSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+});
+export type AppliedWindow = z.infer<typeof appliedWindowSchema>;

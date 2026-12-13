@@ -105,7 +105,7 @@ export type SideStatus = z.infer<typeof sideStatusSchema>;
  * Response of `GET /api/environments/:environmentId/status`, and the `status` of every row of
  * `GET /api/projects/:projectId/environments`.
  */
-const environmentStatusSchema = z.object({
+export const environmentStatusSchema = z.object({
   environmentId: z.string(),
   kind: environmentKindSchema,
   /** Overall state: `rejected` and `no_key` come from the keys and cover both sides, else the agent's. */
@@ -123,7 +123,7 @@ const environmentStatusSchema = z.object({
     z.object({
       signal: z.enum(SIGNALS),
       name: z.string(),
-      daysAgo: z.number(),
+      daysAgo: z.number().int(),
     }),
   ),
   /** Keys that are not revoked. */

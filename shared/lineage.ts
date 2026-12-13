@@ -32,27 +32,29 @@ export type C4ReasonCode =
   | "hash_ambiguous";
 
 /** Why the state of C6 is what it is (`sourceReasonCode`). */
-export type C6ReasonCode =
-  | "source_deleted"
-  | "chunk_deleted"
-  | "hash_mismatch"
-  | "hash_match"
-  | "version_mismatch"
-  | "version_match"
-  | "not_verifiable"
-  | "content_mismatch"
-  | "hash_ambiguous"
-  | "within_poll_window"
-  | "resync_gap"
-  | "multiple_sources"
-  | "multiple_indexes"
-  | "no_source_id"
-  | "no_item_hash"
-  | "source_not_observed"
-  | "source_level_n1"
-  | "no_published_hash"
-  | "no_source_signal"
-  | "no_retrieval_time";
+const c6ReasonCodeSchema = z.enum([
+  "source_deleted",
+  "chunk_deleted",
+  "hash_mismatch",
+  "hash_match",
+  "version_mismatch",
+  "version_match",
+  "not_verifiable",
+  "content_mismatch",
+  "hash_ambiguous",
+  "within_poll_window",
+  "resync_gap",
+  "multiple_sources",
+  "multiple_indexes",
+  "no_source_id",
+  "no_item_hash",
+  "source_not_observed",
+  "source_level_n1",
+  "no_published_hash",
+  "no_source_signal",
+  "no_retrieval_time",
+]);
+export type C6ReasonCode = z.infer<typeof c6ReasonCodeSchema>;
 
 /** The state each C6 reason implies; a pair outside this table is a bug. */
 export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
@@ -239,27 +241,30 @@ export interface ItemLineage {
  * How much of C6 is known in a slice, apart from the rate: the rate counts
  * `current` and `stale` only, so the reader needs this to know what it leaves out.
  */
-export interface C6Coverage {
+export const c6CoverageSchema = z.object({
   /** Retrieved items in the slice, one per (turn, item_ref). */
-  total: number;
+  total: z.number().int(),
   /** Items whose state is `current` or `stale`. */
-  known: number;
+  known: z.number().int(),
   /** Items in doubt (poll window, resync gap, several sources or indexes). */
-  ambiguous: number;
+  ambiguous: z.number().int(),
   /** Items with no state, by reason, most frequent first. */
-  unknown: {
-    reasonCode: C6ReasonCode;
-    reason: string;
-    count: number;
-    unlockedBy: string | null;
-  }[];
+  unknown: z.array(
+    z.object({
+      reasonCode: c6ReasonCodeSchema,
+      reason: z.string(),
+      count: z.number().int(),
+      unlockedBy: z.string().nullable(),
+    }),
+  ),
   /** Known items by the level of the source observation that decided. */
-  knownByLevel: Record<ObserverLevel, number>;
+  knownByLevel: z.object({ N1: z.number().int(), N2: z.number().int() }),
   /** Sources with at least one known item, over the sources the retrieved items name. */
-  sources: { known: number; retrieved: number };
+  sources: z.object({ known: z.number().int(), retrieved: z.number().int() }),
   /** True when the slice held more items than the read evaluates: the newest ones are counted, the older ones are not. */
-  truncated: boolean;
-}
+  truncated: z.boolean(),
+});
+export type C6Coverage = z.infer<typeof c6CoverageSchema>;
 
 /** Why C6 cannot be shown (no known item) and what unlocks it; null when it can. */
 export function c6Unavailable(
