@@ -24,6 +24,8 @@ export default defineNitroConfig({
     { baseName: "spa", dir: at("./dist/web"), pattern: "index.html" },
   ],
   renderer: at("./server/spa-renderer.ts"),
+  // One error shape for /api (server/error-handler.ts); everything else keeps Nitro's handler.
+  errorHandler: at("./server/error-handler.ts"),
   esbuild: { options: { target: "es2022" } },
   experimental: { tasks: true },
   // The text retention sweep, the purge of deleted environments, projects and

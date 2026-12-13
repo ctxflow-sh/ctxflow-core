@@ -1,0 +1,95 @@
+import { sql } from "drizzle-orm";
+import { enabledSocialProviders } from "../../auth";
+import { activeFeatures } from "../../entitlements/catalog";
+import { getEntitlements, orgEntitlements } from "../../entitlements/resolve";
+import { licenseSourceConfigured } from "../../license/cache";
+import { dailyUsed, hardCapOf, monthSpans } from "../../limits";
+import { log } from "../../log";
+import { checkIngest, ingestStaleHours } from "../../utils/ingest-health";
+import { SEMCONV_VERSION } from "../../semconv";
+import { legalLinks } from "../../utils/legal";
+import {
+  nextUtcDayStart,
+  nextUtcMonthStart,
+  utcMonthStart,
+} from "#shared/limits";
+import { os } from "../base";
+import { viaH3 } from "../h3-bridge";
+import { permission } from "../middleware";
+
+export const instanceRouter = {
+  health: {
+    get: os.instance.health.get.handler(async ({ errors }) => {
+      try {
+        await useDb().execute(sql`select 1`);
+      } catch {
+        throw errors.DEGRADED({
+          data: {
+            status: "degraded",
+            db: "unreachable",
+            semconv: SEMCONV_VERSION,
+          },
+        });
+      }
+      return { status: "ok", db: "ok", semconv: SEMCONV_VERSION } as const;
+    }),
+    ingest: os.instance.health.ingest.handler(async ({ context, errors }) => {
+      let health;
+      try {
+        health = await checkIngest(ingestStaleHours());
+      } catch (error) {
+        log.error(
+          "health: ingest check failed",
+          { route: getRequestURL(context.event).pathname },
+          error,
+        );
+        throw errors.UNAVAILABLE();
+      }
+      if (health.stale) throw errors.INGEST_STALE({ data: health });
+      return health;
+    }),
+  },
+  legal: {
+    get: os.instance.legal.get.handler(() => legalLinks()),
+  },
+  authProviders: {
+    get: os.instance.authProviders.get.handler(() => enabledSocialProviders()),
+  },
+  usage: {
+    get: os.instance.usage.get
+      .use(permission({ project: ["read"] }))
+      .handler(async ({ context }) => {
+        const { tenantId } = context.tenant;
+        const now = new Date();
+        const { limits } = await orgEntitlements(tenantId);
+        return {
+          month: utcMonthStart(now).toISOString().slice(0, 7),
+          spans: await monthSpans(tenantId, now),
+          quota: limits["spans.per_month"] ?? null,
+          hardCap: hardCapOf(limits),
+          resetsAt: nextUtcMonthStart(now).toISOString(),
+          exports: {
+            used: await dailyUsed(tenantId, "export.per_day", now),
+            limit: limits["export.per_day"] ?? null,
+            resetsAt: nextUtcDayStart(now).toISOString(),
+          },
+        };
+      }),
+  },
+  entitlements: {
+    get: os.instance.entitlements.get.handler(async ({ context, errors }) => {
+      const ent = await viaH3(errors, () => getEntitlements(context.event));
+      const labels = new Map(activeFeatures().map((f) => [f.name, f.label]));
+      return {
+        plan: ent.plan,
+        features: ent.features.map((name) => ({
+          name,
+          label: labels.get(name) ?? name,
+        })),
+        limits: { ...ent.limits },
+        license: ent.license,
+        licenseSource: await licenseSourceConfigured(ent.license !== null),
+      };
+    }),
+  },
+};

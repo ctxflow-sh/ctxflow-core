@@ -35,6 +35,8 @@ export async function requireTenant(
     throw createError({
       statusCode: 409,
       statusMessage: "No active organization",
+      // The marker the oRPC bridge (server/orpc/h3-bridge.ts) maps to NO_ACTIVE_ORGANIZATION.
+      data: { code: "no_active_organization" },
     });
   }
   const db = useDb();
