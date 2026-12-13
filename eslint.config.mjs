@@ -49,10 +49,37 @@ export default defineConfig(
   },
   js.configs.recommended,
   tseslint.configs.recommended,
-  vue.configs["flat/recommended"],
+  // The Vue rules apply to .vue files only.
+  ...vue.configs["flat/recommended"].map((config) => ({
+    ...config,
+    files: config.files ?? ["**/*.vue"],
+  })),
   {
     files: ["**/*.vue"],
     languageOptions: { parserOptions: { parser: tseslint.parser } },
+  },
+  {
+    files: ["**/*.vue"],
+    plugins: { vue },
+    rules: {
+      // Optional TS-typed props are `undefined` by design (shadcn-vue idiom).
+      "vue/require-default-prop": "off",
+      // Formatting is owned by Prettier.
+      "vue/html-self-closing": "off",
+      "vue/singleline-html-element-content-newline": "off",
+      "vue/multiline-html-element-content-newline": "off",
+      "vue/html-indent": "off",
+      "vue/max-attributes-per-line": "off",
+      "vue/html-closing-bracket-newline": "off",
+      "vue/html-closing-bracket-spacing": "off",
+      "vue/html-quotes": "off",
+      "vue/mustache-interpolation-spacing": "off",
+      "vue/no-multi-spaces": "off",
+      "vue/no-spaces-around-equal-signs-in-attribute": "off",
+      // Pages and layouts are named by their route (index.vue, [id].vue).
+      "vue/multi-word-component-names": "off",
+      "vue/no-multiple-template-root": "error",
+    },
   },
   {
     files: ["**/*.{ts,vue}"],
@@ -81,17 +108,39 @@ export default defineConfig(
       // A disable comment must say why (`-- reason`).
       "@eslint-community/eslint-comments/require-description": "error",
       "@typescript-eslint/no-explicit-any": "error",
-      // Optional TS-typed props are `undefined` by design (shadcn-vue idiom).
-      "vue/require-default-prop": "off",
-      // Formatting is owned by Prettier.
-      "vue/html-self-closing": "off",
-      "vue/singleline-html-element-content-newline": "off",
-      "vue/multiline-html-element-content-newline": "off",
       // A leading underscore marks a parameter that is required by a signature but unused.
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
+    },
+  },
+  {
+    // Rules the Nuxt ESLint config had on (kept so lint does not get looser), with the same severities.
+    // typescript-eslint's `eslint-recommended` override targets .ts only, so the core rules also cover .vue.
+    files: ["**/*.{ts,vue}"],
+    plugins: { "import-x": importX },
+    rules: {
+      "no-var": "error",
+      "prefer-const": "error",
+      "prefer-rest-params": "error",
+      "prefer-spread": "error",
+      "@typescript-eslint/consistent-type-imports": [
+        "error",
+        { prefer: "type-imports", disallowTypeAnnotations: false },
+      ],
+      "@typescript-eslint/no-dynamic-delete": "error",
+      "@typescript-eslint/no-extraneous-class": "error",
+      "@typescript-eslint/no-import-type-side-effects": "error",
+      "@typescript-eslint/no-invalid-void-type": "error",
+      "@typescript-eslint/no-non-null-asserted-nullish-coalescing": "error",
+      "@typescript-eslint/no-useless-constructor": "error",
+      "@typescript-eslint/prefer-literal-enum-member": "error",
+      "@typescript-eslint/unified-signatures": "error",
+      "import-x/first": "error",
+      "import-x/no-duplicates": "error",
+      "import-x/no-mutable-exports": "error",
+      "import-x/no-named-default": "error",
     },
   },
   {
