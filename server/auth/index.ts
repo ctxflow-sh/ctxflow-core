@@ -9,6 +9,7 @@ import { magicLink, organization } from "better-auth/plugins";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { z } from "zod";
+import type { AuthProviders } from "#shared/contract/instance";
 import * as schema from "../db/schema";
 import { ac, roles } from "#shared/access";
 import {
@@ -55,7 +56,7 @@ function oauthCredentials(provider: SocialProvider): OAuthCredentials | null {
 }
 
 /** Which optional sign-in providers are configured in the environment. */
-export function enabledSocialProviders(): Record<SocialProvider, boolean> {
+export function enabledSocialProviders(): AuthProviders {
   return {
     google: oauthCredentials("google") !== null,
     github: oauthCredentials("github") !== null,

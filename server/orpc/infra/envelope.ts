@@ -37,6 +37,16 @@ const CODE_BY_STATUS: Readonly<Record<number, string>> = {
 
 const INTERNAL = "INTERNAL_SERVER_ERROR";
 
+/**
+ * The `data.code` that old h3 handlers and helpers set for a refusal, as the catalogue code it
+ * will have once its domain moved. The `data` itself is left as it is until then.
+ */
+const CODE_BY_DATA_CODE: Readonly<Record<string, string>> = {
+  feature_not_licensed: "LICENSE_REQUIRED",
+  limit_reached: "LIMIT_EXCEEDED",
+  no_active_organization: "NO_ACTIVE_ORGANIZATION",
+};
+
 function plainObject(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" &&
     value !== null &&
@@ -49,7 +59,7 @@ function plainObject(value: unknown): Record<string, unknown> | undefined {
 /**
  * The error envelope of an error that did not come from an oRPC procedure: the CSRF guard, a route
  * that does not exist, an h3 handler that has not moved to the contract yet, or a bug. Nothing
- * internal leaves (`data` of an intentional error passes as it is: the entitlement gates put `{ code, feature }` or `{ code, limit, max }` there until their domain moves): an error that was not created on purpose is a bare 500, never its message or stack.
+ * internal leaves (the `data` of an intentional error passes as it is): an error that was not created on purpose is a bare 500, never its message or stack.
  */
 export function toEnvelope(error: HttpErrorLike): ErrorEnvelope {
   const status = error.statusCode ?? 500;
@@ -76,9 +86,15 @@ export function toEnvelope(error: HttpErrorLike): ErrorEnvelope {
       data: { issues: toPublicIssues(issues) },
     };
   }
+  const dataCode = data?.code;
   const envelope: ErrorEnvelope = {
     defined: false,
-    code: CODE_BY_STATUS[status] ?? (status >= 500 ? INTERNAL : "BAD_REQUEST"),
+    code:
+      (typeof dataCode === "string"
+        ? CODE_BY_DATA_CODE[dataCode]
+        : undefined) ??
+      CODE_BY_STATUS[status] ??
+      (status >= 500 ? INTERNAL : "BAD_REQUEST"),
     status,
     message,
   };

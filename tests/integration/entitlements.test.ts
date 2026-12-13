@@ -60,7 +60,6 @@ const key = newKey();
 /** Verified email of the user of tenant A, listed as the instance admin of the server. */
 const INSTANCE_ADMIN_EMAIL = "ent-instance-admin@example.test";
 
-/** Error body of a refused request, as `createError` sends it. */
 /** The error envelope of `/api`: `{ defined, code, status, message, data? }`. */
 const errorSchema = z.object({ code: z.string(), message: z.string() });
 const refusalSchema = z.object({ data: gateErrorSchema });

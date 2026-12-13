@@ -5,30 +5,13 @@
  * Anything not in here (an unexpected failure, a route that does not exist) is `defined: false`.
  */
 import { z } from "zod";
+import { degradedSchema, ingestHealthSchema } from "../instance-health";
 
 /** One issue of a request that failed validation, in the form the client shows next to a field. */
 const validationIssueSchema = z.object({
   /** Where in the request: field names and array positions, outermost first. */
   path: z.array(z.union([z.string(), z.number()])),
   message: z.string(),
-});
-
-/** The state of the database check of `GET /api/health`. */
-const degradedSchema = z.object({
-  status: z.literal("degraded"),
-  db: z.literal("unreachable"),
-  semconv: z.string(),
-});
-
-/** Result of the ingest check: ages and booleans only, never tenant data (`checkIngest`). */
-export const ingestHealthSchema = z.object({
-  /** `off`: check disabled; `empty`: nothing ingested yet; `fresh`; `stale`. */
-  status: z.enum(["off", "empty", "fresh", "stale"]),
-  stale: z.boolean(),
-  /** Seconds since the newest ingested event of the deployment, null when there is none. */
-  ageSeconds: z.number().int().nonnegative().nullable(),
-  /** The configured threshold in hours, null when the check is off. */
-  staleAfterHours: z.number().positive().nullable(),
 });
 
 /** Every error code of the API: HTTP status, default message and the typed `data` it carries, if any. */
