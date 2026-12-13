@@ -1,10 +1,9 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { projectParamsSchema, type catalogQuerySchema } from "#shared/catalog";
+import type { catalogQuerySchema } from "#shared/catalog";
 import { decodeCountCursor, encodeCountCursor } from "./page";
 import type { TenantContext } from "./require-permission";
 import { liveEnvironmentIds } from "./live-environment";
-import { requirePermission } from "./require-permission";
 import { withTenant } from "./tenant";
 
 /** Counters of one catalog row as Postgres returns them. */
@@ -91,23 +90,18 @@ export function pageSql(
 }
 
 /**
- * Common start of the catalog endpoints: permission, project param,
- * filters, cursor and the consulted items. Throws 404 unless the project (and the
- * environment, when given) belongs to the caller's tenant.
+ * Common start of the catalog endpoints: the cursor and the consulted items. The caller has
+ * already checked the permission. Throws 404 unless the project (and the environment, when
+ * given) belongs to the caller's tenant, and 400 for an invalid cursor.
  */
 export async function catalogRequest<
-  Q extends z.ZodType<z.infer<typeof catalogQuerySchema>>,
+  Q extends z.infer<typeof catalogQuerySchema>,
 >(
-  event: Parameters<typeof requirePermission>[0],
-  querySchema: Q,
-  itemFilter?: (query: z.infer<Q>) => SQL,
+  ctx: TenantContext,
+  projectId: string,
+  query: Q,
+  itemFilter?: (query: Q) => SQL,
 ) {
-  const ctx = await requirePermission(event, { project: ["read"] });
-  const { projectId } = await getValidatedRouterParams(
-    event,
-    projectParamsSchema.parse,
-  );
-  const query: z.infer<Q> = await getValidatedQuery(event, querySchema.parse);
   const found = await withTenant(
     ctx,
     async (tx) => {
@@ -128,9 +122,6 @@ export async function catalogRequest<
   const after =
     query.cursor === undefined ? null : decodeCountCursor(query.cursor);
   return {
-    ctx,
-    projectId,
-    query,
     after,
     items: retrievedChunks(
       ctx,
@@ -175,11 +166,13 @@ function retrievedChunks(
   }
   if (query.from !== undefined) {
     parts.push(
-      sql`span.received_at >= ${query.from.toISOString()}::timestamptz`,
+      sql`span.received_at >= ${new Date(query.from).toISOString()}::timestamptz`,
     );
   }
   if (query.to !== undefined) {
-    parts.push(sql`span.received_at < ${query.to.toISOString()}::timestamptz`);
+    parts.push(
+      sql`span.received_at < ${new Date(query.to).toISOString()}::timestamptz`,
+    );
   }
   if (asOf !== null) parts.push(sql`d.id <= ${asOf}`);
   if (extra !== undefined) parts.push(extra);

@@ -34,12 +34,6 @@ export const createProjectSchema = z.object({
 export const DEFAULT_TEXT_RETENTION_DAYS = 30;
 export const MAX_TEXT_RETENTION_DAYS = 3650;
 
-/** Text settings of a project: «Store text» and how many days the text is kept. */
-export interface ProjectSettings {
-  storeText: boolean;
-  textRetentionDays: number;
-}
-
 /** Body of `PATCH /api/projects/:id/settings`: the settings to change (at least one). */
 export const projectSettingsPatchSchema = z
   .object({
@@ -55,6 +49,13 @@ export const projectSettingsPatchSchema = z
     (v) => v.storeText !== undefined || v.textRetentionDays !== undefined,
     "Nothing to change",
   );
+
+/** Text settings of a project: «Store text» and how many days the text is kept. */
+export const projectSettingsSchema = z.object({
+  storeText: z.boolean(),
+  textRetentionDays: z.number().int(),
+});
+export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 
 /** Bounds of `ledgerRetentionDays`. */
 export const MAX_LEDGER_RETENTION_DAYS = 3650;

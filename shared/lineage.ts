@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { SIGNAL_CATALOG } from "./capabilities";
 
 /**
@@ -161,11 +162,12 @@ export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
  * read, ordered by first `observed_at` (not the client's version). `firstSeenAt` is ISO 8601,
  * null when no event that saw it has a time.
  */
-export interface VersionFacts {
-  value: string | null;
-  versionOrdinal: number;
-  firstSeenAt: string | null;
-}
+export const versionFactsSchema = z.object({
+  value: z.string().nullable(),
+  versionOrdinal: z.number().int(),
+  firstSeenAt: z.string().nullable(),
+});
+export type VersionFacts = z.infer<typeof versionFactsSchema>;
 
 /**
  * State of the source of an item NOW: its newest observer event, whatever the retrieval time. It
