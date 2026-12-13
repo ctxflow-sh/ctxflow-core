@@ -9,7 +9,7 @@ import {
   endUserSearchResultSchema,
   pendingErasureListSchema,
 } from "../end-user-erasure";
-import { storedIgnoredSchema } from "../capabilities";
+import { ignoredAttributesSchema } from "../capabilities";
 import { environmentRowSchema } from "../environment-status";
 import {
   deleteImpactSchema,
@@ -33,11 +33,6 @@ import {
   projectParams,
   route,
 } from "./conventions";
-
-/** `environment.ignored_attributes`: the stored buckets, or `{}` before the first write. */
-export const ignoredAttributesSchema = storedIgnoredSchema.or(
-  z.object({}).strict(),
-);
 
 /** An environment as the create and rename routes return it (the stored row, times in ISO 8601). */
 const environmentSchema = z.object({

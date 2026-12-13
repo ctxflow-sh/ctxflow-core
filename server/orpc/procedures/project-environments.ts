@@ -6,7 +6,7 @@ import {
 } from "#shared/end-user-erasure";
 import { slugify } from "#shared/slug";
 import { toDeleteResult } from "#shared/purge";
-import { ignoredAttributesSchema } from "#shared/contract/project-environments";
+import { ignoredAttributesSchema } from "#shared/capabilities";
 import { os } from "../base";
 import { viaH3 } from "../h3-bridge";
 import { permission } from "../middleware";
@@ -33,6 +33,8 @@ import { readEnvironmentStatuses } from "../../utils/environment-status";
 
 /** The stored environment row as the contract returns it: ISO times, and the jsonb read as an object. */
 function toEnvironmentDto(row: typeof environment.$inferSelect) {
+  // Lenient like the ingest (`parseStored`): a stored value of another shape reads as empty.
+  const ignored = ignoredAttributesSchema.safeParse(row.ignoredAttributes);
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -40,7 +42,7 @@ function toEnvironmentDto(row: typeof environment.$inferSelect) {
     name: row.name,
     slug: row.slug,
     createdAt: row.createdAt.toISOString(),
-    ignoredAttributes: ignoredAttributesSchema.parse(row.ignoredAttributes),
+    ignoredAttributes: ignored.success ? ignored.data : {},
     deletedAt: row.deletedAt?.toISOString() ?? null,
     ledgerRetentionDays: row.ledgerRetentionDays,
   };
