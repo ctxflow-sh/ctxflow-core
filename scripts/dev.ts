@@ -7,22 +7,38 @@ const commands: readonly (readonly string[])[] = [
   ["nitropack", "dev"],
   ["vite"],
 ];
+/** How long a child may take to stop before it is killed. */
+const STOP_TIMEOUT_MS = 5000;
 
 const children = commands.map((args) =>
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- developer-run dev script: it uses the pnpm of the developer's own PATH
   spawn("pnpm", ["exec", ...args], { stdio: "inherit" }),
 );
+const exited = children.map(
+  (child) =>
+    new Promise<void>((resolve) => {
+      child.on("exit", () => resolve());
+    }),
+);
 
-/** Stops every child, then exits with `code`. */
-function shutdown(code: number): void {
+let stopping = false;
+/** Stops every child, waits for them (SIGKILL after a timeout), then exits with `code`. */
+async function shutdown(code: number): Promise<void> {
+  if (stopping) return;
+  stopping = true;
   for (const child of children) child.kill("SIGTERM");
+  const timer = setTimeout(() => {
+    for (const child of children) child.kill("SIGKILL");
+  }, STOP_TIMEOUT_MS);
+  await Promise.all(exited);
+  clearTimeout(timer);
   process.exit(code);
 }
 
+// One child ending (a crash or Ctrl+C reaching it) ends the whole dev session.
 for (const child of children) {
-  // One child ending (a crash or Ctrl+C reaching it) ends the whole dev session.
-  child.on("exit", (code) => shutdown(code ?? 1));
+  child.on("exit", (code) => void shutdown(code ?? 1));
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => shutdown(0));
+  process.on(signal, () => void shutdown(0));
 }
