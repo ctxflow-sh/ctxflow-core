@@ -3,7 +3,7 @@
  * content, it may carry a query or credentials), so the parts that are safe to show are made here,
  * before, and kept as standard attributes. Never the query, the fragment or the userinfo.
  */
-import { safeTarget } from "../../shared/operation-access";
+import { safeTarget } from "#shared/operation-access";
 import { DERIVED_URL_SOURCE_KEY } from "../trace/values";
 import { addIgnored, type IgnoredTally } from "./ignored";
 import type { KeyValue } from "./otlp-schema";

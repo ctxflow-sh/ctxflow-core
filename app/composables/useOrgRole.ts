@@ -1,5 +1,5 @@
 import { parseOrgRole, roles, type OrgRole } from "#shared/access";
-import type { Permissions } from "../../server/utils/require-permission";
+import type { Permissions } from "#shared/access";
 
 /**
  * Role of the signed-in user in the active organization, for hiding actions

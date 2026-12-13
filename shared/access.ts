@@ -11,6 +11,12 @@ export const statement = {
 
 export const ac = createAccessControl(statement);
 
+type Statement = typeof statement;
+/** A set of actions per resource, e.g. `{ project: ["read"] }`: what a role must allow. */
+export type Permissions = {
+  [K in keyof Statement]?: Statement[K][number][];
+};
+
 /** Roles in descending privilege order. */
 export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
 export type OrgRole = (typeof ORG_ROLES)[number];

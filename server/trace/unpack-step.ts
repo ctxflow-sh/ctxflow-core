@@ -10,7 +10,7 @@
  *   An ingest span is a step only if it also has `ctxflow.step.name`.
  */
 import type { span, spanArtifactPair, spanArtifactRef } from "../db/schema";
-import { parseDeclaredOperation } from "../../shared/operation-access";
+import { parseDeclaredOperation } from "#shared/operation-access";
 import { declaredRecords } from "./data-records";
 import { boundKey, boundRef } from "./keys";
 import { readStepIO } from "./step-span";

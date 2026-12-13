@@ -24,7 +24,7 @@ import {
   stringifyScalars,
   tokenCount,
 } from "./values";
-import { parseDeclaredOperation } from "../../shared/operation-access";
+import { parseDeclaredOperation } from "#shared/operation-access";
 import { CONVERSATION_TITLE, pickC1, titleOf } from "../semconv";
 import {
   AGENT_BACKEND,

@@ -1,4 +1,4 @@
-import { safeTarget } from "../../shared/operation-access";
+import { safeTarget } from "#shared/operation-access";
 import {
   CALL_OPERATION,
   CALL_PROTOCOL,

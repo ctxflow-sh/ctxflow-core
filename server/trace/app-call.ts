@@ -19,7 +19,7 @@ import {
   parseDeclaredOperation,
   parseGraphqlType,
   safeTarget,
-} from "../../shared/operation-access";
+} from "#shared/operation-access";
 import {
   CALL_GRAPHQL_TYPE,
   CALL_HOST,

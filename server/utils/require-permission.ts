@@ -4,15 +4,10 @@ import {
   parseOrgRole,
   roles,
   type OrgRole,
-  type statement,
+  type Permissions,
 } from "#shared/access";
 import { member, session as sessionTable } from "../db/schema";
 import { requireSession, type AuthSession } from "./require-session";
-
-type Statement = typeof statement;
-export type Permissions = {
-  [K in keyof Statement]?: Statement[K][number][];
-};
 
 export interface TenantContext {
   userId: string;

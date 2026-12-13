@@ -7,7 +7,7 @@ import {
   type IgnoredAttributeKey,
   type IgnoredAttributeReason,
   type IgnoredAttributes,
-} from "../../shared/capabilities";
+} from "#shared/capabilities";
 
 /**
  * Count of the attributes the ingest left out: per request, pending in the process, and

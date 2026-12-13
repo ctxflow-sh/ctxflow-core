@@ -1,4 +1,4 @@
-import { ATTRIBUTE_LIMITS } from "../../shared/capabilities";
+import { ATTRIBUTE_LIMITS } from "#shared/capabilities";
 import validateAttributeName from "../semconv/attribute-names.validator.generated.mjs";
 import { addIgnored, type IgnoredTally } from "./ignored";
 import type { AnyValue, KeyValue } from "./otlp-schema";
