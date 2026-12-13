@@ -168,7 +168,7 @@ const common = z.object({
     .regex(/^[0-9a-f]{32}$/)
     .optional(),
   cursor: z.string().min(1).max(2000).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(25),
+  limit: z.number().int().min(1).max(100).default(25),
 });
 export const tracesQuerySchema = common.extend({
   sort: z

@@ -32,7 +32,7 @@ const MAX_PAGE_SIZE = 100;
 
 /** Query of the list endpoints: keyset pagination by (time, id), newest cursor from `nextCursor`. */
 export const pageQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(50),
+  limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(50),
   cursor: z.string().min(1).max(200).optional(),
 });
 
