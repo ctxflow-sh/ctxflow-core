@@ -1,9 +1,9 @@
-// Generates the third-party notices of the self-hosted image from the finished `nuxt build`.
+// Generates the third-party notices of the self-hosted image from the finished `pnpm build`.
 // Why: Nitro traces ~60 npm packages into .output/server/node_modules without their LICENSE files, and the bundler
 // strips licence comments from inlined code, so the image would carry third-party code with no notice.
 // Package set (union): (1) packages with code in .output/server/node_modules, (2) packages inlined into the server
 // chunks (read from the server source maps), (3) the runtime `dependencies` of package.json and their own
-// `dependencies`, which covers the client bundle (it has no source maps); nuxt is not expanded (build tooling).
+// `dependencies`, which covers the client bundle (it has no source maps); nitropack is not expanded (build tooling).
 // Licence texts come from the installed packages (node_modules/.pnpm). The build fails on an unknown or copyleft licence, and on a package with no licence file unless its licence needs no text or has a fallback in licenses/.
 // Static texts (fonts, shadcn, Apache-2.0 for the copied proto) are read from licenses/.
 // Usage: node scripts/third-party-notices.ts [out-file]   (default .output/THIRD_PARTY_NOTICES.txt)
@@ -21,7 +21,7 @@ import { dirname, join, resolve } from "node:path";
 
 const ROOT = process.cwd();
 const OUTPUT = join(ROOT, ".output");
-const NOT_EXPANDED = new Set(["nuxt"]);
+const NOT_EXPANDED = new Set(["nitropack"]);
 // Build tools that never reach the output (their licences, e.g. MPL-2.0 lightningcss, are not obligations of the image).
 const BUILD_ONLY = new Set(["@tailwindcss/vite"]);
 const LICENSE_FILE = /^(licen[sc]e|copying|notice)([-_.].*)?$/i;
@@ -127,7 +127,7 @@ function dependencyNames(pkgFile: string): string[] {
   return isRecord(deps) ? Object.keys(deps) : [];
 }
 
-/** Direct runtime dependencies and their own dependencies (client bundle); nuxt is not expanded. */
+/** Direct runtime dependencies and their own dependencies (client bundle); nitropack is not expanded. */
 function runtimeNames(store: Map<string, string[]>): Set<string> {
   const names = new Set<string>();
   const visit = (name: string): void => {

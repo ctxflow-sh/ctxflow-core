@@ -1,6 +1,7 @@
 .git
 .github
 .nuxt
+.nitro
 .output
 .data
 .quality

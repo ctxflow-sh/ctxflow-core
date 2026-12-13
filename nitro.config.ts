@@ -1,0 +1,68 @@
+import { fileURLToPath } from "node:url";
+import { defineNitroConfig } from "nitropack/config";
+import pkg from "./package.json" with { type: "json" };
+
+/** True only in the build the integration and e2e tests run against (tests/support/stack.ts). */
+const testBuild = process.env.CTXFLOW_TEST_BUILD === "1";
+const at = (path: string): string =>
+  fileURLToPath(new URL(path, import.meta.url));
+
+// https://nitro.build/config
+export default defineNitroConfig({
+  compatibilityDate: "2026-11-21",
+  srcDir: "server",
+  // `#shared` -> shared/, for server code, Vite (vite.config.ts) and the tsconfig projects.
+  alias: { "#shared": at("./shared") },
+  // The SPA that Vite builds into dist/web: hashed assets are public and immutable (a new build
+  // changes their names); the files of public/ (favicons, manifest, brand images) are served at the
+  // root. index.html is a server asset that the renderer returns for deep links.
+  publicAssets: [
+    { dir: at("./dist/web/assets"), baseURL: "/assets", maxAge: 31536000 },
+    { dir: at("./public"), baseURL: "/", maxAge: 3600 },
+  ],
+  serverAssets: [
+    { baseName: "spa", dir: at("./dist/web"), pattern: "index.html" },
+  ],
+  renderer: at("./server/spa-renderer.ts"),
+  esbuild: { options: { target: "es2022" } },
+  experimental: { tasks: true },
+  // The text retention sweep, the purge of deleted environments, projects and
+  // organizations and the ledger retention sweep.
+  scheduledTasks: {
+    "* * * * *": ["text:sweep", "purge:sweep", "ledger:sweep"],
+  },
+  // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
+  // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
+  cloudflare: { deployConfig: true, nodeCompat: true },
+  // Build-time switch for what exists only in the test build: a paid feature and three routes
+  // (server/entitlements/test-feature.ts, server/ee, server/test-build). In any other build the constant is `false`,
+  // that code is dropped, and `pnpm check:bundle` fails if its names are still in the output.
+  // `__CTXFLOW_VERSION__` is the version of package.json, inlined so the bundle does not carry the whole file.
+  replace: {
+    __CTXFLOW_TEST_BUILD__: JSON.stringify(testBuild),
+    __CTXFLOW_VERSION__: JSON.stringify(pkg.version),
+  },
+  handlers: testBuild
+    ? [
+        {
+          route: "/api/_test/paid-feature",
+          method: "get",
+          handler: at("./server/ee/test-route.ts"),
+        },
+        {
+          route: "/api/_test/limit",
+          method: "get",
+          handler: at("./server/ee/test-limit-route.ts"),
+        },
+        {
+          route: "/api/_test/tasks/:name",
+          method: "post",
+          handler: at("./server/test-build/run-task-route.ts"),
+        },
+      ]
+    : [],
+  // Worker entry with a request body cap (see workers/entry.ts); Workers build only.
+  ...(process.env.NITRO_PRESET === "cloudflare_module"
+    ? { entry: at("./workers/entry.ts") }
+    : {}),
+});
