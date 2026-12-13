@@ -12,11 +12,10 @@
     "server/cli/*.ts",
     "scripts/*.ts",
     "workers/entry.ts",
-    "nitro.config.ts",
-    "vite.config.ts",
     "server/spa-renderer.ts",
-    "web/src/main.ts",
-    "tests/**/*.ts"
+    "app/**/*.{ts,vue}",
+    "tests/**/*.ts",
+    "web/src/assets/css/main.css"
   ],
   "project": [
     "web/**/*.{ts,vue}",
@@ -24,17 +23,21 @@
     "shared/**/*.ts",
     "scripts/**/*.ts"
   ],
-  "eslint": { "config": ["eslint.config.mjs", "eslint.quality.config.mjs"] },
-  "ignoreDependencies": ["esbuild", "wrangler", "jscpd", "vue-tsc"],
+  "paths": {
+    "#shared/*": ["shared/*"],
+    "~/*": ["app/*"],
+    "@/*": ["app/*"],
+    "~~/*": ["*"]
+  },
+  "eslint": {
+    "config": ["eslint.config.mjs", "eslint.quality.config.mjs"]
+  },
+  "ignoreDependencies": ["jscpd"],
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
     "server/db/schema/*.ts": ["exports"],
     "shared/license.ts": ["exports", "types"]
   },
-  "ignore": [
-    "server/ingest/otlp.generated.*",
-    "server/semconv/generated.ts",
-    "server/db/migrations/**",
-    "web/src/components/ui/**"
-  ]
+  "ignore": ["server/ingest/otlp.generated.*", "server/semconv/generated.ts"],
+  "ignoreUnresolved": ["#app"]
 }

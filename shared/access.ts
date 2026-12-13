@@ -2,7 +2,7 @@ import { createAccessControl } from "better-auth/plugins/access";
 import { defaultStatements } from "better-auth/plugins/organization/access";
 
 /** Resources and actions of the organization-level access model. */
-export const statement = {
+const statement = {
   ...defaultStatements,
   project: ["create", "read", "update", "delete", "export", "erase"],
   environment: ["create", "read", "update", "delete"],
