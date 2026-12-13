@@ -1,14 +1,16 @@
 {
-  "path": ["app", "server", "shared", "scripts"],
+  "path": ["web", "server", "shared", "scripts"],
   "pattern": "**/*.{ts,vue}",
   "ignore": [
     "**/node_modules/**",
     "**/.nuxt/**",
+    "**/.nitro/**",
+    "**/dist/**",
     "**/.output/**",
     "server/semconv/generated.ts",
     "server/ingest/otlp.generated.*",
     "server/db/migrations/**",
-    "app/components/ui/**"
+    "web/src/components/ui/**"
   ],
   "minLines": 5,
   "minTokens": 50,

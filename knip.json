@@ -6,13 +6,20 @@
     "server/middleware/**/*.ts",
     "server/plugins/**/*.ts",
     "server/tasks/**/*.ts",
+    "server/utils/**/*.ts",
+    "server/ee/test-*.ts",
+    "server/test-build/run-task-route.ts",
     "server/cli/*.ts",
     "scripts/*.ts",
     "workers/entry.ts",
+    "nitro.config.ts",
+    "vite.config.ts",
+    "server/spa-renderer.ts",
+    "web/src/main.ts",
     "tests/**/*.ts"
   ],
   "project": [
-    "app/**/*.{ts,vue}",
+    "web/**/*.{ts,vue}",
     "server/**/*.ts",
     "shared/**/*.ts",
     "scripts/**/*.ts"
@@ -22,13 +29,12 @@
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
     "server/db/schema/*.ts": ["exports"],
-    "shared/license.ts": ["exports", "types"],
-    "app/components/app/FeatureGate.vue": ["files"]
+    "shared/license.ts": ["exports", "types"]
   },
   "ignore": [
     "server/ingest/otlp.generated.*",
     "server/semconv/generated.ts",
     "server/db/migrations/**",
-    "app/components/ui/**"
+    "web/src/components/ui/**"
   ]
 }
