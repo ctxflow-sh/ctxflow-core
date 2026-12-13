@@ -17,6 +17,7 @@ import type { H3Error } from "h3";
 import type { z } from "zod";
 import { gateErrorSchema } from "#shared/entitlements";
 import { isIssueList, toPublicIssues } from "./infra/issues";
+import { isStatementTimeout } from "../trace";
 import type { PublicIssue } from "./infra/issues";
 
 /** The constructor of a declared error without data (`errors.NOT_FOUND`). */
@@ -142,5 +143,24 @@ export async function viaH3<T>(
     throw (
       (isError(error) ? declared(errorFor(errors, error)) : undefined) ?? error
     );
+  }
+}
+
+/**
+ * `viaH3` for a bounded trace read: a statement that ran past its time limit becomes the
+ * declared UNAVAILABLE (the client narrows the filters).
+ */
+export async function viaTraceRead<T>(
+  errors: BridgeErrors & { UNAVAILABLE: Raise },
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await viaH3(errors, run);
+  } catch (error) {
+    if (isStatementTimeout(error))
+      throw errors.UNAVAILABLE({
+        message: "Trace query timed out; narrow the filters",
+      });
+    throw error;
   }
 }

@@ -66,14 +66,14 @@ import {
 } from "../../analytics/turns";
 import type { LedgerContext } from "../../ledger";
 import { turnText } from "../../text/read";
-import { isStatementTimeout, readTraceOf } from "../../trace";
-import { detail, listTraces, prepareTraceQuery } from "../../trace/read";
+import { readTraceOf } from "../../trace";
+import { detail, listTraces, readTracePageOf } from "../../trace/read";
 import { spanLinkOf } from "../../trace/refs";
 import type { TenantContext } from "../../utils/require-permission";
 import { readEnvironmentSliceOf } from "../../utils/environment-slice";
 import type { TenantTx } from "../../utils/tenant";
 import { os } from "../base";
-import { viaH3 } from "../h3-bridge";
+import { viaH3, viaTraceRead } from "../h3-bridge";
 import type { BridgeErrors } from "../h3-bridge";
 import { permission } from "../middleware";
 
@@ -321,48 +321,28 @@ export const envActivityRouter = {
       .use(permission(readEnvironment))
       .handler(async ({ input, context, errors }) => {
         const { environmentId, ...query } = input;
-        try {
-          return await viaH3(errors, () =>
-            readTraceOf(
-              context.tenant,
-              environmentId,
-              async (tx, chain) => ({
-                prepared: await prepareTraceQuery(tx, chain, query, "trace"),
-              }),
-              async (tx, chain, indexing, { prepared }) => ({
-                ...(await listTraces(tx, chain, query, prepared)),
-                indexing,
-              }),
-            ),
-          );
-        } catch (error) {
-          if (isStatementTimeout(error))
-            throw errors.UNAVAILABLE({
-              message: "Trace query timed out; narrow the filters",
-            });
-          throw error;
-        }
+        return viaTraceRead(errors, () =>
+          readTracePageOf(
+            context.tenant,
+            environmentId,
+            query,
+            "trace",
+            listTraces,
+          ),
+        );
       }),
     get: os.envActivity.traces.get
       .use(permission(readEnvironment))
       .handler(async ({ input, context, errors }) => {
         const { environmentId, traceRef, span } = input;
-        try {
-          return await viaH3(errors, () =>
-            readTraceOf(
-              context.tenant,
-              environmentId,
-              () => undefined,
-              (tx, chain) => detail(tx, chain, traceRef, span),
-            ),
-          );
-        } catch (error) {
-          if (isStatementTimeout(error))
-            throw errors.UNAVAILABLE({
-              message: "Trace query timed out; narrow the filters",
-            });
-          throw error;
-        }
+        return viaTraceRead(errors, () =>
+          readTraceOf(
+            context.tenant,
+            environmentId,
+            () => undefined,
+            (tx, chain) => detail(tx, chain, traceRef, span),
+          ),
+        );
       }),
   },
   turns: {

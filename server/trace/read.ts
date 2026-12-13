@@ -16,11 +16,14 @@ import type {
   TraceWindow,
   SpanSummary,
   TraceLinks,
+  TraceIndexing,
 } from "#shared/trace-read";
 import { conversationRefOf, turnRefOf } from "../analytics/refs";
 import { labelTraces } from "../analytics/trace-labels";
 import type { LedgerContext } from "../ledger";
+import type { TenantContext } from "../utils/require-permission";
 import type { TenantTx } from "../utils/tenant";
+import { readTraceOf } from "./index";
 import { spanLinkOf } from "./refs";
 import { latestVersionOf } from "./sql";
 
@@ -164,7 +167,7 @@ function validateBinding(
     throw bad();
 }
 /** Validate and resolve cursor before maintenance. */
-export async function prepareTraceQuery(
+async function prepareTraceQuery(
   tx: TenantTx,
   chain: LedgerContext,
   query: SpansQuery | TracesQuery,
@@ -832,4 +835,34 @@ export async function detail(
     observation: "observed" as const,
     links: await traceLinks(tx, chain, summary.traceId),
   };
+}
+
+/**
+ * `readTraceOf` for a page of `type` (spans or traces): prepare the query, `list` it, and add the
+ * projection state to the page.
+ */
+export function readTracePageOf<
+  Q extends SpansQuery | TracesQuery,
+  T extends object,
+>(
+  ctx: TenantContext,
+  environmentId: string,
+  query: Q,
+  type: "span" | "trace",
+  list: (
+    tx: TenantTx,
+    chain: LedgerContext,
+    query: Q,
+    prepared: Prepared,
+  ) => Promise<T>,
+): Promise<T & { indexing: TraceIndexing }> {
+  return readTraceOf(
+    ctx,
+    environmentId,
+    (tx, chain) => prepareTraceQuery(tx, chain, query, type),
+    async (tx, chain, indexing, prepared) => ({
+      ...(await list(tx, chain, query, prepared)),
+      indexing,
+    }),
+  );
 }

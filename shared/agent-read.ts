@@ -87,7 +87,7 @@ export type IssueCounts = z.infer<typeof issueCountsSchema>;
 const ref = z.string().min(1).max(128);
 
 /** Params of `GET /api/environments/:environmentId/conversations`. */
-export const environmentParamsSchema = z.object({
+const environmentParamsSchema = z.object({
   environmentId: z.string().min(1),
 });
 

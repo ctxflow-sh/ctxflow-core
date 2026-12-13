@@ -14,7 +14,7 @@ export const ACCESS_VALUES = ["read", "write", "unknown"] as const;
 export const operationAccessSchema = z.enum(ACCESS_VALUES);
 export type OperationAccess = z.infer<typeof operationAccessSchema>;
 /** What the app can declare with `ctxflow.data.operation`. */
-export const DECLARED_OPERATION_VALUES = [
+const DECLARED_OPERATION_VALUES = [
   "read",
   "write",
   "update",

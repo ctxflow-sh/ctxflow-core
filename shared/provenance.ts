@@ -5,6 +5,7 @@
  * carries content: only ids, versions, declared names, counts and states.
  */
 import { z } from "zod";
+import { stepFactsSchema } from "./pipelines";
 
 /** Steps the walk goes back or forward by default, and at most. */
 const DEFAULT_PROVENANCE_DEPTH = 6;
@@ -228,25 +229,10 @@ const chainFreshnessSchema = z.object({
 });
 export type ChainFreshness = z.infer<typeof chainFreshnessSchema>;
 
-const stepNodeSchema = z.object({
+const stepNodeSchema = stepFactsSchema.extend({
   /** `step:<id>`. */
   id: z.string(),
   type: z.literal("step"),
-  /** Declared name, else the span name (`ingest.chunk`...). */
-  name: z.string(),
-  status: z.enum(["ok", "failed"]),
-  /** A failed attempt a later one took over. */
-  superseded: z.boolean(),
-  attempt: z.number().int().nullable(),
-  startedAt: z.string(),
-  endedAt: z.string().nullable(),
-  serviceName: z.string().nullable(),
-  /** Ref of the run page this step belongs to; null when it has none (a step with no pipeline in a trace that has some). */
-  runRef: z.string().nullable(),
-  traceId: z.string(),
-  spanId: z.string(),
-  /** The C1 and C2 keys the span declared, as received (text only). */
-  declared: z.record(z.string(), z.string()),
   depth: z.number().int(),
 });
 export type StepNode = z.infer<typeof stepNodeSchema>;

@@ -180,13 +180,14 @@ const artifactCountSchema = z.object({
 });
 export type ArtifactCount = z.infer<typeof artifactCountSchema>;
 
-const stepViewSchema = z.object({
+/** What a step is, as the run page and the provenance graph both show it. */
+export const stepFactsSchema = z.object({
   /** Declared name, else the span name (`ingest.chunk`...). */
   name: z.string(),
   status: z.enum(["ok", "failed"]),
   /** A failed attempt a later one took over. */
   superseded: z.boolean(),
-  attempt: z.number().nullable(),
+  attempt: z.number().int().nullable(),
   startedAt: isoOrEmpty,
   endedAt: isoDateTime.nullable(),
   serviceName: z.string().nullable(),
@@ -196,6 +197,9 @@ const stepViewSchema = z.object({
   spanId: z.string(),
   /** The C1 and C2 keys the span declared, as received (text only). */
   declared: z.record(z.string(), z.string()),
+});
+
+const stepViewSchema = stepFactsSchema.extend({
   /** The received span of the step, for the trace explorer. */
   span: spanLinkSchema,
   /** `span_id` of the step this one runs in (same trace); null at the top. */

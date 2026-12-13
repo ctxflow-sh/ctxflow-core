@@ -4,7 +4,7 @@ import {
   endUserSearchResultSchema,
   pendingErasureListSchema,
 } from "#shared/end-user-erasure";
-import { slugify } from "#shared/slug";
+import { slugOf } from "../slug";
 import { toDeleteResult } from "#shared/purge";
 import { ignoredAttributesSchema } from "#shared/capabilities";
 import { os } from "../base";
@@ -83,13 +83,7 @@ export const projectEnvironmentsRouter = {
         const entitlements = await viaH3(errors, () =>
           getEntitlements(context.event),
         );
-        const slug = slugify(name);
-        if (slug === "") {
-          throw errors.VALIDATION({
-            message: "Invalid name",
-            data: { issues: [{ path: ["name"], message: "Invalid name" }] },
-          });
-        }
+        const slug = slugOf(errors, name);
         try {
           const created = await viaH3(errors, () =>
             withTenant(

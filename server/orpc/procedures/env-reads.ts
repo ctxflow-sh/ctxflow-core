@@ -20,8 +20,7 @@ import { readRecordDetail } from "../../analytics/record-detail";
 import { agentIdSql, agentRefOf, agentTurnSpan } from "../../analytics/slice";
 import { summarizeIgnored } from "../../ingest/ignored";
 import { verifyChain } from "../../ledger";
-import { isStatementTimeout, readTraceOf } from "../../trace";
-import { listSpans, prepareTraceQuery } from "../../trace/read";
+import { listSpans, readTracePageOf } from "../../trace/read";
 import {
   readEnvironmentSliceOf,
   type SliceRead,
@@ -29,7 +28,7 @@ import {
 import type { TenantContext } from "../../utils/require-permission";
 import { readEnvironmentStatuses } from "../../utils/environment-status";
 import { os } from "../base";
-import { viaH3, type BridgeErrors } from "../h3-bridge";
+import { viaH3, viaTraceRead, type BridgeErrors } from "../h3-bridge";
 import { permission } from "../middleware";
 
 /** Most agents one environment lists; an environment has a handful. */
@@ -167,26 +166,15 @@ export const envReadsRouter = {
     .use(readsEnvironment())
     .handler(async ({ input, context, errors }) => {
       const { environmentId, ...query } = input;
-      try {
-        return await viaH3(errors, () =>
-          readTraceOf(
-            context.tenant,
-            environmentId,
-            async (tx, chain) => prepareTraceQuery(tx, chain, query, "span"),
-            async (tx, chain, indexing, prepared) => ({
-              ...(await listSpans(tx, chain, query, prepared)),
-              indexing,
-            }),
-          ),
-        );
-      } catch (error) {
-        if (isStatementTimeout(error)) {
-          throw errors.UNAVAILABLE({
-            message: "Trace query timed out; narrow the filters",
-          });
-        }
-        throw error;
-      }
+      return viaTraceRead(errors, () =>
+        readTracePageOf(
+          context.tenant,
+          environmentId,
+          query,
+          "span",
+          listSpans,
+        ),
+      );
     }),
   chainVerify: os.envReads.chainVerify
     .use(permission({ environment: ["update"] }))

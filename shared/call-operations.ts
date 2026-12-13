@@ -174,4 +174,3 @@ export const appliedWindowSchema = z.object({
   from: isoDateTimeOffset,
   to: isoDateTimeOffset,
 });
-export type AppliedWindow = z.infer<typeof appliedWindowSchema>;

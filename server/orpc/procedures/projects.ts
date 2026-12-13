@@ -5,7 +5,7 @@ import {
   DEFAULT_TEXT_RETENTION_DAYS,
 } from "#shared/tenancy";
 import { toDeleteResult } from "#shared/purge";
-import { slugify } from "#shared/slug";
+import { slugOf } from "../slug";
 import { versionKey } from "#shared/version-key";
 import type { Project } from "#shared/contract/projects";
 import { environment, organization, project } from "../../db/schema";
@@ -80,13 +80,7 @@ export const projectsRouter = {
     .handler(async ({ context, input, errors }) => {
       const { tenant } = context;
       const { name } = input;
-      const slug = slugify(name);
-      if (slug === "") {
-        throw errors.VALIDATION({
-          message: "Invalid name",
-          data: { issues: [{ path: ["name"], message: "Invalid name" }] },
-        });
-      }
+      const slug = slugOf(errors, name);
       const entitlements = await orgEntitlements(tenant.tenantId);
       try {
         const created = await withTenant(tenant, async (tx) => {
