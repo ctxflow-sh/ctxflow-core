@@ -9,6 +9,32 @@ import type { TenantTx } from "./tenant";
 type Event = Parameters<typeof requirePermission>[0];
 
 /**
+ * The read of an environment slice inside its transaction: a 404 for an agent with no turn span in
+ * the window, checked together with `read`.
+ */
+export async function readSliceIn<Q extends MetricsQuery, T>(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: Q,
+  ctx: TenantContext,
+  read: (
+    tx: TenantTx,
+    chain: LedgerContext,
+    query: Q,
+    ctx: TenantContext,
+  ) => Promise<T>,
+): Promise<T> {
+  // Both are queued on the transaction's connection together: one round trip, not two.
+  const [, result] = await Promise.all([
+    query.agent === undefined
+      ? undefined
+      : requireAgent(tx, chain, query.agent, query),
+    read(tx, chain, query, ctx),
+  ]);
+  return result;
+}
+
+/**
  * Runs a read of an environment slice (`from`, `to`, `agent` and the query of `schema`) as the
  * caller: `environment:read`, the environment's project, one read-only snapshot, and a 404 for an
  * agent with no turn span in the window. `read` also gets the caller's context (role). Another tenant's environment is a 404 as well.
@@ -32,16 +58,7 @@ export async function readEnvironmentSlice<Q extends MetricsQuery, T>(
   return withEnvironment(
     ctx,
     environmentId,
-    async (tx, chain) => {
-      // Both are queued on the transaction's connection together: one round trip, not two.
-      const [, result] = await Promise.all([
-        query.agent === undefined
-          ? undefined
-          : requireAgent(tx, chain, query.agent, query),
-        read(tx, chain, query, ctx),
-      ]);
-      return result;
-    },
+    (tx, chain) => readSliceIn(tx, chain, query, ctx, read),
     { snapshot: true },
   );
 }
