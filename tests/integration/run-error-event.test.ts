@@ -220,7 +220,7 @@ describe("a run-level error on the exception event", () => {
     const list = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?limit=50`,
+      `${api}/pipelines?${WINDOW}&limit=50`,
     );
     expect(list.items).toHaveLength(1);
     expect(list.items[0]).toMatchObject({
@@ -233,7 +233,7 @@ describe("a run-level error on the exception event", () => {
     const failed = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?status=failed`,
+      `${api}/pipelines?${WINDOW}&status=failed`,
     );
     expect(failed.items.map((r) => r.ref)).toEqual(["solo-001"]);
     const detail = await getJson<PipelineRunDetail>(
@@ -252,7 +252,7 @@ describe("a run-level error on the exception event", () => {
     const health = await getJson<HealthSummary>(
       server,
       cookie,
-      `${api}/health`,
+      `${api}/health?${RECENT_WINDOW}`,
     );
     expect(health.data.pipelines.failedRuns.value).toMatchObject({
       numerator: 1,
@@ -293,7 +293,7 @@ describe("a run-level error on the exception event", () => {
     const conversations = await getJson<Page<ConversationSummary>>(
       server,
       cookie,
-      `${api}/conversations?limit=100`,
+      `${api}/conversations?${WINDOW}&limit=100`,
     );
     const found = conversations.items.find((c) => c.key === "s-marked");
     if (found === undefined) throw new Error("no conversation s-marked");
