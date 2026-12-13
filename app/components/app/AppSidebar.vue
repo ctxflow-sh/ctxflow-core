@@ -105,6 +105,7 @@ function hrefOf(segment: string): string | null {
   return environmentPath(projectId.value, environmentId.value, segment);
 }
 
+const nuxtApp = useNuxtApp();
 async function signOut(): Promise<void> {
   const { error } = await useAuthClient().signOut();
   if (error) {
@@ -112,6 +113,7 @@ async function signOut(): Promise<void> {
     return;
   }
   forgetEnvironment();
+  clearWindowReads(nuxtApp);
   session.value = null;
   await navigateTo("/login");
 }

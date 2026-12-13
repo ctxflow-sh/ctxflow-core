@@ -1,6 +1,8 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  RECENT_WINDOW,
+  WINDOW,
   getJson,
   postTraces,
   startServer,
@@ -140,7 +142,7 @@ describe("a run-level error on the exception event", () => {
     const list = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?limit=50`,
+      `${api}/pipelines?${WINDOW}&limit=50`,
     );
     expect(
       Object.fromEntries(list.items.map((r) => [r.ref, r.status])),
@@ -152,7 +154,7 @@ describe("a run-level error on the exception event", () => {
     const failed = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?status=failed`,
+      `${api}/pipelines?${WINDOW}&status=failed`,
     );
     expect(failed.items.map((r) => r.ref).sort()).toEqual([
       "crm-sync-003",
@@ -161,13 +163,13 @@ describe("a run-level error on the exception event", () => {
     const okOnly = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?status=ok`,
+      `${api}/pipelines?${WINDOW}&status=ok`,
     );
     expect(okOnly.items.map((r) => r.ref)).toEqual(["crm-sync-004"]);
     const groups = await getJson<PipelineGroupPage>(
       server,
       cookie,
-      `${api}/pipelines?groupBy=name&limit=10`,
+      `${api}/pipelines?${WINDOW}&groupBy=name&limit=10`,
     );
     expect(groups.groups[0]).toMatchObject({
       key: "crm-sync",
@@ -189,7 +191,7 @@ describe("a run-level error on the exception event", () => {
     const health = await getJson<HealthSummary>(
       server,
       cookie,
-      `${api}/health`,
+      `${api}/health?${RECENT_WINDOW}`,
     );
     expect(health.data.pipelines.failedRuns.value).toMatchObject({
       numerator: 2,
@@ -218,7 +220,7 @@ describe("a run-level error on the exception event", () => {
     const list = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?limit=50`,
+      `${api}/pipelines?${WINDOW}&limit=50`,
     );
     expect(list.items).toHaveLength(1);
     expect(list.items[0]).toMatchObject({
@@ -231,7 +233,7 @@ describe("a run-level error on the exception event", () => {
     const failed = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?status=failed`,
+      `${api}/pipelines?${WINDOW}&status=failed`,
     );
     expect(failed.items.map((r) => r.ref)).toEqual(["solo-001"]);
     const detail = await getJson<PipelineRunDetail>(
@@ -250,7 +252,7 @@ describe("a run-level error on the exception event", () => {
     const health = await getJson<HealthSummary>(
       server,
       cookie,
-      `${api}/health`,
+      `${api}/health?${RECENT_WINDOW}`,
     );
     expect(health.data.pipelines.failedRuns.value).toMatchObject({
       numerator: 1,
@@ -291,7 +293,7 @@ describe("a run-level error on the exception event", () => {
     const conversations = await getJson<Page<ConversationSummary>>(
       server,
       cookie,
-      `${api}/conversations?limit=100`,
+      `${api}/conversations?${WINDOW}&limit=100`,
     );
     const found = conversations.items.find((c) => c.key === "s-marked");
     if (found === undefined) throw new Error("no conversation s-marked");

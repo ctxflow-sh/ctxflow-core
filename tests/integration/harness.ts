@@ -55,6 +55,15 @@ export async function runTaskUntil(
   throw new Error(`${name} did not finish in ${maxRuns} runs`);
 }
 
+/** A time window that covers the data of every test: the `from` and `to` query parameters the read API requires. */
+export const WINDOW = "from=1970-01-01T00:00:00Z&to=2100-01-01T00:00:00Z";
+
+/**
+ * Like {@link WINDOW}, but ending 60 days from now: the per-day series of Health covers the last 90
+ * days of the window, so data received now and fixture runs dated early 2027 both fall in it.
+ */
+export const RECENT_WINDOW = `from=1970-01-01T00:00:00Z&to=${new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10)}T00:00:00Z`;
+
 /** GETs a JSON API route as the signed-in user whose session `cookie` is given (see `seedSession`). */
 export async function getJson<T>(
   server: Pick<RunningServer, "baseUrl">,

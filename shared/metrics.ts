@@ -21,7 +21,7 @@ interface MetricSpec {
   definition: string;
   /** Signals (S1-S11) that must be present in the environment; else the metric is `unavailable`. */
   requires: readonly SignalId[];
-  /** Why the denominator is 0 when no filter is set (the generic text names the filters). */
+  /** Why the denominator is 0 (nothing to count in the window); the generic text names the filters. */
   emptyReason?: string;
   /** The environment must have recorded retrieval calls (a real 0 of N when none has ids). */
   needsRetrieval?: true;
@@ -64,14 +64,12 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
 
 /** `from` inclusive and `to` exclusive, ISO 8601: the range every environment view takes. */
 export const rangeFields = {
-  from: z.iso.datetime({ offset: true }).optional(),
-  to: z.iso.datetime({ offset: true }).optional(),
+  from: z.iso.datetime({ offset: true }),
+  to: z.iso.datetime({ offset: true }),
 };
 
-/** True when `from` is before `to`, or one of them is missing. */
-export const rangeOrdered = (q: { from?: string; to?: string }): boolean =>
-  q.from === undefined ||
-  q.to === undefined ||
+/** True when `from` is before `to`. */
+export const rangeOrdered = (q: { from: string; to: string }): boolean =>
   new Date(q.from) < new Date(q.to);
 
 /** The issue of a range whose `from` is not before `to`. */
@@ -123,7 +121,7 @@ export interface MetricResult {
 export interface EnvironmentMetrics {
   environmentId: string;
   /** The filters applied (ISO 8601 times, event time of the turn). */
-  range: { from: string | null; to: string | null };
+  range: { from: string; to: string };
   /** The `agent` filter as given (the agent's id); null when none. */
   agentId: string | null;
   metrics: MetricResult[];

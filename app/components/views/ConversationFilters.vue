@@ -1,14 +1,13 @@
 <script setup lang="ts">
 /**
  * Filters of the conversations list: the Issues chips, then compact User / Agent / Dates buttons
- * (each opens its input) and one removable chip per active filter, document included. Below `md`
+ * (each opens its input) and one removable chip per active filter, document included. The dates
+ * of the list are the range of the page (the range picker); Dates here only picks what they bound. Below `md`
  * one "Filters" button with the active count opens a sheet that holds all the fields; the chips stay
  * in the page. Only one form of the fields is in the page at a time (the sheet replaces the row).
  */
 import { CalendarDays, ChevronDown, SlidersHorizontal, X } from "@lucide/vue";
 import type { IssueCounts } from "#shared/agent-read";
-import { isTimeBound, rangeText } from "@/lib/range";
-import ConversationDates from "@/components/views/ConversationDates.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
 import type { ConversationFilters } from "@/components/views/types";
 import { Input } from "@/components/ui/input";
@@ -57,16 +56,10 @@ const agentName = computed(() => {
   const a = props.agents.find((x) => x.id === filters.value.agentId);
   return a === undefined ? null : (a.name ?? a.serviceName);
 });
-const rangeLabel = computed(() =>
-  rangeText(filters.value.from, filters.value.to),
+const dateModeLabel = computed(
+  () => DATE_MODES.find((m) => m.value === filters.value.dateMode)?.label ?? "",
 );
-/** A bound is a full time (a link from Usage): the inputs then take times (in the viewer's zone), never a day mixed with a time. */
-const timed = computed(
-  () => isTimeBound(filters.value.from) || isTimeBound(filters.value.to),
-);
-const datesActive = computed(
-  () => rangeLabel.value !== null || filters.value.dateMode !== "started",
-);
+const datesActive = computed(() => filters.value.dateMode !== "started");
 /** Removable chips, one per active filter. */
 const chips = computed(() => {
   const f = filters.value;
@@ -80,7 +73,7 @@ const chips = computed(() => {
     datesActive.value
       ? {
           key: "dates",
-          label: `${filters.value.dateMode === "active" ? "Active" : "Started"}: ${rangeLabel.value ?? "any date"}`,
+          label: dateModeLabel.value,
         }
       : null,
     f.document === ""
@@ -95,11 +88,7 @@ function remove(key: string): void {
   if (key === "user") f.principalRef = "";
   else if (key === "agent") f.agentId = null;
   else if (key === "document") f.document = "";
-  else {
-    f.from = "";
-    f.to = "";
-    f.dateMode = "started";
-  }
+  else f.dateMode = "started";
 }
 
 /**
@@ -229,13 +218,6 @@ const BUTTON =
             </div>
             <div class="flex flex-col gap-1.5">
               <span class="text-xs text-muted-foreground">Dates</span>
-              <div class="grid grid-cols-2 gap-2">
-                <ConversationDates
-                  v-model:from="filters.from"
-                  v-model:to="filters.to"
-                  :timed="timed"
-                />
-              </div>
               <div class="flex flex-wrap gap-2" role="group" aria-label="Dates">
                 <button
                   v-for="m in DATE_MODES"
@@ -318,16 +300,11 @@ const BUTTON =
           <PopoverTrigger as-child>
             <button type="button" :class="BUTTON" data-testid="filter-dates">
               <CalendarDays class="size-3.5" aria-hidden="true" />{{
-                rangeLabel ?? "All dates"
+                dateModeLabel
               }}
             </button>
           </PopoverTrigger>
-          <PopoverContent align="start" class="flex w-64 flex-col gap-3">
-            <ConversationDates
-              v-model:from="filters.from"
-              v-model:to="filters.to"
-              :timed="timed"
-            />
+          <PopoverContent align="start" class="flex w-56 flex-col gap-3">
             <div class="flex flex-col gap-0.5" role="group" aria-label="Dates">
               <button
                 v-for="m in DATE_MODES"

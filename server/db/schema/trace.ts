@@ -273,6 +273,17 @@ export const span = pgTable(
     index("span_step_kind_received_idx")
       .on(t.tenantId, t.projectId, t.environmentId, t.stepKind, t.receivedAt)
       .where(sql`${t.stepKind} is not null`),
+    // Tool spans of a window (the narrowing of the actions reads); covers tool_name, trace_id (migration 0098).
+    index("span_tool_received_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.receivedAt)
+      .where(sql`${t.toolKind} is not null`),
+    // Operation spans of a window (app calls, record writes); covers id, trace_id, span_id, seq, app_protocol
+    // (migration 0098).
+    index("span_operation_received_idx")
+      .on(t.tenantId, t.projectId, t.environmentId, t.receivedAt)
+      .where(
+        sql`${t.appProtocol} is not null or ${t.obsKind} = 'record_write'`,
+      ),
   ],
 );
 /**

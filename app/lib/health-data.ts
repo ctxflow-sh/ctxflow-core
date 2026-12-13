@@ -57,7 +57,7 @@ export interface KpiGroup {
 /** Links of the views behind the figures. */
 export interface KpiLinks {
   /** The range of the page, kept on every link. */
-  range: { from?: string; to?: string };
+  range: { from: string; to: string };
   pathOf: (segment: string) => string;
   keysHref: string;
 }

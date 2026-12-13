@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  WINDOW,
   getJson,
   getRaw,
   postTraces,
@@ -433,7 +434,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     const res = await getRaw(
       server,
       main.cookie,
-      `/api/environments/${otherTenant.tenant.environmentId}/data/index-health`,
+      `/api/environments/${otherTenant.tenant.environmentId}/data/index-health?${WINDOW}`,
     );
     expect(res.status).toBe(404);
   });
@@ -566,7 +567,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     const res = await getRaw(
       server,
       main.cookie,
-      `/api/environments/${otherTenant.tenant.environmentId}/data/sources`,
+      `/api/environments/${otherTenant.tenant.environmentId}/data/sources?${WINDOW}`,
     );
     expect(res.status).toBe(404);
   });

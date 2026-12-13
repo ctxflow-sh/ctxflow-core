@@ -129,7 +129,12 @@ const countedOmission = (o: Pick<Omission, "confidence">): boolean =>
 
 const agentRetrievesMemo = new MemoKey<boolean>();
 
-/** Whether the agent has a retrieval call in any of its turns (a probe that stops at the first). */
+/**
+ * Whether the agent has a retrieval call in any of its turns (a probe that stops at the first). The
+ * retrieval check is a scalar subquery with `limit 1`, which the planner runs once per turn span of the
+ * agent and stops at the first hit: as an `exists` it joined the turns to the hash of every retrieval
+ * span of the environment first.
+ */
 async function agentRetrieves(
   tx: TenantTx,
   chain: LedgerContext,
@@ -143,9 +148,9 @@ async function agentRetrieves(
       select 1 from span t
       where t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
         and t.environment_id = ${chain.environmentId} and ${agentTurnSpan("t", agent)}
-        and exists (select 1 from span r where r.tenant_id = t.tenant_id and r.project_id = t.project_id
+        and (select 1 from span r where r.tenant_id = t.tenant_id and r.project_id = t.project_id
                       and r.environment_id = t.environment_id and r.trace_id = t.trace_id
-                      and r.tool_kind = 'retrieval')
+                      and r.tool_kind = 'retrieval' limit 1) is not null
       limit 1`);
       return rows.length > 0;
     },
@@ -572,7 +577,7 @@ export async function omissionSummary(
   if (stale !== null) counts.set("stale_context", stale.stale);
   return {
     environmentId: chain.environmentId,
-    range: { from: query.from ?? null, to: query.to ?? null },
+    range: { from: query.from, to: query.to },
     agentId: query.agent ?? null,
     kinds: OMISSION_KINDS.map((kind): OmissionKindSummary => {
       const spec = OMISSION_CATALOG[kind];
@@ -709,15 +714,7 @@ function candidateConditions(available: readonly OmissionKind[]): SQL[] {
 
 /** The SQL that narrows the spans to the environment and the window of the query. */
 function chainWhereOf(chain: LedgerContext, query: OmissionsQuery): SQL {
-  const from =
-    query.from === undefined
-      ? sql``
-      : sql` and s.received_at >= ${query.from}::timestamptz`;
-  const to =
-    query.to === undefined
-      ? sql``
-      : sql` and s.received_at < ${query.to}::timestamptz`;
-  return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}${from}${to}`;
+  return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and s.received_at >= ${query.from}::timestamptz and s.received_at < ${query.to}::timestamptz`;
 }
 
 /** The kinds the query asks for, split into the available ones and the unavailable ones with their reason. */
@@ -754,21 +751,28 @@ const keysetAfter = (tail: Candidate, at: string | null): Keyset => ({
   strict: true,
 });
 
-/** A slice is a page read: nested loops stay on, `act` is narrowed to its traces and carries every column the CTEs read, so nothing joins back to `span`. */
+/**
+ * A slice is a page read: `act` is narrowed to its traces and carries every column the CTEs read, so
+ * nothing joins back to `span`. The slice joins CTEs (`turns`, `calls`, `trace_facts`) that the planner
+ * estimates at one row; with nested loops on it scans each CTE once per row of the other (millions of
+ * rows rejected at 30 days, and it never ends on a big slice). Nested loops are off for this statement
+ * only: the joins are hash and merge joins on `trace_id`.
+ */
 async function candidatesOf(
   s: PageScan,
   traces: readonly string[],
   slice: SQL,
   keyset: Keyset | null,
 ): Promise<Candidate[]> {
-  return (
-    await s.tx.execute(sql`
+  const rows = await withoutNestedLoops(s.tx, () =>
+    s.tx.execute(sql`
         with ${windowTurnCtes(s.chain, s.query, traces)}
         select t.trace_id, t.turn_span, t.started_at::text as at from tstat t
         where (${sql.join(s.conditions, sql` or `)})${agentFilter("t", s.query)} and ${slice}${keysetOf(keyset, true)}
         order by t.started_at desc nulls last, t.trace_id desc, coalesce(t.turn_span, '') desc
-        limit 100`)
-  ).map((r) => candidateRow.parse(r));
+        limit 100`),
+  );
+  return rows.map((r) => candidateRow.parse(r));
 }
 
 /** The traces that have an activity span in the slice. */

@@ -49,8 +49,8 @@ const props = defineProps<{
   countsFailed?: boolean;
   /** Conversations list of the environment: the issues link to it as `?issue=`. */
   conversationsPath: string;
-  /** The applied range (ISO 8601 bounds, either may be absent): the links carry it, so the list is the slice the figure counts. */
-  range: { from?: string; to?: string };
+  /** The applied range (ISO 8601 bounds): the links carry it, so the list is the slice the figure counts. */
+  range: { from: string; to: string };
   /** Documents of the environment: "Chunks delivered" links to it. */
   documentsPath: string;
 }>();
@@ -164,8 +164,12 @@ const partialIssues = computed(() =>
   ),
 );
 
+/** A figure with something to count: not unavailable, and not a 0 denominator that came with a reason. */
 const measured = (m: MetricResult): boolean =>
-  m.status !== "unavailable" && m.numerator !== null && m.denominator !== null;
+  m.status !== "unavailable" &&
+  m.numerator !== null &&
+  m.denominator !== null &&
+  !(m.denominator === 0 && m.reason !== null);
 const unavailableOf = (
   m: MetricResult,
 ): { reason: string | null } | undefined =>
@@ -188,8 +192,8 @@ function qualityTone(m: MetricResult): StateTone {
 
 /** The range as link query; Conversations reads the full times, and `active` counts any activity in it. */
 const rangeQuery = computed(() => ({
-  ...(props.range.from === undefined ? {} : { from: props.range.from }),
-  ...(props.range.to === undefined ? {} : { to: props.range.to }),
+  from: props.range.from,
+  to: props.range.to,
 }));
 const toConversations = (issue: IssueSlug): RouteLocationRaw => ({
   path: props.conversationsPath,

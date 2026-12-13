@@ -42,6 +42,8 @@ const props = defineProps<{
   data: SourceFreshness;
   /** Page above the current one exists (the cursor trail is the page's). */
   hasNewer?: boolean;
+  /** A page is on its way (the pagination shows it). */
+  busy?: boolean;
 }>();
 defineEmits<{ newer: []; older: [] }>();
 
@@ -302,6 +304,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
       </Table>
       <PaginationBar
         v-if="data.nextCursor !== null || hasNewer"
+        :busy="busy"
         class="border-t border-border px-4 pb-3"
         :shown="data.items.length"
         :has-newer="hasNewer"

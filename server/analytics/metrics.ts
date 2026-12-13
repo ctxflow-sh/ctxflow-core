@@ -5,7 +5,7 @@
  * missing is `unavailable`, never 0. Pure function of the database: no state, the caller opens
  * the tenant transaction (`withTenant`, with the project).
  */
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   METRIC_CATALOG,
@@ -22,9 +22,12 @@ import {
 import { c6Unavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
 import type { SignalSeen } from "#shared/signal-capabilities";
+import { activityOf, activityPredicate, chainFilter } from "../trace/sql";
+import { callTwinsSql, isToolRowSql } from "./call-pairing";
 import { c6Aggregate, type C6Aggregate } from "./lineage";
 import { probeArms, signalsOf, signalTimes, type SignalArms } from "./signals";
-import { agentFilter, windowTurnCtes, withoutNestedLoops } from "./turn-sql";
+import { agentTurnSpan, inTracesWhere } from "./slice";
+import { agentFilter, withoutNestedLoops } from "./turn-sql";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
 import type { TenantTx } from "../utils/tenant";
@@ -44,12 +47,59 @@ const sumsRow = z.object({
   m5_d: z.coerce.number(),
 });
 
+/** The CTEs of trace ids that the agent and tool spans already answer. */
+type FlagCte = "conv_flagged" | "user_flagged";
+
+/**
+ * The traces that have a latest activity span in the window with a non-null `column`
+ * (`conversation_key` or `end_user_ref`) and that `flagged` (a CTE of trace ids already answered
+ * by the agent and tool spans) does not list: what the LLM spans add. It starts from the rows that
+ * carry the column, so a trace with none costs nothing, and judges "latest" by one probe of
+ * `span_identity_idx` only for the rows of traces not yet answered.
+ */
+function extraTraces(
+  column: "conversation_key" | "end_user_ref",
+  flagged: FlagCte,
+  chain: LedgerContext,
+  query: Pick<MetricsQuery, "from" | "to">,
+): SQL {
+  return sql`select distinct f.trace_id from span f
+    where ${chainFilter("f", chain)} and f.received_at >= ${query.from}::timestamptz
+      and f.received_at < ${query.to}::timestamptz and ${sql.raw(`f.${column}`)} is not null
+      and ${activityOf("f")}
+      and f.trace_id in (select t.trace_id from trace_flags t)
+      and f.trace_id not in (select x.trace_id from ${sql.raw(flagged)} x)
+      and f.seq >= (select max(l.seq) from span l where ${chainFilter("l", chain)}
+        and l.trace_id = f.trace_id and l.span_id = f.span_id
+        and l.received_at >= ${query.from}::timestamptz and l.received_at < ${query.to}::timestamptz
+        and ${activityPredicate})`;
+}
+
+/**
+ * The columns of a call row (`calls0`), from the activity row `a` and its turn `t`.
+ */
+const IS_TOOL = isToolRowSql(
+  sql`coalesce(a.tool_kind, 'tool')`,
+  sql`a.tool_name`,
+);
+const CALL_COLUMNS = sql`a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at as ended_at,
+         coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
+         coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
+         t.turn_span, t.agent,
+         ${IS_TOOL} as is_tool`;
+
 /**
  * Sums of M3, M4 and M5 over the turns of the slice, from `span` (see `windowTurnCtes` for the
- * turn definition and its two bounded differences). M3 counts retrieval calls (a client and
+ * turn definition and its bounded differences). M3 counts retrieval calls (a client and
  * server pair once) with an identified item; M4 counts server-seen tool calls whose turn names a
  * conversation and a user on its activity spans; M5 counts agent turns with no remote client call
  * lacking a server twin and no unverifiable item.
+ *
+ * Same turns and calls as `windowTurnCtes`, each part reading only what it needs. `act` is the
+ * agent and tool spans of the window, latest version each. Bounded difference: a span whose latest
+ * version drops its agent and tool attributes keeps its earlier version (the original dropped it).
+ * M4 takes conversation and user from `act`, and from the trace's other activity spans only when
+ * `act` says nothing.
  */
 async function sums(
   tx: TenantTx,
@@ -57,29 +107,103 @@ async function sums(
   query: MetricsQuery,
 ): Promise<Map<string, Sum>> {
   const result = new Map<string, Sum>();
+  const agent = query.agent;
+  const candidate =
+    agent === undefined
+      ? sql``
+      : sql` and ${inTracesWhere(chain, query, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, agent))}`;
+  const extraConv = extraTraces(
+    "conversation_key",
+    "conv_flagged",
+    chain,
+    query,
+  );
+  const extraUser = extraTraces("end_user_ref", "user_flagged", chain, query);
   const rows = await withoutNestedLoops(tx, () =>
     tx.execute(sql`
-    with ${windowTurnCtes(chain, query)},
+    with act as materialized (
+      select distinct on (s.trace_id, s.span_id)
+             s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind, s.tool_name,
+             s.tool_kind, s.agent_name, s.agent_key, s.ended_at, s.tool_side, s.tool_remote, s.pair_id,
+             s.conversation_key, s.end_user_ref
+      from span s
+      where ${chainFilter("s", chain)}
+        and s.received_at >= ${query.from}::timestamptz and s.received_at < ${query.to}::timestamptz${candidate}
+        and ${activityOf("s")}
+        and (s.turn_kind = 'agent' or s.tool_name is not null or s.tool_kind is not null)
+      order by s.trace_id, s.span_id, s.seq desc),
+    agent_turn as (
+      select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent
+      from act a
+      left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
+      where a.turn_kind = 'agent' and p.span_id is null),
+    turns as materialized (
+      select x.*, count(*) over (partition by x.trace_id) as n from (
+        select t.trace_id, t.turn_span, t.started_at, t.agent from agent_turn t
+        union all
+        select a.trace_id, null::text, min(a.started_at), null::text
+        from act a group by a.trace_id
+        having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)) x),
+    -- A call goes to the turn that started last before it (else the latest turn). A trace with one
+    -- turn needs no choice, so only the traces with several turns sort.
+    calls0 as (
+      select ${CALL_COLUMNS}
+      from act a join turns t on t.trace_id = a.trace_id
+      where (a.tool_name is not null or a.tool_kind is not null) and t.n = 1
+      union all
+      (select distinct on (a.id) ${CALL_COLUMNS}
+      from act a join turns t on t.trace_id = a.trace_id
+      where (a.tool_name is not null or a.tool_kind is not null) and t.n > 1
+      order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last)),
+    ${callTwinsSql("pair_twin", "calls0", { parentSpanId: "parent_span_id", name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
+    calls as materialized (
+      select c.id, c.trace_id, c.turn_span, coalesce(c.turn_span, '') as tk, c.agent, c.kind, c.side, c.remote, c.is_tool,
+             case when c.pair_id is not null then 'pair:' || c.pair_id
+                  else 'call:' || coalesce(w.client_span_id, c.span_id) end as lkey
+      from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
+    glob as materialized (
+      select c.trace_id, c.tk, c.lkey, c.agent, bool_or(c.side = 'server') as has_server,
+             bool_or(c.kind = 'retrieval') as in_retrieval, bool_or(c.is_tool) as has_tool
+      from calls c group by c.trace_id, c.tk, c.lkey, c.agent),
+    -- What the agent and tool spans already say about the conversation and the user of a trace.
+    trace_flags as materialized (
+      select a.trace_id, bool_or(a.conversation_key is not null) as has_conv, bool_or(a.end_user_ref is not null) as has_user
+      from act a group by a.trace_id),
+    conv_flagged as materialized (select f.trace_id from trace_flags f where f.has_conv),
+    user_flagged as materialized (select f.trace_id from trace_flags f where f.has_user),
+    conv_extra as materialized (${extraConv}),
+    user_extra as materialized (${extraUser}),
     m3 as (
-      select bool_or(exists (select 1 from span_document d where d.span_id = c.id and d.identified)) as has_items
-      from calls c where true${agentFilter("c", query)}
-      group by c.trace_id, c.turn_span, c.lkey having bool_or(c.kind = 'retrieval')),
+      select count(*) as d,
+             (select count(*) from (
+                select distinct c.trace_id, c.tk, c.lkey
+                from calls c join glob g on g.trace_id = c.trace_id and g.tk = c.tk and g.lkey = c.lkey
+                where g.in_retrieval${agentFilter("g", query)}
+                  and (select 1 from span_document d where d.span_id = c.id and d.identified limit 1) is not null) y) as n
+      from glob g where g.in_retrieval${agentFilter("g", query)}),
     m4 as (
-      select bool_or(t.has_conversation and t.has_user) as linked
-      from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
-      where true${agentFilter("c", query)}
-      group by c.trace_id, c.turn_span, c.lkey having bool_or(c.side = 'server') and bool_or(c.is_tool)),
+      select count(*) as d,
+             count(*) filter (where (f.has_conv or g.trace_id in (select e.trace_id from conv_extra e))
+                                and (f.has_user or g.trace_id in (select e.trace_id from user_extra e))) as n
+      from glob g join trace_flags f on f.trace_id = g.trace_id
+      where g.has_server and g.has_tool${agentFilter("g", query)}),
     -- Turns with an item that cannot be verified: found once from the calls, then joined.
     unverified as (
       select distinct c.trace_id, c.turn_span
       from calls c join span_document d on d.span_id = c.id
       where c.turn_span is not null and not d.verifiable),
+    unlinked as (
+      select distinct c.trace_id, c.turn_span
+      from calls c join glob g on g.trace_id = c.trace_id and g.tk = c.tk and g.lkey = c.lkey
+      where c.turn_span is not null and c.side = 'client' and c.remote and not g.has_server),
     m5 as (
-      select (not t.has_unlinked and u.trace_id is null) as ok
-      from tstat t left join unverified u on u.trace_id = t.trace_id and u.turn_span = t.turn_span
-      where not t.trace_turn${agentFilter("t", query)})
-    select (select count(*) filter (where has_items) from m3) as m3_n, (select count(*) from m3) as m3_d,
-           (select count(*) filter (where linked) from m4) as m4_n, (select count(*) from m4) as m4_d,
+      select (l.trace_id is null and u.trace_id is null) as ok
+      from agent_turn t
+      left join unlinked l on l.trace_id = t.trace_id and l.turn_span = t.turn_span
+      left join unverified u on u.trace_id = t.trace_id and u.turn_span = t.turn_span
+      where true${agentFilter("t", query)})
+    select (select n from m3) as m3_n, (select d from m3) as m3_d,
+           (select n from m4) as m4_n, (select d from m4) as m4_d,
            (select count(*) filter (where ok) from m5) as m5_n, (select count(*) from m5) as m5_d`),
   );
   const row = sumsRow.parse(rows[0]);
@@ -87,20 +211,6 @@ async function sums(
   result.set("M4", { numerator: row.m4_n, denominator: row.m4_d });
   result.set("M5", { numerator: row.m5_n, denominator: row.m5_d });
   return result;
-}
-
-/** Why a metric has nothing to count: the filters when any is set, else the metric's own reason. */
-function emptyReasonOf(
-  spec: (typeof METRIC_CATALOG)[MetricId],
-  query: MetricsQuery,
-): string {
-  const filtered =
-    query.from !== undefined ||
-    query.to !== undefined ||
-    query.agent !== undefined;
-  return filtered
-    ? "Nothing to count for these filters"
-    : (spec.emptyReason ?? "Nothing to count yet");
 }
 
 /** The result of a metric that cannot be computed: no figures, never 0. */
@@ -173,12 +283,16 @@ export async function environmentMetrics(
   query: MetricsQuery,
   /** C6 of the same slice when the caller already has it (it is not read again). */
   c6?: C6Aggregate,
+  /** The metrics to compute (all by default): the sums of M3-M5 are read only when one of them is asked for. */
+  only: readonly MetricId[] = METRIC_IDS,
 ): Promise<EnvironmentMetrics> {
   const present = await presentSignals(tx, chain);
   const hasRetrieval = await anyRetrievalCall(tx, chain);
-  const totals = await sums(tx, chain, query);
+  const totals = only.some((id) => id !== "C6")
+    ? await sums(tx, chain, query)
+    : new Map<string, Sum>();
   const metrics: MetricResult[] = [];
-  for (const id of METRIC_IDS) {
+  for (const id of METRIC_IDS.filter((m) => only.includes(m))) {
     const spec = METRIC_CATALOG[id];
     const base = {
       id,
@@ -210,14 +324,17 @@ export async function environmentMetrics(
       numerator,
       denominator,
       ratio: denominator === 0 ? null : numerator / denominator,
-      reason: denominator === 0 ? emptyReasonOf(spec, query) : null,
+      reason:
+        denominator === 0
+          ? (spec.emptyReason ?? "Nothing to count for these filters")
+          : null,
       unlockedBy: null,
       coverage: null,
     });
   }
   return {
     environmentId: chain.environmentId,
-    range: { from: query.from ?? null, to: query.to ?? null },
+    range: { from: query.from, to: query.to },
     agentId: query.agent ?? null,
     metrics,
   };

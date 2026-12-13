@@ -26,7 +26,7 @@ const props = defineProps<{
   /** Path of a view of the environment (`segment` empty for Health). */
   pathOf: (segment: string) => string;
   /** The range of the page, kept on the drill-down links. */
-  range: { from?: string; to?: string };
+  range: { from: string; to: string };
 }>();
 
 interface Row {

@@ -119,7 +119,7 @@ export interface OmissionKindSummary {
 /** Response of `GET /api/environments/:environmentId/omissions/summary`: always every kind. */
 export interface OmissionSummary {
   environmentId: string;
-  range: { from: string | null; to: string | null };
+  range: { from: string; to: string };
   /** The `agent` filter as given (the agent's id); null when none. */
   agentId: string | null;
   kinds: OmissionKindSummary[];

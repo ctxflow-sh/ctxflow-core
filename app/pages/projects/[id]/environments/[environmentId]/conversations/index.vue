@@ -1,13 +1,20 @@
 <script setup lang="ts">
-/** Conversations of an environment: filters (issue, user, agent, document, dates), keyset pagination and per-row issues. */
-import type { ConversationSummary, IssueCounts } from "#shared/agent-read";
+/** Conversations of an environment: the range of the page and filters (issue, user, agent, document), keyset pagination and per-row issues. */
+import type {
+  AgentRef,
+  ConversationPage,
+  ConversationSummary,
+  IssueCounts,
+} from "#shared/agent-read";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
-import { instantOf, isDay, isoBound } from "@/lib/range";
+import RangePicker from "@/components/app/RangePicker.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import type { ConversationFilters as Filters } from "@/components/views/types";
@@ -28,20 +35,25 @@ function fromQuery(): Filters {
   return {
     principalRef: view.has(["S2"]) ? param("user") : "",
     agentId: param("agent") !== "" ? param("agent") : null,
-    from: param("from"),
-    to: param("to"),
     dateMode: param("dateMode") === "active" ? "active" : "started",
     issue: issueSlugOf(param("issue")),
     document: param("document"),
   };
 }
+/** The range params of the URL: a filter change keeps the range of the page. */
+function rangeParams(): Record<string, string> {
+  const q: Record<string, string> = {};
+  for (const key of ["range", "from", "to"]) {
+    const v = param(key);
+    if (v !== "") q[key] = v;
+  }
+  return q;
+}
 /** The URL query of a filter set (empty values left out); no cursor: a filter change starts at the newest page. */
 function toQuery(f: Filters): Record<string, string> {
-  const q: Record<string, string> = {};
+  const q: Record<string, string> = rangeParams();
   if (f.principalRef !== "") q.user = f.principalRef;
   if (f.agentId !== null) q.agent = f.agentId;
-  if (f.from !== "") q.from = f.from;
-  if (f.to !== "") q.to = f.to;
   if (f.dateMode !== "started") q.dateMode = f.dateMode;
   if (f.issue !== null) q.issue = f.issue;
   if (f.document !== "") q.document = f.document;
@@ -88,37 +100,14 @@ if (userDisabled.value && param("user") !== "") {
   });
 }
 
-/**
- * `from` / `to` of the API. The inputs hold inclusive days (`to` is exclusive there, so a day
- * becomes the start of the next); a full ISO time (a link from Usage) goes as it is.
- */
-const range = computed(() => {
-  const { from, to } = filters.value;
-  const isBound = (v: string): boolean => isDay(v) || isoBound(v) !== undefined;
-  const fromIso = instantOf(from, "from");
-  const toIso = instantOf(to, "to");
-  // A bound that is not a real day or time, or a start after the end, is not applied.
-  const bad =
-    (from !== "" && !isBound(from)) ||
-    (to !== "" && !isBound(to)) ||
-    (from !== "" && to !== "" && Date.parse(fromIso) >= Date.parse(toIso));
-  return bad
-    ? { invalid: true as const }
-    : {
-        from: from === "" ? undefined : fromIso,
-        to: to === "" ? undefined : toIso,
-        invalid: false as const,
-      };
-});
-
 /** The agents seen in the range of the page: the options of the agent filter. */
-const agentsQuery = computed(() => ({
-  from: range.value.invalid ? undefined : range.value.from,
-  to: range.value.invalid ? undefined : range.value.to,
-}));
-const { data: agents } = await useFetch(`/api/environments/${eid}/agents`, {
+const agentsQuery = computed(() => ({ ...view.range.value }));
+const reads = useViewReads("Conversations", view);
+const { data: agents } = useWindowRead<AgentRef[]>(reads, {
+  url: `/api/environments/${eid}/agents`,
   query: agentsQuery,
-  default: () => [],
+  // The options of a filter: the list does not wait for them.
+  secondary: true,
 });
 
 /** Cursor of the page shown; a filter change drops it (back to the newest page). */
@@ -132,8 +121,7 @@ const sliceQuery = computed(() => ({
       ? undefined
       : filters.value.principalRef.trim(),
   agent: filters.value.agentId ?? undefined,
-  from: range.value.invalid ? undefined : range.value.from,
-  to: range.value.invalid ? undefined : range.value.to,
+  ...view.range.value,
   dateMode: filters.value.dateMode,
   document: filters.value.document === "" ? undefined : filters.value.document,
 }));
@@ -148,15 +136,20 @@ const {
   data: page,
   error,
   refresh,
-} = await useFetch(`/api/environments/${eid}/conversations`, { query });
+} = useWindowRead<ConversationPage>(reads, {
+  url: `/api/environments/${eid}/conversations`,
+  query,
+});
 const {
   data: issueCounts,
   error: countsError,
   refresh: refreshCounts,
-} = await useFetch<IssueCounts>(
-  `/api/environments/${eid}/conversations/issue-counts`,
-  { query: sliceQuery },
-);
+} = useWindowRead<IssueCounts>(reads, {
+  url: `/api/environments/${eid}/conversations/issue-counts`,
+  query: sliceQuery,
+  secondary: true,
+});
+const loading = useViewLoading(reads);
 view.refreshWhenReady(refresh, refreshCounts);
 const rows = computed<ConversationSummary[]>(() => page.value?.items ?? []);
 const nextCursor = computed(() => page.value?.nextCursor ?? null);
@@ -176,8 +169,6 @@ const otherFilters = computed(
   () =>
     filters.value.principalRef !== "" ||
     filters.value.agentId !== null ||
-    filters.value.from !== "" ||
-    filters.value.to !== "" ||
     filters.value.document !== "",
 );
 const filtered = computed(
@@ -209,6 +200,8 @@ const missing = computed(() => view.missing(["S2", "S3", "S4"]));
 const showPagination = computed(
   () =>
     !error.value &&
+    page.value !== null &&
+    page.value !== undefined &&
     !(issueSpec.value && issueUnavailable.value) &&
     (rows.value.length > 0 ||
       ((filtered.value || pager.hasNewer.value) &&
@@ -219,9 +212,17 @@ const missingIdentity = computed(() => view.missing(["S2"]));
 
 <template>
   <div class="mx-auto max-w-6xl">
+    <RangePicker
+      :preset="view.rangePreset.value"
+      :range="view.range.value"
+      v-bind="loading.picker.value"
+      @select="view.setRange"
+      @apply="view.setCustomRange"
+    />
     <ViewHeader title="Conversations" />
     <EnvironmentGate
       :state="view.state.value"
+      :loading="loading"
       :caps="view.caps.value"
       :keys-href="view.keysHref"
       :keys="view.keys.value"
@@ -238,17 +239,9 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       <ConversationFilters
         v-model="filters"
         :issue-counts="issueCounts ?? null"
-        :agents="agents"
+        :agents="agents ?? []"
         :disabled="{ user: userDisabled }"
       />
-      <p
-        v-if="range.invalid"
-        class="mb-3 text-sm text-destructive"
-        data-testid="conversations-range-invalid"
-      >
-        The dates are not valid (or the start is after the end): they are not
-        applied.
-      </p>
       <ViewError
         v-if="countsError"
         class="mb-3"
@@ -256,71 +249,77 @@ const missingIdentity = computed(() => view.missing(["S2"]));
         @retry="refreshCounts()"
       />
       <ViewError v-if="error" what="the conversations" @retry="refresh()" />
-      <PlainUnavailable
-        v-else-if="issueSpec && issueUnavailable"
-        :text="`${issueSpec.label} is not measured here. It needs ${issueSpec.needs}.`"
-        :label="issueSpec.label"
-        :reason="issueUnavailable.reason"
-        :unlocked-by="issueUnavailable.unlockedBy"
-        testid="unavailable-issue"
-      />
-      <ConversationList
-        v-else-if="rows.length > 0"
-        :rows="rows"
-        :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
-      />
-      <PlainUnavailable
-        v-else-if="missingIdentity.length > 0"
-        text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
-        label="conversations"
-        testid="unavailable-conversations"
-        :missing="missingIdentity"
-      />
-      <p
-        v-else-if="!filtered"
-        class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
-        data-testid="conversations-none"
-      >
-        No conversations yet in this environment.
-      </p>
-      <div
-        v-else
-        class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
-        data-testid="conversations-no-match"
-      >
-        <p class="text-sm">
-          No conversation
-          {{
-            issueSpec === null
-              ? "matches these filters"
-              : `with ${issueSpec.label.toLowerCase()} for these filters`
-          }}.
+      <template v-else-if="page === null || page === undefined">
+        <ListSkeleton v-if="loading.skeleton.value" />
+      </template>
+      <BusyRegion v-else v-bind="loading.region.value">
+        <PlainUnavailable
+          v-if="issueSpec && issueUnavailable"
+          :text="`${issueSpec.label} is not measured here. It needs ${issueSpec.needs}.`"
+          :label="issueSpec.label"
+          :reason="issueUnavailable.reason"
+          :unlocked-by="issueUnavailable.unlockedBy"
+          testid="unavailable-issue"
+        />
+        <ConversationList
+          v-else-if="rows.length > 0"
+          :rows="rows"
+          :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
+        />
+        <PlainUnavailable
+          v-else-if="missingIdentity.length > 0"
+          text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
+          label="conversations"
+          testid="unavailable-conversations"
+          :missing="missingIdentity"
+        />
+        <p
+          v-else-if="!filtered"
+          class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
+          data-testid="conversations-none"
+        >
+          No conversations yet in this environment.
         </p>
-        <div class="flex flex-wrap justify-center gap-4 text-sm">
-          <NuxtLink
-            v-if="otherFilters && filters.issue !== null"
-            :to="{ query: { issue: filters.issue } }"
-            class="text-primary underline-offset-2 hover:underline"
-            data-testid="no-match-widen"
-            >Only {{ issueSpec?.label.toLowerCase() }}</NuxtLink
-          >
-          <NuxtLink
-            :to="{ query: {} }"
-            class="text-primary underline-offset-2 hover:underline"
-            data-testid="no-match-clear"
-            >Clear filters</NuxtLink
-          >
+        <div
+          v-else
+          class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
+          data-testid="conversations-no-match"
+        >
+          <p class="text-sm">
+            No conversation
+            {{
+              issueSpec === null
+                ? "matches these filters"
+                : `with ${issueSpec.label.toLowerCase()} for these filters`
+            }}.
+          </p>
+          <div class="flex flex-wrap justify-center gap-4 text-sm">
+            <NuxtLink
+              v-if="otherFilters && filters.issue !== null"
+              :to="{ query: { ...rangeParams(), issue: filters.issue } }"
+              class="text-primary underline-offset-2 hover:underline"
+              data-testid="no-match-widen"
+              >Only {{ issueSpec?.label.toLowerCase() }}</NuxtLink
+            >
+            <NuxtLink
+              :to="{ query: rangeParams() }"
+              class="text-primary underline-offset-2 hover:underline"
+              data-testid="no-match-clear"
+              >Clear filters</NuxtLink
+            >
+          </div>
         </div>
-      </div>
-      <PaginationBar
-        v-if="showPagination"
-        noun="conversations"
-        :shown="rows.length"
-        :has-newer="pager.hasNewer.value"
-        :has-older="nextCursor !== null"
-        @newer="newerPage"
-        @older="older"
-      />
+        <PaginationBar
+          v-if="showPagination"
+          noun="conversations"
+          :shown="rows.length"
+          :has-newer="pager.hasNewer.value"
+          :has-older="nextCursor !== null"
+          :busy="loading.busy.value"
+          @newer="newerPage"
+          @older="older"
+        />
+      </BusyRegion>
     </EnvironmentGate>
   </div>
 </template>

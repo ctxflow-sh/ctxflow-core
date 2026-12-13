@@ -11,6 +11,7 @@ import type {
 } from "#shared/environment-status";
 import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
 import IngestStatus from "@/components/app/IngestStatus.vue";
+import LoadingBar from "@/components/app/LoadingBar.vue";
 import ThemeToggle from "@/components/app/ThemeToggle.vue";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
@@ -97,5 +98,6 @@ defineEmits<{ "refresh-environments": [] }>();
     <div class="flex-1" />
     <div id="context-range" class="contents" data-testid="context-range" />
     <ThemeToggle class="hidden sm:inline-flex" />
+    <LoadingBar />
   </header>
 </template>

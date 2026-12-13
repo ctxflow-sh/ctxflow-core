@@ -68,6 +68,10 @@ import {
 } from "./trace-labels";
 import { withoutJit } from "./lineage";
 
+/** A pipelines query whose window is optional: the health summary also reads runs of the whole environment. */
+export type RunsQuery = Omit<PipelinesQuery, "from" | "to"> &
+  Partial<Pick<PipelinesQuery, "from" | "to">>;
+
 /** Most runs a grouped list reads (newest first); a longer window is cut and `groupsTruncated` says so. */
 const MAX_GROUP_RUNS = 2000;
 /** Runs one carrier read covers. */
@@ -432,7 +436,7 @@ const offCarrierCache = new WeakMap<object, Map<string, string[]>>();
 async function failedRunsOffCarrier(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
 ): Promise<string[]> {
   const wantsFailed =
     query.status === "failed" ||
@@ -479,7 +483,7 @@ async function failedRunsOffCarrier(
  */
 function runConditions(
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
   offCarrier: readonly string[],
 ): { where: SQL[]; having: SQL[]; exact: ExactFilter } {
   const where: SQL[] = [];
@@ -527,7 +531,7 @@ function runConditions(
 }
 
 /** The time window of the query, on `received_at` (the indexed column), as conditions on `span`. */
-function windowWhere(query: PipelinesQuery): SQL[] {
+function windowWhere(query: RunsQuery): SQL[] {
   const found: SQL[] = [];
   if (query.from !== undefined) {
     found.push(sql`received_at >= ${query.from}::timestamptz`);
@@ -551,7 +555,7 @@ const ORDER_AT = sql`coalesce(min(started_at), 'epoch'::timestamptz)`;
 async function pageOfRuns(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
   conditions: { where: SQL[]; having: SQL[] },
   after: { startedAt: string; ref: string } | null,
   limit: number | null,
@@ -609,7 +613,7 @@ function passingRuns(
 async function listRuns(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
 ): Promise<PipelineRunPage> {
   let after = query.cursor === undefined ? null : decodeRunCursor(query.cursor);
   const conditions = runConditions(
@@ -727,18 +731,18 @@ function keysOf(r: RunRow, groupBy: PipelineGroupBy, zone: string): string[] {
   }
 }
 
-/**
- * The runs the filters select, grouped by `groupBy` (newest group first, at most `MAX_RUN_GROUPS`):
- * the runs, those with a failed step and those with inputs not through, and the start of the
- * newest. It reads at most `MAX_GROUP_RUNS` runs, newest first; a longer window sets
- * `groupsTruncated`.
- */
-async function listRunGroups(
+/** The runs of a grouped read (newest first) and the groups they fall in, as `listRunGroups` builds them. */
+async function groupedRuns(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
   groupBy: PipelineGroupBy,
-): Promise<PipelineGroupPage> {
+): Promise<{
+  ordered: PipelineRunGroup[];
+  refs: { ref: string; orderAt: string }[];
+  rows: ReadonlyMap<string, RunRow>;
+  truncated: boolean;
+}> {
   const conditions = runConditions(
     chain,
     query,
@@ -783,19 +787,65 @@ async function listRunGroups(
       b.lastStartedAt.localeCompare(a.lastStartedAt, "en") ||
       a.key.localeCompare(b.key, "en"),
   );
+  return { ordered, refs, rows, truncated: refs.length > MAX_GROUP_RUNS };
+}
+
+/**
+ * The runs the filters select, grouped by `groupBy` (newest group first, at most `MAX_RUN_GROUPS`):
+ * the runs, those with a failed step and those with inputs not through, and the start of the
+ * newest. It reads at most `MAX_GROUP_RUNS` runs, newest first; a longer window sets
+ * `groupsTruncated`.
+ */
+async function listRunGroups(
+  tx: TenantTx,
+  chain: LedgerContext,
+  query: RunsQuery,
+  groupBy: PipelineGroupBy,
+): Promise<PipelineGroupPage> {
+  const { ordered, truncated } = await groupedRuns(tx, chain, query, groupBy);
   return {
     groups: ordered.slice(0, MAX_RUN_GROUPS),
-    groupsTruncated:
-      ordered.length > MAX_RUN_GROUPS || refs.length > MAX_GROUP_RUNS,
+    groupsTruncated: ordered.length > MAX_RUN_GROUPS || truncated,
     instrumented: await isInstrumented(tx, chain),
   };
+}
+
+/**
+ * The newest run of each of the first `count` pipelines (the groups by name of `readRuns`, newest
+ * group first), and how many groups there are (at most `MAX_RUN_GROUPS`). The newest run of a name
+ * is among the newest runs the groups were read from, so it is taken from them: no read per group.
+ * A run is matched to its group by `RunRow.name` (the smallest name among its latest span versions),
+ * not by `coalesce(min(pipeline_name), '')` over all versions as the per-group read did: the two
+ * differ only when a carrier is renamed between versions.
+ */
+export async function readLastRuns(
+  tx: TenantTx,
+  chain: LedgerContext,
+  count: number,
+): Promise<{ runs: PipelineRunSummary[]; groups: number }> {
+  await withoutJit(tx);
+  const { ordered, refs, rows } = await groupedRuns(
+    tx,
+    chain,
+    { limit: 1 },
+    "name",
+  );
+  const runs = ordered.slice(0, count).flatMap((g) => {
+    for (const { ref } of refs) {
+      const row = rows.get(ref);
+      if (row !== undefined && (row.name ?? "") === g.key)
+        return [summaryOf(row)];
+    }
+    return [];
+  });
+  return { runs, groups: Math.min(ordered.length, MAX_RUN_GROUPS) };
 }
 
 /** The runs of a query: the groups when it groups with no group chosen, else a page of runs. */
 export async function readRuns(
   tx: TenantTx,
   chain: LedgerContext,
-  query: PipelinesQuery,
+  query: RunsQuery,
 ): Promise<PipelineRunPage | PipelineGroupPage> {
   await withoutJit(tx);
   return query.groupBy !== undefined && query.group === undefined

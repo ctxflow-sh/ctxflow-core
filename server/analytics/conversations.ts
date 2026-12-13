@@ -74,17 +74,16 @@ function candidatesSql(
 ): SQL {
   const traceIn = sql.raw("s.trace_id");
   const filters: SQL[] = [];
-  const none = {};
   if (query.agent !== undefined) {
     const agent = query.agent;
     filters.push(
-      sql` and ${inTracesWhere(chain, none, traceIn, (m) => agentTurnSpan(m, agent))}`,
+      sql` and ${inTracesWhere(chain, {}, traceIn, (m) => agentTurnSpan(m, agent))}`,
     );
   }
   if (query.user !== undefined) {
     const user = query.user;
     filters.push(
-      sql` and ${inTracesWhere(chain, none, traceIn, (m) => endUserSpan(m, user))}`,
+      sql` and ${inTracesWhere(chain, {}, traceIn, (m) => endUserSpan(m, user))}`,
     );
   }
   if (query.document !== undefined) {
@@ -93,23 +92,17 @@ function candidatesSql(
         and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = ${query.document})`);
   }
   const active = query.dateMode === "active";
-  const having: SQL[] = [];
-  if (active) {
-    if (query.from !== undefined)
-      having.push(sql`max(k.last_seen) >= ${query.from}::timestamptz`);
-  } else if (query.from !== undefined) {
-    having.push(sql`min(k.first_seen) >= ${query.from}::timestamptz`);
-  }
-  if (query.to !== undefined)
-    having.push(sql`min(k.first_seen) < ${query.to}::timestamptz`);
+  const having = sql`${
+    active
+      ? sql`max(k.last_seen) >= ${query.from}::timestamptz`
+      : sql`min(k.first_seen) >= ${query.from}::timestamptz`
+  } and min(k.first_seen) < ${query.to}::timestamptz`;
   // The last activity: the latest start of the carriers of the key or, to say whether a conversation
   // overlaps a range (`active`), the latest end of those carriers. Both are index only on
   // `span_conversation_idx` (it holds `ended_at`).
   const last = active
     ? sql`max(coalesce(s.ended_at, s.started_at))`
     : sql`max(s.started_at)`;
-  const havingList = sql.join(having, sql` and `);
-  const havingSql = having.length === 0 ? sql`` : sql`having ${havingList}`;
   return sql`select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
     from (
       select s.conversation_key, min(s.started_at) as first_seen, ${last} as last_seen
@@ -118,7 +111,7 @@ function candidatesSql(
         and s.environment_id = ${chain.environmentId} and s.conversation_key is not null${sql.join(filters)}
       group by s.conversation_key) k
     group by k.conversation_key
-    ${havingSql}`;
+    having ${having}`;
 }
 
 const totalRow = z.object({ n: z.coerce.number() });

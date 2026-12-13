@@ -5,7 +5,7 @@
  * the turns that read it. The record is named by `source` and `id` in the query: either may hold a `/`.
  */
 import { ChevronLeft } from "@lucide/vue";
-import type { RecordDetail } from "#shared/record-detail";
+import type { RecordDetail, RecordSummary } from "#shared/record-detail";
 import { turnLabel } from "#shared/display-name";
 import CopyId from "@/components/app/CopyId.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -47,6 +47,15 @@ if (isNotFound(error.value)) {
     fatal: true,
   });
 }
+/** The facts and reads come with the first page only: the page keeps them while it moves on. */
+const summary = ref<RecordSummary | null>(null);
+watch(
+  record,
+  (r) => {
+    if (r?.summary) summary.value = r.summary;
+  },
+  { immediate: true },
+);
 const failed = computed(
   () =>
     error.value !== undefined && error.value !== null && !isAbort(error.value),
@@ -96,7 +105,7 @@ const at = (iso: string | null): string =>
     >
       <ViewError v-if="failed" what="the record" @retry="refresh()" />
       <div
-        v-else-if="record"
+        v-else-if="record && summary"
         class="flex flex-col gap-6"
         data-testid="record-detail"
       >
@@ -125,14 +134,14 @@ const at = (iso: string | null): string =>
           <StatTile
             label="Latest version"
             :value="
-              record.writeCount === 0
+              summary.writeCount === 0
                 ? 'never written'
-                : (writtenVersion(record.latestVersion) ?? 'no version')
+                : (writtenVersion(summary.latestVersion) ?? 'no version')
             "
           />
-          <StatTile label="Last written" :value="at(record.lastWrittenAt)" />
-          <StatTile label="Last read" :value="at(record.lastReadAt)" />
-          <StatTile label="Writes" :value="record.writeCount" />
+          <StatTile label="Last written" :value="at(summary.lastWrittenAt)" />
+          <StatTile label="Last read" :value="at(summary.lastReadAt)" />
+          <StatTile label="Writes" :value="summary.writeCount" />
         </section>
 
         <section class="flex flex-col gap-2" data-testid="record-history">
@@ -169,21 +178,21 @@ const at = (iso: string | null): string =>
         </section>
 
         <section
-          v-if="record.reads.total > 0"
+          v-if="summary.reads.total > 0"
           class="flex flex-col gap-2"
           data-testid="record-reads"
         >
           <h2 class="text-sm font-medium">
             Reads
             <span class="font-normal text-muted-foreground"
-              >· {{ record.reads.total }}, latest first</span
+              >· {{ summary.reads.total }}, latest first</span
             >
           </h2>
           <ul
             class="divide-y divide-border rounded-lg border border-border bg-card"
           >
             <li
-              v-for="(r, i) in record.reads.items"
+              v-for="(r, i) in summary.reads.items"
               :key="`${r.turnRef}-${i}`"
               class="flex flex-wrap items-baseline gap-x-3 px-4 py-2 text-sm"
               data-testid="record-read"

@@ -56,6 +56,17 @@ export function endUserSpan(alias: string, user: string): SQL {
   return sql`${col(alias, "end_user_ref")} = ${user}`;
 }
 
+/** The window of a query as ISO strings, the form its SQL binds. */
+export function isoWindow(query: { from: string; to: string }): {
+  from: string;
+  to: string;
+} {
+  return {
+    from: new Date(query.from).toISOString(),
+    to: new Date(query.to).toISOString(),
+  };
+}
+
 /**
  * Filters of `span` for the chain and the window of `query`: `from` inclusive and `to` exclusive
  * on `received_at`, the time the span arrived (every window index of `span` leads with it).
@@ -64,25 +75,21 @@ export function spanWindowFilters(
   chain: LedgerContext,
   query: Pick<MetricsQuery, "from" | "to">,
 ): SQL[] {
-  const filters = inChain(span, chain);
-  if (query.from !== undefined)
-    filters.push(gte(span.receivedAt, new Date(query.from)));
-  if (query.to !== undefined)
-    filters.push(lt(span.receivedAt, new Date(query.to)));
-  return filters;
+  return [
+    ...inChain(span, chain),
+    gte(span.receivedAt, new Date(query.from)),
+    lt(span.receivedAt, new Date(query.to)),
+  ];
 }
 
 /**
- * Predicate "the trace of this span has a span matching `matches`". The inner query narrows first
- * (chain and window, on the window index) and the outer one reads only the traces it found.
- * `traceId` is the trace id column of the outer query; `matches` gets the alias of the inner row.
- * It finds CANDIDATE traces: a trace with several turns can match through one and be read for
- * another. Refine per turn on the turns `labelTrace` returns.
+ * The SELECT of the trace ids of the spans of the chain and window of `query` (`from` and `to` as
+ * set) that `matches` (it gets the alias `m` of the row). Chain and window narrow first, on the
+ * window index.
  */
-export function inTracesWhere(
+export function traceIdsWhere(
   chain: LedgerContext,
-  query: Pick<MetricsQuery, "from" | "to">,
-  traceId: SQL,
+  query: Partial<Pick<MetricsQuery, "from" | "to">>,
   matches: (alias: string) => SQL,
 ): SQL {
   const window: SQL[] = [];
@@ -90,7 +97,17 @@ export function inTracesWhere(
     window.push(sql` and m.received_at >= ${query.from}::timestamptz`);
   if (query.to !== undefined)
     window.push(sql` and m.received_at < ${query.to}::timestamptz`);
-  return sql`${traceId} in (select m.trace_id from span m where m.tenant_id = ${chain.tenantId} and m.project_id = ${chain.projectId} and m.environment_id = ${chain.environmentId}${sql.join(window)} and ${matches("m")})`;
+  return sql`select m.trace_id from span m where m.tenant_id = ${chain.tenantId} and m.project_id = ${chain.projectId} and m.environment_id = ${chain.environmentId}${sql.join(window)} and ${matches("m")}`;
+}
+
+/** "The trace of this span has a span matching `matches`": CANDIDATE traces ({@link traceIdsWhere}). */
+export function inTracesWhere(
+  chain: LedgerContext,
+  query: Partial<Pick<MetricsQuery, "from" | "to">>,
+  traceId: SQL,
+  matches: (alias: string) => SQL,
+): SQL {
+  return sql`${traceId} in (${traceIdsWhere(chain, query, matches)})`;
 }
 
 /**
@@ -139,13 +156,8 @@ export async function requireAgent(
   agent: string,
   window: Pick<MetricsQuery, "from" | "to">,
 ): Promise<void> {
-  const bounds: SQL[] = [];
-  if (window.from !== undefined)
-    bounds.push(sql` and s.received_at >= ${window.from}::timestamptz`);
-  if (window.to !== undefined)
-    bounds.push(sql` and s.received_at < ${window.to}::timestamptz`);
   const found = await tx.execute(
-    sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}${sql.join(bounds)} and ${agentTurnSpan("s", agent)} limit 1`,
+    sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and s.received_at >= ${window.from}::timestamptz and s.received_at < ${window.to}::timestamptz and ${agentTurnSpan("s", agent)} limit 1`,
   );
   if (found.length === 0) {
     throw createError({ statusCode: 404, statusMessage: "Agent not found" });

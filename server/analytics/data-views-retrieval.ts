@@ -29,7 +29,12 @@ import {
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
 import type { LedgerContext } from "../ledger";
-import { decodeJsonCursor, validCursorTime } from "../utils/page";
+import {
+  decodeJsonCursor,
+  decodeTimeCursor,
+  encodeTimeCursor,
+  keysetAfter,
+} from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
 import { sourceTitles } from "./display-facts";
 import { chunkEvents } from "./index-events";
@@ -81,7 +86,7 @@ async function readS4Coverage(
 
 const iso = (value: string | Date): string => new Date(value).toISOString();
 
-/** Keyset position of the last row of a page: [never chunks, key] for documents, [since, key] for chunks. */
+/** Keyset position of the last row of a documents page: [never chunks, key]. */
 const encodeCursor = (parts: (string | number)[]): string =>
   Buffer.from(JSON.stringify(parts)).toString("base64url");
 
@@ -116,8 +121,7 @@ const isRow = <T extends { key: string | null }>(
  * An item read by its text hash (the id did not match) is not resolved to a chunk.
  */
 function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
-  const from = query.from ?? null;
-  const to = query.to ?? null;
+  const { from, to } = query;
   const window = sql.join(spanWindowFilters(chain, query), sql` and `);
   return sql`
     ev as materialized (${chunkEvents(chain, { upTo: to })}),
@@ -128,8 +132,8 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
                   then e.observed_at end as stretch_mark,
              (e.op <> 'delete'
               and (lead(e.observed_at) over w is null or lead(e.observed_at) over w > e.observed_at)
-              and (${to}::timestamptz is null or e.observed_at < ${to}::timestamptz)
-              and (${from}::timestamptz is null or lead(e.observed_at) over w is null
+              and e.observed_at < ${to}::timestamptz
+              and (lead(e.observed_at) over w is null
                    or lead(e.observed_at) over w > ${from}::timestamptz)) as q
       from ev e
       window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.seq, e.pos)),
@@ -160,9 +164,12 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
         (l.source_id is not null
           and l.source_id in (select source_id from seen_src)) as doc_retrieved
       from live0 l),
+    -- No join: the planner counts both CTEs as one row and would scan idx once per retrieved
+    -- id. The uncorrelated IN is a hashed subplan, linear in both.
     guard as (
-      select count(*)::int as retrieved, (count(i.chunk_id))::int as matched
-      from seen left join idx i on i.chunk_id = seen.item_ref)`;
+      select count(*)::int as retrieved,
+             (count(*) filter (where s.item_ref in (select chunk_id from idx)))::int as matched
+      from seen s)`;
 }
 
 type DocumentSql = Totals & {
@@ -291,12 +298,13 @@ async function readChunks(
 ): Promise<PageRead> {
   let after = sql``;
   if (query.cursor !== undefined) {
-    const [since, key] = decodeJsonCursor(query.cursor);
-    if (typeof since !== "string" || !validCursorTime(since) || !isKey(key)) {
-      throw invalidCursor();
-    }
-    after = sql`and (c.in_index_since > ${since}::timestamptz
-      or (c.in_index_since = ${since}::timestamptz and c.key > ${key}))`;
+    const { time: since, key } = decodeTimeCursor(query.cursor);
+    if (!isKey(key)) throw invalidCursor();
+    after = sql`and ${keysetAfter(
+      [sql`c.in_index_since`, sql`c.key`],
+      [sql`${since}::timestamptz`, sql`${key}`],
+      "asc",
+    )}`;
   }
   const rows = await tx.execute<ChunkSql>(sql`
     with ${liveCtes(chain, query)},
@@ -334,7 +342,7 @@ async function readChunks(
       items,
       nextCursor:
         found.length > query.limit && last !== undefined
-          ? encodeCursor([last.since_text, last.key])
+          ? encodeTimeCursor(last.since_text, last.key)
           : null,
     },
   };
@@ -360,7 +368,7 @@ export async function readNeverRetrieved(
 ): Promise<NeverRetrieved> {
   const base = {
     environmentId: chain.environmentId,
-    range: appliedRange(query.from ?? null, query.to ?? null),
+    range: appliedRange(query.from, query.to),
   };
   const present = await presentSignals(tx, chain);
   const missing = NEEDS.filter((s) => !present.has(s));

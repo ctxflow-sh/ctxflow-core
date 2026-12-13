@@ -36,11 +36,10 @@ export function windowTurnCtes(
   query: Pick<MetricsQuery, "from" | "to" | "agent">,
   traces?: readonly string[],
 ): SQL {
-  const window: SQL[] = [];
-  if (query.from !== undefined)
-    window.push(sql` and s.received_at >= ${query.from}::timestamptz`);
-  if (query.to !== undefined)
-    window.push(sql` and s.received_at < ${query.to}::timestamptz`);
+  const window = [
+    sql` and s.received_at >= ${query.from}::timestamptz`,
+    sql` and s.received_at < ${query.to}::timestamptz`,
+  ];
   const agent = query.agent;
   // A slice names its traces: the agent is then filtered on the turn rows, not narrowed again here.
   const candidate =
@@ -160,8 +159,10 @@ const nestedLoopsOff = new WeakMap<TenantTx, number>();
  * With an agent filter the planner estimates about one row for `act` (the semi join on the agent's
  * turn spans), picks a nested loop that rescans the CTE per row, and a one-month read at 1M spans
  * does not finish. An aggregate reads many rows on purpose and has no use for a nested loop.
- * Only for counts, sums and summaries over a whole window: never for a page or a keyset read, which
- * is an ordered index scan with a limit and needs the nested loop.
+ * Use it for counts, sums and summaries over a whole window, and for a statement whose inputs are
+ * already bounded in materialized CTEs (the slice statement of the omissions list). Do not use it when
+ * the statement relies on a per-row index probe over `span` (an ordered index scan with a limit): it
+ * needs the nested loop.
  */
 export async function withoutNestedLoops<T>(
   tx: TenantTx,

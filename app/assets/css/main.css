@@ -293,3 +293,16 @@
     font-family: var(--font-mono);
   }
 }
+
+/* The loading bar: a stretch of the bar crosses it, over and over. */
+@keyframes loading-bar-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.loading-bar-run {
+  animation: loading-bar-run 1.4s ease-in-out infinite;
+}

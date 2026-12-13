@@ -9,6 +9,8 @@ import { formatDateTime } from "@/lib/format";
 import { rememberTraceList } from "./list-state";
 const props = defineProps<{
   sort: string;
+  /** The window is longer than the sorts that no index serves accept. */
+  longWindow: boolean;
   rows: TraceSummary[];
   base: string;
   query: Record<string, string>;
@@ -44,6 +46,7 @@ const ariaSort = (field: string): "ascending" | "descending" | "none" => {
           field="name"
           :current="sort"
           :options="TRACE_SORT_OPTIONS"
+          :long-window="longWindow"
           @sort="$emit('sort', $event)"
         />
       </div>
@@ -53,6 +56,7 @@ const ariaSort = (field: string): "ascending" | "descending" | "none" => {
           field="service"
           :current="sort"
           :options="TRACE_SORT_OPTIONS"
+          :long-window="longWindow"
           @sort="$emit('sort', $event)"
         />
       </div>
@@ -66,6 +70,7 @@ const ariaSort = (field: string): "ascending" | "descending" | "none" => {
           field="received"
           :current="sort"
           :options="TRACE_SORT_OPTIONS"
+          :long-window="longWindow"
           @sort="$emit('sort', $event)"
         />
       </div>
@@ -79,6 +84,7 @@ const ariaSort = (field: string): "ascending" | "descending" | "none" => {
           field="duration"
           :current="sort"
           :options="TRACE_SORT_OPTIONS"
+          :long-window="longWindow"
           @sort="$emit('sort', $event)"
         />
       </div>
@@ -88,6 +94,7 @@ const ariaSort = (field: string): "ascending" | "descending" | "none" => {
           field="spans"
           :current="sort"
           :options="TRACE_SORT_OPTIONS"
+          :long-window="longWindow"
           @sort="$emit('sort', $event)"
         />
       </div>
@@ -97,6 +104,7 @@ const ariaSort = (field: string): "ascending" | "descending" | "none" => {
           field="errors"
           :current="sort"
           :options="TRACE_SORT_OPTIONS"
+          :long-window="longWindow"
           @sort="$emit('sort', $event)"
         />
       </div>

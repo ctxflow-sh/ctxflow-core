@@ -7,7 +7,14 @@ import type { LedgerContext } from "../ledger";
  * is not null`), so a read that narrows with it can be answered from that partial index. Columns
  * are unqualified: use it where `span` is the only table in scope.
  */
-export const activityPredicate: SQL = sql`(turn_kind = 'agent' or llm_operation is not null or tool_name is not null or tool_kind is not null)`;
+export const activityPredicate: SQL = activityOf();
+
+/** {@link activityPredicate} over the columns of the table alias `alias` (unqualified when omitted). */
+export function activityOf(alias?: string): SQL {
+  const c = (column: string): SQL =>
+    alias === undefined ? sql.raw(column) : sql.raw(`${alias}.${column}`);
+  return sql`(${c("turn_kind")} = 'agent' or ${c("llm_operation")} is not null or ${c("tool_name")} is not null or ${c("tool_kind")} is not null)`;
+}
 
 /** The latest version (highest `seq`) of each span of an already narrowed `source`; never the whole table. */
 export function latestVersionOf(source: SQL, columns: SQL): SQL {

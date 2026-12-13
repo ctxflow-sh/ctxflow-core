@@ -16,6 +16,21 @@ async function choose(
   }
 }
 
+/**
+ * Picks today (one day, in the viewer's zone) in the range picker. A sort that no index serves
+ * (everything but newest and oldest) accepts a range of one day at most.
+ */
+async function pickToday(page: Page) {
+  const today = new Date().toLocaleDateString("sv-SE");
+  await page.getByTestId("range-picker").click();
+  await page.getByTestId("range-custom").click();
+  await page.getByTestId("range-from").fill(today);
+  await page.getByTestId("range-to").fill(today);
+  await page.getByTestId("range-apply").click();
+  await expect(page).toHaveURL(/[?&]from=/);
+  await expect(page.getByTestId("trace-row").first()).toBeVisible();
+}
+
 async function noHorizontalOverflow(page: Page) {
   expect(
     await page.evaluate(
@@ -170,6 +185,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await expect(page.getByTestId("trace-tab-traces")).toBeVisible();
   await expect(page.getByTestId("trace-tab-spans")).toBeVisible();
   await expect(page.getByText(/^Received .+ – .+/)).toBeVisible();
+  const firstWindowText = await page
+    .getByText(/^Received .+ – .+/)
+    .textContent();
 
   const isTraceResponse = (url: string) =>
     new URL(url).pathname ===
@@ -188,6 +206,11 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     .getByTestId("trace-row")
     .first()
     .getAttribute("data-trace-ref");
+  const traceRequestUrls: string[] = [];
+  const observeTrace = (request: import("@playwright/test").Request) => {
+    if (isTraceResponse(request.url())) traceRequestUrls.push(request.url());
+  };
+  page.on("request", observeTrace);
   const olderResponse = page.waitForResponse((response) =>
     isTraceResponse(response.url()),
   );
@@ -203,20 +226,19 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     "data-trace-ref",
     firstRef!,
   );
-  const newerResponse = page.waitForResponse((response) =>
-    isTraceResponse(response.url()),
-  );
+  // The newest page of this window was read a moment ago: it comes from the cache of the
+  // reads (no new request), and the window it shows is the first one.
+  const requestsBeforeNewer = traceRequestUrls.length;
   await page.getByTestId("pagination-newer").click();
-  const newerWindow = (
-    (await (await newerResponse).json()) as {
-      window: { from: string; to: string };
-    }
-  ).window;
-  expect.soft(newerWindow).toEqual(firstWindow);
   await expect(page.getByTestId("trace-row").first()).toHaveAttribute(
     "data-trace-ref",
     firstRef!,
   );
+  expect.soft(traceRequestUrls.length).toBe(requestsBeforeNewer);
+  page.off("request", observeTrace);
+  expect
+    .soft(await page.getByText(/^Received .+ – .+/).textContent())
+    .toBe(firstWindowText);
   for (const field of [
     "name",
     "service",
@@ -227,6 +249,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   ]) {
     await expect(page.getByTestId(`sort-header-trace-${field}`)).toBeVisible();
   }
+  await pickToday(page);
   const nameHeader = page.getByTestId("sort-header-trace-name");
   await expect(nameHeader).toHaveAttribute("aria-label", /sort by trace.*asc/i);
   const nameResponse = page.waitForResponse(
@@ -395,17 +418,22 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       rows.map((row) => row.getAttribute("data-trace-ref")),
     );
   for (const [from, to] of [
-    ["2020-01-01T00:00", ""],
-    ["2025-02-02T00:00", "2025-02-01T00:00"],
+    ["2025-02-02", "2025-02-01"],
+    ["2020-01-01", ""],
   ]) {
-    await page.getByTestId("trace-filter-from").fill(from!);
-    await page.getByTestId("trace-filter-to").fill(to!);
+    await page.getByTestId("range-picker").click();
+    await page.getByTestId("range-custom").click();
+    await page.getByTestId("range-from").fill(from!);
+    await page.getByTestId("range-to").fill(to!);
     const before = queryRequests.length;
-    await page.getByTestId("trace-filters-apply").click();
-    await expect.soft(page.getByTestId("trace-filter-error")).toBeVisible();
-    await expect
-      .soft(page.getByTestId("trace-filter-error"))
-      .toContainText(/31|after|before|range/i);
+    await expect.soft(page.getByTestId("range-apply")).toBeDisabled();
+    if (to) {
+      await expect.soft(page.getByTestId("range-error")).toBeVisible();
+      await expect
+        .soft(page.getByTestId("range-error"))
+        .toContainText(/31|after|before|range/i);
+    }
+    await page.keyboard.press("Escape");
     expect.soft(page.url()).toBe(priorUrl);
     expect.soft(queryRequests.length).toBe(before);
     expect
@@ -418,6 +446,15 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       )
       .toEqual(priorRows);
   }
+  // A range longer than the explorer reads is refused before any request.
+  const requestsBeforeLong = queryRequests.length;
+  await page.getByTestId("range-picker").click();
+  await page.getByTestId("range-custom").click();
+  await page.getByTestId("range-from").fill("2020-01-01");
+  await page.getByTestId("range-to").fill("2025-02-01");
+  await page.getByTestId("range-apply").click();
+  await expect(page.getByTestId("trace-window-error")).toBeVisible();
+  expect(queryRequests.length).toBe(requestsBeforeLong);
   page.off("request", observeRequest);
   await page.goto(explorerPath);
   await expect(page.getByTestId("trace-row").first()).toBeVisible();
@@ -445,6 +482,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       );
     })
     .toBe(true);
+  await pickToday(page);
   await page.setViewportSize({ width: 768, height: 900 });
   await expect(
     page.getByTestId("sidebar").locator("xpath=ancestor::*[@data-state][1]"),

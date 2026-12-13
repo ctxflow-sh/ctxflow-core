@@ -14,6 +14,8 @@ import HealthKpiGroup from "@/components/views/HealthKpiGroup.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import Sparkline from "@/components/views/Sparkline.vue";
 import StateCard from "@/components/views/StateCard.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import HealthSkeleton from "@/components/views/skeletons/HealthSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { SIGNAL_CATALOG } from "#shared/capabilities";
 import type { Figure, Ratio } from "#shared/data-views";
@@ -37,17 +39,20 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 
-const env = await useEnvironmentView({ defaultRange: "7d" });
+const env = await useEnvironmentView();
 useHead({ title: () => `Health · ${env.environmentName} · ctxflow` });
 
 const eid = encodeURIComponent(env.environmentId);
+const reads = useViewReads("Health", env);
 const {
   data: health,
   error,
   refresh,
-} = await useFetch<HealthSummary>(`/api/environments/${eid}/health`, {
+} = useWindowRead<HealthSummary>(reads, {
+  url: `/api/environments/${eid}/health`,
   query: env.range,
 });
+const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
 
 // The status the shell polls (same cache key), seeded by the environment row.
@@ -58,8 +63,8 @@ const { status } = useEnvironmentStatus(
 
 /** The range of the page, kept on every drill-down link. */
 const range = computed(() => ({
-  ...(env.range.value.from === undefined ? {} : { from: env.range.value.from }),
-  ...(env.range.value.to === undefined ? {} : { to: env.range.value.to }),
+  from: env.range.value.from,
+  to: env.range.value.to,
 }));
 
 /** The data side: ingestion, pipelines, artifacts and freshness, each figure with its drill-down. */
@@ -241,14 +246,13 @@ const secondary = computed((): SecondaryStat[] => {
 
 /**
  * The range holds no turn although the environment has data: say when the last one came and offer
- * the ranges that would show it (30 days when it is in them, and all time).
+ * the range that would show it (30 days, when it is in them).
  */
 const emptyRange = computed(() => {
   const h = health.value;
   if (!h || h.turns > 0 || h.lastTurnAt === null) return null;
   const preset = env.rangePreset.value;
-  if (preset === "all") return null;
-  const thirty = presetMs("30d") ?? 0;
+  const thirty = presetMs("30d");
   const in30d = Date.parse(h.lastTurnAt) >= Date.now() - thirty;
   return {
     last: h.lastTurnAt,
@@ -256,7 +260,7 @@ const emptyRange = computed(() => {
       preset === "custom"
         ? "in this range"
         : `in the last ${RANGE_PRESET_LABEL[preset]}`,
-    offer30d: in30d && preset !== "30d",
+    offer30d: in30d && (preset === "7d" || preset === "custom"),
   };
 });
 
@@ -278,7 +282,13 @@ const alert = computed(() => {
 
 <template>
   <div class="mx-auto flex max-w-6xl flex-col gap-4 sm:gap-5">
-    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      v-bind="loading.picker.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <h1
       class="text-2xl font-semibold tracking-[-0.02em]"
       data-testid="view-title"
@@ -309,13 +319,19 @@ const alert = computed(() => {
 
     <EnvironmentGate
       :state="env.state.value"
+      :loading="loading"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
       :keys="env.keys.value"
       @check="env.recheck"
     >
       <ViewError v-if="error" what="the health figures" @retry="refresh()" />
-      <div v-else-if="health" class="flex flex-col gap-4 sm:gap-5">
+      <HealthSkeleton v-else-if="loading.skeleton.value && !health" />
+      <BusyRegion
+        v-else-if="health"
+        v-bind="loading.region.value"
+        class="flex flex-col gap-4 sm:gap-5"
+      >
         <section
           v-if="emptyRange"
           class="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:px-5"
@@ -335,13 +351,6 @@ const alert = computed(() => {
               data-testid="health-range-30d"
               @click="env.setRange('30d')"
               >Last 30 d</Button
-            >
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="health-range-all"
-              @click="env.setRange('all')"
-              >All time</Button
             >
           </div>
         </section>
@@ -486,7 +495,7 @@ const alert = computed(() => {
             </li>
           </ul>
         </details>
-      </div>
+      </BusyRegion>
     </EnvironmentGate>
   </div>
 </template>

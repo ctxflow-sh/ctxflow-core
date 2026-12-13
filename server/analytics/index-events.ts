@@ -47,6 +47,25 @@ export async function pipelineWins(
 }
 
 /**
+ * The newest versions of the spans of `kinds` (a materialized CTE body, one row per span), and the
+ * chunk rows of each, probed by `span_chunk_position_uq`. The version test runs once per span, and
+ * the join order is fixed: a plan cannot re-run the spans per chunk row.
+ */
+function spansWithChunks(chain: LedgerContext, kinds: SQL, bounds: SQL): SQL {
+  return sql`select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
+        sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
+        sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
+      from span sp
+      where ${chainFilter("sp", chain)} and ${kinds} ${bounds} and ${latestSpan("sp", chain)}`;
+}
+
+/** `from` clause: the spans of the CTE `spans` and, probed per span, their chunk rows `c`. */
+const chunksOfSpans = (spans: string, chain: LedgerContext): SQL =>
+  sql`from ${sql.raw(spans)} sp
+      join lateral (select c.position, c.chunk_id, c.text_hash from span_chunk c
+                    where c.span_id = sp.id and ${chainFilter("c", chain)}) c on true`;
+
+/**
  * The chunk events of the environment, one row per chunk of a write or delete span that did not
  * fail. Columns: `seq`, `pos`, `origin`, `index_name`, `chunk_id`, `op` (a pipeline write is
  * `insert`), `observed_at`, `since`, `poll_interval_s`, `level`, `resync`, `text_hash`,
@@ -95,14 +114,20 @@ export function chunkEvents(
              nullif(sp.step_source_id, '') as own_source, nullif(sp.step_version_label, '') as own_version,
              nullif(sp.step_version_hash, '') as own_hash, sp.step_id_mode as id_mode,
              nullif(sp.step_chunker_version, '') as own_chunker`;
-  const writes = sql`${columns}
-      from span_chunk c join span sp on sp.id = c.span_id
-      where ${chainFilter("c", chain)} and sp.step_kind in ('upsert', 'delete')
-        and sp.status <> 'error' ${pipelineIds}
+  const writeBounds = sql`
+        and sp.status <> 'error'
         and (${receivedTo}::timestamptz is null or sp.received_at < ${receivedTo}::timestamptz)
         and (${receivedFrom}::timestamptz is null or sp.received_at >= ${receivedFrom}::timestamptz)
         and (${upTo}::timestamptz is null or ${at} < ${upTo}::timestamptz)
-        and (${from}::timestamptz is null or ${at} >= ${from}::timestamptz)
+        and (${from}::timestamptz is null or ${at} >= ${from}::timestamptz)`;
+  const writes =
+    ids === undefined
+      ? sql`${columns}
+      ${chunksOfSpans("lw", chain)}`
+      : sql`${columns}
+      from span_chunk c join span sp on sp.id = c.span_id
+      where ${chainFilter("c", chain)} and sp.step_kind in ('upsert', 'delete') ${pipelineIds}
+        ${writeBounds}
         and ${latestSpan("sp", chain)}`;
   // A read of the whole history reads the chunk spans in one pass (no probe per chunk id); any
   // other bound reads them by the chunk ids of the writes left.
@@ -111,11 +136,26 @@ export function chunkEvents(
     receivedFrom === null &&
     receivedTo === null &&
     from === null;
-  const chunkScope = wholeHistory
-    ? sql`and (${upTo}::timestamptz is null or ${at} < ${upTo}::timestamptz)`
-    : sql`and c.chunk_id in (select chunk_id from need)`;
+  const chunkSpans = wholeHistory
+    ? sql`${columns}
+      ${chunksOfSpans("lch", chain)}`
+    : sql`${columns}
+      from span_chunk c join span sp on sp.id = c.span_id and sp.step_kind = 'chunk'
+      where ${chainFilter("c", chain)} and c.chunk_id in (select chunk_id from need)
+        and sp.status <> 'error' and ${latestSpan("sp", chain)}`;
+  const writeKinds = sql`sp.step_kind in ('upsert', 'delete')`;
+  const chunkKinds = sql`sp.step_kind = 'chunk'`;
+  const chunkBounds = sql`and sp.status <> 'error' and (${upTo}::timestamptz is null or ${at} < ${upTo}::timestamptz)`;
+  const lw = sql`lw as materialized (${spansWithChunks(chain, writeKinds, writeBounds)})`;
+  const lch = sql`lch as materialized (${spansWithChunks(chain, chunkKinds, chunkBounds)})`;
+  const preNoKeys = ids === undefined ? sql`with ${lw}` : sql``;
+  const pre = [
+    ids === undefined ? lw : null,
+    wholeHistory ? lch : null,
+  ].flatMap((c) => (c === null ? [] : [sql`${c},`]));
   if (!withKeys) {
     return sql`
+    ${preNoKeys}
     select e.seq, e.pos, 'pipeline'::text as origin, e.index_name, e.chunk_id,
            case when e.step_kind = 'delete' then 'delete' else 'insert' end as op,
            e.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
@@ -131,15 +171,13 @@ export function chunkEvents(
     from (${writes}) e`;
   }
   return sql`
-    with w as materialized (
+    with ${sql.join(pre, sql` `)}
+    w as materialized (
       -- The writes and deletes of the read, narrowed by every bound.${writes}),
     need as materialized (select distinct chunk_id from w where step_kind = 'upsert'),
     ch as (
       -- The chunk spans of those chunk ids, in any trace, by the chunk index.
-      ${columns}
-      from span_chunk c join span sp on sp.id = c.span_id and sp.step_kind = 'chunk'
-      where ${chainFilter("c", chain)} ${chunkScope}
-        and sp.status <> 'error' and ${latestSpan("sp", chain)}),
+      ${chunkSpans}),
     raw as (select * from w union all select * from ch),
     keyed as (
       -- The keys of the latest chunk span at or before each row of the same chunk. One text per
@@ -223,7 +261,7 @@ export function sourceEvents(chain: LedgerContext): SQL {
 /**
  * The record writes of the environment, one row per record a `data.write` span wrote (its
  * `span_artifact_ref` outputs of kind `record`, named `<data source>/<record id>`). A write that
- * failed changed nothing. Columns: `seq`, `pos`, `trace_id`, `span_id`, `parent_span_id`,
+ * failed changed nothing. Columns: `id` (the span row), `seq`, `pos`, `trace_id`, `span_id`, `parent_span_id`,
  * `source_name` (the service that wrote), `data_source`, `source_id`, `record_id`, `version`,
  * `observed_at`.
  */
@@ -236,7 +274,7 @@ export function recordWrites(
       ? sql``
       : sql`and r.artifact_ref = ${options.sourceId}`;
   return sql`
-    select sp.seq, r.position as pos, sp.trace_id, sp.span_id, sp.parent_span_id,
+    select sp.id, sp.seq, r.position as pos, sp.trace_id, sp.span_id, sp.parent_span_id,
            coalesce(nullif(sp.service_name, ''), 'pipeline') as source_name,
            sp.obs_data_source as data_source, r.artifact_ref as source_id,
            case when starts_with(r.artifact_ref, sp.obs_data_source || '/')

@@ -41,6 +41,8 @@ const props = defineProps<{
   /** Level asked for: it selects the switch, whatever the data holds while it loads. */
   level: NeverRetrievedLevel;
   hasNewer?: boolean;
+  /** A page is on its way (the pagination shows it). */
+  busy?: boolean;
 }>();
 defineEmits<{
   "update:level": [level: NeverRetrievedLevel];
@@ -277,6 +279,7 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
     </div>
     <PaginationBar
       v-if="page && (hasNewer || page.nextCursor !== null)"
+      :busy="busy"
       :shown="page.items.length"
       :noun="page.level"
       :order="

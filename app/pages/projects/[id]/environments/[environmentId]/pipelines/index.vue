@@ -18,6 +18,8 @@ import PaginationBar from "@/components/views/PaginationBar.vue";
 import PipelineFilters from "@/components/views/PipelineFilters.vue";
 import PipelineRunGroups from "@/components/views/PipelineRunGroups.vue";
 import PipelineRunList from "@/components/views/PipelineRunList.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
@@ -42,7 +44,7 @@ function viewerZone(): string {
     : "UTC";
 }
 
-const env = await useEnvironmentView({ defaultRange: "all" });
+const env = await useEnvironmentView();
 useHead({ title: () => `Pipelines · ${env.environmentName} · ctxflow` });
 const eid = encodeURIComponent(env.environmentId);
 const route = useRoute();
@@ -161,25 +163,26 @@ const sliceQuery = computed(() => ({
   status: status.value,
   ...apiFilters.value,
 }));
+const reads = useViewReads("Pipelines", env);
 const {
   data: page,
   error,
   refresh,
-} = await useFetch<PipelineRunPage | PipelineGroupPage>(
-  `/api/environments/${eid}/pipelines`,
-  {
-    query: computed(() => ({
-      ...sliceQuery.value,
-      groupBy: groupBy.value ?? undefined,
-      cursor: groupBy.value === null ? pager.cursor.value : undefined,
-      limit: PAGE_SIZE,
-    })),
-  },
-);
-const { data: facets } = await useFetch<PipelineFacets | null>(
-  `/api/environments/${eid}/pipelines/facets`,
-  { default: () => null },
-);
+} = useWindowRead<PipelineRunPage | PipelineGroupPage>(reads, {
+  url: `/api/environments/${eid}/pipelines`,
+  query: computed(() => ({
+    ...sliceQuery.value,
+    groupBy: groupBy.value ?? undefined,
+    cursor: groupBy.value === null ? pager.cursor.value : undefined,
+    limit: PAGE_SIZE,
+  })),
+});
+// The filter options fill in when they arrive: the list does not wait for them.
+const { data: facets } = useWindowRead<PipelineFacets | null>(reads, {
+  url: `/api/environments/${eid}/pipelines/facets`,
+  secondary: true,
+});
+const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
 const groupPage = computed(() =>
   page.value !== null && page.value !== undefined && "groups" in page.value
@@ -204,28 +207,36 @@ const hasResults = computed(() =>
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <RangePicker :preset="env.rangePreset.value" @select="env.setRange" />
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      v-bind="loading.picker.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
     <ViewHeader
       title="Pipelines"
       info="Runs of your data pipelines: the steps each ran, what failed, and the turns that received what they produced. A step with no pipeline id is in no run."
     />
     <EnvironmentGate
       :state="env.state.value"
+      :loading="loading"
       :caps="env.caps.value"
       :keys-href="env.keysHref"
       :keys="env.keys.value"
       @check="env.recheck"
     >
       <ViewError v-if="error" what="the pipeline runs" @retry="refresh()" />
+      <ListSkeleton v-else-if="loading.skeleton.value && !page" />
       <NotInstrumented
         v-else-if="page && !page.instrumented"
         testid="pipelines-not-instrumented"
       />
-      <template v-else-if="page">
+      <BusyRegion v-else-if="page" v-bind="loading.region.value">
         <div class="mb-3 flex flex-col gap-3">
           <PipelineFilters
             :model-value="filters"
-            :facets="facets"
+            :facets="facets ?? null"
             @update:model-value="setFilters"
           />
           <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -301,10 +312,11 @@ const hasResults = computed(() =>
           :shown="rows.length"
           :has-newer="pager.hasNewer.value"
           :has-older="nextCursor !== null"
+          :busy="loading.busy.value"
           @newer="pager.newer()"
           @older="nextCursor !== null && pager.older(nextCursor)"
         />
-      </template>
+      </BusyRegion>
     </EnvironmentGate>
   </div>
 </template>

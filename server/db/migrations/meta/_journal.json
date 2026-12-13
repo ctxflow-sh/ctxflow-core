@@ -687,6 +687,13 @@
       "when": 1798989300000,
       "tag": "0097_licensing_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798989400000,
+      "tag": "0098_span_tool_operation_idx",
+      "breakpoints": true
     }
   ]
 }
