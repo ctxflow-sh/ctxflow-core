@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
-import type { C6Coverage } from "./lineage";
+import { c6CoverageSchema } from "./lineage";
 
 /** Metrics of the environment analytics. Single source of the wire contract. */
 export const METRIC_IDS = ["M3", "M4", "M5", "C6"] as const;
@@ -94,38 +94,40 @@ export const metricsQuerySchema = z
 export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
 
 /** One metric as a numerator and a denominator; the ratio is a convenience, never the only figure. */
-export interface MetricResult {
-  id: MetricId;
-  label: string;
-  unit: string;
-  definition: string;
+const metricResultSchema = z.object({
+  id: z.enum(METRIC_IDS),
+  label: z.string(),
+  unit: z.string(),
+  definition: z.string(),
   /**
    * `available`: every counted unit has a known state. `partial`: the figures cover the known
    * units only (see `coverage`). `unavailable`: a signal it needs is missing, or no unit is known
    * (see `reason`); the figures are then null, never 0.
    */
-  status: "available" | "partial" | "unavailable";
-  numerator: number | null;
-  denominator: number | null;
+  status: z.enum(["available", "partial", "unavailable"]),
+  numerator: z.number().nullable(),
+  denominator: z.number().nullable(),
   /** Null when the denominator is 0 or the metric is unavailable. */
-  ratio: number | null;
+  ratio: z.number().nullable(),
   /** Why the metric is unavailable or partial, or why a ratio is missing; null otherwise. */
-  reason: string | null;
+  reason: z.string().nullable(),
   /** The integration that unlocks the metric (or its missing part); null when none helps or nothing is missing. */
-  unlockedBy: string | null;
+  unlockedBy: z.string().nullable(),
   /** What is known and what is not (C6 only); null for the metrics that count every unit. */
-  coverage: C6Coverage | null;
-}
+  coverage: c6CoverageSchema.nullable(),
+});
+export type MetricResult = z.infer<typeof metricResultSchema>;
 
 /** Response of `GET /api/environments/:environmentId/metrics`. */
-export interface EnvironmentMetrics {
-  environmentId: string;
+export const environmentMetricsSchema = z.object({
+  environmentId: z.string(),
   /** The filters applied (ISO 8601 times, event time of the turn). */
-  range: { from: string; to: string };
+  range: z.object({ from: z.string(), to: z.string() }),
   /** The `agent` filter as given (the agent's id); null when none. */
-  agentId: string | null;
-  metrics: MetricResult[];
-}
+  agentId: z.string().nullable(),
+  metrics: z.array(metricResultSchema),
+});
+export type EnvironmentMetrics = z.infer<typeof environmentMetricsSchema>;
 
 /** Reason of a metric that needs retrieval calls the environment has not recorded. */
 export const NO_RETRIEVAL_REASON =

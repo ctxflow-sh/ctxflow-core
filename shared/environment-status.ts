@@ -1,6 +1,10 @@
 import { z } from "zod";
-import { pendingRejection, type KeyRejection } from "./api-keys";
-import type { EnvironmentCapabilities, SignalId } from "./capabilities";
+import { keyRejectionSchema, pendingRejection } from "./api-keys";
+import {
+  SIGNALS,
+  type EnvironmentCapabilities,
+  type SignalId,
+} from "./capabilities";
 import type { ApiKeySummary } from "./tenancy";
 
 /**
@@ -8,8 +12,14 @@ import type { ApiKeySummary } from "./tenancy";
  * and no data, then the state of the agent (waiting, silent or receiving). The ingestion pipeline
  * never changes it: it is reported on its own (`ingestion`).
  */
-export type IngestState =
-  "rejected" | "waiting" | "no_key" | "silent" | "receiving";
+const ingestStateSchema = z.enum([
+  "rejected",
+  "waiting",
+  "no_key",
+  "silent",
+  "receiving",
+]);
+export type IngestState = z.infer<typeof ingestStateSchema>;
 
 /** No event of any signal for longer than this makes an environment `silent`. */
 export const SILENT_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -71,10 +81,11 @@ export function sideTone(
 }
 
 /** The newest pending rejection plus the key it hit, so the line can name it. */
-interface StatusRejection extends KeyRejection {
-  keyId: string;
-  keyName: string;
-}
+const statusRejectionSchema = keyRejectionSchema.extend({
+  keyId: z.string(),
+  keyName: z.string(),
+});
+type StatusRejection = z.infer<typeof statusRejectionSchema>;
 
 /** Params of `GET /api/environments/:environmentId/status`. */
 export const environmentStatusParamsSchema = z.object({
@@ -82,36 +93,45 @@ export const environmentStatusParamsSchema = z.object({
 });
 
 /** State of one side (agent or ingestion): no data yet, silent for over a day, or receiving. */
-export type SideState = "waiting" | "silent" | "receiving";
+const sideStateSchema = z.enum(["waiting", "silent", "receiving"]);
+export type SideState = z.infer<typeof sideStateSchema>;
 
 /** One side of the ingest: its state and the newest event of its signals (ISO 8601; null before the first). */
-export interface SideStatus {
-  state: SideState;
-  lastEventAt: string | null;
-}
+const sideStatusSchema = z.object({
+  state: sideStateSchema,
+  lastEventAt: z.string().nullable(),
+});
+export type SideStatus = z.infer<typeof sideStatusSchema>;
 
 /**
  * Response of `GET /api/environments/:environmentId/status`, and the `status` of every row of
  * `GET /api/projects/:projectId/environments`.
  */
-export interface EnvironmentStatus {
-  environmentId: string;
-  kind: EnvironmentKind;
+export const environmentStatusSchema = z.object({
+  environmentId: z.string(),
+  kind: z.enum(ENVIRONMENT_KINDS),
   /** Overall state: `rejected` and `no_key` come from the keys and cover both sides, else the agent's. */
-  state: IngestState;
+  state: ingestStateSchema,
   /** The agent's traces. Never `silent` before its first trace. */
-  agent: SideStatus;
+  agent: sideStatusSchema,
   /** The instrumented ingestion; null when it never sent anything. */
-  ingestion: SideStatus | null;
+  ingestion: sideStatusSchema.nullable(),
   /** Same as `agent.lastEventAt`. */
-  lastEventAt: string | null;
+  lastEventAt: z.string().nullable(),
   /** Set only in `rejected`: the newest pending 401. Null for callers without `apiKey:read`. */
-  rejection: StatusRejection | null;
+  rejection: statusRejectionSchema.nullable(),
   /** Agent-side signals in state `stopped` while turns keep arriving. */
-  stopped: { signal: SignalId; name: string; daysAgo: number }[];
+  stopped: z.array(
+    z.object({
+      signal: z.enum(SIGNALS),
+      name: z.string(),
+      daysAgo: z.number().int(),
+    }),
+  ),
   /** Keys that are not revoked. */
-  activeKeys: number;
-}
+  activeKeys: z.number().int(),
+});
+export type EnvironmentStatus = z.infer<typeof environmentStatusSchema>;
 
 /** A row of `GET /api/projects/:projectId/environments`. */
 export interface EnvironmentRow {

@@ -5,6 +5,7 @@ import {
   INDEXED_SORTS,
   MAX_TRACE_WINDOW_MS,
   MAX_UNINDEXED_SORT_WINDOW_MS,
+  spanSummarySchema,
 } from "#shared/trace-read";
 import type {
   SpansQuery,
@@ -357,22 +358,11 @@ function isoMicros(v: Date | string): string {
   return `${iso.slice(0, 19)}.${digits}Z`;
 }
 const dateString = z.union([z.date(), z.string()]).transform(isoMicros);
-const spanRow = z.object({
-  traceRef: z.string(),
-  spanRef: z.string(),
-  traceId: z.string(),
-  spanId: z.string(),
-  parentSpanId: z.string().nullable(),
-  name: z.string(),
-  kind: z.string(),
-  serviceName: z.string().nullable(),
-  scopeName: z.string().nullable(),
-  scopeVersion: z.string().nullable(),
+/** A span as the read returns it: the contract's span with its times as the driver gives them, parsed to ISO 8601. */
+const spanRow = spanSummarySchema.extend({
   startedAt: dateString.nullable(),
   endedAt: dateString.nullable(),
   receivedAt: dateString,
-  durationMs: z.number().nullable(),
-  status: z.string(),
 });
 const traceRow = z.object({
   traceRef: z.string(),

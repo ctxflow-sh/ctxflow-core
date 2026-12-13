@@ -107,11 +107,12 @@ export interface Page<T> {
  * its turn spans, else their agent key (the value of the `agent` filter), `serviceName` the
  * service of one of them.
  */
-export interface AgentRef {
-  id: string;
-  serviceName: string;
-  name: string | null;
-}
+export const agentRefSchema = z.object({
+  id: z.string(),
+  serviceName: z.string(),
+  name: z.string().nullable(),
+});
+export type AgentRef = z.infer<typeof agentRefSchema>;
 
 /**
  * What a conversation was about, as raw facts for its name (`displayName`, kind `conversation`).
