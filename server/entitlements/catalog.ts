@@ -2,7 +2,7 @@ import { FEATURES, type FeatureDef } from "#shared/entitlements";
 import { TEST_FEATURE } from "./test-feature";
 
 /**
- * Build-time switch (see `nitro.replace` in `nuxt.config.ts`): `true` only in the test build. In any
+ * Build-time switch (see `replace` in `nitro.config.ts`): `true` only in the test build. In any
  * other build the branch below is removed with the test feature, and `pnpm check:bundle` fails if
  * its names are still in the output.
  */

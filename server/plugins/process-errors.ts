@@ -31,7 +31,7 @@ export default defineNitroPlugin((nitroApp) => {
   if (import.meta.dev) return;
   // Nitro's default error handler prints `[request error] [GET] <url with query>` and the raw
   // error (SQL parameters, i.e. span payloads) through `console.error`. The error hook above
-  // already logged what matters, so the print is dropped; Nuxt's error page is unaffected.
+  // already logged what matters, so the print is dropped; the error response is unaffected.
   // The task runner prints a failed scheduled task the same way (with the full database
   // message); the task itself logs it as JSON, so that print is dropped too.
   const consoleError = console.error.bind(console);

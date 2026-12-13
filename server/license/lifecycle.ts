@@ -24,7 +24,7 @@ import {
   type LicenseSnapshot,
 } from "./service";
 
-/** Build-time constant (see `nitro.replace` in `nuxt.config.ts`): the version of this build. */
+/** Build-time constant (see `replace` in `nitro.config.ts`): the version of this build. */
 declare const __CTXFLOW_VERSION__: string;
 
 type Db = ReturnType<typeof useDb>;

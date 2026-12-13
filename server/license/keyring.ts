@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Keyring, KeyringEntry } from "./verify";
 
 /**
- * Build-time switch (see `nitro.replace` in `nuxt.config.ts`). It is `true` only in the build the
+ * Build-time switch (see `replace` in `nitro.config.ts`). It is `true` only in the build the
  * integration and e2e tests run against; in a production build it is `false` and the branch that
  * reads test keys is removed from the bundle (`pnpm check:bundle` fails the build if it is not).
  */
