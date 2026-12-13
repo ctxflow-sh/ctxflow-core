@@ -61,7 +61,8 @@ const key = newKey();
 const INSTANCE_ADMIN_EMAIL = "ent-instance-admin@example.test";
 
 /** Error body of a refused request, as `createError` sends it. */
-const errorSchema = z.object({ statusMessage: z.string() });
+/** The error envelope of `/api`: `{ defined, code, status, message, data? }`. */
+const errorSchema = z.object({ code: z.string(), message: z.string() });
 const refusalSchema = z.object({ data: gateErrorSchema });
 
 let admin: postgres.Sql;
@@ -216,9 +217,9 @@ describe("entitlements over HTTP", () => {
     ] as const) {
       const res = await getRaw(plain, session, path);
       expect(res.status).toBe(403);
-      expect(errorSchema.parse(await res.json()).statusMessage).toBe(
-        "Not a member of the active organization",
-      );
+      const error = errorSchema.parse(await res.json());
+      expect(error.code).toBe("FORBIDDEN");
+      expect(error.message).toBe("Not a member of the active organization");
     }
   });
 });
@@ -503,9 +504,9 @@ describe("entitlements with a license cert over HTTP", () => {
     ] as const) {
       const res = await getRaw(server, cookie, path);
       expect(res.status).toBe(403);
-      expect(
-        ((await res.json()) as { statusMessage?: string }).statusMessage,
-      ).toBe("Not a member of the active organization");
+      const error = errorSchema.parse(await res.json());
+      expect(error.code).toBe("FORBIDDEN");
+      expect(error.message).toBe("Not a member of the active organization");
     }
   });
 });
