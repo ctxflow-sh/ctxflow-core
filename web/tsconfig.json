@@ -12,5 +12,10 @@
     "types": ["vite/client"],
     "paths": { "#shared/*": ["../shared/*"] }
   },
-  "include": ["./src/**/*.ts", "./src/**/*.vue", "../shared/**/*.ts"]
+  "include": [
+    "./src/**/*.ts",
+    "./src/**/*.vue",
+    "./src/generated/*.json",
+    "../shared/**/*.ts"
+  ]
 }
