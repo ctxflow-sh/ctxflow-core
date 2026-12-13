@@ -1,5 +1,4 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { z } from "zod";
 import {
   endUserErasureResultSchema,
   endUserSearchResultSchema,
@@ -7,6 +6,7 @@ import {
 } from "#shared/end-user-erasure";
 import { slugify } from "#shared/slug";
 import { toDeleteResult } from "#shared/purge";
+import { ignoredAttributesSchema } from "#shared/contract/project-environments";
 import { os } from "../base";
 import { viaH3 } from "../h3-bridge";
 import { permission } from "../middleware";
@@ -40,9 +40,7 @@ function toEnvironmentDto(row: typeof environment.$inferSelect) {
     name: row.name,
     slug: row.slug,
     createdAt: row.createdAt.toISOString(),
-    ignoredAttributes: z
-      .record(z.string(), z.unknown())
-      .parse(row.ignoredAttributes),
+    ignoredAttributes: ignoredAttributesSchema.parse(row.ignoredAttributes),
     deletedAt: row.deletedAt?.toISOString() ?? null,
     ledgerRetentionDays: row.ledgerRetentionDays,
   };
@@ -513,9 +511,11 @@ export const projectEnvironmentsRouter = {
       }),
     erasures: os.projectEnvironments.endUsers.erasures
       .use(permission({ project: ["erase"] }))
-      .handler(async ({ input, context }) =>
+      .handler(async ({ input, context, errors }) =>
         pendingErasureListSchema.parse(
-          await listPendingErasures(scopeOf(context.tenant, input.projectId)),
+          await viaH3(errors, () =>
+            listPendingErasures(scopeOf(context.tenant, input.projectId)),
+          ),
         ),
       ),
   },
