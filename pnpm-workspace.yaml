@@ -1,5 +1,6 @@
 allowBuilds:
   esbuild: true
+  vue-demi: false
   workerd: true
 
 minimumReleaseAgeExclude:

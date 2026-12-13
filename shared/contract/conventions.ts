@@ -1,0 +1,80 @@
+/**
+ * Conventions every domain contract follows: the procedure builder with its metadata, the shapes
+ * that are the same in every endpoint (ISO 8601 times, ids, cursor pages) and the way a route is
+ * declared. A domain file imports from here and never redefines them.
+ */
+import { oc } from "@orpc/contract";
+import type { HTTPMethod, HTTPPath } from "@orpc/contract";
+import { z } from "zod";
+
+/**
+ * Metadata of a procedure, read by the OpenAPI script and by the output validation of the server.
+ * - `status`: `planned` until the procedure is released; only `done` ones reach the public spec.
+ * - `largeRead`: the response is big (long lists, exports): its output is validated in dev and
+ *   test builds, but not in production, where validation costs as much as the read itself.
+ */
+export interface ProcedureMeta {
+  status: "planned" | "done";
+  largeRead?: boolean;
+}
+
+/** The contract builder: every procedure starts `planned`, so a new one never leaks into the public spec. */
+export const api = oc.$meta<ProcedureMeta>({ status: "planned" });
+
+/** What the contract needs to say about a route; every field is mandatory so none is forgotten. */
+export interface RouteDefinition {
+  method: Exclude<HTTPMethod, "HEAD">;
+  /** Path under `/api`, equal to today's URL. `{name}` marks a path parameter. */
+  path: HTTPPath;
+  /** Unique, stable name of the operation (`camelCase`); it names the client method in the spec. */
+  operationId: string;
+  /** Groups of the OpenAPI document; at least one. */
+  tags: readonly [string, ...string[]];
+  summary: string;
+  description?: string;
+  /** HTTP status of a successful response; 200 when omitted. */
+  successStatus?: number;
+}
+
+/** Starts a procedure with its route. Chain `.input()`, `.output()`, `.errors()` and `.meta()` after it. */
+export function route(definition: RouteDefinition) {
+  return api.route({
+    ...definition,
+    tags: [...definition.tags],
+  });
+}
+
+/** An ISO 8601 date-time string (UTC, `Z`); the one format of every time on the wire. */
+export const isoDateTime = z.iso.datetime();
+
+/** An ISO 8601 date-time string that may carry an offset (`+02:00`), for times a client sends. */
+export const isoDateTimeOffset = z.iso.datetime({ offset: true });
+
+/** Id of a row of ours (organization, project, environment, key): an opaque non-empty string. */
+export const idSchema = z.string().min(1);
+
+/** Path parameters of a project route. */
+export const projectParams = z.object({ projectId: idSchema });
+
+/** Path parameters of an environment route. */
+export const environmentParams = z.object({ environmentId: idSchema });
+
+/** Largest page a list endpoint returns. */
+export const MAX_PAGE_SIZE = 100;
+
+/** Input of a paged list: an opaque `cursor` from the previous page's `nextCursor`, and the page size. */
+export const pageInput = z.object({
+  cursor: z.string().min(1).max(2000).optional(),
+  limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(50),
+});
+
+/** Output of a paged list; `nextCursor` is null on the last page. */
+export function pageOutput<T extends z.ZodType>(item: T) {
+  return z.object({
+    items: z.array(item),
+    nextCursor: z.string().min(1).nullable(),
+  });
+}
+
+/** Input of a procedure that takes none: a client may omit it, and a request that carries extras is still accepted. */
+export const noInput = z.object({}).optional();
