@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import {
+  INDEXED_SORTS,
+  MAX_TRACE_WINDOW_MS,
+  MAX_UNINDEXED_SORT_WINDOW_MS,
+} from "#shared/trace-read";
 import type {
   SpansQuery,
   SpanSort,
@@ -17,17 +22,6 @@ import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "./refs";
 import { latestVersionOf } from "./sql";
 
-/**
- * Longest window accepted with a sort that no index narrows. Only `newest` and `oldest` follow the
- * received-time index; every other sort (`duration_*`, `name_*`, `service_*`, `status_*` and the
- * trace sorts `spans_*` and `errors_*`) reads and sorts every row of the window: 33 s for 31 days on
- * 1M spans (duration), 16.5 s for traces by name on 5M. One day stays under a second. Refused with
- * the code `sort_window_too_long`; lift it only when an index serves the sort.
- */
-const MAX_UNINDEXED_SORT_WINDOW_MS = 86400000;
-/** Longest window accepted at all: the range picker offers up to 90 days, and a custom range a year. */
-const MAX_WINDOW_MS = 366 * 86400000;
-const INDEXED_SORTS: readonly string[] = ["newest", "oldest"];
 const bad = () =>
   createError({ statusCode: 400, statusMessage: "Invalid trace query" });
 const refSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
@@ -192,7 +186,7 @@ export async function prepareTraceQuery(
   )
     throw bad();
   const delta = Date.parse(window.to) - Date.parse(window.from);
-  if (!Number.isFinite(delta) || delta <= 0 || delta > MAX_WINDOW_MS)
+  if (!Number.isFinite(delta) || delta <= 0 || delta > MAX_TRACE_WINDOW_MS)
     throw bad();
   if (
     !INDEXED_SORTS.includes(query.sort) &&

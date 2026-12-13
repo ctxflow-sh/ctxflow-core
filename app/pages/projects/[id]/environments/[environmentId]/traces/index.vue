@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { SpanPage, TracePage } from "#shared/trace-read";
 import {
+  INDEXED_SORTS,
+  MAX_TRACE_WINDOW_MS,
+  MAX_UNINDEXED_SORT_WINDOW_MS,
   tracesQuerySchema,
   spansQuerySchema,
   TRACE_SORT_OPTIONS,
@@ -45,7 +48,8 @@ const stringQuery = computed<Record<string, string>>(() =>
     ),
   ),
 );
-const dateNotice = ref(false);
+/** Says why the range of the link was reset (empty: nothing to say). */
+const dateNotice = ref("");
 const normalizationReady = ref(false);
 onMounted(async () => {
   await normalizeUrl();
@@ -73,14 +77,14 @@ function validSortOrFilter(
 }
 /** The range params that stay in the URL: a preset, or a pair of bounds the picker accepts (else both go, with a notice). */
 function rangeParams(raw: Record<string, string>): Record<string, string> {
-  if (raw.from !== undefined || raw.to !== undefined) {
-    if (view.rangePreset.value !== "custom") {
-      dateNotice.value = true;
-      return raw.range === undefined ? {} : { range: raw.range };
-    }
-    return { from: raw.from!, to: raw.to! };
-  }
-  return raw.range === undefined ? {} : { range: raw.range };
+  const { from, to, range } = raw;
+  const kept: Record<string, string> = range === undefined ? {} : { range };
+  if (from === undefined && to === undefined) return kept;
+  if (from !== undefined && to !== undefined) {
+    if (view.rangePreset.value === "custom") return { from, to };
+    dateNotice.value = "was not valid";
+  } else dateNotice.value = "was incomplete";
+  return kept;
 }
 function canonicalFilters(raw: Record<string, string>) {
   const next: Record<string, string> = {};
@@ -186,7 +190,7 @@ function keptRange(): Record<string, string> {
   );
 }
 function apply() {
-  dateNotice.value = false;
+  dateNotice.value = "";
   const next: Record<string, string> = {
     ...validQuery.value,
     ...(tab.value === "spans" ? { tab: "spans" } : {}),
@@ -201,7 +205,7 @@ function apply() {
   replaceQuery(next);
 }
 function reset() {
-  dateNotice.value = false;
+  dateNotice.value = "";
   sheetOpen.value = false;
   replaceQuery({
     ...keptRange(),
@@ -249,13 +253,24 @@ const query = computed<Record<string, string | undefined>>(() => ({
   ),
   ...requestWindow.value,
 }));
+/** The range is longer than the reads accept: nothing is asked, the page says so. */
+const windowMs = computed(
+  () =>
+    Date.parse(requestWindow.value.to) - Date.parse(requestWindow.value.from),
+);
+const MAX_WINDOW_DAYS = Math.round(MAX_TRACE_WINDOW_MS / 86_400_000);
+const windowTooLong = computed(() => windowMs.value > MAX_TRACE_WINDOW_MS);
+/** Sorts that no index serves are refused for a window longer than this: their options wait for a shorter range. */
+const longForSort = computed(
+  () => windowMs.value > MAX_UNINDEXED_SORT_WINDOW_MS,
+);
 const reads = useViewReads("Traces", view);
 const readOf = <T,>(name: "traces" | "spans") =>
   useWindowRead<T>(reads, {
     url: `/api/environments/${eid}/${name}`,
     query,
     // Only the open tab reads: the other has its own read.
-    enabled: () => tab.value === name,
+    enabled: () => tab.value === name && !windowTooLong.value,
   });
 const traceRead = readOf<TracePage>("traces");
 const spanRead = readOf<SpanPage>("spans");
@@ -270,6 +285,10 @@ const loading = useViewLoading(reads);
 const refresh = () =>
   tab.value === "spans" ? spanRead.refresh() : traceRead.refresh();
 view.refreshWhenReady(refresh);
+// A range picked on the page replaces the one of the link: its notice is over.
+watch(view.rangeKey, () => {
+  dateNotice.value = "";
+});
 watch(
   () => route.fullPath,
   async () => {
@@ -436,10 +455,16 @@ const order = computed(
                 v-for="option in sortOptions"
                 :key="option.value"
                 :value="option.value"
+                :disabled="longForSort && !INDEXED_SORTS.includes(option.value)"
               >
                 {{ option.label }}
               </option>
             </select></label
+          ><span
+            v-if="longForSort"
+            class="pb-2 text-xs text-muted-foreground"
+            data-testid="trace-sort-hint"
+            >Other sorts need a range of 1 day or less.</span
           ><label class="space-y-1 text-sm"
             ><span class="block">Rows per page</span
             ><select
@@ -462,13 +487,17 @@ const order = computed(
         </div>
       </div>
       <p
-        v-if="dateNotice && normalizationReady"
+        v-if="dateNotice !== '' && normalizationReady"
         role="alert"
         class="text-sm text-warning"
       >
-        The received range in the link was not valid and was reset.
+        The received range in the link {{ dateNotice }} and was reset to the
+        default range.
       </p>
-      <p v-if="page" class="text-sm text-muted-foreground">
+      <p
+        v-if="page && !error && !windowTooLong"
+        class="text-sm text-muted-foreground"
+      >
         {{
           `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
         }}
@@ -483,7 +512,15 @@ const order = computed(
           index.</AlertDescription
         ></Alert
       >
-      <template v-if="error"
+      <p
+        v-if="windowTooLong"
+        class="text-sm text-destructive"
+        data-testid="trace-window-error"
+      >
+        This range is longer than the explorer reads. Pick a range of at most
+        {{ MAX_WINDOW_DAYS }} days.
+      </p>
+      <template v-else-if="error"
         ><p
           v-if="errorCode(error) === 'sort_window_too_long'"
           class="text-sm text-destructive"

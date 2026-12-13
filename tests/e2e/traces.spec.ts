@@ -206,6 +206,10 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     .getByTestId("trace-row")
     .first()
     .getAttribute("data-trace-ref");
+  const traceRequestUrls: string[] = [];
+  page.on("request", (request) => {
+    if (isTraceResponse(request.url())) traceRequestUrls.push(request.url());
+  });
   const olderResponse = page.waitForResponse((response) =>
     isTraceResponse(response.url()),
   );
@@ -223,11 +227,13 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   );
   // The newest page of this window was read a moment ago: it comes from the cache of the
   // reads (no new request), and the window it shows is the first one.
+  const requestsBeforeNewer = traceRequestUrls.length;
   await page.getByTestId("pagination-newer").click();
   await expect(page.getByTestId("trace-row").first()).toHaveAttribute(
     "data-trace-ref",
     firstRef!,
   );
+  expect.soft(traceRequestUrls.length).toBe(requestsBeforeNewer);
   expect
     .soft(await page.getByText(/^Received .+ – .+/).textContent())
     .toBe(firstWindowText);
@@ -438,6 +444,15 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       )
       .toEqual(priorRows);
   }
+  // A range longer than the explorer reads is refused before any request.
+  const requestsBeforeLong = queryRequests.length;
+  await page.getByTestId("range-picker").click();
+  await page.getByTestId("range-custom").click();
+  await page.getByTestId("range-from").fill("2020-01-01");
+  await page.getByTestId("range-to").fill("2025-02-01");
+  await page.getByTestId("range-apply").click();
+  await expect(page.getByTestId("trace-window-error")).toBeVisible();
+  expect(queryRequests.length).toBe(requestsBeforeLong);
   page.off("request", observeRequest);
   await page.goto(explorerPath);
   await expect(page.getByTestId("trace-row").first()).toBeVisible();
