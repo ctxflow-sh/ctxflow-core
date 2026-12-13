@@ -27,11 +27,12 @@ export interface PurgeIds {
 }
 
 /** Response of the delete routes: when the data is erased for good. */
-export interface DeleteResult {
+const deleteResultSchema = z.object({
   /** ISO 8601 time at which `purge:sweep` may start. */
-  purgeAfter: string;
-  graceDays: number;
-}
+  purgeAfter: z.iso.datetime(),
+  graceDays: z.number().int(),
+});
+export type DeleteResult = z.infer<typeof deleteResultSchema>;
 
 /** The response of a delete route for a target marked deleted with `purgeAfter` as its purge time. */
 export function toDeleteResult(purgeAfter: Date): DeleteResult {
@@ -39,9 +40,12 @@ export function toDeleteResult(purgeAfter: Date): DeleteResult {
 }
 
 /** Response of `DELETE /api/organization`: also the organization the session moved to (null: none left). */
-export interface DeleteOrganizationResult extends DeleteResult {
-  activeOrganizationId: string | null;
-}
+export const deleteOrganizationResultSchema = deleteResultSchema.extend({
+  activeOrganizationId: z.string().nullable(),
+});
+export type DeleteOrganizationResult = z.infer<
+  typeof deleteOrganizationResultSchema
+>;
 
 /** Body of `POST /api/organization/restore` and `POST /api/organization/purge`: a deleted organization cannot be the active one. */
 export const restoreOrganizationBodySchema = z.object({
@@ -49,9 +53,8 @@ export const restoreOrganizationBodySchema = z.object({
 });
 
 /** Response of the restore routes. */
-export interface RestoreResult {
-  restored: true;
-}
+export const restoreResultSchema = z.object({ restored: z.literal(true) });
+export type RestoreResult = z.infer<typeof restoreResultSchema>;
 
 /** What `ctxflow_cancel_deletion` answers: `restored`, or why nothing was restored. */
 export const restoreStatusSchema = z.enum([
@@ -73,9 +76,8 @@ export const purgeNowStatusSchema = z.enum([
 export type PurgeNowStatus = z.infer<typeof purgeNowStatusSchema>;
 
 /** Response of the purge-now routes: the purge is marked and has been started; it finishes in the background. */
-export interface PurgeNowResult {
-  purging: true;
-}
+export const purgeNowResultSchema = z.object({ purging: z.literal(true) });
+export type PurgeNowResult = z.infer<typeof purgeNowResultSchema>;
 
 /** An environment or a project in its grace period: a restore brings it back until `purgeAfter`. */
 export const pendingDeletionSchema = z.object({
@@ -141,4 +143,3 @@ export const accountDeleteImpactSchema = z.object({
     }),
   ),
 });
-export type AccountDeleteImpact = z.infer<typeof accountDeleteImpactSchema>;
