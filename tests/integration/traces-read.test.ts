@@ -366,7 +366,7 @@ it("rejects malformed or mismatched explorer queries without database leakage", 
     `${base(tenant)}/spans?limit=1&status=error&cursor=${cursor}`,
     `${base(tenant)}/spans?limit=1&sort=oldest&cursor=${cursor}`,
     `${base(tenant)}/spans?from=2025-02-02T00:00:00Z&to=2025-02-01T00:00:00Z`,
-    `${base(tenant)}/traces?from=2025-01-01T00:00:00Z&to=2025-02-03T00:00:00Z`,
+    `${base(tenant)}/traces?from=2024-01-01T00:00:00Z&to=2025-02-03T00:00:00Z`,
   ];
   for (const path of invalid) {
     const response = await getRaw(server, cookie, path);

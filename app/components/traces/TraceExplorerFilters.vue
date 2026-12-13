@@ -7,14 +7,12 @@ const filters = defineModel<{
   q: string;
   service: string;
   status: string;
-  from: string;
-  to: string;
 }>({ required: true });
 defineEmits<{ apply: []; reset: [] }>();
 </script>
 <template>
   <form
-    class="grid min-w-0 gap-3 lg:grid-cols-5"
+    class="grid min-w-0 gap-3 lg:grid-cols-3"
     data-testid="trace-filters"
     @submit.prevent="$emit('apply')"
   >
@@ -51,25 +49,7 @@ defineEmits<{ apply: []; reset: [] }>();
         <option value="error">Error</option>
       </select>
     </div>
-    <div class="min-w-0 space-y-1">
-      <Label for="trace-from">Received after</Label
-      ><Input
-        id="trace-from"
-        v-model="filters.from"
-        type="datetime-local"
-        data-testid="trace-filter-from"
-      />
-    </div>
-    <div class="min-w-0 space-y-1">
-      <Label for="trace-to">Received before</Label
-      ><Input
-        id="trace-to"
-        v-model="filters.to"
-        type="datetime-local"
-        data-testid="trace-filter-to"
-      />
-    </div>
-    <div class="flex flex-wrap gap-2 lg:col-span-5">
+    <div class="flex flex-wrap gap-2 lg:col-span-3">
       <Button size="sm" type="submit" data-testid="trace-filters-apply"
         >Apply filters</Button
       ><Button

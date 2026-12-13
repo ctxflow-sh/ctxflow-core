@@ -25,6 +25,8 @@ import { latestVersionOf } from "./sql";
  * the code `sort_window_too_long`; lift it only when an index serves the sort.
  */
 const MAX_UNINDEXED_SORT_WINDOW_MS = 86400000;
+/** Longest window accepted at all: the range picker offers up to 90 days, and a custom range a year. */
+const MAX_WINDOW_MS = 366 * 86400000;
 const INDEXED_SORTS: readonly string[] = ["newest", "oldest"];
 const bad = () =>
   createError({ statusCode: 400, statusMessage: "Invalid trace query" });
@@ -190,7 +192,7 @@ export async function prepareTraceQuery(
   )
     throw bad();
   const delta = Date.parse(window.to) - Date.parse(window.from);
-  if (!Number.isFinite(delta) || delta <= 0 || delta > 31 * 86400000)
+  if (!Number.isFinite(delta) || delta <= 0 || delta > MAX_WINDOW_MS)
     throw bad();
   if (
     !INDEXED_SORTS.includes(query.sort) &&
