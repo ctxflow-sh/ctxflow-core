@@ -227,7 +227,7 @@ export type IgnoredAttributeKey = z.infer<typeof ignoredAttributeKeySchema>;
  * Attributes the ingest of an environment left out in the last {@link IGNORED_ATTRIBUTES_DAYS}
  * days. Each process writes its counts at most once a minute, so a count can lag by a minute.
  */
-const ignoredAttributesSchema = z.object({
+const ignoredAttributesSummarySchema = z.object({
   total: z.number().int(),
   byReason: z.record(z.enum(IGNORED_ATTRIBUTE_REASONS), z.number().int()),
   /** At most {@link IGNORED_TOP_KEYS}, most frequent first. */
@@ -235,7 +235,7 @@ const ignoredAttributesSchema = z.object({
   /** ISO 8601: the last time some were counted; null when none in the period. */
   lastSeen: z.string().nullable(),
 });
-export type IgnoredAttributes = z.infer<typeof ignoredAttributesSchema>;
+export type IgnoredAttributes = z.infer<typeof ignoredAttributesSummarySchema>;
 
 /** What the core derives from rows it already keeps, with no S-signal of its own (no DB enum). */
 export const DERIVED_CAPABILITY_IDS = [
@@ -295,7 +295,7 @@ export const environmentCapabilitiesSchema = z.object({
   /** Calls, record reads and record writes: derived rows, always the three of them. */
   derived: z.array(derivedCapabilitySchema),
   /** Attributes the ingest left out in the last {@link IGNORED_ATTRIBUTES_DAYS} days. */
-  ignoredAttributes: ignoredAttributesSchema,
+  ignoredAttributes: ignoredAttributesSummarySchema,
 });
 export type EnvironmentCapabilities = z.infer<
   typeof environmentCapabilitiesSchema
