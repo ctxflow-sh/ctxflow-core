@@ -42,6 +42,12 @@ export const errors = {
     message: "Input validation failed",
     data: z.object({ issues: z.array(validationIssueSchema) }),
   },
+  /** A trace or span sort that no index serves was asked over a window longer than one day. */
+  SORT_WINDOW_TOO_LONG: {
+    status: 400,
+    message: "This sort needs a window of at most 1 day",
+    data: z.object({ code: z.literal("sort_window_too_long") }),
+  },
   /** A count limit of the plan is reached. `limit` is its name in `shared/limits.ts`. */
   LIMIT_EXCEEDED: {
     status: 409,

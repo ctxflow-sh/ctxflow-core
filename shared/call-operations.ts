@@ -5,11 +5,12 @@
  * query, fragment, userinfo, SQL, arguments or results.
  */
 import { z } from "zod";
-import { spanLinkSchema, type SpanLink } from "./trace-read";
+import { isoDateTime, isoDateTimeOffset } from "./contract/conventions";
+import { spanLinkSchema } from "./trace-read";
 import {
-  ACCESS_BASIS_VALUES,
-  ACCESS_VALUES,
-  DECLARED_OPERATION_VALUES,
+  accessBasisSchema,
+  declaredOperationSchema,
+  operationAccessSchema,
 } from "./operation-access";
 
 /** One operation of a turn: an HTTP, database or MCP call, or the pair of an MCP call. */
@@ -42,15 +43,15 @@ export const operationViewSchema = z.object({
   statusCode: z.number().int().nullable(),
   status: z.enum(["ok", "error"]).nullable(),
   /** `ctxflow.data.operation` of the call itself (`update`, `delete` stay visible). */
-  declaredOperation: z.enum(DECLARED_OPERATION_VALUES).nullable(),
-  access: z.enum(ACCESS_VALUES),
+  declaredOperation: declaredOperationSchema.nullable(),
+  access: operationAccessSchema,
   /** What decided `access`; `method` is what the UI shows as "by method". */
-  accessBasis: z.enum(ACCESS_BASIS_VALUES),
+  accessBasis: accessBasisSchema,
   /** An MCP protocol method (`initialize`, `ping`...): grouped per turn. */
   protocolCall: z.boolean(),
   /** ISO 8601. */
-  startedAt: z.string(),
-  endedAt: z.string().nullable(),
+  startedAt: isoDateTime,
+  endedAt: isoDateTime.nullable(),
   /** Milliseconds between the two; null when the span has no end. */
   durationMs: z.number().nullable(),
   /** The JSON-RPC HTTP calls under this MCP call (its transport), folded here, never counted as calls of the tool. */
@@ -60,72 +61,78 @@ export const operationViewSchema = z.object({
 });
 export type OperationView = z.infer<typeof operationViewSchema>;
 
-/** A record a `data.write` declared as written: "wrote <source> · <id> v8". */
-export interface RecordWriteView {
-  /** The record as `<source>/<id>` (the id of the source event). */
-  sourceId: string;
-  /** The declared data source and record id as the write stored them: either may hold a `/`, so they are never re-split from `sourceId`. */
-  source: string;
-  id: string;
-  version: string | null;
-  /** The writer: `service.name` of the span, else `pipeline`. */
-  writer: string;
-  /** ISO 8601. */
-  observedAt: string;
-  /** The received `data.write` span that reported the record; null when the event carries none. */
-  span: SpanLink | null;
-  /** The step of that span (status, time, duration); null when the trace has no step row for it. */
-  write: StepSummary | null;
-  /** Steps around the write (between its tool and it, outermost first) and inside it, in trace order. */
-  steps: WriteStepView[];
-}
-
 /** A step span as the turn shows it: name, outcome and time. */
-export interface StepSummary {
+const stepSummarySchema = z.object({
   /** The received span of the step, for the trace explorer. */
-  span: SpanLink;
+  span: spanLinkSchema,
   /** `ctxflow.step.name`, else the span name (`step.name`). */
-  name: string;
-  status: "ok" | "failed";
+  name: z.string(),
+  status: z.enum(["ok", "failed"]),
   /** `ctxflow.step.attempt`; null when the step does not say it. */
-  attempt: number | null;
+  attempt: z.number().nullable(),
   /** ISO 8601. */
-  startedAt: string;
+  startedAt: isoDateTime,
   /** Milliseconds between start and end; null when the span has no end. */
-  durationMs: number | null;
-}
+  durationMs: z.number().nullable(),
+});
+export type StepSummary = z.infer<typeof stepSummarySchema>;
 
 /** A step in the chain of a record write: `around` runs above the write, `inside` runs under its span. */
-export interface WriteStepView extends StepSummary {
-  relation: "around" | "inside";
+const writeStepViewSchema = stepSummarySchema.extend({
+  relation: z.enum(["around", "inside"]),
   /** Nesting level among the steps of the same relation (0 is the outermost `around`, the first `inside`). */
-  depth: number;
-}
+  depth: z.number(),
+});
+export type WriteStepView = z.infer<typeof writeStepViewSchema>;
+
+/** A record a `data.write` declared as written: "wrote <source> · <id> v8". */
+const recordWriteViewSchema = z.object({
+  /** The record as `<source>/<id>` (the id of the source event). */
+  sourceId: z.string(),
+  /** The declared data source and record id as the write stored them: either may hold a `/`, so they are never re-split from `sourceId`. */
+  source: z.string(),
+  id: z.string(),
+  version: z.string().nullable(),
+  /** The writer: `service.name` of the span, else `pipeline`. */
+  writer: z.string(),
+  /** ISO 8601. */
+  observedAt: isoDateTime,
+  /** The received `data.write` span that reported the record; null when the event carries none. */
+  span: spanLinkSchema.nullable(),
+  /** The step of that span (status, time, duration); null when the trace has no step row for it. */
+  write: stepSummarySchema.nullable(),
+  /** Steps around the write (between its tool and it, outermost first) and inside it, in trace order. */
+  steps: z.array(writeStepViewSchema),
+});
+export type RecordWriteView = z.infer<typeof recordWriteViewSchema>;
 
 /** What a tool call, or "Outside a tool", did in the turn. */
-export interface CallActivity {
-  operations: OperationView[];
-  writes: RecordWriteView[];
+export const callActivitySchema = z.object({
+  operations: z.array(operationViewSchema),
+  writes: z.array(recordWriteViewSchema),
   /** The JSON-RPC HTTP calls of the MCP call this tool call is (a `tools/call`), folded under it. */
-  transport: OperationView[];
-}
+  transport: z.array(operationViewSchema),
+});
+export type CallActivity = z.infer<typeof callActivitySchema>;
 
 /** MCP protocol calls of the turn, one line to unfold: "N protocol calls (initialize, tools/list)". */
-export interface ProtocolCalls {
-  count: number;
+export const protocolCallsSchema = z.object({
+  count: z.number(),
   /** Distinct methods in order of first call. */
-  methods: string[];
-  operations: OperationView[];
-}
+  methods: z.array(z.string()),
+  operations: z.array(operationViewSchema),
+});
+export type ProtocolCalls = z.infer<typeof protocolCallsSchema>;
 
 /** The HTTP transport of one model call, folded under it. */
-export interface ModelTransport {
+export const modelTransportSchema = z.object({
   /** Span id of the model call. */
-  llmCallRef: string;
+  llmCallRef: z.string(),
   /** The received span of the model call, for the trace explorer. */
-  llmCall: SpanLink;
-  operations: OperationView[];
-}
+  llmCall: spanLinkSchema,
+  operations: z.array(operationViewSchema),
+});
+export type ModelTransport = z.infer<typeof modelTransportSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Window of the aggregates
@@ -164,7 +171,7 @@ export function checkWindow(
 
 /** The window as the API applied it, echoed back (ISO 8601). */
 export const appliedWindowSchema = z.object({
-  from: z.string(),
-  to: z.string(),
+  from: isoDateTimeOffset,
+  to: isoDateTimeOffset,
 });
 export type AppliedWindow = z.infer<typeof appliedWindowSchema>;

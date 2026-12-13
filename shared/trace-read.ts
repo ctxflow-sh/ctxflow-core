@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isoDateTime } from "./contract/conventions";
 const commonOptions = [
   {
     value: "newest",
@@ -206,7 +207,10 @@ const traceIndexingSchema = z.object({
   state: z.enum(["ready", "building"]),
 });
 export type TraceIndexing = z.infer<typeof traceIndexingSchema>;
-const traceWindowSchema = z.object({ from: z.string(), to: z.string() });
+const traceWindowSchema = z.object({
+  from: isoDateTime,
+  to: isoDateTime,
+});
 export type TraceWindow = z.infer<typeof traceWindowSchema>;
 export const spanSummarySchema = z.object({
   traceRef: z.string(),
@@ -219,29 +223,30 @@ export const spanSummarySchema = z.object({
   serviceName: z.string().nullable(),
   scopeName: z.string().nullable(),
   scopeVersion: z.string().nullable(),
-  startedAt: z.string().nullable(),
-  endedAt: z.string().nullable(),
-  receivedAt: z.string(),
+  startedAt: isoDateTime.nullable(),
+  endedAt: isoDateTime.nullable(),
+  receivedAt: isoDateTime,
   durationMs: z.number().nullable(),
   status: z.string(),
 });
 export type SpanSummary = z.infer<typeof spanSummarySchema>;
-export interface TraceSummary {
-  traceRef: string;
-  traceId: string;
-  firstStartedAt: string | null;
-  lastEndedAt: string | null;
-  lastReceivedAt: string;
-  durationMs: number | null;
-  spanCount: number;
-  errorCount: number;
-  rootCount: number;
-  serviceNames: string[];
+export const traceSummarySchema = z.object({
+  traceRef: z.string(),
+  traceId: z.string(),
+  firstStartedAt: isoDateTime.nullable(),
+  lastEndedAt: isoDateTime.nullable(),
+  lastReceivedAt: isoDateTime,
+  durationMs: z.number().nullable(),
+  spanCount: z.number(),
+  errorCount: z.number(),
+  rootCount: z.number(),
+  serviceNames: z.array(z.string()),
   /** Sorted distinct span names (not the title: see `name`). */
-  spanNames: string[];
+  spanNames: z.array(z.string()),
   /** Title of the trace: its root span's name, else its earliest span's. */
-  name: string;
-}
+  name: z.string(),
+});
+export type TraceSummary = z.infer<typeof traceSummarySchema>;
 export const spanPageSchema = z.object({
   items: z.array(spanSummarySchema),
   nextCursor: z.string().nullable(),
@@ -249,27 +254,38 @@ export const spanPageSchema = z.object({
   window: traceWindowSchema,
 });
 export type SpanPage = z.infer<typeof spanPageSchema>;
-export interface TracePage {
-  items: TraceSummary[];
-  nextCursor: string | null;
-  indexing: TraceIndexing;
-  window: TraceWindow;
-}
+export const tracePageSchema = z.object({
+  items: z.array(traceSummarySchema),
+  nextCursor: z.string().nullable(),
+  indexing: traceIndexingSchema,
+  window: traceWindowSchema,
+});
+export type TracePage = z.infer<typeof tracePageSchema>;
 /** Turns and pipeline steps that came from spans of one trace, for the way back. */
-export interface TraceLinks {
-  turns: {
-    ref: string;
-    spanRef: string;
-    conversationRef: string | null;
-    seq: number | null;
-  }[];
-  steps: { spanRef: string; runRef: string; runName: string | null }[];
-}
-export interface TraceDetail {
-  summary: TraceSummary;
-  spans: SpanSummary[];
-  truncated: boolean;
-  missingParentCount: number;
-  observation: "observed";
-  links: TraceLinks;
-}
+const traceLinksSchema = z.object({
+  turns: z.array(
+    z.object({
+      ref: z.string(),
+      spanRef: z.string(),
+      conversationRef: z.string().nullable(),
+      seq: z.number().nullable(),
+    }),
+  ),
+  steps: z.array(
+    z.object({
+      spanRef: z.string(),
+      runRef: z.string(),
+      runName: z.string().nullable(),
+    }),
+  ),
+});
+export type TraceLinks = z.infer<typeof traceLinksSchema>;
+export const traceDetailSchema = z.object({
+  summary: traceSummarySchema,
+  spans: z.array(spanSummarySchema),
+  truncated: z.boolean(),
+  missingParentCount: z.number(),
+  observation: z.literal("observed"),
+  links: traceLinksSchema,
+});
+export type TraceDetail = z.infer<typeof traceDetailSchema>;

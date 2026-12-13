@@ -6,6 +6,7 @@ import {
   MAX_TRACE_WINDOW_MS,
   MAX_UNINDEXED_SORT_WINDOW_MS,
   spanSummarySchema,
+  traceSummarySchema,
 } from "#shared/trace-read";
 import type {
   SpansQuery,
@@ -364,19 +365,13 @@ const spanRow = spanSummarySchema.extend({
   endedAt: dateString.nullable(),
   receivedAt: dateString,
 });
-const traceRow = z.object({
-  traceRef: z.string(),
-  traceId: z.string(),
+const traceRow = traceSummarySchema.extend({
   firstStartedAt: dateString.nullable(),
   lastEndedAt: dateString.nullable(),
   lastReceivedAt: dateString,
-  durationMs: z.number().nullable(),
   spanCount: z.coerce.number(),
   errorCount: z.coerce.number(),
   rootCount: z.coerce.number(),
-  serviceNames: z.array(z.string()),
-  spanNames: z.array(z.string()),
-  name: z.string(),
 });
 const spanColumns = sql`trace_ref as "traceRef", span_ref as "spanRef", trace_id as "traceId", span_id as "spanId", parent_span_id as "parentSpanId", name, kind, service_name as "serviceName", scope_name as "scopeName", scope_version as "scopeVersion", started_at as "startedAt", ended_at as "endedAt", received_at as "receivedAt", duration_ms as "durationMs", status`;
 /**

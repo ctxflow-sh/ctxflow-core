@@ -1,15 +1,25 @@
 import { z } from "zod";
+import { isoDateTime, pageOutput } from "./contract/conventions";
+import { itemLineageSchema, versionFactsSchema } from "./lineage";
 import { metricsQuerySchema } from "./metrics";
-import type { ItemLineage, VersionFacts } from "./lineage";
-import type { Omission, UnavailableOmissionKind } from "./omissions";
-import { OMISSION_KINDS, type OmissionKind } from "./omission-kinds";
-import type {
-  CallActivity,
-  ModelTransport,
-  ProtocolCalls,
+import {
+  omissionCountsSchema,
+  omissionKindSchema,
+  omissionSchema,
+  unavailableOmissionKindSchema,
+} from "./omission-kinds";
+import {
+  callActivitySchema,
+  modelTransportSchema,
+  protocolCallsSchema,
 } from "./call-operations";
-import type { DeclaredOperation, OperationAccess } from "./operation-access";
-import type { SpanLink } from "./trace-read";
+import {
+  declaredOperationSchema,
+  operationAccessSchema,
+} from "./operation-access";
+import { spanLinkSchema } from "./trace-read";
+
+export type { OmissionCounts } from "./omission-kinds";
 
 /** The stored name of a tool call that names no tool; every user-facing text says "Unnamed tool". */
 export const UNNAMED_TOOL = "unknown";
@@ -50,15 +60,9 @@ export type ConversationListFilters = z.infer<typeof conversationFiltersSchema>;
  * (one omission kind: only conversations with at least one omission of it).
  */
 export const conversationsQuerySchema = conversationFiltersSchema.and(
-  pageQuerySchema.extend({ kind: z.enum(OMISSION_KINDS).optional() }),
+  pageQuerySchema.extend({ kind: omissionKindSchema.optional() }),
 );
 export type ConversationsQuery = z.infer<typeof conversationsQuerySchema>;
-
-/**
- * Omissions of one kind per conversation. Null for a kind the environment cannot compute (its
- * signals are missing): never 0, the reader says "n/a".
- */
-export type OmissionCounts = Record<OmissionKind, number | null>;
 
 /**
  * Response of `GET .../conversations/issue-counts`: of the `conversations` the filters match,
@@ -66,12 +70,13 @@ export type OmissionCounts = Record<OmissionKind, number | null>;
  * available (it is then in `unavailable`) and for `stale_context`, which has no per-conversation
  * count: its list (`?issue=stale`) is the exact answer.
  */
-export interface IssueCounts {
-  conversations: number;
-  byKind: OmissionCounts;
+export const issueCountsSchema = z.object({
+  conversations: z.number(),
+  byKind: omissionCountsSchema,
   /** The kinds that are null in `byKind`, each with its reason and what unlocks it. */
-  unavailable: UnavailableOmissionKind[];
-}
+  unavailable: z.array(unavailableOmissionKindSchema),
+});
+export type IssueCounts = z.infer<typeof issueCountsSchema>;
 
 /**
  * A ref in a path: the id of a conversation or a turn, computed from the spans with no table
@@ -122,77 +127,83 @@ export type AgentRef = z.infer<typeof agentRefSchema>;
  * then by name (a logical call counts once). Each list holds at
  * most `TOPICS_SHOWN` names; the count is of all.
  */
-export interface ConversationTopics {
-  documents: string[];
-  documentCount: number;
-  tools: string[];
-  toolCount: number;
-}
+const conversationTopicsSchema = z.object({
+  documents: z.array(z.string()),
+  documentCount: z.number(),
+  tools: z.array(z.string()),
+  toolCount: z.number(),
+});
+export type ConversationTopics = z.infer<typeof conversationTopicsSchema>;
 
 /** Names kept per list of `ConversationTopics`. */
 export const TOPICS_SHOWN = 2;
 
-export interface ConversationSummary {
+const conversationSummarySchema = z.object({
   /** The conversation ref (the same as `ref`): a key for lists. */
-  id: string;
+  id: z.string(),
   /** Stable id for URLs and the read API paths: a hash of the environment and the conversation key. */
-  ref: string;
+  ref: z.string(),
   /** The conversation id as emitted by the instrumentation. */
-  key: string;
-  agent: AgentRef | null;
+  key: z.string(),
+  agent: agentRefSchema.nullable(),
   /** The user id as received (`user.id`). */
-  principalRef: string | null;
+  principalRef: z.string().nullable(),
   /** ISO 8601 times. */
-  firstSeen: string;
-  lastSeen: string;
-  turnCount: number;
+  firstSeen: isoDateTime,
+  lastSeen: isoDateTime,
+  turnCount: z.number(),
   /** Raw facts for the conversation name. */
-  topics: ConversationTopics;
+  topics: conversationTopicsSchema,
   /**
    * Title the instrumentation declared for the conversation (`conversation.title`); null when
    * none. Never a computed name.
    */
-  title: string | null;
+  title: z.string().nullable(),
   /**
    * Omissions of the conversation by kind. Null for a kind the environment cannot compute,
    * never 0.
    */
-  omissionsByKind: OmissionCounts;
+  omissionsByKind: omissionCountsSchema,
   /** The kinds that are null in `omissionsByKind`, each with its reason (the same as `TurnDetail.unavailableOmissions`). */
-  omissionKindsUnavailable: UnavailableOmissionKind[];
-}
+  omissionKindsUnavailable: z.array(unavailableOmissionKindSchema),
+});
+export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 
 /**
  * One page of conversations. `omissionKindsUnavailable` is the same on every page (and on an empty
  * one): the kinds the environment cannot compute, so a view can say "not measured" for a `kind`
  * filter that lists nothing instead of "no conversation".
  */
-export interface ConversationPage extends Page<ConversationSummary> {
-  omissionKindsUnavailable: UnavailableOmissionKind[];
-}
+export const conversationPageSchema = pageOutput(
+  conversationSummarySchema,
+).extend({
+  omissionKindsUnavailable: z.array(unavailableOmissionKindSchema),
+});
+export type ConversationPage = z.infer<typeof conversationPageSchema>;
 
-export interface TurnSummary {
+export const turnSummarySchema = z.object({
   /** The turn ref (the same as `ref`): a key for lists. */
-  id: string;
+  id: z.string(),
   /** Stable id for URLs and the read API paths: `<trace_id>-<turn_span_id>`. */
-  ref: string;
+  ref: z.string(),
   /** Ref of the conversation the turn belongs to; null when it names none. */
-  conversationRef: string | null;
+  conversationRef: z.string().nullable(),
   /** 1-based order inside the conversation; null for a turn with no conversation. */
-  seq: number | null;
-  traceId: string;
-  startedAt: string | null;
-  endedAt: string | null;
-  tokensIn: number | null;
-  tokensOut: number | null;
-  model: string | null;
-  status: string | null;
+  seq: z.number().nullable(),
+  traceId: z.string(),
+  startedAt: isoDateTime.nullable(),
+  endedAt: isoDateTime.nullable(),
+  tokensIn: z.number().nullable(),
+  tokensOut: z.number().nullable(),
+  model: z.string().nullable(),
+  status: z.string().nullable(),
   /**
    * Omissions of the turn by kind, for the state dot of a timeline row. Null for a kind the environment
    * cannot compute, never 0.
    */
-  omissionsByKind: OmissionCounts;
-}
+  omissionsByKind: omissionCountsSchema,
+});
+export type TurnSummary = z.infer<typeof turnSummarySchema>;
 
 /** Keys of `ContextItemView.declaredC1` the UI shows (the C1 semconv keys, namespaced as sent). */
 export const DECLARED_SOURCE_ID = "ctxflow.source_id";
@@ -201,135 +212,140 @@ export const DECLARED_SOURCE_HASH = "ctxflow.source_hash";
 /** C7 key of a record item: the data source the tool read from (the group of Records). */
 export const DECLARED_DATA_SOURCE = "ctxflow.data.source";
 
-export interface ContextItemView {
-  rank: number;
+const contextItemViewSchema = z.object({
+  rank: z.number(),
   /** `chunk`, or `record` (a row read by a tool: `declaredC1` then has `ctxflow.data.source` and, when the app declared it, `ctxflow.data.kind` (optional), and the item `ref` and `ctxflow.source_id` are `<source>/<id>`). */
-  kind: string;
-  ref: string;
-  score: number | null;
-  declaredC1: Record<string, string> | null;
+  kind: z.string(),
+  ref: z.string(),
+  score: z.number().nullable(),
+  declaredC1: z.record(z.string(), z.string()).nullable(),
   /** True when the edge sent a content hash (the hash itself is not exposed). */
-  hasContentHash: boolean;
+  hasContentHash: z.boolean(),
   /**
    * 1-based position of the item among the distinct `item_ref`s of its document (the C1
    * `source_id`, or the items without one) in the environment, by first retrieval then `item_ref`:
    * order of appearance, not position in the original. Null for an item with no id of its own and
    * for a record (it is no chunk).
    */
-  chunkOrdinal: number | null;
+  chunkOrdinal: z.number().nullable(),
   /** Facts of the version the item declared (or of its source hash); null when it names none. */
-  version: VersionFacts | null;
+  version: versionFactsSchema.nullable(),
   /** Title the instrumentation declared for the item's document or record; null when none. */
-  sourceTitle: string | null;
+  sourceTitle: z.string().nullable(),
   /**
    * State of the chunk in the index (C4) and of its source (C6) when it was retrieved. Read at
    * request time: a late observer event changes it on the next call. Never a default value: an
    * unknown state says why and what unlocks it.
    */
-  lineage: ItemLineage;
-}
+  lineage: itemLineageSchema,
+});
+export type ContextItemView = z.infer<typeof contextItemViewSchema>;
 
-export interface ToolCallView {
+const toolCallViewSchema = z.object({
   /** The span id of the call: unique inside the turn. */
-  id: string;
+  id: z.string(),
   /** Span id of the call: with the turn ref and the item rank it names an item. */
-  spanRef: string;
+  spanRef: z.string(),
   /** The received span of the call, for the trace explorer. */
-  span: SpanLink;
-  toolName: string;
-  side: string;
-  kind: string | null;
+  span: spanLinkSchema,
+  toolName: z.string(),
+  side: z.string(),
+  kind: z.string().nullable(),
   /**
    * The row is a tool call by the one definition of the server (`isToolCall`): kind `tool` (or
    * none), or a retrieval with a name of its own. The generic retrieval span and a rerank are not.
    */
-  tool: boolean;
-  status: string | null;
+  tool: z.boolean(),
+  status: z.string().nullable(),
   /** Links the client and server side of the same call. */
-  pairId: string | null;
+  pairId: z.string().nullable(),
   /** Rows with the same key are one call (`call-pairing.ts`); the client groups the rows of a call by it. */
-  callKey: string;
+  callKey: z.string(),
   /** The call crosses a process boundary (span kind CLIENT, MCP or RPC), as the span says; Tools adds a server span. */
-  remote: boolean;
+  remote: z.boolean(),
   /** ISO 8601 start and end of the call's span; null when the span did not report it (or predates it). */
-  startedAt: string | null;
-  endedAt: string | null;
-  contextItems: ContextItemView[];
+  startedAt: isoDateTime.nullable(),
+  endedAt: isoDateTime.nullable(),
+  contextItems: z.array(contextItemViewSchema),
   /** True when the call returned more than `MAX_ITEMS_PER_CALL` items (the first are shown). */
-  contextItemsTruncated: boolean;
+  contextItemsTruncated: z.boolean(),
   /** MCP server of the call; null for a tool that is no MCP call. */
-  serverName: string | null;
+  serverName: z.string().nullable(),
   /** What the tool did, observed in its child calls and `data.write`; null before the replay of an old chain. */
-  access: OperationAccess | null;
+  access: operationAccessSchema.nullable(),
   /** What the tool said it does (`ctxflow.data.operation`), as declared; checked, not obeyed. */
-  declaredOperation: DeclaredOperation | null;
+  declaredOperation: declaredOperationSchema.nullable(),
   /** The tool declared one thing and its calls did another: the UI says "declared read · observed write". */
-  declaredMismatch: boolean;
+  declaredMismatch: z.boolean(),
   /** Its HTTP, database and MCP calls (protocol calls and model transport are apart), and the records it wrote. */
-  activity: CallActivity;
-}
+  activity: callActivitySchema,
+});
+export type ToolCallView = z.infer<typeof toolCallViewSchema>;
 
 /**
  * Where a turn sits in its conversation, computed by the server for the open turn (turns are
  * ordered by start time, then id). The totals and prev/next of a view come from here, never from
  * a list of turns assembled by the client.
  */
-export interface ConversationContext {
-  turnCount: number;
+const conversationContextSchema = z.object({
+  turnCount: z.number(),
   /** 1-based position of the turn among the turns of the conversation. */
-  position: number;
-  prevTurnRef: string | null;
-  nextTurnRef: string | null;
+  position: z.number(),
+  prevTurnRef: z.string().nullable(),
+  nextTurnRef: z.string().nullable(),
   /** First start and last end among the turns of the conversation (ISO 8601). */
-  startedAt: string | null;
-  endedAt: string | null;
+  startedAt: isoDateTime.nullable(),
+  endedAt: isoDateTime.nullable(),
   /** ISO 8601 first time the conversation was seen (`ConversationSummary.firstSeen`). */
-  firstSeen: string;
+  firstSeen: isoDateTime,
   /** Raw facts for the conversation name, the same as `ConversationSummary.topics`. */
-  topics: ConversationTopics;
+  topics: conversationTopicsSchema,
   /** Title the instrumentation declared; null when none. */
-  title: string | null;
+  title: z.string().nullable(),
   /** Omissions of the whole conversation by kind (null: not measurable here, never 0). */
-  omissionsByKind: OmissionCounts;
-}
+  omissionsByKind: omissionCountsSchema,
+});
+export type ConversationContext = z.infer<typeof conversationContextSchema>;
 
 /** Query of `GET .../turns/:turnRef/neighbours`: how many turns to return on each side. */
 export const neighboursQuerySchema = z.object({
-  radius: z.coerce.number().int().min(1).max(20).default(10),
+  radius: z.number().int().min(1).max(20).default(10),
 });
 
 /** The step a turn runs in: a turn of an agent that ran inside a pipeline step has no conversation. */
-export interface TurnStepContext {
+const turnStepContextSchema = z.object({
   /** Ref of the run page; null when the run has none (a step with no pipeline in a trace that has some). */
-  runRef: string | null;
+  runRef: z.string().nullable(),
   /** Declared name of the run, null when none. */
-  runName: string | null;
-  stepName: string;
-  stepStatus: "ok" | "failed";
-  attempt: number | null;
-}
+  runName: z.string().nullable(),
+  stepName: z.string(),
+  stepStatus: z.enum(["ok", "failed"]),
+  attempt: z.number().nullable(),
+});
+export type TurnStepContext = z.infer<typeof turnStepContextSchema>;
 
-export interface TurnDetail extends TurnSummary {
+export const turnDetailSchema = turnSummarySchema.extend({
   /** The received root span of the turn, for the trace explorer. */
-  span: SpanLink;
+  span: spanLinkSchema,
   /** The step the turn runs in; null for a turn outside any step. */
-  step: TurnStepContext | null;
+  step: turnStepContextSchema.nullable(),
   /** The conversation the turn belongs to; null when it names none. */
-  conversation: ConversationContext | null;
+  conversation: conversationContextSchema.nullable(),
   /** The conversation id as emitted by the instrumentation; null when the turn names none. */
-  conversationKey: string | null;
-  agent: AgentRef | null;
-  principalRef: string | null;
-  closed: boolean;
-  toolCalls: ToolCallView[];
+  conversationKey: z.string().nullable(),
+  agent: agentRefSchema.nullable(),
+  principalRef: z.string().nullable(),
+  closed: z.boolean(),
+  toolCalls: z.array(toolCallViewSchema),
   /** Calls and record writes that ran in no tool ("Outside a tool"). */
-  outsideTool: CallActivity;
+  outsideTool: callActivitySchema,
   /** MCP protocol calls of the turn. */
-  protocolCalls: ProtocolCalls;
+  protocolCalls: protocolCallsSchema,
   /** HTTP transport of the model calls, folded under each. */
-  modelTransport: ModelTransport[];
+  modelTransport: z.array(modelTransportSchema),
   /** Omissions of the turn, only of the kinds the environment can compute (see `Omission`). */
-  omissions: Omission[];
+  omissions: z.array(omissionSchema),
   /** Omission kinds left out because the environment lacks their signals, each with the reason (never a 0). */
-  unavailableOmissions: UnavailableOmissionKind[];
-}
+  unavailableOmissions: z.array(unavailableOmissionKindSchema),
+});
+export type TurnDetail = z.infer<typeof turnDetailSchema>;
