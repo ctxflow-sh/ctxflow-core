@@ -18,6 +18,14 @@ const SERVER_ONLY_PACKAGES = [
   "protobufjs",
   "protobufjs/*",
   "h3",
+  // The oRPC server, its OpenAPI generator and the zod converters; the browser uses `@orpc/client`, `@orpc/contract`, `@orpc/openapi-client` and `@orpc/tanstack-query`.
+  "@orpc/server",
+  "@orpc/server/*",
+  "@orpc/openapi",
+  "@orpc/openapi/*",
+  "@orpc/json-schema",
+  "@orpc/zod",
+  "@orpc/zod/*",
   "nitropack",
   "nitropack/*",
   // The Better Auth server entry and its adapters; `better-auth/vue` and `better-auth/client/*` are the browser client.
@@ -175,6 +183,27 @@ export default defineConfig(
             zone("./shared", "./web", "shared/ must not import web/."),
             zone("./shared", "./app", "shared/ must not import the old app/."),
           ],
+        },
+      ],
+    },
+  },
+  {
+    // Procedures fail only with the errors their contract declares (`errors.CODE(...)`, typed and
+    // documented in the spec). `server/orpc/infra/` builds the envelope and may use the raw ones.
+    files: ["server/orpc/**/*.ts"],
+    ignores: ["server/orpc/infra/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.name='createError']",
+          message:
+            "Throw a declared error (`errors.CODE(...)`), not an h3 createError.",
+        },
+        {
+          selector: "NewExpression[callee.name='ORPCError']",
+          message:
+            "Throw a declared error (`errors.CODE(...)`), not a bare ORPCError.",
         },
       ],
     },
