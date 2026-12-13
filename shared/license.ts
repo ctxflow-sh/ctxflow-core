@@ -225,3 +225,12 @@ export const orgCertBodySchema = z.object({
   cert: z.string().trim().min(1).max(65536),
 });
 export type OrgCertBody = z.infer<typeof orgCertBodySchema>;
+
+/** Every `data.reason` a license failure carries: a failed call to the license server, or a refused cert. */
+export const licenseReasonSchema = z.enum([
+  ...LICENSE_CALL_FAILURES,
+  ...CERT_REJECTIONS,
+  "unknown_org",
+  "not_initialized",
+]);
+export type LicenseFailureReason = z.infer<typeof licenseReasonSchema>;

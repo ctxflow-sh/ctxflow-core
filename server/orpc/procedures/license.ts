@@ -1,7 +1,7 @@
 import { licenseStatusReducedSchema } from "#shared/license";
 import type { ORPCErrorConstructorMap } from "@orpc/server";
 import type { licenseCallErrors } from "#shared/contract/license";
-import type { LicenseFailureReason } from "#shared/contract/errors";
+import type { LicenseFailureReason } from "#shared/license";
 import { getEntitlements } from "../../entitlements/resolve";
 import {
   dropLicenseCache,

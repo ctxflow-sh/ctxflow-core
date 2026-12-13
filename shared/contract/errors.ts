@@ -5,17 +5,8 @@
  * Anything not in here (an unexpected failure, a route that does not exist) is `defined: false`.
  */
 import { z } from "zod";
-import { CERT_REJECTIONS, LICENSE_CALL_FAILURES } from "../license";
+import { licenseReasonSchema } from "../license";
 import { degradedSchema, ingestHealthSchema } from "../instance-health";
-
-/** Every `data.reason` a license failure carries: a failed call to the license server, or a refused cert. */
-const licenseReasonSchema = z.enum([
-  ...LICENSE_CALL_FAILURES,
-  ...CERT_REJECTIONS,
-  "unknown_org",
-  "not_initialized",
-]);
-export type LicenseFailureReason = z.infer<typeof licenseReasonSchema>;
 
 /** One issue of a request that failed validation, in the form the client shows next to a field. */
 const validationIssueSchema = z.object({
