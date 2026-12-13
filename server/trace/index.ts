@@ -1,6 +1,4 @@
 import { sql } from "drizzle-orm";
-import type { z } from "zod";
-import type { H3Event } from "h3";
 import type { LedgerContext } from "../ledger";
 import type { TenantContext } from "../utils/require-permission";
 import type { TenantTx } from "../utils/tenant";
@@ -70,39 +68,4 @@ export async function readTraceOf<P, T>(
   );
   if (!result.ok) throw result.error;
   return result.value;
-}
-
-/** Authorize and execute a bounded environment-scoped trace read. */
-export async function readTrace<P, T>(
-  event: H3Event,
-  prepare: TracePrepare<P>,
-  read: TraceReader<P, T>,
-): Promise<T> {
-  const ctx = await requirePermission(event, { environment: ["read"] });
-  const environmentId = getRouterParam(event, "environmentId");
-  if (!environmentId)
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Invalid environment",
-    });
-  try {
-    return await readTraceOf(ctx, environmentId, prepare, read);
-  } catch (error) {
-    if (isStatementTimeout(error))
-      throw createError({
-        statusCode: 503,
-        statusMessage: "Trace query timed out; narrow the filters",
-      });
-    throw error;
-  }
-}
-/** Validate a trace query and return a safe client error on failure. */
-export function parseTraceQuery<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success)
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Invalid trace query",
-    });
-  return result.data;
 }
