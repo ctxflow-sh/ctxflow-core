@@ -7,16 +7,14 @@
 import { z } from "zod";
 
 /** One issue of a request that failed validation, in the form the client shows next to a field. */
-export const validationIssueSchema = z.object({
+const validationIssueSchema = z.object({
   /** Where in the request: field names and array positions, outermost first. */
   path: z.array(z.union([z.string(), z.number()])),
   message: z.string(),
 });
 
-export type ValidationIssue = z.infer<typeof validationIssueSchema>;
-
 /** The state of the database check of `GET /api/health`. */
-export const degradedSchema = z.object({
+const degradedSchema = z.object({
   status: z.literal("degraded"),
   db: z.literal("unreachable"),
   semconv: z.string(),

@@ -3,16 +3,16 @@ import type { AnyRouter } from "@orpc/server";
 
 declare const __CTXFLOW_TEST_BUILD__: boolean;
 
-/**
- * Output validation is on in dev and test builds, so a handler that returns the wrong shape fails
- * in the first run. In production it is on too, except for procedures marked `largeRead` in the
- * contract: validating a page of thousands of rows costs as much as reading it.
- */
+/** Output validation covers every procedure in dev and test builds; production skips `largeRead` ones (see `withoutLargeReadOutput`). */
 export function validateAllOutputs(): boolean {
   return import.meta.dev || __CTXFLOW_TEST_BUILD__;
 }
 
 /**
+ * In production a `largeRead` procedure is not validated: checking a page of thousands of rows
+ * costs as much as reading it. Dev and test builds validate everything, so a handler that returns
+ * the wrong shape fails in the first run.
+ *
  * The router with the output schema removed from every `largeRead` procedure (oRPC validates what
  * a procedure's schema says and nothing when it has none). The handlers keep their contract-checked
  * types: only the router that serves requests is rewritten.

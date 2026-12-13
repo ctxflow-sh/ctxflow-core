@@ -1,7 +1,7 @@
 /** Anything a validator reports for one invalid field: a Standard Schema issue or a zod issue. */
 interface RawIssue {
   message: string;
-  path?: readonly (PropertyKey | { key: PropertyKey })[] | undefined;
+  path?: readonly (PropertyKey | { key: PropertyKey })[];
 }
 
 /** One issue as it travels in the `data.issues` of a VALIDATION error (see `validationIssueSchema`). */

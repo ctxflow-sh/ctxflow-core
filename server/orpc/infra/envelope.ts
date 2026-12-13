@@ -1,4 +1,3 @@
-import { gateErrorSchema } from "#shared/entitlements";
 import { isIssueList, toPublicIssues } from "./issues";
 
 /** The error body of every `/api` route outside `/api/auth`: the JSON of an oRPC error. */
@@ -12,13 +11,13 @@ export interface ErrorEnvelope {
 
 /** What the envelope needs of an error that did not come from oRPC (an h3 `createError`, or any `Error`). */
 export interface HttpErrorLike {
-  statusCode?: number | undefined;
-  statusMessage?: string | undefined;
-  message?: string | undefined;
+  statusCode?: number;
+  statusMessage?: string;
+  message?: string;
   data?: unknown;
   /** Set by h3 on an error that was not created on purpose (a bug, a failed query). */
-  unhandled?: boolean | undefined;
-  fatal?: boolean | undefined;
+  unhandled?: boolean;
+  fatal?: boolean;
 }
 
 /** Codes of the statuses that old h3 handlers and the CSRF guard use, named as the catalogue (`shared/contract/errors.ts`) names them. */
@@ -47,36 +46,10 @@ function plainObject(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** A failed refusal of the entitlement gates (`feature_not_licensed`, `limit_reached`) as its catalogue error, or undefined. */
-function gateEnvelope(
-  data: unknown,
-  status: number,
-  message: string,
-): ErrorEnvelope | undefined {
-  const gate = gateErrorSchema.safeParse(data);
-  if (!gate.success) return undefined;
-  if (gate.data.code === "feature_not_licensed") {
-    return {
-      defined: false,
-      code: "LICENSE_REQUIRED",
-      status,
-      message,
-      data: { feature: gate.data.feature },
-    };
-  }
-  return {
-    defined: false,
-    code: "LIMIT_EXCEEDED",
-    status,
-    message,
-    data: { limit: gate.data.limit, max: gate.data.max },
-  };
-}
-
 /**
  * The error envelope of an error that did not come from an oRPC procedure: the CSRF guard, a route
  * that does not exist, an h3 handler that has not moved to the contract yet, or a bug. Nothing
- * internal leaves: an error that was not created on purpose is a bare 500, never its message or stack.
+ * internal leaves (`data` of an intentional error passes as it is: the entitlement gates put `{ code, feature }` or `{ code, limit, max }` there until their domain moves): an error that was not created on purpose is a bare 500, never its message or stack.
  */
 export function toEnvelope(error: HttpErrorLike): ErrorEnvelope {
   const status = error.statusCode ?? 500;
@@ -103,8 +76,6 @@ export function toEnvelope(error: HttpErrorLike): ErrorEnvelope {
       data: { issues: toPublicIssues(issues) },
     };
   }
-  const gate = gateEnvelope(data, status, message);
-  if (gate !== undefined) return gate;
   const envelope: ErrorEnvelope = {
     defined: false,
     code: CODE_BY_STATUS[status] ?? (status >= 500 ? INTERNAL : "BAD_REQUEST"),

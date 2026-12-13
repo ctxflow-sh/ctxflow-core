@@ -88,7 +88,11 @@ for (const entry of entries) {
   const parameters = Array.isArray(operation.parameters)
     ? operation.parameters.map(record)
     : [];
-  for (const [, name] of path.matchAll(/\{([^}]+)\}/g)) {
+  const pathParams = path
+    .split("/")
+    .filter((part) => part.startsWith("{") && part.endsWith("}"))
+    .map((part) => part.slice(1, -1));
+  for (const name of pathParams) {
     const found = parameters.find(
       (p) => p.in === "path" && p.name === name && p.schema !== undefined,
     );

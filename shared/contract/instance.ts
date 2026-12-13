@@ -10,14 +10,14 @@ import { errors, ingestHealthSchema, tenantErrors } from "./errors";
 import { noInput, route } from "./conventions";
 
 /** Terms and privacy links of the login screen (`CTXFLOW_LEGAL_*`). `privacyUrl` is empty when not configured. */
-export const legalLinksSchema = z.object({
+const legalLinksSchema = z.object({
   termsUrl: z.string(),
   privacyUrl: z.string(),
   termsVersion: z.string(),
 });
 
 /** Which optional sign-in methods are configured. */
-export const authProvidersSchema = z.object({
+const authProvidersSchema = z.object({
   google: z.boolean(),
   github: z.boolean(),
 });
