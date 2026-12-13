@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { isoDateTime } from "./contract/conventions";
 import { SIGNAL_CATALOG } from "./capabilities";
 
 /**
@@ -9,49 +11,54 @@ import { SIGNAL_CATALOG } from "./capabilities";
  */
 
 /** C4: validity of the chunk in the index at t. */
-type C4Validity = "valid" | "not_valid" | "unknown" | "ambiguous";
+const c4ValiditySchema = z.enum(["valid", "not_valid", "unknown", "ambiguous"]);
 
 /** C6: state of the source of the item at t (`SourceState` of the semconv registry). */
-export type C6State = "current" | "stale" | "unknown" | "ambiguous";
+const c6StateSchema = z.enum(["current", "stale", "unknown", "ambiguous"]);
+export type C6State = z.infer<typeof c6StateSchema>;
 
 /** Why the validity of C4 is what it is (`validityReasonCode`). */
-export type C4ReasonCode =
-  | "in_interval"
-  | "deleted_before_t"
-  | "not_indexed_yet"
-  | "never_observed"
-  | "no_index_signal"
-  | "not_a_chunk"
-  | "no_retrieval_time"
-  | "within_poll_window"
-  | "resync_gap"
-  | "multiple_indexes"
-  | "not_verifiable"
-  | "content_mismatch"
-  | "hash_ambiguous";
+const c4ReasonCodeSchema = z.enum([
+  "in_interval",
+  "deleted_before_t",
+  "not_indexed_yet",
+  "never_observed",
+  "no_index_signal",
+  "not_a_chunk",
+  "no_retrieval_time",
+  "within_poll_window",
+  "resync_gap",
+  "multiple_indexes",
+  "not_verifiable",
+  "content_mismatch",
+  "hash_ambiguous",
+]);
+export type C4ReasonCode = z.infer<typeof c4ReasonCodeSchema>;
 
 /** Why the state of C6 is what it is (`sourceReasonCode`). */
-export type C6ReasonCode =
-  | "source_deleted"
-  | "chunk_deleted"
-  | "hash_mismatch"
-  | "hash_match"
-  | "version_mismatch"
-  | "version_match"
-  | "not_verifiable"
-  | "content_mismatch"
-  | "hash_ambiguous"
-  | "within_poll_window"
-  | "resync_gap"
-  | "multiple_sources"
-  | "multiple_indexes"
-  | "no_source_id"
-  | "no_item_hash"
-  | "source_not_observed"
-  | "source_level_n1"
-  | "no_published_hash"
-  | "no_source_signal"
-  | "no_retrieval_time";
+const c6ReasonCodeSchema = z.enum([
+  "source_deleted",
+  "chunk_deleted",
+  "hash_mismatch",
+  "hash_match",
+  "version_mismatch",
+  "version_match",
+  "not_verifiable",
+  "content_mismatch",
+  "hash_ambiguous",
+  "within_poll_window",
+  "resync_gap",
+  "multiple_sources",
+  "multiple_indexes",
+  "no_source_id",
+  "no_item_hash",
+  "source_not_observed",
+  "source_level_n1",
+  "no_published_hash",
+  "no_source_signal",
+  "no_retrieval_time",
+]);
+export type C6ReasonCode = z.infer<typeof c6ReasonCodeSchema>;
 
 /** The state each C6 reason implies; a pair outside this table is a bug. */
 export const C6_REASON_STATE: Record<C6ReasonCode, C6State> = {
@@ -144,14 +151,15 @@ export const LINEAGE_UNLOCKED_BY: Partial<
 };
 
 /** Who decided: `span` = the hash the agent saw, `index-c1` = the C1 of the index interval. */
-type HashOrigin = "span" | "index-c1";
+const hashOriginSchema = z.enum(["span", "index-c1"]);
 
 /** `verified`: the C1 of the span equals the C1 of the index interval; `unresolved`: unknown. */
-type LineageConfidence = "verified" | "observed" | "unresolved";
+const lineageConfidenceSchema = z.enum(["verified", "observed", "unresolved"]);
 
 /** Level of an observer event: N1 (no hash of the original) or N2. */
 export const OBSERVER_LEVELS = ["N1", "N2"] as const;
-export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
+const observerLevelSchema = z.enum(OBSERVER_LEVELS);
+export type ObserverLevel = z.infer<typeof observerLevelSchema>;
 
 /**
  * Facts of one version of a source, the input of the version name (`displayName`, kind `version`).
@@ -161,11 +169,12 @@ export type ObserverLevel = (typeof OBSERVER_LEVELS)[number];
  * read, ordered by first `observed_at` (not the client's version). `firstSeenAt` is ISO 8601,
  * null when no event that saw it has a time.
  */
-export interface VersionFacts {
-  value: string | null;
-  versionOrdinal: number;
-  firstSeenAt: string | null;
-}
+export const versionFactsSchema = z.object({
+  value: z.string().nullable(),
+  versionOrdinal: z.number(),
+  firstSeenAt: isoDateTime.nullable(),
+});
+export type VersionFacts = z.infer<typeof versionFactsSchema>;
 
 /**
  * State of the source of an item NOW: its newest observer event, whatever the retrieval time. It
@@ -174,64 +183,66 @@ export interface VersionFacts {
  * when two observers disagree, `latest` is simply the most recent observation, not a reconciliation.
  * Null without a source observer in the environment.
  */
-export interface LatestSource {
+const latestSourceSchema = z.object({
   /** Version of the source now; null when the observer sees none, or when it was deleted. */
-  version: string | null;
+  version: z.string().nullable(),
   /** Facts of `version` (or of the hash when the source declares no versions); null when not computable. */
-  versionFacts: VersionFacts | null;
+  versionFacts: versionFactsSchema.nullable(),
   /** Source hash now (level N2); null at N1, or when it was deleted. */
-  hash: string | null;
+  hash: z.string().nullable(),
   /** When the source observer saw this state (ISO 8601). */
-  observedAt: string;
+  observedAt: isoDateTime,
   /** The newest event is a deletion; `version` and `hash` are then null. */
-  deleted: boolean;
-  level: ObserverLevel;
-}
+  deleted: z.boolean(),
+  level: observerLevelSchema,
+});
+export type LatestSource = z.infer<typeof latestSourceSchema>;
 
 /**
  * Lineage of one retrieved context item (`ContextItemView.lineage`): the state of the chunk in
  * the index (C4) and of its source (C6) at the time of the retrieval, each with a reason. An
  * `unknown` verdict carries the integration that unlocks it, never a default value.
  */
-export interface ItemLineage {
+export const itemLineageSchema = z.object({
   /** Instant of the retrieval: the tool call start, else the turn start; null when neither exists. */
-  t: string | null;
-  tOrigin: "tool_call" | "turn" | null;
-  validity: C4Validity;
-  validityReasonCode: C4ReasonCode;
-  validityReason: string;
+  t: isoDateTime.nullable(),
+  tOrigin: z.enum(["tool_call", "turn"]).nullable(),
+  validity: c4ValiditySchema,
+  validityReasonCode: c4ReasonCodeSchema,
+  validityReason: z.string(),
   /** Set when `validity` is `unknown` and an integration unlocks it. */
-  validityUnlockedBy: string | null;
-  sourceState: C6State;
-  sourceReasonCode: C6ReasonCode;
-  sourceReason: string;
+  validityUnlockedBy: z.string().nullable(),
+  sourceState: c6StateSchema,
+  sourceReasonCode: c6ReasonCodeSchema,
+  sourceReason: z.string(),
   /** Set when `sourceState` is `unknown` and an integration unlocks it. */
-  sourceUnlockedBy: string | null;
+  sourceUnlockedBy: z.string().nullable(),
   /** Source hash, version and level published at t by the source that decides (null when none). */
-  published: {
-    sourceName: string | null;
-    hash: string | null;
-    version: string | null;
+  published: z.object({
+    sourceName: z.string().nullable(),
+    hash: z.string().nullable(),
+    version: z.string().nullable(),
     /** Facts of that version (by version, else hash) in the series of its source; null when not in it. */
-    versionFacts: VersionFacts | null;
-    level: ObserverLevel | null;
-  };
-  hashOrigin: HashOrigin | null;
+    versionFacts: versionFactsSchema.nullable(),
+    level: observerLevelSchema.nullable(),
+  }),
+  hashOrigin: hashOriginSchema.nullable(),
   /**
    * The server looked the versions of this item up in the series of its source (it knew the
    * source). False: no lookup happened, so a null `versionFacts` (here, on `published`, on `latest`
    * and on the item's own `version`) says nothing about the ingestion.
    */
-  versionsLookedUp: boolean;
+  versionsLookedUp: z.boolean(),
   /** Source state now, read at query time; null = the source was never observed or has no id. */
-  latest: LatestSource | null;
-  confidence: LineageConfidence;
+  latest: latestSourceSchema.nullable(),
+  confidence: lineageConfidenceSchema,
   /** Observer events and ledger evidence that decide (the `evidence_event.seq` of each span event). */
-  indexNames: string[];
-  indexEventIds: number[];
-  sourceEventIds: number[];
-  evidenceIds: number[];
-}
+  indexNames: z.array(z.string()),
+  indexEventIds: z.array(z.number()),
+  sourceEventIds: z.array(z.number()),
+  evidenceIds: z.array(z.number()),
+});
+export type ItemLineage = z.infer<typeof itemLineageSchema>;
 
 /**
  * How much of C6 is known in a slice, apart from the rate: the rate counts
