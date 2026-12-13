@@ -59,8 +59,12 @@ const readErrors = {
   VALIDATION: errors.VALIDATION,
 } as const;
 
-/** The trace explorer reads also answer 503 when the query ran past its time limit. */
-const traceErrors = { ...readErrors, UNAVAILABLE: errors.UNAVAILABLE } as const;
+/** The trace explorer reads also answer 503 when the query ran past its time limit, and 400 `sort_window_too_long` for a slow sort over a long window. */
+const traceErrors = {
+  ...readErrors,
+  UNAVAILABLE: errors.UNAVAILABLE,
+  SORT_WINDOW_TOO_LONG: errors.SORT_WINDOW_TOO_LONG,
+} as const;
 
 const BASE = "/environments/{environmentId}";
 

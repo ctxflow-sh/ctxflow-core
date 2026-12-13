@@ -48,6 +48,9 @@ function isTimeZone(name: string): boolean {
   }
 }
 
+/** An ISO 8601 time, or `""` for a step with no start time (the ingest stores none when the span has none). */
+const isoOrEmpty = isoDateTime.or(z.literal(""));
+
 const filterText = z.string().trim().min(1).max(MAX_FILTER_TEXT);
 
 /**
@@ -100,7 +103,7 @@ const pipelineRunGroupSchema = z.object({
   /** Runs of the group with inputs that did not get through. */
   notThroughRuns: z.number(),
   /** ISO 8601 start of the newest run of the group. */
-  lastStartedAt: isoDateTime,
+  lastStartedAt: isoOrEmpty,
 });
 export type PipelineRunGroup = z.infer<typeof pipelineRunGroupSchema>;
 
@@ -131,8 +134,8 @@ const pipelineRunSummarySchema = z.object({
   /** The run that started this one, when it is in the environment. */
   parentRef: z.string().nullable(),
   parentName: z.string().nullable(),
-  /** ISO 8601. */
-  startedAt: isoDateTime,
+  /** ISO 8601; `""` when the run has no start time. */
+  startedAt: isoOrEmpty,
   endedAt: isoDateTime.nullable(),
   /** Some step has no end. */
   open: z.boolean(),
@@ -184,7 +187,7 @@ const stepViewSchema = z.object({
   /** A failed attempt a later one took over. */
   superseded: z.boolean(),
   attempt: z.number().nullable(),
-  startedAt: isoDateTime,
+  startedAt: isoOrEmpty,
   endedAt: isoDateTime.nullable(),
   serviceName: z.string().nullable(),
   /** Ref of the run page this step belongs to; null when it has none (a step with no pipeline in a trace that has some). */

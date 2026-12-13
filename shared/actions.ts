@@ -31,7 +31,7 @@ export const actionCallsQuerySchema = metricsQuerySchema.and(
   pageQuerySchema
     .extend({
       user: z.string().min(1).max(256).optional(),
-      unattributed: z.boolean().optional(),
+      unattributed: z.boolean().or(z.stringbool()).optional(),
     })
     .refine((q) => !(q.user !== undefined && q.unattributed === true), {
       message: "`user` and `unattributed` are exclusive",

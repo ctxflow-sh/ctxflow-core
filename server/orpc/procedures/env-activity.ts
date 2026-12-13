@@ -336,7 +336,10 @@ export const envActivityRouter = {
             ),
           );
         } catch (error) {
-          if (isStatementTimeout(error)) throw errors.UNAVAILABLE();
+          if (isStatementTimeout(error))
+            throw errors.UNAVAILABLE({
+              message: "Trace query timed out; narrow the filters",
+            });
           throw error;
         }
       }),
@@ -354,7 +357,10 @@ export const envActivityRouter = {
             ),
           );
         } catch (error) {
-          if (isStatementTimeout(error)) throw errors.UNAVAILABLE();
+          if (isStatementTimeout(error))
+            throw errors.UNAVAILABLE({
+              message: "Trace query timed out; narrow the filters",
+            });
           throw error;
         }
       }),
