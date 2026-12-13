@@ -155,7 +155,11 @@ export const envReadsContract = {
     .meta({ status: "done" })
     .input(environmentParams.and(spansQuerySchema))
     .output(spanPageSchema)
-    .errors({ ...readErrors, UNAVAILABLE: errors.UNAVAILABLE }),
+    .errors({
+      ...readErrors,
+      UNAVAILABLE: errors.UNAVAILABLE,
+      SORT_WINDOW_TOO_LONG: errors.SORT_WINDOW_TOO_LONG,
+    }),
   chainVerify: route({
     method: "GET",
     path: "/environments/{environmentId}/chain/verify",
