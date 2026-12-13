@@ -39,8 +39,15 @@ export interface BridgeErrors {
   PAYLOAD_TOO_LARGE?: Raise;
   RATE_LIMITED?: Raise;
   VALIDATION?: RaiseWith<{ issues: PublicIssue[] }>;
-  LICENSE_REQUIRED?: RaiseWith<{ feature: string }>;
-  LIMIT_EXCEEDED?: RaiseWith<{ limit: string; max: number }>;
+  LICENSE_REQUIRED?: RaiseWith<{
+    code: "feature_not_licensed";
+    feature: string;
+  }>;
+  LIMIT_EXCEEDED?: RaiseWith<{
+    code: "limit_reached";
+    limit: string;
+    max: number;
+  }>;
 }
 
 /** What the h3 helpers put in `data.code` of the 409 of a session without an active organization. */
@@ -73,10 +80,10 @@ function gateError(
   message: string | undefined,
 ): Error | undefined {
   return gate.code === "feature_not_licensed"
-    ? errors.LICENSE_REQUIRED?.({ message, data: { feature: gate.feature } })
+    ? errors.LICENSE_REQUIRED?.({ message, data: gate })
     : errors.LIMIT_EXCEEDED?.({
         message,
-        data: { limit: gate.limit, max: gate.max },
+        data: gate,
       });
 }
 

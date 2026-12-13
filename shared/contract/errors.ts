@@ -36,13 +36,20 @@ export const errors = {
   LIMIT_EXCEEDED: {
     status: 409,
     message: "Limit reached",
-    data: z.object({ limit: z.string(), max: z.number() }),
+    data: z.object({
+      code: z.literal("limit_reached"),
+      limit: z.string(),
+      max: z.number(),
+    }),
   },
   /** A paid feature that the license does not include. */
   LICENSE_REQUIRED: {
     status: 403,
     message: "Feature not licensed",
-    data: z.object({ feature: z.string() }),
+    data: z.object({
+      code: z.literal("feature_not_licensed"),
+      feature: z.string(),
+    }),
   },
   /** The caller asked for more than its rate allows. */
   RATE_LIMITED: { status: 429, message: "Too many requests" },
