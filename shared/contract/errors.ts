@@ -44,6 +44,30 @@ export const errors = {
     message: "Feature not licensed",
     data: z.object({ feature: z.string() }),
   },
+  /** The license server or a cert refused the request (a bad credential, a cert that does not verify); `data.reason` is a stable code. */
+  LICENSE_REJECTED: {
+    status: 400,
+    message: "License request failed",
+    data: z.object({ reason: z.string() }),
+  },
+  /** The request clashes with the license state (instances taken, a cert older than the stored one, no renewal token, another node holds the lease). */
+  LICENSE_CONFLICT: {
+    status: 409,
+    message: "License request failed",
+    data: z.object({ reason: z.string() }),
+  },
+  /** The license was cancelled at the license server. */
+  LICENSE_CANCELLED: {
+    status: 410,
+    message: "License request failed",
+    data: z.object({ reason: z.string() }),
+  },
+  /** The license server did not answer, or its answer was not usable. */
+  LICENSE_SERVER_UNREACHABLE: {
+    status: 502,
+    message: "License request failed",
+    data: z.object({ reason: z.string() }),
+  },
   /** The caller asked for more than its rate allows. */
   RATE_LIMITED: { status: 429, message: "Too many requests" },
   /** The body is bigger than the endpoint accepts. */
