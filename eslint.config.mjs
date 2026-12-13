@@ -9,7 +9,7 @@ import vue from "eslint-plugin-vue";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-/** npm packages that exist only on the server: the SPA bundle must never pull them in. */
+/** npm packages that exist only on the server: the SPA bundle (web/ and the shared/ code it compiles) must never pull them in. */
 const SERVER_ONLY_PACKAGES = [
   "drizzle-orm",
   "drizzle-orm/*",
@@ -180,7 +180,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["web/**/*.{ts,vue}"],
+    files: ["web/**/*.{ts,vue}", "shared/**/*.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
