@@ -1,10 +1,10 @@
 {
-  // https://nuxt.com/docs/guide/concepts/typescript
+  // Solution file: `vue-tsc -b` (pnpm typecheck) builds these projects in dependency order.
+  // The scripts, workers and tests projects are checked on their own (tsconfig.*.json).
   "files": [],
   "references": [
-    { "path": "./.nuxt/tsconfig.app.json" },
-    { "path": "./.nuxt/tsconfig.server.json" },
-    { "path": "./.nuxt/tsconfig.shared.json" },
-    { "path": "./.nuxt/tsconfig.node.json" }
+    { "path": "./shared" },
+    { "path": "./server" },
+    { "path": "./web" }
   ]
 }
