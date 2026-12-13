@@ -153,6 +153,24 @@ export interface SignalCapability {
  * of the ingest (attributes per list, key length, value size, array length), or a URL attribute whose value is not a string.
  */
 export const IGNORED_ATTRIBUTE_REASONS = ["unknown_key", "over_limit"] as const;
+
+/**
+ * `environment.ignored_attributes` as the ingest stores it: one bucket per UTC day, per reason the
+ * count and the most frequent keys, and when it was written. The column is `{}` until the first write.
+ */
+export const storedIgnoredSchema = z.object({
+  writtenAt: z.iso.datetime(),
+  days: z.record(
+    z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    z.partialRecord(
+      z.enum(IGNORED_ATTRIBUTE_REASONS),
+      z.object({
+        count: z.number().int().min(0),
+        keys: z.record(z.string(), z.number().int().min(0)),
+      }),
+    ),
+  ),
+});
 export type IgnoredAttributeReason = (typeof IGNORED_ATTRIBUTE_REASONS)[number];
 
 /**

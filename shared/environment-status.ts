@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { pendingRejection } from "./api-keys";
+import { keyRejectionSchema, pendingRejection } from "./api-keys";
 import { SIGNALS } from "./capabilities";
 import type { EnvironmentCapabilities, SignalId } from "./capabilities";
-import { API_KEY_REJECTION_REASONS } from "./tenancy";
 import type { ApiKeySummary } from "./tenancy";
 
 /**
@@ -84,9 +83,7 @@ const sideStateSchema = z.enum(["waiting", "silent", "receiving"]);
 export type SideState = z.infer<typeof sideStateSchema>;
 
 /** The newest pending rejection plus the key it hit, so the line can name it. */
-const statusRejectionSchema = z.object({
-  at: z.string(),
-  reason: z.enum(API_KEY_REJECTION_REASONS),
+const statusRejectionSchema = keyRejectionSchema.extend({
   keyId: z.string(),
   keyName: z.string(),
 });
@@ -100,7 +97,7 @@ export const environmentStatusParamsSchema = z.object({
 /** One side of the ingest: its state and the newest event of its signals (ISO 8601; null before the first). */
 const sideStatusSchema = z.object({
   state: sideStateSchema,
-  lastEventAt: z.string().nullable(),
+  lastEventAt: z.iso.datetime().nullable(),
 });
 export type SideStatus = z.infer<typeof sideStatusSchema>;
 
@@ -118,7 +115,7 @@ const environmentStatusSchema = z.object({
   /** The instrumented ingestion; null when it never sent anything. */
   ingestion: sideStatusSchema.nullable(),
   /** Same as `agent.lastEventAt`. */
-  lastEventAt: z.string().nullable(),
+  lastEventAt: z.iso.datetime().nullable(),
   /** Set only in `rejected`: the newest pending 401. Null for callers without `apiKey:read`. */
   rejection: statusRejectionSchema.nullable(),
   /** Agent-side signals in state `stopped` while turns keep arriving. */

@@ -9,6 +9,7 @@ import {
   endUserSearchResultSchema,
   pendingErasureListSchema,
 } from "../end-user-erasure";
+import { storedIgnoredSchema } from "../capabilities";
 import { environmentRowSchema } from "../environment-status";
 import {
   deleteImpactSchema,
@@ -33,6 +34,11 @@ import {
   route,
 } from "./conventions";
 
+/** `environment.ignored_attributes`: the stored buckets, or `{}` before the first write. */
+export const ignoredAttributesSchema = storedIgnoredSchema.or(
+  z.object({}).strict(),
+);
+
 /** An environment as the create and rename routes return it (the stored row, times in ISO 8601). */
 const environmentSchema = z.object({
   id: idSchema,
@@ -42,7 +48,7 @@ const environmentSchema = z.object({
   slug: z.string(),
   createdAt: isoDateTime,
   /** Attributes the ingest left out, per day (`server/utils/ignored-attributes.ts`). */
-  ignoredAttributes: z.record(z.string(), z.unknown()),
+  ignoredAttributes: ignoredAttributesSchema,
   deletedAt: isoDateTime.nullable(),
   ledgerRetentionDays: z.number().int().nullable(),
 });
@@ -86,12 +92,7 @@ export const projectEnvironmentsContract = {
       .meta({ status: "done" })
       .input(projectParams.extend(createEnvironmentSchema.shape))
       .output(environmentSchema)
-      .errors({
-        ...bodyErrors,
-        CONFLICT: errors.CONFLICT,
-        LICENSE_REQUIRED: errors.LICENSE_REQUIRED,
-        LIMIT_EXCEEDED: errors.LIMIT_EXCEEDED,
-      }),
+      .errors({ ...bodyErrors, CONFLICT: errors.CONFLICT }),
     rename: route({
       method: "PATCH",
       path: envPath,
@@ -200,7 +201,6 @@ export const projectEnvironmentsContract = {
         .output(environmentSettingsSchema)
         .errors({
           ...bodyErrors,
-          LICENSE_REQUIRED: errors.LICENSE_REQUIRED,
           LIMIT_EXCEEDED: errors.LIMIT_EXCEEDED,
         }),
     },
