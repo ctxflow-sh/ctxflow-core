@@ -1,5 +1,7 @@
 import { licenseStatusReducedSchema } from "#shared/license";
-import type { CertRejection, LicenseCallFailure } from "#shared/license";
+import type { ORPCErrorConstructorMap } from "@orpc/server";
+import type { licenseCallErrors } from "#shared/contract/license";
+import type { LicenseFailureReason } from "#shared/contract/errors";
 import { getEntitlements } from "../../entitlements/resolve";
 import {
   dropLicenseCache,
@@ -16,30 +18,20 @@ import { os } from "../base";
 import { viaH3 } from "../h3-bridge";
 import { permission, session } from "../middleware";
 
-type Rejection =
-  LicenseCallFailure | CertRejection | "unknown_org" | "not_initialized";
-
-/** A constructor of a declared error that carries the stable `reason`. */
-type RaiseReason = (options: {
-  message?: string;
-  data: { reason: string };
-}) => Error;
-
-/** The error constructors of the license failures (declared by every procedure that can raise them). */
-interface LicenseErrors {
-  LICENSE_REJECTED: RaiseReason;
-  LICENSE_CONFLICT: RaiseReason;
-  LICENSE_CANCELLED: RaiseReason;
-  LICENSE_SERVER_UNREACHABLE: RaiseReason;
-  NOT_FOUND: (options?: { message?: string }) => Error;
-}
+/** The constructors of the license failures that every procedure of this domain declares. */
+type LicenseErrors = ORPCErrorConstructorMap<typeof licenseCallErrors>;
 
 /**
  * The declared error of a failed call to the license server or a refused cert: the status of each
  * reason as before, with the stable `data.reason` that the UI switches on. `message` is the old
  * status message ("License request failed" for a call, "Certificate rejected" for a cert).
+ * A new reason fails to compile.
  */
-function failure(errors: LicenseErrors, reason: Rejection, message?: string) {
+function failure(
+  errors: LicenseErrors,
+  reason: LicenseFailureReason,
+  message?: string,
+) {
   const options = { message, data: { reason } };
   switch (reason) {
     case "unreachable":
@@ -54,10 +46,30 @@ function failure(errors: LicenseErrors, reason: Rejection, message?: string) {
     case "not_activated":
       return errors.LICENSE_CONFLICT(options);
     case "not_found":
-      return errors.NOT_FOUND({ message });
-    default:
+      return errors.LICENSE_NOT_FOUND(options);
+    case "invalid_credential":
+    case "malformed":
+    case "too_many_signatures":
+    case "duplicate_signature":
+    case "payload_values":
+    case "bad_signature":
+    case "missing_signature":
+    case "unknown_version":
+    case "invalid_payload":
+    case "iat_after_exp":
+    case "wrong_instance":
+    case "wrong_scope":
+    case "wrong_org":
+    case "unknown_org":
+    case "not_initialized":
       return errors.LICENSE_REJECTED(options);
+    default:
+      return unreachable(reason);
   }
+}
+
+function unreachable(reason: never): never {
+  throw new Error(`unhandled license failure reason: ${String(reason)}`);
 }
 
 /** 403 unless the user is an instance admin (`CTXFLOW_INSTANCE_ADMINS`); the session middleware already gave the 401. */

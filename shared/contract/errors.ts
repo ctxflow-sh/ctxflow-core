@@ -5,7 +5,17 @@
  * Anything not in here (an unexpected failure, a route that does not exist) is `defined: false`.
  */
 import { z } from "zod";
+import { CERT_REJECTIONS, LICENSE_CALL_FAILURES } from "../license";
 import { degradedSchema, ingestHealthSchema } from "../instance-health";
+
+/** Every `data.reason` a license failure carries: a failed call to the license server, or a refused cert. */
+const licenseReasonSchema = z.enum([
+  ...LICENSE_CALL_FAILURES,
+  ...CERT_REJECTIONS,
+  "unknown_org",
+  "not_initialized",
+]);
+export type LicenseFailureReason = z.infer<typeof licenseReasonSchema>;
 
 /** One issue of a request that failed validation, in the form the client shows next to a field. */
 const validationIssueSchema = z.object({
@@ -48,25 +58,31 @@ export const errors = {
   LICENSE_REJECTED: {
     status: 400,
     message: "License request failed",
-    data: z.object({ reason: z.string() }),
+    data: z.object({ reason: licenseReasonSchema }),
   },
   /** The request clashes with the license state (instances taken, a cert older than the stored one, no renewal token, another node holds the lease). */
   LICENSE_CONFLICT: {
     status: 409,
     message: "License request failed",
-    data: z.object({ reason: z.string() }),
+    data: z.object({ reason: licenseReasonSchema }),
   },
   /** The license was cancelled at the license server. */
   LICENSE_CANCELLED: {
     status: 410,
     message: "License request failed",
-    data: z.object({ reason: z.string() }),
+    data: z.object({ reason: licenseReasonSchema }),
   },
   /** The license server did not answer, or its answer was not usable. */
   LICENSE_SERVER_UNREACHABLE: {
     status: 502,
     message: "License request failed",
-    data: z.object({ reason: z.string() }),
+    data: z.object({ reason: licenseReasonSchema }),
+  },
+  /** The license server has no license for the organization (`data.reason` is `not_found`); the 404 of an instance without a license source is the plain `NOT_FOUND`. */
+  LICENSE_NOT_FOUND: {
+    status: 404,
+    message: "License request failed",
+    data: z.object({ reason: licenseReasonSchema }),
   },
   /** The caller asked for more than its rate allows. */
   RATE_LIMITED: { status: 429, message: "Too many requests" },

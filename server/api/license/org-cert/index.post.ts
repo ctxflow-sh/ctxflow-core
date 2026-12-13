@@ -9,6 +9,10 @@ import { installOrgCert } from "../../../license/org-cert";
  * 409 `older_cert` when the license already had a newer cert. The route is open, so it is limited
  * per client address (in memory, per node) and its body is capped at 64 KiB (413), to keep it from
  * being used to burn CPU or memory.
+ *
+ * Why it stays h3 and out of the contract: oRPC decodes the whole body before any middleware runs
+ * (@orpc/server 1.17.3), so the streamed 64 KiB cap and the rate limit must run first. Moving it
+ * would drop both protections.
  */
 export default defineEventHandler(async (event) => {
   limitRate(`org-cert:${clientKey(event)}`, 30, 60_000);

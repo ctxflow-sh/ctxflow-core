@@ -14,13 +14,19 @@ import { errors, tenantErrors } from "./errors";
 import { noInput, route } from "./conventions";
 
 /** The refusals of a request that calls the license server or installs a cert. */
-const licenseCallErrors = {
+export const licenseCallErrors = {
   ...tenantErrors,
   VALIDATION: errors.VALIDATION,
   LICENSE_REJECTED: errors.LICENSE_REJECTED,
   LICENSE_CONFLICT: errors.LICENSE_CONFLICT,
   LICENSE_CANCELLED: errors.LICENSE_CANCELLED,
   LICENSE_SERVER_UNREACHABLE: errors.LICENSE_SERVER_UNREACHABLE,
+  LICENSE_NOT_FOUND: errors.LICENSE_NOT_FOUND,
+} as const;
+
+/** The refusals of the refresh of an org cert: the above and the 404 of an instance without a license source. */
+const refreshErrors = {
+  ...licenseCallErrors,
   NOT_FOUND: errors.NOT_FOUND,
 } as const;
 
@@ -100,6 +106,6 @@ export const licenseContract = {
       .meta({ status: "done" })
       .input(noInput)
       .output(z.object({ orgId: z.string() }))
-      .errors(licenseCallErrors),
+      .errors(refreshErrors),
   },
 };
