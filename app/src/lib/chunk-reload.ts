@@ -39,8 +39,20 @@ function clearMarker(): void {
   }
 }
 
-/** Reloads the page at `target` once. Returns false when it already did so recently (no reload loop). */
+let reloading = false;
+
+/** True once a reload was started: the failures that follow are its cause, not news. */
+export function isReloading(): boolean {
+  return reloading;
+}
+
+/**
+ * Reloads the page at `target` once. Returns false when it already did so recently (no reload
+ * loop) or when the target leaves this origin (a router path like `//host/x` resolves there).
+ */
 function reloadOnce(target: string): boolean {
+  const url = new URL(target, window.location.origin);
+  if (url.origin !== window.location.origin) return false;
   if (recentlyReloaded(target)) return false;
   try {
     sessionStorage.setItem(
@@ -51,7 +63,10 @@ function reloadOnce(target: string): boolean {
     // Without storage the loop guard cannot work: do not reload.
     return false;
   }
-  window.location.assign(target);
+  reloading = true;
+  // Assigning the current address with a fragment only scrolls: it takes a real reload.
+  if (url.href === window.location.href) window.location.reload();
+  else window.location.assign(url.href);
   return true;
 }
 
@@ -92,8 +107,11 @@ export function showLoadError(root: HTMLElement): void {
   message.setAttribute("data-testid", "chunk-load-error");
   message.textContent =
     "This page could not be loaded. A new version may have been released. ";
-  const retry = document.createElement("a");
-  retry.href = window.location.href;
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.addEventListener("click", () => {
+    window.location.reload();
+  });
   retry.textContent = "Try again";
   message.append(retry);
   root.replaceChildren(message);

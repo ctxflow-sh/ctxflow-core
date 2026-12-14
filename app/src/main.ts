@@ -14,6 +14,7 @@ import { applyColorMode } from "@/composables/useColorMode";
 import {
   installChunkReload,
   isChunkLoadError,
+  isReloading,
   showLoadError,
 } from "@/lib/chunk-reload";
 import { stashActivationTokenFromAddress } from "@/lib/license-token";
@@ -56,6 +57,9 @@ try {
 } catch (error) {
   // A first page whose chunk is still missing after the one reload (see chunk-reload).
   const root = document.getElementById("app");
-  if (!isChunkLoadError(error) || root === null) throw error;
-  showLoadError(root);
+  // A reload under way is the answer to this error: nothing to report.
+  if (!isReloading()) {
+    if (!isChunkLoadError(error) || root === null) throw error;
+    showLoadError(root);
+  }
 }
