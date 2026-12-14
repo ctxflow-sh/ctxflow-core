@@ -65,6 +65,8 @@ const invitationsQuery = useQuery({
   enabled: !wantsNew && !leaving.value,
 });
 const invitations = computed(() => invitationsQuery.data.value ?? []);
+/** The form waits for the first answer, so the invitations never push it down. */
+const settled = computed(() => !invitationsQuery.isLoading.value);
 const { busy: answering, answer } = useAnswerInvitation();
 
 /** Answers an invitation; unless it was accepted (we navigate away), the list is reloaded. */
@@ -230,7 +232,7 @@ async function submitSetUp(): Promise<void> {
   </div>
 
   <section
-    v-else-if="!leaving"
+    v-else-if="!leaving && settled"
     :class="[
       'my-6 flex w-full flex-col gap-6 rounded-xl border border-border bg-card p-6 sm:my-10 sm:p-8',
       step === 0 ? 'max-w-md' : 'max-w-xl',
