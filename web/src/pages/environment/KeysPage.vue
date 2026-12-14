@@ -47,16 +47,13 @@ const keyParams = {
   projectId: env.projectId,
   environmentId: env.environmentId,
 };
-// A created secret comes back once: the mutation is dropped (`reset`) as soon as its result is read,
-// and kept out of the cache (`gcTime: 0`). The secret lives only in the refs of this page.
-const createKey = useMutation({
-  ...orpc.projectEnvironments.apiKeys.create.mutationOptions(),
-  gcTime: 0,
-});
-const rotateKey = useMutation({
-  ...orpc.projectEnvironments.apiKeys.rotate.mutationOptions(),
-  gcTime: 0,
-});
+// A created secret comes back once: it lives only in the refs of this page, cleared when its dialog closes.
+const createKey = useMutation(
+  orpc.projectEnvironments.apiKeys.create.mutationOptions(),
+);
+const rotateKey = useMutation(
+  orpc.projectEnvironments.apiKeys.rotate.mutationOptions(),
+);
 const revokeKey = useMutation(
   orpc.projectEnvironments.apiKeys.revoke.mutationOptions(),
 );
@@ -101,7 +98,6 @@ async function create(): Promise<void> {
       name: createName.value,
     });
     createdSecret.value = created.secret;
-    createKey.reset();
     createOpen.value = false;
     createName.value = "";
     await env.recheck();
@@ -139,7 +135,6 @@ async function rotate(): Promise<void> {
       name: rotateName.value,
     });
     rotated.value = { name: created.name, secret: created.secret };
-    rotateKey.reset();
     await env.recheck();
   } catch (e) {
     toast.error(errorMessage(e, "Could not rotate the API key."));
