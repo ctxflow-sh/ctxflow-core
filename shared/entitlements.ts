@@ -107,15 +107,3 @@ export const gateErrorSchema = z.discriminatedUnion("code", [
     max: z.number(),
   }),
 ]);
-
-type GateError = z.infer<typeof gateErrorSchema>;
-
-const fetchErrorSchema = z.object({
-  data: z.object({ data: gateErrorSchema }),
-});
-
-/** The refusal behind a failed `$fetch`, or null. @public */
-export function gateReason(error: unknown): GateError | null {
-  const parsed = fetchErrorSchema.safeParse(error);
-  return parsed.success ? parsed.data.data.data : null;
-}

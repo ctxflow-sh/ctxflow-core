@@ -15,7 +15,6 @@
     "server/spa-renderer.ts",
     "server/error-handler.ts",
     "tests/**/*.ts",
-    "app/src/main.ts",
     "app/src/assets/css/main.css"
   ],
   "project": [

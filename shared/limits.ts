@@ -38,7 +38,7 @@ export const usageSchema = z.object({
   }),
 });
 
-export type Usage = z.infer<typeof usageSchema>;
+type Usage = z.infer<typeof usageSchema>;
 
 /** A usage with a quota set: the volume banner has nothing to show without one. */
 export type QuotaUsage = Usage & { quota: number };

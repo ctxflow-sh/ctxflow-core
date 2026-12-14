@@ -43,9 +43,6 @@ export function toDeleteResult(purgeAfter: Date): DeleteResult {
 export const deleteOrganizationResultSchema = deleteResultSchema.extend({
   activeOrganizationId: z.string().nullable(),
 });
-export type DeleteOrganizationResult = z.infer<
-  typeof deleteOrganizationResultSchema
->;
 
 /** Body of `POST /api/organization/restore` and `POST /api/organization/purge`: a deleted organization cannot be the active one. */
 export const restoreOrganizationBodySchema = z.object({

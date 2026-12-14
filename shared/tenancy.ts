@@ -64,7 +64,6 @@ export const MAX_LEDGER_RETENTION_DAYS = 3650;
 export const environmentSettingsSchema = z.object({
   ledgerRetentionDays: z.number().int().nullable(),
 });
-export type EnvironmentSettings = z.infer<typeof environmentSettingsSchema>;
 
 /** Body of `PATCH /api/projects/:id/environments/:environmentId/settings`. */
 export const environmentSettingsPatchSchema = z.object({
