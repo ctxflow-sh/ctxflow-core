@@ -1,3 +1,4 @@
+import { createError } from "h3";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { catalogQuerySchema } from "#shared/catalog";

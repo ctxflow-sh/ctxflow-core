@@ -1,3 +1,4 @@
+import { useDb } from "../../utils/db";
 import { licenseStatusReducedSchema } from "#shared/license";
 import type { ORPCErrorConstructorMap } from "@orpc/server";
 import type { licenseCallErrors } from "#shared/contract/license";

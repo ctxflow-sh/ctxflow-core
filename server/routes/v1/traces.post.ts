@@ -1,3 +1,15 @@
+import {
+  defineEventHandler,
+  getRequestHeader,
+  setResponseHeader,
+  setResponseStatus,
+} from "h3";
+import { readLimitedBody } from "../../utils/read-limited-body";
+import {
+  recordApiKeyRejection,
+  resolveBearerKey,
+  touchApiKey,
+} from "../../utils/api-key";
 import { nextUtcMonthStart, retryAfterSeconds } from "#shared/limits";
 import type { H3Event } from "h3";
 import { promisify } from "node:util";

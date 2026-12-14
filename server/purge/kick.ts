@@ -1,3 +1,4 @@
+import { runTask } from "nitropack/runtime";
 import { log } from "../log";
 import { background } from "../utils/request-scope";
 

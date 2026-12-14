@@ -1,5 +1,5 @@
 import { SmartCoercionPlugin } from "@orpc/json-schema";
-import { isError } from "h3";
+import { isError, getRequestURL } from "h3";
 import { ORPCError, ValidationError, isDefinedError } from "@orpc/server";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";

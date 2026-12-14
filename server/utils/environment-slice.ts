@@ -1,3 +1,4 @@
+import { withEnvironment } from "./tenant";
 import type { MetricsQuery } from "#shared/metrics";
 import { requireAgent } from "../analytics/slice";
 import type { LedgerContext } from "../ledger";

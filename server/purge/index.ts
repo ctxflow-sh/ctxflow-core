@@ -6,6 +6,7 @@
  * (`./sweep.ts`) deletes the data once the grace period has passed. `restoreDeleted` undoes it
  * with `ctxflow_cancel_deletion` while the purge has not started.
  */
+import { createError } from "h3";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {

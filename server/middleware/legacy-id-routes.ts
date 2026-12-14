@@ -1,3 +1,12 @@
+import {
+  createError,
+  defineEventHandler,
+  getRequestURL,
+  isError,
+  sendRedirect,
+} from "h3";
+import { requirePermission } from "../utils/require-permission";
+import { withEnvironment } from "../utils/tenant";
 import { turnRefsOfTrace } from "../analytics/refs";
 import type { TenantContext } from "../utils/require-permission";
 

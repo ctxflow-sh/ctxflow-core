@@ -1,3 +1,5 @@
+import { getRequestURL } from "h3";
+import { useDb } from "../../utils/db";
 import { sql } from "drizzle-orm";
 import { enabledSocialProviders } from "../../auth";
 import { activeFeatures } from "../../entitlements/catalog";

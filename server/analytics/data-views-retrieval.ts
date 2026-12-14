@@ -5,6 +5,7 @@
  * (`span_document` of the tool spans of the range): no table and no cache. Ids, versions and counts only, never content. Pure function of the database: the
  * caller opens the tenant transaction (`withTenant`, with the project).
  */
+import { createError } from "h3";
 import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import {

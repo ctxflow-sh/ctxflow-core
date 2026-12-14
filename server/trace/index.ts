@@ -1,3 +1,4 @@
+import { withEnvironment } from "../utils/tenant";
 import { sql } from "drizzle-orm";
 import type { LedgerContext } from "../ledger";
 import type { TenantContext } from "../utils/require-permission";

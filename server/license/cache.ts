@@ -1,3 +1,4 @@
+import { useDb } from "../utils/db";
 import { envSeconds } from "../utils/env";
 import type { CertPayload, LicenseStatus } from "#shared/license";
 import { activeKeyring } from "./keyring";

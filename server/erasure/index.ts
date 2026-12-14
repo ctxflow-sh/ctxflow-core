@@ -20,6 +20,7 @@
  * cancel brings everything back: the projection writes the `span` rows of the traces again from
  * the ledger. The tombstone, the text delete and `done` come after the grace period (`sweep.ts`).
  */
+import { createError } from "h3";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { graceEnd } from "#shared/purge";
 import {

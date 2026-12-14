@@ -1,3 +1,4 @@
+import { defineTask } from "nitropack/runtime";
 import { log } from "../../log";
 import { sweepExpiredText } from "../../text/sweep";
 import { isWorkers, runInScope } from "../../utils/request-scope";

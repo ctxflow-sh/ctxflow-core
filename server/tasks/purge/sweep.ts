@@ -1,3 +1,4 @@
+import { defineTask } from "nitropack/runtime";
 import { sweepErasures } from "../../erasure/sweep";
 import { log } from "../../log";
 import { purgeDeleted } from "../../purge/sweep";

@@ -1,3 +1,4 @@
+import { createError } from "h3";
 import { eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { AgentRef } from "#shared/agent-read";

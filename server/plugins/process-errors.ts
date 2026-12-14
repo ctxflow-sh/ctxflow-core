@@ -1,3 +1,5 @@
+import { defineNitroPlugin } from "nitropack/runtime";
+import { getRequestURL } from "h3";
 import { log } from "../log";
 import { isWorkers } from "../utils/request-scope";
 

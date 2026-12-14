@@ -23,6 +23,7 @@
  * - the call has no `turnSeq` (the turn is named by `turnRef`);
  * - the user of a call is read from the marks of the same window (aggregates) or trace (a page).
  */
+import { createError } from "h3";
 import { z } from "zod";
 import { and, desc, sql, type SQL } from "drizzle-orm";
 import { ACCESS_VALUES, type OperationAccess } from "#shared/operation-access";

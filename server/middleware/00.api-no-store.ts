@@ -1,3 +1,5 @@
+import { defineEventHandler, getRequestURL, setResponseHeader } from "h3";
+
 /**
  * Every response under `/api` (oRPC, Better Auth, the h3 routes kept there, error envelopes) is
  * per-tenant and authenticated, so no CDN, proxy or browser cache may store it. The header is set

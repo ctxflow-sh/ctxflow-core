@@ -1,3 +1,4 @@
+import { createError, defineEventHandler, setResponseHeader } from "h3";
 import { readFile } from "node:fs/promises";
 
 /** Where the self-hosted image keeps the notices generated at build time (scripts/third-party-notices.ts). */

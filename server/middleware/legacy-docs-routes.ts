@@ -1,3 +1,4 @@
+import { defineEventHandler, getRequestURL, sendRedirect } from "h3";
 import { LEGACY_DOCS_REDIRECTS } from "#shared/docs";
 
 /**

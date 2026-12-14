@@ -1,3 +1,4 @@
+import { defineNitroPlugin } from "nitropack/runtime";
 import { databaseUrl } from "../utils/db";
 import { isWorkers } from "../utils/request-scope";
 

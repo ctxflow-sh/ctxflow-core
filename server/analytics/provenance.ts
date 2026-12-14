@@ -6,6 +6,7 @@
  * no recursive query: the walk is a loop of bounded reads. Every read pins the chain key. Holds no
  * content: ids, versions, declared names, counts and states.
  */
+import { createError } from "h3";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {

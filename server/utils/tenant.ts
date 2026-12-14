@@ -1,3 +1,5 @@
+import { createError } from "h3";
+import { useDb } from "./db";
 import { and, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";

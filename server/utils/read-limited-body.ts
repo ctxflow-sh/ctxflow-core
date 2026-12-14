@@ -1,3 +1,4 @@
+import { getRequestHeader, readRawBody } from "h3";
 import type { H3Event } from "h3";
 import { isWorkers } from "./request-scope";
 

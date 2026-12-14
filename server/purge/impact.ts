@@ -4,6 +4,7 @@
  * chain heads (`seq` is the number of ledger events), not from counting ledger rows, so the figure
  * is approximate (it also counts the deduplicated resource and scope events).
  */
+import { createError } from "h3";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { countByRole } from "#shared/access";

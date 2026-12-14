@@ -1,3 +1,4 @@
+import { defineNitroPlugin } from "nitropack/runtime";
 import { installEnvCert } from "../license/service";
 import { startEnvActivation } from "../license/lifecycle";
 import { isWorkers } from "../utils/request-scope";

@@ -10,6 +10,7 @@
  * - `stale_context`: a retrieved item whose source was deleted or changed (C6 stale).
  * Pure function of the database: the caller opens the tenant transaction.
  */
+import { createError } from "h3";
 import { sql, type SQL } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { MAX_ITEMS_PER_CALL, type OmissionCounts } from "#shared/agent-read";

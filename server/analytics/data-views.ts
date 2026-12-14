@@ -9,6 +9,7 @@
  * An event is inside the range when `from <= observed_at < to`. A chunk is live at T when its
  * last event before T is not a delete.
  */
+import { createError } from "h3";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { SignalId } from "#shared/capabilities";

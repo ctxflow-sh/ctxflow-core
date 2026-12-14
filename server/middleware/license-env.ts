@@ -1,3 +1,4 @@
+import { defineEventHandler } from "h3";
 import { installEnvCert } from "../license/service";
 import { startEnvActivation } from "../license/lifecycle";
 import { background, isWorkers } from "../utils/request-scope";

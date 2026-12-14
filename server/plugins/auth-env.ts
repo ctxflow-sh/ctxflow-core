@@ -1,3 +1,4 @@
+import { defineNitroPlugin } from "nitropack/runtime";
 import { assertAuthEnv, assertBaseUrl } from "../auth";
 import { assertMailEnv } from "../mail";
 

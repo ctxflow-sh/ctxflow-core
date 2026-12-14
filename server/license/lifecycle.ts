@@ -1,3 +1,4 @@
+import { useDb } from "../utils/db";
 import { eq, sql } from "drizzle-orm";
 import {
   RENEW_INTERVAL_SECONDS,

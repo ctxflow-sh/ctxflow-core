@@ -1,3 +1,4 @@
+import { defineTask } from "nitropack/runtime";
 import { log } from "../../log";
 import { sweepLedgerRetention } from "../../retention/ledger";
 import { isWorkers, runInScope } from "../../utils/request-scope";

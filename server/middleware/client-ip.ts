@@ -1,3 +1,4 @@
+import { defineEventHandler, getRequestHeader, getRequestIP } from "h3";
 import { resolveClientIp } from "../auth/client-ip";
 
 /**

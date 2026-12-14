@@ -1,3 +1,4 @@
+import { createError } from "h3";
 import type { CertRejection } from "#shared/license";
 
 /** The HTTP error of an org cert that was refused: 409 when it is older than what is stored, else 400, with the code in `data.reason`. */

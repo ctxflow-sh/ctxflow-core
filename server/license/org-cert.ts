@@ -1,3 +1,4 @@
+import type { useDb } from "../utils/db";
 import { eq, sql } from "drizzle-orm";
 import type { CertRejection } from "#shared/license";
 import { dropOrgCertCache } from "../entitlements/source";

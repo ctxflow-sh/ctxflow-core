@@ -1,3 +1,4 @@
+import { createError } from "h3";
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";

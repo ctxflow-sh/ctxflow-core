@@ -1,3 +1,4 @@
+import { withEnvironment } from "../../utils/tenant";
 import { and, eq, sql } from "drizzle-orm";
 import type { AgentRef } from "#shared/agent-read";
 import { buildCapabilities } from "#shared/signal-capabilities";

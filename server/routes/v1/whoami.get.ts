@@ -1,3 +1,9 @@
+import {
+  defineEventHandler,
+  getRequestHeader,
+  setResponseHeader,
+  setResponseStatus,
+} from "h3";
 import { log } from "../../log";
 import { resolveBearerKey } from "../../utils/api-key";
 import { readWhoami } from "../../utils/whoami";

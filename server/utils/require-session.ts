@@ -1,3 +1,5 @@
+import { createError } from "h3";
+import { useAuth } from "./auth";
 import type { H3Event } from "h3";
 import type { Auth } from "../auth";
 

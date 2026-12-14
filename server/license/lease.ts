@@ -1,3 +1,4 @@
+import type { useDb } from "../utils/db";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { instance } from "../db/schema";
 import { log } from "../log";

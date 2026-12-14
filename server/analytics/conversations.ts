@@ -5,6 +5,7 @@
  * keyset is the order, so a cursor stays valid with the same filters. Pure function of the
  * database: the caller opens the tenant transaction.
  */
+import { createError } from "h3";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {

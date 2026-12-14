@@ -9,6 +9,7 @@
  * spans: the first needs the operation views of the tool reads, the second the order of a
  * conversation. Both are null.
  */
+import { createError } from "h3";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {

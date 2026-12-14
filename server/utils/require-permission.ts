@@ -1,3 +1,5 @@
+import { createError } from "h3";
+import { useDb } from "./db";
 import { and, eq, sql } from "drizzle-orm";
 import type { H3Event } from "h3";
 import {

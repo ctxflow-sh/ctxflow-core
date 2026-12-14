@@ -1,3 +1,11 @@
+import { useStorage } from "nitropack/runtime";
+import {
+  createError,
+  defineEventHandler,
+  getRequestHeader,
+  setResponseHeader,
+} from "h3";
+
 /** Paths that belong to the server: their errors stay JSON or OTLP, never the app shell. */
 const SERVER_PREFIX = /^\/(api|v1)(\/|$)/;
 

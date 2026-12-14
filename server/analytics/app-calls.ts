@@ -13,6 +13,7 @@
  * groups of HTTP calls folded under a model or MCP call are no longer listed apart: they are the
  * transport of the call in the rows); a duplicated call is not merged.
  */
+import { createError } from "h3";
 import { and, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {

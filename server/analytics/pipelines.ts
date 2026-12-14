@@ -5,6 +5,7 @@
  * (the page of runs of a window, then the carriers of those runs) and computing after. Holds no
  * content. Every query pins the chain key.
  */
+import { createError } from "h3";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { TurnStepContext } from "#shared/agent-read";
