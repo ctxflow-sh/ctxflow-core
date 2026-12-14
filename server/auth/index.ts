@@ -23,11 +23,27 @@ import { assertMemberChangeAllowed, MEMBER_ENDPOINTS } from "./member-guard";
 import { assertMemberRoom } from "./member-limit";
 import { sendMagicLink } from "./send-magic-link";
 import { sendDeleteAccount } from "./send-delete-account";
+import { DomainError } from "../errors";
 import {
   accountOrganizations,
-  assertAccountDeletable,
   prepareAccountDelete,
-} from "../purge/account";
+} from "../purge/purge.service";
+import { assertAccountDeletable } from "../purge/purge.rules";
+
+/**
+ * The account delete flow raises a `DomainError` (CONFLICT: sole owner of an organization); Better
+ * Auth answers with its own error, so this turns it at the Better Auth boundary, with the same message.
+ */
+async function asApiError<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof DomainError && error.code === "CONFLICT") {
+      throw new APIError("CONFLICT", { message: error.message });
+    }
+    throw error;
+  }
+}
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
 const SOCIAL_PROVIDERS = {
@@ -217,7 +233,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
           sendDeleteAccount({ email: user.email, url }),
         // 409 when the user is the only owner of an organization with other members; the
         // organizations they are alone in are deleted first (purge, grace period).
-        beforeDelete: (user) => prepareAccountDelete(db, user.id),
+        beforeDelete: (user) => asApiError(() => prepareAccountDelete(user.id)),
       },
     },
     hooks: {
@@ -226,8 +242,10 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         if (ctx.path === "/delete-user") {
           const current = await getSessionFromCtx(ctx);
           if (current) {
-            assertAccountDeletable(
-              await accountOrganizations(db, current.user.id),
+            await asApiError(async () =>
+              assertAccountDeletable(
+                await accountOrganizations(current.user.id),
+              ),
             );
           }
           return;

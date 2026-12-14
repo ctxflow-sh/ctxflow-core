@@ -11,7 +11,7 @@ import { apiKeySummaryColumns } from "../api-keys/api-keys.repo";
 import { apiKey, environment } from "../db/schema";
 import { conflict } from "../errors";
 import { mergeStored, type IgnoredTally } from "../ingest/ignored";
-import { deleteImpact as readDeleteImpact } from "../purge/impact";
+import { deleteImpact as readDeleteImpact } from "../purge/purge.repo";
 import { isUniqueViolation } from "../utils/db-errors";
 import { useDb } from "../utils/db";
 import {
@@ -129,7 +129,7 @@ export async function updateSettings(
 
 /** What deleting the environment would remove (read-only; see `purge/impact`). */
 export function deleteImpact(uow: Tx, scope: EnvironmentScope) {
-  return readDeleteImpact(dbOf(uow), "environment", scope);
+  return readDeleteImpact(uow, "environment", scope);
 }
 
 /** An environment with its ingest status. */

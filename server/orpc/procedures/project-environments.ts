@@ -31,9 +31,13 @@ import {
   listPendingErasures,
   requestErasure,
   searchEndUser,
-} from "../../erasure";
-import { markDeleted, purgeNow, restoreDeleted } from "../../purge";
-import { pendingImpactIn } from "../../purge/impact";
+} from "../../erasure/erasure.service";
+import {
+  markDeleted,
+  pendingImpactIn,
+  purgeNow,
+  restoreDeleted,
+} from "../../purge/purge.service";
 
 /** The stored environment row as the contract returns it: ISO times, and the jsonb read as an object. */
 function toEnvironmentDto(row: EnvironmentRow) {

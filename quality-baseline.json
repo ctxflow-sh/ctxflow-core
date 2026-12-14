@@ -4,7 +4,7 @@
     "jscpd/clones": 3,
     "jscpd/duplicatedLinesPct": 0.02,
     "docs/excess": 0,
-    "layers/legacyFiles": 34,
+    "layers/legacyFiles": 22,
     "audit/highOrCritical": 0
   },
   "advisories": []

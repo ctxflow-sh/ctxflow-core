@@ -5,7 +5,7 @@ import { environment, organization, project } from "../db/schema";
 import { conflict } from "../errors";
 import type { Entitlements } from "../entitlements/resolve";
 import { serializeByLimit } from "../limits/limits.repo";
-import { deleteImpact } from "../purge/impact";
+import { deleteImpact } from "../purge/purge.repo";
 import { isUniqueViolation } from "../utils/db-errors";
 import { dbOf, type Tx } from "../utils/tenant";
 
@@ -174,5 +174,5 @@ export function projectDeleteImpact(
   uow: Tx,
   ids: PurgeIds["project"],
 ): Promise<DeleteImpact> {
-  return deleteImpact(dbOf(uow), "project", ids);
+  return deleteImpact(uow, "project", ids);
 }

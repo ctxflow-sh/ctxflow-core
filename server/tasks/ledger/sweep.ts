@@ -1,6 +1,6 @@
 import { defineTask } from "nitropack/runtime";
 import { log } from "../../log";
-import { sweepLedgerRetention } from "../../retention/ledger";
+import { sweepLedgerRetention } from "../../retention/retention.service";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
 /** Scheduled sweep (see `nitro.scheduledTasks`): applies the ledger retention of each environment. */

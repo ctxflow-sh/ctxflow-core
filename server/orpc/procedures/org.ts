@@ -1,5 +1,5 @@
 import { useDb } from "../../utils/db";
-import { withTenant, dbOf } from "../../utils/tenant";
+import { withTenant } from "../../utils/tenant";
 import { and, eq, gt, or, sql } from "drizzle-orm";
 import {
   invitation,
@@ -7,20 +7,20 @@ import {
   organization,
   session as sessionTable,
 } from "../../db/schema";
-import { listPendingDeletions } from "../../purge";
-import { accountOrganizations } from "../../purge/account";
 import {
-  deleteImpact,
-  membersByRole,
-  pendingInvitationCount,
-} from "../../purge/impact";
-import {
+  accountOrganizations,
   deleteOrganization,
+  listPendingDeletions,
   listPendingOrganizations,
   pendingOrganizationImpact,
   purgeOrganizationNow,
   restoreOrganization,
-} from "../../purge/organization";
+} from "../../purge/purge.service";
+import {
+  deleteImpact,
+  membersByRole,
+  pendingInvitationCount,
+} from "../../purge/purge.repo";
 import { requireSession } from "../../http/require-session";
 import { toDeleteResult } from "#shared/purge";
 import type { DeleteImpact } from "#shared/purge";
@@ -60,7 +60,7 @@ export const orgRouter = {
       .use(session())
       .handler(async ({ context }) => {
         const { user } = context.auth;
-        const found = await accountOrganizations(useDb(), user.id);
+        const found = await accountOrganizations(user.id);
         const total: DeleteImpact = {
           projects: 0,
           environments: 0,
@@ -72,10 +72,7 @@ export const orgRouter = {
         for (const org of found.alone) {
           const impact = await withTenant(
             { tenantId: org.id },
-            (uow) => {
-              const tx = dbOf(uow);
-              return deleteImpact(tx, "organization", { tenantId: org.id });
-            },
+            (uow) => deleteImpact(uow, "organization", { tenantId: org.id }),
             { snapshot: true },
           );
           total.projects = (total.projects ?? 0) + (impact.projects ?? 0);
@@ -105,9 +102,7 @@ export const orgRouter = {
   deleted: {
     list: os.org.deleted.list
       .use(session())
-      .handler(({ context }) =>
-        listPendingOrganizations(useDb(), context.auth.user.id),
-      ),
+      .handler(({ context }) => listPendingOrganizations(context.auth.user.id)),
     projects: os.org.deleted.projects
       .use(permission({ project: ["delete"] }))
       .handler(({ context }) =>
@@ -121,19 +116,13 @@ export const orgRouter = {
         const ctx = context.tenant;
         return withTenant(
           ctx,
-          async (uow) => {
-            const tx = dbOf(uow);
-            return {
-              ...(await deleteImpact(tx, "organization", {
-                tenantId: ctx.tenantId,
-              })),
-              membersLosingAccess: await membersByRole(tx, ctx.tenantId),
-              pendingInvitations: await pendingInvitationCount(
-                tx,
-                ctx.tenantId,
-              ),
-            };
-          },
+          async (uow) => ({
+            ...(await deleteImpact(uow, "organization", {
+              tenantId: ctx.tenantId,
+            })),
+            membersLosingAccess: await membersByRole(uow, ctx.tenantId),
+            pendingInvitations: await pendingInvitationCount(uow, ctx.tenantId),
+          }),
           { snapshot: true },
         );
       }),
@@ -143,11 +132,7 @@ export const orgRouter = {
       .use(session())
       .handler(({ input, context, errors }) =>
         viaH3(errors, () =>
-          pendingOrganizationImpact(
-            useDb(),
-            input.organizationId,
-            context.auth.user.id,
-          ),
+          pendingOrganizationImpact(input.organizationId, context.auth.user.id),
         ),
       ),
   },
@@ -158,7 +143,7 @@ export const orgRouter = {
       const db = useDb();
       // 404 when the organization is already marked deleted (double submit, race).
       const { purgeAfter } = await viaH3(errors, () =>
-        deleteOrganization(db, ctx.tenantId, ctx.userId),
+        deleteOrganization(ctx.tenantId, ctx.userId),
       );
       // `deleteOrganization` already moved this session (and every other member's) on.
       const { session: current } = await viaH3(errors, () =>
@@ -178,11 +163,7 @@ export const orgRouter = {
     .handler(async ({ input, context, errors }) => {
       // A deleted organization is never the active one; the database checks that the user is an owner.
       await viaH3(errors, () =>
-        restoreOrganization(
-          useDb(),
-          input.organizationId,
-          context.auth.user.id,
-        ),
+        restoreOrganization(input.organizationId, context.auth.user.id),
       );
       return { restored: true } as const;
     }),
@@ -191,11 +172,7 @@ export const orgRouter = {
     .handler(async ({ input, context, errors }) => {
       // A deleted organization is never the active one; the database checks that the user is an owner.
       await viaH3(errors, () =>
-        purgeOrganizationNow(
-          useDb(),
-          input.organizationId,
-          context.auth.user.id,
-        ),
+        purgeOrganizationNow(input.organizationId, context.auth.user.id),
       );
       return { purging: true } as const;
     }),
