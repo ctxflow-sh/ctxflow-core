@@ -1,13 +1,8 @@
-import {
-  createError,
-  defineEventHandler,
-  getRouterParam,
-  setResponseHeader,
-  toWebRequest,
-} from "h3";
+import { defineEventHandler, toWebRequest } from "h3";
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import { useAuth } from "../../../http/auth";
 import { oauthEnabled } from "../../../http/oauth-token";
+import { wellKnownNotFound, wellKnownPath } from "../../../http/well-known";
 
 /**
  * Authorization server metadata (RFC 8414), written by the plugin from the live configuration: the
@@ -17,13 +12,9 @@ import { oauthEnabled } from "../../../http/oauth-token";
  * 404 when OAuth is off (`CTXFLOW_OAUTH=off`).
  */
 export default defineEventHandler(async (event) => {
-  if (event.method !== "GET" && event.method !== "HEAD") {
-    setResponseHeader(event, "allow", "GET, HEAD");
-    throw createError({ statusCode: 405, statusMessage: "Method Not Allowed" });
-  }
-  const path = (getRouterParam(event, "path") ?? "").replace(/\/+$/, "");
-  if ((path !== "" && path !== "api/auth") || !oauthEnabled()) {
-    throw createError({ statusCode: 404, statusMessage: "Not Found" });
+  const path = wellKnownPath(event);
+  if (!oauthEnabled() || (path !== "" && path !== "api/auth")) {
+    return wellKnownNotFound();
   }
   return oauthProviderAuthServerMetadata(useAuth())(toWebRequest(event));
 });

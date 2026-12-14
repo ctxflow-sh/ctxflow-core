@@ -9,6 +9,7 @@ import {
   PERSONAL_TOKEN_MAX_DAYS,
   SERVICE_KEY_MAX_DAYS_LIMIT,
 } from "#shared/credentials";
+import { stripTrailingSlashes } from "#shared/oauth";
 import { organizationNameSchema } from "#shared/tenancy";
 import { oauthIdentity, parseOAuthEnv } from "../oauth/oauth.rules";
 import {
@@ -90,9 +91,8 @@ const API_KEY_COMMON = {
 
 /** The public URL of the app (`BETTER_AUTH_URL`); the dev server may run without it. */
 export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  return (env.BETTER_AUTH_URL?.trim() || "http://localhost:3000").replace(
-    /\/+$/,
-    "",
+  return stripTrailingSlashes(
+    env.BETTER_AUTH_URL?.trim() || "http://localhost:3000",
   );
 }
 

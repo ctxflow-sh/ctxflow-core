@@ -1,7 +1,7 @@
-import type { OAuthClientOrigin } from "#shared/oauth";
+import { stripTrailingSlashes, type OAuthClientOrigin } from "#shared/oauth";
 
 /** Public hosts that may receive the redirect of a dynamically registered client, unless the operator sets the list. */
-export const DEFAULT_DCR_REDIRECT_HOSTS = [
+const DEFAULT_DCR_REDIRECT_HOSTS = [
   "claude.ai",
   "chatgpt.com",
   "www.cursor.com",
@@ -16,7 +16,7 @@ export const DCR_MAX_PER_HOUR = 100;
 export const DCR_MAX_CLIENTS = 5_000;
 
 /** Days a client that registered itself (CIMD or DCR) may go without a consent or a token before the sweep deletes it. */
-export const DEFAULT_CLIENT_IDLE_DAYS = 30;
+const DEFAULT_CLIENT_IDLE_DAYS = 30;
 
 /** What the operator switched on, from the environment. */
 export interface OAuthConfig {
@@ -106,7 +106,7 @@ export interface OAuthIdentity {
 
 /** The issuer and the resources of an instance, from its public URL (`BETTER_AUTH_URL`). */
 export function oauthIdentity(baseUrl: string): OAuthIdentity {
-  const base = baseUrl.replace(/\/+$/, "");
+  const base = stripTrailingSlashes(baseUrl);
   return {
     issuer: `${base}/api/auth`,
     mcpResource: `${base}/api/v1/mcp`,
@@ -121,7 +121,7 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  * own machine on any port (RFC 8252 section 7.3), or `https` to a host of the allowlist on the
  * default port. No credentials, no fragment, nothing else (a custom scheme is not accepted).
  */
-export function isAllowedDcrRedirect(
+function isAllowedDcrRedirect(
   uri: string,
   httpsHosts: readonly string[],
 ): boolean {

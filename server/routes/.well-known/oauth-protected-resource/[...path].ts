@@ -1,11 +1,7 @@
-import {
-  createError,
-  defineEventHandler,
-  getRouterParam,
-  setResponseHeader,
-} from "h3";
+import { defineEventHandler, setResponseHeader } from "h3";
 import { OAUTH_SCOPE_API } from "#shared/oauth";
 import { currentOAuthIdentity, oauthEnabled } from "../../../http/oauth-token";
+import { wellKnownNotFound, wellKnownPath } from "../../../http/well-known";
 
 /**
  * Protected resource metadata (RFC 9728): `/.well-known/oauth-protected-resource/<path of the
@@ -15,21 +11,15 @@ import { currentOAuthIdentity, oauthEnabled } from "../../../http/oauth-token";
  * token. 404 when OAuth is off (`CTXFLOW_OAUTH=off`).
  */
 export default defineEventHandler((event) => {
-  if (event.method !== "GET" && event.method !== "HEAD") {
-    setResponseHeader(event, "allow", "GET, HEAD");
-    throw createError({ statusCode: 405, statusMessage: "Method Not Allowed" });
-  }
-  const path = (getRouterParam(event, "path") ?? "").replace(/\/+$/, "");
+  const path = wellKnownPath(event);
   const { issuer, mcpResource, apiResource } = currentOAuthIdentity();
-  const resource =
-    path === "" || path === "api/v1/mcp"
-      ? mcpResource
-      : path === "api/v1"
-        ? apiResource
-        : undefined;
-  if (resource === undefined || !oauthEnabled()) {
-    throw createError({ statusCode: 404, statusMessage: "Not Found" });
-  }
+  const resources = new Map([
+    ["", mcpResource],
+    ["api/v1/mcp", mcpResource],
+    ["api/v1", apiResource],
+  ]);
+  const resource = resources.get(path);
+  if (!oauthEnabled() || resource === undefined) return wellKnownNotFound();
   setResponseHeader(event, "cache-control", "public, max-age=300");
   return {
     resource,

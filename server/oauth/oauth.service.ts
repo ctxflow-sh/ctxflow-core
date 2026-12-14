@@ -1,6 +1,6 @@
-import { parseOrgRole } from "#shared/access";
 import { OAUTH_SCOPE_API } from "#shared/oauth";
 import { findMembership } from "../auth/auth.repo";
+import { resolveMemberContext } from "../credentials/credentials.service";
 import { forbidden, unauthorized } from "../errors";
 import { log } from "../log";
 import { deadlineReached } from "../utils/request-scope";
@@ -38,18 +38,7 @@ export async function resolveOAuthContext(
   if (scopes === undefined || !scopes.includes(OAUTH_SCOPE_API)) {
     throw unauthorized();
   }
-  const membership = await findMembership(claims.userId, claims.organizationId);
-  if (membership === undefined) {
-    throw forbidden("Not a member of the organization of this token");
-  }
-  if (membership.deleted) throw forbidden("This organization was deleted");
-  const role = parseOrgRole(membership.role);
-  if (role === null) throw forbidden();
-  return {
-    actor: { kind: "user", userId: claims.userId },
-    tenantId: claims.organizationId,
-    role,
-  };
+  return resolveMemberContext(claims.userId, claims.organizationId);
 }
 
 /**

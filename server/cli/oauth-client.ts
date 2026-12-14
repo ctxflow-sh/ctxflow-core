@@ -5,7 +5,7 @@
 // is linked to; it must be the public URL the server runs with.
 import { parseArgs } from "node:util";
 import { OAUTH_SCOPES } from "#shared/oauth";
-import { openClientAdmin } from "../oauth/oauth.repo";
+import { openClientAdmin, type ClientAdmin } from "../oauth/oauth.repo";
 import { clientOrigin, oauthIdentity } from "../oauth/oauth.rules";
 
 const USAGE = `usage: pnpm oauth:client <command> [options]
@@ -21,12 +21,10 @@ const USAGE = `usage: pnpm oauth:client <command> [options]
   remove <client_id>
       deletes the client, its consents and its tokens.`;
 
-/** One line for an error that reaches the command line: the driver's message and code, no query. */
+/** One line for an error that reaches the command line: the first line of its message. */
 function describe(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  const cause = error.cause instanceof Error ? error.cause : error;
-  const code = "code" in cause ? ` (${String(cause.code)})` : "";
-  return `${cause.message.split("\n")[0]}${code}`;
+  const message = error instanceof Error ? error.message : String(error);
+  return message.split("\n")[0] ?? message;
 }
 
 /** A redirect URI the plugin will accept at authorize: absolute, no credentials, no fragment. */
@@ -42,102 +40,80 @@ function checkRedirect(uri: string): string | undefined {
   }
 }
 
-async function main(): Promise<number> {
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse();
-  } catch (error) {
-    console.error(`oauth:client: ${describe(error)}\n${USAGE}`);
+/** Parsed command line of `add`. */
+interface AddInput {
+  name: string;
+  redirectUris: string[];
+  base: string;
+  confidential: boolean;
+}
+
+/** What is wrong with the input of `add`, if anything. */
+function addProblem(input: AddInput): string | undefined {
+  if (input.name === "") return "--name is required";
+  if (input.redirectUris.length === 0) {
+    return "at least one --redirect-uri is required";
+  }
+  if (input.base === "") {
+    return "BETTER_AUTH_URL is not set (the public URL of the server)";
+  }
+  return input.redirectUris.map(checkRedirect).find((p) => p !== undefined);
+}
+
+async function addClient(admin: ClientAdmin, input: AddInput): Promise<number> {
+  const problem = addProblem(input);
+  if (problem !== undefined) {
+    console.error(`oauth:client: ${problem}\n${USAGE}`);
     return 1;
   }
-  const { command, rest, values } = parsed;
-  if (values.help === true || command === undefined) {
-    console.log(USAGE);
-    return values.help === true ? 0 : 1;
-  }
-  const url = process.env.CTXFLOW_DATABASE_URL?.trim();
-  if (!url) {
-    console.error(
-      "oauth:client: CTXFLOW_DATABASE_URL is not set (Postgres URL of the ctxflow_app role).",
+  const identity = oauthIdentity(input.base);
+  const created = await admin.add({
+    name: input.name,
+    redirectUris: input.redirectUris,
+    confidential: input.confidential,
+    scopes: OAUTH_SCOPES,
+    resources: [identity.mcpResource, identity.apiResource],
+  });
+  console.log(`client_id      ${created.clientId}`);
+  if (created.clientSecret !== undefined) {
+    console.log(`client_secret  ${created.clientSecret}`);
+    console.log(
+      "Keep the secret now: it is stored hashed and cannot be shown again.",
     );
+  }
+  return 0;
+}
+
+async function listClients(admin: ClientAdmin): Promise<number> {
+  const clients = await admin.list();
+  for (const c of clients) {
+    const state = c.disabled ? "disabled" : "active";
+    console.log(`${c.clientId}\t${clientOrigin(c)}\t${state}\t${c.name ?? ""}`);
+  }
+  console.log(`${clients.length} client(s).`);
+  return 0;
+}
+
+/** `disable` or `remove` of the client `clientId`. */
+async function changeClient(
+  admin: ClientAdmin,
+  command: "disable" | "remove",
+  clientId: string | undefined,
+): Promise<number> {
+  if (clientId === undefined) {
+    console.error(`oauth:client: ${command} needs a client_id\n${USAGE}`);
     return 1;
   }
-  const admin = openClientAdmin(url);
-  try {
-    switch (command) {
-      case "add": {
-        const name = values.name?.trim() ?? "";
-        const redirectUris = values["redirect-uri"] ?? [];
-        const base = process.env.BETTER_AUTH_URL?.trim() ?? "";
-        const problem =
-          name === ""
-            ? "--name is required"
-            : redirectUris.length === 0
-              ? "at least one --redirect-uri is required"
-              : base === ""
-                ? "BETTER_AUTH_URL is not set (the public URL of the server)"
-                : redirectUris.map(checkRedirect).find((p) => p !== undefined);
-        if (problem !== undefined) {
-          console.error(`oauth:client: ${problem}\n${USAGE}`);
-          return 1;
-        }
-        const identity = oauthIdentity(base);
-        const created = await admin.add({
-          name,
-          redirectUris,
-          confidential: values.confidential === true,
-          scopes: OAUTH_SCOPES,
-          resources: [identity.mcpResource, identity.apiResource],
-        });
-        console.log(`client_id      ${created.clientId}`);
-        if (created.clientSecret !== undefined) {
-          console.log(`client_secret  ${created.clientSecret}`);
-          console.log(
-            "Keep the secret now: it is stored hashed and cannot be shown again.",
-          );
-        }
-        return 0;
-      }
-      case "list": {
-        const clients = await admin.list();
-        for (const c of clients) {
-          const kind = clientOrigin(c);
-          const state = c.disabled ? "disabled" : "active";
-          console.log(`${c.clientId}\t${kind}\t${state}\t${c.name ?? ""}`);
-        }
-        console.log(`${clients.length} client(s).`);
-        return 0;
-      }
-      case "disable":
-      case "remove": {
-        const clientId = rest[0];
-        if (clientId === undefined) {
-          console.error(`oauth:client: ${command} needs a client_id\n${USAGE}`);
-          return 1;
-        }
-        const done =
-          command === "disable"
-            ? await admin.setDisabled(clientId, true)
-            : await admin.remove(clientId);
-        if (!done) {
-          console.error(`oauth:client: no client with id ${clientId}`);
-          return 1;
-        }
-        console.log(
-          `${command === "disable" ? "disabled" : "removed"} ${clientId}`,
-        );
-        return 0;
-      }
-      default:
-        console.error(`oauth:client: unknown command "${command}"\n${USAGE}`);
-        return 1;
-    }
-  } catch (error) {
-    console.error(`oauth:client: ${describe(error)}`);
+  const done =
+    command === "disable"
+      ? await admin.setDisabled(clientId, true)
+      : await admin.remove(clientId);
+  if (!done) {
+    console.error(`oauth:client: no client with id ${clientId}`);
     return 1;
-  } finally {
-    await admin.close();
   }
+  console.log(`${command === "disable" ? "disabled" : "removed"} ${clientId}`);
+  return 0;
 }
 
 function parse() {
@@ -152,6 +128,61 @@ function parse() {
   });
   const [command, ...rest] = positionals;
   return { command, rest, values };
+}
+
+/** Runs `command` against the client store. */
+async function dispatch(
+  admin: ClientAdmin,
+  parsed: ReturnType<typeof parse>,
+): Promise<number> {
+  const { command, rest, values } = parsed;
+  switch (command) {
+    case "add":
+      return addClient(admin, {
+        name: values.name?.trim() ?? "",
+        redirectUris: values["redirect-uri"] ?? [],
+        base: process.env.BETTER_AUTH_URL?.trim() ?? "",
+        confidential: values.confidential === true,
+      });
+    case "list":
+      return listClients(admin);
+    case "disable":
+    case "remove":
+      return changeClient(admin, command, rest[0]);
+    default:
+      console.error(`oauth:client: unknown command "${command}"\n${USAGE}`);
+      return 1;
+  }
+}
+
+async function main(): Promise<number> {
+  let parsed: ReturnType<typeof parse>;
+  try {
+    parsed = parse();
+  } catch (error) {
+    console.error(`oauth:client: ${describe(error)}\n${USAGE}`);
+    return 1;
+  }
+  if (parsed.values.help === true || parsed.command === undefined) {
+    console.log(USAGE);
+    return parsed.values.help === true ? 0 : 1;
+  }
+  const url = process.env.CTXFLOW_DATABASE_URL?.trim();
+  if (!url) {
+    console.error(
+      "oauth:client: CTXFLOW_DATABASE_URL is not set (Postgres URL of the ctxflow_app role).",
+    );
+    return 1;
+  }
+  const admin = openClientAdmin(url);
+  try {
+    return await dispatch(admin, parsed);
+  } catch (error) {
+    console.error(`oauth:client: ${describe(error)}`);
+    return 1;
+  } finally {
+    await admin.close();
+  }
 }
 
 process.exitCode = await main();

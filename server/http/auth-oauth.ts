@@ -37,7 +37,7 @@ import { fetchClientMetadataResource } from "./oauth-cimd";
  * `disabledPaths` closes the HTTP router only: `auth.api.*` calls from the server still work. The
  * `/admin/oauth2/*` endpoints and the discovery documents have no HTTP route in the plugin.
  */
-export const OAUTH_DISABLED_PATHS = [
+const OAUTH_DISABLED_PATHS = [
   "/token",
   "/oauth2/create-client",
   "/oauth2/get-client",

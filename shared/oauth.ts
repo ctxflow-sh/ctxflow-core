@@ -4,6 +4,13 @@
  */
 
 /** SPA route of the consent page (and of the choice of the organization): `oauthProvider.consentPage`. */
+/** `value` without the slashes at its end (a loop: a regex on user input can run super-linear). */
+export function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return value.slice(0, end);
+}
+
 export const OAUTH_CONSENT_PATH = "/oauth/consent";
 
 /** Scope that opens `/api/v1` and `/api/v1/mcp`; the role comes from the membership, never from a scope. */
@@ -21,5 +28,4 @@ export const OAUTH_ACCESS_TOKEN_TTL = 15 * 60;
  * - `cli`: an operator created it with `pnpm oauth:client add` ("Registered by your administrator").
  * - `dcr`: it registered itself (RFC 7591), anyone could ("Unverified app").
  */
-export const OAUTH_CLIENT_ORIGINS = ["cimd", "cli", "dcr"] as const;
-export type OAuthClientOrigin = (typeof OAUTH_CLIENT_ORIGINS)[number];
+export type OAuthClientOrigin = "cimd" | "cli" | "dcr";

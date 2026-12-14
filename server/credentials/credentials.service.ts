@@ -215,8 +215,18 @@ export async function resolveCredentialContext(
   }
   const metadata = parsePersonalMetadata(credential.metadata);
   if (metadata === null) throw unauthorized();
-  const userId = credential.referenceId;
-  const tenantId = metadata.organizationId;
+  return resolveMemberContext(credential.referenceId, metadata.organizationId);
+}
+
+/**
+ * The context of `userId` acting in `tenantId`, with the role read now from the membership: 403
+ * when the user is no longer a member or the organization was deleted. Shared by the credentials
+ * that stand for a user (a personal token, an OAuth access token).
+ */
+export async function resolveMemberContext(
+  userId: string,
+  tenantId: string,
+): Promise<TenantContext> {
   const membership = await findMembership(userId, tenantId);
   if (membership === undefined) {
     throw forbidden("Not a member of the organization of this token");

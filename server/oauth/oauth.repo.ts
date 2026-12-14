@@ -202,7 +202,7 @@ export async function deleteIdleSelfRegisteredClients(
 }
 
 /** A client of the CLI listing. */
-export interface ClientRow {
+interface ClientRow {
   clientId: string;
   /** Set for a client discovered by CIMD. */
   clientDiscoveryId: string | null;
@@ -215,7 +215,7 @@ export interface ClientRow {
 }
 
 /** What `oauth:client add` needs to know about the new client. */
-export interface NewClient {
+interface NewClient {
   name: string;
   redirectUris: string[];
   confidential: boolean;
@@ -248,6 +248,7 @@ export interface ClientAdmin {
   close(): Promise<void>;
 }
 
+/** Opens the client administration on its own connection to `url`; the caller closes it. */
 export function openClientAdmin(url: string): ClientAdmin {
   const client = postgres(url, { max: 1, onnotice: () => undefined });
   const db: PostgresJsDatabase<typeof schema> = drizzle(client, { schema });

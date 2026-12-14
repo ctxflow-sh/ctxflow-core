@@ -349,27 +349,37 @@ export const oauthConsent = pgTable(
   ],
 );
 
+/** Id, secret hash, client and session of a token; the token outlives its session. */
+const tokenIdentityColumns = () => ({
+  id: text("id").primaryKey(),
+  token: text("token").notNull().unique(),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+  sessionId: text("session_id").references(() => session.id, {
+    onDelete: "set null",
+  }),
+});
+
+/** What the grant behind a token carried, shared by the access and refresh token tables. */
+const tokenGrantColumns = () => ({
+  authorizationCodeId: text("authorization_code_id"),
+  resources: text("resources").array(),
+  requestedUserInfoClaims: text("requested_user_info_claims").array(),
+});
+
 /** Opaque refresh tokens (hash only), with `offline_access`. */
 export const oauthRefreshToken = pgTable(
   "oauth_refresh_token",
   {
-    id: text("id").primaryKey(),
-    token: text("token").notNull().unique(),
-    clientId: text("client_id")
-      .notNull()
-      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
-    sessionId: text("session_id").references(() => session.id, {
-      onDelete: "set null",
-    }),
+    ...tokenIdentityColumns(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     referenceId: text("reference_id").references(() => organization.id, {
       onDelete: "cascade",
     }),
-    authorizationCodeId: text("authorization_code_id"),
-    resources: text("resources").array(),
-    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    ...tokenGrantColumns(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     revoked: timestamp("revoked", { withTimezone: true }),
@@ -398,19 +408,10 @@ export const oauthRefreshToken = pgTable(
 export const oauthAccessToken = pgTable(
   "oauth_access_token",
   {
-    id: text("id").primaryKey(),
-    token: text("token").notNull().unique(),
-    clientId: text("client_id")
-      .notNull()
-      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
-    sessionId: text("session_id").references(() => session.id, {
-      onDelete: "set null",
-    }),
+    ...tokenIdentityColumns(),
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     referenceId: text("reference_id"),
-    authorizationCodeId: text("authorization_code_id"),
-    resources: text("resources").array(),
-    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    ...tokenGrantColumns(),
     refreshId: text("refresh_id").references(() => oauthRefreshToken.id, {
       onDelete: "cascade",
     }),
