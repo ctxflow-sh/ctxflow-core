@@ -82,7 +82,8 @@ export async function approveConsent(
 export function oauthResumePath(search: string): string | undefined {
   const params = new URLSearchParams(search);
   if (!params.has("sig") || !params.has("client_id")) return undefined;
-  const prompts = (params.get("prompt") ?? "").split(" ");
+  // Read like the server does (split on spaces, trim each token): `login\t` is `login` to it.
+  const prompts = (params.get("prompt") ?? "").split(" ").map((p) => p.trim());
   if (
     params.has("max_age") ||
     prompts.some((p) => p === "login" || p === "create")
@@ -90,4 +91,35 @@ export function oauthResumePath(search: string): string | undefined {
     return undefined;
   }
   return `/api/auth/oauth2/authorize?${params.toString()}`;
+}
+
+const RESUMED_KEY = "ctxflow.oauth.resumed";
+/** Signed requests remembered as resumed; the oldest are dropped. */
+const RESUMED_KEEP = 5;
+
+/**
+ * `oauthResumePath`, once per signed request in this tab: the first call for a `sig` returns the
+ * path and remembers the `sig`, any later call returns undefined. A last defence against a loop
+ * between the login page and the authorization server that the prompt check did not foresee. When
+ * sessionStorage is not usable (private mode) it returns undefined: no resume rather than a loop.
+ */
+export function takeOAuthResume(search: string): string | undefined {
+  const path = oauthResumePath(search);
+  const sig = new URLSearchParams(search).get("sig");
+  if (path === undefined || sig === null) return undefined;
+  try {
+    const raw = sessionStorage.getItem(RESUMED_KEY);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    const seen = Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === "string")
+      : [];
+    if (seen.includes(sig)) return undefined;
+    sessionStorage.setItem(
+      RESUMED_KEY,
+      JSON.stringify([...seen, sig].slice(-RESUMED_KEEP)),
+    );
+    return path;
+  } catch {
+    return undefined;
+  }
 }

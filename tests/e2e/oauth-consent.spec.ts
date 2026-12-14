@@ -101,15 +101,40 @@ test("a user approves an unverified app, sees it in Connected apps and revokes i
   expect(left).toHaveLength(0);
 });
 
-test("a signed-in user sent to /login by a re-authentication prompt does not loop", async ({
-  page,
-  context,
-  seed,
-}) => {
-  const tenant = await seed.emptyTenant("oauth-login-loop");
-  await seed.signIn(context, tenant);
-  await page.goto(
-    "/login?client_id=x&redirect_uri=http%3A%2F%2F127.0.0.1%3A8123%2Fcallback&prompt=login&sig=abc",
-  );
-  await expect(page).toHaveURL(/\/$|\/projects|\/onboarding/);
-});
+/** Where each prompt settles: the server accepts a fresh session for `login`, and sends `login%09` to the app home. */
+for (const prompt of ["login", "login%09"]) {
+  test(`a signed-in user whose app asks for prompt=${prompt} is sent to /login at most once`, async ({
+    page,
+    context,
+    seed,
+    baseURL,
+  }) => {
+    const base = baseURL ?? "";
+    const tenant = await seed.emptyTenant("oauth-login-loop");
+    await seed.signIn(context, tenant);
+    const clientId = await registerClient(base);
+    const logins: string[] = [];
+    // Document requests, not `framenavigated`: the router also reports the page it just loaded.
+    page.on("request", (request) => {
+      if (
+        request.isNavigationRequest() &&
+        new URL(request.url()).pathname === "/login"
+      ) {
+        logins.push(request.url());
+      }
+    });
+
+    // The raw suffix keeps `%09` encoded, as an app would send it.
+    await page.goto(`${authorizeUrl(base, clientId)}&prompt=${prompt}`);
+    await expect(page).not.toHaveURL(/\/login/);
+    // Settled: nothing navigates again.
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(1500);
+    expect(new URL(page.url()).pathname).toBe(
+      prompt === "login"
+        ? "/oauth/consent"
+        : `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,
+    );
+    expect(logins.length).toBeLessThanOrEqual(1);
+  });
+}

@@ -1,6 +1,6 @@
 import type { RouteLocationNormalized, RouteLocationRaw } from "vue-router";
 import { loadSession } from "@/composables/useSession";
-import { oauthResumePath } from "@/lib/oauth-consent";
+import { takeOAuthResume } from "@/lib/oauth-consent";
 import { safeNext } from "@/lib/safe-next";
 
 const PUBLIC_PATHS = new Set(["/login"]);
@@ -20,7 +20,7 @@ export async function authGuard(
   if (PUBLIC_PATHS.has(to.path)) {
     if (!signedIn) return undefined;
     // An app sent the user to sign in again (prompt=login, select_account, max_age): resume its request.
-    const resume = oauthResumePath(to.fullPath.split("?")[1] ?? "");
+    const resume = takeOAuthResume(to.fullPath.split("?")[1] ?? "");
     if (resume !== undefined) {
       location.assign(resume);
       return false;
