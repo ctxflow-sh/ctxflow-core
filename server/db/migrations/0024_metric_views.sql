@@ -1,4 +1,4 @@
--- Usage analytics views (M07 T6, core-architecture P8: numerator and denominator, never only a
+-- Usage analytics views (numerator and denominator, never only a
 -- percentage). One row per turn and metric, from the derived tables only (never the ledger), so a
 -- reader sums `numerator` and `denominator` over any slice: environment, time range (`occurred_at`),
 -- agent (`agent_id`). Rows with a zero denominator are not emitted: a turn that has nothing to

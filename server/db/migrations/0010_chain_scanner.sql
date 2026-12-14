@@ -1,4 +1,4 @@
--- Normalizer work across tenants (M06): the sweep lists the chains whose ledger head is ahead of
+-- Normalizer work across tenants: the sweep lists the chains whose ledger head is ahead of
 -- their cursor, and operators list the blocked ones, without walking every tenant and project
 -- through RLS. Same pattern as ctxflow_resolve_api_key (0004): the owner is NOSUPERUSER, so a
 -- SECURITY DEFINER function it owns would still obey FORCE RLS. The functions are owned by

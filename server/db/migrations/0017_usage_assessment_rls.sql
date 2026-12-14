@@ -1,5 +1,5 @@
--- Usage assessment: row-level security (M07 T5). Runs as the owner role.
--- Derived table (rebuilt from the evidence ledger, P6), like the canonical agent tables of 0008:
+-- Usage assessment: row-level security. Runs as the owner role.
+-- Derived table (rebuilt from the evidence ledger), like the canonical agent tables of 0008:
 -- the app role keeps SELECT, INSERT, UPDATE and DELETE (default privileges of 0002); tenant AND
 -- project must both be set (fail closed).
 ALTER TABLE "usage_assessment" ENABLE ROW LEVEL SECURITY;

@@ -1,4 +1,4 @@
--- Keyed values (ADR-014, edge d378030): a value derived with the customer key leaves as
+-- Keyed values: a value derived with the customer key leaves as
 -- `k:<key id>:<hex>`; a plain sha256 has no prefix. Two hashes in different formats (plain and
 -- keyed, or keyed with two key ids) say nothing about each other: they are NOT comparable, never
 -- a mismatch. `hash_scheme` names the format (`''` plain, the key id when keyed) and
@@ -638,7 +638,7 @@ CROSS JOIN LATERAL (
   ) d
 ) m
 -- Only what an observer saw: the pipeline reads a source when it runs, not when it changed, so
--- source-to-index lag cannot be measured from it (ADR-013), and it is not approximated.
+-- source-to-index lag cannot be measured from it, and it is not approximated.
 WHERE NOT s.resync AND s.origin = 'observer';
 --> statement-breakpoint
 -- Guard: the functions are SECURITY INVOKER and only the app role may run them; the views keep

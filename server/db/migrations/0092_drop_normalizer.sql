@@ -42,7 +42,7 @@ DROP FUNCTION IF EXISTS item_event_kind(text) CASCADE;--> statement-breakpoint
 DROP FUNCTION IF EXISTS bound_key(text) CASCADE;--> statement-breakpoint
 -- The chain scanner functions belong to ctxflow_chain_scanner (0010, 0019, 0075). The owner role holds that
 -- role with SET but without INHERIT, so only the function owner can drop them where the schema has another
--- owner (Neon): drop them as that role.
+-- owner (a managed Postgres): drop them as that role.
 SET LOCAL ROLE ctxflow_chain_scanner;--> statement-breakpoint
 DROP FUNCTION IF EXISTS ctxflow_pending_chains(integer) CASCADE;--> statement-breakpoint
 DROP FUNCTION IF EXISTS ctxflow_stale_chains(text,integer) CASCADE;--> statement-breakpoint

@@ -1,4 +1,4 @@
--- A `record` source event stores the data source and the record id it names (6-2 review): `source_id` is
+-- A `record` source event stores the data source and the record id it names: `source_id` is
 -- `<source>/<id>` and both parts may hold a `/`, so the pair cannot be told apart by splitting it. Rows
 -- written before this get the split at the last `/` as a stop-gap; the replay of the chain (new `ctxflow`
 -- adapter version) deletes and rewrites them with the declared pair. App traffic (calls with no turn) gets

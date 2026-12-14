@@ -1,4 +1,4 @@
--- 7-4 AC15: `step_superseded` evaluated per failed step instead of over the whole environment.
+-- `step_superseded` evaluated per failed step instead of over the whole environment.
 -- Same semantics as 0064 (identity = pipeline, name, ordered set of input versions; superseded when
 -- the same identity has a greater `attempt`, or both attempts are null and the other started later),
 -- same columns, same grants. The old body aggregated the inputs of every step of the environment into

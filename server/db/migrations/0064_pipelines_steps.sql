@@ -56,10 +56,10 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Failed steps a later attempt took over (7-2b oracle 4, 10). The identity of a step is
+-- Failed steps a later attempt took over. The identity of a step is
 -- (pipeline, name, sorted set of input versions); it is superseded when another step of the same
 -- identity has a greater `attempt`, or both have none and the other started later. A function of
--- the rows only, so an incremental run and a rebuild agree (P6). Joins use the full chain key.
+-- the rows only, so an incremental run and a rebuild agree. Joins use the full chain key.
 CREATE OR REPLACE VIEW "step_superseded" WITH (security_invoker = on) AS
 WITH step_inputs AS (
   SELECT s.tenant_id, s.project_id, s.environment_id, s.id AS step_id, s.pipeline_id, s.name,
@@ -101,8 +101,7 @@ LEFT JOIN pipeline pp ON pp.tenant_id = p.tenant_id AND pp.project_id = p.projec
                      AND pp.environment_id = p.environment_id AND pp.pipeline_ref = p.parent_ref
 GROUP BY p.tenant_id, p.project_id, p.environment_id, p.id, pp.id;
 --> statement-breakpoint
--- Read-time match of the plain values (artifacts of kind '') against the declared ones (7-2b
--- oracle 1), by the full chain key. A plain version is `value` (unknown version, id = the value) or
+-- Read-time match of the plain values (artifacts of kind '') against the declared ones, by the full chain key. A plain version is `value` (unknown version, id = the value) or
 -- `value_hash` (version `h:<id>`, id = sha256). `match`: `kind` (one artifact, `matched_kind`),
 -- `ambiguous` (several, no target), `plain` (no artifact, but one step outputs it and another takes
 -- it: the plain artifact joins them) or `none`. A `value` match has the unknown version of the
@@ -166,8 +165,8 @@ SELECT p.tenant_id, p.project_id, p.environment_id, p.artifact_id AS plain_artif
 FROM plain p
 LEFT JOIN tally t ON t.plain_version_id = p.version_id;
 --> statement-breakpoint
--- The edge with the plain ends replaced by what they match (7-2b oracle 1): the single read surface
--- of 7-3, which never reads `artifact_edge` directly for plain values. A `kind` match gives the
+-- The edge with the plain ends replaced by what they match: the single read surface
+-- of the provenance reads, which never reads `artifact_edge` directly for plain values. A `kind` match gives the
 -- matched artifact (and its version, null when unknown); `plain`, `ambiguous` and `none` keep the
 -- plain end and say their `match`. `*_match` is null for an end that is not a plain value.
 CREATE OR REPLACE VIEW "artifact_edge_resolved" WITH (security_invoker = on) AS

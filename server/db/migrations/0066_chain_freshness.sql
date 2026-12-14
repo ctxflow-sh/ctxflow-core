@@ -1,4 +1,4 @@
--- 7-4: freshness of a version at the time of a read, and the inputs a failed step did not pass on.
+-- Freshness of a version at the time of a read, and the inputs a failed step did not pass on.
 -- Two objects, both additive, no table is altered: the function `artifact_state_at` and the view
 -- `step_omission`. Nothing of the hot path changes (`lineage_verdict`, `c6_slice`,
 -- `context_item_resolved`, `omission` and the metric views are not touched). Both join by the full
@@ -20,7 +20,7 @@
 -- Comparable: both `v:` labels or both `h:` hashes (plain sha256 since 0046; `hashes_comparable` is
 -- gone); a label against a hash is not. `newer_step_id` is the
 -- earliest step that outputs the newer version after `last_v` and by the read, from `artifact_edge`; null when no edge says it.
--- EXPLAIN ANALYZE (AC15), 10 000 steps and their edges in one environment, as `ctxflow_app` with RLS on:
+-- EXPLAIN ANALYZE, 10 000 steps and their edges in one environment, as `ctxflow_app` with RLS on:
 --   artifact_state_at over 200 chunk and document nodes: execution 5.3 ms (planning 0.04 ms).
 --   chain gaps (`step_omission` of the steps of two runs): execution 1.8 ms, planning 5.7 ms; the seed
 --     has no failed step, so the timing is of the empty case.
@@ -128,7 +128,7 @@ LEFT JOIN LATERAL (
 ORDER BY nd.o
 $state$;
 --> statement-breakpoint
--- The inputs of a failed step that did not get through (7-4 §3): one row per (step, input) when the
+-- The inputs of a failed step that did not get through: one row per (step, input) when the
 -- step failed and no later attempt took over (`step_superseded`), no pair row of the step joins the
 -- input to an output, and no later step of the same name and pipeline (both null counts as the same)
 -- that ended `ok` took the same input. The input is read from `artifact_edge_resolved`: a plain value

@@ -23,7 +23,7 @@ CREATE UNIQUE INDEX "usage_unevaluated_key_uq" ON "usage_unevaluated" USING btre
 CREATE INDEX "usage_unevaluated_source_idx" ON "usage_unevaluated" USING btree ("tenant_id","project_id","environment_id","source_trace_id");
 --> statement-breakpoint
 -- Row-level security, as `usage_assessment` (0017). Runs as the owner role. Derived table
--- (rebuilt from the evidence ledger, P6): the app role keeps SELECT, INSERT, UPDATE and DELETE
+-- (rebuilt from the evidence ledger): the app role keeps SELECT, INSERT, UPDATE and DELETE
 -- (default privileges of 0002); tenant AND project must both be set (fail closed).
 ALTER TABLE "usage_unevaluated" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint

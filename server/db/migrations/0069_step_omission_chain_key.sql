@@ -1,4 +1,4 @@
--- 7-3 review: `step_omission` keeps the full chain key (tenant, project, environment) on every table it reads.
+-- `step_omission` keeps the full chain key (tenant, project, environment) on every table it reads.
 -- 0068 joined `artifact_version cv` to `ra` by `artifact_id` alone; 0068 is already applied in some databases, so
 -- this migration replaces the view with the same rows, columns and grants (CREATE OR REPLACE keeps them) and
 -- the only change is `cv` carrying the key of `ra`.
