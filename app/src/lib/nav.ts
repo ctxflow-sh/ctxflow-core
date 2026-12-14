@@ -157,6 +157,12 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
   },
   { id: "members", href: "/members", label: "Members", icon: Users },
   {
+    id: "credentials",
+    href: "/credentials",
+    label: "Credentials",
+    icon: KeyRound,
+  },
+  {
     id: "projects",
     href: "/projects",
     label: "All projects",
@@ -210,6 +216,7 @@ export function activeNavId(
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";
+  if (path === "/credentials") return "credentials";
   if (path === "/license" || path.startsWith("/license/")) return "license";
   if (path === "/members" || path.startsWith("/members/")) return "members";
   if (path === "/" || path === "/projects" || path.startsWith("/projects/"))

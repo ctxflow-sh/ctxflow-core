@@ -7,22 +7,14 @@
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import CredentialDialogs from "@/components/app/CredentialDialogs.vue";
 import KeyRows from "@/components/app/KeyRows.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
+import { useCredentialFlow } from "@/composables/useCredentialFlow";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import { environmentPath } from "@/lib/nav";
 import type { ApiKeySummary } from "#shared/tenancy";
@@ -53,12 +45,7 @@ const keysQuery = useQuery(
 );
 const keys = keysQuery.data;
 
-const createOpen = ref(false);
 const name = ref("");
-const pending = ref(false);
-/** Full secret of the key just created. Lives only in this ref; never persisted. */
-const secret = ref<string | null>(null);
-const revokeTarget = ref<{ id: string; name: string } | null>(null);
 
 const createKey = useMutation(
   orpc.projectEnvironments.apiKeys.create.mutationOptions(),
@@ -72,48 +59,34 @@ async function reload(): Promise<void> {
   await queryClient.invalidateQueries({
     queryKey: orpc.projectEnvironments.apiKeys.list.key(),
   });
+  emit("changed");
 }
 
-async function create(): Promise<void> {
-  if (name.value.trim() === "" || pending.value) return;
-  pending.value = true;
-  try {
-    const created = await createKey.mutateAsync({
+const { createOpen, pending, secret, revokeTarget, create, revoke } =
+  useCredentialFlow("API key", reload);
+
+async function createNamed(): Promise<void> {
+  if (name.value.trim() === "") return;
+  const created = await create(async () => {
+    const key = await createKey.mutateAsync({
       projectId: props.projectId,
       environmentId: props.environmentId,
       name: name.value,
     });
-    secret.value = created.secret;
     createKey.reset();
-    createOpen.value = false;
-    name.value = "";
-    await reload();
-    emit("changed");
-  } catch (e) {
-    toast.error(errorMessage(e, "Could not create the API key."));
-  } finally {
-    pending.value = false;
-  }
+    return key;
+  });
+  if (created) name.value = "";
 }
 
-async function revoke(): Promise<void> {
-  const target = revokeTarget.value;
-  if (target === null || pending.value) return;
-  pending.value = true;
-  try {
-    await revokeKey.mutateAsync({
+function revokeConfirmed(): Promise<void> {
+  return revoke((target) =>
+    revokeKey.mutateAsync({
       projectId: props.projectId,
       environmentId: props.environmentId,
       keyId: target.id,
-    });
-    revokeTarget.value = null;
-    await reload();
-    emit("changed");
-  } catch (e) {
-    toast.error(errorMessage(e, "Could not revoke the API key."));
-  } finally {
-    pending.value = false;
-  }
+    }),
+  );
 }
 </script>
 
@@ -152,97 +125,53 @@ async function revoke(): Promise<void> {
       "
     />
 
-    <Dialog v-model:open="createOpen">
-      <DialogContent>
-        <form class="flex flex-col gap-4" @submit.prevent="create">
-          <DialogHeader>
-            <DialogTitle>{{
-              environmentName
-                ? `Create API key in ${environmentName}`
-                : "Create API key"
-            }}</DialogTitle>
-            <DialogDescription>
-              The key sends data to this environment only.
-            </DialogDescription>
-          </DialogHeader>
-          <div class="flex flex-col gap-1.75">
-            <Label :for="`key-name-${slug}`">Name</Label>
-            <Input
-              :id="`key-name-${slug}`"
-              v-model="name"
-              placeholder="backend"
-              :data-testid="`key-name-${slug}`"
-              :disabled="pending"
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              type="submit"
-              :data-testid="`key-submit-${slug}`"
-              :disabled="pending || name.trim() === ''"
-            >
-              Create
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-
-    <Dialog :open="secret !== null">
-      <DialogContent
-        class="max-h-[90vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-xl"
-        :show-close-button="false"
-        @escape-key-down.prevent
-        @pointer-down-outside.prevent
-        @interact-outside.prevent
-      >
-        <DialogHeader>
-          <DialogTitle>Copy your API key</DialogTitle>
-          <DialogDescription>
-            Only a hash is stored: if you lose it, create a new one.
-          </DialogDescription>
-        </DialogHeader>
-        <KeySetup v-if="secret !== null" :secret="secret" :slug="slug" />
-        <DialogFooter>
-          <Button as-child variant="outline">
-            <RouterLink
-              :to="environmentPath(projectId, environmentId)"
-              :data-testid="`key-open-${slug}`"
-              @click="secret = null"
-              >Open this environment</RouterLink
-            >
-          </Button>
-          <Button :data-testid="`key-done-${slug}`" @click="secret = null">
-            I have copied it
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <Dialog
-      :open="revokeTarget !== null"
-      @update:open="(open) => !open && (revokeTarget = null)"
+    <CredentialDialogs
+      v-model:create-open="createOpen"
+      :pending="pending"
+      :create-title="
+        environmentName
+          ? `Create API key in ${environmentName}`
+          : 'Create API key'
+      "
+      create-description="The key sends data to this environment only."
+      :create-disabled="name.trim() === ''"
+      :create-testid="`key-submit-${slug}`"
+      :secret="secret"
+      secret-title="Copy your API key"
+      :secret-done-testid="`key-done-${slug}`"
+      :revoke-name="revokeTarget?.name ?? null"
+      revoke-description="Services that use this key stop sending data at once. This cannot be undone."
+      :revoke-testid="`key-revoke-confirm-${slug}`"
+      @create="createNamed"
+      @done="secret = null"
+      @revoke="revokeConfirmed"
+      @cancel-revoke="revokeTarget = null"
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Revoke "{{ revokeTarget?.name }}"?</DialogTitle>
-          <DialogDescription>
-            Services that use this key stop sending data at once. This cannot be
-            undone.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" @click="revokeTarget = null">Cancel</Button>
-          <Button
-            variant="destructive"
-            :data-testid="`key-revoke-confirm-${slug}`"
+      <template #fields>
+        <div class="flex flex-col gap-1.75">
+          <Label :for="`key-name-${slug}`">Name</Label>
+          <Input
+            :id="`key-name-${slug}`"
+            v-model="name"
+            placeholder="backend"
+            :data-testid="`key-name-${slug}`"
             :disabled="pending"
-            @click="revoke"
+          />
+        </div>
+      </template>
+      <template #secret="{ secret: value }">
+        <KeySetup :secret="value" :slug="slug" />
+      </template>
+      <template #secret-actions>
+        <Button as-child variant="outline">
+          <RouterLink
+            :to="environmentPath(projectId, environmentId)"
+            :data-testid="`key-open-${slug}`"
+            @click="secret = null"
+            >Open this environment</RouterLink
           >
-            Revoke
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </Button>
+      </template>
+    </CredentialDialogs>
   </div>
 </template>
