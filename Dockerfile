@@ -31,6 +31,8 @@ WORKDIR /app
 COPY --from=build /src/.output .output
 COPY --from=build /tools tools
 COPY --from=build /notices/THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
+COPY LICENSE /licenses/LICENSE
+COPY ee/LICENSE /licenses/ee/LICENSE
 COPY docker/entrypoint.sh /usr/local/bin/ctxflow-entrypoint
 USER node
 EXPOSE 3000
